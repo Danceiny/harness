@@ -538,6 +538,8 @@ class RealBinaryTest(Scratch):
         for title, due in (("Close to its deadline", "1h"), ("Plenty of time", "3d")):
             harness("task", "new", title, "--due", due, "--dod", "it is decided")
         for task in json.loads(harness("task", "list", "--json")):
+            # A blocked task names the step whoever takes it up starts with (A5).
+            harness("checkpoint", "-t", task["id"], "-m", "noted", "--next", "apply the choice")
             harness("task", "block", "-t", task["id"], "--reason", "needs a choice",
                     "--need", "a human", "--recommend", "choose")
         before = tree(hh)

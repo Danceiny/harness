@@ -43,6 +43,10 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness whoami` | 这位工程师是谁 |
 | `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它，并为每个交付物与每次执行说明其证明是在本机、在本机读不到的某个证据库里，还是哪里都没有；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
 | `harness version` | 版本 |
+| `harness followup request` | [发起一次追问请求](followup.zh-CN.md) |
+| `harness followup stream` | [在同一项目和身份下逐行处理本地请求](followup.zh-CN.md) |
+| `harness followup serve` | [处理一次已认证的团队请求](followup.zh-CN.md) |
+| `harness followup tick` | [处理到期刷新和补投](followup.zh-CN.md) |
 | `harness self path` | harness 安装在哪里 |
 | `harness self update` | 立即升级。安装好的发布版在你使用时会自己升级 → [自动升级](updates.zh-CN.md) |
 | `harness self changes` | 上次升级改了什么；`--short` 只看当时提示的那几行 |
@@ -73,8 +77,8 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness task card` | 一页需求卡：范围、验收项、决定、未决疑问、变更，以及还没人说清的内容 |
 | `harness task focus` | 在当前检出拿起一个任务（每个检出一个手头任务：兄弟工作树各有各的）。让另一个活动任务让位由人决定：`--from M-n` 指名他们如此说的消息 |
 | `harness task detach` | 把当前会话（`HARNESS_SESSION` 或 `--session`）从任务上解绑，不改变全局任务状态 |
-| `harness task pause` | 放下任务；它留在看板上。人的决定：在终端，或用 `--from M-n` |
-| `harness task block` | 说明任务走不动、需要人提供什么，并可选 `--recommend` 给出你建议的选项/默认值，以及 `--ask <id>` 指明承载阻塞的已发请示（草稿、未知、已答复或已撤回的请示会被拒绝）。高于阶梯最低级的任务还必须至少给出一条 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么只有人能推进>"` |
+| `harness task pause` | 放下任务；它留在看板上。人的决定：在终端，或用 `--from M-n`。交接里没写下一步时拒绝（`harness checkpoint --next`） |
+| `harness task block` | 说明任务走不动、需要人提供什么，并可选 `--recommend` 给出你建议的选项/默认值，以及 `--ask <id>` 指明承载阻塞的已发请示（草稿、未知、已答复或已撤回的请示会被拒绝）。高于阶梯最低级的任务还必须至少给出一条 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么只有人能推进>"`。交接里没写下一步时拒绝（`harness checkpoint --next`）。 |
 | `harness task unblock` | 重新拿起被阻塞的任务（已有手头任务时排队） |
 | `harness task cancel` | 取消任务。像暂停一样是人的决定——但由 Agent 创建且从未开始的排队任务除外；分叉也例外：Agent 写明 `--why` 即可了结该分叉，让父任务得以关闭，理由会写进父任务的交接 |
 | `harness task due` | 设置或清除截止时间。把留到以后的事再往后推，要写 `--why` |
@@ -122,7 +126,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>` |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
 | `harness evidence list` | 手上项目的最近运行（`--json`）：工作目录所在仓库、`--project <id>` 或当前项目；`--all` 跨所有项目。在仓库外且没有当前项目时说明情况并以 0 退出 |
-| `harness chain` | 画出交接里的调用链，并核对时间和重试（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格 → [调用链](configuration.zh-CN.md) |
+| `harness chain` | 画出交接里的调用链连同它停下来的地方，并核对时间、重试和形状（有问题时以 2 退出）；`--from <file.py>:<函数>` 从 Python 代码起草表格，含强弱；`--against <file.py>:<函数>` 指出代码和表格不一致的地方 → [调用链](configuration.zh-CN.md) |
 | `harness timeline` | 把提交、有记录的运行、事件，以及导入的部署、配置或日志文件放到同一个时钟（UTC）下，每条都带来源；没人记录的时段写 `no data` → [发生了什么，为什么](concepts.zh-CN.md#发生了什么为什么) |
 | `harness upkeep` | 没人提但已到期的事：旧的锁文件、在同一提交上既通过又失败的检查，以及 `[[upkeep]]` 里声明的事；每条都有依据和建任务的命令；它不执行也不建任务 → [日常维护](fundamentals.zh-CN.md#日常维护) |
 | `harness review` | 把别人的改动放到一页上：`harness review <分支>`、`<base>..<tip>`，或 `-t <任务>`。列出分量重的文件、改了或少了的测试、作者的说法、还不知道的事，以及由此产生的问题。不运行，也不检出 → [读别人的改动](fundamentals.zh-CN.md#读别人的改动) |
@@ -197,10 +201,10 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness playbook shared` | 你传出的 playbook 在谁手里，那边打开过几次 |
 | `harness playbook withdraw` | 把传出的 playbook 从所有接收方收回 |
 | `harness template` | 任务简报、上下文简报、设计、ADR、RCA、测试计划、状态；**pack-repo**、**pack-domain**、**pack-stack** 脚手架 |
-| `harness packs sync` | 按 `[packs] remote` 与 `rev` 取到工程师主目录（`packs/org/<project-id>/<rev>/`），只读；离线或远程不可达时用已有副本并说明；同步失败不影响任务。`--rev`/`--remote` 一次性取另一个版本。→ [组织 pack 命令](data-organization.zh-CN.md#组织-pack-命令) |
+| `harness packs sync` | 按 `[packs] remote` 与 `rev` 取到工程师主目录（`packs/org/<project-id>/<rev>/`），只读；离线或远程不可达时用已有副本并说明；同步失败不影响任务。pack 里的 `tools.toml`（组织的操作）随之而来：新版本给契约加的要求立刻生效，删掉的要求交给人决定，在那之前仍然有效。`--rev`/`--remote` 一次性取另一个版本。→ [组织 pack 命令](data-organization.zh-CN.md#组织-pack-命令) |
 | `harness packs list` | 列出固定版本副本里的每个 pack——id、kind、scope、path、extends——标出 `[domains].ids` 与 `[stacks].ids` 声明的 id；`--dir` 指定目录，`--json` |
 | `harness packs show` | 按 id 显示一个 pack 的正文与 bindings；不带名字时显示 manifest（`--dir`、`--json`） |
-| `harness packs check` | 检查 `manifest.toml` 与每个正文：编号唯一、类型/范围/路径与内容一致、front matter 一致、custom domain 的 bindings 为 5–9 个、没有孤儿目录、**不携带授权键或授权文件**；有错误则退出 1 |
+| `harness packs check` | 检查 `manifest.toml` 与每个正文：编号唯一、类型/范围/路径与内容一致、front matter 一致、custom domain 的 bindings 为 5–9 个、没有孤儿目录、**不携带授权键或授权文件**、`tools.toml` 里只有 `[tools.<name>]`；有错误则退出 1 |
 | `harness packs new` | 从随附模板创建最小 pack，或向已有组织 pack 追加一个（`--kind`、`--scope`、`--extends`、`--dir`），并用同一套检查验证 |
 | `harness route` | 哪个模型层级做什么 |
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
@@ -220,6 +224,10 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | 命令 | 做什么 |
 |---|---|
 | `harness memory add` | 记住一条事实、偏好、反馈或线索 |
+| `harness memory auto` | harness 是否自己记下候选（由人类开关） |
+| `harness memory candidates` | 记下了、还没确认的内容 |
+| `harness memory confirm` | 把候选变成记忆或教训 |
+| `harness memory drop` | 丢弃一条候选 |
 | `harness memory list` | 列出记忆 |
 | `harness memory show` | 显示一条 |
 | `harness memory rm` | 忘掉一条后来发现错误的记忆 |
@@ -227,6 +235,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness memory shared` | 你传出的记忆在谁手里，和你现在知道的是否一致 |
 | `harness memory withdraw` | 把传出的记忆从所有接收方收回 |
 | `harness memory search` | 搜索记忆（配置了 OpenViking 时也搜索它） |
+| `harness mcp serve` | 通过 MCP 向工具提供简报、记忆检索和候选记录 |
 | `harness lesson add` | 记录哪里出错以及防止它的规则；再次出现时用 `--same L-n` |
 | `harness lesson list` | 列出教训 |
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |
@@ -243,6 +252,9 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness exchange sync` | 收进别人传来的，交出你要传的，并回报别人的内容在这里效果如何 |
 | `harness exchange list` | 仓库里有谁，各自上次同步是什么时候，在跑哪个版本 |
 | `harness exchange leave` | 离开：别人传来的从这里移除，你的从那边移除 |
+| `harness peer pair` · `join <配对码>` | 把你的两台机器配对，一次即可；由人类运行；`--at` 指定对方 → [你自己的几台机器](concepts.zh-CN.md#你自己的几台机器) |
+| `harness peer serve` | 监听，运行期间与配对机器保持记忆和教训一致；由人类运行 |
+| `harness peer sync` · `list` · `remove <编号>` | 同步一次（`--at` 指定一个地址）；列出配对机器；停止与某台同步（由人类运行） |
 | `harness lesson rm` | 移除教训 |
 | `harness retro` | 日志对工作过程的回顾，包括检查占用的时间比例；`-t` 复盘[单个任务](fundamentals.zh-CN.md#复盘)；`--hygiene` 运行 Day-1 反官僚主义与维护税审计 |
 | `harness growth` | 只给你自己看：成果草稿，每行都有出处；`--gaps` 对照层级看缺哪类经历，不打分 → [工程基本功](fundamentals.zh-CN.md#只给你自己看的成果) |

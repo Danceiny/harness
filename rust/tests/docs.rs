@@ -59,7 +59,7 @@ const SKIP_DIRS: [&str; 10] = [
 // turn by every user, so it is a deliberate act: raise the number in the same change, and say why.
 const ALWAYS_LOADED_BUDGET: [(&str, usize); 2] = [
     ("rust/data/contract.md", 3200),
-    ("rust/data/skill/SKILL.md", 7300) /* 300 for two lines: users are being harmed; somebody else decides */,
+    ("rust/data/skill/SKILL.md", 7300), /* 300 for two lines: users are being harmed; somebody else decides */
 ];
 const ON_DEMAND_PAGE_BUDGET: usize = 6000; // one playbook, read when the work calls for it
 
@@ -192,12 +192,21 @@ fn problems_in(span: &str, command: &CommandLine) -> Vec<String> {
         if let Some(unknown) = unknown {
             // `harness playbook <name>` prints a page: the name a text gives has to be one that ships.
             if depth == 1 && tokens[0] == "playbook" && alternatives.len() == 1 {
-                let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/playbooks").join(format!("{unknown}.md"));
-                return if page.is_file() { Vec::new() } else { vec![format!("no playbook '{unknown}' ships")] };
+                let page = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("data/playbooks")
+                    .join(format!("{unknown}.md"));
+                return if page.is_file() {
+                    Vec::new()
+                } else {
+                    vec![format!("no playbook '{unknown}' ships")]
+                };
             }
             // `harness judge <fork>` prints the question at a fork, beside its action `take`.
             const FORKS: [&str; 6] = ["worth", "budget", "who", "option", "test", "turn"];
-            if depth == 1 && tokens[0] == "judge" && alternatives.iter().all(|part| FORKS.contains(part)) {
+            if depth == 1
+                && tokens[0] == "judge"
+                && alternatives.iter().all(|part| FORKS.contains(part))
+            {
                 break;
             }
             return vec![format!(
@@ -398,27 +407,85 @@ fn anchors_of(text: &str) -> BTreeSet<String> {
 
 // --- bilingual documents ------------------------------------------------------------------------
 
-/// The English documents that must have a Simplified Chinese edition beside them: every Markdown
-/// file at the repository root, under `docs/` and under `docs/requirements/`.
-fn bilingual_directories() -> [PathBuf; 3] {
-    [root(), root().join("docs"), requirements()]
+fn bilingual_page(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "md")
+        && (path.components().count() == 1
+            || path.starts_with("docs")
+            || path.starts_with("examples")
+            || path.starts_with("orca")
+            || (path.starts_with("integrations") && !path.ends_with("SKILL.md")))
 }
 
-fn english_documents() -> Vec<PathBuf> {
-    let mut documents = Vec::new();
-    for directory in bilingual_directories() {
-        let entries = std::fs::read_dir(&directory)
-            .unwrap_or_else(|e| panic!("{}: {e}", directory.display()));
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if path.is_file() && name.ends_with(".md") && !name.ends_with(".zh-CN.md") {
-                documents.push(path);
-            }
-        }
+fn is_chinese(path: &Path) -> bool {
+    path.to_string_lossy().ends_with(".zh-CN.md")
+}
+
+// Check deletions too. A rename must remove both old names and add both new ones.
+fn unpaired_changes(changed: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
+    changed
+        .iter()
+        .filter(|path| bilingual_page(path))
+        .filter(|path| {
+            let other = if is_chinese(path) {
+                path.with_extension("").with_extension("md")
+            } else {
+                chinese_edition(path)
+            };
+            !changed.contains(&other)
+        })
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn both_editions_change_together() {
+    let Ok(base) = std::env::var("DOCS_BASE_SHA") else {
+        return;
+    };
+    if base.is_empty() {
+        return;
     }
-    documents.sort();
-    documents
+    let diff = Command::new("git")
+        .current_dir(root())
+        .args([
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            &base,
+            "HEAD",
+            "--",
+        ])
+        .output()
+        .expect("git diff");
+    assert!(
+        diff.status.success(),
+        "{}",
+        String::from_utf8_lossy(&diff.stderr)
+    );
+    let changed = std::str::from_utf8(&diff.stdout)
+        .unwrap()
+        .split_terminator('\0')
+        .map(PathBuf::from)
+        .collect();
+    let missing = unpaired_changes(&changed);
+    assert!(
+        missing.is_empty(),
+        "Update both editions in this PR. One-sided changes: {missing:?}"
+    );
+}
+
+#[test]
+fn a_body_edit_in_either_language_needs_its_pair() {
+    let en = PathBuf::from("docs/sub/guide.v2.md");
+    let zh = chinese_edition(&en);
+    for path in [&en, &zh] {
+        assert_eq!(
+            unpaired_changes(&BTreeSet::from([path.clone()])),
+            vec![path.clone()]
+        );
+    }
+    assert!(unpaired_changes(&BTreeSet::from([en, zh])).is_empty());
 }
 
 fn chinese_edition(path: &Path) -> PathBuf {
@@ -495,7 +562,16 @@ fn outline_difference(english: &str, chinese: &str) -> Option<String> {
 #[test]
 fn every_english_document_has_a_synced_chinese_edition() {
     let shipped: BTreeSet<PathBuf> = shipped_files().into_iter().collect();
-    let english = english_documents();
+    let pages: BTreeSet<_> = shipped
+        .iter()
+        .filter(|path| bilingual_page(path.strip_prefix(root()).unwrap()))
+        .cloned()
+        .collect();
+    let english: Vec<_> = pages
+        .iter()
+        .filter(|path| !is_chinese(path))
+        .cloned()
+        .collect();
     assert!(
         english.len() >= 30,
         "the bilingual scope found only {} English documents; did the scan break?",
@@ -538,25 +614,11 @@ fn every_english_document_has_a_synced_chinese_edition() {
             problems.push(format!("{en_rel} ≠ {zh_rel}: {difference}"));
         }
     }
-    for directory in bilingual_directories() {
-        let Ok(entries) = std::fs::read_dir(&directory) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !path.is_file() || !name.ends_with(".zh-CN.md") || paired.contains(&path) {
-                continue;
-            }
-            let original =
-                path.with_file_name(format!("{}.md", name.trim_end_matches(".zh-CN.md")));
-            if !original.is_file() {
-                problems.push(format!(
-                    "{}: Chinese edition has no English original",
-                    relative(&path)
-                ));
-            }
-        }
+    for path in pages.difference(&paired).filter(|path| is_chinese(path)) {
+        problems.push(format!(
+            "{}: Chinese edition has no English original",
+            relative(path)
+        ));
     }
     assert!(
         problems.is_empty(),
@@ -719,11 +781,15 @@ fn brief_problems(
         }
     }
     // The count table: an area's row starts with its number, in the order the areas come.
-    let count = pattern(r"^\| \d\. [^|]+ \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| ");
-    let said: Vec<[usize; 4]> = brief
+    let count = pattern(r"^\| \d\. [^|]+ \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|");
+    let areas: Vec<[usize; 5]> = brief
         .lines()
         .filter_map(|line| count.captures(line).ok().flatten())
-        .map(|found| [1, 2, 3, 4].map(|at| found[at].parse().expect("a count")))
+        .map(|found| [1, 2, 3, 4, 5].map(|at| found[at].parse().expect("a count")))
+        .collect();
+    let said: Vec<[usize; 4]> = areas
+        .iter()
+        .map(|area| [area[0], area[1], area[2], area[3]])
         .collect();
     let rows: Vec<[usize; 4]> = ['M', 'H', 'X', 'A']
         .iter()
@@ -734,6 +800,78 @@ fn brief_problems(
         problems.push(format!(
             "the count table says {said:?}; the rows are {rows:?}"
         ));
+    }
+    // The table's last row sums the columns above it. Every other check in this file holds the
+    // area rows to the requirement pages and never reads this row, so a mirror whose total was
+    // left behind by a merge passes them all: `0.2.15` shipped with one edition saying 21 partial
+    // and the other 20. It is found by its shape -- a whole row in bold -- because each edition
+    // writes the word in its own language, and a check that looks for `All` cannot see `总计`.
+    let whole = pattern(
+        r"^\| \*\*[^|]+\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \|",
+    );
+    let stated: Vec<[usize; 5]> = brief
+        .lines()
+        .filter_map(|line| whole.captures(line).ok().flatten())
+        .map(|found| [1, 2, 3, 4, 5].map(|at| found[at].parse().expect("a count")))
+        .collect();
+    let summed = areas.iter().fold([0usize; 5], |mut total, area| {
+        for (at, count) in area.iter().enumerate() {
+            total[at] += count;
+        }
+        total
+    });
+    // No two of the brief's prose paragraphs may open alike. The attestation that every row was read
+    // against the code is such a paragraph, and `main` carried three copies of it with three different
+    // date lists -- one the union of the other two -- because two branches each appended their own date
+    // to their own copy and git merged both without a conflict. Each copy dragged the paragraph after it
+    // along, so checking only the bold sentence would leave half the duplicate standing: a check written
+    // for one of a pair of lines does not cover the pair.
+    //
+    // The opening is compared, not the whole paragraph, because that is what such copies share -- each
+    // carries its own tail, so equality finds nothing. No word of the text is named, since each edition
+    // writes it in its own language. Table rows, headings, list items and quotes are left out: they
+    // repeat an opening for good reasons, and they are not what a merge duplicates. A list marker is
+    // A paragraph is long enough to compare once it HAS the 40 characters compared, not once it has
+    // more: at exactly 40 the opening is the whole line, which is as true a duplicate as any. A probe
+    // of exactly 40 characters passed against `> 40` and was read as the check failing, until the
+    // probe itself was counted. A list marker is
+    // the bullet and the space after it: `*` alone would exclude every bold paragraph, which is the
+    // one shape this check exists for -- as a probe against the three copies showed, by reporting the
+    // prose and not the sentence above it.
+    let mut openings: Vec<String> = Vec::new();
+    for line in brief.lines() {
+        let line = line.trim();
+        let structural = line.starts_with('|')
+            || line.starts_with('#')
+            || line.starts_with('>')
+            || line.starts_with("- ")
+            || line.starts_with("* ")
+            || line.chars().next().is_some_and(|c| c.is_ascii_digit());
+        if line.chars().count() >= 40 && !structural {
+            let opening: String = line.chars().take(40).collect();
+            if openings.contains(&opening) {
+                problems.push(format!(
+                    "two paragraphs of the brief open with {opening:?}: a merge copied one of them"
+                ));
+            } else {
+                openings.push(opening);
+            }
+        }
+    }
+    match stated.as_slice() {
+        [total] if *total == summed => {}
+        [total] => problems.push(format!(
+            "the count table's total row says {total:?}; the {} rows above it sum to {summed:?}",
+            areas.len()
+        )),
+        [] => problems.push(
+            "the count table has no total row: a whole row in bold, summing the columns"
+                .to_string(),
+        ),
+        many => problems.push(format!(
+            "the count table has {} rows wholly in bold; one of them is its total",
+            many.len()
+        )),
     }
     (problems, pages)
 }
@@ -822,14 +960,40 @@ fn a_requirement_page_names_only_code_that_exists() {
 #[test]
 fn the_brief_checker_catches_a_page_that_disagrees() {
     let edition = &EDITIONS[0];
-    let brief = |row: &str| {
-        format!("| 1. Method | 1 | 0 | 1 | 0 | 0.4 |\n| 2. A | 0 | 0 | 0 | 0 | x |\n| 3. B | 0 | 0 | 0 | 0 | x |\n| 4. C | 0 | 0 | 0 | 0 | x |\n{row}\n")
-    };
+    // The table has the shape the real brief's has, the total row included: a miniature that is
+    // missing a column cannot stand for the document, and the checks that read that column would
+    // pass here while seeing nothing.
+    let table = "| 1. Method | 1 | 0 | 1 | 0 | 0 | 0.4 |\n| 2. A | 0 | 0 | 0 | 0 | 0 | x |\n\
+                 | 3. B | 0 | 0 | 0 | 0 | 0 | x |\n| 4. C | 0 | 0 | 0 | 0 | 0 | x |\n\
+                 | **All** | **1** | **0** | **1** | **0** | **0** | |\n";
+    let brief = |row: &str| format!("{table}{row}\n");
     let page = "# M1 · Priority\n| Status | **partial** |\n## Requirement and scope\n## Design\n## Implementation\n## Evaluation\n## Open questions\n";
     let problems =
         |row: &str, page: &str| brief_problems(edition, &brief(row), &|_| Some(page.to_string())).0;
     let good = "| [M1](requirements/M1-priority.md) | Priority | **partial** — x | y | [#1](https://github.com/o/r/issues/1) | 0.4 |";
     assert_eq!(problems(good, page), Vec::<String>::new());
+    // A total row a merge left behind, and a table with none at all. Nothing else in this file
+    // reads that row, so without these two the check above would pass whether or not it looked:
+    // `0.2.15` shipped with one edition's total saying 21 partial and the other's 20.
+    let whole = "| **All** | **1** | **0** | **1** | **0** | **0** | |";
+    let behind = brief(good).replace(
+        whole,
+        "| **All** | **1** | **0** | **2** | **0** | **0** | |",
+    );
+    let found = brief_problems(edition, &behind, &|_| Some(page.to_string())).0;
+    assert!(
+        found
+            .iter()
+            .any(|problem| problem.contains("total row says [1, 0, 2, 0, 0]")
+                && problem.contains("sum to [1, 0, 1, 0, 0]")),
+        "a total that does not sum is reported: {found:?}"
+    );
+    let gone = brief(good).replace(&format!("{whole}\n"), "");
+    let found = brief_problems(edition, &gone, &|_| Some(page.to_string())).0;
+    assert!(
+        found.iter().any(|problem| problem.contains("no total row")),
+        "a missing total row is reported: {found:?}"
+    );
     let one = |row: &str, page: &str, expected: &str| {
         let found = problems(row, page);
         assert!(
@@ -1033,8 +1197,14 @@ fn the_checker_itself_catches_a_wrong_command() {
     );
     assert_eq!(problems("harness finish"), ["unknown command 'finish'"]);
     assert_eq!(problems("harness playbook testing"), Vec::<String>::new());
-    assert_eq!(problems("harness playbook astrology"), ["no playbook 'astrology' ships"]);
-    assert_eq!(problems("harness playbook share x --message y"), ["unknown option --message"]);
+    assert_eq!(
+        problems("harness playbook astrology"),
+        ["no playbook 'astrology' ships"]
+    );
+    assert_eq!(
+        problems("harness playbook share x --message y"),
+        ["unknown option --message"]
+    );
     assert_eq!(
         problems("harness done --message x"),
         ["unknown option --message"]
@@ -1577,19 +1747,14 @@ fn every_playbook_says_when_to_load_it_and_how_to_practise_it() {
 fn the_examples_are_what_their_readme_lists_and_they_load() {
     let examples = root().join("examples");
     let link = pattern(r"\]\(([\w.-]+)\)");
-    let readme = read(&examples.join("README.md"));
-    let listed: BTreeSet<String> = link
-        .captures_iter(readme.as_str())
-        .flatten()
-        .map(|found| found[1].to_string())
-        .collect();
+    let editions = ["README.md", "README.zh-CN.md"];
     let mut present = BTreeSet::new();
     let mut tomls = 0;
     let mut scripts = 0;
     for entry in std::fs::read_dir(&examples).expect("the examples") {
         let path = entry.expect("an example").path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name == "README.md" {
+        if editions.contains(&name.as_str()) {
             continue;
         }
         present.insert(name.clone());
@@ -1617,10 +1782,19 @@ fn the_examples_are_what_their_readme_lists_and_they_load() {
             scripts += 1;
         }
     }
-    assert_eq!(
-        listed, present,
-        "examples/README.md and the directory disagree"
-    );
+    for edition in editions {
+        let readme = read(&examples.join(edition));
+        let listed: BTreeSet<String> = link
+            .captures_iter(readme.as_str())
+            .flatten()
+            .map(|found| found[1].to_string())
+            .filter(|name| !editions.contains(&name.as_str()))
+            .collect();
+        assert_eq!(
+            listed, present,
+            "examples/{edition} and the directory disagree"
+        );
+    }
     assert!(
         tomls >= 4 && scripts >= 2,
         "{tomls} TOML files, {scripts} scripts"
@@ -1771,6 +1945,27 @@ fn both_changelogs_carry_the_same_entries() {
             "{name} has {} entries in CHANGELOG.md and {} in CHANGELOG.zh-CN.md",
             entries.len(),
             translated.len()
+        );
+    }
+}
+
+/// The share `M2` quotes is the constant that caps further checks. The page now carries a measured
+/// basis for that figure ([`experiments/m2-checks-share`]), and every number beside it -- where the
+/// share binds, what it admits -- was derived from this constant. If `CHECKS_SHARE` moves and the
+/// pages do not, the basis is quietly describing a share the code no longer uses.
+#[test]
+fn both_editions_of_m2_quote_the_share_the_code_caps_further_checks_with() {
+    let share = format!("{}%", harness::clock::CHECKS_SHARE);
+    for page in [
+        "M2-verification-depth.md",
+        "M2-verification-depth.zh-CN.md",
+        "A9-time-sense.md",
+        "A9-time-sense.zh-CN.md",
+    ] {
+        let text = read(&requirements().join(page));
+        assert!(
+            text.contains(&share),
+            "{page}: names no {share}, the share `clock::CHECKS_SHARE` caps further checks with"
         );
     }
 }

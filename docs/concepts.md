@@ -809,6 +809,20 @@ harness memory search deploy
 The most relevant memories appear in the session brief. With [OpenViking](integrations.md#openviking--bridge)
 configured, recall is semantic and new facts are sent there too.
 
+**Written down by itself.** Switched off until the human runs `harness memory auto on` in their own terminal. Then
+harness writes a **candidate** when a message is triaged as personal feedback (its `--note` if there is one, else the
+message), and when a check of the task or the project fails and later passes. No model is asked.
+
+```sh
+harness memory candidates           # what was written down, and where it was seen
+harness memory confirm C-1          # the human's word: now a memory or a lesson (an agent names it with --from M-n)
+harness memory drop C-1             # wrong: it is not proposed again
+```
+
+A candidate is a guess. The brief shows the two newest as unconfirmed. It never becomes a check and is never passed
+on. The same thing from another message or task confirms it by itself; one that does not come back within 30 days is
+no longer shown. Text over 300 characters, or that looks like a secret or personal data, is not kept.
+
 **Lessons** are the engineer's own mistakes. The first time, a lesson is a note. The second time
 (`harness lesson add --same L-1 …`) it is evidence that notes do not work, and it should stop being prose:
 
@@ -918,6 +932,37 @@ harness skill shared                             # who installed it; `harness sk
 
 A lesson or memory of one project shows up where the project has the same id. This was tested with two homes on one
 Linux machine and a repository on its disk, not yet between real machines or through a hosting service.
+
+## Your own machines
+
+Two machines of one person can hold the same memory and lessons, with no server between them.
+
+```bash
+harness peer pair
+```
+
+shows a one-time code. In your own terminal on the other machine:
+
+```bash
+harness peer join ABCD-EFGH-JKLM-NPQR
+```
+
+Then, on each, `harness peer serve` keeps them the same while it runs; `harness peer sync` does it once, with a machine
+that is serving. `--at <address>` names a machine that is not found by itself. `harness peer list` shows them and
+`harness peer remove <id>` ends it.
+
+- **All memory and lessons go over, preferences included.** Skills, candidates, tasks, evidence and authorizations do
+  not. Pair only machines that are yours.
+- **The later change of a record wins**, a removal included. A text that is replaced is kept under `peers/replaced/`.
+  A memory counts from when harness wrote it; a removal, and a file edited by hand, from the first sync that sees it.
+- **Who may.** Pairing, serving and removing are done by the human in their own terminal. An agent may run `sync` and
+  `list`, and may not write under `peers/`, where the keys are.
+- **The link.** Noise (`snow`), with each side's key fixed at pairing; the code is mixed into the pairing handshake and
+  is good for one machine, ten minutes and a few wrong tries. A machine that serves tells whoever asks on the local
+  network a random id and its port, no name.
+- **Limits.** Nothing starts `serve` for you. A sync carries at most 8 MiB. Removing a machine stops further syncs; it
+  cannot take back what that machine holds. Some networks and firewalls drop the question who is there: then use
+  `--at`. Tested with two homes on one Linux machine, not yet between two real machines.
 
 ## Leases and reclamation
 

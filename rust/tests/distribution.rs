@@ -68,3 +68,43 @@ fn the_desktop_app_reads_the_schemas_the_binary_writes() {
         );
     }
 }
+
+/// GitHub cannot work out the previous release from the tags `release.yml` makes: run its last step
+/// against a stand-in `gh` and see where the notes are told to start.
+#[cfg(unix)]
+#[test]
+fn release_notes_start_at_the_previous_version() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let workflow = fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
+    let step = workflow.split("- name: The release\n").nth(1).unwrap();
+    let script: String = step
+        .split("run: |\n")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .take_while(|line| line.is_empty() || line.starts_with("          "))
+        .map(|line| format!("{}\n", line.trim_start()))
+        .collect();
+    let created = |tag: &str, released: &str| {
+        // A shell function stands in for `gh`: it lists `released` and prints what `create` was given.
+        let stand_in = format!(
+            "gh() {{ if [ \"$1\" = api ]; then printf '%s' '{released}'; else echo \"$@\"; fi; }}\n"
+        );
+        let output = std::process::Command::new("bash")
+            .args(["-ec", &(stand_in + &script)])
+            .env("TAG", tag)
+            .env("GH_REPO", "owner/repo")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    // Version order, not the order listed or the order of the letters; newer and odd tags are passed by.
+    let notes = created("v0.2.10", "v0.3.0\nv0.2.6\nv0.2.9\nnightly\nv0.2.10\n");
+    assert!(notes.contains("--notes-start-tag v0.2.9 "), "{notes}");
+    let first = created("v0.1.0", "");
+    assert!(
+        first.contains("release create v0.1.0") && !first.contains("--notes-start-tag"),
+        "{first}"
+    );
+}

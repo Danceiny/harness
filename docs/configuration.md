@@ -103,6 +103,17 @@ max_blocks_same_gaps = 10          # refusals against the same open items even w
 max_blocks_per_turn = 12           # refusals in one turn, whatever the reasons
 advance_queue = true               # nothing in hand but tasks waiting: refuse the stop once, naming the next task
 
+# --- the route checkpoint note (M3, #257) -------------------------------------------------------
+# A note, never a refusal: the post-tool-failure hook asks for a one-line `harness checkpoint -m`
+# when the same normalized command fails this many times in a row with no file edit in between,
+# or when the time since the last checkpoint exceeds this share of the time left at that checkpoint
+# (never less than min_minutes). A checkpoint resets both counters; one note per run, one per checkpoint.
+[route]
+enabled = true
+same_command_failures = 3    # consecutive failures of one command (whitespace-normalized, credentials redacted)
+checkpoint_fraction = 0.25   # share of the time left at the last checkpoint before the time note fires
+min_minutes = 30             # floor of that interval, in minutes
+
 # --- the human's messages --------------------------------------------------------------------
 [inbox]
 require_triage = true
@@ -427,6 +438,7 @@ message = "chore(harness): {action} {task} — {summary}"
 [core]
 path = ["src/trade/service/**/*.go"]                  # the paths whose dependencies are the human's to decide
 dependency = ['^\s*import\s+".*/supplier', "client\\.New\\("]   # a line of a core path that matches one is a dependency
+chain = ["src/report/**/*.go"]                        # paths that owe a call chain and no dependency question
 
 # Problem domains and stacks this repo participates in (see docs/skills-and-levels.md).
 [domains]
@@ -506,12 +518,19 @@ core-path:<file>` (one file). A project-wide grant made by counting before scope
 (`core-path@<project>`) is kept on record and not honoured; `harness doctor` names it. A repository that
 declares nothing is asked nothing.
 
-Code changed under a `[core]` path also needs its **call chain** in the handoff, with or without `dependency`. Under
-`## Call chain`, write `Entry: POST /orders, limit 3 s` and a table `hop | from → to | group | strength | timeout |
+Code changed under a `[core] path` also needs its **call chain** in the handoff, with or without `dependency`; so does
+code under a glob of `[core] chain`, which owes the chain and nothing else — no dependency line of such a path is put to
+a person. Taking a glob out of either list is a weakening the human answers, and the accepted rule holds until they do.
+Under `## Call chain`, write `Entry: POST /orders, limit 3 s` and a table `hop | from → to | group | strength | timeout |
 retries | on failure | basis`, one row for every call that leaves the process. Hops made at the same time share a
-`group`. `basis` is a run (`E-…`) or a file. The item `chain` fails on an empty cell, on calls that can take longer than
-the limit, and on retries in more than one layer, and names the hop. `harness chain` draws the table as a graph.
-`[dod] disable = ["chain"]` turns it off. → [why, and what it cannot show](requirements/M6-call-chains.md)
+`group`. `basis` is a run (`E-…`) or a file. `strength` is `strong` when nothing on the way from the entry to the call
+catches its failure and `weak` when something does; `unknown: <who knows>` where it cannot be read. Every hop hangs off
+the one place the request starts, and where the trace stops the section carries one line per hole:
+`Not followed: <what> — <who knows>`. The item `chain` fails on an empty cell, on calls that can take longer than
+the limit, on retries in more than one layer, on a caller nothing reaches and on a hole with nobody named, and names the
+hop. `harness chain` draws the table as a graph with its holes; `harness chain --against <file.py>:<function>` reads
+Python and names where the code and the table disagree. `[dod] disable = ["chain"]` turns it off.
+→ [why, and what it cannot show](requirements/M6-call-chains.md)
 
 `[evidence] artifacts` lists paths whose files a recorded gate or check run keeps with its record without
 anyone naming them: each entry is a glob from the repository's root (`**` spans directories, `*` stays

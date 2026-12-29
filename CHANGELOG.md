@@ -7,6 +7,20 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The team test that read a summary it had just stamped now waits for the stamp to stick.** Stopping a
+  member does not unsend what that member published a moment earlier: a summary still in flight lands in
+  the reader's home after the test edits `summaries/cy.json`, restores a fresh `generated_at`, and the next
+  line reads a summary that is not stale. `progress_announcements_and_messages_reach_the_team` wrote once
+  and read once, so it went red whenever the late write won the race — alone it passes every time, and it
+  only loses that race when the file's seven tests run together, which is how the gate runs them. The step
+  now writes the stamp until the read agrees, and says what it last read if it never does. Probed over 24
+  rounds of the whole file each way: 4 of 24 red with one write and one read, 0 of 24 with this change, 0 of
+  8 after restoring it. `unit tests: 2062 of 2062; parts: 117, 0 failed`.
+  - *This is not claiming* a product defect. Delivering a summary that was published before the sender
+    stopped is correct; the race belonged to the test, which owned the edit and read it back too soon.
+  - *This is not claiming* the other two failures of this family. The `timeline` one was a test writing into
+    another test's home and the roster one was a race over removal; this one is neither, and all three were
+    separately diagnosed.
 - **A failing command behind a pipe was sealed as a run that passed.** `harness prove -- sh -c 'exit
   7'` sealed `FAIL(7)`; the same failure as `exit 7 | tail` sealed `PASS`, because a pipeline exits
   with its last stage's status by POSIX rule. The verdict is unchanged -- the record now says where

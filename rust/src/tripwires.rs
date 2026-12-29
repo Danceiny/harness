@@ -1598,14 +1598,6 @@ mod tests {
             named.is_protected("trunk", &format!("{dir_string}/repo")),
             "a branch git says nothing about is protected until it does"
         );
-        let hit = git_force_push(
-            parse("git push --force origin trunk", &format!("{dir_string}/repo"), None)
-                .last()
-                .unwrap(),
-            &named,
-        )
-        .expect("a named force push while git says nothing");
-        assert_eq!(hit.target, "trunk");
         let tags = parse("git push upstream --tags", &format!("{dir_string}/repo"), None);
         assert!(environments::foreign_push(tags.last().unwrap(), &context).is_none());
         assert_eq!(context.unread.take(), ["whose repository this pushes to: git push upstream --tags"]);

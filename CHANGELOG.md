@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.18] - 2026-12-29
 <<<<<<< HEAD
 - **The testing playbook names the refusal that proves nothing.** A test that takes "the command failed" as
   "the command refused for the reason I meant" passes just as happily on a refusal about something else: a
@@ -126,7 +128,7 @@ All notable changes to this project are recorded here. The format follows
   At 90% in use (`[resources] memory_percent`, 0 turns it off) the next prompt says so once and names the task whose
   registered processes hold the most. The cores it names are now measured over half a second on macOS too, where `ps`
   gave an average over up to a minute.
-- **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
+- **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).** <!-- cli feature team-network -->
   `harness team server` and `harness team join` set up an EasyTier overlay network with a signed roster. Members send
   asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and
   through a sealed offline mailbox otherwise. Shared follow-up facts and named services go over the same network.
@@ -2826,7 +2828,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15

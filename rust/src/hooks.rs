@@ -937,6 +937,9 @@ struct SessionState {
     /// The task in hand when it began.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     turn_task: String,
+    /// Bind a challenged list to the exact inbox message, never just the last task we saw.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    turn_message: String,
     /// The human explicitly requested queue work in this turn. Never retain the prompt here.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     turn_queue: bool,
@@ -1531,6 +1534,7 @@ fn prompt(run: &mut Run) -> Result<()> {
         let spoke = util::iso(util::now());
         state.prompted_ns = file_clock();
         state.turn = spoke.clone();
+        state.turn_message = record.as_ref().map(|m| m.id.clone()).unwrap_or_default();
         state.turn_queue = requests_queue(&text);
         state.reply = None;
         state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
@@ -2683,7 +2687,15 @@ fn stop(run: &mut Run) -> Result<()> {
 
     // A list of what is still to do is work to carry on with (#494, #41), with or without a task.
     let exempt = (task.is_none() && !state.detached.is_empty()) || run.text("permission_mode") == "plan";
-    let todo = todos::challenge(project, &run.session, task.as_ref(), message, exempt, &mut state.stop.todos);
+    let todo = todos::challenge(
+        project,
+        &run.session,
+        &state.turn_message,
+        task.as_ref(),
+        message,
+        exempt,
+        &mut state.stop.todos,
+    );
     let left_over = todo.is_some();
     if let Some(todo) = todo {
         if state.stop.leftover_blocks >= 1 {
@@ -2968,13 +2980,20 @@ fn stop(run: &mut Run) -> Result<()> {
                             if !left_over {
                                 marks.push(format!("no-task:{}", util::digest(message, 8)));
                             }
-                            let mut text = "Your last message says an outcome is reached, but no task is \
+                            let mut text = if let Some(id) = state.stop.todos.as_ref()
+                                .map(|gap| &gap.linked)
+                                .filter(|id| !id.is_empty())
+                            {
+                                format!("This turn is linked to {id} in another worktree. Check the reported result here against that task. A run on a different commit cannot support a claim about this checkout.")
+                            } else {
+                                "Your last message says an outcome is reached, but no task is \
                                             in hand: a sentence is not a record, and work in this repository \
                                             is tracked by tasks.\nStart one for what you did or claim: \
                                             `harness task new \"<title>\" --due <when> --dod \
                                             \"<acceptance>\"` (add `--from M-n` when it answers the \
                                             human's message)."
-                                .to_string();
+                                .to_string()
+                            };
                             if !unsupported.is_empty() {
                                 text.push_str(&format!(
                                     "\nAnd no run stands behind the claim:\n{}",
@@ -3245,6 +3264,7 @@ fn turn_over(run: &Run) -> Result<()> {
     let mut state = load_session(run);
     let prompted = std::mem::take(&mut state.turn);
     let task = std::mem::take(&mut state.turn_task);
+    state.turn_message.clear();
     state.turn_queue = false;
     if prompted.is_empty() {
         return Ok(());
@@ -5823,6 +5843,51 @@ mod tests {
         .unwrap();
         let result = world.hook("stop", json!({"last_assistant_message": format!("检查记录 {}", run.id)}));
         assert_eq!(result.code, 0, "{}", result.stderr);
+    }
+
+    #[test]
+    fn first_retry_checks_the_turns_existing_task_without_moving_its_focus() {
+        let mut world = world();
+        let repo = world.repo();
+        let project = Project::new(&repo);
+        let tree = world.dir.path().join("branch");
+        testutil::git(&repo, &["git", "worktree", "add", "--quiet", "--detach", tree.to_str().unwrap()]);
+        assert!(tree.join(".harness/project.toml").is_file());
+        let task = tasks::create(
+            &tree, None, "Review the change", "", "1h", None, true,
+            &["Read the receipt"], &[], &[], Some(true),
+        ).unwrap();
+        world.home.set_more("HARNESS_NOW", "2026-12-18T10:10:00Z");
+        let check = |id: &str, cmd: &str| {
+            crate::evidence::run_recorded(
+                &project, &crate::evidence::CommandSpec::Shell(cmd.into()), "", id,
+                None, &[], false, Some(&repo),
+            ).unwrap().id
+        };
+        let old = check(&task.id, "test -d .");
+        world.home.set_more("HARNESS_NOW", "2026-12-18T10:11:00Z");
+        for (n, case) in ["wrong-task", "unbound", "failed", "old", "valid"].iter().enumerate() {
+            let event = json!({"session_id":case,"prompt":format!("Review the report {n}")});
+            world.hook("prompt", event);
+            inbox::triage(&project, &format!("M-{}", n+1), "change", &task.id, "").unwrap();
+            let first = world.hook("stop", json!({"session_id":case,
+                "last_assistant_message":"Tests pass.\n\nTODO\n1. Check the PR\n2. Check the list\n3. Check scope"}));
+            assert_eq!(first.code, 2, "{}", first.stderr);
+            assert!(first.stderr.contains(&format!("prove --task {}",task.id)), "{}", first.stderr);
+            assert!(!first.stderr.contains("harness task new"), "{}", first.stderr);
+            let receipt = match *case {
+                "wrong-task" => check("T-other", "test -d ."),
+                "unbound" => check("", "test -d ."),
+                "failed" => check(&task.id, "exit 1"),
+                "old" => old.clone(),
+                _ => check(&task.id, "test -d ."),
+            };
+            let retry = world.hook("stop", json!({"session_id":case, "stop_hook_active":true,
+                "last_assistant_message": format!("Check receipt {receipt}")}));
+            assert_eq!(retry.code, if *case == "valid" { 0 } else { 2 }, "{case}: {}", retry.stderr);
+        }
+        assert_eq!(tasks::get_focus_in(&tree), task.id);
+        assert!(tasks::get_focus_in(&repo).is_empty());
     }
 
     #[test]

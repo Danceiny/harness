@@ -555,6 +555,11 @@ claim of an outcome. An item may stay only when its line cites a blocked task (`
 request. The same wording of a claim is refused once for missing evidence; the later ones
 are counted for the record.
 
+When the current message is tied to an active task in another worktree of this repository,
+use that task ID for the follow-up check in the reporting checkout. The first refusal remembers
+the link. A later run must pass on the reporting version and belong to the same task. This does
+not move focus, close the task or transfer evidence between commits.
+
 **No task is no escape hatch.** In an initialized repository, a session with no task in hand (harness
 installed mid-session, or no task created) that stops after claiming an outcome is refused once and pointed
 at `harness task new` — a sentence is not a record. The claim's evidence ids are checked against the

@@ -3582,6 +3582,19 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![flag("held", ""), flag("missed", ""), flag("unclear", ""), opt("saw", "what was seen, with its E-… or M-…")],
             vec![text("id", "B-1")],
         );
+        entry(&mut all, "issue", "Prepare, review and publish GitHub issues.", true, vec![], vec![]);
+        entry(&mut all, "issue generate", "Render GitHub forms and Agent rules.", false, vec![flag("check", "report drift without writing")], vec![]);
+        for (name, help) in [
+            ("issue draft", "Check the whole batch and save a private review packet."),
+            ("issue review", "Record a separate review of the exact packet."),
+            ("issue publish", "Recheck, request authorization and publish or resume."),
+        ] {
+            let mut options = vec![task_opt()];
+            if name == "issue review" {
+                options.push(opt("report", "review verdict and findings JSON"));
+            }
+            entry(&mut all, name, help, false, options, vec![text("batch", "batch JSON file")]);
+        }
         entry(&mut all, "hypothesis", "What may have caused it, and what is proven.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -4066,6 +4079,7 @@ Work
   ask          what the task needs from someone else: add · send · followup · reschedule · answer · list · board
   judge        what to ask yourself at a fork, seen from your layer, and what was answered: take
   bet          what was chosen and expected, and what came of it: add · settle · list
+  issue        generate GitHub forms · draft · review · publish a checked batch
   intake       draft a task from goal · done · evidence
   decision     micro-change ledger: show · record · resolve
 

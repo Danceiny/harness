@@ -1716,6 +1716,107 @@ fn core_path_edit(
     core::edit_decision(&rule, project, tool, path, tool_input, Path::new(cwd), task)
 }
 
+/// Inspect parsed commands, never a substring of a commit message or an issue body.
+/// A direct API call with fields defaults to POST unless the caller set a method.
+fn gh_creates_issue(segment: &Segment) -> bool {
+    if segment.name() != "gh"
+        || segment
+            .args()
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "-h" | "--help"))
+    {
+        return false;
+    }
+    let mut words = segment.args().iter().map(String::as_str);
+    let mut command = None;
+    while let Some(arg) = words.next() {
+        match arg {
+            "-R" | "--repo" => {
+                words.next();
+            }
+            s if s.starts_with("-R") || s.starts_with("--repo=") => {}
+            "issue" if command.is_none() => command = Some("issue"),
+            "create" if command == Some("issue") => return true,
+            "api" if command.is_none() => break,
+            _ => return false,
+        }
+    }
+    let mut endpoint = None;
+    let mut method = None;
+    let mut body = false;
+    while let Some(arg) = words.next() {
+        match arg {
+            "-X" | "--method" => method = words.next(),
+            "-H" | "--header" | "--hostname" | "-q" | "--jq" | "-t" | "--template" | "--cache" => {
+                words.next();
+            }
+            "-f" | "-F" | "--field" | "--raw-field" | "--input" => {
+                body = true;
+                words.next();
+            }
+            s if s.starts_with("-X") => method = Some(s[2..].trim_start_matches('=')),
+            s if s.starts_with("--method=") => method = s.strip_prefix("--method="),
+            s if ["-f", "-F", "--field=", "--raw-field=", "--input="]
+                .iter()
+                .any(|prefix| s.starts_with(prefix)) =>
+            {
+                body = true
+            }
+            s if !s.starts_with('-') && endpoint.is_none() => endpoint = Some(s),
+            _ => {}
+        }
+    }
+    let path = endpoint
+        .unwrap_or("")
+        .split('?')
+        .next()
+        .unwrap_or("")
+        .trim_matches('/');
+    if path == "graphql" {
+        let mutation = |text: &str| {
+            text.match_indices("createIssue")
+                .any(|(offset, field)| text[offset + field.len()..].trim_start().starts_with('('))
+        };
+        return segment.args().iter().any(|arg| mutation(arg)) || mutation(&segment.stdin);
+    }
+    let mut parts = path.split('/');
+    matches!(
+        (
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next(),
+            parts.next()
+        ),
+        (Some("repos"), Some(_), Some(_), Some("issues"), None)
+    ) && method.map_or(body, |verb| verb.eq_ignore_ascii_case("POST"))
+}
+
+/// Both pre-tool and native permission hooks enforce the same project entry point.
+fn refuse_direct_issue(
+    run: &mut Run,
+    tool: &str,
+    input: Option<&Value>,
+    segments: &[Segment],
+) -> bool {
+    if !is_adopted(run) {
+        return false;
+    }
+    let name = tool.to_ascii_lowercase();
+    let github = name
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|part| part == "github");
+    let create = github
+        && (name.ends_with("_create_issue")
+            || (name.ends_with("_issue_write")
+                && input.and_then(|v| v.get("method")).and_then(Value::as_str) == Some("create")));
+    if create || segments.iter().any(gh_creates_issue) {
+        run.refuse(&format!("{MARK} Direct GitHub issue creation is disabled. Use harness issue publish to publish reviewed drafts."));
+        return true;
+    }
+    false
+}
+
 fn pre_tool(run: &mut Run) -> Result<()> {
     // Every tool call waits for this, and it decides before the call has done anything.
     let _reading = util::Reading::begin();
@@ -1753,6 +1854,9 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     let project = project_at(&landing);
     let told = settled(&landing, &project);
     run.project = Some(project);
+    if refuse_direct_issue(run, &tool, tool_input.as_ref(), &segments) {
+        return Ok(());
+    }
     let task = if is_adopted(run) {
         let state = load_session(run);
         session_task(run, &state)?
@@ -3524,6 +3628,9 @@ fn permission_request(run: &mut Run) -> Result<()> {
     let project = project_at(&landing);
     settled(&landing, &project)?;
     run.project = Some(project);
+    if refuse_direct_issue(run, &tool, tool_input.as_ref(), &segments) {
+        return Ok(());
+    }
     let task = if is_adopted(run) {
         let state = load_session(run);
         session_task(run, &state)?
@@ -6978,6 +7085,66 @@ mod tests {
     // --- the tool gate -----------------------------------------------------------------------------------
 
     #[test]
+    fn github_issue_gate_routes_direct_creates_to_review_in_adopted_projects() {
+        let mut world = world();
+        for payload in [
+            json!({"tool_name": "mcp__github__create_issue", "tool_input": {"title": "x"}}),
+            json!({"tool_name": "mcp__codex_apps__github_create_issue", "tool_input": {"title": "x", "body": "text"}}),
+            json!({"tool_name": "mcp__github__issue_write", "tool_input": {"method": "create"}}),
+            json!({"tool_name": "exec_command", "tool_input": {"cmd": "gh issue create --title x"}}),
+        ] {
+            let denied = world.hook_as("pre-tool", payload.clone(), "codex", &[]);
+            assert_eq!(denied.code, 2, "{payload}");
+            assert!(denied.stderr.contains("harness issue publish"));
+            let native = world.hook_as("permission-request", payload.clone(), "zcode", &[]);
+            let decision: Value = serde_json::from_str(&native.stdout).unwrap();
+            assert_eq!(decision["hookSpecificOutput"]["permissionDecision"], "deny");
+            let mut outside = payload;
+            outside["cwd"] = json!(world.dir.path());
+            assert_eq!(world.hook_as("pre-tool", outside, "codex", &[]).code, 0);
+        }
+        for (tool, method) in [
+            ("mcp__github__issue_write", "update"),
+            ("mcp__gitlab__create_issue", "create"),
+        ] {
+            let payload = json!({"tool_name":tool,"tool_input":{"method":method}});
+            assert_eq!(world.hook_as("pre-tool", payload, "codex", &[]).code, 0);
+        }
+    }
+
+    #[test]
+    fn github_issue_gate_distinguishes_creation_from_reads_updates_and_quotes() {
+        let _home = Home::new("issue-gate-");
+        let creates = |cmd| auth::read(cmd, "/").iter().any(gh_creates_issue);
+        for cmd in [
+            "gh -R owner/repo issue create",
+            "echo hi && bash -c 'gh issue --repo x/y create'",
+            "gh api -X POST /repos/{owner}/{repo}/issues",
+            "gh api repos/x/y/issues -f title=test",
+            "gh api --input payload.json repos/x/y/issues",
+            "gh api --method=POST repos/x/y/issues/",
+            "gh api graphql -f 'query=mutation {createIssue(input: $issue) { issue { id } }}'",
+        ] {
+            assert!(creates(cmd), "{cmd}");
+        }
+        for cmd in [
+            "gh issue list",
+            "gh issue create --help",
+            "gh issue view create",
+            "gh pr create",
+            "echo 'gh issue create'",
+            "harness issue publish",
+            "gh api repos/x/y/issues",
+            "gh api repos/x/y/issues -XGET -f state=open",
+            "gh api --method GET repos/x/y/issues -f state=open",
+            "gh api -X POST repos/x/y/issues/1/comments -f body=test",
+            "gh api -X PATCH repos/x/y/issues/1 -f title=x",
+        ] {
+            assert!(!creates(cmd), "{cmd}");
+        }
+    }
+
+    #[test]
     fn ordinary_work_passes_without_a_word_or_a_record() {
         let mut world = world();
         let file = world.repo().join("app.txt");
@@ -6985,7 +7152,7 @@ mod tests {
             json!({"tool_name": "Bash", "tool_input": {"command": "make test"}}),
             json!({"tool_name": "Edit", "tool_input": {"file_path": file.to_string_lossy()}}),
             json!({"tool_name": "Read", "tool_input": {"file_path": "/etc/hosts"}}),
-            json!({"tool_name": "mcp__github__create_issue", "tool_input": {"title": "x"}}),
+            json!({"tool_name": "mcp__github__get_issue", "tool_input": {"issue_number": 1}}),
         ] {
             let outcome = world.hook_as("pre-tool", payload, "codex", &[]);
             assert_eq!(

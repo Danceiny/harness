@@ -89,9 +89,12 @@ pub fn sync_github(binary: &Path) -> bool {
     let Ok(reply) = run(binary, ANYWHERE, SYNC_GITHUB, None, None, None) else {
         return false;
     };
-    reply.success && serde_json::from_str::<Value>(&reply.stdout).is_ok_and(|result| {
-        result["integrated"].as_array().is_some_and(|ids| !ids.is_empty())
-    })
+    reply.success
+        && serde_json::from_str::<Value>(&reply.stdout).is_ok_and(|result| {
+            result["integrated"]
+                .as_array()
+                .is_some_and(|ids| !ids.is_empty())
+        })
 }
 
 /// Evidence belongs to a project, and the CLI knows the project by where it runs: `root` is the task's.
@@ -172,11 +175,13 @@ pub fn continue_task(binary: &Path, id: &str, revision: &str) -> Result<Value, P
     }
     let args = ["delegate", "--quiet", "--task", id];
     let result = run(binary, ANYWHERE, &args, None, None, Some(revision))?;
-    if !result.success { return Err(result.problem()); }
-    serde_json::from_str::<Value>(&result.stdout).ok()
+    if !result.success {
+        return Err(result.problem());
+    }
+    serde_json::from_str::<Value>(&result.stdout)
+        .ok()
         .filter(|v| v["status"].is_string())
         .ok_or_else(|| failed("No agent report returned"))
-
 }
 
 pub fn impact(binary: &Path, days: u32, usage: bool) -> Result<Value, Problem> {
@@ -184,8 +189,17 @@ pub fn impact(binary: &Path, days: u32, usage: bool) -> Result<Value, Problem> {
         return Err(failed("Unknown reporting period"));
     }
     let view = format!("{}{days}", if usage { "usage" } else { "impact" });
-    let result = run(binary, ANYWHERE, &["board", "--json"], None, Some(&view), None)?;
-    if !result.success { return Err(result.problem()); }
+    let result = run(
+        binary,
+        ANYWHERE,
+        &["board", "--json"],
+        None,
+        Some(&view),
+        None,
+    )?;
+    if !result.success {
+        return Err(result.problem());
+    }
     let value: Value = serde_json::from_str(&result.stdout).map_err(|e| failed(e.to_string()))?;
     if value["schema"] != "harness.impact/v1" || value["days"] != days {
         return Err(failed("Unexpected impact report"));
@@ -196,7 +210,9 @@ pub fn impact(binary: &Path, days: u32, usage: bool) -> Result<Value, Problem> {
 /// Same bounded child process and pipe handling as the bundled CLI.
 pub fn local_json(binary: &Path, args: &[&str]) -> Result<Value, Problem> {
     let out = run(binary, ANYWHERE, args, None, None, None)?;
-    if !out.success { return Err(failed("Orca command failed")); }
+    if !out.success {
+        return Err(failed("Orca command failed"));
+    }
     serde_json::from_str(&out.stdout).map_err(|_| failed("Invalid Orca reply"))
 }
 
@@ -352,9 +368,17 @@ fn run_shown(
         if let Some(home) = std::env::var_os("HOME") {
             dirs.push(PathBuf::from(home).join(".local/bin"));
         }
-        dirs.extend([PathBuf::from("/opt/homebrew/bin"), PathBuf::from("/usr/local/bin")]);
-        dirs.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).filter(|p| p.is_absolute()));
-        if let Ok(path) = std::env::join_paths(dirs) { command.env("PATH", path); }
+        dirs.extend([
+            PathBuf::from("/opt/homebrew/bin"),
+            PathBuf::from("/usr/local/bin"),
+        ]);
+        dirs.extend(
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+                .filter(|p| p.is_absolute()),
+        );
+        if let Ok(path) = std::env::join_paths(dirs) {
+            command.env("PATH", path);
+        }
     }
     command.env("HARNESS_UPDATE", "off");
     if args[0] == "board" {
@@ -492,17 +516,26 @@ mod tests {
 
     #[test]
     fn sync_only_requests_a_refresh_for_a_successful_change() {
-        let changed = cli("changed", r#"
+        let changed = cli(
+            "changed",
+            r#"
             test "$*" = 'task sync-github' || exit 1
             test "$GH_PROMPT_DISABLED" = 1 || exit 1
             test -z "$HARNESS_DESKTOP_CONTINUE$HARNESS_HUMAN_CHANNEL" || exit 1
             case ":$PATH:" in *:/opt/homebrew/bin:*) ;; *) exit 1;; esac
             echo '{"integrated":["T-272"]}'
-        "#);
+        "#,
+        );
         assert!(sync_github(&changed));
-        assert!(!sync_github(&cli("unchanged", r#"echo '{"integrated":[]}'"#)));
+        assert!(!sync_github(&cli(
+            "unchanged",
+            r#"echo '{"integrated":[]}'"#
+        )));
         assert!(!sync_github(&cli("broken", "echo bad")));
-        assert!(!sync_github(&cli("partial", r#"echo '{"integrated":["T-272"]}'; exit 1"#)));
+        assert!(!sync_github(&cli(
+            "partial",
+            r#"echo '{"integrated":["T-272"]}'; exit 1"#
+        )));
     }
 
     #[test]

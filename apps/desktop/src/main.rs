@@ -106,11 +106,23 @@ fn continue_task(app: AppHandle, id: String, revision: String) -> Result<Value, 
     {
         let desk = app.state::<Desk>();
         let shown = desk.lock();
-        if shown.recent.as_ref().is_some_and(|(_, r)| r.problem.is_some())
-            || !shown.board["open"].as_array().into_iter().flatten().any(|row|
-                row["id"] == id && row["next_action"] == "check" && row["block_revision"] == revision)
+        if shown
+            .recent
+            .as_ref()
+            .is_some_and(|(_, r)| r.problem.is_some())
+            || !shown.board["open"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|row| {
+                    row["id"] == id
+                        && row["next_action"] == "check"
+                        && row["block_revision"] == revision
+                })
         {
-            return Err(harness::failed("Task changed. Refresh and select it again."));
+            return Err(harness::failed(
+                "Task changed. Refresh and select it again.",
+            ));
         }
     }
     let result = harness::continue_task(&binary()?, &id, &revision);
@@ -156,14 +168,26 @@ fn accept(app: AppHandle, step: harness::Step) -> Result<Value, Problem> {
 #[tauri::command(async)]
 fn check_merge(app: AppHandle, id: String, revision: String, number: u32) -> Option<Value> {
     let board = app.state::<Desk>().lock().board.clone();
-    let row = board["open"].as_array()?.iter().find(|r|
-        r["id"] == id && r["block_revision"] == revision && !revision.is_empty())?;
-    let block = if row["blocked"].is_null() { &row["previous_block"] } else { &row["blocked"] };
-    let mentioned = [&row["title"], &block["need"], &block["reason"]].into_iter()
-        .filter_map(Value::as_str).any(|s| s.split(|c:char| !c.is_ascii_digit())
-            .any(|n| n.parse::<u32>().ok() == Some(number)));
-    if !mentioned || number == 0 { return None; }
-    merge::lookup(&board,row,number)
+    let row = board["open"]
+        .as_array()?
+        .iter()
+        .find(|r| r["id"] == id && r["block_revision"] == revision && !revision.is_empty())?;
+    let block = if row["blocked"].is_null() {
+        &row["previous_block"]
+    } else {
+        &row["blocked"]
+    };
+    let mentioned = [&row["title"], &block["need"], &block["reason"]]
+        .into_iter()
+        .filter_map(Value::as_str)
+        .any(|s| {
+            s.split(|c: char| !c.is_ascii_digit())
+                .any(|n| n.parse::<u32>().ok() == Some(number))
+        });
+    if !mentioned || number == 0 {
+        return None;
+    }
+    merge::lookup(&board, row, number)
 }
 
 /// Present the bundled, fixed opt-in prompt. Only a human at their terminal can register a channel.
@@ -174,13 +198,19 @@ fn setup_approvals() -> Result<(), Problem> {
         let path = std::env::current_exe().map_err(|e| harness::failed(e.to_string()))?;
         if let Some(contents) = path.parent().and_then(|p| p.parent()) {
             let script = contents.join("Resources/EnableApprovals.command");
-            if script.is_file() && std::process::Command::new("/usr/bin/open")
-                .arg(&script).status().is_ok_and(|s| s.success()) {
+            if script.is_file()
+                && std::process::Command::new("/usr/bin/open")
+                    .arg(&script)
+                    .status()
+                    .is_ok_and(|s| s.success())
+            {
                 return Ok(());
             }
         }
     }
-    Err(harness::failed("Run harness auth channel desktop in your terminal."))
+    Err(harness::failed(
+        "Run harness auth channel desktop in your terminal.",
+    ))
 }
 
 #[tauri::command(async)]
@@ -310,7 +340,8 @@ fn open(app: &AppHandle, task: Option<&str>) {
 /// Network work never holds the desk lock. Wait after each run so slow checks cannot overlap.
 fn sync_github(changed: mpsc::Sender<()>) {
     loop {
-        if harness::find().as_deref().is_some_and(harness::sync_github) && changed.send(()).is_err() {
+        if harness::find().as_deref().is_some_and(harness::sync_github) && changed.send(()).is_err()
+        {
             return;
         }
         std::thread::sleep(Duration::from_secs(300));
@@ -351,37 +382,50 @@ fn take_task_link(app: AppHandle) -> Option<String> {
     app.state::<TaskLink>().0.lock().ok()?.take()
 }
 
-fn on_board(app:&AppHandle, id:&str, open_only:bool) -> Result<String,String> {
-    let desk=app.state::<Desk>();
-    let shown=desk.lock();
-    if shown.recent.as_ref().is_none_or(|(_,r)|r.problem.is_some()) {
+fn on_board(app: &AppHandle, id: &str, open_only: bool) -> Result<String, String> {
+    let desk = app.state::<Desk>();
+    let shown = desk.lock();
+    if shown
+        .recent
+        .as_ref()
+        .is_none_or(|(_, r)| r.problem.is_some())
+    {
         return Err("stale".into());
     }
-    ["open","closed"].into_iter().filter(|k|!open_only || *k=="open")
-        .flat_map(|k|shown.board[k].as_array().into_iter().flatten())
-        .find(|t|t["id"]==id)
-        .and_then(|t|t["root"].as_str()).map(str::to_owned)
-        .ok_or_else(||"stale".into())
+    ["open", "closed"]
+        .into_iter()
+        .filter(|k| !open_only || *k == "open")
+        .flat_map(|k| shown.board[k].as_array().into_iter().flatten())
+        .find(|t| t["id"] == id)
+        .and_then(|t| t["root"].as_str())
+        .map(str::to_owned)
+        .ok_or_else(|| "stale".into())
 }
 
 #[tauri::command(async)]
-fn orca_chats(app: AppHandle, id:String) -> Result<Value,String> {
-    orca::list(&on_board(&app,&id,false)?)
+fn orca_chats(app: AppHandle, id: String) -> Result<Value, String> {
+    orca::list(&on_board(&app, &id, false)?)
 }
 
 #[tauri::command(async)]
-fn orca_read(app: AppHandle, id:String, session:String, tree:String) -> Result<Value,String> {
-    on_board(&app,&id,false)?;
-    orca::read(&session,&tree)
+fn orca_read(app: AppHandle, id: String, session: String, tree: String) -> Result<Value, String> {
+    on_board(&app, &id, false)?;
+    orca::read(&session, &tree)
 }
 
 #[tauri::command(async)]
-fn orca_send(app: AppHandle, id:String, session:String, tree:String, text:String, direct:Option<bool>) -> Result<(),String> {
-    let direct=direct.unwrap_or(false);
-    let root=on_board(&app,&id,direct)?;
-    orca::send(&session,&tree,&text,direct.then_some(root.as_str()))
+fn orca_send(
+    app: AppHandle,
+    id: String,
+    session: String,
+    tree: String,
+    text: String,
+    direct: Option<bool>,
+) -> Result<(), String> {
+    let direct = direct.unwrap_or(false);
+    let root = on_board(&app, &id, direct)?;
+    orca::send(&session, &tree, &text, direct.then_some(root.as_str()))
 }
-
 
 fn main() {
     tauri::Builder::default()
@@ -452,11 +496,18 @@ fn main() {
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { ref urls } = _event {
                 for url in urls {
-                    if url.scheme() != "harness-desk" || url.host_str() != Some("task") { continue; }
-                    let id=url.path().trim_start_matches('/');
-                    if id.starts_with("T-") && id.len()<=256 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) {
+                    if url.scheme() != "harness-desk" || url.host_str() != Some("task") {
+                        continue;
+                    }
+                    let id = url.path().trim_start_matches('/');
+                    if id.starts_with("T-")
+                        && id.len() <= 256
+                        && id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                    {
                         if let Ok(mut pending) = _app.state::<TaskLink>().0.lock() {
-                            *pending=Some(id.to_owned());
+                            *pending = Some(id.to_owned());
                         }
                         open(_app, None);
                         let _ = _app.emit("open-task-link", ());

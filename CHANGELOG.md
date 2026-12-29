@@ -7,6 +7,25 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A worktree made earlier in the same second as your last message is no longer taken for the session's.** <!-- cli fix worktree-same-second -->
+  The time of that message was kept to the second, so a worktree made just before it, in that same second, read as
+  made after it and was removed when the session ended. harness now keeps that moment as precisely as the file
+  system writes times.
+- **An answer typed alone in Orca counts, though Orca writes its own context in front of it (Refs [#404](https://github.com/Danceiny/harness/issues/404)).** <!-- cli fix orca-context-answer -->
+  Both fixes for #404 read a client's context as whole blocks with a tag (`<environment_context>…</environment_context>`).
+  Orca marks its own lines with `[Orca: ` and quotes everything else — an item's title, a pull request's, a memory
+  note, a file — between a line of `<` and a line of `>` of the same width. None of that is a block, so a lone
+  `approve R-…` behind it was refused as "not a message of its own", and the owner's own answer to
+  `R-20261229-12630c` did not count on 2026-12-29. Orca's context is now read as the client's: its own lines, the
+  blocks that hang from them, and nothing else. Only the notes harness knows are read so: Orca marks a teammate's
+  message the same way, and that line, like any line not listed, refuses the answer. A block is wider than the
+  longest run of `>` in what it quotes, so
+  quoted text cannot close its own block and write an answer outside it. The answer is still the whole last line,
+  with a blank line in front of it, and a word of the human's own beside it still refuses. Orca's own lines read
+  as a project rule ("Check it there before acting, and read a PR's state and checks"), which held back the filing
+  of an answer after it had been decided and lost the note saying so; an answer the hook read is now filed as the
+  decision it is, and the agent is not sent looking for a rule. The message of that day, as the session transcript
+  holds it, is one test; forged answers quoted in every position of a block are another.
 - **What past sessions are worth remembering.** `harness session distill` has the scribe's model read digests of them <!-- cli feature session-distill -->
   and propose lessons and memories; `harness session keep` is where you decide. It sends what you said and how each
   turn ended, never the transcript, without what looks like a secret, and only after your yes, which is for that very

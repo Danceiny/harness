@@ -46,7 +46,7 @@ harness relation assess --id L-example --outcome check --version 2 --environment
 harness relation waits --task T-example
 ```
 
-Use actual observation and task IDs from the output. A question creates no repair task. The receiver lists requests with `harness relation waits`, then uses `harness relation reply --id REQUEST --verdict clear --version 2 --environment test --result "parser verified"` after checking compatibility. `unknown` and `affected` keep the step waiting. A matching `clear` or a repair's `fixed` response releases that dependency for local verification. A withdrawn request cannot release a step.
+Use actual observation and task IDs from the output. A question creates no repair task. The receiver lists requests with `harness relation waits`, then uses `harness relation reply --id REQUEST --verdict clear --version 2 --environment test --result "parser verified"` after checking compatibility. `unknown` and `affected` keep the step waiting. A matching `clear` or a repair's `fixed` response releases that dependency for local verification. A withdrawn request cannot release a step. To replace it, submit a fresh request of the same kind for the same goal and scope. Repeating a different request on that step cannot replace it. A changed checkout revision or withdrawn observation requires reassessment.
 
 For a direct conclusion, bind an actual check to the current task, observation, revision printed by trace, version, environment and outcome. For example, substitute the real identifiers and the project's compatibility test below. The test must establish the stated outcome, including for a test that reproduces a failure.
 
@@ -55,9 +55,11 @@ harness prove --on relation=L-example --on revision=REV --on version=2 --on envi
 harness relation assess --id L-example --version 2 --environment test --outcome contract --evidence E-example --step remove-fee --goal 'Accept orders without cancelFee'
 ```
 
-`clear` ends a path. `propagate` continues the investigation. Use `contract` for an established incompatibility or `runtime` for an observed failure. Either submits a repair to the designated receiver. Use one request per independently testable result. Match project, resource, consumer version, environment and goal. Reuse the same goal wording across sources. A lost receipt must lead back to the reserved task number. Each source still needs its own acceptance.
+`clear` ends a path. `propagate` continues the investigation. Use `contract` for an established incompatibility or `runtime` for an observed failure. Either submits a repair to the designated receiver. Use one request per independently testable result. Match project, component, resource, consumer version, environment and goal. Reuse the same goal wording across sources. A lost receipt must lead back to the reserved task number. The `accepted` receipt carries the shared dispatch ID. It does not release a waiting step. Each source still needs its own acceptance. A new request after the receiving task ends opens a new round.
 
 When the receiver is offline, keep working on independent steps. Freeze a receiver with `harness relation route --target git:example.test/orders/front --member freeze --epoch 1` before a handoff. An unreachable old node does not authorize a replacement.
+
+Automatic contract hints cover selected syntax in bounded diffs of tracked files. Check untracked or large changes manually. Sharing uses direct per-project snapshots of at most 8 MiB. An offline copy can remain readable until expiry, at most one day.
 
 ## Move the receiving node
 

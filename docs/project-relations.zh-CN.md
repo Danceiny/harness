@@ -48,7 +48,7 @@ harness relation assess --id L-example --outcome check --version 2 --environment
 harness relation waits --task T-example
 ```
 
-示例中的观察号、任务号需要替换为实际输出。协查本身不创建修复任务。接收方用 `harness relation waits` 查看请求，核实兼容后可用 `harness relation reply --id REQUEST --verdict clear --version 2 --environment test --result "解析通过"` 按范围答复。`unknown` 和 `affected` 保持等待。匹配的 `clear` 或修复后的 `fixed` 解除对应依赖，发起方仍要验收。撤回的请求不会唤醒步骤。
+示例中的观察号、任务号需要替换为实际输出。协查本身不创建修复任务。接收方用 `harness relation waits` 查看请求，核实兼容后可用 `harness relation reply --id REQUEST --verdict clear --version 2 --environment test --result "解析通过"` 按范围答复。`unknown` 和 `affected` 保持等待。匹配的 `clear` 或修复后的 `fixed` 解除对应依赖，发起方仍要验收。撤回的请求不会唤醒步骤。需为同一范围、目标和请求类型重新发起协查或修复。重试同一步骤的其他请求不能解除等待。工作区修订变化或观察撤回后需要重新评估。
 
 直接作出结论时，应把真实检查绑定到当前任务、观察、追查输出的修订、版本、环境和结论。将下面的示例命令换成项目实际的兼容性检查。复现故障时，检查应当断言故障确实发生。
 
@@ -57,7 +57,9 @@ harness prove --on relation=L-example --on revision=REV --on version=2 --on envi
 harness relation assess --id L-example --version 2 --environment test --outcome contract --evidence E-example --step remove-fee --goal '订单解析兼容缺少取消费的响应'
 ```
 
-`clear` 结束本条路径，`propagate` 继续追查下游。明确的契约冲突用 `contract`，实际运行故障用 `runtime`，两者都会向指定节点提交修复请求。每次请求描述一项可独立验收的结果。按项目、组件、资源、版本、环境和目标匹配，多个来源应使用一致的目标表述。回执丢失后重试沿用预留任务号。每个来源单独验收。
+`clear` 结束本条路径，`propagate` 继续追查下游。明确的契约冲突用 `contract`，实际运行故障用 `runtime`，两者都会向指定节点提交修复请求。每次请求描述一项可独立验收的结果。按项目、组件、资源、版本、环境和目标匹配，多个来源应使用一致的目标表述。回执丢失后重试沿用预留任务号。接单回执 `accepted` 携带共享派发编号。收到回执时步骤仍需等待，每个来源单独验收。接单任务终结后，新的请求会开启新一轮工作。
+
+自动识别只覆盖受支持的字段写法和限定范围内的 Git 已跟踪文件差异。未跟踪文件和大规模改动需要另行检查。成员直连同步的单项目快照上限为 8 MiB，离线副本到期前仍可能可读，最长一天。
 
 ## 移交接单节点
 

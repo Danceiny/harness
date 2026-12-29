@@ -280,19 +280,22 @@ impl Book {
             kind,
             target: target(project, data)?,
         };
+        // A retry is a read. In particular it must not acknowledge or replace
+        // another obligation on the same step, regardless of insertion order.
+        if let Some(old) = self.outgoing.iter().find(|w| {
+            !w.cancelled
+                && w.task == task
+                && w.step == step
+                && w.fact == fact
+                && w.revision == revision
+                && w.evidence == evidence
+                && w.request.kind == request.kind
+                && w.request.target == request.target
+        }) {
+            return Ok(old.clone());
+        }
         for wait in &mut self.outgoing {
-            if wait.task != task || wait.step != step {
-                continue;
-            }
-            if wait.cancelled {
-                // An explicit withdrawal cannot count as a successful answer.
-                // A replacement request can take over the same obligation.
-                if wait.withdrawn && (wait.fact == fact || wait.request.target == request.target) {
-                    wait.withdrawn = false;
-                }
-                continue;
-            }
-            if wait.fact != fact {
+            if wait.task != task || wait.step != step || wait.cancelled || wait.fact != fact {
                 continue;
             }
             // A confirmed repair supersedes a question about the same observation,
@@ -306,12 +309,6 @@ impl Book {
             }
             if wait.request.target != request.target {
                 continue;
-            }
-            if wait.request.kind == request.kind
-                && wait.evidence == evidence
-                && wait.revision == revision
-            {
-                return Ok(wait.clone());
             }
             // A new observation for the exact same obligation replaces the old one.
             // An inquiry cannot dispose of an outstanding repair.
@@ -331,6 +328,17 @@ impl Book {
             withdrawn: false,
             answer: Answer::default(),
         };
+        // Only a fresh request for the exact same work can take over a
+        // withdrawn obligation. No prior answer is transferred to the new id.
+        for prior in self.outgoing.iter_mut().filter(|w| {
+            w.withdrawn
+                && w.task == wait.task
+                && w.step == wait.step
+                && w.request.target == wait.request.target
+                && w.request.kind == wait.request.kind
+        }) {
+            prior.withdrawn = false;
+        }
         self.outgoing.push(wait.clone());
         Ok(wait)
     }
@@ -876,10 +884,11 @@ pub(crate) fn pending(home: &Path, task: &str) -> Result<Vec<String>> {
         .iter()
         .filter(|w| {
             w.task == task
-                && !w.cancelled
-                && (stale.contains(&w.request.id)
-                    || !w.answer.resolved()
-                    || !authorized(home, &book, w))
+                && (w.withdrawn
+                    || (!w.cancelled
+                        && (stale.contains(&w.request.id)
+                            || !w.answer.resolved()
+                            || !authorized(home, &book, w))))
         })
         .map(|w| {
             format!(
@@ -888,8 +897,10 @@ pub(crate) fn pending(home: &Path, task: &str) -> Result<Vec<String>> {
                 w.request.id,
                 w.request.target.version,
                 w.request.target.environment,
-                if stale.contains(&w.request.id) {
-                    "observation or revision changed; reassess or cancel the obsolete request"
+                if w.withdrawn {
+                    "withdrawn; reassess the same obligation before resuming"
+                } else if stale.contains(&w.request.id) {
+                    "observation or revision changed; reassess this obligation"
                 } else if w.answer.verdict == "affected" {
                     "confirmed impact needs a repair"
                 } else {
@@ -908,7 +919,7 @@ pub(crate) fn summary(home: &Path, task: &str) -> String {
     let steps: Vec<_> = book
         .outgoing
         .iter()
-        .filter(|w| w.task == task && !w.cancelled)
+        .filter(|w| w.task == task && (!w.cancelled || w.withdrawn))
         .take(5)
         .map(|w| {
             let ready = resumed(home, &book, w, &stale);
@@ -916,7 +927,9 @@ pub(crate) fn summary(home: &Path, task: &str) -> String {
                 "{} ({}) {}",
                 w.step,
                 w.request.id,
-                if ready {
+                if w.withdrawn || stale.contains(&w.request.id) {
+                    "reassess before resuming"
+                } else if ready {
                     "can resume; verify locally"
                 } else if w.answer.verdict == "affected" {
                     "affected; investigate repair"

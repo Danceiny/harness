@@ -460,3 +460,61 @@ fn explicit_withdrawal_is_not_a_reply_for_a_sibling_on_the_same_step() {
     assert!(!summary(&ada, "T-source").contains("can resume"));
     assert_eq!(show(&ada, "T-source").unwrap()[0]["resumed"], false);
 }
+
+#[test]
+fn replaying_a_sibling_in_either_order_cannot_replace_a_withdrawal() {
+    let (_h, front, _, _) = setup();
+    let root = paths::require_project(None, true).unwrap().root;
+    let task = tasks::create(
+        &root,
+        Some(&root),
+        "Review scopes",
+        "verify",
+        "",
+        None,
+        true,
+        &["check"],
+        &[],
+        &[],
+        Some(false),
+    )
+    .unwrap();
+    for (step, goals) in [("one", ["A", "B"]), ("two", ["B", "A"])] {
+        let ask = |goal: &str| {
+            command(
+                "request",
+                &json!({"project":TARGET,"task":task.id,"step":step,"goal":goal,
+        "kind":"check","version":"v3","environment":"uat","resource":"cancelFee"}),
+            )
+            .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let ids = goals.map(ask);
+        let a = &ids[usize::from(goals[0] == "B")];
+        let b = &ids[usize::from(goals[0] == "A")];
+        command("reply", &reply(b, "clear")).unwrap();
+        command("cancel", &json!({"id":a})).unwrap();
+        assert_eq!(&ask("B"), b);
+        let view = show(&front, &task.id).unwrap();
+        assert_eq!(
+            view.as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["id"] == b.as_str())
+                .unwrap()["resumed"],
+            false
+        );
+        assert!(pending(&front, &task.id)
+            .unwrap()
+            .iter()
+            .any(|line| line.contains(a)));
+        assert!(summary(&front, &task.id).contains("reassess before resuming"));
+        let fresh = ask("A");
+        assert_ne!(fresh, *a);
+        assert_eq!(pending(&front, &task.id).unwrap().len(), 1);
+        command("reply", &reply(&fresh, "clear")).unwrap();
+        assert!(pending(&front, &task.id).unwrap().is_empty());
+    }
+}

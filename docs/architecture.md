@@ -288,7 +288,8 @@ The [task plan](planning.md) keeps reviewed Markdown separate from generated acc
 **Decision.** `harness task move --here` (`moves.rs`) gives a started task to the checkout it runs in. It takes no
 commit: the work starts at the merge base with the default branch; for a branch that was merged, at the merge base
 with the side it was merged into. The old measure stays whole in `moves`. What no longer counts is named and takes
-`--why`. A repository the task had changed is not reported as untouched after the move (`Baseline::begun`).
+`--why` (`moves/behind.rs`). A repository the task had changed is not reported as untouched after the move
+(`Baseline::begun`).
 
 **Why.** A task's directory and start were fixed when it was made. One made in the main checkout and worked on in a
 worktree answered for everything others merged meanwhile: more than two thousand files in one case, and five items
@@ -302,10 +303,12 @@ that nobody could turn green. Three smaller changes were weighed:
 
 So it is a command, and the places where the symptom shows point to it.
 
-**Cost.** Git does not say whose a commit is. Which ones were made in a checkout is read from that checkout's own
-log of `HEAD`. What may be the task's own is named and takes a reason, and a person reads it when the task closes.
-What others landed is only counted. A task that moves to the default branch itself starts where it began, so what
-others merged since counts there again.
+**Cost.** Git does not say whose a commit is. That is read from the log of `HEAD` that every checkout keeps: a commit
+counts as somebody else's only where the log says, in git's own words, that it came in. Everything else is named: also
+what a tool writes there in its own words, and all of it where the log was cut short. So a reason is asked for too
+often rather than too seldom, and a person reads it when the task closes. Whoever writes into git's own files can still
+mislead it. A task that moves to the default branch itself starts where it began, so what others merged since counts
+there again.
 
 ### The checkout is read from files, and a silent git is an error
 

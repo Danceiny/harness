@@ -7,6 +7,15 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A started task can go to the checkout its work is in.** <!-- cli feature task-move-checkout -->
+  A task made in the main checkout and worked on in a worktree was held to everything others merged meanwhile and
+  left uncommitted there: more than two thousand files in one case, and it could not close. `harness task move --here`,
+  run in the worktree, has it checked there, from the commit where its branch left the default branch. It is no way
+  around a check. It goes only to a checkout of the same repository and takes no commit from anybody. What the task was
+  measured from stays on its record. Files and commits that may be its own and no longer count are named, and take a
+  reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus`,
+  `harness dod check` and a refused stop now say when a task is checked in another checkout than yours
+  ([how it works](docs/concepts.md#task)).
 
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
@@ -48,15 +57,6 @@ All notable changes to this project are recorded here. The format follows
     budget cut to 25 seconds so a hang names itself, 24 rounds gave 17 green, 4 red on the stale assertion
     and 3 red on the withdrawal. The gate on this branch: `unit tests: 2093 of 2093; parts: 118, 0 failed`.
 
-- **A started task can go to the checkout its work is in.** <!-- cli feature task-move-checkout -->
-  A task made in the main checkout and worked on in a worktree was held to everything others merged meanwhile and
-  left uncommitted there: more than two thousand files in one case, and it could not close. `harness task move --here`,
-  run in the worktree, has it checked there, from the commit where its branch left the default branch. It is no way
-  around a check. It goes only to a checkout of the same repository and takes no commit from anybody. What the task was
-  measured from stays on its record. Files and commits that may be its own and no longer count are named, and take a
-  reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus`,
-  `harness dod check` and a refused stop now say when a task is checked in another checkout than yours
-  ([how it works](docs/concepts.md#task)).
 - **The golden case for the coding playbook was not re-recorded when a line was added to it.**
   `make verify` was red on `main`: `report/playbook-show` records what `harness playbook coding`
   prints, and the anti-pattern line about `| tail` changed it. The line reached `main` without a

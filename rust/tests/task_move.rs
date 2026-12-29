@@ -2,7 +2,7 @@
 //! it counts its own change and nobody else's, and moving it is no way past a check.
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
 use serde_json::{json, Value};
@@ -343,7 +343,7 @@ fn the_move_shows_wherever_the_task_is_looked_at_and_when_it_closes() {
     world.write("feat/retry.txt", "retry\n");
     world.commit("feat", "Add retry");
     world.git("feat", &["push", "-q", "-u", "origin", "feat"]);
-    world.verdicts("repo");
+    world.harness("s1", "repo", &["dod", "check"]);
     world.ok(
         "feat",
         &[
@@ -376,10 +376,17 @@ fn the_move_shows_wherever_the_task_is_looked_at_and_when_it_closes() {
         "dod check",
         &world.harness("s1", "feat", &["dod", "check"]).1,
     );
-    shows("task show", &world.ok("feat", &["task", "show"]));
-    let (_, checked) = world.harness("s1", "feat", &["dod", "check", "--json"]);
-    let checked: Value = serde_json::from_str(&checked[checked.find('{').unwrap()..]).unwrap();
-    assert_eq!(checked["moves"], world.record(&task)["moves"]);
+    // The history says it too: this is the line of its own.
+    let shown = world.ok("feat", &["task", "show"]);
+    let line = shown.lines().find(|line| line.starts_with("Moved: "));
+    shows("task show", line.unwrap_or_else(|| panic!("{shown}")));
+    let for_a_program = |what: &str| {
+        let check = ["dod", "check", "-t", &task, "--json"];
+        let (_, checked) = world.harness("s1", "feat", &check);
+        let checked: Value = serde_json::from_str(&checked[checked.find('{').unwrap()..]).unwrap();
+        assert_eq!(checked["moves"], world.record(&task)["moves"], "{what}");
+    };
+    for_a_program("open");
 
     world.ok(
         "feat",
@@ -397,6 +404,11 @@ fn the_move_shows_wherever_the_task_is_looked_at_and_when_it_closes() {
     );
     assert!(closed.contains("DONE"), "{closed}");
     shows("done", &closed);
+    shows(
+        "dod check, once it is closed",
+        &world.ok("feat", &["dod", "check", "-t", &task]),
+    );
+    for_a_program("closed");
 
     // What it was closed on is not changed afterwards.
     let record = world.record(&task);
@@ -496,32 +508,49 @@ fn the_session_that_moved_its_task_is_still_held_by_it_where_it_stops() {
     assert_eq!(world.stop("s1", "repo").status.code(), Some(0));
 }
 
-/// What the human was asked in the old checkout is still not answered, and what the human said there still not
-/// taken in.
+/// What the human was asked in the old checkout is still not answered, what the human said there still not taken
+/// in, and what was started there still not given back: also where the branch gives the project another name.
 #[test]
-fn what_nobody_has_answered_moves_with_the_task() {
+fn what_is_still_open_moves_with_the_task() {
     let world = World::new("asked", "true");
-    world.task();
+    let task = world.task();
     let asked = ["auth", "request", "money", "--what", "Buy a bigger machine"];
     let (code, said) = world.harness("s1", "repo", &asked);
     assert_eq!(code, 3, "{said}");
+    world.write("scratch/data.txt", "x\n");
+    let scratch = world.at("scratch").to_string_lossy().into_owned();
+    world.ok("repo", &["lease", "add", "path", &scratch]);
     world.hook("prompt", "s1", "repo", "Log every retry too");
     world.hook("prompt", "s2", "repo", "Something for somebody else");
+    world.hook("prompt", "", "repo", "Nobody knows whom this was for");
+    let open = ["approvals", "inbox", "leases"];
     let before = world.verdicts("repo");
-    assert_eq!(before("approvals"), "fail");
-    assert_eq!(before("inbox"), "fail");
+    assert_eq!(open.map(&before), ["fail"; 3]);
+
     world.worktree("feat");
-    world.ok("feat", &["task", "move", "--here"]);
-    let after = world.verdicts("feat");
-    assert_eq!(after("approvals"), "fail");
-    assert_eq!(after("inbox"), "fail");
-    let triage = ["inbox", "triage", "M-1", "--kind", "question"];
-    world.ok("feat", &triage);
-    assert_eq!(
-        world.verdicts("feat")("inbox"),
-        "pass",
-        "the other is not its own"
+    let settings = fs::read_to_string(world.at("feat/.harness/project.toml")).unwrap();
+    let named = settings.replacen("id = \"demo\"", "id = \"another\"", 1);
+    assert_ne!(named, settings);
+    world.write("feat/.harness/project.toml", &named);
+    world.commit("feat", "Name it anew");
+    world.ok("feat", &["task", "move", &task, "--here"]);
+    assert_eq!(open.map(world.verdicts("feat")), ["fail"; 3]);
+
+    // What is said there from now on, and what was said to somebody else, is not for this task.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    world.hook("prompt", "", "repo", "Said since");
+    for (message, then) in [("M-1", "fail"), ("M-3", "pass")] {
+        world.ok("feat", &["inbox", "triage", message, "--kind", "question"]);
+        assert_eq!(world.verdicts("feat")("inbox"), then, "after {message}");
+    }
+    // The way out that the item names does get rid of it.
+    let (_, said) = world.harness("s1", "feat", &["dod", "check"]);
+    assert!(
+        said.contains(&format!("`harness gc --all --task {task}`")),
+        "{said}"
     );
+    world.ok("feat", &["gc", "--all", "--task", &task]);
+    assert_eq!(world.verdicts("feat")("leases"), "pass");
 }
 
 /// The pull request is merged before anybody thinks of moving the task: its change is still its own, and

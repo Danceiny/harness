@@ -4917,7 +4917,7 @@ fn walk_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>, visi
 ///
 /// Only a directory that holds `.git` — a repository's own directory, a worktree's or a submodule's
 /// file — can be one, and asking git about every directory of a large tree is what made this slow.
-fn is_repo_root(path: &Path) -> bool {
+pub(crate) fn is_repo_root(path: &Path) -> bool {
     if !path.join(".git").exists() {
         return false;
     }
@@ -6740,29 +6740,36 @@ pub fn changed_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
 }
 
 /// Requests without an answer that hold this task: those of its checkout, and its own from the checkouts it
-/// was in before it moved.
+/// was in before it moved. Those are found by the task: another branch can give the project another name.
 fn unanswered(project: &Project, task: &Task) -> Result<Vec<Value>> {
     let mut found = auth::unanswered_for(Some(project))?;
     if !task.moves.is_empty() {
         let known: HashSet<String> = found.iter().map(|request| request["id"].to_string()).collect();
-        let mut own = auth::unanswered(Some(project))?;
+        let mut own = auth::unanswered(None)?;
         own.retain(|request| request["task"] == task.id && !known.contains(&request["id"].to_string()));
         found.extend(own);
     }
     Ok(found)
 }
 
-/// Messages nobody has triaged that hold this task: those said in its checkout, and what its session was told in
-/// the checkouts it was in before it moved. A tool often keeps the session in the first of them.
+/// Messages nobody has triaged that hold this task: those said in its checkout, and what its sessions were told in
+/// the checkouts it was in before it moved. A tool often keeps the session in the first of them. Where it is not
+/// known whom a message there was for, it holds the task if it was said before the task left.
 fn unheard(project: &Project, task: &Task, session: &str) -> Vec<inbox::Message> {
     let mut found = inbox::untriaged(project, session_non_empty(session));
-    let own = normalize_session(if session.is_empty() { &task.session } else { session });
-    let mut from: Vec<&str> = task.moves.iter().map(|one| one.was.root.as_str()).collect();
-    from.sort_unstable();
-    from.dedup();
-    for root in from.into_iter().filter(|root| *root != task.root && !own.is_empty()) {
-        let there = inbox::untriaged(&Project::new(Path::new(root)), None);
-        found.extend(there.into_iter().filter(|message| normalize_session(&message.session) == own));
+    let asked = if session.is_empty() { &task.session } else { session };
+    let moved_by = task.moves.iter().map(|one| one.session.as_str());
+    let own: HashSet<String> =
+        moved_by.chain([asked]).filter(|name| !name.is_empty()).map(normalize_session).collect();
+    for one in task.moves.iter().filter(|one| one.was.root != task.root) {
+        let there = inbox::untriaged(&Project::new(Path::new(&one.was.root)), None);
+        for message in there {
+            let nobodys = own.is_empty() || message.session.is_empty();
+            let holds = own.contains(&normalize_session(&message.session)) || nobodys && message.at <= one.at;
+            if holds && !found.iter().any(|known| known.id == message.id) {
+                found.push(message);
+            }
+        }
     }
     found
 }
@@ -7226,10 +7233,12 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         if item_id != "leases" {
             continue;
         }
-        let _ = leases::forget_gone(&project, &task.id);
+        // In the checkout it came from the project may have had another name.
+        let of = task.moves.is_empty().then_some(&project);
+        let _ = leases::forget_gone(of, &task.id);
         // What a hook registered goes with its session, not with the task: the worktree the work is in must
         // not have to be removed before the work can be finished.
-        let mut held = leases::held_for(&project, &task.id)?;
+        let mut held = leases::held_for(of, &task.id)?;
         held.retain(|lease| !lease.auto);
         results.push(if held.is_empty() {
             result(item_id, text, "generic", "pass", "", "")
@@ -7240,7 +7249,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 "generic",
                 "fail",
                 &format!(
-                    "still held: {} — `harness gc --task {}`",
+                    "still held: {} — `harness gc{} --task {}`",
                     held.iter()
                         .take(4)
                         .map(|lease| format!(
@@ -7250,6 +7259,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                         ))
                         .collect::<Vec<_>>()
                         .join(", "),
+                    if of.is_some() { "" } else { " --all" },
                     task.id
                 ),
                 "",

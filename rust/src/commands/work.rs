@@ -1337,13 +1337,14 @@ pub fn cmd_task_move(args: &Args) -> Result<i32> {
         ));
         return Ok(EXIT_OK);
     }
-    let session = tasks::current_session();
-    if done.held && !session.is_empty() {
-        let _ = crate::hooks::attach_session(&cwd_project(), &session, &task.id);
-    }
     say(&format!("Moved {}", task.named()));
-    for part in task.moves.last().map(crate::moves::Move::parts).unwrap_or_default() {
-        say(&format!("  {part}"));
+    if let Some(last) = task.moves.last() {
+        if done.held && !last.session.is_empty() {
+            let _ = crate::hooks::attach_session(&cwd_project(), &last.session, &task.id);
+        }
+        for part in last.parts() {
+            say(&format!("  {part}"));
+        }
     }
     say(&format!(
         "{} Look at it again here: `harness dod check{}`",
@@ -2338,18 +2339,22 @@ fn mark(status: &str) -> &'static str {
         .unwrap_or("")
 }
 
+/// What was checked is another checkout than it began in: that is said before any verdict.
+fn say_moves(task: &Task) {
+    for one in &task.moves {
+        for (index, part) in one.parts().iter().enumerate() {
+            say(&format!("  {} {part}", if index == 0 { "moved:" } else { "      " }));
+        }
+    }
+}
+
 fn print_dod(task: &Task, results: &[tasks::ItemResult]) -> Result<()> {
     say(&format!(
         "Definition of Done — {} ({})",
         task.named(),
         tasks::summarize(results)
     ));
-    // What was checked is another checkout than it began in: that is said before any verdict.
-    for one in &task.moves {
-        for (index, part) in one.parts().iter().enumerate() {
-            say(&format!("  {} {part}", if index == 0 { "moved:" } else { "      " }));
-        }
-    }
+    say_moves(task);
     let width = results
         .iter()
         .map(|result| result.id.chars().count())
@@ -2781,12 +2786,21 @@ pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// Where the task moved, for a verdict in JSON. A task that never moved has no such field.
+fn moves_field(task: &Task) -> Result<Option<(&'static str, Value)>> {
+    if task.moves.is_empty() {
+        return Ok(None);
+    }
+    let moves = serde_json::to_value(&task.moves);
+    Ok(Some(("moves", moves.map_err(|error| HarnessError::new(error.to_string()))?)))
+}
+
 /// A closed task is answered from its record: the tree has moved on since, the verdict has not.
 fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
     let done = task.state == "done";
     let result = task.result.clone().unwrap_or_default();
     if args.flag("json") {
-        let payload = util::object(vec![
+        let mut fields = vec![
             ("task", Value::String(task.id.clone())),
             ("done", Value::Bool(done)),
             ("state", Value::String(task.state.clone())),
@@ -2803,8 +2817,9 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
                 serde_json::to_value(&result.items)
                     .map_err(|error| HarnessError::new(error.to_string()))?,
             ),
-        ]);
-        say(&auth::python_json(&payload, false, false, Some(2)));
+        ];
+        fields.extend(moves_field(task)?);
+        say(&auth::python_json(&util::object(fields), false, false, Some(2)));
     } else if done {
         say(&format!(
             "{} was closed at {} ({}): {}",
@@ -2817,6 +2832,7 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
             task.closed.as_deref().unwrap_or("?"),
             &task.summary
         ));
+        say_moves(task);
         for item in &result.items {
             say(&format!(
                 "  {:<6} {}{}",
@@ -2878,10 +2894,7 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
                     .map_err(|error| HarnessError::new(error.to_string()))?,
             ),
         ];
-        if !task.moves.is_empty() {
-            let moves = serde_json::to_value(&task.moves);
-            fields.push(("moves", moves.map_err(|error| HarnessError::new(error.to_string()))?));
-        }
+        fields.extend(moves_field(&task)?);
         say(&auth::python_json(&util::object(fields), false, false, Some(2)));
     } else {
         print_dod(&task, &results)?;

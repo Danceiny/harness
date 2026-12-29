@@ -5576,7 +5576,7 @@ mod command_tests {
             "the dev server was stopped"
         );
         assert!(
-            leases::held_for(&sandbox.project(), &task.id)
+            leases::held_for(Some(&sandbox.project()), &task.id)
                 .unwrap()
                 .is_empty(),
             "the lease was given back"

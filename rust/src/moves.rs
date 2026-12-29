@@ -12,8 +12,9 @@
 //! - what the task was measured from until then stays on its record, whole ([`Move::was`]);
 //! - what counted there and does not here is named, and takes a reason ([`behind`]);
 //! - whoever checks, reads or closes the task afterwards sees that it moved ([`Move::parts`]).
+mod behind;
+
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -23,9 +24,10 @@ use crate::bail;
 use crate::paths::{self, Project};
 use crate::tasks::{self, Baseline, Task};
 use crate::util::{self, Result};
-use crate::{journal, lanes};
+use crate::{auth, journal, lanes};
+use behind::{behind, Behind};
 
-/// How much of what stays behind the record names. An old checkout can hold thousands of files.
+/// How many commits the record names of what stays behind, and how many files. An old checkout can hold thousands.
 const NAMED: usize = 40;
 /// …and how much of it one line shows.
 const SHOWN: usize = 5;
@@ -54,6 +56,9 @@ pub struct Measure {
 pub struct Move {
     pub at: String,
     pub by: String,
+    /// The agent session that moved it, where that is known.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub session: String,
     /// Why what was left behind need not count, in the words of whoever moved the task.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub why: String,
@@ -70,12 +75,15 @@ pub struct Move {
     pub files: Option<usize>,
     /// Commits that counted there, had come in from elsewhere, and are on the default branch.
     pub others: usize,
-    /// Everything else that counted there and does not here.
+    /// Everything else that counted there and does not here: commits, then files.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<String>,
     /// How many more there are than `left` names.
     #[serde(skip_serializing_if = "is_zero")]
     pub left_more: usize,
+    /// Repositories below the root that were checked there, and that this checkout does not have.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub absent: Vec<String>,
     /// The items that stood open there when the task was last checked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub open: Vec<String>,
@@ -87,9 +95,12 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
-/// A commit as the lines about a move show it.
+/// A commit as the lines about a move show it. A task that began before there was any has none to start from.
 pub fn short(commit: &str) -> &str {
-    &commit[..commit.len().min(12)]
+    match commit {
+        "" => "the first commit",
+        commit => &commit[..commit.len().min(12)],
+    }
 }
 
 fn branch(name: &str) -> &str {
@@ -148,6 +159,12 @@ impl Move {
             }
             parts.push(format!("left behind: {left}"));
         }
+        if !self.absent.is_empty() {
+            parts.push(format!(
+                "not in this checkout, so not checked any more: {}",
+                self.absent.join(", ")
+            ));
+        }
         if !self.why.is_empty() {
             parts.push(format!("the reason given: {}", self.why));
         }
@@ -181,6 +198,8 @@ pub struct Moved {
 /// Said again in the same checkout it measures again: a branch that merged the default branch, or the next
 /// branch after a merged one, starts somewhere else than the last time.
 pub fn here(task: &Task, cwd: &Path, why: &str) -> Result<Moved> {
+    // Two at once would start from the same record, and one of the two moves would be on none.
+    let _alone = util::locked(&tasks::task_dir(&task.id).join("move"), util::LOCK_TIMEOUT)?;
     let mut task = tasks::load(&task.id)?;
     if !tasks::OPEN_STATES.contains(&task.state.as_str()) {
         bail!(
@@ -196,7 +215,7 @@ pub fn here(task: &Task, cwd: &Path, why: &str) -> Result<Moved> {
             task.named()
         );
     }
-    let (now, trunk) = measured(&task, &root)?;
+    let (mut now, trunk) = measured(&task, &root)?;
     let stays = util::realpath(Path::new(&task.root)) == root;
     let mut was = measure_of(&task);
     if stays && was.branch == now.branch && starts(&was) == starts(&now) {
@@ -216,25 +235,40 @@ pub fn here(task: &Task, cwd: &Path, why: &str) -> Result<Moved> {
             other.named()
         );
     }
-    let behind = behind(&task, &root, &now);
+    let behind = behind(&task, &root, &now, &trunk);
     let why = util::one_line(why, 300);
-    if !behind.left.is_empty() && why.is_empty() {
+    let all = behind.left.len() + behind.files.len();
+    if all > 0 && why.is_empty() {
         bail!("{}", ask(&task, &behind));
     }
+    for known in &mut now.baselines {
+        // What stays behind there was work: here it is not untouched either.
+        known.begun |= behind.touched.contains(&known.path);
+    }
+    let left = behind.left.into_iter().take(NAMED);
+    let left: Vec<String> = left.chain(behind.files.into_iter().take(NAMED)).collect();
 
+    // Not every tool tells a shell which session runs it. Its hook noted the process instead.
+    let session = tasks::current_session();
+    let mover = match session.as_str() {
+        "" => auth::noted_session().map_or_else(String::new, |(_, session)| session),
+        session => session.to_string(),
+    };
     let from = PathBuf::from(&task.root);
     was.files = count(&from, &task);
     let mut entry = Move {
         at: util::iso(util::now()),
         by: tasks::me().unwrap_or_default(),
+        session: mover.clone(),
         why,
         root: now.root.clone(),
         branch: now.branch.clone(),
         base: now.base.clone(),
         trunk,
         others: behind.others,
-        left_more: behind.left.len().saturating_sub(NAMED),
-        left: behind.left.into_iter().take(NAMED).collect(),
+        left_more: all - left.len(),
+        left,
+        absent: behind.absent,
         open: open_items(&from, &task),
         was,
         ..Move::default()
@@ -250,8 +284,8 @@ pub fn here(task: &Task, cwd: &Path, why: &str) -> Result<Moved> {
     let said = entry.line();
     tasks::note(&mut task, &format!("moved: {said}"));
     task.moves.push(entry);
-    let session = tasks::current_session();
-    if held && !session.is_empty() {
+    if held && !mover.is_empty() {
+        // As on `task focus`: a session that only its hook knows leaves the task unclaimed.
         task.session = session;
     }
     tasks::save(&mut task)?;
@@ -273,19 +307,18 @@ pub fn here(task: &Task, cwd: &Path, why: &str) -> Result<Moved> {
 
 fn measure_of(task: &Task) -> Measure {
     let root = Path::new(&task.root);
-    Measure {
+    let mut measure = Measure {
         root: task.root.clone(),
-        checkout: if root.is_dir() {
-            paths::checkout(root)
-        } else {
-            String::new()
-        },
         branch: task.branch.clone(),
         base: task.base.clone(),
-        head: util::git_head(root),
         baselines: task.baselines.clone(),
         ..Measure::default()
+    };
+    if stands(task, "") {
+        measure.checkout = paths::checkout(root);
+        measure.head = util::git_head(root);
     }
+    measure
 }
 
 /// Where the work starts, by repository.
@@ -299,13 +332,13 @@ fn starts(measure: &Measure) -> BTreeMap<&str, &str> {
 }
 
 fn count(root: &Path, task: &Task) -> Option<usize> {
-    if !root.is_dir() {
+    if !stands(task, "") {
         return None;
     }
-    tasks::changed_files(root, task)
-        .ok()
-        .flatten()
-        .map(|files| files.len())
+    let files = tasks::changed_files(root, task).ok().flatten();
+    // Below the top of its repository a root has no baseline of its own to count from.
+    let files = files.or_else(|| util::git_changed_files(root, &tasks::change_base(root, task)));
+    files.map(|files| files.len())
 }
 
 fn open_items(root: &Path, task: &Task) -> Vec<String> {
@@ -338,18 +371,21 @@ fn counterpart(task: &Task, cwd: &Path) -> Result<PathBuf> {
     let from = Path::new(&task.root);
     paths::settled(from)?;
     let place = place_of(task);
-    let within = util::git_toplevel(from).and_then(|old| {
+    let old = util::git_toplevel(from).filter(|_| stands(task, ""));
+    let within = old.and_then(|old| {
         let within = util::realpath(from);
         let within = within.strip_prefix(util::realpath(&old));
         within.map(Path::to_path_buf).ok()
     });
     let within = within.unwrap_or_default();
     if place.is_empty() {
-        bail!(
-            "{} works in {}, which is no git checkout: there is no other checkout of it to move to",
-            task.named(),
-            task.root
-        );
+        let why = if from.is_dir() {
+            "which is no git checkout: there is no other checkout of it to move to"
+        } else {
+            "which is gone, and its record does not say which repository that was of: put a checkout back \
+             there (`git worktree add`), then move the task"
+        };
+        bail!("{} works in {}, {why}", task.named(), task.root);
     }
     if place != paths::place(&top) {
         bail!(
@@ -374,12 +410,23 @@ fn counterpart(task: &Task, cwd: &Path) -> Result<PathBuf> {
 /// The repository the task works in, as [`paths::place`] names it. When the checkout is gone, the record still
 /// says which one it was of.
 fn place_of(task: &Task) -> String {
-    let root = Path::new(&task.root);
-    if util::git_toplevel(root).is_some() {
-        return paths::place(root);
+    if stands(task, "") {
+        return paths::place(Path::new(&task.root));
     }
     let known = task.baselines.iter().find(|known| known.path.is_empty());
     known.map(|known| known.place.clone()).unwrap_or_default()
+}
+
+/// Whether the task's checkout of the repository at `path` below its root is still there.
+///
+/// Of a worktree that was removed a directory can be left. Where that lies in another checkout, git answers for
+/// the other one.
+fn stands(task: &Task, path: &str) -> bool {
+    let dir = below(Path::new(&task.root), path);
+    if task.baselines.iter().any(|known| known.path == path) {
+        return tasks::is_repo_root(&dir);
+    }
+    util::git_toplevel(&dir).is_some()
 }
 
 /// `path` below `root`; `root` itself, and no slash after it, when there is none.
@@ -416,14 +463,12 @@ fn start(repo: &Path, began: &str) -> Result<Start> {
             repo.display()
         );
     };
-    let name = trunk
-        .trim_start_matches("refs/remotes/")
-        .trim_start_matches("refs/heads/")
-        .to_string();
+    let name = plain(&trunk).to_string();
     let (_, own, _) = util::git_ask(repo, &["symbolic-ref", "--quiet", "HEAD"]);
     if !own.is_empty() && same_name(&own, &trunk) {
         let commit = common(repo, began, &head);
-        if commit.is_empty() {
+        // Before there was any commit there was nothing to begin from, and all of it counts.
+        if commit.is_empty() && !began.is_empty() {
             bail!(
                 "{} is on the default branch, and where the task began is not in its history",
                 repo.display()
@@ -470,6 +515,12 @@ fn trunk(repo: &Path) -> Option<String> {
         .collect();
     let remote = found.iter().find(|name| name.starts_with("refs/remotes/"));
     remote.or(found.first()).cloned()
+}
+
+/// A branch without what says that it is one: `origin/main`, `main`.
+fn plain(full: &str) -> &str {
+    let name = full.strip_prefix("refs/remotes/");
+    name.or(full.strip_prefix("refs/heads/")).unwrap_or(full)
 }
 
 /// The full name of the branch `name` stands for, this repository's or a remote's. None for a commit, a tag,
@@ -561,7 +612,8 @@ fn measured(task: &Task, root: &Path) -> Result<(Measure, String)> {
         } else {
             // A submodule starts from the commit the repository around it had there.
             let held = submodule_at(root, &begins.commit, &path);
-            match held.or_else(|| start(&repo, &began(&path)).ok().map(|start| start.commit)) {
+            let start = held.or_else(|| Some(start(&repo, &began(&path)).ok()?.commit));
+            match start.filter(|head| !head.is_empty()) {
                 Some(head) => head,
                 // With no start on record, all of it counts as this task's.
                 None => continue,
@@ -613,252 +665,25 @@ fn begun(task: &Task, path: &str) -> bool {
     })
 }
 
-// --- what stays behind -------------------------------------------------------------------------------------
-
-/// What counted as the task's change where it was, or was done where it goes, and does not count there.
-#[derive(Default)]
-struct Behind {
-    /// What may be this task's own: files nobody committed, commits made in either checkout, and commits on
-    /// no default branch.
-    left: Vec<String>,
-    /// Commits that came in from elsewhere and are on the default branch: other people's.
-    others: usize,
-}
-
-fn behind(task: &Task, root: &Path, now: &Measure) -> Behind {
-    let mut out = Behind::default();
-    let from = Path::new(&task.root);
-    let mut known = task.baselines.clone();
-    if !known.iter().any(|known| known.path.is_empty()) {
-        // A root below the top of its repository has no baseline of its own, only the task's start.
-        known.push(Baseline {
-            head: task.base.clone(),
-            branch: task.branch.clone(),
-            ..Baseline::default()
-        });
-    }
-    // The new checkout may itself lie in a directory of the old one.
-    let is_here = |path: &str| !path.is_empty() && util::realpath(&from.join(path)) == root;
-    let start = |path: &str| {
-        let new = now.baselines.iter().find(|new| new.path == path);
-        let base = path.is_empty().then_some(&now.base);
-        base.or(new.map(|new| &new.head)).map(String::as_str)
-    };
-    for old in known.iter().filter(|old| !is_here(&old.path)) {
-        let (repo, here) = (below(from, &old.path), below(root, &old.path));
-        if util::git_toplevel(&repo).is_none() {
-            let gone = repo.display();
-            out.left.push(format!(
-                "{gone} is gone, with anything that was not committed there"
-            ));
-        } else if util::realpath(&repo) != util::realpath(&here) {
-            out.left.extend(files_left(&repo, &here, &old.path));
-        }
-        commits_left(&mut out, task, old, &repo, &here, start(&old.path));
-    }
-    for path in tasks::repo_paths(from) {
-        // With no start on record, all of it counted.
-        let told = known.iter().any(|known| known.path == path) || start(&path).is_some();
-        if !told && !is_here(&path) {
-            out.left.push(format!(
-                "{path}, a repository that was not there when the task began"
-            ));
-        }
-    }
-    out
-}
-
-/// The files nobody committed in `repo` that `here`, its place in the new checkout, does not hold just so.
-fn files_left(repo: &Path, here: &Path, path: &str) -> Vec<String> {
-    let Some(files) = tasks::uncommitted(repo) else {
-        return vec![format!(
-            "what is not committed in {}, which git cannot tell",
-            repo.display()
-        )];
-    };
-    let place = paths::place(repo);
-    let another = |inside: PathBuf| inside.join(".git").exists() && paths::place(&inside) == place;
-    files
-        .into_iter()
-        // Another checkout of the repository, in a directory of this one, is nobody's change.
-        .filter(|file| !another(repo.join(file)))
-        .filter(|file| !same(&repo.join(file), &here.join(file)))
-        .map(|file| format!("{} (not committed)", within(path, &file)))
-        .collect()
-}
-
-/// Whether two files hold the same, or neither is there.
-fn same(one: &Path, other: &Path) -> bool {
-    match (one.symlink_metadata(), other.symlink_metadata()) {
-        (Err(_), Err(_)) => true,
-        (Ok(left), Ok(right)) if left.is_file() && right.is_file() && left.len() == right.len() => {
-            fs::read(one).is_ok_and(|text| fs::read(other).is_ok_and(|other| other == text))
-        }
-        _ => false,
-    }
-}
-
-fn within(path: &str, file: &str) -> String {
-    if path.is_empty() {
-        file.to_string()
-    } else {
-        format!("{path}/{file}")
-    }
-}
-
-/// The commits since `old` that do not count from `start` in `here`, the place of `repo` in the new checkout.
-fn commits_left(
-    out: &mut Behind,
-    task: &Task,
-    old: &Baseline,
-    repo: &Path,
-    here: &Path,
-    start: Option<&str>,
-) {
-    if old.head.is_empty() {
-        return;
-    }
-    // A checkout that is gone leaves the branch the task was on.
-    let (at, tip) = if util::git_toplevel(repo).is_some() {
-        (repo, util::git_head(repo))
-    } else {
-        let branch = branch_ref(here, &format!("refs/heads/{}", old.branch));
-        (here, branch.unwrap_or_default())
-    };
-    let since = format!("^{}", old.head);
-    let work = |at: &Path, tip: &str, but: &[&str]| match tip {
-        "" => Some(Vec::new()),
-        tip => commits(at, &[&["--no-merges", tip], but].concat()),
-    };
-    let Some(counted) = work(at, &tip, &[&since]) else {
-        let (at, since) = (at.display(), short(&old.head));
-        out.left.push(format!(
-            "what was committed in {at} since {since}, which git cannot tell"
-        ));
-        return;
-    };
-    let still = start.and_then(|start| work(here, "HEAD", &[&format!("^{start}")]));
-    let still: BTreeSet<String> = still.into_iter().flatten().collect();
-    // What came to be here meanwhile, seen in the old checkout or not.
-    let came = work(here, "HEAD", &[&since]).unwrap_or_default();
-    // What nobody else has: it is on no default branch.
-    let shared = trunk(at).map(|trunk| format!("^{trunk}"));
-    let open = |at: &Path, tip: &str| work(at, tip, &[&since, shared.as_ref()?]);
-
-    let own = open(at, &tip).unwrap_or_else(|| counted.clone());
-    let mut own: BTreeSet<String> = own.into_iter().collect();
-    let mut seen = vec![(at, counted.clone()), (here, came.clone())];
-    let began = util::parse_iso(&task.created).map_or(0, |at| at.timestamp());
-    for (repo, all) in [(at, &counted), (here, &came)] {
-        // What was made in one of the two since the task began, merged or not. Without a log to tell, all of it.
-        let Some(made) = made_in(repo, began) else {
-            own.extend(all.iter().cloned());
-            continue;
-        };
-        // It may be on a branch that was left since. Squashed, the default branch has the change and not the
-        // commit, and nothing else says whose that was. What an amend or a rebase replaced is on no branch.
-        let aside = open(repo, "--branches").into_iter().flatten();
-        let aside = aside.filter(|commit| made.contains(commit));
-        seen.push((repo, aside.collect()));
-        own.extend(made);
-    }
-
-    let gone = |commit: &&String| !still.contains(*commit);
-    let others = counted.iter().filter(gone);
-    out.others += others.filter(|commit| !own.contains(*commit)).count();
-    let mut named: BTreeSet<&String> = BTreeSet::new();
-    for (repo, commits) in &seen {
-        let mine = commits.iter().filter(gone);
-        let mine = mine.filter(|commit| own.contains(*commit) && named.insert(*commit));
-        let lines = subjects(repo, &mine.collect::<Vec<_>>());
-        out.left
-            .extend(lines.into_iter().map(|line| match old.path.as_str() {
-                "" => format!("commit {line}"),
-                path => format!("commit {line} in {path}"),
-            }));
-    }
-}
-
-/// The commits that came to be in this very checkout since `began`, as its own log of HEAD tells them from those
-/// a pull, a merge or a checkout brought. None when there is no such log.
-fn made_in(repo: &Path, began: i64) -> Option<BTreeSet<String>> {
-    // Asked to show a log that is not there, git shows the branch's: every checkout writes to that one.
-    if util::git_ask(repo, &["reflog", "exists", "HEAD"]).0 != 0 {
-        return None;
-    }
-    let words = [
-        "reflog",
-        "show",
-        "--no-show-signature",
-        "--date=unix",
-        "--format=%H %gd %gs",
-        "HEAD",
-        "--",
-    ];
-    let (code, out, _) = util::git_ask(repo, &words);
-    let made = |how: &str| {
-        let what = how.split_once(':').map_or(how, |(what, _)| what);
-        let makes = ["commit", "cherry-pick", "revert", "am"];
-        // A rebase, a pull's too, makes the commits it carries over anew.
-        let remakes = [
-            "(pick)",
-            "(reword)",
-            "(edit)",
-            "(squash)",
-            "(fixup)",
-            "(continue)",
-        ];
-        makes.iter().any(|word| what.starts_with(word))
-            || remakes.iter().any(|step| what.ends_with(step))
-    };
-    (code == 0 && !out.is_empty()).then(|| {
-        let lines = out.lines().filter_map(|line| {
-            let mut words = line.splitn(3, ' ');
-            Some((words.next()?, words.next()?, words.next()?))
-        });
-        // `HEAD@{<seconds>}`
-        let when = |entry: &str| {
-            let inside = entry.split_once('{').map_or("", |(_, inside)| inside);
-            inside.trim_end_matches('}').parse().unwrap_or(i64::MAX)
-        };
-        let made = lines.filter(|(_, entry, how)| made(how) && when(entry) >= began);
-        made.map(|(commit, _, _)| commit.to_string()).collect()
-    })
-}
-
-/// Each commit by its short name and subject.
-fn subjects(repo: &Path, commits: &[&String]) -> Vec<String> {
-    if commits.is_empty() {
-        return Vec::new();
-    }
-    let mut words = vec![
-        "log",
-        "--no-walk=unsorted",
-        "--no-show-signature",
-        "--format=%h %s",
-    ];
-    // Past what the record names, a count is all that is wanted.
-    let (named, rest) = commits.split_at(commits.len().min(NAMED + 1));
-    words.extend(named.iter().map(|commit| commit.as_str()));
-    let (_, out, _) = util::git_ask(repo, &words);
-    let mut lines: Vec<String> = out.lines().map(|line| util::one_line(line, 100)).collect();
-    lines.extend(rest.iter().map(|commit| short(commit).to_string()));
-    lines
-}
-
 /// What to say when something stays behind and nobody said whose it is.
 fn ask(task: &Task, behind: &Behind) -> String {
-    let shown = behind.left.iter().take(12);
-    let mut lines: Vec<String> = shown.map(|line| format!("  {line}")).collect();
-    if behind.left.len() > lines.len() {
-        lines.push(format!("  (+{} more)", behind.left.len() - lines.len()));
-    }
+    // The commits all of them: whoever answers for them has to see them.
+    let some = |of: &[String], most: usize, what: &str| -> Vec<String> {
+        let more = of.len().saturating_sub(most);
+        let more = (more > 0).then(|| format!("  (+{more} more {what})"));
+        let lines = of.iter().take(most).map(|line| format!("  {line}"));
+        lines.chain(more).collect()
+    };
+    let lines = [
+        some(&behind.left, NAMED, "commits"),
+        some(&behind.files, 2 * SHOWN, "files"),
+    ];
     format!(
         "not moved: this may be the work of {}, and would not be checked here:\n{}\nBring over what still has \
          to be checked: commit it, then merge or cherry-pick it here. For the rest say why it need not be, \
          for the record: `harness task move {} --here --why \"<whose it is, or where it was merged>\"`",
         task.named(),
-        lines.join("\n"),
+        lines.concat().join("\n"),
         task.id
     )
 }
@@ -924,10 +749,10 @@ fn listed(tasks: &[Task]) -> String {
 /// Whether the task is checked in another checkout of the repository `cwd` is in, and could be here. A lane
 /// keeps its task in the lane's own worktree.
 fn is_elsewhere(task: &Task, cwd: &Path) -> bool {
-    let root = Path::new(&task.root);
+    let another = || paths::checkout(Path::new(&task.root)) != paths::checkout(cwd);
     task.workspace.is_empty()
         && place_of(task) == paths::place(cwd)
-        && (!root.is_dir() || paths::checkout(root) != paths::checkout(cwd))
+        && (!stands(task, "") || another())
         && lanes::of(&task.id).is_ok_and(|lane| lane.is_none())
 }
 
@@ -935,12 +760,11 @@ fn is_elsewhere(task: &Task, cwd: &Path) -> bool {
 pub fn hint(task: &Task, cwd: &Path) -> Option<String> {
     let open = tasks::OPEN_STATES.contains(&task.state.as_str());
     (open && is_elsewhere(task, cwd)).then(|| {
-        let stands = Path::new(&task.root).is_dir();
         format!(
             "It is checked in {} ({}), {}. Is the work here? `harness task move {} --here`",
             task.root,
             branch(&task.branch),
-            if stands {
+            if stands(task, "") {
                 "not in this checkout"
             } else {
                 "which is gone"
@@ -977,7 +801,15 @@ pub fn taken_from(root: &Path, session: &str) -> Option<Task> {
     };
     let known = book.as_object()?.iter().filter(|(_, entry)| moved(entry));
     let mut held = known.filter_map(|(id, _)| tasks::load(id).ok());
-    held.find(|task| task.session == session && !tasks::in_checkout(task, root))
+    let own = |task: &Task| match task.session.as_str() {
+        // Nobody claimed it: then it is the session's that moved it last.
+        "" => task
+            .moves
+            .last()
+            .is_some_and(|last| last.session == session),
+        claimed => claimed == session,
+    };
+    held.find(|task| own(task) && !tasks::in_checkout(task, root))
 }
 
 /// The checkouts a task moved out of, for the index of tasks.
@@ -991,17 +823,19 @@ pub fn origins(task: &Task) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
     use crate::testutil::Home;
 
     /// An engineer, a repository with a remote, and its main checkout, `main`.
-    struct Lab {
-        at: PathBuf,
-        _home: Home,
+    pub(super) struct Lab {
+        pub(super) at: PathBuf,
+        pub(super) home: Home,
     }
 
     impl Lab {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let mut home = Home::new("moves-");
             for (key, value) in [
                 ("HARNESS_PROJECT", ""),
@@ -1018,7 +852,7 @@ mod tests {
             fs::write(paths::engineer_config(), "[engineer]\nid = \"ada-test\"\n").unwrap();
             let lab = Self {
                 at: util::realpath(home.dir.path()),
-                _home: home,
+                home,
             };
             lab.git("", "init -q --bare -b main remote.git");
             lab.git("", "init -q -b main main");
@@ -1029,7 +863,7 @@ mod tests {
         }
 
         /// What git says in `cwd`. The words of the command are parted by blanks.
-        fn git(&self, cwd: &str, command: &str) -> String {
+        pub(super) fn git(&self, cwd: &str, command: &str) -> String {
             let words: Vec<&str> = command.split(' ').collect();
             let (code, out, error) = util::git(&self.at.join(cwd), &words);
             assert_eq!(code, 0, "git {command} in {cwd}: {error}");
@@ -1037,7 +871,7 @@ mod tests {
         }
 
         /// One more commit in `cwd`, named after the file it writes.
-        fn commit(&self, cwd: &str, file: &str) -> String {
+        pub(super) fn commit(&self, cwd: &str, file: &str) -> String {
             fs::write(self.at.join(cwd).join(file), file).unwrap();
             self.git(cwd, &format!("add {file}"));
             self.git(cwd, &format!("commit -q -m {file}"));
@@ -1045,7 +879,7 @@ mod tests {
         }
 
         /// A linked worktree on a branch of its own, cut from the default branch.
-        fn worktree(&self, at: &str, branch: &str) -> PathBuf {
+        pub(super) fn worktree(&self, at: &str, branch: &str) -> PathBuf {
             let path = self.at.join(at);
             let add = "worktree add -q --no-track -b";
             self.git(
@@ -1055,7 +889,7 @@ mod tests {
             path
         }
 
-        fn task(&self, root: &Path) -> Task {
+        pub(super) fn task(&self, root: &Path) -> Task {
             let done = ["It works"];
             tasks::create(
                 root,
@@ -1071,19 +905,6 @@ mod tests {
                 None,
             )
             .unwrap()
-        }
-
-        /// What stays behind when `task` moves to `to`: by name, without the ids of the commits, and by count.
-        fn left(&self, task: &Task, to: &Path) -> (Vec<String>, usize) {
-            let (now, _) = measured(task, to).unwrap();
-            let behind = behind(task, to, &now);
-            let plain = |line: String| match line.strip_prefix("commit ") {
-                Some(commit) => format!("commit {}", commit.split_once(' ').unwrap().1),
-                None => line,
-            };
-            let mut left: Vec<String> = behind.left.into_iter().map(plain).collect();
-            left.sort();
-            (left, behind.others)
         }
     }
 
@@ -1151,109 +972,9 @@ mod tests {
         let main = lab.at.join("main");
         let there = start(&main, &began).unwrap();
         assert_eq!((there.commit, there.trunk), (began, String::new()));
-        assert!(start(&main, "").is_err(), "not known, and not guessed");
-    }
-
-    #[test]
-    fn what_may_be_the_tasks_own_is_named_and_what_others_landed_is_counted() {
-        let lab = Lab::new();
-        let main = lab.at.join("main");
-        let task = lab.task(&main);
-        lab.git("", "clone -q remote.git other");
-        lab.commit("other", "theirs");
-        lab.git("other", "push -q");
-        // Made in the old checkout, carried over what others landed, and pushed.
-        lab.commit("main", "made-there");
-        lab.git("main", "pull -q --rebase origin main");
-        lab.git("main", "push -q");
-        // Made in the new one and taken in without a merge that would say so.
-        let feat = lab.worktree("feat", "feat");
-        lab.commit("feat", "made-here");
-        lab.git("main", "merge -q --ff-only feat");
-        lab.git("main", "push -q");
-
-        assert_eq!(
-            lab.left(&task, &feat),
-            (lines(&["commit made-here", "commit made-there"]), 1)
-        );
-        // Made before the task began, they are no more its own than what others landed.
-        let later = Task {
-            created: util::iso(util::now() + chrono::TimeDelta::hours(1)),
-            ..task.clone()
-        };
-        assert_eq!(lab.left(&later, &feat), (Vec::new(), 3));
-
-        // Files nobody committed: not what the new checkout holds just so, nor another checkout.
-        fs::write(main.join("draft"), "one").unwrap();
-        fs::write(main.join("both"), "one").unwrap();
-        fs::write(feat.join("both"), "one").unwrap();
-        fs::write(main.join("theirs"), "changed").unwrap();
-        fs::remove_file(main.join("a")).unwrap();
-        lab.worktree("main/inside", "inside");
-        lab.git("main", "clone -q ../remote.git stranger");
-        let (left, others) = lab.left(&task, &feat);
-        let named = [
-            "a (not committed)",
-            "commit made-here",
-            "commit made-there",
-            "draft (not committed)",
-            "inside, a repository that was not there when the task began",
-            "stranger, a repository that was not there when the task began",
-            "stranger/ (not committed)",
-            "theirs (not committed)",
-        ];
-        assert_eq!((left, others), (lines(&named), 1));
-
-        // With no log to tell who made what, what others landed is named as well.
-        for log in ["logs/HEAD", "worktrees/feat/logs/HEAD"] {
-            fs::remove_file(main.join(".git").join(log)).unwrap();
-        }
-        let (left, others) = lab.left(&task, &feat);
-        assert!(left.contains(&"commit theirs".to_string()), "{left:?}");
-        assert_eq!(others, 0);
-    }
-
-    #[test]
-    fn a_checkout_in_a_directory_of_the_old_one_is_not_left_behind() {
-        let lab = Lab::new();
-        let inside = lab.worktree("main/inside", "inside");
-        let task = lab.task(&lab.at.join("main"));
-        assert_eq!(task.baselines.len(), 2, "it was there when the task began");
-        lab.commit("main/inside", "own");
-        fs::write(inside.join("draft"), "half").unwrap();
-        assert_eq!(lab.left(&task, &inside), (Vec::new(), 0));
-    }
-
-    #[test]
-    fn a_branch_that_was_left_still_names_what_was_done_on_it() {
-        let lab = Lab::new();
-        let main = lab.at.join("main");
-        let feat = lab.worktree("feat", "feat");
-        let (there, here) = (lab.task(&main), lab.task(&feat));
-        lab.commit("feat", "draft");
-        lab.git("feat", "commit -q --amend -m own");
-        // Squashed elsewhere, the default branch has the change and not the commit.
-        lab.git("", "clone -q remote.git other");
-        lab.commit("other", "squashed");
-        lab.git("other", "push -q");
-        lab.git("main", "pull -q");
-        lab.git("feat", "switch -q --no-track -c next origin/main");
-        for task in [&there, &here] {
-            assert_eq!(lab.left(task, &feat), (lines(&["commit own"]), 1));
-        }
-        // What was there before the task began was never its own.
-        let later = Task {
-            created: util::iso(util::now() + chrono::TimeDelta::hours(1)),
-            ..there.clone()
-        };
-        assert_eq!(lab.left(&later, &feat), (Vec::new(), 1));
-        // Nor does it help to call another branch the default one: what was made here is still named.
-        lab.git("feat", "switch -q feat");
-        lab.git("feat", "push -q origin feat:decoy");
-        fs::create_dir_all(feat.join(".harness")).unwrap();
-        let settings = "[project]\nid = \"demo\"\nbase = \"decoy\"\n";
-        fs::write(feat.join(".harness/project.toml"), settings).unwrap();
-        assert_eq!(lab.left(&here, &feat), (lines(&["commit own"]), 0));
+        // Begun before there was any commit, all of it counts. A start that is nowhere here is not guessed.
+        assert_eq!(start(&main, "").unwrap().commit, "");
+        assert!(start(&main, &"1".repeat(40)).is_err());
     }
 
     #[test]
@@ -1273,10 +994,15 @@ mod tests {
         }
         assert_eq!(tasks::load(&task.id).unwrap().root, task.root);
 
+        // What a build left there is no checkout: git would answer for the one around it.
+        fs::create_dir_all(old.join("target")).unwrap();
+        assert_eq!(hint(&task, &new).unwrap(), told);
+        assert_eq!(here(&task, &new, "").err().unwrap().message, said);
         let moved = here(&task, &new, "nothing was left there").unwrap().task;
         assert_eq!(Path::new(&moved.root), new);
         assert_eq!(moved.moves[0].was.root, task.root);
         assert_eq!(moved.moves[0].was.baselines, task.baselines);
+        assert_eq!(moved.moves[0].was.files, None);
         assert!(
             moved.baselines[0].begun,
             "nobody can say it did nothing there"
@@ -1315,9 +1041,115 @@ mod tests {
 
         let said = here(&task, &bare, "").err().unwrap().message;
         assert!(said.contains("no such directory"), "{said}");
-        let moved = here(&task, &feat, "").unwrap().task;
+        // Git names files from the top.
+        fs::write(app.join("draft"), "half").unwrap();
+        fs::write(app.join("both"), "one").unwrap();
+        fs::write(feat.join("app/both"), "one").unwrap();
+        let said = here(&task, &feat, "").err().unwrap().message;
+        assert!(
+            said.contains("  app/draft (not committed)\nBring"),
+            "{said}"
+        );
+        let moved = here(&task, &feat, "somebody's draft").unwrap().task;
         assert_eq!(Path::new(&moved.root), feat.join("app"));
         assert_eq!(moved.base, lab.git("main", "rev-parse HEAD"));
+        let last = &moved.moves[0];
+        assert_eq!((last.files, last.was.files), (Some(2), Some(2)));
+        assert_eq!(last.left, ["app/draft (not committed)"]);
+    }
+
+    #[test]
+    fn a_task_from_before_the_first_commit_goes_and_comes_back_as_it_was() {
+        let lab = Lab::new();
+        lab.git("", "init -q --bare -b main empty.git");
+        lab.git("", "init -q -b main fresh");
+        lab.git("fresh", "remote add origin ../empty.git");
+        let fresh = lab.at.join("fresh");
+        let task = lab.task(&fresh);
+        assert_eq!(task.base, "");
+        lab.commit("fresh", "a");
+        lab.git("fresh", "push -q -u origin main");
+        lab.git(
+            "fresh",
+            "worktree add -q --no-track -b feat ../feat origin/main",
+        );
+        let feat = lab.at.join("feat");
+        let there = here(&task, &feat, "pushed").unwrap().task;
+        assert_eq!(there.moves[0].left.len(), 1, "{:?}", there.moves[0].left);
+        lab.commit("feat", "b");
+        let back = here(&there, &fresh, "an experiment").unwrap().task;
+        assert_eq!((&back.root, &back.base), (&task.root, &task.base));
+        assert_eq!(back.baselines[0].head, task.baselines[0].head);
+        assert!(back.baselines[0].begun);
+    }
+
+    #[test]
+    fn the_record_names_commits_before_any_number_of_files() {
+        let lab = Lab::new();
+        let main = lab.at.join("main");
+        let task = lab.task(&main);
+        let feat = lab.worktree("feat", "feat");
+        lab.commit("main", "own");
+        for number in 0..NAMED + 5 {
+            fs::write(main.join(format!("draft-{number:02}")), "half").unwrap();
+        }
+        let said = here(&task, &feat, "").err().unwrap().message;
+        let first = said.lines().nth(1).unwrap();
+        assert!(
+            first.starts_with("  commit ") && first.ends_with(" own"),
+            "{said}"
+        );
+        assert!(said.contains("  (+35 more files)\n"), "{said}");
+        let moved = here(&task, &feat, "drafts").unwrap().task;
+        let last = &moved.moves[0];
+        assert!(last.left[0].ends_with(" own"), "{:?}", last.left);
+        assert_eq!((last.left.len(), last.left_more), (NAMED + 1, 5));
+        assert!(
+            last.line().contains(" own, draft-00 (not committed)"),
+            "{}",
+            last.line()
+        );
+        assert!(last.line().contains("(+41 more)"), "{}", last.line());
+    }
+
+    #[test]
+    fn a_session_that_only_its_hook_knows_is_held_by_the_task_it_moved() {
+        let lab = Lab::new();
+        // As the hook that starts a session writes it down: the process this one runs below.
+        let above = unsafe { libc::getppid() } as u32;
+        let (_, started, _) = crate::lineage::describe(above).unwrap();
+        let agent = json!({"pid": above, "started": started, "agent": "codex", "session": "s-1"});
+        let state = paths::auth_state();
+        fs::create_dir_all(state.parent().unwrap()).unwrap();
+        util::write_json(&state, &json!({"agents": [agent]}), util::PRIVATE_MODE).unwrap();
+        let main = lab.at.join("main");
+        let mut task = lab.task(&main);
+        tasks::set_state(&mut task, "active", "", None).unwrap();
+        let feat = lab.worktree("feat", "feat");
+        let moved = here(&task, &feat, "").unwrap().task;
+        assert_eq!(
+            (moved.moves[0].session.as_str(), moved.session.as_str()),
+            ("s-1", "")
+        );
+        assert_eq!(taken_from(&main, "s-1").unwrap().id, task.id);
+        assert!(taken_from(&main, "s-2").is_none(), "it is not anybody's");
+        assert!(taken_from(&feat, "s-1").is_none(), "it is in hand there");
+    }
+
+    #[test]
+    fn two_moves_at_once_are_both_on_the_record() {
+        let lab = Lab::new();
+        let task = lab.task(&lab.at.join("main"));
+        let to = [lab.worktree("one", "one"), lab.worktree("two", "two")];
+        std::thread::scope(|scope| {
+            for to in &to {
+                scope.spawn(|| here(&task, to, "").unwrap());
+            }
+        });
+        let moves = tasks::load(&task.id).unwrap().moves;
+        assert_eq!(moves.len(), 2);
+        assert_eq!(moves[0].was.root, task.root);
+        assert_eq!(moves[1].was.root, moves[0].root, "one after the other");
     }
 
     #[test]
@@ -1342,16 +1174,12 @@ mod tests {
         let (now, _) = measured(&task, &feat).unwrap();
         let inner = now.baselines.iter().find(|known| known.path == "lib");
         assert_eq!(inner.unwrap().head, held);
-        let named = |lines_: &[&str]| (lines(lines_), 0);
-        let theirs = ["commit theirs in lib", "lib (not committed)"];
-        assert_eq!(lab.left(&task, &feat), named(&theirs));
+        let theirs = ["commit theirs in lib", "lib (not committed)"].map(String::from);
+        let theirs = (theirs.to_vec(), 0);
+        assert_eq!(lab.left(&task, &feat), theirs);
         // Where it was never fetched there is nothing to measure it from.
         let (now, _) = measured(&task, &empty).unwrap();
         assert!(now.baselines.iter().all(|known| known.path.is_empty()));
-        assert_eq!(lab.left(&task, &empty), named(&theirs));
-    }
-
-    fn lines(items: &[&str]) -> Vec<String> {
-        items.iter().map(|item| item.to_string()).collect()
+        assert_eq!(lab.left(&task, &empty), theirs);
     }
 }

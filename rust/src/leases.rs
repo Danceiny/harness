@@ -1012,16 +1012,16 @@ fn release_napping(
 }
 
 /// Leases a task still holds (things that exist, not records of things already gone).
-pub fn held_for(project: &Project, task_id: &str) -> Result<Vec<Lease>> {
-    Ok(all_leases(Some(project), task_id)?
+pub fn held_for(project: Option<&Project>, task_id: &str) -> Result<Vec<Lease>> {
+    Ok(all_leases(project, task_id)?
         .into_iter()
         .filter(|lease| describe(lease).alive)
         .collect())
 }
 
 /// Drop the records of leases whose thing no longer exists.
-pub fn forget_gone(project: &Project, task_id: &str) -> Result<()> {
-    let stale: Vec<String> = all_leases(Some(project), task_id)?
+pub fn forget_gone(project: Option<&Project>, task_id: &str) -> Result<()> {
+    let stale: Vec<String> = all_leases(project, task_id)?
         .into_iter()
         .filter(|lease| !describe(lease).alive)
         .map(|lease| lease.id)
@@ -1420,14 +1420,14 @@ mod tests {
         let lost = add(Some(&project), "path", "gone", "", "T-1", "", "").unwrap();
         std::fs::remove_dir_all(&gone).unwrap();
         assert_eq!(
-            held_for(&project, "T-1")
+            held_for(Some(&project), "T-1")
                 .unwrap()
                 .iter()
                 .map(|lease| lease.id.clone())
                 .collect::<Vec<_>>(),
             vec![kept.id.clone()]
         );
-        forget_gone(&project, "T-1").unwrap();
+        forget_gone(Some(&project), "T-1").unwrap();
         assert_eq!(listed(&project), vec![kept.id.clone()]);
         assert!(!listed(&project).contains(&lost.id));
     }

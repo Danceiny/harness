@@ -373,21 +373,25 @@ Moving a task is no way around a check:
 - **What the task was measured from stays on its record**, whole (`moves` in `task.json`): directory, branch,
   start, and the baseline of every repository below it.
 - **What no longer counts is named, and takes a reason**: `--why "<whose it is, or where it was merged>"`. That is
-  files nobody committed in the old checkout, commits made in either of the two since the task began, also those on
-  a branch that was squashed and left, and commits on no default branch. Commits that others landed on the default
-  branch are only counted. harness cannot tell when one of them was made for this task in a third checkout, or is
-  the squash of a branch that is deleted.
-- **What nobody has answered goes with it**: the requests the task made in the old checkout, and what its session was
-  told there and has not triaged.
-- **It shows.** The handoff, `harness dod check` (also with `--json`), `harness task show`, `harness done` and the
-  message you get when the task closes say where it came from, where its work starts now, how many files count and
-  did before, what was left behind, and why.
+  files nobody committed in the old checkout, and commits: those made in either of the two since the task began,
+  merged or not, as long as some branch has them, and those of the old one that the default branch does not have. A
+  commit you brought over with a cherry-pick or a rebase counts here and is not named. Commits that others landed are
+  only counted: those the default branch has, and that git's log of the checkout says came in, with a pull for example.
+  If that log does not go back to where the task began, or another branch is the default one now, that is named too.
+  harness cannot tell when one of the others' commits was made for this task in a third checkout, or is the squash of
+  a branch that is deleted.
+- **What is still open goes with it**: the task's requests that nobody has answered, its leases, and what its session
+  was told in the old checkout and has not triaged.
+- **It shows.** The handoff, `harness dod check` (also with `--json`, and of a closed task), `harness task show`,
+  `harness done` and the message you get when the task closes say where it came from, where its work starts now, how
+  many files count and did before, what was left behind, and why. They also name a repository below the root that the
+  new checkout does not have: it is not checked any more.
 - **The gate runs in the new checkout even when nothing differs there**, if anything had changed in the old one.
 
 Run it again in the same checkout when the branch has taken in the default branch, or when the next branch starts
 there: the work is then measured from the new point, under the same rules. A closed task does not move, nor one in
-a [lane](#lanes-several-tasks-in-the-background), nor any into a checkout that has another task in hand. In a
-LayerFS Workspace `harness task focus` moves the task.
+a [lane](#lanes-several-tasks-in-the-background), nor does a task in hand move into a checkout that has another one in
+hand. In a LayerFS Workspace `harness task focus` moves the task.
 
 **A task is put down on the human's word.** The stop gate holds an agent to the task in hand, so pausing it,
 cancelling it or switching to another must not be a way out. Each needs the human — at their own terminal,

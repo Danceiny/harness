@@ -2359,6 +2359,7 @@ pub fn cmd_dod_rm(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
+    snapshot::accept::guard(&task, args.opt("task"))?;
     if args.first("").eq_ignore_ascii_case(crate::risk::ITEM) {
         if ["until", "compensate", "because"].iter().any(|key| !args.opt(key).is_empty()) {
             bail!("a waiver of the high-risk checks holds for the change as it stands: it takes --why only");
@@ -2510,6 +2511,7 @@ pub fn cmd_review(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
+    snapshot::accept::guard(&task, args.opt("task"))?;
     let (id, given) = (args.first(""), args.opt("evidence"));
     let project = cwd_project();
     let human = !commands::is_agent() && !auth::human_channel().is_empty();
@@ -2649,6 +2651,7 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
 
 pub fn cmd_dod_check(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
+    snapshot::accept::guard(&task, args.opt("task"))?;
     if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         return closed_verdict(args, &task);
     }
@@ -2712,6 +2715,7 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
 
 pub fn cmd_done(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
+    snapshot::accept::guard(&task, args.opt("task"))?;
     if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("{} is already {}", task.id, task.state);
     }
@@ -2974,6 +2978,7 @@ fn try_openviking(
 pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let task = task_for(args)?;
+    snapshot::accept::guard(&task, args.opt("task"))?;
     // `--next ""` is not "no next step": it is a line asked for and not given.
     let next = args.given("next");
     if next.is_some_and(|step| step.trim().is_empty()) {
@@ -3007,7 +3012,7 @@ pub fn cmd_handoff(args: &Args) -> Result<i32> {
         }
         let mut document = snapshot::handoff(&task)?;
         if detail && task.closed.is_none() {
-            document["acceptance"] = snapshot::open_acceptance(&task, crate::util::now());
+            document["acceptance"] = snapshot::accept::describe(&task, crate::util::now());
         }
         say(&auth::python_json(&document, false, false, Some(2)));
         return Ok(EXIT_OK);

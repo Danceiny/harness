@@ -120,3 +120,43 @@ export function pullNumber(task) {
   }
   return null
 }
+
+/** What may be done about one item from the desktop. harness says which; the example is given some. */
+export function itemActions(item, tree, demo = false) {
+  const act = item.act ?? (demo && item.source === 'task'
+    ? { kind: item.evidence?.startsWith('E-') ? 'command' : 'manual', waive: true } : null)
+  const how = verdict(item, tree)
+  const open = how === 'fail' || how === 'unchecked' || how === 'stale'
+  if (!open || item.status === 'not-run') return {}
+  const base = item.id.split('@')[0]
+  return {
+    confirm: ['manual', 'review', 'sign'].includes(act?.kind) ? act : null,
+    waive: Boolean(act?.waive),
+    cli: act?.kind === 'cli' ? act : null,
+    check: act?.check || '',
+    handoff: item.source === 'generic' && base === 'handoff',
+    approval: item.source === 'generic' && base === 'approvals',
+  }
+}
+
+/** Whether the task may be closed now: every item settled on the tree as it stands. */
+export function closable(task) {
+  const { tree, items, accept } = task.acceptance
+  if (task.closed || tree !== 'same' || !items.length || accept?.handoff?.length) return false
+  return items.every(item => ['pass', 'waived', 'not-run'].includes(item.status) ||
+    (item.status === 'skip' && !item.detail?.startsWith('live check')))
+}
+
+/** What is still open, for the agent who does the work. */
+export function openList(task) {
+  const { tree, items } = task.acceptance
+  return items.filter(item => item.status !== 'not-run' && ['fail', 'unchecked', 'stale'].includes(verdict(item, tree)))
+}
+
+/** The branch the folder is on now, when it is not the one the task was recorded on. */
+export function otherBranch(task) {
+  const now = task.acceptance.accept?.branch
+  return task.branch && now && now !== task.branch ? now : ''
+}
+
+export const summaryFits = text => [...text.trim().replace(/\s+/g, ' ')].length >= 8

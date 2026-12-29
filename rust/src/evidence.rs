@@ -186,6 +186,8 @@ impl UnderTest {
             .arg("-c")
             .arg(command)
             .current_dir(root)
+            .env_remove("HARNESS_HUMAN_CHANNEL")
+            .env_remove(crate::snapshot::accept::SHOWN)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
@@ -621,6 +623,8 @@ fn build_command(command: &CommandSpec, workdir: &Path, extra_env: &[(String, St
         }
     };
     built.current_dir(workdir);
+    // A command that is run for its output does not speak for the human who asked for it.
+    built.env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN);
     built.envs(extra_env.iter().map(|(key, value)| (key, value)));
     built
 }

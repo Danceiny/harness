@@ -111,6 +111,8 @@ fn run_channel(
 ) -> std::result::Result<(i32, String), String> {
     let mut child = Command::new("sh");
     child.arg("-c").arg(command);
+    child.env_remove("HARNESS_HUMAN_CHANNEL");
+    child.env_remove(crate::snapshot::accept::SHOWN);
     for (key, value) in vars {
         child.env(key, value);
     }

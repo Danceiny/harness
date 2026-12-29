@@ -9,7 +9,7 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
     clearTimeout(timer)
     return ++turn
   }
-  modal.addEventListener('close',()=>{if(!modal.open){advance();modal.replaceChildren()}})
+  modal.addEventListener('close',()=>{if(!modal.open){advance();offered=null;modal.replaceChildren()}})
   const status=(text,cls='')=>el('p',{class:'orca-status '+cls,role:'status'},text)
   const error=code=>({
     missing:tr('找不到 Orca，请先安装 Mac 版 Orca。','Install Orca for Mac first.'),
@@ -105,6 +105,12 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
       el('div',{class:'orca-task'},task.title),...body.filter(Boolean))
     if(!modal.open)modal.showModal()
   }
+  let offered=null
+  function draft(task,text){
+    if(modal.open)return
+    offered={id:task.id,text}
+    return open(task)
+  }
   async function open(task,progress=false){
     if(modal.open)return
     if(sending.size){
@@ -113,7 +119,7 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
     }
     const token=advance()
     frame(task,status(tr('查找本机聊天会话…','Finding local chats…')))
-    const retry=button('orca-retry',tr('刷新','Refresh'),()=>{modal.close();open(task,progress)})
+    const retry=button('orca-retry',tr('刷新','Refresh'),()=>{const kept=offered;modal.close();offered=kept;open(task,progress)})
     try{
       const {chats,truncated}=await discover(task,true)
       if(!current(token))return
@@ -141,6 +147,12 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
     const note=status(receipts.get(key)||tr('仅发送输入框中的文字。可能启动新一轮工作并消耗 Token。','Only the draft is sent. This may start work and use tokens.'))
     const editor=el('textarea',{rows:3,maxlength:3800,placeholder:tr('给 Orca 发消息…','Message Orca…'),'aria-label':tr('消息','Message')})
     editor.value=drafts.get(key)||''
+    if(offered?.id===task.id&&!progress){
+      const held=editor.value.trim()
+      editor.value=(held&&!held.includes(offered.text)?held+'\n\n'+offered.text:held||offered.text).slice(0,3800)
+      drafts.set(key,editor.value)
+      offered=null
+    }
     const sync=el('small',{class:'chat-sync'})
     const activity=el('div',{class:'chat-activity',role:'status'})
     let ready=false,reading=false,previous='',failures=0
@@ -252,5 +264,5 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
     }
     update();read()
   }
-  return {open,controls,active:()=>modal.open}
+  return {open,draft,controls,active:()=>modal.open}
 }

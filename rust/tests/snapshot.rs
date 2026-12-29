@@ -287,3 +287,74 @@ fn desktop_defers_tree_comparison_until_the_selected_task_is_opened() {
     assert_eq!(detail()["acceptance"]["tree"], "changed");
     assert_eq!(world.board()["open"][0]["acceptance"]["tree"], "changed");
 }
+
+#[test]
+fn the_desktop_accepts_and_closes_only_what_it_showed() {
+    let world = World::new("accept");
+    let remote = world.base.join("remote.git");
+    world.git(&["init", "-q", "--bare", remote.to_str().unwrap()]);
+    world.git(&["remote", "add", "origin", remote.to_str().unwrap()]);
+    // A declared input is part of the revision: it must read the same whoever asks.
+    let contract = std::fs::read_to_string(world.repo().join(".harness/project.toml")).unwrap();
+    world.write(".harness/project.toml", &format!("{contract}\n[[gates.input]]\nkind = \"command\"\nvalue = 'echo \"$HARNESS_HUMAN_CHANNEL$HARNESS_DESKTOP_ACCEPT\"'\n"));
+    world.ok(&["task", "new", "Add retry", "--dod", "Finance saw it", "--check", "Tests pass :: test -z \"$HARNESS_HUMAN_CHANNEL$HARNESS_DESKTOP_ACCEPT\"", "--dod", "Later"]);
+    world.git(&["add", "-A"]);
+    world.git(&["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "work"]);
+    world.git(&["push", "-q", "-u", "origin", "main"]);
+    let id = world.board()["open"][0]["id"].as_str().unwrap().to_string();
+    let detail = || -> Value {
+        let out = world.command(env!("CARGO_BIN_EXE_harness"), &["handoff", "--json", "--task", &id])
+            .env("HARNESS_DESKTOP_VIEW", "detail").output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    let shown = || detail()["acceptance"]["accept"]["revision"].as_str().unwrap().to_string();
+    let act = |revision: &str, args: &[&str]| -> Output {
+        let mut all = args.to_vec();
+        all.extend(["--task", &id]);
+        world.command(env!("CARGO_BIN_EXE_harness"), &all)
+            .env("HARNESS_HUMAN_CHANNEL", "desktop")
+            .env("HARNESS_DESKTOP_ACCEPT", revision)
+            .output().unwrap()
+    };
+    let done = |args: &[&str]| {
+        let out = act(&shown(), args);
+        assert!(out.status.success(), "{args:?}: {}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    };
+
+    let before = world.files();
+    let first = detail();
+    assert_eq!(before, world.files(), "reading the desktop's acceptance wrote a file");
+    assert_eq!(item(&first, "D1")["act"]["kind"], "manual");
+    assert_eq!(item(&first, "D3")["act"]["kind"], "command");
+    assert!(world.board()["open"][0]["acceptance"].get("accept").is_none());
+
+    let attest = ["dod", "attest", "D1", "--evidence", "Confirmed in Harness Desktop"];
+    assert_eq!(act(&shown(), &attest).status.code(), Some(4), "a channel nobody registered");
+    let engineer = world.base.join("home/engineers/default/engineer.toml");
+    let text = std::fs::read_to_string(&engineer).unwrap();
+    std::fs::write(&engineer, format!("{text}\n[auth]\nchannels = [\"desktop\"]\n")).unwrap();
+    let agent = world.command(env!("CARGO_BIN_EXE_harness"), &["dod", "attest", "D1", "--evidence", "x", "--task", &id])
+        .env("HARNESS_HUMAN_CHANNEL", "desktop").env("HARNESS_DESKTOP_ACCEPT", shown())
+        .env("HARNESS_DELEGATED", "1").output().unwrap();
+    assert_eq!(agent.status.code(), Some(4));
+    let elsewhere = world.command(env!("CARGO_BIN_EXE_harness"), &["dod", "attest", "D1", "--evidence", "x", "--task", &id])
+        .current_dir(&world.base)
+        .env("HARNESS_HUMAN_CHANNEL", "desktop").env("HARNESS_DESKTOP_ACCEPT", shown())
+        .output().unwrap();
+    assert!(!elsewhere.status.success());
+
+    let stale = shown();
+    done(&attest);
+    assert_eq!(act(&stale, &["dod", "waive", "D2", "--why", "Not this release"]).status.code(), Some(4));
+    assert!(!act(&shown(), &["dod", "attest", "D3", "--evidence", "Looks fine"]).status.success());
+    done(&["dod", "waive", "D2", "--why", "Not this release"]);
+    done(&["checkpoint", "-m", "Retry is in and tested; nothing is left to do"]);
+    done(&["dod", "check"]);
+    let checked = detail();
+    assert_eq!(item(&checked, "D1")["status"], "pass");
+    assert_eq!(item(&checked, "D3")["status"], "pass", "a check does not inherit the human's channel");
+    assert!(item(&checked, "D1")["detail"].as_str().unwrap().contains("Confirmed in Harness Desktop"));
+    done(&["done", "--summary", "The client retries three times"]);
+    assert_eq!(world.board()["closed"][0]["state"], "done");
+}

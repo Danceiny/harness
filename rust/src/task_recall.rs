@@ -522,6 +522,7 @@ fn run_json_bridge(command: &str, body: &Value, timeout_seconds: u64) -> Result<
     let started = Instant::now();
     let mut child = Command::new("sh");
     child.arg("-c").arg(command);
+    child.env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN);
     child.env(
         "HARNESS_RECALL_OP",
         body.get("op").and_then(Value::as_str).unwrap_or(""),

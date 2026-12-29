@@ -226,6 +226,8 @@ fn deliver_command(
     let mut child = Command::new("sh")
         .arg("-c")
         .arg(target)
+        .env_remove("HARNESS_HUMAN_CHANNEL")
+        .env_remove(crate::snapshot::accept::SHOWN)
         .env("HARNESS_MIRROR_ID", &manifest.id)
         .env("HARNESS_MIRROR_PROJECT", &manifest.project)
         .env("HARNESS_MIRROR_DAY", &manifest.day)

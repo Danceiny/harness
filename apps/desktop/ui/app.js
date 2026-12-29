@@ -38,6 +38,7 @@ async function ask(kind, id, root) {
   return tauri.core.invoke(kind, { id, root })
 }
 
+const lastAcceptance = new Map()
 function receive(reading) {
   state.problem = reading.problem ?? null
   if (reading.board) {
@@ -53,7 +54,10 @@ function receive(reading) {
     state.board = reading.board
     state.readAt = new Date().toISOString()
     if (!state.demo) {
-      if (!onPhone) state.handoffs = {}
+      if (!onPhone) {
+        for (const [id, got] of Object.entries(state.handoffs)) if (got.acceptance) lastAcceptance.set(id, got.acceptance)
+        state.handoffs = {}
+      }
       else if (state.page && state.page !== PHONES) loadHandoff(state.page)
     }
   }
@@ -115,6 +119,7 @@ async function leave() {
 // Every frame of the example is another moment: nothing read in one is true in the next.
 function forget() {
   Object.assign(state, { runs: {}, handoffs: {}, shown: new Set() })
+  lastAcceptance.clear()
 }
 
 async function decide(one, approve) {
@@ -339,18 +344,20 @@ function runBox(id) {
     el('p', { class: 'id' }, id))
 }
 
-function itemRow(item, tree, root) {
+function itemRow(item, tree, root, acts) {
   const w = words()
   const how = verdict(item, tree)
   const isRun = item.evidence.startsWith('E-')
   const isShown = state.shown.has(item.evidence)
+  const run = isRun && button(`run-${item.id}`, isShown ? w.close : w.evidence, () => toggleRun(item.evidence, root), { 'aria-expanded': String(isShown) })
   return el('li', { class: `item ${how}` },
     el('span', { class: 'sign', 'aria-hidden': 'true' }, onPhone ? SIGNS[how] : icon(({ pass:'tick',fail:'close',skip:'minus',waived:'minus',stale:'history' })[how] || 'circle',13)),
     el('div', {},
       el('span', {}, item.text, el('span', { class: 'how' }, w.verdict[how])),
       item.status === 'waived' && el('p', { class: 'dim' }, dot(item.why, item.waived_until && w.until(clock(item.waived_until)))),
-      !isRun && item.evidence && el('p', { class: 'dim' }, item.evidence)),
-    isRun && button(`run-${item.id}`, isShown ? w.close : w.evidence, () => toggleRun(item.evidence, root), { 'aria-expanded': String(isShown) }),
+      !isRun && item.evidence && el('p', { class: 'dim' }, item.evidence),
+      acts?.notes),
+    acts?.buttons.length ? el('div', { class: 'itemactions' }, run, acts.buttons) : run,
     isRun && isShown && runBox(item.evidence))
 }
 
@@ -776,10 +783,18 @@ function search(value) {
 function parts(label, glyph, value) {
   return value && el('div',{class:'prop'},icon(glyph,15),txt(label),el('div',{title:typeof value === 'string' ? value : undefined},value))
 }
+/** The task with the acceptance read for it. While it is read again, the last one stays on screen. */
+function inspected(task) {
+  if (task.acceptance.tree !== 'deferred') return task
+  const got = state.handoffs[task.id]
+  if (got?.acceptance) return { ...task, acceptance:got.acceptance }
+  const kept = !state.demo && !got?.problem && got?.text === undefined && lastAcceptance.get(task.id)
+  return kept ? { ...task, acceptance:kept, rereading:true } : task
+}
 function acceptance(task) {
   const w = words()
   const got = state.handoffs[task.id]
-  if (task.acceptance.tree === 'deferred' && got?.acceptance) task = { ...task, acceptance:got.acceptance }
+  task = inspected(task)
   const { items, tree } = task.acceptance
   if (tree === 'deferred' && state.problem && !state.demo && !got) return el('p',{class:'bad'},tr('刷新成功后可查看验收结果','Refresh to load checks'))
   if (tree === 'deferred') return got?.problem || got?.text !== undefined ?
@@ -789,7 +804,7 @@ function acceptance(task) {
   const {passed,total} = counts(task)
   const own = sorted(items.filter(item => item.source !== 'generic'))
   const generic = sorted(items.filter(item => item.source === 'generic'))
-  const list = entries => el('ul',{class:'items'},entries.map(item => itemRow(item,tree,task.root)))
+  const list = entries => el('ul',{class:'items'},entries.map(item => itemRow(item,tree,task.root,accepting?.item(task,item))))
   return [
     total > 0 && el('div',{class:'ratio'},
       el('div',{},el('strong',{},tr('验收进度','Checks passed')),txt(passed + ' / ' + total)),
@@ -888,6 +903,7 @@ function inspector(row) {
       el('h1',{},row.title || row.what),
       isTask && !state.demo && !state.problem && orca?.controls(row),
       isTask ? taskBody(row) : requestBody(row))),
+    isTask && tab === 'checks' && accepting?.bar(inspected(row)),
     row.kind === 'request' && el('footer',{class:'decision'},
       state.problem && !state.demo ? txt(words().stale,'bad') : answers(row)))
 }
@@ -955,7 +971,7 @@ function switchLanguage() {
   draw()
 }
 function handleKey(event) {
-  if (orca?.active()) return
+  if (orca?.active() || accepting?.active()) return
   if (onPhone) {
     if (event.key === 'Escape' && state.page) go(null)
     return
@@ -1046,6 +1062,23 @@ function draw() {
 
 const orca = tauri && !onPhone ? (await import('./orca.js')).orcaPanel({
   el,button,tr,icon,invoke:(cmd,args)=>tauri.core.invoke(cmd,args)
+}) : null
+const accepting = !onPhone ? (await import('./accept.js')).acceptPanel({
+  el,button,tr,icon,draw,say,wrong,
+  invoke:(cmd,args)=>tauri.core.invoke(cmd,args),
+  context:()=>({demo:Boolean(state.demo),board:board(),stale:Boolean(state.problem),pretend:words().pretend,staleText:words().stale,orca}),
+  review:id=>{select('waiting');choose('request:'+id)},
+  settled:async(id,closed)=>{
+    const said = document.getElementById('said').textContent
+    while (refreshing) await new Promise(resolve=>setTimeout(resolve,50))
+    await refresh()
+    const got = state.handoffs[id]
+    if (got?.acceptance) lastAcceptance.set(id, got.acceptance)
+    delete state.handoffs[id]
+    if (closed && state.board?.closed.some(t=>t.id===id)) openTask(id)
+    draw()
+    if (said) say(said)
+  },
 }) : null
 async function followLink() {
   const id=await tauri.core.invoke('take_task_link')

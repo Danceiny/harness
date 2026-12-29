@@ -320,3 +320,27 @@
 .desktop .queue .task-filter button[aria-pressed=true]{background:var(--paper)}
 .desktop .orca .chat-target strong{font-size:13px}
 @media(max-width:540px){.desktop .actions{padding:0 10px;gap:5px}.orca .chat-quick{gap:3px}.orca .chat-quick button{padding:5px 7px}}
+
+/* Accepting a task from its checklist. */
+.itemactions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+.desktop .item .itemactions button.confirm { color:var(--accent); background:var(--tint); border-color:transparent; font-weight:560; }
+.desktop .item .accept-check { display:block; margin-top:5px; font-size:12px; color:var(--dim); }
+.desktop .item .accept-detail { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; margin:5px 0 0; }
+.acceptbar { flex:none; max-height:42%; overflow:auto; padding:12px max(22px, calc((100% - 820px) / 2 + clamp(25px,2.75vw,44px))); border-top:1px solid var(--line); background:var(--paper); font-size:13px; }
+.acceptbar > p { display:flex; align-items:center; gap:8px; margin:0 0 9px; }
+.acceptactions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
+.desktop .acceptactions button { padding:6px 12px; font-size:13px; }
+.desktop .acceptactions .primary { font-weight:600; }
+.accept-outcome { margin-bottom:9px; }
+.accept-outcome pre { max-height:140px; overflow:auto; white-space:pre-wrap; font-size:12px; }
+.desktop dialog.accept { width:min(480px,94vw); max-height:90vh; padding:16px 20px; border:1px solid var(--line); border-radius:14px; box-shadow:0 20px 90px #101b2440; background:var(--paper); color:var(--text); overflow:auto; }
+.accept::backdrop { background:#15222b45; }
+.accept header,.accept footer { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.accept header { font-size:16px; }
+.accept header button { border:0; padding:4px; }
+.accept-subject { margin:10px 0; font-weight:560; overflow-wrap:anywhere; }
+.accept pre { max-height:180px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; padding:10px; background:var(--soft); border-radius:8px; }
+.accept .dim { font-size:12.5px; margin:8px 0; }
+.accept textarea { display:block; box-sizing:border-box; width:100%; font:inherit; color:var(--text); background:var(--ground); border:1px solid var(--line); resize:vertical; border-radius:9px; padding:10px; margin:10px 0 12px; min-height:70px; }
+.accept footer { justify-content:flex-end; }
+@media(max-width:540px) { .acceptbar { padding:10px 12px; } }

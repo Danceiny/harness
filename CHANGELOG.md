@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Before / After measurements are a table now.** <!-- cli feature before-after-table -->
+  `harness report --pr` prints the numbers in a table, one metric a row, so that the two number columns are
+  read against each other at a glance; what a reader needs beside them — how to repeat the measurement, what
+  proves it, where it stops — is written under the table. `harness report lint --pr body.md` reads the table
+  and checks it as it checked the list the table replaces: the fields, the unit, a gain claim that needs a
+  comparable baseline, evidence a reader on another machine can open. A pull request written before the table
+  keeps passing; the pull request template, the measurement guide and the playbooks say which form to write.
 
 ## [0.2.19] - 2026-12-30
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->

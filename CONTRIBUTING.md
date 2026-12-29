@@ -76,9 +76,9 @@ clean and drifted.
 - [Open an issue](docs/issues.md) first for anything that changes behaviour people rely on.
 - One change per pull request, with the reason in the description: what was wrong, what is true now, how you
   know.
-- Keep material measurements under `## Before / After` in the pull request body. Follow the
-  [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and release notes.
-  Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
+- Keep material measurements under `## Before / After` in the pull request body: a table, one metric a row.
+  Follow the [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and
+  release notes. Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
 - **Say what you are about to touch, before you touch it.** Several sessions work this repository at
   once. Post one line to the others naming the file or test you are starting on, do not wait for an
   answer, and leave alone whatever someone else has named. On 2026-12-29 two sessions independently

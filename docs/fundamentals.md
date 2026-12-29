@@ -170,11 +170,15 @@ the input size and the machine. A gain claimed only in the chat is not noticed.
 
 For a material measurement, put the result in the pull request body under `## Before / After`.
 Print the section with `harness report --pr` and check the filled draft with `harness report lint --pr body.md`.
-Use one metric and unit, actual values, both revisions or sources, the command, workload, environment,
-repetition count and limitations. Keep enough detail to repeat the observation if a temporary log or chat
-disappears. With no comparable baseline, write `Before: unavailable — reason`, report the observed value
-and make no gain claim. The lint checks the fields. Reviewers judge comparability and the numbers.
-Link the PR from the handoff and release notes.
+The numbers go in a table, one metric a row, so that the two number columns are read against each other:
+`Metric`, `Unit`, `Before`, `After`. What a reader needs beside them — how to repeat the measurement, what
+proves it, where it stops — is written under the table as `Reproduce`, `Evidence` and `Limits`, where it can
+be as long as it has to be. Give actual values, both revisions or sources, the command, workload,
+environment, repetition count and limitations. Keep enough detail to repeat the observation if a temporary
+log or chat disappears. With no comparable baseline, write `unavailable — reason` in the `Before` cell,
+report the observed value and make no gain claim. The lint checks the fields, in the table and in the list
+the table replaces. Reviewers judge comparability and the numbers. Link the PR from the handoff and release
+notes.
 
 ## Design, review and tests
 

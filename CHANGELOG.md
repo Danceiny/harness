@@ -29,6 +29,10 @@ All notable changes to this project are recorded here. The format follows
   token's tag push would be refused without `workflows` permission) and names `main`'s id and this
   script as the two ways forward; its `release` job calls the shared scripts, and a tag push whose
   release already exists builds nothing.
+- **Pilot for learning from verbatim questions.** <!-- cli feature question-distillation-pilot -->
+  The opt-in [pilot](docs/question-distillation/pilot.md) preserves distinct questions and their
+  decision context. It tests an evidence coverage check against independent cases, publishes
+  advice under separate grants and retires dependent versions on withdrawal. Capture defaults to off.
 - **Design for learning from user questions.** <!-- docs question-distillation -->
   The [proposal](docs/question-distillation/README.md) covers verbatim questions and their decision
   chains, access and withdrawal, asynchronous updates to knowledge, memory and skills, and offline

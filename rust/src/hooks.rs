@@ -1440,6 +1440,13 @@ fn prompt(run: &mut Run) -> Result<()> {
     let mut notes: Vec<String> = Vec::new();
     let mut record: Option<Message> = None;
     if !own && !text.is_empty() {
+        if let Some(project) = &run.project {
+            crate::distillation::capture(
+                project, &run.agent, &run.session,
+                || session_task(run, &load_session(run)).ok().flatten().map_or_else(String::new, |t| t.id),
+                &run.payload, "prompt",
+            );
+        }
         let applied = apply_chat_decisions(run, &raw_text, &text, &mut notes);
         if !applied && crate::correction::challenged(&text) {
             notes.push(crate::correction::ADVICE.to_string());
@@ -2182,6 +2189,11 @@ fn post_tool(run: &mut Run) -> Result<()> {
         }
     }
     if !run.delegated() && matches!(tool.as_str(), "AskUserQuestion" | "AskQuestion") {
+        if let Some(project) = &run.project {
+            crate::distillation::capture(
+                project, &run.agent, &run.session, || state.turn_task.clone(), &run.payload, "structured",
+            );
+        }
         if let Some(answer) = extract_ask_user_answers(&run.payload) {
             let project = run.project.as_ref().expect("the project is found");
             if let Some(added) = inbox::add(project, &answer, &run.session, "ask-user-question")? {
@@ -3056,6 +3068,9 @@ fn turn_over(run: &Run) -> Result<()> {
     save_session(run, &mut state)?;
     let message = run.payload.get("last_assistant_message").and_then(Value::as_str);
     if let Some(project) = run.project.as_ref() {
+        crate::distillation::capture(
+            project, &run.agent, &run.session, || task.clone(), &run.payload, "answer",
+        );
         crate::followup::delivered(
             project, &run.agent, &run.session, &task, message.unwrap_or_default(),
         );

@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+<<<<<<< HEAD
 - **A removed member is refused whichever way it learns, and the test no longer demands one of them.**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` ended by asking a removed machine
   to open the forward again and requiring exit 0 from it. Both outcomes are the property the test is
@@ -19,6 +20,13 @@ All notable changes to this project are recorded here. The format follows
     in `team::live_roster` is the behaviour the test is named for. Nor is it established why CI turned
     red at `921d56b9` when the same test passed at `3d53135d` with the same test code; on the machine
     here it fails at both, so the timing that decides it is not the merge.
+=======
+- **Two sessions fixed the same two defects, hours apart, each after a full gate.** A bare `TempDir`
+  in `tools.rs` was found and fixed twice (#591, #597), and git's two spellings of UTC in
+  `evolve/queue.rs` twice (#598, #601); one of each pair was thrown away. `CONTRIBUTING.md` now asks
+  a session to name the file or test it is starting on, without waiting for an answer, and to leave
+  alone what another session has named.
+>>>>>>> origin/main
 - **A gate run in a checkout its session keeps using is testing whatever that session did next.**
   `make verify` was started on `main` in the working copy the session went on switching branches and
   merging in, and came back red on

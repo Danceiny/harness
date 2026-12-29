@@ -132,7 +132,7 @@ fn authorized(manifest: &Manifest, op: Op, what: &str) -> Result<Option<i32>> {
     let focus = tasks::get_focus_in(&project.root);
     let command = format!("testbed {} {} {what}", op.name(), manifest.name);
     commands::gates::ask_for_operation(
-        &project,
+        Some(&project),
         scenario,
         &manifest.name,
         &format!("{} on {}: {what}", op.name(), manifest.name),

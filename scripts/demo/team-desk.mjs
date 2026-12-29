@@ -13,7 +13,7 @@ try {
   const errors=[]
   p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)})
   p.on('console',m=>{if (m.type()==='error') console.error(m.text())})
-  await p.route('http://desk.test/**',r=>r.fulfill({path:process.cwd()+'/apps/desktop/ui/'+new URL(r.request().url()).pathname.slice(1)}))
+  await p.route('http://desk.test/**',r=>r.fulfill({path:process.cwd()+'/apps/workbench/'+new URL(r.request().url()).pathname.slice(1)}))
   await p.addInitScript(()=>{
     const base={state:'active',priority:'P1',created:'2026-12-28T10:00:00Z',root:'/work/store',branch:'main',acceptance:{tree:'deferred',items:[]}}
     const outcome='建设供应商能力 / 美团接入'
@@ -82,10 +82,12 @@ try {
   await key('output').waitFor()
   assert((await key('output').inputValue()).includes('T-api'))
   await click('close-text')
+  await click('nav-waiting')
   await click('capture')
   await key('field-title').fill('梳理第二批酒店名单')
   await click('submit-form')
   await key('row-open:T-new').waitFor()
+  assert.match(await p.locator('.qhead').textContent(),/工作台/)
   await click('claim_publish')
   await click('submit-form')
   await p.locator('.team-section h2').filter({hasText:'开放认领'}).waitFor()

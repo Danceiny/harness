@@ -687,6 +687,7 @@ fn render_default_brief(
             body.push(format!("  Next: {}", step));
         }
         body.push(format!("  {}", crate::asks::line(&task.id, Some(moment))?));
+        body.extend(crate::governance::brief(task, limit));
         for reminder in reminders {
             body.push(format!("  {}", reminder));
         }
@@ -750,7 +751,7 @@ fn render_default_brief(
         body.push(format!("Waiting: {approvals}."));
     }
     body.extend(crate::plan::guidance(project, task.as_ref()));
-    let mut tail = Vec::new();
+    let mut tail = crate::relations::context(project, task.as_ref());
     let budget = task.as_ref().and_then(crate::judge::calls::brief_line);
     tail.extend(budget.as_ref().map(|line| line.text.clone()));
     let moment_now = moment;
@@ -994,6 +995,7 @@ fn render_trimmed_brief(
             must.push(format!("  Next: {}", step));
         }
         must.push(format!("  {}", authorization_line(project, limit)?));
+        optional.extend(crate::governance::brief(task, limit));
         if task.state == "blocked" {
             if let Some(blocked) = &task.blocked {
                 let rec = if blocked.recommend.is_empty() {
@@ -1058,6 +1060,7 @@ fn render_trimmed_brief(
     }
 
     must.extend(crate::plan::guidance(project, open_task));
+    optional.extend(crate::relations::context(project, open_task));
     // Optional lines, in priority order: what changed since the task began, then reminders.
     let budget = open_task.and_then(crate::judge::calls::brief_line);
     optional.extend(budget.as_ref().map(|line| line.text.clone()));
@@ -1432,6 +1435,10 @@ pub fn prompt_line_for(
     }
     let mut lines = vec![parts.join(" · ")];
     lines.extend(crate::plan::guidance(project, task.as_ref()));
+    if let Some(task) = task.as_ref() {
+        let waiting = crate::relations::dispatch::summary(&crate::paths::home(), &task.id);
+        if !waiting.is_empty() { lines.push(waiting); }
+    }
     for note in notes {
         lines.push(format!("{} {}", MARK, note));
     }

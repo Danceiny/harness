@@ -1,9 +1,17 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { commands } from './commands'
+import { registerPanel } from './panel.mjs'
+
+let stopHarness: (() => void) | undefined
+export function deactivate() {
+  stopHarness?.()
+  stopHarness = undefined
+}
 
 type Terminal = { terminalId: string }
 
 export default function activate(orca: OrcaWorkerApi) {
+  stopHarness = registerPanel(orca)
   // A panel can time out or be remounted while the host is still opening a tab.
   // Share the request until it resolves. Keep the tab id even if the shell renames it.
   const opening = new Map<string, Promise<Terminal>>()
@@ -15,27 +23,28 @@ export default function activate(orca: OrcaWorkerApi) {
     if (!workspaceId || current?.workspaceId !== workspaceId) throw Error('Workspace changed. Try again.')
     if (signal.aborted) throw Error('Request cancelled before opening a terminal.')
 
-    const installing = action === 'release' || action === 'source'
+    const installing = action === 'release' || action === 'source' || action === 'workbench'
+    const slot = JSON.stringify([workspaceId, action === 'workbench'])
     let reused = false
     const open = async (): Promise<Terminal> => {
       const terminal = await orca.host.call('terminal.create', {
         workspaceId, title: 'Harness · ' + action, command: commands[action]
       })
-      if (installing) installs.set(workspaceId, terminal.terminalId)
+      if (installing) installs.set(slot, terminal.terminalId)
       return terminal
     }
-    const existing = installs.get(workspaceId)
+    const existing = installs.get(slot)
     let terminal: Terminal
     if (installing && existing && current.terminals.some(t => t.id === existing)) {
       reused = true
       terminal = {terminalId: existing}
     } else if (installing) {
-      const pending = opening.get(workspaceId)
+      const pending = opening.get(slot)
       reused = !!pending
       const request = pending || open()
-      opening.set(workspaceId, request)
+      opening.set(slot, request)
       try { terminal = await request }
-      finally { if (opening.get(workspaceId) === request) opening.delete(workspaceId) }
+      finally { if (opening.get(slot) === request) opening.delete(slot) }
     } else {
       terminal = await open()
     }

@@ -485,7 +485,8 @@ committed or not — from where the branch left the default branch, or, on the d
 point sits on `HEAD` and shows nothing, from where the task began. So an item keeps applying after the work is
 committed and pushed, on a feature branch and on the default branch alike, and a branch that merges the default
 branch to stay current is not held to the upstream files it took in. Without `when`, an item applies to every
-task.
+task. A task made in one checkout and worked on in another is measured there after `harness task move --here`
+(→ [concepts](concepts.md#task)).
 
 `[tools]` is how a team gets one discoverable entry point for its operations — deploys, migrations, log
 queries, test accounts — instead of a wiki page of shell snippets. Every run is recorded as evidence, and
@@ -801,10 +802,14 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   tasks/focus                     legacy single focus; read only when no focus-<checkout> exists
   memory/<name>.md
   lessons.jsonl
+  distilled.jsonl                 what `harness session distill` proposed, and how far it read (mode 600)
   evidence/<project>/<day>/<id>/  meta.json, output.log, artifacts
   evidence/<project>/seals.jsonl  the digest chain over every record
   mirror-queue/pending.jsonl      records a failed mirror will retry
-  evidence/<project>/<day>/sessions/<session>.jsonl
+  evidence/<project>/<day>/sessions/<session>.jsonl, <session>-agent-<id>.jsonl
+                                  transcripts: the session's, and those of its subagents
+  sessions/<project>/<session>.json
+                                  a session's record; _unplaced/ has the ones of no known repository
   inbox/<project>.jsonl
   journal/<month>.jsonl
   leases.json

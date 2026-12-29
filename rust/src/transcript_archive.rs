@@ -16,7 +16,7 @@ use std::{
     time::Duration,
 };
 
-fn validate_id(id: &str) -> Result<()> {
+pub(crate) fn validate_id(id: &str) -> Result<()> {
     if id.is_empty() || id == "." || id == ".." || id.contains('/') || id.contains('\\') {
         return Err(HarnessError::new(
             "expected a single project directory name",
@@ -26,9 +26,13 @@ fn validate_id(id: &str) -> Result<()> {
 }
 
 pub(crate) fn lock(project: &Project) -> Result<util::LockGuard> {
-    validate_id(&project.id())?;
+    lock_id(&project.id())
+}
+/// The same lock by the project's id: a session an import brings in has no checkout to ask.
+pub(crate) fn lock_id(id: &str) -> Result<util::LockGuard> {
+    validate_id(id)?;
     util::locked(
-        &paths::project_state_dir(&project.id()).join("transcript-migration"),
+        &paths::project_state_dir(id).join("transcript-migration"),
         Duration::from_secs(10),
     )
 }
@@ -136,7 +140,7 @@ pub(crate) fn read_kept(path: &Path) -> Result<String> {
     Ok(String::from_utf8_lossy(&data).into_owned())
 }
 fn redirect(id: &str, raw: &Path, from: &Path, to: &Path) -> Result<()> {
-    let root = paths::home().join("sessions");
+    let root = paths::sessions_dir();
     let dir = root.join(id);
     if !root.try_exists()? || !dir.try_exists()? {
         return Ok(());

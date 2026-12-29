@@ -432,6 +432,7 @@ pub fn delegate(
             prompt,
         });
     }
+    let _claim = crate::governance::claim(&task.id)?;
     let who = if target.role.is_empty() {
         target.tier.clone()
     } else {
@@ -494,6 +495,7 @@ pub fn drive(
     echo: bool,
     say: &mut dyn FnMut(&str),
 ) -> Result<DriveOutcome> {
+    let _claim = crate::governance::claim(&task.id)?;
     let engineer = config::load_engineer()?;
     let limit = match max_iterations {
         Some(count) if count != 0 => count,
@@ -532,6 +534,7 @@ pub fn drive(
             stopped = Some(format!("task is {}", current.state));
             break;
         }
+        crate::governance::admit(&current.id)?;
         if util::now().signed_duration_since(started) > budget {
             stopped = Some(format!("time limit {} reached", util::human_delta(budget)));
             break;

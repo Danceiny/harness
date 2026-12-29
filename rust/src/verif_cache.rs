@@ -231,6 +231,8 @@ fn submodule_dirt(sub: &Path) -> String {
 #[derive(Debug, Clone)]
 pub struct ClaimInfo {
     pub pid: u32,
+    /// When that process started ([`lineage::start_of`]), or `""` in the claim of an older harness.
+    pub process_start: String,
     pub started: String,
     pub timeout_s: f64,
     pub label: String,
@@ -244,6 +246,11 @@ fn claim_path(state_dir: &Path, sealed: &str) -> PathBuf {
 fn claim_from(value: &Value) -> Option<ClaimInfo> {
     Some(ClaimInfo {
         pid: value.get("pid")?.as_u64()? as u32,
+        process_start: value
+            .get("process_start")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
         started: value
             .get("started")
             .and_then(Value::as_str)
@@ -262,16 +269,12 @@ fn claim_from(value: &Value) -> Option<ClaimInfo> {
 /// Whether a claim is still live: its process is alive and its start is not older than its timeout
 /// plus a grace. A dead or stale claim may be taken over.
 fn claim_live(claim: &ClaimInfo, now: util::Moment) -> bool {
-    if claim.pid == 0 || !lineage::alive(claim.pid) {
+    let Ok(started) = util::parse_iso(&claim.started) else {
         return false;
-    }
-    match util::parse_iso(&claim.started) {
-        Ok(started) => {
-            let limit_s = claim.timeout_s.max(0.0) + CLAIM_GRACE;
-            (now - started).num_milliseconds() as f64 <= limit_s * 1000.0
-        }
-        Err(_) => false,
-    }
+    };
+    let limit_s = claim.timeout_s.max(0.0) + CLAIM_GRACE;
+    (now - started).num_milliseconds() as f64 <= limit_s * 1000.0
+        && lineage::is_still(claim.pid, &claim.process_start, Some(started))
 }
 
 /// The live claim on `sealed`, when there is one. For a diagnostic or a test.
@@ -403,6 +406,9 @@ pub fn join(
     // Before taking the claim, a receipt from an earlier run counts only when the caller's own
     // cache view still trusts it (`allow_cached`). While waiting on a live producer, whatever
     // receipt lands on disk is that producer's pass.
+    // A producer can publish and release between the receipt read and
+    // the liveness read. The next claim then sees the pass after waiting.
+    let mut joined = false;
     let take_receipt = |sealed: &str| if allow_cached { receipt(sealed) } else { None };
     loop {
         enum Action {
@@ -420,6 +426,7 @@ pub fn join(
             }
             *value = json!({
                 "pid": me,
+                "process_start": lineage::start_of(me).unwrap_or_default(),
                 "started": util::iso(now),
                 "timeout_s": timeout_s.max(0.0),
                 "label": label,
@@ -434,8 +441,8 @@ pub fn join(
                     return Ok(Joined::Reused {
                         evidence,
                         at,
-                        waited_s: 0.0,
-                        joined: false,
+                        waited_s: if joined { started_waiting.elapsed().as_secs_f64() } else { 0.0 },
+                        joined,
                     });
                 }
                 return Ok(Joined::Producer(ClaimGuard {
@@ -445,6 +452,7 @@ pub fn join(
                 }));
             }
             Action::Wait(producer) => {
+                joined = true;
                 note_waiter(state_dir, sealed, me);
                 let waited = loop {
                     if let Some((evidence, at)) = receipt(sealed) {
@@ -780,6 +788,32 @@ mod tests {
         let nineteen: Vec<f64> = (1..=19).map(|value| value as f64).collect();
         assert_eq!(p95_of(&nineteen), None);
         assert_eq!(p95_of(&[]), None);
+    }
+
+    #[test]
+    fn a_claim_does_not_live_on_in_another_process_with_its_number() {
+        let _serial = crate::testutil::Env::none();
+        let (now, pid) = (util::now(), std::os::unix::process::parent_id());
+        let live = |process_start: &str, started: util::Moment| {
+            let claim = json!({
+                "pid": pid,
+                "process_start": process_start,
+                "started": util::iso(started),
+                "timeout_s": 1e12,
+            });
+            claim_live(&claim_from(&claim).unwrap(), now)
+        };
+        assert!(live(&lineage::start_of(pid).unwrap(), now));
+        assert!(live("", now), "an older harness did not say when its process started");
+        assert!(!live("1.000000", now));
+        assert!(!live("", now - chrono::Duration::days(20_000)), "that process came after the claim");
+
+        // And this is what a claim says of the process that makes it.
+        let dir = util::TempDir::new("harness-claim-").unwrap();
+        let joined = join(dir.path(), "key", 60.0, "label", "item", None, false).unwrap();
+        assert!(matches!(joined, Joined::Producer(_)));
+        let start = lineage::start_of(std::process::id()).unwrap();
+        assert_eq!(current_claim(dir.path(), "key").unwrap().process_start, start);
     }
 
     #[test]

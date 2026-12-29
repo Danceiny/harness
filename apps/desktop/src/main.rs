@@ -100,6 +100,15 @@ fn impact(days: u32, usage: bool) -> Result<Value, Problem> {
     harness::impact(&binary()?, days, usage)
 }
 
+#[tauri::command(async)]
+fn govern(app: AppHandle, input: Value) -> Result<Value, Problem> {
+    let result = harness::govern(&binary()?, &input)?;
+    if input["action"] != "overview" {
+        app.state::<Desk>().lock().recent = None;
+    }
+    Ok(result)
+}
+
 /// Desktop only. Recheck the selected block against the last good board and on disk.
 #[tauri::command(async)]
 fn continue_task(app: AppHandle, id: String, revision: String) -> Result<Value, Problem> {
@@ -428,6 +437,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             board,
             impact,
+            govern,
             orca_chats,
             orca_read,
             orca_send,

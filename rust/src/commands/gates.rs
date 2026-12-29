@@ -296,11 +296,18 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     let binding = util::digest(&action.to_string(), 64);
     let config = config::load_engineer()?;
     let pending = request["state"] == "pending";
+    // Never present a clipped command or a summary as a complete action.
+    let command = request["command"].as_str().unwrap_or_default();
+    let intercepted = request["origin"] == "tripwire"
+        && !auth::red(request)
+        && !command.trim().is_empty()
+        && !command.ends_with('…')
+        && request["fingerprint"] == auth::fingerprint(command);
     let unavailable = if !pending {
         None
     } else if !config.auth.chat_approval {
         Some("chat_disabled")
-    } else if request["origin"] != "declared" && !contract {
+    } else if request["origin"] != "declared" && !contract && !intercepted {
         Some("unsupported_origin")
     } else if crate::commands::is_agent() {
         Some("program_driven")
@@ -331,9 +338,16 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     });
     // Only the user can submit one of these as a new chat message. A selection on
     // a model-authored question never becomes a callback or a signed receipt.
-    if contract && matches!(unavailable, Some("channel_not_registered" | "outside_trusted_host"))
+    if request["state"] == "approved" {
+        card["expires"] = json!(auth::approval_deadline(request));
+    }
+    if (contract || intercepted) && matches!(unavailable, Some("channel_not_registered" | "outside_trusted_host"))
         && !auth::red(request)
     {
+        if let Some(warning) = crate::integrations::codex_prompt_warning() {
+            card["guidance"] = json!(warning);
+            return Ok(card);
+        }
         let id = text_of(request, "id");
         card["chat"] = json!({
             "approve":format!("approve {id} once"),
@@ -559,6 +573,20 @@ fn plan_help(request: &Value) {
     say(&format!("  {}", crate::hooks::plan_command(request)));
 }
 
+pub(crate) fn approval_route(answer: &str) {
+    if crate::hooks::chat_unavailable().is_none() {
+        if std::env::var_os("CODEX_THREAD_ID").is_some() {
+            if let Some(warning) = crate::integrations::codex_prompt_warning() {
+                say(&format!("  Use a registered approval form if available. {warning}"));
+                return;
+            }
+        }
+        say(&format!("  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: {answer}"));
+    } else {
+        say(&format!("  Chat unavailable. The human can run `harness auth {answer}` in their own terminal."));
+    }
+}
+
 pub(crate) fn approval_help(request: &Value) {
     if text_of(request, "state") == auth::NEEDS_PLAN {
         return plan_help(request);
@@ -575,9 +603,7 @@ pub(crate) fn approval_help(request: &Value) {
     } else if std::env::var_os("CODEX_THREAD_ID").is_some() {
         say(&format!("  Codex: read `harness auth codex {id}` from any checkout of this repository. Only a registered human-side host can present a button. A chat choice alone is not a receipt."));
     }
-    say(&format!(
-        "  approve: they send `{answer}` as a message of its own in the chat, or run `harness auth {answer}` in a terminal"
-    ));
+    approval_route(&answer);
     say("  then do exactly what was asked about; until then continue with work that does not need it");
     say(&format!(
         "  `harness auth wait {id} --timeout 15m` blocks until they answer"
@@ -589,7 +615,7 @@ fn report_wait(request: &Value) -> i32 {
     let state = text_of(request, "state");
     match state.as_str() {
         auth::NEEDS_PLAN => plan_help(request),
-        "approved" => say(&format!("Approved: {}. Do it now.", id)),
+        "approved" => say(&format!("Approved: {}. {}", id, auth::retry_guidance(request))),
         "denied" | "unconfirmed" => say(&format!(
             "Denied: {}. Do not do it; take another route.",
             id
@@ -933,6 +959,7 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
         auth::request_reach(&outcome.request),
         text_of(&outcome.request, "scope")
     ));
+    say(&auth::retry_guidance(&outcome.request));
     announce(&outcome);
     Ok(EXIT_OK)
 }
@@ -1326,7 +1353,7 @@ pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
                 if threshold != 0 {
                     format!("standing after {} approvals", threshold)
                 } else {
-                    "always asks".to_string()
+                    "always asks (auto_after=0, approvals do not accumulate)".to_string()
                 }
             }
         };
@@ -2226,7 +2253,7 @@ pub fn cmd_tools(args: &Args) -> Result<i32> {
 }
 
 /// Whether `harness x` can put its question to a person in this terminal.
-fn asks_at_the_keyboard() -> bool {
+pub(crate) fn asks_at_the_keyboard() -> bool {
     auth::human_channel() == "tty"
         && std::env::var("HARNESS_DELEGATED")
             .unwrap_or_default()
@@ -2263,7 +2290,7 @@ pub(crate) fn authorized_quietly(project: &Project, requests: &[[String; 5]], fo
 }
 
 pub(crate) fn ask_for_operation(
-    project: &Project,
+    project: Option<&Project>,
     scenario: &str,
     scope: &str,
     what: &str,
@@ -2272,7 +2299,7 @@ pub(crate) fn ask_for_operation(
     focus: &str,
 ) -> Result<Option<i32>> {
     let (request, status) = file_request(
-        Some(project),
+        project,
         scenario,
         scope,
         what,
@@ -2327,7 +2354,7 @@ pub(crate) fn ask_for_operation(
                     Some(&shown),
                 )?);
                 file_request(
-                    Some(project),
+                    project,
                     &text_of(&request, "scenario"),
                     &text_of(&request, "scope"),
                     &text_of(&request, "what"),
@@ -2419,7 +2446,7 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
             }
         }
         for (Approval { scenario, scope }, rule) in &requires {
-            if let Some(code) = ask_for_operation(&project, scenario, scope, &what, &command, rule, &focus)? {
+            if let Some(code) = ask_for_operation(Some(&project), scenario, scope, &what, &command, rule, &focus)? {
                 return Ok(code);
             }
         }
@@ -3758,34 +3785,6 @@ pub fn cmd_lease_release(args: &Args) -> Result<i32> {
     Ok(if ok { EXIT_OK } else { EXIT_ERROR })
 }
 
-/// The session records of this project that nothing has touched for a month. The Python kept them
-/// under `<repo>/.harness/local/sessions`; session state lives in the engineer's home now.
-fn stale_sessions(project: &Project) -> Vec<PathBuf> {
-    let directory = paths::home().join("sessions").join(project.id());
-    let Ok(entries) = std::fs::read_dir(&directory) else {
-        return Vec::new();
-    };
-    let cutoff = util::now()
-        - chrono::TimeDelta::try_days(30).unwrap_or_else(|| {
-            chrono::TimeDelta::try_seconds(30 * 86400).expect("thirty days is a valid delta")
-        });
-    entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "json")
-        })
-        .filter(|path| {
-            path.metadata()
-                .ok()
-                .and_then(|meta| meta.modified().ok())
-                .map(|modified| modified < cutoff.into())
-                .unwrap_or(false)
-        })
-        .collect()
-}
-
 /// The files harness was killed over before it could give them their name ([`util::atomic_write`]), with their sizes.
 ///
 /// Nobody runs under the number in the name any more, and nothing has touched the file for an hour: no write takes
@@ -4037,9 +4036,14 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     } else {
         Vec::new()
     };
-    let sessions = match project.as_ref() {
-        Some(project) if task.is_empty() => stale_sessions(project),
-        _ => Vec::new(),
+    let stale = |going: &[PathBuf]| {
+        crate::sessions::stale(project.as_ref().map(|project| project.id()).as_deref(), going)
+    };
+    let mut sessions = if task.is_empty() {
+        let going: Vec<PathBuf> = expired.iter().map(|(day, _)| day.clone()).collect();
+        stale(&going)?
+    } else {
+        Vec::new()
     };
     // The survey is about the checkout gc stands in, which `--all` widens the leases of but does
     // not move. `--task` narrows what is reclaimed, not what the repository holds.
@@ -4093,7 +4097,15 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
             message
         ));
     }
-    if !expired.is_empty() {
+    // Governance owns both sides of the same snapshot, even while background work is paused.
+    // Reclaim leases and interrupted writes as usual, without spending a pending approval.
+    if (!expired.is_empty() || !sessions.is_empty()) && crate::governance::enabled() {
+        say(&format!(
+            "KEPT {} expired evidence day(s) and {} old session record(s) for review: harness govern retention-preview",
+            expired.len(), sessions.len()
+        ));
+        sessions.clear();
+    } else if !expired.is_empty() {
         let size: u64 = expired.iter().map(|(_path, bytes)| *bytes).sum();
         let days = config::load_engineer()?.retention.evidence_days;
         if args.flag("dry_run") {
@@ -4113,19 +4125,22 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
             ));
         }
     }
+    if !sessions.is_empty() && !args.flag("dry_run") {
+        // To let go of all that takes its time, and somebody may have gone on with a session meanwhile.
+        let still = stale(&[])?;
+        sessions.retain(|path| still.contains(path));
+    }
     if !sessions.is_empty() {
         let size = || sessions.iter().map(|path| util::dir_size(path)).sum::<u64>();
         let before = size();
         if args.flag("dry_run") {
             freed.disk += before;
             say(&format!(
-                "would delete {} session record(s) older than 30 days",
+                "would delete {} session record(s) with no transcript left, untouched for 30 days",
                 sessions.len()
             ));
         } else {
-            for path in &sessions {
-                let _ = std::fs::remove_file(path);
-            }
+            crate::sessions::sweep(&sessions)?;
             freed.disk += before.saturating_sub(size());
             say(&format!("deleted {} old session record(s)", sessions.len()));
         }
@@ -4904,6 +4919,9 @@ mod tests {
                 .expect("the recorded results"),
         )
         .unwrap();
+        // The lock first: the repository is built with the `PATH` of the process, and the working directory is
+        // process-wide too, and is put back before the lock is let go.
+        let mut home = Home::new("gates-golden-home-");
         let base = TempDir::new("gates-golden-").unwrap();
         let repo = base.path().join("proj");
         testutil::repository(&repo);
@@ -4914,8 +4932,6 @@ mod tests {
             .current_dir(&repo)
             .status();
         assert!(added.expect("git runs").success());
-        // The lock first: the working directory is process-wide too, and is put back before it is let go.
-        let mut home = Home::new("gates-golden-home-");
         let _cwd = CwdGuard(std::env::current_dir().unwrap());
         std::env::set_current_dir(&repo).unwrap();
         home.set_more("HARNESS_NOW", BASE_TIME);
@@ -5818,6 +5834,41 @@ mod command_tests {
     }
 
     #[test]
+    fn gc_leaves_expired_evidence_for_governance_even_when_paused() {
+        let mut sandbox = Sandbox::new("gates-gc-govern-");
+        sandbox.at("2026-01-01T00:00:00Z");
+        sandbox.ok("verify", &["verify"]).says("PASS");
+        sandbox.human("govern", &["enable"]).ends_with("govern enable", EXIT_OK);
+        sandbox.human("govern", &["pause"]).ends_with("govern pause", EXIT_OK);
+        sandbox.at("2027-01-01T00:00:00Z");
+        for option in [&["--dry-run"][..], &["--all"], &[]] {
+            sandbox.ok("gc", option).says("retention-preview");
+            assert_eq!(evidence::expired(Some("demo")).unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn governance_archives_only_private_snapshots_and_restores_their_bytes() {
+        let mut sandbox = Sandbox::new("gates-govern-archive-");
+        sandbox.human("govern", &["enable"]).ends_with("govern enable", EXIT_OK);
+        let host = sandbox.tree.path().join("original.jsonl");
+        let sessions = paths::evidence_dir("demo").join("2001-01-01/sessions");
+        fs::create_dir_all(&sessions).unwrap();
+        let copy = sessions.join("copy.jsonl");
+        let linked = sessions.join("linked.jsonl");
+        let content = b"{}\n".repeat(500);
+        fs::write(&host, &content).unwrap();
+        fs::write(&copy, &content).unwrap();
+        fs::hard_link(&host, &linked).unwrap();
+        sandbox.ok("govern", &["retention-archive", "--json"]).says("archived");
+        assert!(copy.with_extension("jsonl.gz").is_file() && !copy.exists());
+        assert!(linked.is_file());
+        sandbox.ok("govern", &["retention-restore"]).says("restored");
+        assert_eq!(fs::read(copy).unwrap(), content);
+        assert_eq!(fs::read(host).unwrap(), content);
+    }
+
+    #[test]
     fn gc_keeps_evidence_for_hundred_days_whatever_the_configuration_says() {
         let mut sandbox = Sandbox::new("gates-gc-floor-");
         config::set_value(
@@ -6111,6 +6162,24 @@ mod command_tests {
         assert_eq!(crate::contract::review(&Project::new(&sibling), "", "").unwrap()["state"], "ok");
         assert_eq!(auth::get_request(id).unwrap()["state"], "used");
         assert!(auth::grants(Some(&s.project())).unwrap().is_empty());
+    }
+
+    #[test]
+    fn intercepted_commands_require_a_complete_matching_command() {
+        let mut s = Sandbox::new("codex-intercept-");
+        let command = "gh pr merge 1 --squash";
+        let (mut request, _) = auth::file_request(
+            Some(&s.project()), "shared-change", "pull-request-merge:acme/shop",
+            command, command, "shared-change.pull-request-merge", "tripwire", "", "", "", "", "",
+        ).unwrap();
+        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["codex"])).unwrap();
+        let id = text_of(&request, "id");
+        let host = [("HARNESS_HUMAN_CHANNEL", "codex")];
+        s.run("auth codex", &[&id], &host).ends_with("intercepted", 3).says("host_choice").says(command);
+        for clipped in ["", "gh pr merge 2", "gh pr merge…"] {
+            request["command"] = json!(clipped);
+            assert_eq!(codex_card(&request, &s.project()).unwrap()["unavailable"], "unsupported_origin");
+        }
     }
 
     #[test]
@@ -6564,6 +6633,15 @@ mod command_tests {
             .run("auth show", &[&id], &[])
             .ends_with("show withdrawn", auth::EXIT_DENY)
             .says("Pushed a new branch instead");
+    }
+
+    #[test]
+    fn policy_explains_disabled_counting() {
+        let mut sandbox = Sandbox::new("gates-no-count-");
+        sandbox.policy("[defaults]\nauto_after = 0\n");
+        let listing = sandbox.ok("auth policy", &["auth", "policy"]);
+        assert!(listing.out.lines().any(|line| line.trim_start().starts_with("shared-change ")
+            && line.contains("auto_after=0, approvals do not accumulate")));
     }
 
     #[test]

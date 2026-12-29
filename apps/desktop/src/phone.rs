@@ -738,7 +738,7 @@ mod tests {
     #[test]
     #[ignore = "serves until it is stopped"]
     fn a_desk_for_the_device_test() {
-        let demo: Value = serde_json::from_str(include_str!("../ui/demo.json")).unwrap();
+        let demo: Value = serde_json::from_str(include_str!("../../workbench/demo.json")).unwrap();
         let mut board = demo["frames"][0]["board"].clone();
         board["channels"] = json!(["phone"]);
         let first = board["requests"][0].clone();

@@ -7,7 +7,7 @@
 - `make verify` 是门禁：`scripts/rust-test.sh` 按核数分进程运行全部 Rust 测试（在安全软件逐个检查文件的 Mac 上，每个核两个进程），包括单元测试、通过真实二进制回放的黄金语料，以及对照二进制命令行校验的文档。每一部分都会运行，不受其他部分结果影响。只需要 Rust 工具链（1.85 或更高）、`git` 和 `ps`，不需要其他东西。`tests/installer.sh` 会在独立的主目录里真实运行安装脚本（`--fast` 跳过源码构建）。
 - 产品只有一个 Rust 二进制（`rust/`），随附文本编译在内（`rust/data/`）。移植前的 Python 实现保留在 `legacy/` 下作为对照参考：不构建、不测试、不安装，也不是规范。
 - 代码库规则见 [CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md)，设计缘由见 [docs/architecture.zh-CN.md](docs/architecture.zh-CN.md)。
-- Rust 测试会自建临时主目录（`testutil::Home`）。不要在任何测试或实验中指向真实的 `~/.harness` 或真实 Agent 工具配置：始终使用 `HARNESS_HOME=<临时目录>`，没有设置它时绝不运行 `install.sh`。
+- Rust 测试会自建临时主目录（`testutil::Home`）。不要在任何测试或实验中指向真实的 `~/.harness` 或真实 Agent 工具配置：始终使用 `HARNESS_HOME=<临时目录>`，没有设置它时绝不运行 `install.sh`——也不要只设它，因为它只搬工程师主目录。Agent 工具是挂在 `HOME` 下面的，所以只设 `HARNESS_HOME` 的安装照样会写真实的 `~/.claude`，而把 harness 撤下来是人的动作，不是 Agent 的。要跑安装器就通过 `tests/installer.sh`，它两个都搬。
 - 测试失败是对产品的发现。修产品。
 - 文档也受测试约束（`rust/tests/docs.rs`）：文档里写的每条 `harness …` 命令都必须存在于二进制命令行（`rust/command-line.txt`，由语法生成）且选项匹配，文档之间的链接必须能解析。
 - 每个会话都会加载的文本（`rust/data/contract.md`、`rust/data/skill/SKILL.md`）有大小预算。方法论写进手册。

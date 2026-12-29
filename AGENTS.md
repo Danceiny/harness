@@ -16,7 +16,9 @@ This repository is the harness itself. If you are an agent changing it:
   [docs/architecture.md](docs/architecture.md) for why things are the way they are.
 - A Rust test builds its own scratch home (`testutil::Home`). Never point a test — or an experiment — at the
   real `~/.harness` or at real agent-tool settings: use `HARNESS_HOME=<a temporary directory>`, and never run
-  `install.sh` without one.
+  `install.sh` without one — nor with that alone, which moves the engineer home and nothing else. The agent
+  tools are wired under `HOME`, so an install still writes the real `~/.claude`, and taking harness back out
+  is the human's to do, not an agent's. Run the installer through `tests/installer.sh`, which moves both.
 - A failing test is a finding about the product. Fix the product.
 - Documentation is tested (`rust/tests/docs.rs`): every `harness …` written in it must be on the binary's
   command line (`rust/command-line.txt`, written from the grammar) with those options, and links must resolve.

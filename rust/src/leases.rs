@@ -540,7 +540,7 @@ pub(crate) fn expired(lease: &Lease) -> bool {
 }
 
 /// What the lease names is still there. Its size is not asked for: that reads every file of a folder.
-fn alive(lease: &Lease, seen: &Processes) -> bool {
+pub(crate) fn alive(lease: &Lease, seen: &Processes) -> bool {
     match lease.kind.as_str() {
         "process" => !matches!(seen.runs(lease), Ok(false)), // what nobody can tell is not taken for gone
         "path" | "worktree" => here(&lease.reference),

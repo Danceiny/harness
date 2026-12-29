@@ -137,6 +137,7 @@ pub(crate) fn run(id: &str, shown: &str) -> Result<Value> {
     }
     let report = |status: &str| json!({"status":status, "at":util::iso(util::now())});
     let initial = checked(id, shown)?;
+    let _claim = crate::governance::claim(id)?;
     let root = Path::new(initial["root"].as_str().unwrap_or_default());
     let Ok(project) = paths::require_project(Some(root), true) else {
         return Ok(report("project"));

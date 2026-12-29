@@ -1,0 +1,96 @@
+{
+  "generated_by": "harness issue forms v1",
+  "types": {
+    "bug": {
+      "name": "Bug report",
+      "first": [
+        "background",
+        "actual",
+        "expected",
+        "evidence"
+      ],
+      "investigated": [
+        "background",
+        "actual",
+        "expected",
+        "evidence",
+        "reproduction",
+        "impact",
+        "findings",
+        "scope",
+        "acceptance",
+        "verification"
+      ],
+      "prompts": {
+        "acceptance": "State an observable pass condition. Example: restarting the agent resumes the same task exactly once.",
+        "actual": "What happened? Include the exact symptom or error.",
+        "background": "Who is affected and what are they trying to do?",
+        "evidence": "Link the source or paste a redacted observation. Remove credentials and personal data.",
+        "expected": "What did you expect to happen instead?",
+        "findings": "Summarize confirmed findings, ruled-out explanations and remaining unknowns.",
+        "impact": "Who is blocked? How often does this occur?",
+        "reproduction": "Give the OS, harness and agent versions, commands in order, and redacted doctor output.",
+        "scope": "Specify what belongs here, exclusions, and dependencies on other issues.",
+        "verification": "Give the setup, actions, and observations needed to test each condition."
+      }
+    },
+    "feature": {
+      "name": "Feature request",
+      "first": [
+        "background",
+        "scenario",
+        "goal",
+        "evidence"
+      ],
+      "investigated": [
+        "background",
+        "scenario",
+        "goal",
+        "evidence",
+        "findings",
+        "scope",
+        "acceptance",
+        "verification"
+      ],
+      "prompts": {
+        "acceptance": "State an observable pass condition. Example: restarting the agent resumes the same task exactly once.",
+        "background": "Who is affected and what are they trying to do?",
+        "evidence": "Link the source or paste a redacted observation. Remove credentials and personal data.",
+        "findings": "Summarize confirmed findings, ruled-out explanations and remaining unknowns.",
+        "goal": "What should someone be able to do after this change?",
+        "scenario": "Describe a real case and what you tried today.",
+        "scope": "Specify what belongs here, exclusions, and dependencies on other issues.",
+        "verification": "Give the setup, actions, and observations needed to test each condition."
+      }
+    },
+    "task": {
+      "name": "Task",
+      "first": [
+        "background",
+        "objective",
+        "deliverable",
+        "evidence"
+      ],
+      "investigated": [
+        "background",
+        "objective",
+        "deliverable",
+        "evidence",
+        "findings",
+        "scope",
+        "acceptance",
+        "verification"
+      ],
+      "prompts": {
+        "acceptance": "State an observable pass condition. Example: restarting the agent resumes the same task exactly once.",
+        "background": "Who is affected and what are they trying to do?",
+        "deliverable": "What observable result or artifact should this task produce?",
+        "evidence": "Link the source or paste a redacted observation. Remove credentials and personal data.",
+        "findings": "Summarize confirmed findings, ruled-out explanations and remaining unknowns.",
+        "objective": "What work is needed, and why now?",
+        "scope": "Specify what belongs here, exclusions, and dependencies on other issues.",
+        "verification": "Give the setup, actions, and observations needed to test each condition."
+      }
+    }
+  }
+}

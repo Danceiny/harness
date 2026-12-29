@@ -20,15 +20,32 @@
 #                                    run many cases of their own run more of them at once when it is high
 #   HARNESS_TEST_SHARDS=4 ...        how many processes the unit tests are dealt to
 set -eu
-cd "$(dirname "$0")/../rust"
+case $0 in */*) cd "${0%/*}/../rust" ;; *) cd ../rust ;; esac
+
+# History only supplies costs. Emit exclusively the current manifest, in its
+# original order for equal costs, even with a stale or incomplete history.
+if [ "${1:-}" = --schedule ]; then
+    exec awk '
+        FILENAME == ARGV[1] { if (NF == 2 && $2 ~ /^[0-9]+$/) cost[$1] = $2 + 0; next }
+        {
+            i = ++n
+            while (i > 1 && cost[part[i-1]] + 0 < cost[$0] + 0) {
+                part[i] = part[i-1]
+                i--
+            }
+            part[i] = $0
+        }
+        END { for (i = 1; i <= n; i++) print part[i] }
+    ' "$2" "$3"
+fi
 
 if [ "${1:-}" = --part ]; then # one part: <directory> <name>
-    dir=$2 name=$3 start=$(date +%s) code=0
+    dir=$2 name=${4:-$3} start=$(date +%s) code=0
     # The test program built from a source file.
     built() { awk -v source="$1" '$1 == source { print $2; exit }' "$dir/programs"; }
     # What cargo tells the programs it runs: the package, and cargo itself (not rustup's stand-in for it).
     CARGO_MANIFEST_DIR=$(pwd -P)
-    CARGO=$(rustup which cargo 2>/dev/null || command -v cargo)
+    if [ "$#" = 4 ]; then CARGO=$3; else CARGO=$(rustup which cargo 2>/dev/null || command -v cargo); fi
     export CARGO_MANIFEST_DIR CARGO
     # Nor does a test depend on the git configuration of whoever runs it: a commit hook of theirs, or
     # `submodule.recurse`. This one stands in its place, and git writes down in `reads` who read it.
@@ -51,7 +68,8 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
             "$(built src/main.rs)" --quiet ;;
         *) "$(built "tests/$name.rs")" --quiet ;;
     esac >"$dir/$name.log" 2>&1 || code=$?
-    if [ -n "$(ls "$dir/$name.reads")" ]; then
+    set -- "$dir/$name.reads"/*
+    if [ -e "$1" ]; then
         code=1
         {
             printf '\nThese read the git configuration of whoever runs the tests. Whatever starts them needs\n'
@@ -62,7 +80,7 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
     took=$(($(date +%s) - start))
     if [ "$code" = 0 ]; then
         echo "ok      $name (${took}s)"
-        : >"$dir/$name.ok"
+        printf '%s %s\n' "$name" "$took" >"$dir/$name.ok"
     else
         echo "FAILED  $name (${took}s)"
     fi
@@ -136,26 +154,32 @@ awk -v n="$shards" -v dir="$dir" '{ print > (dir "/unit-" (NR % n + 1) ".names")
 list_parts() {
     if [ "$scope" = corpus ]; then
         echo golden
-        for file in "$dir"/unit-*.names; do basename "$file" .names; done
+        for file in "$dir"/unit-*.names; do name=${file##*/}; echo "${name%.names}"; done
         return
     fi
     # The longest first, so that none of them is left to run alone at the end. Only the order: a name
     # that is gone is skipped, and every other test program follows.
-    slow="rsi012 org_x2 org03 org_x1 host_104 host_102 host_105 golden estimate eco_02 lanes rsi_005 positions judge"
+    slow="rsi012 org_x2 org03 org_x1 session_import host_104 host_102 host_105 golden estimate eco_02 lanes rsi_005 positions judge"
     for name in $slow; do [ ! -e "tests/$name.rs" ] || echo "$name"; done
     for file in tests/*.rs; do
-        name=$(basename "$file" .rs)
+        name=${file##*/}
+        name=${name%.rs}
         case " $slow " in *" $name "*) ;; *) echo "$name" ;; esac
     done
     if [ "$scope" = all ]; then
-        for file in "$dir"/unit-*.names; do basename "$file" .names; done
+        for file in "$dir"/unit-*.names; do name=${file##*/}; echo "${name%.names}"; done
     fi
     echo fmt
     echo rest
     if [ "$scope" = all ]; then echo planning-tools; fi
 }
 list_parts >"$dir/parts"
-xargs -P "$jobs" -n 1 sh "../scripts/rust-test.sh" --part "$dir" <"$dir/parts" || true
+history="../target/rust-test-$scope-$shards.times"
+if [ -f "$history" ] && sh ../scripts/rust-test.sh --schedule "$history" "$dir/parts" >"$dir/order"; then
+    mv "$dir/order" "$dir/parts"
+fi
+cargo_bin=$(rustup which cargo 2>/dev/null || command -v cargo)
+xargs -P "$jobs" -n 1 sh "../scripts/rust-test.sh" --part "$dir" "$cargo_bin" <"$dir/parts" || true
 
 failed=0
 while read -r name; do
@@ -165,6 +189,11 @@ while read -r name; do
     cat "$dir/$name.log" 2>/dev/null || echo "it did not run"
 done <"$dir/parts"
 
+# A concurrent invocation can read the previous snapshot until rename.
+if [ "$failed" = 0 ] && snapshot=$(mktemp "$history.XXXXXX"); then
+    (cat "$dir"/*.ok >"$snapshot" && mv "$snapshot" "$history") || rm -f "$snapshot"
+fi
+
 if [ "$scope" = integration ]; then
     printf 'integration targets, formatter and other workspace packages: %s failed\n' "$failed"
     [ "$failed" = 0 ]
@@ -173,12 +202,12 @@ fi
 
 # Passed, failed and ignored, over the shards. A test that runs the test binary again prints a result
 # line of its own; the last one is the shard's.
-ran=0
-for file in "$dir"/unit-*.log; do
-    count=$(sed -n 's/^test result: .* \([0-9]*\) passed; \([0-9]*\) failed; \([0-9]*\) ignored;.*/\1 \2 \3/p' "$file" |
-        tail -n 1 | awk '{ print $1 + $2 + $3 }')
-    ran=$((ran + ${count:-0}))
-done
+ran=$(awk '
+    /^test result: .* [0-9]+ passed; [0-9]+ failed; [0-9]+ ignored;/ {
+        count[FILENAME] = $4 + $6 + $8
+    }
+    END { for (file in count) total += count[file]; print total + 0 }
+' "$dir"/unit-*.log)
 printf '\nunit tests: %s of %s; parts: %s, %s failed\n' \
     "$ran" "$listed" "$(wc -l <"$dir/parts" | tr -d ' ')" "$failed"
 [ "$ran" = "$listed" ] || { echo "rust-test: some unit tests did not run" >&2; exit 1; }

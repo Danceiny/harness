@@ -23,6 +23,9 @@ app="$dest/Harness.app"
 config=tauri.conf.json
 id=$(plutil -extract identifier raw "$config")
 version=$(plutil -extract version raw "$config")
+# The preview used its marketing version (0.5.2) as the build number.
+# Stable releases count builds independently, starting at 1.
+build_number=$(plutil -extract bundle.macOS.bundleVersion raw "$config")
 check_destination() {
   if [[ -e "$app" || -L "$app" ]]; then
     [[ ! -L "$app" && $(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist") == "$id" ]] ||
@@ -78,7 +81,7 @@ field CFBundleExecutable harness-desktop
 field CFBundlePackageType APPL
 field CFBundleIconFile Harness.icns
 field CFBundleShortVersionString "$version"
-field CFBundleVersion "$version"
+field CFBundleVersion "$build_number"
 field HarnessRevision "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 codesign --force --sign - "$contents/MacOS/harness"
 codesign --force --sign - "$bundle"

@@ -9,7 +9,7 @@ draws the line with a single question:
 
 If it can — edit a file, create a branch, run a test, restart a dev server, deploy to a sandbox — the agent
 acts. Nothing is asked, and nothing is recorded unless the project [keeps an audit](#what-ran-without-a-question). The exception is what other people are using
-meanwhile, such as production or `main`: that asks until you have approved it three times in a row.
+meanwhile, such as production or `main`. Check `harness auth policy` for when a repeated action can run without asking.
 
 Real data that somebody is using counts as what cannot be undone, backup or not: whoever uses it meets the damage before
 the restore does. That is a rule the agent is given ([when to inform, when to control](context.md)). harness itself
@@ -181,7 +181,13 @@ or, for what is not a red line, the native prompt. The last word is the target, 
   `once` or `always` (`批准`, `同意`, `拒绝` and the like work too). "approve R-… and then deploy" is not an
   approval, and you are told so. Context your chat client adds does not make your message longer when the answer is
   the whole first or last line and the rest is whole blocks whose tag has a `_` or `-` in its name, such as
-  `<environment_context>…</environment_context>`; `<context>` and `<pasted_content>` do. With blocks both
+  `<environment_context>…</environment_context>`; `<context>` and `<pasted_content>` do. Orca writes its context in
+  front of your message, and it counts as the client's too: lines that start with `[Orca: `, and the `<<< … >>>`
+  blocks under them, which hold whatever Orca quotes — an item's title, a pull request's, a memory note, a file.
+  Nothing inside such a block is an answer; the answer is the whole last line, with a blank line in front of it.
+  Only the notes harness knows count: a line saying that a teammate wrote the message, and any line it does not
+  know, refuses the answer.
+  With blocks both
   before and after it, notices of the agent tool such as `<system-reminder>` included, an answer is refused: a text
   quoted in a block can look exactly like that. Beside any block, one answer without `--note` is all that counts.
   Answer in your terminal otherwise. If the answer did not count,
@@ -238,7 +244,7 @@ harness auth withdraw R-20260301-a1b2c3 --why "Pushed a new branch instead of re
 
 Being asked the same question every day teaches people to click yes without reading. So:
 
-> When you approve **the same thing**, in the same **project**, three times in a row, it becomes a
+> By default, when you approve **the same thing**, in the same **project**, three times in a row, it becomes a
 > **standing grant**: it no longer asks.
 
 "The same thing" is deliberately narrow, because a grant made by counting was never written down by anyone:
@@ -249,7 +255,7 @@ Being asked the same question every day teaches people to click yes without read
 | `standing = "target"` | any message to the same recipient; any `shared-change` of the same kind to the same target | mail, SMS, chat webhooks, messaging connectors — the text differs every time, the recipient is the point. For `shared-change`: this repository's merges, this image whatever its tag, `kubectl apply` to this namespace |
 | `standing = "rule"` | anything the rule catches | nothing: it is yours to choose, per rule |
 
-Three approved mails to `ops@example.com` stop asking for that address; a mail to
+With the default policy, three approved mails to `ops@example.com` stop asking for that address; a mail to
 anyone else asks.
 
 - A denial resets the count.
@@ -266,7 +272,15 @@ anyone else asks.
   approvals of the same question across sibling worktrees add up to one grant, because that grant covers
   every checkout of the repository.
 
-The threshold is yours: `auto_after = 3` by default, per scenario if you wish, `0` for "always ask".
+Check `harness auth policy` for the threshold of each scenario. The default is `auto_after = 3`.
+The scenario setting in `policy.toml` takes precedence over its `[defaults]`, then `[auth]` in `engineer.toml`.
+With `auto_after = 0`, ordinary approvals never accumulate. Existing grants remain in effect until revoked or expired.
+
+**To remember merges for one repository**, check that the displayed scope is `pull-request-merge:owner/repo`.
+If you want to authorize **all future PR merges** for that target in this project, you can answer that
+request with `approve R-… always` even with counting disabled. Other targets and protected pushes still
+need their own decisions. Setting `auto_after = 3` under `[scenario.shared-change]` instead enables counting
+for every kind of shared change across projects, with separate counts per project and scope.
 
 ### Red lines
 
@@ -294,7 +308,7 @@ target = "develop"                      # as the scope shows it: protected-branc
 reason = "a branch only I use"
 ```
 
-It still asks, and three yeses in a row are then remembered like any other question. It holds in every
+It still asks. The scenario’s counting policy now applies. It holds in every
 repository of yours. When a rule names no target, or to mean one command in one directory only, write the
 whole scope, fingerprint included. `harness doctor` lists every such entry.
 
@@ -315,8 +329,8 @@ harness auth plan R-20260301-a1b2c3 --impact "The API restarts; two seconds of e
 
 - **You see** the host and the rehearsal's command, exit code and output, read from the record. A run on another host, or of the
   change itself, is not taken as a rehearsal. What cannot be rehearsed says so: `--no-rehearsal "<why>"`.
-- **You answer in words**, not with one click in the agent tool. Three yeses in a row still make a standing grant, and what a
-  grant covers runs without a plan.
+- **You answer in words**, not with one click in the agent tool. The scenario’s counting policy still applies. An operation
+  covered by a grant runs without a plan.
 - **A broken connection leaves the result unknown.** When `ssh` ends with 255, or the command is cut off on this side, the agent
   is told so and the record reads `RESULT UNKNOWN`. The same command, and any other change there that asks, does not run
   again until a command that only reads has reached that host. If it is asked for again, you see that it may have run before.
@@ -732,7 +746,7 @@ A transcript, quoted approval, tool result or a successful tool call never prove
    with the requesting checkout, a public binding, status and next step. A missing human channel,
    disabled chat approval, a driven session or an unsupported origin gives no buttons. Show the
    reason and keep the original request. Do not ask the user to repeat a decision already recorded.
-2. Only a separately registered human-side process may present a pending declared request or contract change.
+2. Only a separately registered human-side process may present a pending declared request, complete non-red intercepted command or contract change.
    The user controls the `codex` entry in the engineer's channel list. The host must pin the
    executable, the repository checkout and the human session; every linked worktree of that
    repository shares the project key, and the card names the requesting checkout. Keep its

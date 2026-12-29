@@ -23,8 +23,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 EXPERIMENT = HERE.parent
 REPO = EXPERIMENT.parent.parent
+sys.path.append(str(EXPERIMENT.parent))
+from side_by_side import side_by_side  # noqa: E402
+
 LOOP = EXPERIMENT / "loop.py"
 STUB = HERE / "stub_harness.py"
+
+# Ends what hangs, and says nothing else: how long a round takes is the machine's business.
+HANG_SECONDS = 1800
 # No historical SHA is fetched: every test builds its own tiny fixture repository and patch in a
 # temp dir, so the suite works in a shallow clone with no network and no origin refs.
 BASE_SHA = ""  # set per test by LoopTest.setUp (self.base_sha)
@@ -157,7 +163,7 @@ class LoopTest(unittest.TestCase):
                 "--target-dir", str(self.target),
                 *extra,
             ],
-            env=env, text=True, capture_output=True, timeout=120,
+            env=env, text=True, capture_output=True, timeout=HANG_SECONDS,
         )
         return proc.returncode, proc.stdout, proc.stderr
 
@@ -739,7 +745,7 @@ class LoopTest(unittest.TestCase):
              "--state-dir", str(self.dir / "s"), "--scratch", str(self.dir / "sc"),
              "--harness", str(STUB), "--harness-home", str(home)],
             env={**os.environ, "HARNESS_HOME": str(home)},
-            text=True, capture_output=True, timeout=30,
+            text=True, capture_output=True, timeout=HANG_SECONDS,
         )
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("refusing to run RSI-005 against the real ~/.harness", proc.stderr)
@@ -766,7 +772,7 @@ def main():
     loader = unittest.TestLoader()
     suite = loader.loadTestsFromTestCase(LoopTest)
     runner = unittest.TextTestRunner(stream=sys.stdout, verbosity=2)
-    result = runner.run(suite)
+    result = runner.run(side_by_side(suite))
     total = result.testsRun
     failed = len(result.failures) + len(result.errors)
     print(f"loop tests: {total - failed}/{total} passed")

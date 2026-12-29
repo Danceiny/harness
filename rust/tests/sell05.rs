@@ -39,6 +39,8 @@ fn the_sell05_materials_and_claim_bindings_hold() {
         .arg("--repo-root")
         .arg(root())
         .arg("--self-test")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("python3 runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -91,6 +93,8 @@ fn the_sell05_trial_script_prints_the_expected_line() {
         .arg("--target")
         .arg(&target)
         .current_dir(&root)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("sh runs");
     let stdout = String::from_utf8_lossy(&output.stdout);

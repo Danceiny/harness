@@ -2906,7 +2906,7 @@ fn cli_start_problem(path: &Path) -> Option<String> {
     let (code, _, err) = util::capture(
         &util::strings(&[&path.to_string_lossy(), "--version"]),
         Path::new("."),
-        Duration::from_secs(4),
+        util::patience(Duration::from_secs(4)),
         &[],
     );
     if code == 0 {
@@ -3003,7 +3003,7 @@ pub fn facts(name: &str) -> Vec<String> {
             let (code, out, _) = util::capture(
                 &util::strings(&[&path.to_string_lossy(), "--version"]),
                 Path::new("."),
-                Duration::from_secs(20),
+                util::patience(Duration::from_secs(20)),
                 &[],
             );
             if code != 0 {
@@ -3735,7 +3735,11 @@ pub fn channel_key(event: &Value) -> i32 {
         argv.push(chat);
     }
     let payload = lines.join("\n");
-    match run_with_stdin(&argv, payload.as_bytes(), Duration::from_secs(20)) {
+    match run_with_stdin(
+        &argv,
+        payload.as_bytes(),
+        util::patience(Duration::from_secs(20)),
+    ) {
         Ok((code, errors)) => {
             if code != 0 && !errors.is_empty() {
                 eprint!("{errors}");
@@ -5710,7 +5714,10 @@ mod tests {
     // --- the git exclusion of --scope local --------------------------------------------------
 
     fn exclude_file(repo: &Path) -> PathBuf {
-        repo.join(git(repo, &["rev-parse", "--git-path", "info/exclude"]).trim())
+        let file = repo.join(git(repo, &["rev-parse", "--git-path", "info/exclude"]).trim());
+        // Git makes `info/` from its template, and there is none for the tests.
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        file
     }
 
     #[test]
@@ -6173,7 +6180,7 @@ mod tests {
     /// of time from one that failed.
     #[test]
     fn a_cut_off_child_is_told_how_long_its_budget_really_was() {
-        let sleeper = util::strings(&["sleep", "10"]);
+        let sleeper = util::strings(&["sleep", "600"]);
         let why = run_with_stdin(&sleeper, b"", Duration::from_millis(300)).unwrap_err();
         assert_eq!(why, "timed out after 300ms");
 

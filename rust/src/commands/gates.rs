@@ -9,6 +9,7 @@
 //! `playbook`, `template`, `loopx *`) are ported too, each in the file named after it: a thin
 //! bridge to the tool that does the work, not a second implementation of it.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::Command as ChildCommand;
@@ -30,12 +31,13 @@ use crate::economics;
 use crate::catalogue;
 use crate::config::{self, Approval};
 use crate::evidence::{self, CommandSpec};
+use crate::footprint::{Meter, Reading, Tally};
 use crate::rsi;
 use crate::hooks;
 use crate::inbox;
 use crate::integrations;
 use crate::journal;
-use crate::leases;
+use crate::leases::{self, Due};
 use crate::paths::{self, Project};
 use crate::retro;
 use crate::seal::{self, Standing};
@@ -2620,14 +2622,10 @@ pub fn cmd_lesson_add(args: &Args) -> Result<i32> {
     let text = args.positionals.join(" ").trim().to_string();
     let (lesson, recurred) = crate::memory::learn(&text, &project_id, args.opt("same"), &focus)?;
     if recurred {
-        say(&format!(
-            "{} came back (seen {} times): a lesson that returns becomes a check.",
-            lesson.id, lesson.count
-        ));
-        say(&format!(
-            "  `harness lesson promote {} --check \"<command that fails when it happens>\"`",
-            lesson.id
-        ));
+        say(&format!("{} came back (seen {} times).", lesson.id, lesson.count));
+        for step in lesson.advice() {
+            say(&format!("  {step}"));
+        }
     } else {
         say(&format!(
             "{} noted. If it happens again: `harness lesson add --same {}`.",
@@ -3944,6 +3942,10 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     if let Some(project) = project.as_ref().filter(|_| !args.flag("dry_run")) {
         audit::trim(project);
     }
+    // Cores take two looks at the processes. Finding out what is due, and what would be refused, takes time, and
+    // that goes between the two.
+    let processes = leases::all_leases(project.as_ref(), &task)?.iter().any(|lease| lease.kind == "process");
+    let meter = processes.then(Meter::begin);
     let due = leases::due(project.as_ref(), &task, args.flag("release_all"))?;
     let expired = if task.is_empty() {
         evidence::expired(project.as_ref().map(|project| project.id()).as_deref())?
@@ -3977,18 +3979,24 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         say_unleased(&unleased);
         return Ok(EXIT_OK);
     }
-    let mut freed = 0u64;
+    let running: Vec<u32> = due.iter().filter_map(running_pid).collect();
+    let refused = if args.flag("dry_run") { leases::refusals(&due) } else { Vec::new() };
+    let used = meter.filter(|_| !running.is_empty()).map(|meter| meter.read(&running));
+    let mut freed = Tally::default();
     let mut failures = 0;
-    for (lease, info, reason) in &due {
-        if args.flag("dry_run") {
-            say(&format!(
-                "would release {} {} {} ({}; {})",
-                lease.id, lease.kind, lease.reference, reason, info.detail
-            ));
-            continue;
-        }
-        let (ok, message, size) = leases::release(&lease.id, project.as_ref())?;
-        freed += size;
+    if args.flag("dry_run") {
+        freed += would_release(&due, refused, used.as_ref());
+    }
+    for one in due.iter().filter(|_| !args.flag("dry_run")) {
+        let lease = &one.0;
+        let release = || leases::release(&lease.id, project.as_ref());
+        let (released, stopped) = match (&used, running_pid(one)) {
+            (Some(used), Some(pid)) => used.stopped(pid, release),
+            _ => (release(), Tally::default()),
+        };
+        let (ok, message, size) = released?;
+        freed += stopped;
+        freed += Tally::on_disk(size);
         failures += if ok { 0 } else { 1 };
         say(&format!(
             "{} {} {}: {}",
@@ -4002,6 +4010,7 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         let size: u64 = expired.iter().map(|(_path, bytes)| *bytes).sum();
         let days = config::load_engineer()?.retention.evidence_days;
         if args.flag("dry_run") {
+            freed.disk += size;
             say(&format!(
                 "would delete {} day(s) of evidence older than {} days ({})",
                 expired.len(),
@@ -4009,7 +4018,7 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
                 util::human_size(size)
             ));
         } else {
-            freed += evidence::purge(&expired)?;
+            freed.disk += evidence::purge(&expired)?;
             say(&format!(
                 "deleted {} day(s) of evidence older than {} days",
                 expired.len(),
@@ -4018,7 +4027,10 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         }
     }
     if !sessions.is_empty() {
+        let size = || sessions.iter().map(|path| util::dir_size(path)).sum::<u64>();
+        let before = size();
         if args.flag("dry_run") {
+            freed.disk += before;
             say(&format!(
                 "would delete {} session record(s) older than 30 days",
                 sessions.len()
@@ -4027,25 +4039,66 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
             for path in &sessions {
                 let _ = std::fs::remove_file(path);
             }
+            freed.disk += before.saturating_sub(size());
             say(&format!("deleted {} old session record(s)", sessions.len()));
         }
     }
+    say(&freed.sentence(if args.flag("dry_run") { "Would reclaim" } else { "Reclaimed" }));
     if !args.flag("dry_run") {
-        say(&format!("Reclaimed {}.", util::human_size(freed)));
-        journal::log(
-            "gc",
-            project.as_ref(),
-            vec![
-                ("freed", json!(freed)),
-                ("leases", json!(due.len())),
-                ("failures", json!(failures)),
-                ("unleased_worktrees", json!(unleased.len())),
-            ],
-        );
+        let mut fields = vec![
+            ("freed", json!(freed.disk)),
+            ("leases", json!(due.len())),
+            ("failures", json!(failures)),
+            ("unleased_worktrees", json!(unleased.len())),
+        ];
+        if used.is_some() {
+            fields.push(("memory", json!(freed.memory)));
+            fields.push(("cores", json!((freed.cores * 10.0).round() / 10.0)));
+        }
+        if freed.unmeasured {
+            fields.push(("unmeasured", json!(true)));
+        }
+        journal::log("gc", project.as_ref(), fields);
     }
     // Last, so that what gc did and what it only looked at are never read as one list.
     say_unleased(&unleased);
     Ok(if failures != 0 { EXIT_ERROR } else { EXIT_OK })
+}
+
+/// The process a lease holds, when it runs.
+fn running_pid((lease, info, _): &Due) -> Option<u32> {
+    (lease.kind == "process" && info.alive).then(|| lease.reference.parse().ok()).flatten()
+}
+
+/// The dry run: a line for each lease that is due, and what would be given back. What the release would refuse
+/// is not in the sum.
+fn would_release(due: &[Due], refused: Vec<Option<String>>, used: Option<&Reading>) -> Tally {
+    let mut pids = BTreeSet::new();
+    let mut paths = BTreeMap::new();
+    let mut out = Tally::default();
+    for (one, stays) in due.iter().zip(refused) {
+        let (lease, info, reason) = one;
+        if let Some(why) = stays {
+            say(&format!("would keep {} {} {}: {}", lease.id, lease.kind, lease.reference, why));
+            continue;
+        }
+        say(&format!(
+            "would release {} {} {} ({}; {})",
+            lease.id, lease.kind, lease.reference, reason, info.detail
+        ));
+        match (running_pid(one), info.size) {
+            (Some(pid), _) => pids.extend(used.iter().flat_map(|used| used.family(pid))),
+            (None, Some(size)) => drop(paths.insert(Path::new(&lease.reference), size)),
+            (None, None) => out.unmeasured |= info.alive, // a container, or what only a cleanup command knows
+        }
+    }
+    if let Some(used) = used {
+        out += used.sum(pids);
+    }
+    // One inside another goes with it.
+    let inside = |path: &Path| path.ancestors().skip(1).any(|above| paths.contains_key(above));
+    out.disk += paths.iter().filter(|(path, _)| !inside(path)).map(|(_, size)| size).sum::<u64>();
+    out
 }
 
 // --- plumbing ---------------------------------------------------------------------------------------
@@ -5495,7 +5548,7 @@ mod command_tests {
         let mut sandbox = Sandbox::new("gates-gc-proc-");
         let task = sandbox.new_task("Run a dev server", &["x"]);
         let mut server = std::process::Command::new("sleep")
-            .arg("300")
+            .arg("3600")
             .spawn()
             .expect("spawn the dev server");
         sandbox
@@ -5514,10 +5567,8 @@ mod command_tests {
             )
             .says("holds process");
         sandbox.ok("gc", &["gc", "--task", &task.id]).says("released");
-        for _ in 0..100 {
-            if server.try_wait().unwrap().is_some() {
-                break;
-            }
+        let until = std::time::Instant::now() + util::HANGS;
+        while server.try_wait().unwrap().is_none() && std::time::Instant::now() < until {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         assert!(
@@ -5531,6 +5582,55 @@ mod command_tests {
             "the lease was given back"
         );
         let _ = server.kill();
+    }
+
+    fn last_line(outcome: &Outcome) -> &str {
+        outcome.out.trim_end().lines().last().unwrap_or_default()
+    }
+
+    #[test]
+    fn gc_says_what_it_gave_back_and_before_that_what_would_go() {
+        let mut sandbox = Sandbox::new("gates-gc-sum-");
+        let task = sandbox.new_task("Run a dev server", &["x"]);
+        let scratch = sandbox.tree.path().join("scratch-data");
+        fs::create_dir_all(scratch.join("inner")).unwrap();
+        fs::write(scratch.join("inner/data"), [0; 5000]).unwrap();
+        let mut server = std::process::Command::new("sleep").arg("3600").spawn().unwrap();
+        let pid = server.id().to_string();
+        let (outer, inner) = (scratch.to_str().unwrap(), scratch.join("inner"));
+        let workspace = sandbox.repo.to_str().unwrap().to_string(); // never deleted
+        for (kind, what) in [("process", pid.as_str()), ("path", outer), ("path", inner.to_str().unwrap()), ("path", &workspace)] {
+            sandbox.ok("lease add", &["lease", "add", kind, what, "--task", &task.id]);
+        }
+        let dry = sandbox.ok("gc", &["gc", "--task", &task.id, "--dry-run"]);
+        let done = sandbox.run("gc", &["gc", "--task", &task.id], &[]);
+        let _ = server.kill();
+        server.wait().unwrap();
+        // The inner folder goes with the outer one and counts once; what gc keeps is not in the sum.
+        assert!(last_line(&dry).starts_with("Would reclaim 4.9 KB of disk and ") && last_line(&dry).ends_with("B of memory."), "{}", dry.out);
+        assert!(dry.out.lines().any(|line| line.starts_with("would keep ") && line.contains("not deleted: it is a root directory")), "{}", dry.out);
+        assert!(last_line(&done).starts_with("Reclaimed 4.9 KB of disk and ") && last_line(&done).ends_with("B of memory."), "{}", done.out);
+        assert_eq!(done.code, EXIT_ERROR, "it kept one");
+        let logged = journal::tail(1, &["gc"], "").remove(0);
+        assert_eq!((&logged["freed"], &logged["cores"]), (&json!(5000), &json!(0.0)), "{logged}");
+        assert!(logged["memory"].as_u64() > Some(0), "{logged}");
+    }
+
+    #[test]
+    fn gc_says_when_it_could_not_measure_what_it_gave_back() {
+        let mut sandbox = Sandbox::new("gates-gc-unmeasured-");
+        let said = |sandbox: &mut Sandbox| {
+            sandbox.ok("lease add", &["lease", "add", "other", "database", "--cleanup", "true"]);
+            let dry = last_line(&sandbox.ok("gc", &["gc", "--release-all", "--dry-run"])).to_string();
+            (dry, last_line(&sandbox.ok("gc", &["gc", "--release-all"])).to_string())
+        };
+        let nothing = "what is listed above; how much that is could not be measured.";
+        assert_eq!(said(&mut sandbox), (format!("Would reclaim {nothing}"), format!("Reclaimed {nothing}")));
+        let scratch = sandbox.tree.path().join("scratch-data");
+        fs::write(&scratch, [0; 100]).unwrap();
+        sandbox.ok("lease add", &["lease", "add", "path", scratch.to_str().unwrap()]);
+        let part = "at least 100 B of disk.";
+        assert_eq!(said(&mut sandbox), (format!("Would reclaim {part}"), format!("Reclaimed {part}")));
     }
 
     #[test]
@@ -5747,7 +5847,10 @@ mod command_tests {
                 "lesson add",
                 &["lesson", "add", "--same", "L-1", "Again: docs not regenerated"],
             )
-            .says("L-1 came back (seen 2 times)");
+            .says("L-1 came back (seen 2 times)")
+            // Not every return is a missing check: a rule nobody had in front of them is put there.
+            .says("If the rule was not in front of whoever made the mistake, write it where the work starts (`AGENTS.md`")
+            .says("If it was, words did not hold: make it a check, `harness lesson promote L-1 --check");
         sandbox
             .ok(
                 "lesson promote",

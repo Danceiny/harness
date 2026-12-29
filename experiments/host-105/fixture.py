@@ -20,6 +20,9 @@ BINARY = os.environ.get("HARNESS_BIN") or str(REPO / "target" / "debug" / "harne
 
 GIT = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
 
+# Ends what hangs, and says nothing else: how long a step takes is the machine's business, not the product's.
+HANG_SECONDS = 600
+
 
 def have_binary() -> bool:
     return os.path.isfile(BINARY) and os.access(BINARY, os.X_OK)
@@ -31,6 +34,7 @@ GIT_ENV = {
     "HOME": "/dev/null",
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_TEMPLATE_DIR": "",  # without git's sample hooks: files to write, copy and delete
     "GIT_TERMINAL_PROMPT": "0",
 }
 
@@ -61,10 +65,12 @@ class Sandbox:
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": str(self.user_home),
             "HARNESS_HOME": str(self.home),
+            "HARNESS_PATIENCE": "600",  # no limit on git or a lock is a claim about this machine
             "LANG": "en_US.UTF-8",
             "TZ": "UTC",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_TEMPLATE_DIR": "",  # without git's sample hooks: files to write, copy and delete
             "GIT_TERMINAL_PROMPT": "0",
         }
         self.run(["setup", "--id", "host105-test", "--name", "Host 105", "--role", "test engineer"])
@@ -77,7 +83,7 @@ class Sandbox:
     def close(self) -> None:
         shutil.rmtree(self.root, ignore_errors=True)
 
-    def run(self, args, cwd=None, extra=None, check=False, timeout=120):
+    def run(self, args, cwd=None, extra=None, check=False, timeout=HANG_SECONDS):
         env = dict(self.env)
         if extra:
             env.update(extra)

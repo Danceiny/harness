@@ -31,6 +31,7 @@ from pathlib import Path
 GIT_ENV = {
     "GIT_CONFIG_NOSYSTEM": "1",
     "GIT_CONFIG_GLOBAL": os.devnull,
+    "GIT_TEMPLATE_DIR": "",  # without git's sample hooks: files to write, copy and delete
     "GIT_TERMINAL_PROMPT": "0",
     "GIT_AUTHOR_NAME": "host102-fixture",
     "GIT_AUTHOR_EMAIL": "fixture@example.invalid",

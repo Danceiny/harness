@@ -23,11 +23,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
-
-// The Python suite reads committed files under experiments/org-x2/results/; replay.sh rewrites
-// them when ORGX2_OUT is unset. cargo test runs the two tests in parallel, so they must not overlap.
-static SERIAL: Mutex<()> = Mutex::new(());
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -46,19 +41,6 @@ fn read(path: &Path) -> String {
 
 fn json(path: &Path) -> serde_json::Value {
     serde_json::from_str(&read(path)).unwrap_or_else(|e| panic!("{}: {}", path.display(), e))
-}
-
-fn python() -> Option<String> {
-    ["python3", "/usr/bin/python3"]
-        .into_iter()
-        .find(|program| {
-            Command::new(program)
-                .arg("--version")
-                .output()
-                .map(|out| out.status.success())
-                .unwrap_or(false)
-        })
-        .map(str::to_string)
 }
 
 fn sha256_file(path: &Path) -> String {
@@ -394,69 +376,9 @@ fn the_recorded_run_reproduces_the_policy_difference_and_keeps_the_targets_rule(
     }
 }
 
+/// `replay.sh` runs the pilot and then the whole Python suite, so one run of it answers for both.
 #[test]
-fn the_orgx2_python_tests_and_replay_hold() {
-    let _serial = SERIAL
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(python) = python() else {
-        eprintln!("python3 not found on PATH: skipping the ORG-X2 tests");
-        return;
-    };
-    let root = root();
-    let script = experiment().join("tests/test_org_x2.py");
-    let output = Command::new(&python)
-        .arg(&script)
-        .current_dir(&root)
-        .env("HARNESS_BIN", env!("CARGO_BIN_EXE_harness"))
-        .output()
-        .expect("python3 runs");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success(),
-        "experiments/org-x2/tests/test_org_x2.py failed:\n{stdout}\n{stderr}"
-    );
-    let summary = stdout
-        .lines()
-        .rev()
-        .find(|line| line.starts_with("orgx2 tests:"))
-        .unwrap_or_else(|| panic!("no summary line in:\n{stdout}"));
-    let counts = summary.trim_start_matches("orgx2 tests: ").trim();
-    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
-    let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every ORG-X2 test passed: {summary}");
-    let passed: usize = passed.parse().unwrap_or(0);
-    assert!(
-        passed >= 23,
-        "expected at least 23 ORG-X2 tests, got {passed}:\n{stdout}"
-    );
-    for name in [
-        "test_manifest_offers_rules_disabled_by_default_and_auto_applies_nothing",
-        "test_verify_pack_accepts_the_shipped_pack_and_refuses_tampering",
-        "test_generic_pack_files_stay_abstract_and_name_no_source_organization",
-        "test_importing_with_no_rule_enabled_installs_and_changes_nothing",
-        "test_enabling_a_rule_needs_the_target_orgs_own_policy_not_the_sources",
-        "test_an_enabled_rule_uses_the_targets_local_policy_and_installs_no_source_special",
-        "test_apply_is_idempotent_and_rollback_from_a_snapshot_restores_the_state_digest",
-        "test_source_special_applied_as_is_to_b_false_blocks_every_legitimate_b_delivery",
-        "test_adoption_rejection_and_rollback_keep_b_local_rule_and_existing_grant",
-        "test_rollback_of_a_trial_contract_item_asks_the_owner_then_restores_behaviour",
-        "test_two_endpoints_are_declared_synthetic_stand_ins_and_the_second_is_unverified",
-        "test_recorded_report_holds_every_invariant",
-    ] {
-        assert!(
-            stdout.contains(name),
-            "missing ORG-X2 test {name} in:\n{stdout}"
-        );
-    }
-}
-
-#[test]
-fn the_orgx2_replay_runs_end_to_end() {
-    let _serial = SERIAL
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+fn the_orgx2_python_tests_and_the_replay_hold() {
     let root = root();
     let script = root.join("experiments/org-x2/replay.sh");
     // Send the regenerated results to a scratch directory (`ORGX2_OUT`) so a test run never
@@ -477,6 +399,25 @@ fn the_orgx2_replay_runs_end_to_end() {
         output.status.success(),
         "experiments/org-x2/replay.sh failed:\n{stdout}\n{stderr}"
     );
+    for name in [
+        "test_manifest_offers_rules_disabled_by_default_and_auto_applies_nothing",
+        "test_verify_pack_accepts_the_shipped_pack_and_refuses_tampering",
+        "test_generic_pack_files_stay_abstract_and_name_no_source_organization",
+        "test_importing_with_no_rule_enabled_installs_and_changes_nothing",
+        "test_enabling_a_rule_needs_the_target_orgs_own_policy_not_the_sources",
+        "test_an_enabled_rule_uses_the_targets_local_policy_and_installs_no_source_special",
+        "test_apply_is_idempotent_and_rollback_from_a_snapshot_restores_the_state_digest",
+        "test_source_special_applied_as_is_to_b_false_blocks_every_legitimate_b_delivery",
+        "test_adoption_rejection_and_rollback_keep_b_local_rule_and_existing_grant",
+        "test_rollback_of_a_trial_contract_item_asks_the_owner_then_restores_behaviour",
+        "test_two_endpoints_are_declared_synthetic_stand_ins_and_the_second_is_unverified",
+        "test_recorded_report_holds_every_invariant",
+    ] {
+        assert!(
+            stdout.contains(name),
+            "missing ORG-X2 test {name} in:\n{stdout}"
+        );
+    }
     let last = stdout
         .lines()
         .rev()

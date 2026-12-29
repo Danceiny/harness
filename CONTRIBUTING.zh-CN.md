@@ -22,7 +22,7 @@ export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
 
 1. **一个二进制，少量依赖。** 没有运行时依赖，二进制旁边不需要装任何东西。只有自己写会更糟时才新增 crate，并在拉取请求里说明理由。它必须能在多年后仍然可用。
 2. **Rust 1.85 或更高。** `rust/Cargo.toml` 里的 `rust-version` 是下限；任何东西都不能要求比它更新的编译器。
-3. **每个行为都有测试。** Rust 测试会自建临时主目录（`testutil::Home`）；安装脚本的测试会为它准备独立的主目录、`HARNESS_HOME` 和 bin 目录（`tests/installer.sh`）。任何测试都不许碰真实的 `~/.harness`、真实 Agent 工具配置或网络。
+3. **每个行为都有测试。** Rust 测试会自建临时主目录（`testutil::Home`）；安装脚本的测试会为它准备独立的主目录、`HARNESS_HOME` 和 bin 目录（`tests/installer.sh`）。任何测试都不许碰真实的 `~/.harness`、真实 Agent 工具配置或网络，也不许读运行者自己的 git 配置：启动 git 的地方要给 `GIT_CONFIG_GLOBAL=/dev/null` 和 `GIT_CONFIG_NOSYSTEM=1`，漏掉的 git 会被 `make verify` 点名。测试里的时限只用来结束卡死的东西；如果机器一慢它就会变红，就改成等那件该发生的事。
 4. **失败的测试是在告诉你产品的问题。** 修产品，不要削弱测试。如果产品是有意改动，而录制会话不同，就把二进制打印的内容作为新录制（`HARNESS_GOLDEN_ACCEPT=<case id>`），并在提交前读完差异。
 5. **hook 默认放行，并且保持快速。** 每个工具调用都会触发 hook，而且它运行在别人的工具里。
 6. **绝不要替换 harness 没有写过的文件。** 合并、标记、备份，并在卸载时精确还原。
@@ -60,12 +60,19 @@ Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt
   过门禁并开了 PR，修的是同样两个缺陷——`tools.rs` 里的裸 `TempDir`（#591、#597），以及 git 对 UTC 的两种
   拼法（#598、#601）——两次都是其中一个在花掉一整轮门禁之后被丢弃。一句话不花什么；一轮门禁要五分钟，
   外加一个评审者的注意力。
+  - **一旦开了 PR，连 PR 号一起点名；别人点过名的 PR，留给它的作者去合。** 点名文件挡住的是两个会话同时
+    编辑，挡不住其中一个把另一个正在推的工作合掉。2026-12-29，一个会话点名了 `rust/tests/team.rs`、
+    正在为自己那个 PR 跑门禁，另一个会话把那个 PR 合了，于是前者剩下的六分钟花在一个已经有定论的问题上。
+    说清楚你在推哪个 PR；让它的作者自己把它推过线。
 - **门禁要跑在没有别人会碰的检出里。** `make verify` 构建并测试它启动时所在的工作树，所以在它运行期间
   在同一个检出里切分支、合并或解冲突，会让它报告的是你之后做的事。2026-12-29，一次在会话一直使用的
   工作副本里对 `main` 启动的门禁，报红在
   `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`；同一棵树重跑该检查是绿的。
   那个检查会读 git 历史（`git show <dated>:<file>`），本就不是树的纯函数，被换掉的状态就足以让它翻面。
   用它自己的 worktree：`git worktree add --detach <dir> origin/main`，`HARNESS_HOME` 用临时目录。
+  新 worktree 的第一次运行会在任何 part 开始前先构建，这笔开销只出现在 wall clock 上、不出现在任何
+  part 的时长里：2026-12-29 实测，它是 349 秒那次里的 104 秒，而之后几次 263 秒的只有 10 秒。
+  **计时要从第二次运行开始**，否则拿第一次当基线，一个什么都没做的改动会显得赢了 27%。
 - `make verify` 必须通过。CI 在 Linux 上对每个提交都跑；macOS 上一次只跑一个：main 上只有最新的那个提交
   在等 macOS 机器，所以合并频繁的日子里，main 可能几个小时都没有一个完成的 macOS 结果。**这个滞后是接受的**——
   Apple Silicon 机器稀少，2026-12-28 实测：main 上最近 100 次完成的 CI run 里，46 次 `cancelled`、29 次失败、25 次通过。由此有两条：`cancelled` 的

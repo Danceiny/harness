@@ -11,6 +11,12 @@ If it can — edit a file, create a branch, run a test, restart a dev server, de
 acts. Nothing is asked, and nothing is recorded unless the project [keeps an audit](#what-ran-without-a-question). The exception is what other people are using
 meanwhile, such as production or `main`: that asks until you have approved it three times in a row.
 
+Real data that somebody is using counts as what cannot be undone, backup or not: whoever uses it meets the damage before
+the restore does. That is a rule the agent is given ([when to inform, when to control](context.md)). harness itself stops
+only what it recognises. A `DELETE` or an `UPDATE` typed at a database asks when it has no filter and the server is not
+this machine (`data-loss`), or when the name of the server [says production](#which-environment) (`shared-change`). Any
+other runs, and what a script changes it [does not see](#what-it-does-not-catch).
+
 If it cannot, the action belongs to a **scenario** and needs the human's yes.
 
 ## Scenarios
@@ -669,6 +675,12 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
   note: `harness doctor` names the entry points that hold a command which asks on its own, `harness retro` counts
   the ones that ran. Give such entry points a rule of their own (`command = '^make\s+ship\b'`), or register them
   as project tools with a scenario.
+- **Data that a script changes, or that is on this machine.** A repair script runs without a question, and so does a
+  statement to a local database, also while somebody is using the data. The agent is told to ask first, and nothing stops
+  it when it does not.
+- **A production database whose server does not say so.** `DELETE FROM users WHERE id = 3` runs without a question on a
+  server called `db7`, also when the database there is called `shop_prod`: only the name of the server counts. List such
+  servers under [`[environments]`](configuration.md#engineertoml), and it asks.
 - **Anything that is not a command or a write the agent tool reports.** A program the agent wrote that calls
   an API directly is not seen.
 - **Files only the agent's honesty protects.** Task records in the engineer home can be edited by hand; a

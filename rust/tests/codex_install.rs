@@ -16,6 +16,8 @@ fn root() -> PathBuf {
 fn on_path(program: &str) -> bool {
     Command::new(program)
         .arg("--version")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .map(|out| out.status.success())
         .unwrap_or(false)
@@ -33,6 +35,8 @@ fn the_codex_install_script_holds_in_a_scratch_home() {
     let output = Command::new("sh")
         .arg(&script)
         .current_dir(root())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("sh runs");
     let stdout = String::from_utf8_lossy(&output.stdout);

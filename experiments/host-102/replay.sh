@@ -21,7 +21,7 @@ m = re.search(r"host102 tests: (\d+)/(\d+) passed(?:, (\d+) skipped)?", line)
 sys.exit(0 if m and int(m.group(1)) + int(m.group(3) or 0) == int(m.group(2)) else 1)
 '; then
   echo "host102-replay-failed reason=tests" >&2
-  tail -40 "$TESTS_OUT" >&2 || true
+  cat "$TESTS_OUT" >&2
   exit 1
 fi
 

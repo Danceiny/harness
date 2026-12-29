@@ -100,6 +100,7 @@ class World:
             "HARNESS_APPLICATIONS": str(self.nowhere),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_TEMPLATE_DIR": "",  # without git's sample hooks: files to write, copy and delete
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_AUTHOR_NAME": engineer,
             "GIT_AUTHOR_EMAIL": engineer + "@example.invalid",

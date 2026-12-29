@@ -23,6 +23,7 @@ impl Place {
         command
             .current_dir(self.0.join("repo"))
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.0.join("user"))
             .env("HARNESS_HOME", self.0.join("home"))
@@ -54,6 +55,7 @@ impl Place {
 
     fn told(&self, args: &[&str]) -> (String, Option<i32>) {
         let out = self.command(env!("CARGO_BIN_EXE_harness")).args(args).output().unwrap();
+        assert!(out.status.code().is_some(), "{args:?}: {}", out.status);
         (format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)), out.status.code())
     }
 

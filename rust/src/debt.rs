@@ -242,7 +242,7 @@ fn passes(root: &Path, command: &str) -> Option<bool> {
     let mut child = Command::new("sh").arg("-c").arg(command).current_dir(root)
         .env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN)
         .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().ok()?;
-    let until = Instant::now() + TRIGGER;
+    let until = Instant::now() + util::patience(TRIGGER);
     loop {
         match child.try_wait().ok()? {
             Some(status) => return Some(status.success()),

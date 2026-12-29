@@ -288,7 +288,7 @@ fn record(place: &Place, rows: &[Value]) -> Result<Record> {
         let text = || format!("{}\n{}\n{}", task.title, task.goal, std::fs::read_to_string(handoff::path_for(&task)).unwrap_or_default());
         let files = || match &task.result {
             Some(result) => Some(result.files.clone()),
-            None if open && started.elapsed() < LOOK => tasks::changed_files(Path::new(&task.root), &task).ok().flatten(),
+            None if open && started.elapsed() < util::patience(LOOK) => tasks::changed_files(Path::new(&task.root), &task).ok().flatten(),
             None => None,
         };
         if place.whole() || place.named_in(&text()) || files().is_some_and(|files| files.iter().any(|file| place.holds(file))) {

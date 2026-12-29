@@ -118,6 +118,12 @@ pub struct Evidence {
     pub duration_s: f64,
     pub exit_code: i32,
     pub timed_out: bool,
+    /// The command is a pipeline, so `exit_code` is its last stage's status and not the command's
+    /// answer: `sh -c 'exit 7 | tail'` ends 0 by POSIX rule, and the run was sealed as a pass
+    /// (#472). Absent from a record that is not one, so ordinary runs and older records read as
+    /// before.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pipeline: bool,
     pub head: String,
     pub branch: String,
     /// Whether git saw changes; `None` when git could not look (never "clean").
@@ -190,9 +196,9 @@ impl UnderTest {
             .current_dir(root)
             .env_remove("HARNESS_HUMAN_CHANNEL")
             .env_remove(crate::snapshot::accept::SHOWN)
-            .stdin(std::process::Stdio::null())
+            .stdin(util::null())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
+            .stderr(util::null())
             .spawn()
             .map_err(|error| HarnessError::new(format!("cannot read {key} with `{command}`: {error}")))?;
         let mut stdout = child.stdout.take().expect("stdout is piped");
@@ -320,6 +326,7 @@ impl Default for Evidence {
             duration_s: 0.0,
             exit_code: 0,
             timed_out: false,
+            pipeline: false,
             head: String::new(),
             branch: String::new(),
             dirty: None,
@@ -577,6 +584,7 @@ fn run_recorded_full(
         label: label.to_string(),
         task: task_id.to_string(),
         command: shown,
+        pipeline: is_pipeline(command),
         cwd: if workdir == project.root {
             ".".to_string()
         } else {
@@ -670,6 +678,70 @@ fn run_recorded_full(
     Ok(meta)
 }
 
+/// Whether a shell line runs a pipeline, so what it exits with is its last stage's status.
+///
+/// Quote-aware, because `grep 'a|b' file` is one program and `a || b` is a list, not a pipe. Only
+/// the text is read, never the machine. Asking the shell for `pipefail` instead was the obvious
+/// fix and is a trap: it is not in POSIX, and dash -- `/bin/sh` on Debian and Ubuntu, so on most
+/// machines this runs on -- answers `Illegal option -o pipefail` on stderr and runs the line
+/// anyway. That seals the same pass while passing a test written on a machine whose `/bin/sh` is
+/// bash. Reaching for bash where it exists would be worse still: the sealed verdict would then
+/// differ between two machines running the same command, and a record is worth having only
+/// because it can be checked again.
+pub(crate) fn pipeline_in(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    let (mut single, mut double) = (false, false);
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            // Inside single quotes a backslash is a character like any other.
+            b'\\' if !single => index += 1,
+            b'\'' if !double => single = !single,
+            b'"' if !single => double = !double,
+            b'|' if !single && !double => {
+                if bytes.get(index + 1) == Some(&b'|') {
+                    index += 1;
+                } else {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    false
+}
+
+/// Whether this run's exit status is a pipeline's last stage rather than the command's answer.
+///
+/// An argv is run with no shell, so a `|` in one of its arguments is one of its characters -- with
+/// one exception that is not a corner case but the common one: `harness prove -- sh -c '<line>'`
+/// arrives here as an argv whose program is a shell, and that line is a shell line like any other.
+/// The first version of this looked only at [`CommandSpec::Shell`], compiled, passed its own unit
+/// tests, and did not mark the very run the issue reported.
+fn is_pipeline(command: &CommandSpec) -> bool {
+    match command {
+        CommandSpec::Shell(line) => pipeline_in(line),
+        CommandSpec::Args(parts) => shell_line(parts).is_some_and(pipeline_in),
+    }
+}
+
+/// The line an argv hands to a shell, when that is what it does: the argument after `-c` (or after
+/// a cluster that ends in it, as in `sh -ec`) of a program named like a shell.
+fn shell_line(parts: &[String]) -> Option<&str> {
+    let program = Path::new(parts.first()?).file_name()?.to_str()?;
+    if !matches!(program, "sh" | "bash" | "dash" | "zsh" | "ksh" | "ash" | "busybox") {
+        return None;
+    }
+    let at = parts.iter().position(|part| {
+        part.starts_with('-')
+            && part.len() > 1
+            && part.ends_with('c')
+            && part[1..].chars().all(|flag| flag.is_ascii_alphabetic())
+    })?;
+    parts.get(at + 1).map(String::as_str)
+}
+
 pub(crate) fn shown_command(command: &CommandSpec) -> String {
     match command {
         CommandSpec::Shell(line) => line.clone(),
@@ -738,7 +810,7 @@ fn run_into_log(
         let child_stdout = Stdio::from(write_end.try_clone()?);
         let child_stderr = Stdio::from(write_end.try_clone()?);
         Ok(build_command(command, workdir, extra_env)
-            .stdin(Stdio::null())
+            .stdin(util::null())
             .stdout(child_stdout)
             .stderr(child_stderr)
             .process_group(0) // its own group: a timeout takes the whole tree, never our neighbours
@@ -1261,7 +1333,9 @@ pub fn tail(log_path: &Path, lines: usize) -> String {
 /// One line a report can carry: check, evidence id, verdict, duration and commit.
 pub fn receipt(meta: &Evidence) -> String {
     let verdict = if meta.exit_code == 0 {
-        "PASS".to_string()
+        // Still a pass -- the verdict is not changed, only told truthfully. A reader who sees this
+        // knows the 0 came from the end of a pipe and not from the command (#472).
+        if meta.pipeline { "PASS(last of pipe)".to_string() } else { "PASS".to_string() }
     } else if crate::far::unknown(meta).is_some() {
         format!("RESULT UNKNOWN({})", meta.exit_code)
     } else if meta.timed_out {
@@ -1866,7 +1940,7 @@ pub fn purge(day_dirs: &[(PathBuf, u64)]) -> Result<u64> {
             .collect();
         let _ = fs::remove_dir_all(day);
         crate::seal::forget(&store, &ids)?;
-        freed += size;
+        freed += size.saturating_sub(util::dir_size(day)); // only what went
         let index = store.join("index.jsonl");
         if index.is_file() {
             let _guard = util::locked(&index, util::LOCK_TIMEOUT)?;
@@ -2173,19 +2247,17 @@ mod tests {
     #[test]
     fn a_command_that_reads_stdin_gets_end_of_file_instead_of_hanging() {
         let (_home, _repo, project) = sandbox("evidence-");
-        let started = Instant::now();
         let meta = run_recorded(
             &project,
             &CommandSpec::Shell("cat; echo after".into()),
             "",
             "",
-            Some(20.0),
+            Some(util::HANGS.as_secs_f64()),
             &[],
             false,
             None,
         )
         .unwrap();
-        assert!(started.elapsed().as_secs_f64() < 10.0);
         assert_eq!(meta.exit_code, 0);
         assert_eq!(log(&meta), "after\n");
     }
@@ -2211,26 +2283,25 @@ mod tests {
     fn a_timeout_kills_the_whole_process_group_and_is_reported() {
         let (home, _repo, project) = sandbox("evidence-timeout-");
         let pid_file = home.dir.path().join("grandchild.pid");
-        let started = Instant::now();
         let line = format!(
-            "sleep 30 & echo $! > '{}'; echo started; wait",
+            "sleep 600 & echo $! > '{}'; echo started; wait",
             pid_file.display()
         );
-        let meta = run_recorded(
-            &project,
-            &CommandSpec::Shell(line),
-            "",
-            "",
-            Some(0.5),
-            &[],
-            false,
-            None,
-        )
-        .unwrap();
-        assert!(started.elapsed().as_secs_f64() < 10.0);
-        assert!(meta.timed_out);
-        assert_eq!(meta.exit_code, 124);
-        assert!(log(&meta).contains("started"));
+        let stopped_after = |seconds: f64| {
+            let started = Instant::now();
+            let command = CommandSpec::Shell(line.clone());
+            let meta = run_recorded(&project, &command, "", "", Some(seconds), &[], false, None).unwrap();
+            assert!(started.elapsed() < util::HANGS, "it waited for the background child");
+            assert!(meta.timed_out);
+            assert_eq!(meta.exit_code, 124);
+            meta
+        };
+        // How far a command gets in its time is the machine's business: the one that is looked at has started.
+        let meta = [0.5, 5.0, 50.0]
+            .into_iter()
+            .map(stopped_after)
+            .find(|meta| log(meta).contains("started"))
+            .expect("it did not start in 50 s");
         assert!(log(&meta).contains("harness: timed out; the process group was terminated"));
         assert!(receipt(&meta).contains(" TIMEOUT "), "{}", receipt(&meta));
         let grandchild: u32 = std::fs::read_to_string(&pid_file)
@@ -2238,7 +2309,7 @@ mod tests {
             .trim()
             .parse()
             .unwrap();
-        let until = Instant::now() + Duration::from_secs(3);
+        let until = Instant::now() + util::HANGS;
         while !process_gone(grandchild) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -2333,6 +2404,115 @@ mod tests {
         );
         let loaded = load(&project, &meta.id).unwrap();
         assert_eq!(loaded.duration_s, meta.duration_s);
+    }
+
+    #[test]
+    fn a_pipe_is_read_from_the_text_and_a_quoted_bar_is_not_one() {
+        for line in ["exit 7 | tail", "a|b", "cargo test 2>&1 | tail -5", "a | b | c"] {
+            assert!(pipeline_in(line), "{line:?} runs a pipeline");
+        }
+        for line in [
+            "echo hi",
+            // A list, not a pipe: the status is that of whichever side ran last.
+            "make || echo failed",
+            // One program, whose argument happens to hold the character.
+            "grep 'a|b' file",
+            "grep \"a|b\" file",
+            // Escaped outside quotes.
+            "echo a\\|b",
+        ] {
+            assert!(!pipeline_in(line), "{line:?} does not run a pipeline");
+        }
+    }
+
+    #[test]
+    fn a_shell_behind_an_argv_still_hands_its_line_to_a_shell() {
+        let argv = |line: &str| {
+            ["sh", "-c", line].iter().map(|part| part.to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(shell_line(&argv("exit 7 | tail")), Some("exit 7 | tail"));
+        assert_eq!(shell_line(&argv("echo hi")), Some("echo hi"));
+        let clustered: Vec<String> =
+            ["bash", "-ec", "a | b"].iter().map(|part| part.to_string()).collect();
+        assert_eq!(shell_line(&clustered), Some("a | b"));
+        let full: Vec<String> =
+            ["/bin/sh", "-c", "a | b"].iter().map(|part| part.to_string()).collect();
+        assert_eq!(shell_line(&full), Some("a | b"), "a path to a shell is a shell");
+        // Not a shell, and a shell with no line to run.
+        let grep: Vec<String> =
+            ["grep", "-c", "a|b", "file"].iter().map(|part| part.to_string()).collect();
+        assert_eq!(shell_line(&grep), None, "-c is grep's own flag, and grep is not a shell");
+        let bare: Vec<String> = ["sh", "script.sh"].iter().map(|part| part.to_string()).collect();
+        assert_eq!(shell_line(&bare), None);
+    }
+
+    #[test]
+    fn a_failing_command_behind_a_pipe_is_not_sealed_as_a_plain_pass() {
+        let (_home, _repo, project) = sandbox("evidence-");
+        // The shape the issue reported: `harness prove -- sh -c '<line>'` is an argv, and the
+        // first fix for this looked only at `Shell` and so left that very run unmarked.
+        let piped = run_recorded(
+            &project,
+            &CommandSpec::Args(
+                ["sh", "-c", "exit 7 | tail"].iter().map(|part| part.to_string()).collect(),
+            ),
+            "",
+            "T-1",
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        // The shell's rule, not ours: the status is the last stage's, and it is 0. The verdict is
+        // left alone and the record says where the 0 came from (#472).
+        assert_eq!(piped.exit_code, 0, "the shell hands back the last stage's status");
+        assert!(piped.pipeline, "the record says the command was a pipeline");
+        assert!(
+            receipt(&piped).contains("PASS(last of pipe)"),
+            "a reader is told the 0 is the end of a pipe: {}",
+            receipt(&piped)
+        );
+
+        // The same failure without the pipe, to show what the pipe cost.
+        let bare = run_recorded(
+            &project,
+            &CommandSpec::Args(
+                ["sh", "-c", "exit 7"].iter().map(|part| part.to_string()).collect(),
+            ),
+            "",
+            "T-1",
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(bare.exit_code, 7);
+        assert!(!bare.pipeline);
+        assert!(receipt(&bare).contains("FAIL(7)"), "{}", receipt(&bare));
+
+        // An ordinary run is untouched, in the record and in the file it stores.
+        let plain = run_recorded(
+            &project,
+            &CommandSpec::Shell("echo hi".into()),
+            "",
+            "T-1",
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(!plain.pipeline);
+        assert!(receipt(&plain).contains("PASS"), "{}", receipt(&plain));
+        assert!(!receipt(&plain).contains("pipe"), "{}", receipt(&plain));
+        let directory = Path::new(plain.path.as_deref().unwrap());
+        let stored = std::fs::read_to_string(directory.join("meta.json")).unwrap();
+        assert!(
+            !stored.contains("pipeline"),
+            "a run that is not a pipeline stores no such key: {stored}"
+        );
     }
 
     #[test]

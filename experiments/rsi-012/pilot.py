@@ -41,6 +41,7 @@ The pilot runs in this order and fails unless every invariant holds:
     python3 experiments/rsi-012/pilot.py --bin target/debug/harness [--out DIR] [--json PATH] [--md PATH]
 """
 import argparse
+import copy
 import fcntl
 import hashlib
 import json
@@ -69,10 +70,23 @@ import validate_record  # noqa: E402
 sys.path.insert(0, str(HERE))
 import freeze_b_tests  # noqa: E402
 import share_gate  # noqa: E402
+sys.path.append(str(HERE.parent))
+from side_by_side import for_each  # noqa: E402
 
 
 class PilotError(Exception):
     pass
+
+
+def copy_tree(source, target, ignore):
+    """`shutil.copytree`, with several files on the way at once where several jobs are asked for.
+
+    A build directory is a thousand small files. Where security software looks at each file that is opened
+    or made, one after another is a thousand times the wait, and the machine computes nothing meanwhile.
+    """
+    files = []
+    shutil.copytree(source, target, ignore=ignore, copy_function=lambda *pair: files.append(pair))
+    for_each(lambda pair: shutil.copy2(*pair), files)
 
 
 def copy_build_directory(repo_target, target_dir, seconds=600.0, poll=0.2):
@@ -83,17 +97,31 @@ def copy_build_directory(repo_target, target_dir, seconds=600.0, poll=0.2):
     `target/debug/harness` and puts it back. A copy taken while cargo writes is neither tree, and
     nothing says so: what comes out, an hour later, is a verifier verdict that reads as a finding
     about the candidate. Cargo guards the directory with `debug/.cargo-lock`, so this copy takes
-    that lock too, and a copy it cannot take cleanly is refused rather than taken torn.
+    that lock too, shared, because copies do not disturb each other; and a copy it cannot take
+    cleanly is refused rather than taken torn.
+
+    What cargo left of this repository's own packages stays behind: their fingerprints, and their test
+    programs, which are nine tenths of the bytes. The verifier builds other trees, and for those cargo
+    uses only what was built of the dependencies.
 
     Returns what was done, for the record: "copied under the lock", "copied (nothing had built
     here)" or "copied (no lock file; cargo has not built here)".
     """
+    def own(directory, names):
+        within = pathlib.Path(directory).name
+        if within == ".fingerprint":
+            return [name for name in names if name.startswith("harness")]
+        if within == "deps":
+            programs = {name for name in names if "." not in name}
+            return [name for name in names if name.partition(".")[0] in programs or name.startswith("libharness")]
+        return []
+
     if not pathlib.Path(repo_target).is_dir():
         pathlib.Path(target_dir).mkdir(parents=True, exist_ok=True)
         return "nothing to copy"
     lock = pathlib.Path(repo_target) / "debug" / ".cargo-lock"
     if not lock.is_file():
-        shutil.copytree(repo_target, target_dir)
+        copy_tree(repo_target, target_dir, own)
         return "copied (no lock file; cargo has not built here)"
     fd = os.open(str(lock), os.O_RDWR)
     try:
@@ -101,7 +129,7 @@ def copy_build_directory(repo_target, target_dir, seconds=600.0, poll=0.2):
         waited = 0.0
         while True:
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
                 break
             except OSError:
                 waited = time.time() - (deadline - seconds)
@@ -118,7 +146,7 @@ def copy_build_directory(repo_target, target_dir, seconds=600.0, poll=0.2):
             # wait here is the only visible trace that two parts wanted this directory at once.
             print("rsi012: waited %.1fs for cargo to let go of %s before copying it" % (waited, lock),
                   file=sys.stderr)
-        shutil.copytree(repo_target, target_dir)
+        copy_tree(repo_target, target_dir, own)
         return "copied under the lock after waiting %.1fs" % waited
     finally:
         os.close(fd)
@@ -166,27 +194,24 @@ def rustup_env():
 
 
 def seed_repo(w, repo, engineer="pool-owner"):
-    """Create a self-contained scratch git repository whose main branch is this worktree's tree.
+    """Create a self-contained scratch git repository whose main branch is this checkout's tree at HEAD.
 
-    The tree is materialized with `git archive HEAD` (the checkout's HEAD may be moving while
-    other sessions work in the same repository), so the candidate base, the diff and the
-    verifier's arm builds never depend on the checkout's git history or a transient commit.
+    One commit with no history, read once (the checkout's HEAD may be moving while other sessions
+    work in the same repository), so the candidate base, the diff and the verifier's arm builds never
+    depend on the checkout's git history or a transient commit. Git copies the commit and writes the
+    files. Of `experiments/` only this one is kept: nothing else in there is built or verified here,
+    it is two thirds of the files, and each of them would be written and deleted eight times.
     """
     repo = pathlib.Path(repo)
     if repo.exists():
         shutil.rmtree(repo)
     repo.mkdir(parents=True, exist_ok=True)
-    archive = subprocess.run(["git", "-C", str(REPO), "archive", "--format=tar", "HEAD"],
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if archive.returncode != 0:
-        raise PilotError("git archive HEAD failed: %s" % archive.stderr.decode("utf-8", "replace")[:300])
-    unpack = subprocess.run(["tar", "-x", "-C", str(repo)], input=archive.stdout,
-                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if unpack.returncode != 0:
-        raise PilotError("tar -x failed: %s" % unpack.stderr.decode("utf-8", "replace")[:300])
     w.git(repo, ["init", "-q", "-b", "main"])
-    w.git(repo, ["add", "-A"])
-    w.git(repo, ["commit", "-q", "-m", "base: this checkout's tree (git archive HEAD)"], engineer=engineer)
+    w.git(repo, ["fetch", "-q", "--depth", "1", str(REPO), "HEAD"])
+    w.git(repo, ["read-tree", "FETCH_HEAD"])
+    w.git(repo, ["rm", "-r", "-q", "--cached", "--", "experiments", ":(exclude)experiments/rsi-012"])
+    w.git(repo, ["checkout-index", "-q", "--all"])
+    w.git(repo, ["commit", "-q", "-m", "base: this checkout's tree"], engineer=engineer)
     return repo
 
 
@@ -583,7 +608,7 @@ def share_flow(w, started_at):
     approval["items"] = {name: sha256_file(candidate_dir / name) for name in shared_items}
     (candidate_dir / "approval.json").write_text(json.dumps(approval, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
-    # A self-contained scratch repository whose main is this checkout's tree (git archive HEAD);
+    # A self-contained scratch repository whose main is this checkout's tree;
     # the candidate is a linked worktree on top of it adding only experiments/rsi-012/shared/<the
     # 5 approved items>.
     srepo = seed_repo(w, share_root / "repo")
@@ -728,41 +753,13 @@ def share_flow(w, started_at):
     rsi_check = w.run("pool-owner", ["rsi", "check", str(candidate_dir)], cwd=srepo, verb="rsi check", expect=0)
 
     # --- the independent verifier: harness rsi reverify against the frozen holdout spec --------
-    vhome = share_root / "verifier-home"
-    vhome.mkdir(parents=True, exist_ok=True)
     vroot = seed_repo(w, share_root / "verifier-repo", engineer="holdout-verifier")
-    v_env = w.env("holdout-verifier", {"HARNESS_HOME": str(vhome)})
-    subprocess.run(
-        [w.bin, "engineer", "add", "holdout-verifier", "--id", "holdout-verifier", "--name", "Holdout Verifier",
-         "--role", "verification engineer"],
-        cwd=str(vroot), env=v_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, check=True,
-    )
     cargo = cargo_binary()
     if not cargo:
         raise PilotError("cargo not found (set CARGO or put cargo on PATH): harness rsi reverify builds both arms")
-    target_dir = share_root / "target"
-    repo_target = REPO / "target"
-    copy_build_directory(repo_target, target_dir)
-    v_run_env = dict(v_env)
-    v_run_env["PATH"] = str(pathlib.Path(cargo).parent) + ":/usr/bin:/bin:/usr/sbin:/sbin"
-    v_run_env["CARGO"] = cargo
-    v_run_env["CARGO_HOME"] = os.environ.get("CARGO_HOME", str(pathlib.Path.home() / ".cargo"))
-    v_run_env.update(rustup_env())
     v_candidate = share_root / "verifier-candidate"
     v_candidate.mkdir(parents=True, exist_ok=True)
     shutil.copy2(candidate_dir / "manifest.json", v_candidate / "manifest.json")
-    v_out = share_root / "verifier-report"
-    started = time.time()
-    v_proc = subprocess.run(
-        [w.bin, "rsi", "reverify", str(v_candidate), "--spec", str(HERE / "holdout" / "holdout.json"),
-         "--rsi", str(REPO / "rsi"), "--target-dir", str(target_dir), "--out", str(v_out), "--json"],
-        cwd=str(REPO), env=v_run_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
-    )
-    v_seconds = round(time.time() - started, 1)
-    if not (v_out / "report.json").is_file():
-        raise PilotError("the verifier wrote no report (exit %d):\n%s\n%s" % (v_proc.returncode, v_proc.stdout[:600], v_proc.stderr[:600]))
-    v_report = read_json(v_out / "report.json")
-    v_summary = read_json(v_out / "proposer-summary.json")
 
     # the sample-tuned negative candidate: passes the shared example's own cases, must be rejected
     tuned_wt = share_root / "tuned-worktree"
@@ -789,20 +786,36 @@ def share_flow(w, started_at):
                                 "--checker", str(HERE / "fixtures" / "tuned-approval-gap.py"), "--json"],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
     tuned_own_result = json.loads(tuned_own.stdout)
-    tuned_home = share_root / "verifier-home-tuned"
-    tuned_home.mkdir(parents=True, exist_ok=True)
-    tuned_env = dict(v_run_env, HARNESS_HOME=str(tuned_home))
-    subprocess.run(
-        [w.bin, "engineer", "add", "holdout-verifier", "--id", "holdout-verifier", "--name", "Holdout Verifier",
-         "--role", "verification engineer"],
-        cwd=str(vroot), env=tuned_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, check=True,
-    )
-    tuned_out = share_root / "verifier-report-tuned"
-    subprocess.run(
-        [w.bin, "rsi", "reverify", str(tuned_dir), "--spec", str(HERE / "holdout" / "holdout.json"),
-         "--rsi", str(REPO / "rsi"), "--target-dir", str(target_dir), "--out", str(tuned_out), "--json"],
-        cwd=str(REPO), env=tuned_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
-    )
+
+    def verify(which):
+        """One run of the verifier, with a home, a build directory and a report of its own."""
+        candidate, suffix = which
+        home, build, out = (share_root / (name + suffix) for name in ("verifier-home", "target", "verifier-report"))
+        home.mkdir(parents=True, exist_ok=True)
+        env = w.env("holdout-verifier", {"HARNESS_HOME": str(home)})
+        subprocess.run(
+            [w.bin, "engineer", "add", "holdout-verifier", "--id", "holdout-verifier", "--name", "Holdout Verifier",
+             "--role", "verification engineer"],
+            cwd=str(vroot), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True, check=True,
+        )
+        copy_build_directory(REPO / "target", build)
+        env["PATH"] = str(pathlib.Path(cargo).parent) + ":/usr/bin:/bin:/usr/sbin:/sbin"
+        env["CARGO"] = cargo
+        env["CARGO_HOME"] = os.environ.get("CARGO_HOME", str(pathlib.Path.home() / ".cargo"))
+        env.update(rustup_env())
+        started = time.time()
+        proc = subprocess.run(
+            [w.bin, "rsi", "reverify", str(candidate), "--spec", str(HERE / "holdout" / "holdout.json"),
+             "--rsi", str(REPO / "rsi"), "--target-dir", str(build), "--out", str(out), "--json"],
+            cwd=str(REPO), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True,
+        )
+        return proc, round(time.time() - started, 1), out
+
+    (v_proc, v_seconds, v_out), (_, _, tuned_out) = for_each(verify, [(v_candidate, ""), (tuned_dir, "-tuned")])
+    if not (v_out / "report.json").is_file():
+        raise PilotError("the verifier wrote no report (exit %d):\n%s\n%s" % (v_proc.returncode, v_proc.stdout[:600], v_proc.stderr[:600]))
+    v_report = read_json(v_out / "report.json")
+    v_summary = read_json(v_out / "proposer-summary.json")
     tuned_report = read_json(tuned_out / "report.json") if (tuned_out / "report.json").is_file() else {}
     refusals["verifier_rejects_tuned"] = share_gate.verifier_problems(
         str(tuned_out / "report.json"), tuned_manifest["id"], tuned_manifest["source"]["diff_sha256"])
@@ -1222,20 +1235,27 @@ def run_pilot(root, bin_path):
     releases = {"A": {"original": "1.6.0", "a_only": "1.7.0", "general": "1.8.0"},
                 "B": {"original": "2.0.1", "a_only": "2.0.2", "general": "2.0.3"}}
     org_ids = {"A": "helioscope-press", "B": "bramble-hollow"}
-    arms = {"A": {}, "B": {}}
-    for org in ("A", "B"):
+
+    def arms_of(org):
+        own = copy.copy(w)  # a phase of its own; the shared log stays the one log
+        found = {}
         for arm in ARM_IDS:
-            live = live_work(w, org_ids[org], arm, releases[org][arm])
+            live = live_work(own, org_ids[org], arm, releases[org][arm])
             live["org_rule_requires_approval"] = (org == "A")
-            case_res = case_results(w, org_ids[org], arm, cases[org])
-            arms[org][arm] = {
+            case_res = case_results(own, org_ids[org], arm, cases[org])
+            found[arm] = {
                 "live": live,
                 "cases": case_res,
                 "metrics": arm_metrics(live, case_res),
                 "human": human_for(org_ids[org], arm, releases[org][arm]),
                 "configuration": arm_files(org_ids[org], arm),
             }
-    share = share_flow(w, started_at)
+        return found
+
+    # The candidate goes through its gate and its verifier beside the arms: neither needs what the other finds.
+    found = for_each(lambda step: step(), [
+        lambda: arms_of("A"), lambda: arms_of("B"), lambda: share_flow(copy.copy(w), started_at)])
+    arms, share = {"A": found[0], "B": found[1]}, found[2]
     metrics = {org: {arm: arms[org][arm]["metrics"] for arm in ARM_IDS} for org in ("A", "B")}
     decision = apply_decision(metrics, decision_rule())
     rev = withdrawal(w, share, decision)

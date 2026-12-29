@@ -42,10 +42,15 @@ LOOP = REPO / "experiments" / "rsi-005" / "loop.py"
 STUB = REPO / "experiments" / "rsi-005" / "tests" / "stub_harness.py"
 BINARY = os.environ.get("HARNESS_BIN") or str(REPO / "target" / "debug" / "harness")
 sys.path.insert(0, str(ROOT))
+sys.path.append(str(ROOT.parent))
 
 import policy  # noqa: E402
+from side_by_side import side_by_side  # noqa: E402
 
 NOW = "2026-12-22T10:00:00Z"
+
+# Ends what hangs, and says nothing else: how long a round takes is the machine's business.
+HANG_SECONDS = 1800
 
 
 def load(path):
@@ -750,7 +755,7 @@ class LoopPolicyTest(unittest.TestCase):
                 "--target-dir", str(self.target),
                 *extra,
             ],
-            env=env, text=True, capture_output=True, timeout=120,
+            env=env, text=True, capture_output=True, timeout=HANG_SECONDS,
         )
         return proc.returncode, proc.stdout, proc.stderr
 
@@ -1871,7 +1876,7 @@ def main():
     loader = unittest.TestLoader()
     suite = loader.loadTestsFromModule(sys.modules[__name__])
     runner = unittest.TextTestRunner(stream=sys.stdout, verbosity=2)
-    result = runner.run(suite)
+    result = runner.run(side_by_side(suite))
     total = result.testsRun
     failed = len(result.failures) + len(result.errors)
     print("rsi015 tests: %d/%d passed" % (total - failed, total))

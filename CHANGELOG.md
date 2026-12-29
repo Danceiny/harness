@@ -7,13 +7,15 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- **An answer typed alone in Orca counts, though Orca writes its own context in front of it (Refs [#404](https://github.com/Danceiny/harness/issues/404)).**
+- **An answer typed alone in Orca counts, though Orca writes its own context in front of it (Refs [#404](https://github.com/Danceiny/harness/issues/404)).** <!-- cli fix orca-context-answer -->
   Both fixes for #404 read a client's context as whole blocks with a tag (`<environment_context>…</environment_context>`).
   Orca marks its own lines with `[Orca: ` and quotes everything else — an item's title, a pull request's, a memory
   note, a file — between a line of `<` and a line of `>` of the same width. None of that is a block, so a lone
   `approve R-…` behind it was refused as "not a message of its own", and the owner's own answer to
   `R-20261229-12630c` did not count on 2026-12-29. Orca's context is now read as the client's: its own lines, the
-  blocks that hang from them, and nothing else. A block is wider than the longest run of `>` in what it quotes, so
+  blocks that hang from them, and nothing else. Only the notes harness knows are read so: Orca marks a teammate's
+  message the same way, and that line, like any line not listed, refuses the answer. A block is wider than the
+  longest run of `>` in what it quotes, so
   quoted text cannot close its own block and write an answer outside it. The answer is still the whole last line,
   with a blank line in front of it, and a word of the human's own beside it still refuses. Orca's own lines read
   as a project rule ("Check it there before acting, and read a PR's state and checks"), which held back the filing

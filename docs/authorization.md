@@ -185,6 +185,8 @@ or, for what is not a red line, the native prompt. The last word is the target, 
   front of your message, and it counts as the client's too: lines that start with `[Orca: `, and the `<<< … >>>`
   blocks under them, which hold whatever Orca quotes — an item's title, a pull request's, a memory note, a file.
   Nothing inside such a block is an answer; the answer is the whole last line, with a blank line in front of it.
+  Only the notes harness knows count: a line saying that a teammate wrote the message, and any line it does not
+  know, refuses the answer.
   With blocks both
   before and after it, notices of the agent tool such as `<system-reminder>` included, an answer is refused: a text
   quoted in a block can look exactly like that. Beside any block, one answer without `--note` is all that counts.

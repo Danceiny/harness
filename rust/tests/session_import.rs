@@ -1191,34 +1191,24 @@ fn a_worktree_from_before_she_went_on_with_a_session_is_not_its_to_remove() {
         let path = path.to_str().unwrap();
         world.git(&world.repo(), &["worktree", "add", "-q", "-b", name, path]);
     };
-    // The agent tries to make one that is there already, which reads as if it had.
-    let tried = |name: &str| {
+    // The agent tries to make one that may be there already, which reads as if it had made it.
+    let tried = |name: &str, there: bool| {
         let command = format!("git worktree add ../{name} || ls ../{name}");
         let more = json!({"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": command}, "tool_response": {"stdout": "", "stderr": ""}});
+        world.hook("pre-tool", CLAUDE, more.clone());
+        if !there {
+            worktree(name);
+        }
         world.hook("post-tool", CLAUDE, more);
         world.run(&["lease", "list"]).contains(name)
     };
     worktree("hers");
     let resumed = json!({"transcript_path": transcript, "source": "resume"});
     world.hook("session-start", CLAUDE, resumed);
-    assert!(!tried("hers"), "it goes when the session ends");
+    assert!(!tried("hers", true), "it goes when the session ends");
     let said = json!({"transcript_path": transcript, "prompt": "Go on in a worktree"});
     world.hook("prompt", CLAUDE, said);
-    worktree("its");
-    // Both in the second she spoke in: one before her word, one after it.
-    let mut record = read(&world.record(CLAUDE));
-    let spoke = record["prompted_ns"].as_i64().expect("a precise prompt");
-    let second = spoke - spoke.rem_euclid(1_000_000_000);
-    let at = |ms: i64| second + ms * 1_000_000;
-    record["prompted_ns"] = json!(at(500));
-    fs::write(world.record(CLAUDE), record.to_string()).unwrap();
-    for (name, ms) in [("hers", 100), ("its", 900)] {
-        let git = world.user(&format!("work/{name}/.git"));
-        let file = fs::File::options().write(true).open(git).unwrap();
-        file.set_modified(chrono::DateTime::from_timestamp_nanos(at(ms)).into())
-            .unwrap();
-    }
-    assert!(tried("its") && !tried("hers"));
+    assert!(tried("its", false) && !tried("hers", true));
 }
 
 #[test]
@@ -1246,6 +1236,7 @@ fn what_she_made_before_she_last_spoke_is_hers_in_whichever_repository_that_was(
         hook(&mut world, 1, spoke, "prompt", said);
         let command = format!("git worktree add {path} || ls {path}");
         let more = json!({"tool_name": "Bash", "tool_input": {"command": command}, "tool_response": {"stdout": "", "stderr": ""}});
+        hook(&mut world, 2, tries, "pre-tool", more.clone());
         hook(&mut world, 2, tries, "post-tool", more);
         let (held, _) = world.told_at(tries, &["lease", "list", "--all"], "");
         assert!(

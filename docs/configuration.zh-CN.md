@@ -740,6 +740,8 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   inbox/<project>.jsonl
   journal/<month>.jsonl
   leases.json
+  calls/<digest>                  一条 `git worktree add` 或 `docker compose up -d` 何时开始：以文件的时间为准；
+                                  超过一周的，在写下一个时删除
   projects.json                   项目注册表（schema harness.projects/v1，mode 600）：每个已登记项目一条——id、
                                   名称、roots（绝对路径）、last_seen；由 `harness init` 和
                                   `harness project add` 在锁内写入

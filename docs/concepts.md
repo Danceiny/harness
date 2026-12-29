@@ -40,6 +40,7 @@ belongs to *who is working* rather than *what is being worked on*:
 | `exchange.json`, `exchange/` | The repository shared with other machines, what is passed on through it and taken in; and its checkout |
 | `evidence/<project>/<day>/` | Every recorded verification: command, output, exit code, commit |
 | `leases.json` | What tasks started and have not yet given back |
+| `calls/` | When each `git worktree add` and `docker compose up -d` of a session began; those older than a week go when the next one begins |
 | `journal/` | An append-only log of what happened |
 | `inbox/<project>.jsonl` | The human's messages and how each was triaged |
 
@@ -1087,14 +1088,16 @@ session left running, for the task in hand, and tells the agent after the comman
   list` shows it as unknown, and harness leaves it alone;
 - a container, when `docker run -d` printed its id and nothing else on the line could have, or when `docker compose
   up -d` started it: compose lists it in the project of the directory the command ran in, and the engine says it
-  was made there after your last message (a second after, since that time is written to the second). The
-  project's older containers stay. Podman and remote engines are named as not registered;
-- a worktree that `git worktree add` made in this session, after your last message. One that was there before is not
-  the session's, whatever its commands say.
+  was made there while the command ran. The project's older containers stay. Podman and remote engines are named as
+  not registered;
+- a worktree that `git worktree add` made while it ran. One that was there before is not the session's, whatever its
+  commands say.
 
-Your last message is the latest one in any repository that uses harness. In a repository the session only came to,
-nothing of compose and worktrees is registered until the tool starts the session there (you resume it, or the tool
-compacts it). From then on it is what was made after both: that start and your last message.
+So a worktree or a container you made yourself stays yours when a command of the session finds it there. In Claude Code
+that includes what you make while the command waits for you to allow it, up to three seconds before you do; other tools
+do not say how long it waited, and there the wait counts as part of the command. What you or another session make while
+the command runs looks the same as what it makes, and counts as its own. Two things show that it is not: git says that
+it made no worktree (`fatal: …`), or Claude Code says that the command failed.
 
 **The end of the session gives them back.** The hook starts `harness gc --auto` in the background: it also takes
 processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent

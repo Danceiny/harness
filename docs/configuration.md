@@ -853,6 +853,8 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   inbox/<project>.jsonl
   journal/<month>.jsonl
   leases.json
+  calls/<digest>                  when a `git worktree add` or a `docker compose up -d` began: the time of the
+                                  file; one older than a week goes when the next is written
   projects.json                   the project registry (schema harness.projects/v1, mode 600): one entry
                                   per registered project — id, name, roots (absolute paths), last_seen;
                                   written under a lock by `harness init` and `harness project add`

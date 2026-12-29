@@ -9,7 +9,7 @@
 //! | prompt | log the human's message, apply decisions typed in chat, inject the clock line |
 //! | pre-tool | the authorization gate for actions that cannot be undone |
 //! | permission-request | the tool's own approval prompt, decided by the same gate |
-//! | post-tool | learn that a natively-prompted action was approved |
+//! | post-tool | learn that a natively-prompted action was approved; register what the command left (`reclaim`) |
 //! | post-tool-failure | remember that a tool call failed |
 //! | stop | refuse to stop while the task's Definition of Done is unmet or a human message is untriaged; lint the final report's shape |
 //! | pre-compact | tell the compaction what must survive |
@@ -42,6 +42,7 @@
 use std::fs;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -82,6 +83,12 @@ pub const EVENTS: [&str; 10] = [
 
 /// A refusal: the agent tool takes exit 2 as "do not run it", with stderr as the reason.
 pub const BLOCK: i32 = 2;
+
+/// The hook after a command may start this long after its end. One that starts later registers less than the command
+/// made; with a longer time, what the human made right before they allowed the command would count as made by it.
+const POST_TOOL_LATE: Duration = Duration::from_secs(3);
+/// Longer than a call waits for the human to allow it, or runs.
+const CALL_NOTE_KEPT: Duration = Duration::from_secs(7 * 86_400);
 
 /// Tool-native event names, so `harness hook auto` can serve tools that pass only the payload.
 fn native_event(event_name: &str) -> &str {
@@ -192,6 +199,8 @@ struct Run {
     /// The engineer home this event reads, when the session pointed the hook at the home it is
     /// using ([`crate::gate_home`]); dropped (and the previous home restored) when the run ends.
     home: Option<crate::gate_home::HookHome>,
+    /// After a command: when it began, as `call_began` tells.
+    began: Option<util::Moment>,
 }
 
 impl Run {
@@ -368,6 +377,7 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         human: String::new(),
         zc: None,
         home: None,
+        began: None,
     };
     run.zcode = run.agent == "zcode";
     if !run.session.is_empty() {
@@ -391,6 +401,9 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         run.home = Some(crate::gate_home::for_hook(&project, &run.session));
         Some(project)
     };
+    if run.event == "post-tool" {
+        run.began = call_began(&run); // now: what follows takes its time
+    }
     // One model request that has already been made (Codex). Settling it is all this hook does: it
     // fires on every request of every turn, so it starts no other work.
     if run.event == "post-model" {
@@ -406,9 +419,13 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
     let result = if run.code == BLOCK && run.event == "prompt" {
         Ok(())
     } else if run.event == "pre-tool" {
-        pre_tool(&mut run) // finds for itself where the action lands
+        let gated = pre_tool(&mut run);
+        if gated.is_ok() && run.code != BLOCK {
+            quiet("leases", || note_call(&run));
+        }
+        gated
     } else if run.event == "permission-request" {
-        permission_request(&mut run) // the same: the tool call names where it lands
+        permission_request(&mut run)
     } else {
         let project = stated.expect("every other event has its project");
         let told = settled(&run.cwd, &project);
@@ -974,12 +991,6 @@ struct SessionState {
     mode: String,
     agent: String,
     started: String,
-    /// `started` and `stop.prompted` to the nanosecond, as the file system tells the time ([`file_clock`]): what
-    /// was made earlier in that same second is not this session's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    started_ns: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    prompted_ns: Option<i64>,
     transcript: String,
     model: String,
     source: String,
@@ -1168,7 +1179,6 @@ fn session_start(run: &mut Run) -> Result<()> {
             state.agent = run.agent.clone();
             if state.started.is_empty() {
                 state.started = util::iso(util::now());
-                state.started_ns = file_clock();
             }
             note_transcript(run, &mut state);
             state.model = run.text("model");
@@ -1203,7 +1213,6 @@ fn session_start(run: &mut Run) -> Result<()> {
     state.agent = run.agent.clone();
     if state.started.is_empty() {
         state.started = util::iso(util::now());
-        state.started_ns = file_clock();
     }
     note_transcript(run, &mut state);
     state.model = run.text("model");
@@ -1565,7 +1574,6 @@ fn prompt(run: &mut Run) -> Result<()> {
     }
     if !refused {
         let spoke = util::iso(util::now());
-        state.prompted_ns = file_clock();
         state.turn = spoke.clone();
         state.turn_message = record.as_ref().map(|m| m.id.clone()).unwrap_or_default();
         state.turn_queue = requests_queue(&text);
@@ -3623,52 +3631,47 @@ fn session_end(run: &mut Run) -> Result<()> {
     Ok(())
 }
 
-/// Since when a thing that is new can be this session's work: since the human last spoke in it, in whichever
-/// repository, and since it started in this one. Not since it began alone: one taken up again after weeks would lay
-/// claim to all that was made in between, and what a session is said to have made is removed when it ends. None when
-/// that is not known: in a repository it came to from another one, and for a past session (`imported`) in which nobody
-/// has spoken since.
-fn at_work_since(session: &str, state: &SessionState) -> Option<util::Moment> {
-    if state.started.is_empty() {
-        return None;
+/// Where it is written down when this call began: the time of the file is the time. A file of its own, because calls
+/// go side by side, and a session's record holds what the last hook wrote.
+fn call_note(run: &Run) -> PathBuf {
+    let number = run.text("tool_use_id");
+    // Of two calls alike that have no number, both began when the later one did.
+    let call = if number.is_empty() { run.payload["tool_input"].to_string() } else { number };
+    paths::home().join("calls").join(util::digest(&format!("{} {call}", run.session), 16))
+}
+
+/// Note that a command begins now, if it may make what [`crate::reclaim::note_command`] then has to know the age of.
+fn note_call(run: &Run) -> Result<()> {
+    let (command, _) = auth::tool_fields(run.payload.get("tool_input"));
+    // Every tool call waits for this, and the first look is enough for most.
+    let may = command.contains("worktree") || command.contains("compose");
+    if !may || !crate::reclaim::makes(&auth::read(&command, &run.cwd)) {
+        return Ok(());
     }
-    let spoke = |record: PathBuf| {
-        let record = util::read_json(&record).ok().flatten()?;
-        precisely(record["stop"]["prompted"].as_str()?, record["prompted_ns"].as_i64())
+    util::atomic_write(&call_note(run), &session_name(&run.session), util::PRIVATE_MODE)?;
+    let outlived = |entry: &fs::DirEntry| {
+        let written = entry.metadata().and_then(|meta| meta.modified()).ok();
+        written.and_then(|at| at.elapsed().ok()).is_some_and(|age| age > CALL_NOTE_KEPT)
     };
-    let records = crate::sessions::records_named(session);
-    let spoken = records.into_iter().filter_map(spoke).max();
-    // Of a past session this is when it began, weeks ago.
-    let started = precisely(&state.started, state.started_ns);
-    spoken.max(started.filter(|_| !state.rest.contains_key("imported")))
-}
-
-/// The moment `second` names, to the nanosecond where `ns` was read with it. The two clocks may be a moment apart.
-fn precisely(second: &str, ns: Option<i64>) -> Option<util::Moment> {
-    let whole = util::parse_iso(second).ok()?;
-    let fine = ns.map(chrono::DateTime::from_timestamp_nanos);
-    let near = |fine: &util::Moment| (*fine - whole).num_milliseconds().abs() < 2000;
-    Some(fine.filter(near).unwrap_or(whole))
-}
-
-/// Now, in nanoseconds, as the file system writes it on a file: that clock can run a little behind the wall's. None
-/// on a clock `HARNESS_NOW` pins, which knows whole seconds only.
-fn file_clock() -> Option<i64> {
-    if std::env::var("HARNESS_NOW").is_ok_and(|pinned| !pinned.is_empty()) {
-        return None;
+    for entry in fs::read_dir(paths::home().join("calls"))?.flatten().filter(outlived) {
+        let _ = fs::remove_file(entry.path());
     }
-    let dir = paths::sessions_dir();
-    std::fs::create_dir_all(&dir).ok()?;
-    static PROBES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = PROBES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let probe = dir.join(format!(".clock-{}-{n}", std::process::id()));
-    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).ok()?;
-    let made = file.metadata().and_then(|meta| meta.modified());
-    let _ = std::fs::remove_file(&probe);
-    chrono::DateTime::<chrono::Utc>::from(made.ok()?).timestamp_nanos_opt()
+    Ok(())
 }
 
-/// Register what the command that just returned left running. What to tell the agent, if anything.
+/// When the command that just returned began: what was there by then, somebody else made. None when no hook saw it
+/// begin.
+fn call_began(run: &Run) -> Option<util::Moment> {
+    let noted = fs::metadata(call_note(run)).and_then(|note| note.modified()).ok()?;
+    let _ = fs::remove_file(call_note(run));
+    // After the note the tool may have waited for the human to allow the call, and they may have been at work
+    // meanwhile. Claude Code says how long the command took without that.
+    let took = run.payload["duration_ms"].as_u64().map(Duration::from_millis);
+    let allowed = took.and_then(|took| SystemTime::now().checked_sub(took + POST_TOOL_LATE));
+    allowed.max(Some(noted)).map(util::Moment::from)
+}
+
+/// Register what the command that just returned has made or left running. What to tell the agent, if anything.
 fn note_started(run: &Run, state: &SessionState, tool: &str) -> Result<Option<String>> {
     let input = run.payload.get("tool_input").cloned();
     let (command, _) = auth::tool_fields(input.as_ref());
@@ -3684,14 +3687,15 @@ fn note_started(run: &Run, state: &SessionState, tool: &str) -> Result<Option<St
         task: task.as_ref().map(|task| task.id.as_str()).unwrap_or(""),
     };
     let response = &run.payload["tool_response"];
-    let output = response["stdout"].as_str().or(response.as_str()).unwrap_or("");
+    // Claude Code hands over all that was printed in `stdout`; another tool may keep the errors apart.
+    let output = [response["stdout"].as_str().or(response.as_str()), response["stderr"].as_str()];
+    let output = output.map(Option::unwrap_or_default).join("\n");
     let segments = auth::read(&command, &run.cwd);
     // Where the process table takes a program to read, only a command that can leave something is worth it;
     // the end of the turn finds the rest.
     let look = !cfg!(target_os = "macos") || background || command.contains('&');
     let made = if look { crate::reclaim::note_processes(&owner, background) } else { Ok(Vec::new()) };
-    let since = || at_work_since(&session, state);
-    let (more, unknown) = crate::reclaim::note_command(&owner, &segments, output, since)?;
+    let (more, unknown) = crate::reclaim::note_command(&owner, &segments, &output, run.began)?;
     let mut made = made?; // only now: what the command names is known without a look at the processes
     made.extend(more);
     let told = crate::reclaim::told(&made, &unknown);
@@ -5272,16 +5276,6 @@ mod tests {
         assert!(said.stdout.contains("The human denied"), "{}", said.stdout);
         let stored = auth::get_request(&request).unwrap();
         assert_eq!(stored.get("state").and_then(Value::as_str), Some("denied"));
-    }
-
-    #[test]
-    fn a_precise_moment_counts_only_beside_the_second_it_was_read_with() {
-        let whole = util::parse_iso("2026-12-29T10:00:00Z").unwrap();
-        let fine = whole + chrono::Duration::milliseconds(400);
-        assert_eq!(precisely("2026-12-29T10:00:00Z", fine.timestamp_nanos_opt()), Some(fine));
-        let stale = whole - chrono::Duration::seconds(60);
-        assert_eq!(precisely("2026-12-29T10:00:00Z", stale.timestamp_nanos_opt()), Some(whole));
-        assert_eq!(precisely("2026-12-29T10:00:00Z", None), Some(whole));
     }
 
     #[test]
@@ -8939,6 +8933,193 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         assert_eq!(world.hook("stop", server).code, 2);
         let claim = stop("a2", "subagent", "", "All done and deployed.");
         assert_eq!(world.hook("stop", claim).code, 2);
+    }
+
+    // --- what a session is said to have made -----------------------------------------------------
+
+    /// A session that has been told to go on.
+    fn at_work() -> World {
+        let mut world = world();
+        world.hook("session-start", json!({"source": "startup"}));
+        world.hook("prompt", json!({"prompt": "go on in a worktree"}));
+        world
+    }
+
+    /// A command of the agent that tries to make the worktree `name`, and does not mind when it is there.
+    fn adds(id: &str, name: &str) -> Value {
+        json!({
+            "tool_name": "Bash",
+            "tool_use_id": id,
+            "tool_input": {"command": format!("git worktree add -b {name} ../{name} || ls ../{name}")},
+            "tool_response": {"stdout": ""},
+        })
+    }
+
+    fn add_tree(world: &World, name: &str) {
+        let path = format!("../{name}");
+        testutil::git(&world.repo(), &["git", "worktree", "add", "-q", "-b", name, &path]);
+        tick();
+    }
+
+    /// Linux gives a file the time of its clock's last tick, up to 10 ms ago: by its file, a command that begins right
+    /// after something was made may have begun before that.
+    fn tick() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    /// What is given back when the session ends, by the last part of its name.
+    fn taken() -> Vec<String> {
+        let leases = crate::leases::all_leases(None, "").unwrap();
+        leases.iter().map(|lease| lease.reference.rsplit('/').next().unwrap().to_string()).collect()
+    }
+
+    /// `git worktree add` fails when the worktree is there, and the line it stands in may go on as if it had made it.
+    #[test]
+    fn a_worktree_a_person_made_before_the_command_began_is_not_the_sessions() {
+        let mut world = at_work();
+        add_tree(&world, "hers");
+        world.hook("pre-tool", adds("t1", "hers"));
+        let said = world.hook("post-tool", adds("t1", "hers")).stdout;
+        assert!(taken().is_empty() && said.contains("cannot tell whether this session made the worktree"), "{said}");
+        // Nor is one she made before she answered a question, which is no message.
+        add_tree(&world, "asked");
+        let asked = json!({
+            "tool_name": "AskUserQuestion",
+            "tool_input": {"questions": [{"question": "Where?"}]},
+            "tool_response": {"answers": {"Where?": "in the worktree I just made"}},
+        });
+        world.hook("post-tool", asked);
+        world.hook("pre-tool", adds("t2", "asked"));
+        world.hook("post-tool", adds("t2", "asked"));
+        assert!(taken().is_empty());
+        // Two calls at once each know their own beginning, and neither takes what lay there before the other.
+        world.hook("pre-tool", adds("t3", "its"));
+        add_tree(&world, "its");
+        world.hook("pre-tool", adds("t4", "its"));
+        world.hook("post-tool", adds("t4", "its"));
+        assert!(taken().is_empty());
+        let said = world.hook("post-tool", adds("t3", "its")).stdout;
+        assert_eq!(taken(), ["its"], "{said}");
+    }
+
+    /// A call may wait an hour for her to allow it, and she is at work meanwhile.
+    #[test]
+    fn what_a_person_made_while_the_command_waited_for_her_is_not_the_sessions() {
+        let mut world = at_work();
+        let ago = |path: PathBuf, minutes: u64| {
+            let at = SystemTime::now() - Duration::from_secs(60 * minutes);
+            fs::File::options().write(true).open(path).unwrap().set_modified(at).unwrap();
+        };
+        for (name, took) in [("hers", json!(1_000)), ("its", json!(1_800_000)), ("either", Value::Null)] {
+            let mut call = adds(name, name);
+            world.hook("pre-tool", call.clone());
+            let note = fs::read_dir(paths::home().join("calls")).unwrap().flatten();
+            ago(note.map(|entry| entry.path()).max_by_key(|path| fs::metadata(path).unwrap().modified().unwrap()).unwrap(), 60);
+            add_tree(&world, name);
+            ago(world.repo().join(".git/worktrees").join(name).join("commondir"), 20);
+            call["duration_ms"] = took;
+            world.hook("post-tool", call);
+        }
+        assert_eq!(taken(), ["its", "either"], "where the tool does not say how long it took, the wait counts too");
+    }
+
+    /// Two sessions may try for the same one at the same moment, and the one that git refuses returns first.
+    #[test]
+    fn what_another_session_made_while_the_command_failed_is_not_the_sessions() {
+        let mut world = at_work();
+        let mut ran = |name: &str, event: &str, answer: Value| {
+            let mut call = adds(name, name);
+            world.hook("pre-tool", call.clone());
+            add_tree(&world, name);
+            call[if event == "post-tool" { "tool_response" } else { "error" }] = answer;
+            (world.hook(event, call).stdout, taken())
+        };
+        let there = "Preparing worktree (checking out 'main')\nfatal: '../x' already exists";
+        let (said, taken) = ran("failed", "post-tool-failure", json!(format!("Exit code 128\n{there}")));
+        assert!(taken.is_empty() && !said.contains("failed"), "{said}");
+        // The line goes on after that, and succeeds.
+        let hidden = json!({"stdout": format!("{there}\na.txt")});
+        for (name, answer) in [("hidden", hidden), ("apart", json!({"stdout": "a.txt", "stderr": there}))] {
+            let (said, taken) = ran(name, "post-tool", answer);
+            assert!(taken.is_empty() && said.contains("cannot tell whether this session made the worktree"), "{said}");
+        }
+        // Git refused at first, and made one after all.
+        let made = "fatal: a branch named 'x' already exists\nPreparing worktree (checking out 'x')\nHEAD is now at 1a2b3c4 one";
+        assert_eq!(ran("made", "post-tool", json!({"stdout": made})).1, ["made"]);
+    }
+
+    /// `find . -type f` finds the worktree's own `.git` too, and what is then rewritten looks new.
+    #[test]
+    fn a_worktree_whose_files_were_all_rewritten_is_as_old_as_it_was() {
+        let mut world = at_work();
+        add_tree(&world, "hers");
+        world.hook("pre-tool", adds("t1", "hers"));
+        let link = world.dir.path().join("hers/.git");
+        fs::write(&link, fs::read(&link).unwrap()).unwrap();
+        let said = world.hook("post-tool", adds("t1", "hers")).stdout;
+        assert!(taken().is_empty() && said.contains("cannot tell"), "{said}");
+    }
+
+    #[test]
+    fn nothing_is_the_sessions_when_no_hook_saw_the_command_begin() {
+        let mut world = at_work();
+        let calls = || fs::read_dir(paths::home().join("calls")).into_iter().flatten().count();
+        add_tree(&world, "its");
+        let said = world.hook("post-tool", adds("t1", "its")).stdout;
+        assert!(taken().is_empty() && said.contains("cannot tell"), "{said}");
+        // Most commands make nothing whose age is asked for.
+        for command in ["ls", "git worktree list", "docker compose ps"] {
+            world.hook("pre-tool", json!({"tool_name": "Bash", "tool_use_id": command, "tool_input": {"command": command}}));
+        }
+        assert_eq!(calls(), 0);
+        // A tool that does not number its calls sends the same one again when it has returned.
+        let mut call = adds("", "other");
+        call.as_object_mut().unwrap().remove("tool_use_id");
+        world.hook("pre-tool", call.clone());
+        add_tree(&world, "other");
+        world.hook("post-tool", call);
+        assert_eq!((taken(), calls()), (util::strings(&["other"]), 1));
+        // Notes of a week ago go when one is written.
+        let old = SystemTime::now() - Duration::from_secs(8 * 86_400);
+        let note = fs::read_dir(paths::home().join("calls")).unwrap().next().unwrap().unwrap().path();
+        fs::File::options().write(true).open(&note).unwrap().set_modified(old).unwrap();
+        world.hook("pre-tool", adds("t2", "more"));
+        assert!(!note.exists() && calls() == 1);
+    }
+
+    /// The second `up` of a project lists what the first one made, whoever ran it.
+    #[test]
+    fn a_container_a_person_made_again_before_the_command_began_is_not_the_sessions() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut world = at_work();
+        // A `docker` with one compose project, whose containers and the times they were made are lines of a file.
+        let (docker, book) = (world.dir.path().join("docker"), world.dir.path().join("containers"));
+        let script = format!(
+            "#!/bin/sh\nif [ \"$1\" = inspect ]; then sed \"s|$| $PWD|\" '{0}'; else cut -d' ' -f1 '{0}'; fi\n",
+            book.display()
+        );
+        fs::write(&docker, script).unwrap();
+        fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+        let [hers, its] = ["a", "b"].map(|id| id.repeat(64));
+        let mut containers = String::new();
+        let mut make = |id: &str| {
+            let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+            containers += &format!("{id} {now}\n");
+            fs::write(&book, &containers).unwrap();
+            tick();
+        };
+        let up = json!({
+            "tool_name": "Bash",
+            "tool_use_id": "t1",
+            "tool_input": {"command": format!("{} compose up -d", docker.display())},
+            "tool_response": {"stdout": ""},
+        });
+        make(&hers);
+        world.hook("pre-tool", up.clone());
+        make(&its);
+        let said = world.hook("post-tool", up).stdout;
+        assert_eq!(taken(), [its], "{said}");
+        assert!(said.contains("whether the 1 other container(s)"), "{said}");
     }
 }
 

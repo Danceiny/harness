@@ -208,11 +208,12 @@ All notable changes to this project are recorded here. The format follows
   `harness gc --all` covers every project. The space it says it gave back no longer counts a file that another link
   still holds, such as a transcript its tool has not deleted (→ [past sessions](docs/sessions.md)).
 
-- **A session taken up again no longer lays claim to older worktrees and containers.** After a `git worktree add` or a <!-- cli fix worktrees-made-before-the-last-message -->
+- **A session no longer lays claim to a worktree or a container you made yourself.** After a `git worktree add` or a <!-- cli fix only-what-the-command-made -->
   `docker compose up -d` harness registers what the command made and removes it when the session ends. It took all that
-  was made since the session began for the session's own, so one taken up again after weeks could claim a worktree or a
-  container somebody made in between, when it ran such a command once more. Now only what was made after your last
-  message in the session counts (→ [leases and reclamation](docs/concepts.md#leases-and-reclamation)).
+  was made since the session began for the session's own. A worktree or a container you had made yourself went with the
+  session when its command found it there, and one taken up again after weeks could claim what somebody made in between.
+  Now only what was made while the command ran counts, and no worktree when git says that it made none
+  (→ [leases and reclamation](docs/concepts.md#leases-and-reclamation)).
 
 - **Five waits in the team test now say what they last saw when they give up.** <!-- test team-waits-say-what-they-saw -->
   Three tests in `rust/tests/team.rs` time out at the same helper — `a_named_service_is_reached_by_named_members_only`

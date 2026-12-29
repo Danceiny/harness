@@ -28,9 +28,15 @@ Apple has not notarized this preview. If macOS cannot verify the developer or ch
 
 ## Daily use
 
-**Projects** groups issues, branches and checkouts by the project recorded when the task was created. Expand Project in a task to see its checkout path.
+**Workbench** shows decisions, handoffs and your own next actions. Capture a question in one line. Use **Update progress** to record a conclusion, next step or delivery date. Clear the personal follow-up flag to keep tracking an outcome in Progress without a reminder.
 
-In **Tasks**, filter by Open, Blocked, Questions or Closed. Tasks whose reminders were cleared by an older version remain under Open with the last issue in their details. In Blocked, search or filter by Overdue before selecting visible tasks. Browsing starts no agent.
+**Projects** can span repositories. For example, put both “Confirm settlement terms” and “Decide whether to open the pilot” under “Supplier coverage / Meituan”. Open a project to inspect subprojects and individual commitments. Existing tasks keep the project recorded at creation. Execution branches fold under the outcome. Decisions on those branches remain visible.
+
+Repeated questions about impact, blockers, commitments or evidence bring those details forward. This uses recent local drill-downs and topics inferred from short questions associated with a task. Display preferences are scoped to the engineer and project. They change neither authority nor acceptance rules. Previously inspected commitments with no changes fold away. Blockers remain visible.
+
+**Compact** shows decisions, checkpoints, next steps and open checks. Generate a brief for the selected task without changing session focus. Review paths and authorization details before copying it. Full handoff and evidence remain available in the task.
+
+In **Progress**, filter by Open, Blocked, Questions or Closed. Tasks whose reminders were cleared by an older version remain under Open with the last issue in their details. In Blocked, search or filter by Overdue before selecting visible tasks. Browsing starts no agent.
 
 **Automatic GitHub reconciliation** runs at launch and five minutes after each check. For active tasks titled `Issue #123 … (PR #456)`, the desktop uses a signed-in GitHub CLI to confirm that the same repository merged the linked PR and closed the issue as completed. The branch must match, the checkout must be clean and the attested local commit must belong to that PR. Multi-repository tasks, pending questions or approvals and outstanding checks are left alone. An offline check retries on the next cycle.
 
@@ -100,7 +106,7 @@ recorded from the real binary by `apps/desktop/record-demo.py`.
 - **A pass only when it still holds.** If the code changed since the check, or git cannot tell, the item reads
   "Passed before the last change", not passed. Waived items are never green.
 - **Decisions.** Each request shows what harness read itself, apart from what the agent says, which nobody checked.
-  **Approve once** and **Deny**, once you have [allowed it](#allow-the-buttons). On first use choose **Enable decisions** and confirm in Terminal.
+  **Approve once** and **Deny**, once you have [allowed it](#allow-the-buttons). On first use choose **Enable decisions** and confirm in the system prompt.
 - **Menu bar.** The number is what waits for you: requests and blocked tasks. With none, there is no number.
 - **Trouble.** A missing or old CLI, or a record that cannot be read, is said as such. The last board stays on
   screen, marked as old.
@@ -110,7 +116,7 @@ is slow. On macOS, closing the window leaves the menu bar item; on Linux it ends
 
 ## Allow the buttons
 
-In the Mac app choose **Enable decisions** on a request. Review the Terminal prompt and type `YES` yourself to opt in. Press Return without typing to cancel. Return to the app and refresh. This does not approve a request.
+On macOS choose **Enable decisions** and review the system prompt. Enabling the desktop does not approve a pending request.
 
 You can also run the command below in your own terminal.
 
@@ -151,6 +157,8 @@ control of your screen, leave this off.
 
 ## Team
 
-After [joining a team](team-network.md), open **Team** to see members, shared progress, announcements and task transfers. In **Messages**, enter `channel` or a member such as `@bob`. The window can read only conversations allowed for non-terminal access. Granting access also lets agents read that conversation.
+Open **Team settings** to host a team locally or join by invitation. For a [self-hosted service](team-network.md) deploy on the destination machine, then review the invitation, endpoint, identity and expiry on your own computer. To migrate, check a new service on the same transport before switching. The old server redirects returning members. If that address becomes unavailable, the owner can privately provide a member’s recovery code.
 
-Refresh reads local records. **Send & sync** sends queued items and fetches updates. Manage membership, permissions and transfer decisions in your terminal.
+Offer an outcome for claim after reviewing the title, initiative, identifier and dates. The review time brings unclaimed work back to its author. The delivery time records a separate commitment. The service confirms ownership even while the author is offline. Use a transfer to move a work copy. The blackboard holds time-limited announcements and decisions.
+
+Enable wake-up to recheck new verified replies within a daily budget. Pause an individual task or disable wake-up in team settings. A reply grants no extra authority.

@@ -81,18 +81,36 @@ pub fn board(binary: &Path) -> Result<Value, Problem> {
     ask(binary, ANYWHERE, &["board", "--json"], "harness.board/v1")
 }
 
-/// Only explicit desktop actions. Leave membership and message permissions to the CLI.
-pub fn team(binary: &Path, view: &str, target: &str) -> Result<String, Problem> {
-    let args: &[&str] = match view {
-        "status" | "progress" | "announcements" | "transfers" | "sync" => &["team", view],
-        "messages" if target == "channel" || target.starts_with('@') => &["team", view, target],
-        _ => return Err(failed("Invalid team action or conversation")),
-    };
-    let reply = run(binary, ANYWHERE, args, None, None, None)?;
+/// Invitations, recovery codes and checkpoint text stay out of argv.
+pub fn team(binary: &Path, input: &Value) -> Result<Value, Problem> {
+    let action = input["action"].as_str().unwrap_or_default();
+    match action {
+        "compact" | "snapshot" | "enable" | "preview" | "join" | "server" | "create" | "invite"
+        | "leave" | "remove" | "publish" | "announce" | "retract" | "sync" | "offer" | "accept"
+        | "refuse" | "cancel" | "claim_publish" | "claim_list" | "claim_take" | "claim_verify"
+        | "claim_park" | "claim_reopen" | "claim_result" | "enable_wake" | "pause_wake"
+        | "wake_status" | "capture" | "checkpoint" | "migration_check" | "migration_commit"
+        | "migration_recover" | "migration_status" => (),
+        _ => return Err(failed("Invalid desktop action")),
+    }
+    let bytes = serde_json::to_vec(input).map_err(|e| failed(e.to_string()))?;
+    if bytes.len() > 65536 {
+        return Err(failed("Desktop request too large"));
+    }
+    let reply = run_input(
+        binary,
+        ANYWHERE,
+        &["desktop-team"],
+        Some(DESKTOP),
+        None,
+        None,
+        None,
+        Some(&bytes),
+    )?;
     if !reply.success {
         return Err(reply.problem());
     }
-    Ok(reply.stdout.trim().to_owned())
+    serde_json::from_str(&reply.stdout).map_err(|_| failed("Invalid desktop response"))
 }
 
 const SYNC_GITHUB: &[&str] = &["task", "sync-github"];
@@ -348,6 +366,20 @@ fn run_shown(
     revision: Option<&str>,
     shown: Option<&str>,
 ) -> Result<Said, Problem> {
+    run_input(binary, cwd, args, channel, view, revision, shown, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_input(
+    binary: &Path,
+    cwd: &str,
+    args: &[&str],
+    channel: Option<&str>,
+    view: Option<&str>,
+    revision: Option<&str>,
+    shown: Option<&str>,
+    input: Option<&[u8]>,
+) -> Result<Said, Problem> {
     let mut command = Command::new(binary);
     command.env_remove("HARNESS_DESKTOP_ACCEPT");
     if let Some(shown) = shown {
@@ -406,14 +438,28 @@ fn run_shown(
     let mut child = command
         .args(args)
         .current_dir(cwd)
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| failed(format!("{}: {error}", binary.display())))?;
     let (stdout, stderr) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    if let Some(bytes) = input {
+        use std::io::Write;
+        if let Err(e) = child.stdin.take().expect("piped stdin").write_all(bytes) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(failed(e.to_string()));
+        }
+    }
     // Large usage reports run independently of the task board.
-    let timeout = if shown.is_some() && matches!(args.get(2), Some(&"done" | &"dod")) {
+    let timeout = if input.is_some() {
+        Duration::from_secs(65)
+    } else if shown.is_some() && matches!(args.get(2), Some(&"done" | &"dod")) {
         // A project's verification may take the half hour harness allows each check.
         Duration::from_secs(3600)
     } else if revision.is_some() {
@@ -529,16 +575,21 @@ mod tests {
     }
 
     #[test]
-    fn team_limits_actions_and_passes_conversations_as_one_argument() {
-        let bin = cli("team", r#"printf '%s' "$# $*""#);
-        assert_eq!(
-            team(&bin, "messages", "@ada").unwrap(),
-            "3 team messages @ada"
+    fn team_passes_sensitive_data_only_on_stdin() {
+        let bin = cli(
+            "team",
+            r#"test "$*" = desktop-team && test "$HARNESS_HUMAN_CHANNEL" = desktop && cat"#,
         );
-        assert_eq!(team(&bin, "status", "").unwrap(), "2 team status");
-        assert!(team(&bin, "messages", "--help").is_err());
-        assert!(team(&bin, "allow", "channel").is_err());
-        assert!(team(&bin, "leave", "").is_err());
+        let value = serde_json::json!({"action":"join","invitation":"invite --test"});
+        assert_eq!(team(&bin, &value).unwrap(), value);
+        for action in ["messages", "allow", "--help"] {
+            assert!(team(&bin, &serde_json::json!({"action":action})).is_err());
+        }
+        assert!(team(
+            &bin,
+            &serde_json::json!({"action":"join","invitation":"x".repeat(65536)})
+        )
+        .is_err());
     }
 
     #[test]

@@ -121,7 +121,14 @@ fn answered(reply: Reply) -> Result<Value> {
     }
 }
 
-fn call(state: &State, kind: &[u8], addr: &str, key: &str, op: &str, body: Value) -> Result<Value> {
+pub(super) fn call(
+    state: &State,
+    kind: &[u8],
+    addr: &str,
+    key: &str,
+    op: &str,
+    body: Value,
+) -> Result<Value> {
     let mut link = open(state, kind, addr, key)?;
     answered(ask(&mut link, op, body)?)
 }
@@ -786,7 +793,11 @@ pub fn take(home: &Path, signed: &Signed) -> Result<(Envelope, Signed)> {
     let mut seen: BTreeMap<String, i64> = load(&seen_path)?;
     let key = format!("{}/{}", envelope.from, envelope.id);
     if !seen.contains_key(&key) {
-        super::features::take(home, &state, &from, &envelope)?;
+        if envelope.kind == "claim.result" {
+            claims::receive(home, &from, &envelope.body)?;
+        } else {
+            super::features::take(home, &state, &from, &envelope)?;
+        }
         seen.retain(|_, at| *at > now() - KEEP_DAYS * DAY);
         seen.insert(key, now());
         save(&seen_path, &seen)?;
@@ -848,6 +859,10 @@ pub fn round(home: &Path) -> Result<Vec<String>> {
     let mine = serde_json::to_value(signed_roster(home)?).map_err(failed)?;
     match hub(&state, "roster", mine.clone()) {
         Ok(answer) => {
+            if let Some(code) = answer["redirect"].as_str() {
+                migration::recover(home, code)?;
+                return Ok(vec!["Team moved. Reconnecting to its new service.".into()]);
+            }
             let theirs: Signed =
                 serde_json::from_value(answer["roster"].clone()).unwrap_or_default();
             take_roster(home, &state, &theirs)?;
@@ -999,7 +1014,7 @@ pub fn start_overlay(home: &Path, state: &State) -> Result<Option<overlay::Runni
         return Ok(None);
     }
     let config = overlay::member_config(
-        &state.team,
+        migration::namespace(&state.overlay, &state.team),
         &state.name,
         &state.addr,
         &state.overlay,
@@ -1118,6 +1133,7 @@ pub fn serve(home: &Path, say: fn(&str)) -> Result<()> {
             if let Err(error) = round(&watched) {
                 say(&line(&error.message, 200));
             }
+            super::features::wakeup::tick(&watched);
             std::thread::sleep(every());
         }
     });

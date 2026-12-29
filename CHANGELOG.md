@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
+  carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The
+  three release-conflict checks read the file's structure -- sections, headings, which entries a
+  dated section holds -- and a conflict block is none of those, so all three passed it. The gate now
+  sweeps every tracked file for the two angled markers, which never mean anything else. `=======` is
+  deliberately not looked for: a line of equals signs is how Markdown underlines a heading.
 - **A failing command behind a pipe was sealed as a run that passed.** `harness prove -- sh -c 'exit
   7'` sealed `FAIL(7)`; the same failure as `exit 7 | tail` sealed `PASS`, because a pipeline exits
   with its last stage's status by POSIX rule. The verdict is unchanged -- the record now says where

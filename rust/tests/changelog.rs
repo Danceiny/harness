@@ -232,6 +232,61 @@ fn check(dir: &Path, file: &str) -> Result<(), String> {
 }
 
 // The real check, against this checkout.
+/// The crudest shape of a release conflict, and the one nothing caught: the markers themselves,
+/// committed.
+///
+/// On 2026-12-29 a release branch for v0.2.18 was opened carrying an unresolved merge in
+/// `CHANGELOG.md` -- `<<<<<<< HEAD`, `=======`, `>>>>>>> origin/main`, committed and pushed. The
+/// three checks above read the file's *structure*: sections, headings, which entries a dated
+/// section holds. A conflict block is none of those, so all three passed it, and a merge would have
+/// put the markers on `main`.
+///
+/// `=======` is deliberately not looked for: a line of equals signs is how Markdown underlines a
+/// heading, and a check that forbade it would be refused by a legitimate document. The two angled
+/// markers are unambiguous and never appear in text that means anything else -- no tracked file in
+/// this repository held one when this was written.
+///
+/// The sweep is over everything git tracks, not only the changelogs. A marker committed into source
+/// is the same defect and is cheaper to catch here than to read past.
+#[test]
+fn no_tracked_file_carries_the_markers_of_a_conflict_nobody_finished() {
+    let dir = root();
+    // Run directly rather than through `git()`, which reads any non-zero status as a failure. For
+    // `git grep` that is wrong in the one case this check wants most: 1 means it matched nothing,
+    // which is the clean answer, and only 2 or more is an error. Collapsing the two would make a
+    // clean repository look like a broken sweep -- or, with the arms the other way round, make a
+    // broken sweep look clean, which is how a check comes to pass without having searched.
+    //
+    // The sweep is of the working tree's tracked files, the state the gate is run on. During a
+    // resolution that has not been committed yet, that is exactly when this should fire.
+    let out = Command::new("git")
+        .args(["grep", "-lE", "^(<<<<<<< |>>>>>>> )", "--", "."])
+        .current_dir(&dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .expect("git grep could not start");
+    let found = match out.status.code() {
+        Some(0) => String::from_utf8_lossy(&out.stdout).into_owned(),
+        Some(1) => String::new(),
+        other => panic!(
+            "the sweep for conflict markers could not be made (git grep ended {other:?}): {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ),
+    };
+    let files: Vec<&str> = found
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    assert!(
+        files.is_empty(),
+        "an unfinished merge was committed -- these tracked files still carry conflict markers:\n  {}\n\
+         Resolve them, keeping both sides where both belong, and run the gate again.",
+        files.join("\n  ")
+    );
+}
+
 #[test]
 fn nothing_was_added_to_the_newest_release_after_it_was_dated() {
     for file in ["CHANGELOG.md", "CHANGELOG.zh-CN.md"] {

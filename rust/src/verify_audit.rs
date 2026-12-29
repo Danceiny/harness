@@ -462,7 +462,10 @@ mod tests {
         home.set_more(INVENTORY, &inventory);
         audit(&project, &store, &["true".into()], &tree, "2026-12-01").unwrap();
         assert!(held(&project, &tree, "true", false).unwrap());
-        assert!(held(&project, &tree, "true", true).unwrap(), "the check still fails");
+        assert!(
+            held(&project, &tree, "true", true).unwrap(),
+            "the check still fails"
+        );
         std::fs::write(&marker, "available").unwrap();
         assert!(
             !held(&project, &tree, "true", true).unwrap(),

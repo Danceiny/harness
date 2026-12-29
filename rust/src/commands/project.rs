@@ -139,6 +139,9 @@ pub fn cmd_project_add(args: &Args) -> Result<i32> {
             root.display()
         )));
     }
+    if args.opt("id").is_empty() {
+        Project::new(&root).settled()?; // or it is registered under a name that is not its own
+    }
     // The id and name a repository already carries in its contract win over what is derived, unless
     // `--id`/`--name` say otherwise.
     let (contract_id, contract_name) = identity(&root);

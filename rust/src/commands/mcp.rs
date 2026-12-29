@@ -11,7 +11,7 @@ use crate::candidates::{self, Proposed};
 use crate::cli::Args;
 use crate::commands::EXIT_OK;
 use crate::memory::{self, EVERYWHERE};
-use crate::paths;
+use crate::paths::{self, Project};
 use crate::util::{self, Result};
 
 /// The protocol versions answered in kind; a client that asks for another is offered the first.
@@ -53,7 +53,11 @@ fn call(name: &str, arguments: &Value) -> std::result::Result<String, String> {
     if !directory.is_dir() {
         return Err(format!("no directory {}", directory.display()));
     }
-    let project = paths::find_project(Some(&directory)).map(|project| project.id());
+    let project = paths::find_project(Some(&directory));
+    paths::settled(&directory)
+        .and_then(|()| project.as_ref().map_or(Ok(()), Project::settled))
+        .map_err(|error| error.message)?;
+    let project = project.map(|project| project.id());
     match name {
         "harness_brief" => {
             // A process of its own: the brief reads where it is run.

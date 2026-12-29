@@ -90,7 +90,11 @@ clean and drifted.
   `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`; the same tree passed that
   check on a re-run. That check reads git history (`git show <dated>:<file>`), so it is not a function
   of the tree alone and the switched-out state was enough. Use a worktree of its own:
-  `git worktree add --detach <dir> origin/main`, and `HARNESS_HOME` a temporary directory.
+  `git worktree add --detach <dir> origin/main`, and `HARNESS_HOME` a temporary directory. The
+  first run in a fresh worktree builds before any part starts, and that cost appears in the wall
+  clock and in no part's duration: on 2026-12-29 it was 104s of a 349s run, against 10s of the 263s
+  runs after it. **Time the gate from the second run**, or a change measured against the first will
+  look like a 27% win when it does nothing.
 - `make verify` must pass. CI runs it on Linux for every commit, and on macOS for one at a time: on main only
   the newest commit waits for the macOS runner, so on a day of many merges main can go hours with no
   completed macOS answer. That lag is accepted — Apple Silicon runners are few. Measured on 2026-12-28:

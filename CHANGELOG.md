@@ -12,6 +12,29 @@ All notable changes to this project are recorded here. The format follows
   busy Mac one leased checkout of 3,823 files made it 20 seconds instead of half a second. The check of what a
   task still holds did the same, and so did `harness gc` and `harness doctor` for leases that are not due. A size
   is added up only where it is shown now.
+- **The first gate run in a fresh worktree is a build, and timing against it invents a win.** The
+  rule added here to run the gate in a worktree of its own creates the trap: that first run builds
+  before any part starts, a cost the wall clock carries and no part's duration shows. Measured on
+  2026-12-29 on four cores: 349s with 104s of it build, then 263s, 256s and 261s with 10s. A
+  reordering of the gate's parts measured against that first run looked like 93s, 27%; measured
+  against the second it does nothing, because the gate already packs at 96% of a perfect split. The
+  reordering was not opened as a pull request. `CONTRIBUTING.md` now says to time from the second run.
+- Release notes now check the comparison against the preceding published version before publication. This prevents earlier pull requests from appearing again.
+- **A removed member is refused whichever way it learns, and the test no longer demands one of them.**
+  `tests/team.rs::a_named_service_is_reached_by_named_members_only` ended by asking a removed machine
+  to open the forward again and requiring exit 0 from it. Both outcomes are the property the test is
+  named for: the hub refuses the machine, and once the removal reaches the machine's own copy of the
+  roster `team use` refuses before opening a port at all, with `team: this machine is no longer on the
+  roster`. Which one happens is a race the test does not own, so it was green in CI and red, 3 of 3,
+  on a container where the removal lands first. The last step now accepts either and still fails if a
+  removed member reads the service. `unit tests: 2053 of 2053; parts: 115, 0 failed`.
+  - *This is not claiming* that the product changed: nothing in `rust/src` is touched, and the refusal
+    in `team::live_roster` is the behaviour the test is named for. Nor is it established why CI turned
+    red at `921d56b9` when the same test passed at `3d53135d` with the same test code; on the machine
+    here it fails at both, so the timing that decides it is not the merge.
+- **The team network plan records a run on three real machines (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
+  [docs/team-network-plan.md](docs/team-network-plan.md#phases) says what crossed between machines on separate networks
+  and which checks have still not been run.
 - **Two sessions fixed the same two defects, hours apart, each after a full gate.** A bare `TempDir`
   in `tools.rs` was found and fixed twice (#591, #597), and git's two spellings of UTC in
   `evolve/queue.rs` twice (#598, #601); one of each pair was thrown away. `CONTRIBUTING.md` now asks
@@ -49,6 +72,12 @@ All notable changes to this project are recorded here. The format follows
   digits rather than by its instant, so `04:00+08:00` reads as newer than `04:00+00:00` while being an
   hour older. The timestamp is now parsed with `util::parse_iso` and written back with `util::iso`,
   the one way this project writes an instant, which settles both.
+
+- **A git that does not answer no longer turns your checkout into another one.** On an overloaded machine `git` can run out of its
+  time limit. harness then took the directory for one outside any repository, said nothing and exited with 0: `harness lease add`
+  booked a lease without its task, `harness done` accepted a loosened `.harness/project.toml`, and a request for approval was filed
+  a second time. The checkout is now read from git's own files, and the hook before `ls` starts no `git` at all. Where neither the
+  files nor `git` can tell, a command ends with exit code 1 and `cannot tell which checkout … Nothing was done.`
 
 ## [0.2.17] - 2026-12-29
 - **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**

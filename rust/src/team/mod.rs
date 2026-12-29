@@ -184,7 +184,14 @@ pub struct Envelope {
     pub to: String,
     pub kind: String,
     pub at: i64,
+    /// Counts up for each summary or withdrawal this machine queues, so that a late one is known.
+    #[serde(skip_serializing_if = "is_zero", default)]
+    pub order: u64,
     pub body: Value,
+}
+
+fn is_zero(order: &u64) -> bool {
+    *order == 0
 }
 
 pub fn limit_of(kind: &str) -> usize {
@@ -204,6 +211,7 @@ impl Envelope {
             to: to.to_string(),
             kind: kind.to_string(),
             at: now(),
+            order: 0,
             body,
         })
     }

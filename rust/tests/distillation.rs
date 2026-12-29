@@ -67,6 +67,7 @@ impl Pilot {
             .current_dir(self.repo())
             .args(args)
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("HOME", self.0.join("user"))
             .env("HARNESS_HOME", self.0.join("machine"))
             .env("PATH", std::env::var_os("PATH").unwrap())

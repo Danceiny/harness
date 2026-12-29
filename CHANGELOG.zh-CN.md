@@ -5,6 +5,13 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **在 Orca 里单独发出的答复现在算数，哪怕 Orca 在它前面附了自己的上下文（Refs [#404](https://github.com/Danceiny/harness/issues/404)）。**
+  #404 的两次修复都把客户端上下文读成「标签完整的块」（`<environment_context>…</environment_context>`）。Orca 用 `[Orca: ` 标出自己的行，
+  把它引用的其它内容——条目标题、PR 标题、记忆笔记、文件——夹在一行 `<` 和一行等宽的 `>` 之间。这些都不是块，于是写在它后面的单独一条
+  `approve R-…` 被拒为「不是单独一条消息」，2026-12-29 负责人对 `R-20261229-12630c` 的答复就没有生效。现在 Orca 的上下文按客户端附加内容读取：
+  它自己的行、挂在这些行下面的块，别的都不算。块比它引用的文字里最长的一串 `>` 更宽，所以被引用的文字关不掉自己的块，也写不出块外的答复。
+  答复仍须独占最后一行、前面有一个空行，负责人自己多敲一个字仍然不算。Orca 自己的行会被读成「团队规则」（「Check it there before acting, and read a PR's state and checks」），
+  于是答复生效之后归档被卡住、告诉席位的那句提示也丢了；现在 hook 读出的答复按它本来的决定归档。当天会话记录里的原样消息是一条用例，塞进块里各个位置的伪造答复是另一条。
 - **会驱动 journal 写入的测试现在自己持有 home，不会再去弄红别人。**
   `tools::tests::a_declaration_that_the_machine_lacks…` 建的是裸 `TempDir`，而那会让 `HARNESS_HOME`
   停在它原先指的地方——在 `cargo test` 下就是当时持有 `Home` 的那个并发测试。于是它那条 `tool.declare`

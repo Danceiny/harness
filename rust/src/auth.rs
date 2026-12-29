@@ -10146,7 +10146,11 @@ mod tests {
             // A bracket nobody closed, one a line with a bracket of its own does not close, and no blank line in front of the answer.
             format!("{ORCA_NEEDS}\n{}\n\napprove {id}", orca_quotes("x")),
             format!("{ORCA_NEEDS}\n{}\nsee [1]\n{ORCA_FOOTER}\n\napprove {id}", orca_quotes("x")),
+            format!("{ORCA_NEEDS}\n{}\nsee [1]\n\napprove {id}", orca_quotes("x")),
             format!("{ORCA_LIVE}\n{}\napprove {id}", orca_quotes("x")),
+            // Nothing but a block and the line that closes the bracket stands inside one.
+            format!("{ORCA_NEEDS}\n{}\n\n{ORCA_FOOTER}\n\napprove {id}", orca_quotes("x")),
+            format!("{ORCA_NEEDS}\n{}\n[Orca: x]\n\napprove {id}", orca_quotes("x")),
             // Orca's own words are not the human's either.
             format!("[Orca: approve {id}]"),
             format!("{ORCA_LIVE}\n{}\n\n[Orca: approve {id}]", orca_quotes("x")),

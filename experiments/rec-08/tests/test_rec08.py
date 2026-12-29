@@ -936,7 +936,7 @@ class ReplayResultTests(unittest.TestCase):
                    "HARNESS_HOME": scratch}
             out = subprocess.run(
                 [sys.executable, "-B", os.path.join(ROOT, "replay.py")],
-                cwd=scratch, env=env, capture_output=True, text=True, timeout=120)
+                cwd=scratch, env=env, capture_output=True, text=True, timeout=real_exec.HANG_SECONDS)
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
             self.assertIn("ok - scenarios=33/33", out.stdout)
             self.assertIn("ok - audit leaked=0 parallel_writes=0", out.stdout)
@@ -975,7 +975,7 @@ class ReplayScriptTests(unittest.TestCase):
             # replay.sh is running this suite right now: calling it again from here would recurse.
             self.skipTest("invoked from replay.sh itself")
         output = subprocess.run(["sh", os.path.join(ROOT, "replay.sh")], cwd=os.path.dirname(ROOT),
-                                capture_output=True, text=True, timeout=300,
+                                capture_output=True, text=True, timeout=6 * real_exec.HANG_SECONDS,
                                 env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")})
         self.assertEqual(output.returncode, 0, output.stdout + output.stderr)
         last = [line for line in output.stdout.splitlines() if line.strip()][-1]

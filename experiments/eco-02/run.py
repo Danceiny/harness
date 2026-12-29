@@ -30,6 +30,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 SCHEMA = "harness.eco02.drill/v1"
 CLOCK = "2026-12-22T11:11:00Z"
+# Ends a step that hangs. A busy machine is not one: there a step that works has taken over two minutes.
+HANG_SECONDS = 600
 TOOLS = {
     "gemini": {"harness_id": "gemini-cli", "binary": "gemini", "version": "0.74.1", "title": "Gemini CLI"},
     "opencode": {"harness_id": "opencode", "binary": "opencode", "version": "2.6.5", "title": "OpenCode"},
@@ -107,7 +109,7 @@ def selected_git():
     try:
         path = subprocess.check_output(
             ["/usr/bin/xcrun", "--find", "git"], text=True,
-            stderr=subprocess.DEVNULL, timeout=120,
+            stderr=subprocess.DEVNULL, timeout=HANG_SECONDS,
         ).strip()
     except (OSError, subprocess.SubprocessError):
         return None
@@ -151,7 +153,7 @@ class Rehearsal:
             env.update({k: v for k, v in extra.items() if v is not None})
         return env
 
-    def raw(self, argv, env, cwd: Path, stdin_text: str | None = None, timeout: int = 120) -> dict:
+    def raw(self, argv, env, cwd: Path, stdin_text: str | None = None, timeout: int = HANG_SECONDS) -> dict:
         started = time.perf_counter()
         proc = subprocess.run(
             argv,

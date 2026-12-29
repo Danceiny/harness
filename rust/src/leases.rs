@@ -155,7 +155,7 @@ pub(crate) fn process_start(pid: u32) -> String {
     let (code, out, err) = util::capture(
         &util::strings(&["ps", "-o", "stat=,lstart=", "-p", &pid.to_string()]),
         &here,
-        Duration::from_secs(5),
+        util::patience(Duration::from_secs(5)),
         &[],
     );
     if err.contains("timed out") || (code != 0 && out.trim().is_empty()) {
@@ -1567,7 +1567,7 @@ mod tests {
              it is waiting for a process that is already gone",
             naps.len()
         );
-        let until = Instant::now() + StdDuration::from_secs(2);
+        let until = Instant::now() + util::HANGS;
         while running(sleeper.pid()) && Instant::now() < until {
             std::thread::sleep(StdDuration::from_millis(50));
         }

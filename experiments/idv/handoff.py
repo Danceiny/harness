@@ -31,6 +31,8 @@ from pilot import CONTRACT, digest, evaluate  # noqa: E402
 SCHEMA = "idv.handoff/v1"
 KIND = "python-process"
 PROBE = Path(__file__).resolve().parent / "verifier" / "probe.py"
+# Ends a probe that hangs, and says nothing else: how long one takes is the machine's business.
+HANG_SECONDS = 600
 PARTS = ("contract", "manifest", "claim", "history")
 CLAIM_KEYS = {"schema", "task", "environment", "builder", "targets", "manifest", "observations"}
 ROW_KEYS = {"id", "value", "evidence", "at", "source", "environment", "actor", "versions"}
@@ -93,7 +95,7 @@ def observe(runtime, now):
                 [sys.executable, "-B", "-I", str(PROBE),
                  "--runtime", Path(runtime).read_text(), "--at", str(now)],
                 cwd=scratch, env={"PATH": os.defpath, "HOME": scratch, "HARNESS_HOME": scratch},
-                capture_output=True, text=True, timeout=60, check=True)
+                capture_output=True, text=True, timeout=HANG_SECONDS, check=True)
         return json.loads(out.stdout)["observations"]
     except (OSError, ValueError, subprocess.SubprocessError):
         return None

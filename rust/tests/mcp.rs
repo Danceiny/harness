@@ -39,6 +39,7 @@ impl World {
             .args(args)
             .current_dir(at)
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap());
         command
             .env("HOME", self.0.join("user"))

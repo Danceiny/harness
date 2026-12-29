@@ -105,7 +105,7 @@ fn table() -> Table {
     let (_, text, _) = util::capture(
         &util::strings(&["ps", "-axwwE", "-o", "pid=,ppid=,pgid=,command="]),
         Path::new("/"),
-        Duration::from_secs(5),
+        util::patience(Duration::from_secs(5)),
         &[],
     );
     text.lines().filter_map(ps_line).map(|found| (found.pid, found)).collect()
@@ -481,7 +481,7 @@ fn compose_started(up: &ComposeUp, began: Option<&util::Moment>) -> (Vec<String>
     };
     let mut ps = up.argv.clone();
     ps.extend(util::strings(&["ps", "--all", "--quiet"]));
-    let (code, out, err) = util::capture(&ps, &up.cwd, Duration::from_secs(20), &up.env);
+    let (code, out, err) = util::capture(&ps, &up.cwd, util::patience(Duration::from_secs(20)), &up.env);
     if code != 0 {
         return unknown(&util::one_line(&err, 120));
     }
@@ -495,7 +495,7 @@ fn compose_started(up: &ComposeUp, began: Option<&util::Moment>) -> (Vec<String>
     }
     inspect.extend(util::strings(&["inspect", "--format", "{{.Id}} {{.Created}} {{index .Config.Labels \"com.docker.compose.project.working_dir\"}}"]));
     inspect.extend(ids.iter().map(|id| id.to_string()));
-    let (code, out, err) = util::capture(&inspect, &up.cwd, Duration::from_secs(20), &[]);
+    let (code, out, err) = util::capture(&inspect, &up.cwd, util::patience(Duration::from_secs(20)), &[]);
     if code != 0 {
         return unknown(&util::one_line(&err, 120));
     }
@@ -663,7 +663,7 @@ fn working_directories() -> Vec<(u32, PathBuf)> {
     let (_, text, _) = util::capture(
         &util::strings(&["lsof", "-w", "-d", "cwd", "-Fpn"]),
         Path::new("/"),
-        Duration::from_secs(20),
+        util::patience(Duration::from_secs(20)),
         &[],
     );
     let (mut pid, mut out) = (0, Vec::new());
@@ -947,7 +947,7 @@ fn cores_in_use() -> HashMap<u32, f64> {
     let (_, text, _) = util::capture(
         &util::strings(&["ps", "-axo", "pid=,pcpu="]),
         Path::new("/"),
-        Duration::from_secs(5),
+        util::patience(Duration::from_secs(5)),
         &[],
     );
     text.lines()

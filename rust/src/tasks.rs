@@ -13568,7 +13568,7 @@ mod tests {
     }
 
     fn wait_for_file(path: &Path) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + util::HANGS;
         while !path.is_file() {
             if std::time::Instant::now() > deadline {
                 panic!("{} did not appear", path.display());
@@ -13676,7 +13676,8 @@ mod tests {
             return;
         }
 
-        let (_home, root) = sandbox("tasks-focus-lock-");
+        let (home, root) = sandbox("tasks-focus-lock-");
+        let _limits = testutil::in_time_only(home.env());
         let task = new_task(&root, "Focus lock", NewTask::default());
         let other = new_task(
             &root,

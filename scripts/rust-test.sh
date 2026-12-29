@@ -24,6 +24,8 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
     CARGO_MANIFEST_DIR=$(pwd -P)
     CARGO=$(rustup which cargo 2>/dev/null || command -v cargo)
     export CARGO_MANIFEST_DIR CARGO
+    # How long git takes to answer is the machine's business: harness waits for it as long as this.
+    export HARNESS_PATIENCE=600
     case $name in
         unit-*)
             # The names are words: Rust paths hold no blank and nothing the shell expands.

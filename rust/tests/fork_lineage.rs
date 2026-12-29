@@ -52,6 +52,7 @@ impl World {
             .args(args)
             .current_dir(cwd)
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.0.join("user"))
             .env("GIT_CONFIG_NOSYSTEM", "1")

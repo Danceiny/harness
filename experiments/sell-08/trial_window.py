@@ -58,6 +58,9 @@ SCHEMA_OVERVIEW = "harness.sell.trial-window.overview/v1"
 EXPERIMENT = "SELL-08"
 ISSUE = "Danceiny/harness#89"
 
+# Ends what hangs, and says nothing else: how long git takes is the machine's business.
+HANG_SECONDS = 600
+
 # Decision names (first match wins; see decide()).
 DEFER_FULL_BUILD = "defer_full_build"
 SCHEDULE_SMALL_TRIAL = "schedule_small_trial"
@@ -375,7 +378,7 @@ def _git_dir(root):
     """The absolute git dir of the repository at root, or None (not a git repository)."""
     for args in (["rev-parse", "--absolute-git-dir"], ["rev-parse", "--git-dir"]):
         try:
-            proc = subprocess.run(["git", "-C", root] + args, capture_output=True, text=True, timeout=30)
+            proc = subprocess.run(["git", "-C", root] + args, capture_output=True, text=True, timeout=HANG_SECONDS)
         except (OSError, subprocess.TimeoutExpired):
             return None
         if proc.returncode == 0 and proc.stdout.strip():
@@ -481,7 +484,7 @@ def verify_upstream(request, repo_root=None, stand_in=None):
         return False, detail
 
     def git(*args):
-        proc = _run_git(root, args, timeout=60)
+        proc = _run_git(root, args, timeout=HANG_SECONDS)
         detail["checks"].append("git %s -> %d" % (" ".join(args), proc.returncode))
         return proc
 
@@ -589,7 +592,8 @@ def build_upstream_fixture(directory, upstream):
     env.update(FIXTURE_GIT_ENV)
 
     def git(*args):
-        proc = subprocess.run(["git", "-C", directory] + list(args), capture_output=True, text=True, env=env, timeout=60)
+        proc = subprocess.run(["git", "-C", directory] + list(args), capture_output=True, text=True, env=env,
+                              timeout=HANG_SECONDS)
         if proc.returncode != 0:
             raise InputError("fixture: git %s failed: %s" % (" ".join(args), (proc.stderr or proc.stdout).strip()[:200]))
         return proc.stdout.strip()

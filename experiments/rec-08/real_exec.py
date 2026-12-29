@@ -49,6 +49,9 @@ def now_at(offset_seconds: float = 0.0) -> str:
 REAL_POLICY = lv.Policy(stall_after="2s", backoff_base="1s", backoff_factor=2,
                         backoff_max="4s", max_generations=3)
 
+# Only a child that hangs waits this long. How soon one starts and ends is the machine's.
+HANG_SECONDS = 600
+
 PROMPT_CANARY = "REAL-PROMPT-CANARY-4c9e"
 SECRET_CANARY = "sk-realcanary0987654321fedcba"
 ERROR_CANARY = "ghp_realcanarytok000111222333"
@@ -143,6 +146,21 @@ class Sandbox:
         self.children.append(proc)
         return proc
 
+    def progress_stamp(self, proc) -> float:
+        """When the child wrote its progress marker, once it has: a loaded machine starts a child late."""
+        until = time.monotonic() + HANG_SECONDS
+        while True:
+            try:
+                with open(os.path.join(self.state, "progress"), "r", encoding="utf-8") as handle:
+                    stamp = handle.read().strip()
+            except FileNotFoundError:
+                stamp = ""
+            if stamp:
+                return float(stamp)
+            if proc.poll() is not None or time.monotonic() > until:
+                raise AssertionError("the child wrote no progress marker")
+            time.sleep(0.05)
+
     def delivered(self) -> bool:
         return os.path.isfile(os.path.join(self.state, "deliverable"))
 
@@ -226,7 +244,7 @@ class Sandbox:
         payload = lv.notify_payload(record)
         data = lv.dumps(payload) + "\n"
         out = subprocess.run(["/bin/sh", self.notify_script], input=data, text=True,
-                             capture_output=True, env=self.env(), timeout=10)
+                             capture_output=True, env=self.env(), timeout=HANG_SECONDS)
         return {"code": out.returncode, "payload": payload}
 
     def cleanup(self):
@@ -273,7 +291,7 @@ def check_delivered_child_completes() -> dict:
     sb = Sandbox("deliver")
     try:
         proc = sb.spawn("deliver")
-        code = proc.wait(timeout=10)
+        code = proc.wait(timeout=HANG_SECONDS)
         proc.returncode = code
         watch = lv.Watch(REAL_POLICY, work_item="rec08#real")
         report, _ = _observe_child(sb, proc, proc.pid, watch, 1)
@@ -296,7 +314,7 @@ def check_exit_error_alerts_and_notifies_then_takes_over() -> dict:
     sb = Sandbox("exit-error")
     try:
         proc = sb.spawn("exit-error")
-        code = proc.wait(timeout=10)
+        code = proc.wait(timeout=HANG_SECONDS)
         proc.returncode = code
         watch = lv.Watch(REAL_POLICY, work_item="rec08#real")
         report, _ = _observe_child(sb, proc, proc.pid, watch, 1)
@@ -352,7 +370,7 @@ def check_exit_zero_without_delivery_is_lost_and_taken_over() -> dict:
     sb = Sandbox("zero-no-delivery")
     try:
         proc = sb.spawn("exit-zero-no-delivery")
-        code = proc.wait(timeout=10)
+        code = proc.wait(timeout=HANG_SECONDS)
         proc.returncode = code
         watch = lv.Watch(REAL_POLICY, work_item="rec08#real")
         report, _ = _observe_child(sb, proc, proc.pid, watch, 1, extra={"checks_passed": None})
@@ -377,13 +395,9 @@ def check_hanging_child_is_never_preempted() -> dict:
     sb = Sandbox("hang")
     try:
         proc = sb.spawn("hang")
-        # Let it write its progress marker, then observe after the real stall window (2s).
-        time.sleep(0.2)
-        progress = os.path.join(sb.state, "progress")
-        if os.path.isfile(progress):
-            with open(progress, "r", encoding="utf-8") as handle:
-                stamp = handle.read().strip()
-            os.utime(progress, (float(stamp), float(stamp)))
+        # Observe it when its progress marker is older than the real stall window (2s).
+        stamp = sb.progress_stamp(proc)
+        os.utime(os.path.join(sb.state, "progress"), (stamp, stamp))
         time.sleep(2.2)
         watch = lv.Watch(REAL_POLICY, work_item="rec08#real")
         report, signal = _observe_child(sb, proc, proc.pid, watch, 1, extra={"delivered": False})
@@ -465,7 +479,7 @@ def check_takeover_carries_record_and_single_writer() -> dict:
                 refused_while_alive = True
         # It is killed mid-work holding the lock: no exit status, but the pid is confirmed gone.
         os.kill(gen1.pid, signal.SIGKILL)
-        gen1.wait(timeout=10)
+        gen1.wait(timeout=HANG_SECONDS)
         watch = lv.Watch(REAL_POLICY, work_item="rec08#real")
         report, _ = _observe_child(sb, gen1, gen1.pid, watch, 1,
                                    extra={"checks_passed": None, "delivered": False})
@@ -484,7 +498,7 @@ def check_takeover_carries_record_and_single_writer() -> dict:
             except BlockingIOError:
                 lock_taken = False
         gen2 = sb.spawn("deliver")
-        code = gen2.wait(timeout=10)
+        code = gen2.wait(timeout=HANG_SECONDS)
         gen2.returncode = code
         watch2 = lv.Watch(REAL_POLICY, work_item="rec08#real")
         watch2.active_generation = 2
@@ -529,7 +543,7 @@ def check_budget_exhausted_escalates_and_stops() -> dict:
             handle.write("1\n")
         watch = lv.Watch(policy, work_item="rec08#real")
         gen1 = sb.spawn("exit-error")
-        gen1.wait(timeout=10)
+        gen1.wait(timeout=HANG_SECONDS)
         gen1.returncode = 3
         first, _ = _observe_child(sb, gen1, gen1.pid, watch, 1, extra={"result_is_error": False})
         time.sleep(1.2)
@@ -538,7 +552,7 @@ def check_budget_exhausted_escalates_and_stops() -> dict:
             with open(sb_path, "a", encoding="utf-8") as handle:
                 handle.write("2\n")
         gen2 = sb.spawn("exit-error")
-        gen2.wait(timeout=10)
+        gen2.wait(timeout=HANG_SECONDS)
         gen2.returncode = 3
         second, _ = _observe_child(sb, gen2, gen2.pid, watch, 2, extra={"result_is_error": False})
         later = watch.tick(now_at(300))
@@ -576,7 +590,7 @@ def check_human_stop_is_not_taken_over() -> dict:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
             proc.kill()
-            proc.wait(timeout=5)
+            proc.wait(timeout=HANG_SECONDS)
         watch = lv.Watch(REAL_POLICY, work_item="rec08#real")
         report, _ = _observe_child(sb, proc, proc.pid, watch, 1,
                                    extra={"explicit_stop": True, "exit_code": 143})
@@ -603,9 +617,9 @@ def check_redaction_of_real_child_output() -> dict:
     sb = Sandbox("redact")
     try:
         proc = sb.spawn("exit-error")
-        proc.wait(timeout=10)
+        proc.wait(timeout=HANG_SECONDS)
         proc.returncode = 3
-        stdout, stderr = proc.communicate(timeout=5)
+        stdout, stderr = proc.communicate(timeout=HANG_SECONDS)
         # The child really did emit both canaries somewhere.
         emitted = PROMPT_CANARY in (stderr.decode() + stdout.decode()) or SECRET_CANARY in (
             stderr.decode() + stdout.decode())

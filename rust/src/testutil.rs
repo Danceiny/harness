@@ -4,9 +4,38 @@
 
 use std::ffi::OsString;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::time::Duration;
 
 use crate::util;
+
+/// How fast this machine starts git is no unit test's business. Where harness goes on without git's answer
+/// ([`util::patience`]), it waits for it here, except in a test about that limit: see [`in_time_only`].
+pub fn patience() -> Duration {
+    if IN_TIME_ONLY.load(Ordering::SeqCst) {
+        Duration::ZERO
+    } else {
+        util::HANGS
+    }
+}
+
+static IN_TIME_ONLY: AtomicBool = AtomicBool::new(false);
+
+/// For as long as it lives, what git says too late goes unheard, as in the product.
+pub struct InTimeOnly;
+
+/// The caller holds the lock on the environment.
+pub fn in_time_only(_held: &Env) -> InTimeOnly {
+    IN_TIME_ONLY.store(true, Ordering::SeqCst);
+    InTimeOnly
+}
+
+impl Drop for InTimeOnly {
+    fn drop(&mut self) {
+        IN_TIME_ONLY.store(false, Ordering::SeqCst);
+    }
+}
 
 static SERIAL: OnceLock<Mutex<()>> = OnceLock::new();
 
@@ -68,8 +97,9 @@ impl Drop for Env {
 /// under `cargo test` is whichever concurrent test holds a `Home` — so the write lands in a stranger's
 /// machine, dated by the real clock, and reddens *that* test instead of this one.
 pub struct Home {
-    pub dir: util::TempDir,
+    // Dropped first: the next test can start while the directory is being deleted.
     _env: Env,
+    pub dir: util::TempDir,
 }
 
 impl Home {
@@ -98,7 +128,7 @@ impl Home {
         // process sets it for good (`hooks::run`). A test that needs a session sets it itself.
         vars.push(("HARNESS_SESSION", ""));
         let env = Env::set(&vars);
-        Self { dir, _env: env }
+        Self { _env: env, dir }
     }
 
     /// The machine home.

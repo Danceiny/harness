@@ -190,7 +190,7 @@ def test_drill_reruns_offline_and_matches_checks(case: str):
     scratch = Path(case) / "scratch"
     results = Path(case) / "results"
     proc = subprocess.run([sys.executable, str(HERE / "run.py"), "--scratch", str(scratch),
-                           "--results", str(results)], capture_output=True, text=True, timeout=300)
+                           "--results", str(results)], capture_output=True, text=True, timeout=3600)
     assert proc.returncode == 0, proc.stdout[-500:] + proc.stderr[-500:]
     last = proc.stdout.strip().splitlines()[-1]
     assert last.startswith("eco02-drill-ok "), last

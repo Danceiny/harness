@@ -103,7 +103,7 @@ impl<'a> Known<'a> {
     // Git allowance. Start one deadline at the first query and share it across forks.
     fn git_time_left(&self, now: Instant) -> Duration {
         self.git_until
-            .get_or_init(|| now + PATIENCE)
+            .get_or_init(|| now + util::patience(PATIENCE))
             .saturating_duration_since(now)
     }
 
@@ -959,14 +959,22 @@ mod tests {
 
     #[test]
     fn page_setup_does_not_spend_or_reset_the_git_budget() {
-        let world = World::new("facts-budget-");
+        let mut world = World::new("facts-budget-");
         let task = world.task("Round the total");
+        world.at("");
+        let limits = crate::testutil::in_time_only(world.home.env());
         let known = Known::new(Some(&task), "task");
         let first = Instant::now() + Duration::from_secs(1);
         assert_eq!(known.git_time_left(first), PATIENCE);
         assert_eq!(known.git_time_left(first + PATIENCE / 2), PATIENCE / 2);
         assert_eq!(known.git_time_left(first + PATIENCE), Duration::ZERO);
         assert_eq!(known.git_time_left(first + PATIENCE * 2), Duration::ZERO);
+        drop(limits);
+        // A replay's clock stands still: what git tells does not depend on how fast the machine is.
+        world.at("2026-03-01T09:00:00Z");
+        let replayed = Known::new(Some(&task), "task");
+        replayed.git_time_left(first);
+        assert!(replayed.git_time_left(first + PATIENCE * 2) > PATIENCE);
     }
 
     #[test]

@@ -1192,7 +1192,7 @@ impl Scratch {
     fn run(&self, args: &[&str]) -> (i32, String, String) {
         let mut command = Command::new(env!("CARGO_BIN_EXE_harness"));
         command.args(args);
-        command.env_clear();
+        command.env_clear().env("HARNESS_PATIENCE", "600");
         command.env("PATH", "/usr/bin:/bin");
         command.env("HOME", self.dir.join("user-home"));
         command.env("HARNESS_HOME", self.dir.join("harness-home"));

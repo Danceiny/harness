@@ -49,6 +49,18 @@ harness plan check --task "$task" --json
 | 保存冲突 | 返回 2，另存修改提案。与最新正文比较，合并后重新提交。只有文件和索引不一致时，才在比对 `.PLAN.previous`、现有文件和提案后使用 `--recover`。 |
 | 读取或适配器出错 | 保留草稿，核对错误和运行记录。复核调用退出码为 75 或超时 120 秒时重试一次。 |
 
+## 看读者是否真的读懂了
+
+遇到关键例外，先按需求写出相邻场景和预期结果。保存时随稿提交。
+
+```sh
+harness plan save --base "$rev" --requirements "$requirements" --stdin --author-evidence "$author" --case 'yes=只剩一项时，能沿用当前任务的等待记录吗？' --case 'no=两项可以共用这条记录吗？' < draft.md
+```
+
+不传题目就沿用原题。要替换，提供当前需求指纹和整组 1 至 16 道题。只改预期答案也会触发重新复核。只用脱敏材料，另留正式盲评题。
+
+首轮只给计划、作者的问题和按序排列的 `questions`，隐藏预期答案。适配器除了 `answer` 还须按顺序返回 `answers`。每项包含判断 `decision`（`yes`、`no` 或 `unclear`）和至少四个字符的原文 `quote`。漏答、答错、含糊或找不到引文，第二轮即使投通过票也不能放行。用 `review.model_verdict`、`review.answers` 和 `review.findings` 核对分歧。程序只能确认引文存在，语义仍需独立判断，执行效果另做验收。
+
 ## 可信适配器协议
 
 在仓库外安装可信的可执行文件。在 [engineer.toml](configuration.zh-CN.md#engineertoml) 中指定两个不同的实际模型编号。每个运行器只填一个可执行文件绝对路径，不带其他参数，文件不能允许用户组或其他用户写入。下列名称仅作示例。适配器由使用方提供，发送资料或产生费用前需核对权限。

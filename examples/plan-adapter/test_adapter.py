@@ -55,6 +55,17 @@ class AdapterTest(unittest.TestCase):
                            author_evidence="E-1", first_evidence="E-2")
         return request
 
+    def test_blind_questions_have_ordered_quoted_answers(self):
+        request = dict(self.review(), questions=["Can two share?"])
+        answers = [{"decision": "no", "quote": "一项例外。"}]
+        self.respond(dict(answer="One only.", answers=answers))
+        self.assertEqual(json.loads(self.invoke("read", request=request))["answers"], answers)
+        for bad in [[], [""], [{"expected": "yes"}]]:
+            with self.assertRaises(ValueError):
+                self.invoke("read", request=dict(request, questions=bad))
+        with self.assertRaises(ValueError):
+            self.invoke("read", request=dict(request, expected="no"))
+
     def test_origin_bound_to_exact_provider_output(self):
         self.respond(self.draft)
         body = self.invoke("draft")

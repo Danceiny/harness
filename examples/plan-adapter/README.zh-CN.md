@@ -35,6 +35,8 @@ harness plan save --task "$task" --base new --stdin --author-evidence "$author" 
 harness plan show --task "$task" --json
 ```
 
+涉及例外时，保存时带上[盲读题](../../docs/planning.zh-CN.md#看读者是否真的读懂了)。首轮只发送题目。程序单独核对逐题判断和引文，保留第二轮投票。
+
 将保存后的版本赋给 `rev`。在发送给复核模型前，核对任务目标、验收标准和决定摘要，移除敏感内容。
 
 ```sh

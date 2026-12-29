@@ -20,11 +20,15 @@ author)
   echo '{"model":"writer-v1","session":"author","run":"draft-1","markdown_sha256":"DRAFT_SHA","question":"Can two items share one record?"}' ;;
 read)
   grep -q 'Can two items' request.json
-  if grep -q 'Compare both cases' request.json; then exit 10; fi
+  if grep -Eq 'Compare both cases|no=May|yes=May|requirements' request.json; then exit 10; fi
+  if grep -q 'May two share' request.json; then
+    echo '{"model":"judge-v1","session":"first","run":"read-1","fresh":true,"read_only":true,"request_sha256":"'"$4"'","answer":"No.","answers":[{"decision":"no","quote":"Only one item"}]}'
+    exit 0
+  fi
   echo '{"model":"judge-v1","session":"first","run":"read-1","fresh":true,"read_only":true,"request_sha256":"'"$4"'","answer":"No."}' ;;
 check)
   grep -q 'Compare both cases' request.json
-  grep -q '"first_answer":"No."' request.json
+  grep -q 'No\.' request.json
   echo '{"model":"judge-v1","session":"second","run":"check-1","fresh":true,"read_only":true,"request_sha256":"'"$4"'","verdict":"pass","checked":[{"scenario":"two items","basis":"one record applies once"}],"findings":[]}' ;;
 *) exit 1 ;;
 esac
@@ -185,4 +189,42 @@ command = ["{}"]
         fs::read_to_string(engineer.join("plan-adapter.calls")).unwrap(),
         "author\nread\ncheck\n"
     );
+
+    // Correct quotation and decision pass. Changing just the expected
+    // decision must invalidate the vote, even with the same Markdown.
+    let save = |expect: &str, code| {
+        let show: Value =
+            serde_json::from_str(&call(root, &["plan", "show", "--json"], "", 0)).unwrap();
+        call(
+            root,
+            &[
+                "plan",
+                "save",
+                "--base",
+                &rev,
+                "--stdin",
+                "--requirements",
+                show["requirements"].as_str().unwrap(),
+                "--author-evidence",
+                evidence,
+                "--case",
+                expect,
+            ],
+            DRAFT,
+            code,
+        )
+    };
+    save("perhaps=May two share?", 1);
+    save("no=May two share?", 0);
+    call(root, &review, "", 0);
+    assert_eq!(state(0), "reviewed");
+    save("yes=May two share?", 0);
+    assert_eq!(state(2), "draft");
+    let result: Value = serde_json::from_str(&call(root, &review, "", 2)).unwrap();
+    assert_eq!(result["state"], "revise");
+    assert_eq!(result["review"]["model_verdict"], "pass");
+    assert_eq!(result["review"]["findings"][0]["severity"], "blocking");
+    for host in ["codex", "claude"] {
+        before_edit(root, host, 2);
+    }
 }

@@ -36,6 +36,8 @@ flowchart LR
 
 If diagrams are unavailable, give the same rule in text. A disappearance alone changes nothing. Check that later evidence covers the outstanding work. This example assumes a scope check. If the source leaves that undecided, ask instead of inventing it.
 
+For an exception, freeze the adjacent cases from the requirement before drafting. Include the ordinary success path. On save, repeat `--case 'yes=Can one use the task wait?'` and `--case 'no=Can two share a wait?'` with the actual questions. The first reader answers without the key and quotes the draft. If the vote and reading disagree, fix the ambiguity and retest. Keep the key fixed unless the requirement changes.
+
 ## Keep one draft
 
 1. Use `harness plan show --json` for the current revision, body and requirements fingerprint. The first save opts this task into formal review. For a new draft pipe only the authored Markdown into `harness plan save --base new --stdin --reason "cross-host decision"`. For later changes pass the observed revision and `--requirements` fingerprint. Keep the generated progress section out of the input.

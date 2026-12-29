@@ -35,6 +35,8 @@ harness plan save --task "$task" --base new --stdin --author-evidence "$author" 
 harness plan show --task "$task" --json
 ```
 
+For a decision boundary, add [blind reading cases](../../docs/planning.md#test-what-a-reader-actually-understood) to the save. The adapter sends the questions without their answer key in the first request. The binary scores the ordered decisions and quotations independently of the second vote.
+
 Set `rev` to the saved revision. Check the task goal, criteria and decision notes for sensitive content before sending them to the judge.
 
 ```sh

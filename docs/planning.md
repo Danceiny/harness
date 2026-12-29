@@ -49,6 +49,18 @@ harness plan check --task "$task" --json
 | Save conflict | Exit 2 preserves the proposal separately. Compare it with the latest body and submit a reconciled revision. Use `--recover` only for a file/index mismatch after comparing `.PLAN.previous`, the observed file and the proposal. |
 | Read or adapter error | Inspect the error and recorded run. Keep the draft. An adapter exit of 75 or a 120-second timeout gets one retry. |
 
+## Test what a reader actually understood
+
+For important exceptions, freeze contrasting questions from the requirements before drafting. Add one or more cases on save.
+
+```sh
+harness plan save --base "$rev" --requirements "$requirements" --stdin --author-evidence "$author" --case 'yes=One item remains. May it use the task wait?' --case 'no=May two items share that wait?' < draft.md
+```
+
+Omit the cases to retain them. To replace the set, supply the current requirements fingerprint and the full set of 1–16 questions. A change reopens review even for identical Markdown. Keep cases non-sensitive and separate from any held-out evaluation.
+
+The first reader gets only the draft, the author's question and the ordered `questions` without the answer key. In addition to `answer`, return an `answers` array in order. Each entry has a `decision` of `yes`, `no` or `unclear` and a verbatim `quote` from the draft of at least four characters. Missing answers, disagreements and unsupported quotes prevent approval even if the second reading votes to pass. Inspect `review.model_verdict`, `review.answers` and `review.findings`. Literal matching cannot establish that a quote entails the answer. Independent review and execution tests still apply.
+
 ## Trusted adapter protocol
 
 Install a trusted executable outside the repository. In [engineer.toml](configuration.md#engineertoml) use two distinct, explicit model IDs and a single absolute executable path per runner. No extra arguments or group/world write permission. The example names are placeholders. The operator supplies the adapter and controls permission to send data or incur charges.

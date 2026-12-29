@@ -728,6 +728,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             flag("stdin","read the Markdown body from standard input"),
             opt("reason","why this task needs a plan"),
             opt("requirements","expected requirements fingerprint"),
+            append("case","YES/NO=QUESTION","expected yes or no and a blind reading question (repeatable)"),
             opt("author_evidence","recorded author adapter run").with_long("author-evidence"),
             flag("recover","reconcile a file/index mismatch after comparing both copies"),
         ],vec![]);

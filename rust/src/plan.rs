@@ -148,6 +148,35 @@ fn decisions(messages: &[crate::inbox::Message], id: &str) -> (Vec<Value>, Vec<S
     (rows, missing)
 }
 
+/// Keep acceptance questions with the task across revisions and handoffs.
+/// Only the question text goes to the first reader.
+fn cases(task: &Task) -> Result<Vec<(String, String)>> {
+    let Some(value) = task.rest.get("plan_cases") else {
+        return Ok(Vec::new());
+    };
+    let raw = value
+        .as_array()
+        .filter(|v| (1..=16).contains(&v.len()))
+        .ok_or_else(|| HarnessError::new("expected 1–16 plan cases"))?;
+    let mut result = Vec::<(String, String)>::new();
+    for v in raw {
+        let Some((expected, question)) = v.as_str().and_then(|s| s.split_once('=')) else {
+            bail!("use --case 'yes=question' or --case 'no=question'");
+        };
+        let question = question.trim();
+        if !matches!(expected, "yes" | "no")
+            || question.is_empty()
+            || question.len() > 1024
+            || question.chars().any(char::is_control)
+            || result.iter().any(|(_, q)| q.eq_ignore_ascii_case(question))
+        {
+            bail!("expected yes or no and a unique single-line question of at most 1024 bytes");
+        }
+        result.push((expected.into(), question.into()));
+    }
+    Ok(result)
+}
+
 fn requirements(task: &Task) -> String {
     let conditions: Vec<_> = task
         .dod
@@ -158,7 +187,11 @@ fn requirements(task: &Task) -> String {
         &crate::inbox::for_task_in(&crate::paths::home(), &task.id),
         &task.id,
     );
-    json!({"task":task.id,"title":task.title,"goal":task.goal,"criteria":conditions,"decisions":changes}).to_string()
+    let mut input = json!({"task":task.id,"title":task.title,"goal":task.goal,"criteria":conditions,"decisions":changes});
+    if let Some(cases) = task.rest.get("plan_cases") {
+        input["cases"] = cases.clone();
+    }
+    input.to_string()
 }
 struct View {
     task: Task,
@@ -237,6 +270,7 @@ impl View {
             "requirements":self.fingerprint,"reason":plan["reason"],"next":self.message(),
             "open":next,"review":plan["review"],"author_evidence":plan["author_evidence"]});
         if include_body {
+            out["cases"] = json!(self.task.rest.get("plan_cases"));
             out["markdown"] = json!(self.body);
             out["progress"] = json!(progress(&self.task));
         }
@@ -370,6 +404,15 @@ fn save_checked(task: Task, args: &Args, body: &str, before_replace: impl FnOnce
         bail!("closed task cannot accept a plan");
     }
     let dir = directory(&task)?;
+    let proposed = args.list("case");
+    if !proposed.is_empty() {
+        if registered(&task) && args.opt("requirements").is_empty() {
+            bail!("replacing plan cases needs the current --requirements fingerprint");
+        }
+        task.rest.insert("plan_cases".into(), json!(proposed));
+    }
+    cases(&task)?;
+    let fingerprint = util::digest(&requirements(&task), 64);
     let rev = util::digest(body, 64);
     let old = index(&task);
     let generation = old["generation"].as_u64().unwrap_or(0).saturating_add(1);
@@ -382,7 +425,9 @@ fn save_checked(task: Task, args: &Args, body: &str, before_replace: impl FnOnce
     } else {
         util::one_line(args.opt("reason"), 200)
     };
-    let changed = rev != view.rev || matches!(view.state, "stale" | "conflict" | "absent");
+    let changed = fingerprint != view.fingerprint
+        || rev != view.rev
+        || matches!(view.state, "stale" | "conflict" | "absent");
     if !changed
         && (args.opt("author_evidence").is_empty()
             || (key(old, "author_evidence") == args.opt("author_evidence")
@@ -400,7 +445,7 @@ fn save_checked(task: Task, args: &Args, body: &str, before_replace: impl FnOnce
     let session = std::env::var("HARNESS_SESSION").unwrap_or_default();
     task.rest.insert(
         INDEX.into(),
-        json!({"task_id":task.id,"rev":rev,"requirements":view.fingerprint,"generation":generation,
+        json!({"task_id":task.id,"rev":rev,"requirements":fingerprint,"generation":generation,
             "author_evidence":args.opt("author_evidence"),"session":session,"reason":reason}),
     );
     tasks::note(&mut task, &format!("plan.save {rev}"));
@@ -414,9 +459,7 @@ fn save_checked(task: Task, args: &Args, body: &str, before_replace: impl FnOnce
         bail!("plan readback failed");
     }
     tasks::save(&mut task)?;
-    say(
-        &json!({"state":"draft","path":path,"rev":rev,"requirements":view.fingerprint}).to_string(),
-    );
+    say(&json!({"state":"draft","path":path,"rev":rev,"requirements":fingerprint}).to_string());
     Ok(0)
 }
 fn review_plan(task: Task, rev: &str) -> Result<i32> {

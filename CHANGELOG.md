@@ -7,6 +7,19 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A lease whose cleanup command fails is given back once there is nothing left to give.** `harness
+  lease add --cleanup …` runs that command on release and, until now, nothing else: if the command
+  failed the lease stayed held until it expired, even for a directory that was already gone. A gate
+  worktree registered this way and then removed by hand left `gc` printing `KEPT worktree …: cleanup
+  … failed` and reclaiming nothing, beside a listing that already said `gone`. On a `path` or a
+  `worktree` lease, a failed cleanup is now followed by one question — is it still there? — and the
+  lease is released if it is not, saying so: `cleanup command failed, and nothing is there to give
+  back`. Probed both ways: red with the fallback switched off, green with it, and a lease whose
+  directory is still there is still refused in the same test. `unit tests: NNNN of NNNN; parts: 116, 0 failed`.
+  - *This is not claiming* anything for a process or a container lease: whether one of those is gone
+    is not a question the filesystem settles, and neither kind is touched. Nor does harness delete
+    what the cleanup command was meant to deal with: while the path is there, a failed command still
+    holds the lease.
 - **A removed member is refused whichever way it learns, and the test no longer demands one of them.**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` ended by asking a removed machine
   to open the forward again and requiring exit 0 from it. Both outcomes are the property the test is

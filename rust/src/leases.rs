@@ -729,6 +729,13 @@ fn cleanup_command(lease: &Lease, project: Option<&Project>) -> Result<(bool, St
     ))
 }
 
+/// Whether the path a lease names is still on this machine. A broken symlink is still something
+/// to give back, so it counts as here.
+fn here(reference: &str) -> bool {
+    let path = Path::new(reference);
+    path.exists() || path.is_symlink()
+}
+
 fn release_path(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let path = Path::new(&lease.reference);
     if !(path.exists() || path.is_symlink()) {
@@ -901,7 +908,18 @@ fn release_napping(
     let reference = lease.reference.clone();
     let mut freed = 0u64;
     let (ok, message) = if !lease.cleanup.is_empty() {
-        cleanup_command(&lease, project)?
+        let (ran, said) = cleanup_command(&lease, project)?;
+        // A cleanup command written for a path or a worktree can outlive what it was written for:
+        // the tree is removed by hand, or by the command on an earlier try that then failed on
+        // something else, and from then on the command fails every time. The lease would be held
+        // until it expired, and `gc` would print KEPT for a directory that is not there. There is
+        // nothing left to give back, so the lease is given back. Only these two kinds: for a
+        // process or a container, "it is not there" is not a fact the filesystem can settle.
+        if !ran && matches!(kind.as_str(), "path" | "worktree") && !here(&reference) {
+            (true, format!("{said}, and nothing is there to give back"))
+        } else {
+            (ran, said)
+        }
     } else {
         match kind.as_str() {
             "process" => stop_process(&lease, nap),
@@ -1875,5 +1893,42 @@ mod tests {
             "the cleanup command, not harness, decides what happens to the path"
         );
         assert!(listed(&project).is_empty());
+    }
+
+    #[test]
+    fn a_cleanup_that_fails_on_something_already_gone_still_gives_the_lease_back() {
+        let (_home, repo, project) = sandbox("leases-stale-cleanup-");
+        // A directory registered with a cleanup command, as a gate worktree would be.
+        let path = tree(&repo, "scratch", 8);
+        let lease = add(
+            Some(&project),
+            "path",
+            path.to_str().unwrap(),
+            "1d",
+            "",
+            "sh -c 'exit 7'",
+            "",
+        )
+        .unwrap();
+        // While it is still there, a cleanup that fails holds the lease: harness does not delete
+        // what the command was supposed to deal with.
+        let (ok, said, _) = release(&lease.id, Some(&project)).unwrap();
+        assert!(!ok, "{said}");
+        assert!(
+            listed(&project).contains(&lease.id),
+            "the lease is still held while the directory is there"
+        );
+        // Once the directory is gone, the same failing command must not hold it for ever.
+        std::fs::remove_dir_all(&path).unwrap();
+        let (ok, said, _) = release(&lease.id, Some(&project)).unwrap();
+        assert!(ok, "{said}");
+        assert!(
+            said.contains("nothing is there to give back"),
+            "the message says why it was given back: {said}"
+        );
+        assert!(
+            !listed(&project).contains(&lease.id),
+            "the lease is gone from the list"
+        );
     }
 }

@@ -5,6 +5,15 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **cleanup 命令失败的租约,一旦已无物可还,就会被归还。** `harness lease add --cleanup …` 在归还时
+  只跑那条命令:命令失败,租约就一直握到过期,哪怕它看守的目录早就不在了。按这种方式登记的门禁
+  worktree 被手工删掉之后,`gc` 会一直打印 `KEPT worktree …: cleanup … failed`、一个字节也不回收,
+  而同一份清单上它已经写着 `gone`。现在对 `path` 和 `worktree` 两种租约,cleanup 失败之后会多问一句
+  ——东西还在吗——不在就归还,并说明原因:`cleanup command failed, and nothing is there to give back`。
+  两个方向都探过:把这条回退关掉是红的,打开是绿的,而目录还在的租约在同一个测试里依旧被拒绝。
+  `unit tests: NNNN of NNNN; parts: 116, 0 failed`。
+  - *这不是在声称*进程或容器租约有任何改变:那两种「还在不在」不是文件系统能定的事,这次一行没动。
+    也不是说 harness 会代替 cleanup 去删东西:只要路径还在,命令失败就依旧握着租约。
 - **被移出的成员无论从哪一头得知都会被拒,测试不再强求其中一种。**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` 最后一步让一台已被移出的机器
   再开一次转发,并要求它退出码为 0。两种结果都是这个测试得名的那条性质:枢纽会拒绝它;而当移出

@@ -5,6 +5,10 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`harness --help` 漏了 `desktop-team`，两个新测试文件清空环境却没把耐心传下去。** 两处在 `main`
+  上都是红的：`docs` 要求总览与命令行一致，`gate_git_config` 要求凡调用 `.env_clear()` 的测试都要
+  设上 `HARNESS_PATIENCE`。现在总览把这个桌面入口列在 bridges 一节、紧挨 `hook`，两个文件也把耐心
+  传下去了。
 - **`harness brief` 不再把每个租约占着的目录整个读一遍。** 它只需要说出有几个租约到期，却为此把每个租约占着的
   目录逐个文件加总大小，而每个会话都以它开头。在一台繁忙的 Mac 上，一个有 3823 个文件的检出登记为租约后，
   它从半秒变成 20 秒。检查任务还占着什么时也是这样，`harness gc` 和 `harness doctor` 查看没到期的租约时也是。

@@ -13,6 +13,7 @@ fn cli(root: &Path) -> Command {
     std::fs::create_dir_all(root).unwrap();
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_harness"));
     cmd.env_clear()
+        .env("HARNESS_PATIENCE", "600")
         .current_dir(root)
         .env("PATH", std::env::var_os("PATH").unwrap())
         .env("HOME", root)

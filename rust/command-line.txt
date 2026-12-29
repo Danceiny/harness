@@ -133,6 +133,11 @@ init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
+issue	
+issue draft	--task -t
+issue generate	--check
+issue publish	--task -t
+issue review	--report --task -t
 judge	--layer --scene --task -t
 judge take	--from --stop-at --task --why -t
 lane	

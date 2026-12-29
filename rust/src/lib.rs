@@ -56,6 +56,7 @@ pub mod handoff;
 mod hypotheses;
 pub mod intake;
 pub mod interrogate;
+mod issue;
 pub mod hooks;
 pub mod inbox;
 pub mod integrations;

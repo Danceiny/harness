@@ -2270,7 +2270,7 @@ fn task_owned_by_session(task: &Task, session: &str) -> bool {
 ///
 /// A focus pointer that went missing must not make an unfinished task look like no task. And a
 /// task focused in another checkout, claimed by another session, or detached from this session is
-/// never in hand here.
+/// never in hand here, but for the one this session itself moved out of this checkout.
 fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
     if !is_adopted(run) {
         return Ok(None);
@@ -2286,9 +2286,12 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
             && task_owned_by_session(task, &run.session)
             && !state.is_detached(&task.id)
     };
+    let moved = || {
+        crate::moves::taken_from(&root, &tasks::normalize_session(&run.session)).filter(|task| !state.is_detached(&task.id))
+    };
     let task = brief::task_in_hand_in(&root);
     if let Some(task) = task {
-        return Ok(belongs(&task).then_some(task));
+        return Ok(if belongs(&task) { Some(task) } else { moved() });
     }
     if !tasks::get_focus_in(&root).is_empty() {
         return Ok(None);
@@ -2297,10 +2300,10 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
         .into_iter()
         .filter(|other| other.state == "active" && belongs(other))
         .collect();
-    if active.len() == 1 {
-        Ok(active.into_iter().next())
-    } else {
-        Ok(None)
+    match active.len() {
+        0 => Ok(moved()),
+        1 => Ok(active.into_iter().next()),
+        _ => Ok(None),
     }
 }
 
@@ -2601,6 +2604,8 @@ fn stop(run: &mut Run) -> Result<()> {
                 util::truncate(&task.title, 60),
                 crate::clock::line(Some(brief::times_of(task)), None)?
             )];
+            // Work held to what others did in another checkout looks just like this.
+            lines.extend(run.project.as_ref().and_then(|project| crate::moves::hint(task, &project.root)));
             for item in open_items.iter().take(8) {
                 if item.id == core::ITEM {
                     lines.push(format!("- {} {} —", item.id, item.text));

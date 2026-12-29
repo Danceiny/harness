@@ -149,6 +149,10 @@ pub fn render_meta(task: &Task) -> String {
         // Where the work is on this machine; the repositories below it are named relative to it.
         lines.push(format!("| Workspace | `{}` |", task.root));
     }
+    for one in &task.moves {
+        // Counted in another checkout than it began in: whoever takes over has to know.
+        lines.push(format!("| Moved | {} |", one.line().replace('|', "\\|")));
+    }
     lines.push(String::new());
     if !task.baselines.is_empty() {
         let repositories: Vec<String> = task

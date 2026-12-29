@@ -35,7 +35,7 @@ fn file(root: &Path, path: &str, entry: bool) -> Result<(String, String), String
     if !valid_path(path) {
         return Err("use repository-relative paths without traversal".into());
     }
-    let (code, listing, _) = util::git(
+    let (code, listing, _) = util::git_ask(
         root,
         &[
             "--literal-pathspecs",
@@ -60,14 +60,9 @@ fn file(root: &Path, path: &str, entry: bool) -> Result<(String, String), String
     {
         return Err(format!("{path} exceeds the 4 MiB rule file limit"));
     }
-    // util::git trims output. Preserve all bytes, including the last newline and
+    // `git_ask` trims output. Preserve all bytes, including the last newline and
     // whitespace in a symlink target, so an uncommitted edit cannot pass.
-    let blob = util::capture_raw(
-        &util::git_argv(root, &["cat-file", "blob", oid]),
-        root,
-        util::GIT_TIMEOUT,
-        &[],
-    );
+    let blob = util::git_ask_raw(root, &["cat-file", "blob", oid]);
     if blob.code != 0 || blob.out.contains(&0) {
         return Err(format!("{path} is not readable text"));
     }
@@ -79,7 +74,7 @@ fn file(root: &Path, path: &str, entry: bool) -> Result<(String, String), String
         .and_then(|p| p.canonicalize().ok())
         .as_deref()
         != expected.parent()
-        || util::git(
+        || util::git_ask(
             root,
             &[
                 "--literal-pathspecs",

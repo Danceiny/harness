@@ -484,6 +484,16 @@ All notable changes to this project are recorded here. The format follows
   added to every sample, all of them ran where ten used to fail. The queue's lock was taken 0% of the time instead of
   11% to 19%. A busy lock means waiting longer; after 90 seconds of it the job stops and names the lock
   (→ [architecture](docs/architecture.md#a-job-in-line-for-a-host-slot-looks-without-a-lock)).
+- **The hook before a tool call, the brief and a verdict ask git each question once.** On a busy machine starting git
+  takes far longer than what git then does, and harness put the same question to it again and again: where the top of
+  the repository is, up to ten times in one command. By git's own record, in a project that declares core paths, risk
+  levels and owners, `harness brief` starts git 19 times instead of 74, `harness dod check --no-run` 19 instead of 75,
+  the hook before `git push` 16 instead of 26, and the hook before `ls -la` once instead of 3 times. Before and after,
+  started at the same moment on a busy 14-core Mac: the hook before `ls -la` went from 0.17 s to 0.09 s, the hook before
+  `git push` from 2.0 s to 1.5 s, `harness brief` from 4.7 s to 2.1 s, and `harness dod check --no-run` from 4.4 s to
+  2.5 s. What each of them prints has not changed. `HEAD`, the index and the files are asked about again as soon as
+  harness has run anything that may have changed them, and a test holds how often each starts git
+  (→ [architecture](docs/architecture.md#one-binary-no-interpreter)).
 - **On a Mac, harness waits about a quarter as long for git.** `/usr/bin/git` there is Apple's forwarder, which looks up
   the real git and then starts it: two program starts in every call, and every hook makes two or three calls. harness
   now starts the git that `xcrun --find git` names, unless `PATH` has another one before `/usr/bin`. What a task changed

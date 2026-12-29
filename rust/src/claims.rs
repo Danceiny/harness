@@ -220,7 +220,7 @@ fn find(task: &Task, id: &str) -> Option<(Project, Evidence)> {
 
 fn has_commit(task: &Task, commit: &str) -> bool {
     projects(task).into_iter().any(|project| {
-        util::git(
+        util::git_ask(
             &project.root,
             &["cat-file", "-e", &format!("{commit}^{{commit}}")],
         )
@@ -985,7 +985,7 @@ pub fn problems_in_project(message: &str, project: &Project) -> Vec<String> {
 }
 
 fn in_project(project: &Project, commit: &str) -> bool {
-    util::git(
+    util::git_ask(
         &project.root,
         &["cat-file", "-e", &format!("{commit}^{{commit}}")],
     )

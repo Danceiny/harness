@@ -1921,6 +1921,10 @@ fn refuse_until_answered(
                     "Chat decisions are unavailable here. The human can run `harness auth {}` in their own terminal. Verify approval before retrying the exact command.",
                     auth::answer_for(request)
                 )
+            } else if let Some(warning) = (run.agent == "codex")
+                .then(crate::integrations::codex_prompt_warning).flatten()
+            {
+                format!("Use a registered approval form if available. {warning}")
             } else {
                 format!(
                     "Use the current client's registered approval form if available. Otherwise the human can send this line alone in chat without backticks: {}\nVerify approval before retrying the exact command.",

@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Naming the file you are touching does not stop someone merging your pull request while you gate
+  it.** A session had named `rust/tests/team.rs` and was running the gate on its own pull request for
+  it when another merged that pull request, spending the first session's remaining six minutes on a
+  question already settled. The convention added yesterday now asks for the pull request's number
+  alongside the file, and leaves another session's named pull request to its author.
 - **The golden normalizer wrote the checkout's parent as `<REPO>`, so the gate's result depended on
   where the checkout sat on disk.** `support::repo_dir` took two steps up from `CARGO_MANIFEST_DIR`,
   which is `<checkout>/rust`, so one step was the checkout and the second was the directory holding

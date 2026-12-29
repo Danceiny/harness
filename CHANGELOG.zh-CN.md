@@ -5,6 +5,10 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **点名你要动的文件，并不能阻止别人在你跑门禁的时候把你的 PR 合掉。** 一个会话点名了
+  `rust/tests/team.rs`、正在为自己那个 PR 跑门禁，另一个会话把那个 PR 合了，于是前者剩下的六分钟
+  花在一个已经有定论的问题上。昨天加的那条约定现在要求连 PR 号一起点名，并且别人点过名的 PR
+  留给它的作者去合。
 - **golden 的归一化把检出的父目录写成了 `<REPO>`，于是门禁结果取决于检出在磁盘上的位置。**
   `support::repo_dir` 从 `CARGO_MANIFEST_DIR` 往上走了两层，而它是 `<checkout>/rust`，一层就已经是检出，
   第二层是装着检出的那个目录。从 `/home/user/harness` 看那是 `/home/user`，从不出现在用例输出里，

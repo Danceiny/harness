@@ -802,7 +802,7 @@ fn render_default_brief(
     let held = leases::all_leases(Some(project), "")?;
     let expired = held
         .iter()
-        .filter(|lease| leases::describe(lease).expired)
+        .filter(|lease| leases::expired(lease))
         .count();
     if expired > 0 {
         tail.push(format!(
@@ -1138,7 +1138,7 @@ fn render_trimmed_brief(
     let held = leases::all_leases(Some(project), "")?;
     let expired = held
         .iter()
-        .filter(|lease| leases::describe(lease).expired)
+        .filter(|lease| leases::expired(lease))
         .count();
     if expired > 0 {
         optional.push(format!(
@@ -3011,6 +3011,25 @@ mod tests {
                 .is_empty(),
             "{compacted}"
         );
+    }
+
+    #[test]
+    fn a_brief_counts_the_expired_leases_and_does_not_add_up_what_they_hold() {
+        let mut world = world();
+        let project = world.project();
+        for (folder, ttl) in [("old", "1h"), ("new", "3d")] {
+            let path = project.root.join(folder);
+            fs::create_dir_all(&path).unwrap();
+            fs::write(path.join("cache"), "0123456789").unwrap();
+            leases::add(Some(&project), "path", folder, ttl, "", "", "").unwrap();
+        }
+        world.advance("2026-12-18T12:00:00Z");
+        let sized = util::SIZED.get();
+        for mode in ["default", "trimmed"] {
+            let brief = session_brief_mode(&project, "", mode).unwrap();
+            assert!(brief.contains("1 lease(s) expired"), "{mode}: {brief}");
+        }
+        assert_eq!(util::SIZED.get(), sized, "every session starts with a brief: it must not read every leased file");
     }
 
     #[test]

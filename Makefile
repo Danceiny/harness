@@ -25,7 +25,7 @@ fmt-check: ## the formatter alone: no file may be unformatted unless scripts/fmt
 # `harness verify` runs this alone while only docs/ and the *.md files beside this one changed. A new
 # test that reads one of them belongs here; CI runs everything either way.
 docs-check: ## only the tests that read the documentation
-	cd rust && cargo test --quiet -p harness --test docs --test distribution --test eco_01
+	cd rust && cargo test --quiet -p harness --test docs --test distribution --test eco_01 --test changelog
 	cd rust && cargo test --quiet -p harness --lib -- --exact \
 	  commands::work::tests::test_sync_says_records_are_never_committed_and_names_export_and_import \
 	  | grep "test result: ok. 1 passed"

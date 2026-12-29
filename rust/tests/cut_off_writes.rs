@@ -349,7 +349,8 @@ fn gc_removes_what_a_killed_writer_left_and_nothing_else() {
 }
 
 /// How often each hook starts `ps` when the book holds `count` leases of the task in hand and as many of a session
-/// whose agent lives.
+/// whose agent lives. Without the walk up to the agent: that takes two for each process above, however many leases
+/// there are, and stops at the first that is not answered in time.
 fn questions(count: usize) -> Vec<(&'static str, usize)> {
     let world = World::new(&format!("ps-{count}"));
     let log = world.0.join("asked");
@@ -411,7 +412,9 @@ fn questions(count: usize) -> Vec<(&'static str, usize)> {
                 told(&hook)
             );
         }
-        out.push((event, fs::read_to_string(&log).unwrap().lines().count()));
+        let asked = fs::read_to_string(&log).unwrap();
+        let about_leases = asked.lines().filter(|words| !words.starts_with("-o ppid="));
+        out.push((event, about_leases.count()));
     }
     for child in [&mut running, &mut held] {
         child.kill().unwrap();
@@ -428,11 +431,14 @@ fn questions(count: usize) -> Vec<(&'static str, usize)> {
 #[test]
 fn a_hook_asks_about_the_processes_once_however_many_leases_there_are() {
     let few = std::thread::spawn(|| questions(1));
+    let (many, few) = (questions(6), few.join().unwrap());
     assert_eq!(
-        questions(6),
-        few.join().unwrap(),
+        many, few,
         "`ps` started by each hook, with 12 leases and with 2"
     );
+    // Linux answers from /proc.
+    let counted = few.iter().all(|(_, count)| *count > 0);
+    assert!(counted || !cfg!(target_os = "macos"), "{few:?}");
 }
 
 /// Linux answers from /proc, which does not fail.

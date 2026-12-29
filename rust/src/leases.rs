@@ -1336,6 +1336,21 @@ mod tests {
         ended.wait().unwrap();
     }
 
+    /// While the signals wait no program may start, and it takes git to name a project that has no id.
+    #[test]
+    fn a_project_has_its_name_before_the_write_begins() {
+        let (home, repo, _) = sandbox("leases-named-");
+        std::fs::write(repo.join(".harness/project.toml"), "[project]\n").unwrap();
+        let lease = build(Some(&Project::new(&repo)), "path", "build", "", "", "", "", "", None).unwrap();
+        paths::forget_derived();
+        let asked = testutil::asked_of_git(home.env(), &repo, || {
+            store(Some(&Project::new(&repo)), lease.clone()).unwrap();
+        });
+        assert!(asked.is_empty(), "{asked:?}");
+        let logged = journal::tail(1, &["lease.add"], &lease.project);
+        assert_eq!(logged[0]["lease"], lease.id.as_str());
+    }
+
     #[test]
     fn a_lease_that_cannot_hold_anything_is_refused() {
         let (_home, _repo, project) = sandbox("leases-");

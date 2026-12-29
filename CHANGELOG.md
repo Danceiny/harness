@@ -8,7 +8,10 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.2.19] - 2026-12-30
+## [0.2.19] - 2026-12-30 <!-- refolded 1 -->
+- **Install the matching CLI for the Orca workbench.** <!-- cli fix orca-private-cli-version -->
+  The plugin checks the private CLI version at installation and leaves the global CLI and agent settings intact.
+
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->
   Checkpoints pick up leads. Two sources can share one repair and track their waiting steps separately.
 

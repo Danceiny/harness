@@ -27,17 +27,18 @@ function install(source: boolean) {
 
 // Keep terminal input to one line even when the fixture contains here-documents.
 const replay = demo.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll("'", "'\\''")
-// The tagged CLI predates the structured team command. Install only the CLI
-// into a private prefix so a user's global binary and integrations stay intact.
-const workbenchRevision = '3936830aede2856afe397f62a6282ffa6f402dbf'
+// Keep this source pin immutable. The private CLI takes precedence over the
+// global one, so its package version must match the plugin even on an upgrade.
+const workbenchRevision = '4bea4492363641c9cca38b8c9a560fddb4997048'
 export const commands = {
   workbench: shell([
     'cd "$HOME"',
     'export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"',
     'prefix="$HOME/.local/share/harness/orca"',
     'cargo install --locked --root "$prefix" --git https://github.com/Danceiny/harness.git --rev ' +
-      workbenchRevision + ' --bin harness harness',
+      workbenchRevision + ' --version =' + revision.slice(1) + ' --bin harness harness',
     '"$prefix/bin/harness" desktop-team --help >/dev/null',
+    '"$prefix/bin/harness" govern overview --help >/dev/null',
     'echo "Workbench CLI installed. Refresh the Harness panel."',
   ].join('; ')),
   demo: path + "; printf '%b' '" + replay + "' | sh -s -- --try",

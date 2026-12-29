@@ -95,7 +95,7 @@ pub fn set_proc_root(root: Option<&Path>) {
     *held = root.map(Path::to_path_buf);
 }
 
-fn proc_root() -> PathBuf {
+pub(crate) fn proc_root() -> PathBuf {
     #[cfg(test)]
     if let Some(root) = PROC_ROOT
         .lock()
@@ -137,13 +137,6 @@ pub fn proc_stat(pid: u32) -> Option<(String, i32, String, String)> {
         fields.get(19)?.to_string(),
         name,
     ))
-}
-
-/// The processor time a process has used so far, in clock ticks, from Linux's /proc.
-pub fn proc_ticks(pid: u32) -> Option<u64> {
-    let text = std::fs::read_to_string(proc_root().join(pid.to_string()).join("stat")).ok()?;
-    let fields: Vec<&str> = text[text.rfind(')')? + 1..].split_whitespace().collect();
-    Some(fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?)
 }
 
 /// A shell, or a program that only starts another one.

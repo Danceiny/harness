@@ -24,6 +24,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use crate::config;
+use crate::footprint::{self, Tally};
 use crate::journal;
 use crate::leases::{self, Lease};
 use crate::lineage;
@@ -132,7 +133,7 @@ fn ps_line(line: &str) -> Option<Proc> {
 }
 
 /// Everything below `pid`, itself first.
-fn family(children: &HashMap<u32, Vec<u32>>, pid: u32) -> Vec<u32> {
+pub(crate) fn family(children: &HashMap<u32, Vec<u32>>, pid: u32) -> Vec<u32> {
     let mut out = vec![pid];
     let mut at = 0;
     while at < out.len() {
@@ -755,7 +756,8 @@ fn pressure_file() -> PathBuf {
     paths::home().join("pressure.json")
 }
 
-/// Used part of the fullest file system harness works on, in percent, and the five-minute load per core.
+/// Used part of the fullest file system harness works on and of the memory, in percent, and the five-minute load
+/// per core.
 fn readings(root: Option<&Path>) -> BTreeMap<&'static str, f64> {
     let mut out = BTreeMap::new();
     let home = paths::home();
@@ -774,6 +776,9 @@ fn readings(root: Option<&Path>) -> BTreeMap<&'static str, f64> {
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         out.insert("cpu", load[1] / cores as f64);
     }
+    if let Some(used) = footprint::machine() {
+        out.insert("memory", used);
+    }
     out
 }
 
@@ -784,7 +789,8 @@ fn crossed(root: Option<&Path>, settings: &config::Resources) -> Result<bool> {
 /// Remember which thresholds are crossed; true when one was not before. It counts as crossed until the
 /// value is a tenth below, so that one that hovers is not told again and again.
 fn note_readings(values: &BTreeMap<&'static str, f64>, settings: &config::Resources) -> Result<bool> {
-    let limits = [("disk", settings.disk_percent), ("cpu", settings.load_per_core)];
+    let limits =
+        [("disk", settings.disk_percent), ("cpu", settings.load_per_core), ("memory", settings.memory_percent)];
     let known = util::read_json_or(&pressure_file(), json!({}))?;
     let next = |book: &Value| {
         let mut book = book.as_object().cloned().unwrap_or_default();
@@ -819,8 +825,14 @@ fn measure() -> Result<()> {
     if waiting("disk") {
         lines.insert("disk", disk_line(&known["disk"], &disk_by_task()?));
     }
-    if waiting("cpu") {
-        lines.insert("cpu", cpu_line(&known["cpu"], &cpu_by_task()?));
+    if waiting("cpu") || waiting("memory") {
+        let used = used_by_task()?;
+        if waiting("cpu") {
+            lines.insert("cpu", cpu_line(&known["cpu"], &used));
+        }
+        if waiting("memory") {
+            lines.insert("memory", memory_line(&known["memory"], &used));
+        }
     }
     if lines.is_empty() {
         return Ok(());
@@ -858,18 +870,18 @@ pub fn take_notice() -> Option<String> {
     Some(out.join("\n"))
 }
 
-/// The task a lease counts for, and the most any task has.
-fn most(by_task: &BTreeMap<String, f64>) -> Option<(String, f64)> {
-    let (task, value) = by_task.iter().max_by(|a, b| a.1.total_cmp(b.1)).filter(|(_, value)| **value > 0.0)?;
+/// The task that has the most of something, as a sentence names it.
+fn most(by_task: &BTreeMap<String, Tally>, of: fn(&Tally) -> f64) -> Option<(String, Tally)> {
+    let (task, used) = by_task.iter().max_by(|a, b| of(a.1).total_cmp(&of(b.1))).filter(|(_, used)| of(used) > 0.0)?;
     let name = if task.is_empty() { "work without a task".to_string() } else { format!("task {task}") };
-    Some((name, *value))
+    Some((name, *used))
 }
 
-fn disk_line(entry: &Value, by_task: &BTreeMap<String, f64>) -> String {
-    let who = match most(by_task) {
-        Some((name, bytes)) => format!(
+fn disk_line(entry: &Value, by_task: &BTreeMap<String, Tally>) -> String {
+    let who = match most(by_task, |used| used.disk as f64) {
+        Some((name, used)) => format!(
             "Of what is registered, {name} holds the most: {}. `harness gc --dry-run` shows what can go",
-            util::human_size(bytes as u64)
+            util::human_size(used.disk)
         ),
         None => "No task has a path or worktree registered".to_string(),
     };
@@ -880,11 +892,11 @@ fn disk_line(entry: &Value, by_task: &BTreeMap<String, f64>) -> String {
     )
 }
 
-fn cpu_line(entry: &Value, by_task: &BTreeMap<String, f64>) -> String {
-    let who = match most(by_task) {
-        Some((name, cores)) => format!(
-            "Of what is registered, {name} uses the most: {cores:.1} cores. `harness lease list` names its processes."
-        ),
+fn cpu_line(entry: &Value, by_task: &BTreeMap<String, Tally>) -> String {
+    // In tenths, as it is said: less than that is nobody's load.
+    let who = match most(by_task, |used| (used.cores * 10.0).round()) {
+        Some((name, used)) => process_line(&format!("{name} uses the most"), &used, &format!("{:.1} cores", used.cores)),
+        None if by_task.values().any(|used| used.unmeasured) => UNMEASURED.to_string(),
         None => "No registered process is using it.".to_string(),
     };
     format!(
@@ -894,68 +906,58 @@ fn cpu_line(entry: &Value, by_task: &BTreeMap<String, f64>) -> String {
     )
 }
 
-fn disk_by_task() -> Result<BTreeMap<String, f64>> {
-    let mut out = BTreeMap::new();
+fn memory_line(entry: &Value, by_task: &BTreeMap<String, Tally>) -> String {
+    let who = match most(by_task, |used| used.memory as f64) {
+        Some((name, used)) => process_line(&format!("{name} holds the most"), &used, &util::human_size(used.memory)),
+        None if by_task.values().any(|used| used.unmeasured) => UNMEASURED.to_string(),
+        None => "No registered process is running.".to_string(),
+    };
+    format!(
+        "Memory {:.0}% in use (threshold {:.0}%). {who}",
+        entry["value"].as_f64().unwrap_or(0.0),
+        entry["limit"].as_f64().unwrap_or(0.0)
+    )
+}
+
+const UNMEASURED: &str = "What the registered processes use could not be measured.";
+
+fn process_line(who: &str, used: &Tally, amount: &str) -> String {
+    let least = if used.unmeasured { "at least " } else { "" };
+    format!("Of what is registered, {who}: {least}{amount}. `harness lease list` names its processes.")
+}
+
+fn disk_by_task() -> Result<BTreeMap<String, Tally>> {
+    let mut out: BTreeMap<String, Tally> = BTreeMap::new();
     for lease in leases::all_leases(None, "")? {
         if matches!(lease.kind.as_str(), "path" | "worktree") {
-            *out.entry(lease.task.clone()).or_insert(0.0) += leases::describe(&lease).size.unwrap_or(0) as f64;
+            let size = leases::describe(&lease).size.unwrap_or(0);
+            *out.entry(lease.task).or_default() += Tally::on_disk(Some(size));
         }
     }
     Ok(out)
 }
 
-/// Cores in use right now by the registered processes of each task, with everything below them.
-fn cpu_by_task() -> Result<BTreeMap<String, f64>> {
-    let held: Vec<Lease> = leases::all_leases(None, "")?
-        .into_iter()
-        .filter(|lease| lease.kind == "process" && leases::process_alive(lease))
-        .collect();
-    let mut out = BTreeMap::new();
+/// The cores and the memory the registered processes of each task use right now, with everything below them.
+fn used_by_task() -> Result<BTreeMap<String, Tally>> {
+    let mut held = leases::all_leases(None, "")?;
+    held.retain(|lease| lease.kind == "process");
     if held.is_empty() {
-        return Ok(out);
+        return Ok(BTreeMap::new());
     }
-    let cores = cores_in_use();
-    let below = children(&table());
-    for lease in held {
-        let used: f64 = family(&below, lease.reference.parse().unwrap_or(0))
-            .iter()
-            .filter_map(|pid| cores.get(pid))
-            .sum();
-        *out.entry(lease.task).or_insert(0.0) += used;
-    }
-    Ok(out)
-}
-
-#[cfg(not(target_os = "macos"))]
-fn cores_in_use() -> HashMap<u32, f64> {
-    let ticks = || -> HashMap<u32, f64> {
-        table().into_keys().filter_map(|pid| Some((pid, lineage::proc_ticks(pid)? as f64))).collect()
-    };
-    let before = ticks();
-    let window = Duration::from_millis(500);
-    std::thread::sleep(window);
-    // SAFETY: reads a constant of the system.
-    let rate = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as f64 * window.as_secs_f64();
-    ticks()
+    let meter = footprint::Meter::begin();
+    let roots: Vec<(String, u32)> = held
         .into_iter()
-        .filter_map(|(pid, after)| Some((pid, (after - before.get(&pid)?).max(0.0) / rate)))
-        .collect()
-}
-
-#[cfg(target_os = "macos")]
-fn cores_in_use() -> HashMap<u32, f64> {
-    let (_, text, _) = util::capture(
-        &util::strings(&["ps", "-axo", "pid=,pcpu="]),
-        Path::new("/"),
-        Duration::from_secs(5),
-        &[],
-    );
-    text.lines()
-        .filter_map(|line| {
-            let (pid, percent) = line.trim().split_once(' ')?;
-            Some((pid.parse().ok()?, percent.trim().parse::<f64>().ok()? / 100.0))
-        })
-        .collect()
+        .filter(leases::process_alive)
+        .filter_map(|lease| Some((lease.reference.parse().ok()?, lease.task)))
+        .map(|(pid, task)| (task, pid))
+        .collect();
+    let reading = meter.read(&roots.iter().map(|one| one.1).collect::<Vec<u32>>());
+    // One process can be registered twice, by itself and below another: it counts once for a task.
+    let mut pids: BTreeMap<String, HashSet<u32>> = BTreeMap::new();
+    for (task, root) in roots {
+        pids.entry(task).or_default().extend(reading.family(root));
+    }
+    Ok(pids.into_iter().map(|(task, pids)| (task, reading.sum(pids))).collect())
 }
 
 #[cfg(test)]
@@ -1297,6 +1299,59 @@ mod tests {
         assert!(note_readings(&busy, &config::Resources::default()).unwrap());
         measure().unwrap();
         assert!(take_notice().unwrap().contains("No registered process"));
-        assert_eq!(most(&BTreeMap::from([("T-1".into(), 0.5), ("T-2".into(), 2.0)])).unwrap().0, "task T-2");
+        let used = |cores: f64| Tally { cores, ..Tally::default() };
+        let by_task = BTreeMap::from([("T-1".into(), used(0.5)), ("T-2".into(), used(2.0))]);
+        assert_eq!(most(&by_task, |used| used.cores).unwrap().0, "task T-2");
+    }
+
+    #[test]
+    fn a_shortage_of_memory_names_the_task_whose_processes_hold_the_most() {
+        let world = world("reclaim-memory-");
+        let short = BTreeMap::from([("memory", 93.4)]);
+        let settings = config::Resources::default();
+        assert!(note_readings(&short, &settings).unwrap());
+        measure().unwrap();
+        assert_eq!(take_notice().unwrap(), "Memory 93% in use (threshold 90%). No registered process is running.");
+        assert!(!note_readings(&BTreeMap::from([("memory", 80.0)]), &settings).unwrap(), "over");
+        let off = config::Resources { memory_percent: 0.0, ..settings.clone() };
+        assert!(!note_readings(&short, &off).unwrap(), "0 never says so");
+
+        // A shell that holds 20 MB in a variable, with a child that holds nothing, and a small one.
+        let script = |text: &str| {
+            let mut child = std::process::Command::new("sh").args(["-c", text]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+            let mut byte = [0];
+            std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut byte).unwrap();
+            child
+        };
+        let mut big = script("held=$(head -c 20000000 /dev/zero | tr '\\0' x); echo; sleep 60; echo \"$held\"");
+        let mut small = script("echo; exec sleep 60");
+        for (task, child) in [("T-small", &small), ("T-big", &big), ("T-big", &big)] {
+            leases::add(Some(&world.project), "process", &child.id().to_string(), "", task, "", "").unwrap();
+        }
+        let held = used_by_task().unwrap();
+        assert!(note_readings(&short, &settings).unwrap());
+        measure().unwrap();
+        let notice = take_notice().unwrap();
+        for child in [&mut big, &mut small] {
+            leases::stop_family(child.id(), &leases::process_start(child.id()));
+            child.wait().unwrap();
+        }
+        assert!(notice.contains("93% in use (threshold 90%). Of what is registered, task T-big holds the most: "), "{notice}");
+        let (big, small) = (held["T-big"], held["T-small"]);
+        assert!(big.memory > 19_000_000 && big.memory < 200_000_000 && !big.unmeasured, "{big:?}");
+        assert!(small.memory > 0 && small.memory < 10_000_000 && !small.unmeasured, "{small:?}");
+    }
+
+    #[test]
+    fn a_notice_says_when_the_use_of_a_process_could_not_be_measured() {
+        let entry = json!({"value": 92.0, "limit": 90.0});
+        let by_task = |memory, cores, unmeasured| {
+            BTreeMap::from([("".to_string(), Tally { disk: 0, memory, cores, unmeasured })])
+        };
+        let held = by_task(3 << 30, 0.02, true);
+        assert!(memory_line(&entry, &held).contains("work without a task holds the most: at least 3.0 GB."));
+        assert!(cpu_line(&entry, &held).ends_with(UNMEASURED));
+        assert!(memory_line(&entry, &by_task(0, 0.0, true)).ends_with(UNMEASURED));
+        assert!(cpu_line(&entry, &by_task(1, 0.02, false)).ends_with("No registered process is using it."));
     }
 }

@@ -191,6 +191,7 @@ on_write = true              # mirror each record as it is sealed
 auto_reclaim = true          # give back processes, containers and worktrees once their session or time is over
 disk_percent = 90            # say so once when a disk harness works on is this full; 0 never does
 load_per_core = 2.0          # the same for the five-minute load per core
+memory_percent = 90          # the same for the memory in use, cached files not counted
 
 # --- lanes: tasks worked on in the background --------------------------------------------------
 [lanes]

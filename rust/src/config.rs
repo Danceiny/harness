@@ -312,11 +312,13 @@ pub struct Resources {
     pub disk_percent: f64,
     /// Say so once when the five-minute load per core is this high; 0 never does.
     pub load_per_core: f64,
+    /// Say so once when this much of the machine's memory is in use; 0 never does.
+    pub memory_percent: f64,
 }
 
 impl Default for Resources {
     fn default() -> Self {
-        Self { auto_reclaim: true, disk_percent: 90.0, load_per_core: 2.0 }
+        Self { auto_reclaim: true, disk_percent: 90.0, load_per_core: 2.0, memory_percent: 90.0 }
     }
 }
 

@@ -191,7 +191,7 @@
         {
           "step": 1,
           "exit": 0,
-          "out": "would release <ID:LS> process 1 (expired 1h59m ago; running)\n",
+          "out": "would keep <ID:LS> process 1: not allowed to signal pid 1\nWould reclaim nothing.\n",
           "err": ""
         }
       ],
@@ -208,7 +208,7 @@
         {
           "step": 1,
           "exit": 1,
-          "out": "KEPT process 1: not allowed to signal pid 1\nReclaimed 0 B.\n",
+          "out": "KEPT process 1: not allowed to signal pid 1\nReclaimed nothing.\n",
           "err": ""
         },
         {
@@ -231,7 +231,7 @@
         {
           "step": 1,
           "exit": 1,
-          "out": "KEPT process 1: not allowed to signal pid 1\nReclaimed 0 B.\n",
+          "out": "KEPT process 1: not allowed to signal pid 1\nReclaimed nothing.\n",
           "err": ""
         },
         {
@@ -272,6 +272,88 @@
           "step": 1,
           "exit": 0,
           "out": "Nothing to reclaim: no lease is due, no evidence has expired, no session is stale.\nThat is what gc reclaims.\nA process, a container or a scratch tree nobody registered it still cannot see.\n1 worktree of this repository is outside every lease. gc does not touch it:\n  <ROOT>/tmp/left (its directory is gone, so `git worktree prune` clears the record)\nHold one with `harness lease add worktree <path>`, or remove it yourself with `git worktree remove <path>`.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/gc-adds-up-what-it-gives-back": {
+      "expect": [
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "<ID:LS> holds path <ROOT>/tmp/cache until 2026-12-18T18:00:00Z\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "<ID:LS> holds path <ROOT>/tmp/cache/deep until 2026-12-18T18:00:01Z\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 0,
+          "out": "<ID:LS> holds path <ROOT>/proj until 2026-12-18T18:00:02Z\n",
+          "err": ""
+        },
+        {
+          "step": 4,
+          "exit": 0,
+          "out": "would release <ID:LS> path <ROOT>/tmp/cache (released on request; 2.0 KB)\nwould release <ID:LS> path <ROOT>/tmp/cache/deep (released on request; 2.0 KB)\nwould keep <ID:LS> path <ROOT>/proj: not deleted: it is outside the workspace, the harness home and the temp directories \u2014 remove it yourself, then release again\nWould reclaim 2.0 KB of disk.\n",
+          "err": ""
+        },
+        {
+          "step": 5,
+          "exit": 1,
+          "out": "released path <ROOT>/tmp/cache: removed (2.0 KB)\nreleased path <ROOT>/tmp/cache/deep: already gone\nKEPT path <ROOT>/proj: not deleted: it is outside the workspace, the harness home and the temp directories \u2014 remove it yourself, then release again\nReclaimed 2.0 KB of disk.\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "leases/gc-says-what-it-could-not-measure": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "<ID:LS> holds other database until 2026-12-18T18:00:00Z\n",
+          "err": ""
+        },
+        {
+          "step": 1,
+          "exit": 0,
+          "out": "would release <ID:LS> other database (released on request; custom cleanup)\nWould reclaim what is listed above; how much that is could not be measured.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "released other database: cleanup command ran\nReclaimed what is listed above; how much that is could not be measured.\n",
+          "err": ""
+        },
+        {
+          "step": 4,
+          "exit": 0,
+          "out": "<ID:LS> holds other database until 2026-12-18T18:00:02Z\n",
+          "err": ""
+        },
+        {
+          "step": 5,
+          "exit": 0,
+          "out": "<ID:LS> holds path <ROOT>/tmp/data until 2026-12-18T18:00:03Z\n",
+          "err": ""
+        },
+        {
+          "step": 6,
+          "exit": 0,
+          "out": "would release <ID:LS> other database (released on request; custom cleanup)\nwould release <ID:LS> path <ROOT>/tmp/data (released on request; 2.0 KB)\nWould reclaim at least 2.0 KB of disk.\n",
+          "err": ""
+        },
+        {
+          "step": 7,
+          "exit": 0,
+          "out": "released other database: cleanup command ran\nreleased path <ROOT>/tmp/data: removed (2.0 KB)\nReclaimed at least 2.0 KB of disk.\n",
           "err": ""
         }
       ],

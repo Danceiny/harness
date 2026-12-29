@@ -34,6 +34,18 @@ All notable changes to this project are recorded here. The format follows
   check on a re-run. The check reads git history (`git show <dated>:<file>`), so it was never a
   function of the tree alone. `CONTRIBUTING.md` now says to run the gate in a worktree of its own.
   The red was not main's, and no finding was drawn from that run.
+- **`harness gc` says how much memory and processor it gave back, next to the disk.** <!-- cli feature gc-memory-and-cores -->
+  Two leftover programs held 2.8 GB and 7.2 of 14 cores, and the answer named only the disk. A registered process and
+  everything below it is now measured just before it is stopped, and the answer adds up what is really gone: `Reclaimed
+  1.1 GB of disk, 2.8 GB of memory and 7.2 cores.` Only what was measured is named, and `at least` says that there was
+  more. Memory that several processes share counts once, on macOS and on Linux
+  ([how it is counted](docs/concepts.md#leases-and-reclamation)). `harness gc --dry-run` says the same for what would go,
+  and names what would be kept, with the reason. The disk in the sum is what went: session records and what a cleanup
+  command took away are in it, what could not be removed is not.
+- **The notice about a shortage covers memory too.** <!-- cli feature memory-shortage-notice -->
+  At 90% in use (`[resources] memory_percent`, 0 turns it off) the next prompt says so once and names the task whose
+  registered processes hold the most. The cores it names are now measured over half a second on macOS too, where `ps`
+  gave an average over up to a minute.
 - **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
   `harness team server` and `harness team join` set up an EasyTier overlay network with a signed roster. Members send
   asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and

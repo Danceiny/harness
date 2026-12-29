@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+<<<<<<< HEAD
 - **The team test that read a summary it had just stamped now waits for the stamp to stick, and both of
   its waits say what they saw.** `progress_announcements_and_messages_reach_the_team` is red about once in
   three or four rounds when the file's seven tests run together, which is how the gate runs them; alone it
@@ -26,6 +27,16 @@ All notable changes to this project are recorded here. The format follows
   - *This is not claiming* that either race is new. On the file as `origin/main` has it, with the hang
     budget cut to 25 seconds so a hang names itself, 24 rounds gave 17 green, 4 red on the stale assertion
     and 3 red on the withdrawal. The gate on this branch: `unit tests: 2093 of 2093; parts: 118, 0 failed`.
+=======
+
+## [0.2.18] - 2026-12-29
+- **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
+  carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The
+  three release-conflict checks read the file's structure -- sections, headings, which entries a
+  dated section holds -- and a conflict block is none of those, so all three passed it. The gate now
+  sweeps every tracked file for the two angled markers, which never mean anything else. `=======` is
+  deliberately not looked for: a line of equals signs is how Markdown underlines a heading.
+>>>>>>> origin/main
 - **A failing command behind a pipe was sealed as a run that passed.** `harness prove -- sh -c 'exit
   7'` sealed `FAIL(7)`; the same failure as `exit 7 | tail` sealed `PASS`, because a pipeline exits
   with its last stage's status by POSIX rule. The verdict is unchanged -- the record now says where
@@ -93,7 +104,7 @@ All notable changes to this project are recorded here. The format follows
   The playbook `authorization` let an agent go on once a restore had been tried. While somebody is using the data it now
   says to ask first (`data-loss`): they meet the damage before the restore does. Data nobody uses stays as it was. What
   harness stops by itself has not changed: it [does not see](docs/authorization.md#what-it-does-not-catch) what a script
-  changes.
+  changes, and does not recognise every statement typed at a database.
 - **A task that does not say why is named before the work starts.** <!-- cli feature missing-reason-named -->
   Of 34 tasks opened in [one repository](https://github.com/Danceiny/gotry/pull/735) in eight days, 16 said why.
   `harness brief` now shows the reason of the task in hand: its goal, else what makes it important or urgent, else the
@@ -122,6 +133,7 @@ All notable changes to this project are recorded here. The format follows
     in `team::live_roster` is the behaviour the test is named for. Nor is it established why CI turned
     red at `921d56b9` when the same test passed at `3d53135d` with the same test code; on the machine
     here it fails at both, so the timing that decides it is not the merge.
+- **Keep one [plan](docs/planning.md) per complex task ([#611](https://github.com/Danceiny/harness/issues/611)).** A new host sees the current decisions and checks. A changed rule retires the review. Progress alone preserves it. Project guidance is opt-in.
 - **The team network plan records a run on three real machines (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
   [docs/team-network-plan.md](docs/team-network-plan.md#phases) says what crossed between machines on separate networks
   and which checks have still not been run.
@@ -149,7 +161,7 @@ All notable changes to this project are recorded here. The format follows
   At 90% in use (`[resources] memory_percent`, 0 turns it off) the next prompt says so once and names the task whose
   registered processes hold the most. The cores it names are now measured over half a second on macOS too, where `ps`
   gave an average over up to a minute.
-- **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
+- **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).** <!-- cli feature team-network -->
   `harness team server` and `harness team join` set up an EasyTier overlay network with a signed roster. Members send
   asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and
   through a sealed offline mailbox otherwise. Shared follow-up facts and named services go over the same network.
@@ -2849,7 +2861,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15

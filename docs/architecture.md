@@ -281,6 +281,8 @@ the one thing that must not be shared.
 **Cost.** Closing, pausing or transferring a task clears every checkout's focus that named it; `task
 focus` in one checkout pauses only what was in hand in that checkout.
 
+The [task plan](planning.md) keeps reviewed Markdown separate from generated acceptance progress. A change to the body or requirements invalidates the review.
+
 ### The checkout is read from files, and a silent git is an error
 
 **Decision.** `gitdir.rs` finds the repository, the checkout and its top from git's own files: `.git`, or the

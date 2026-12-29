@@ -19,6 +19,13 @@
     像产品缺陷——撤回之后摘要仍在——但我只是报告,没有诊断。
   - *这不是在声称*这两个竞争是新出现的。用 `origin/main` 上的那份文件、把挂起预算临时降到 25 秒好让挂起自己
     说出名字,24 轮的结果是 17 绿、4 轮红在陈旧断言、3 轮红在撤回。本分支的门禁:`unit tests: 2093 of 2093; parts: 118, 0 failed`。
+
+## [0.2.18] - 2026-12-29
+- **提交进去的未解完的合并，门禁现在会抓住。** 一个 v0.2.18 的发版分支把 `<<<<<<< HEAD` 和
+  `>>>>>>> origin/main` 留在 `CHANGELOG.md` 里提交并推了上去。原有三项发版冲突检查读的是文件的
+  **结构**——小节、标题、某个已定日期的小节收了哪些条目——而冲突块不属于其中任何一种，于是三项全都
+  放行了。门禁现在扫描每一个被跟踪文件里那两种带尖括号的标记，它们不会有别的含义。`=======`
+  故意不查：一行等号在 Markdown 里是标题的下划线。
 - **管道后面失败的命令被封存成一次通过的运行。** `harness prove -- sh -c 'exit 7'` 封出 `FAIL(7)`；
   同一个失败写成 `exit 7 | tail` 却封出 `PASS`，因为按 POSIX 规则管道的退出码是最后一段的。判定本身
   不变——记录现在说清这个 0 从哪来：`meta.json` 多一个 `pipeline`，单行回执写作
@@ -69,7 +76,7 @@
   所以都没有做成 harness 的功能。在没有先例的 17 题上，那份清单多对了 7.4 个（+1.5 到 +14.7），只能当线索，算不上结论。
 - **动有人正在用的真实数据之前，Agent 被要求先问，有备份也一样。** `authorization` 手册以前写着，试过恢复就可以继续。现在只要数据还有人在用，
   就先问（`data-loss`）：等恢复好，用的人已经碰到坏的了。没人在用的数据照旧。harness 自己会拦什么没有变：脚本改了哪些数据，它
-  [看不到](docs/authorization.zh-CN.md#它拦不住什么)。
+  [看不到](docs/authorization.zh-CN.md#它拦不住什么)；直接敲给数据库的语句，它也不是每条都认得。
 - **任务没写为什么做，会在动手前被点名。** [某个仓库](https://github.com/Danceiny/gotry/pull/735)八天里开了 34 个任务，写了为什么做的
   只有 16 个。现在 `harness brief` 会给出手上任务的理由：先看目标，没有就看它为什么重要或紧急，再没有就用它所属任务的理由。除了标题什么都没写时
   会直接写明，并且要负责人的原话，不要编的理由。`harness delegate` 的工单带上同一条理由；没有理由时，让席位选更容易撤回的做法。工单还
@@ -89,6 +96,7 @@
   - *这不是在声称*产品改了:`rust/src` 一行未动,`team::live_roster` 的拒绝正是这个测试得名的行为。
     也没有确立 CI 为什么在 `921d56b9` 转红而同样的测试代码在 `3d53135d` 是绿的;在这台机器上它两个
     提交都红,所以决定它的时机不是那次合并。
+- **复杂任务共用一份[计划](docs/planning.zh-CN.md)（[#611](https://github.com/Danceiny/harness/issues/611)）。** 换宿主后可查当前决定与验收项。规则变化后要重新独立复核，单纯更新进度不影响复核结论。项目可按需开启规划提示。
 - **团队网络规划记下了三台真机上的一次运行（Refs [#549](https://github.com/Danceiny/harness/issues/549)）。**
   [docs/team-network-plan.zh-CN.md](docs/team-network-plan.zh-CN.md#分期) 写明了在不同网络的机器之间跑通了哪些，以及哪些检查还没有运行。
 - **两个会话相隔数小时修了同样的两个缺陷，各自都花掉一整轮门禁。** `tools.rs` 里的裸 `TempDir` 被修了
@@ -1635,7 +1643,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15

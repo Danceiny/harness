@@ -189,6 +189,23 @@ pub fn git(dir: &Path, args: &[&str]) {
     util::capture(&util::strings(args), dir, util::GIT_TIMEOUT, &[]);
 }
 
+/// [`git`], and says so at once when git did not succeed. For the calls a fixture is built out of,
+/// where a thrown-away failure hands back a directory that is not a repository and the case that
+/// uses it then fails somewhere else entirely, about something else. Not for a call a case is
+/// content to see fail, such as adding a remote that is already there.
+fn git_must(dir: &Path, args: &[&str]) {
+    let (code, _out, err) = util::capture(&util::strings(args), dir, util::GIT_TIMEOUT, &[]);
+    assert_eq!(
+        code,
+        0,
+        "the test fixture's `{}` in {} ended {}: {}",
+        args.join(" "),
+        dir.display(),
+        code,
+        err.trim()
+    );
+}
+
 /// What this process asks of git in `place` while `work` runs, by git's own record of its starts: the words behind
 /// `-C <directory>`. The caller holds the lock on the environment.
 pub fn asked_of_git(_held: &Env, place: &Path, work: impl FnOnce()) -> Vec<String> {
@@ -229,8 +246,8 @@ pub fn asked_of_git(_held: &Env, place: &Path, work: impl FnOnce()) -> Vec<Strin
 /// A git repository at `path`, with one empty commit on `main`.
 pub fn repository(path: &Path) {
     std::fs::create_dir_all(path).expect("create repository directory");
-    git(path, &["git", "init", "-q", "-b", "main"]);
-    git(
+    git_must(path, &["git", "init", "-q", "-b", "main"]);
+    git_must(
         path,
         &[
             "git",

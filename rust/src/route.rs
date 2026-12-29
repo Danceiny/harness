@@ -525,7 +525,7 @@ pub fn drive(
     };
     let mut current = task.clone();
     if ["queued", "paused", "stalled"].contains(&current.state.as_str()) {
-        tasks::focus_in(&project.root, &mut current, "")?;
+        tasks::focus_claimed_in(&project.root, &mut current, "")?;
     }
     let mut stopped: Option<String> = None;
     for iteration in 1..=limit {

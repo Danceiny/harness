@@ -5,6 +5,19 @@ use std::time::Duration;
 fn slot(id: &str) -> PathBuf {
     directory().join("claims").join(util::digest(id, 32))
 }
+// A delegate can hold the slot without changing the stored task state.
+pub(super) fn claimed(id: &str) -> bool {
+    let file = slot(id);
+    file.with_extension("lock").try_exists().unwrap_or(true)
+        && !matches!(util::locked_within(&file, Duration::ZERO), Ok(Some(_)))
+}
+
+pub(crate) fn reserve_focus(id: &str) -> Result<Option<util::LockGuard>> {
+    enabled()
+        .then(|| util::locked(&slot(id), Duration::ZERO))
+        .transpose()
+}
+
 pub(super) fn occupied(t: &Task) -> Result<bool> {
     Ok(t.state == "active"
         || !t.session.is_empty()
@@ -150,7 +163,7 @@ pub(super) fn relation<'a>(l: &'a Ledger, id: &str) -> Option<&'a Operation> {
         .find(|op| op.active && op.kind == "merge" && op.tasks.iter().any(|t| t == id))
 }
 
-pub(super) fn leader(op: &Operation, all: &[Task]) -> Result<Option<String>> {
+pub(super) fn leader(op: &Operation, all: &[Task], queue: &Queue) -> Result<Option<String>> {
     let mut open = vec![];
     for id in &op.tasks {
         let Some(t) = all.iter().find(|t| &t.id == id) else {
@@ -163,14 +176,7 @@ pub(super) fn leader(op: &Operation, all: &[Task]) -> Result<Option<String>> {
     Ok(open
         .iter()
         .find(|t| t.state == "active")
-        .or_else(|| {
-            open.iter().find(|t| {
-                t.hold.is_none()
-                    && t.blocked.is_none()
-                    && t.state != "blocked"
-                    && tasks::waiting_for(t, all).is_empty()
-            })
-        })
+        .or_else(|| open.iter().find(|t| queue.can_lead(t, all)))
         .map(|t| t.id.clone()))
 }
 
@@ -179,14 +185,16 @@ pub(crate) fn offered(t: &Task, all: &[Task]) -> bool {
         return true;
     }
     let Ok(l) = read() else { return false };
-    relation(&l, &t.id)
-        .is_none_or(|op| leader(op, all).is_ok_and(|id| id.as_deref() == Some(&t.id)))
+    relation(&l, &t.id).is_none_or(|op| {
+        leader(op, all, &Queue::load(util::now())).is_ok_and(|id| id.as_deref() == Some(&t.id))
+    })
 }
 
 fn check(l: &Ledger, id: &str) -> Result<()> {
     if let Some(op) = relation(l, id) {
         let all = tasks::all_tasks()?;
-        let selected = leader(op, &all)?.unwrap_or_else(|| "no eligible member".into());
+        let selected = leader(op, &all, &Queue::load(util::now()))?
+            .unwrap_or_else(|| "no eligible member".into());
         if selected != id {
             bail!("{id} shares execution {} with {selected}; keep acceptance on the original task or undo the relationship",op.id)
         }

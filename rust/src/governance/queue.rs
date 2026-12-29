@@ -95,19 +95,12 @@ impl Queue {
         }
     }
 
-    fn action(&self, t: &Task, all: &[Task]) -> Action {
+    fn independent(&self, t: &Task, all: &[Task]) -> Action {
         let Some(l) = &self.ledger else {
             return Action::Confirm;
         };
         if !tasks::waiting_for(t, all).is_empty() {
             return Action::Blocked;
-        }
-        if let Some(op) = dispatch::relation(l, &t.id) {
-            match dispatch::leader(op, all) {
-                Ok(Some(id)) if id != t.id => return Action::Shared(id),
-                Ok(Some(_)) => {}
-                _ => return Action::Blocked,
-            }
         }
         let original = original(t, self.now);
         let Some(op) = l
@@ -145,12 +138,38 @@ impl Queue {
                 }
                 observation(Some(until), self.now)
             }
-            "review" if matches!(original, Action::Execute | Action::Plan) => Action::Review,
-            "plan" if matches!(original, Action::Execute) => Action::Plan,
+            "review" if original != Action::Blocked => Action::Review,
+            "plan" if original != Action::Blocked => Action::Plan,
             "confirm" => Action::Confirm,
             "wait" | "review" | "plan" => original,
             _ => Action::Confirm,
         }
+    }
+
+    pub(super) fn can_lead(&self, t: &Task, all: &[Task]) -> bool {
+        matches!(self.independent(t, all), Action::Execute | Action::Observe)
+    }
+
+    fn action(&self, t: &Task, all: &[Task]) -> Action {
+        let own = self.independent(t, all);
+        if !matches!(own, Action::Execute | Action::Observe) {
+            return own;
+        }
+        if matches!(t.state.as_str(), "queued" | "paused") && dispatch::claimed(&t.id) {
+            return Action::Blocked;
+        }
+        if let Some(op) = self
+            .ledger
+            .as_ref()
+            .and_then(|l| dispatch::relation(l, &t.id))
+        {
+            match dispatch::leader(op, all, self) {
+                Ok(Some(id)) if id != t.id => return Action::Shared(id),
+                Ok(Some(_)) => {}
+                _ => return Action::Blocked,
+            }
+        }
+        own
     }
 
     pub(crate) fn eligible(&self, t: &Task, all: &[Task]) -> bool {
@@ -159,10 +178,13 @@ impl Queue {
     }
 
     pub(crate) fn annotate(&self, t: &Task, all: &[Task], row: &mut Value) {
-        if !matches!(t.state.as_str(), "queued" | "paused") {
+        if !matches!(t.state.as_str(), "queued" | "paused" | "active") {
             return;
         }
         let what = self.action(t, all);
+        if t.state == "active" && what == Action::Execute {
+            return;
+        }
         row["queue_action"] = json!(what.name());
         match what {
             Action::Wait(until) => row["queue_until"] = json!(until),
@@ -184,7 +206,7 @@ impl Queue {
     }
 
     pub(crate) fn note(&self, t: &Task, all: &[Task]) -> Option<String> {
-        if !matches!(t.state.as_str(), "queued" | "paused") {
+        if !matches!(t.state.as_str(), "queued" | "paused" | "active") {
             return None;
         }
         match self.action(t, all) {
@@ -202,7 +224,7 @@ impl Queue {
 // Background launchers must recheck after selection. An explicit manual focus
 // remains available for an engineer to inspect, correct or close an old record.
 pub(super) fn check_worker(t: &Task) -> Result<()> {
-    if matches!(t.state.as_str(), "queued" | "paused") {
+    if matches!(t.state.as_str(), "queued" | "paused" | "active") {
         let queue = Queue::load(util::now());
         let all = tasks::all_tasks()?;
         let action = queue.action(t, &all);

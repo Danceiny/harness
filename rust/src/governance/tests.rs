@@ -307,3 +307,66 @@ fn a_watch_observes_the_later_of_its_original_and_reviewed_windows() {
         assert!(Queue::load(now + chrono::Duration::days(2)).eligible(&t, &all));
     }
 }
+
+#[test]
+fn manual_inspection_cannot_lift_a_watch_or_an_explicit_restriction() {
+    let _home = setup();
+    let later = util::now() + chrono::Duration::days(1);
+    for (id, action) in [
+        ("T-watch", "wait"),
+        ("T-plan", "plan"),
+        ("T-review", "review"),
+    ] {
+        let mut t = task(id, "app");
+        t.title = "Watch: revisit usage".into();
+        t.deadline = Some(util::iso(later));
+        tasks::save(&mut t).unwrap();
+        if action != "wait" {
+            decide_queue(id, action, None);
+            assert!(!Queue::load(later).eligible(&t, &tasks::all_tasks().unwrap()));
+        }
+        tasks::focus(&mut t, "").unwrap();
+        assert_eq!(t.state, "active");
+        assert!(claim(id).is_err());
+        let mut row = json!({});
+        Queue::load(util::now()).annotate(&t, &tasks::all_tasks().unwrap(), &mut row);
+        assert_eq!(row["queue_action"], action);
+    }
+}
+
+#[test]
+fn a_review_does_not_hide_the_executable_member_of_a_shared_action() {
+    let _home = setup();
+    let a = task("T-a", "app");
+    let b = task("T-b", "app");
+    let group = review(&proposal("merge", &[&a.id, &b.id])).unwrap();
+    let hold = decide_queue(&a.id, "review", None);
+    let info = overview().unwrap();
+    let shared = info["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|op| op["id"] == group["id"])
+        .unwrap();
+    assert_eq!(shared["leader"], b.id);
+    assert_eq!(info["stats"]["queue"], json!({"review":1,"execute":1}));
+    assert!(claim(&a.id).is_err());
+    assert!(claim(&b.id).is_ok());
+    undo(&hold).unwrap();
+    assert!(claim(&a.id).is_ok());
+    assert!(claim(&b.id).is_err());
+}
+
+#[test]
+fn a_queued_delegate_is_not_offered_to_a_second_session() {
+    let _home = setup();
+    let mut t = task("T-delegated", "app");
+    let all = tasks::all_tasks().unwrap();
+    let q = Queue::load(util::now());
+    let worker = claim(&t.id).unwrap();
+    assert!(!q.eligible(&t, &all));
+    assert!(tasks::focus(&mut t, "").is_err());
+    drop(worker);
+    assert!(q.eligible(&t, &all));
+    tasks::focus(&mut t, "").unwrap();
+}

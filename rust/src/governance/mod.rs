@@ -11,7 +11,7 @@ use crate::{
     tasks::{self, Task},
     util::{self, HarnessError, Result},
 };
-pub(crate) use dispatch::{activating, admit, claim, offered};
+pub(crate) use dispatch::{activating, admit, claim, offered, reserve_focus};
 pub(crate) use scheduler::{event, idle, notice};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -320,6 +320,7 @@ fn overview() -> Result<Value> {
         .any(|op| op.active && matches!(op.kind.as_str(), "learn" | "compact" | "queue"))
         .then(Inputs::new)
         .transpose()?;
+    let queue = Queue::load(util::now());
     let mut knowledge = vec![];
     let mut ops = vec![];
     for op in l.operations.iter().rev() {
@@ -338,7 +339,7 @@ fn overview() -> Result<Value> {
             notices.push(dispatch::coordination(op))
         }
         if op.active && op.kind == "merge" {
-            match dispatch::leader(op, &tasks) {
+            match dispatch::leader(op, &tasks, &queue) {
                 Ok(leader) => row["leader"] = json!(leader),
                 Err(err) => notices.push(err.message),
             }
@@ -350,7 +351,7 @@ fn overview() -> Result<Value> {
         json!({"schema":1,"enabled":enabled(),"paused":l.paused,"operations":ops,
         "history":history::overview(),"retention":retention::overview(),"knowledge":knowledge,
         "stats":{"tasks":tasks.len(),"projects":projects.len(),"pending":l.pending.len(),
-        "queue":Queue::load(util::now()).counts(&tasks)},
+        "queue":queue.counts(&tasks)},
         "notices":notices,"batch":l.batch}),
     )
 }

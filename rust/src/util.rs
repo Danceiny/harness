@@ -4,7 +4,7 @@
 //! function here either answers a question about the clock or the file system, or
 //! it is a wrapper an engineer would otherwise write five times.
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -1173,78 +1173,10 @@ fn read_through_one(root: &Path, names: &[String]) -> Option<Vec<Captured>> {
     names.iter().map(|_| next()).collect()
 }
 
-/// The top of the working tree ``cwd`` is in. None outside a repository, and in one that has no working tree.
+/// The top of the working tree ``cwd`` is in. None outside a repository, in one that has no working tree, and when
+/// it cannot be told: whoever must know the difference asks [`crate::paths::settled`] first.
 pub fn git_toplevel(cwd: &Path) -> Option<PathBuf> {
-    in_git(cwd).top
-}
-
-/// The common directory of the repository ``cwd`` is in, and this checkout's own git directory. None outside one.
-pub fn git_dirs(cwd: &Path) -> Option<(PathBuf, PathBuf)> {
-    in_git(cwd).dirs
-}
-
-/// Where a directory is in git.
-#[derive(Debug, Clone, Default)]
-struct InGit {
-    top: Option<PathBuf>,
-    dirs: Option<(PathBuf, PathBuf)>,
-}
-
-impl InGit {
-    /// What git answered in `dir` to the question [`in_git`] puts to it.
-    fn read(dir: &Path, code: i32, out: &str) -> Self {
-        let mut answers = out.split("\n--then").map(|answer| answer.trim_start_matches('\n'));
-        let (Some(common), Some(own)) = (answers.next(), answers.next()) else {
-            return Self::default();
-        };
-        Self {
-            // Before 2.25, a git without a working tree gave an empty line and no failure.
-            top: answers.next().filter(|top| code == 0 && !top.is_empty()).map(PathBuf::from),
-            dirs: Some((realpath(&dir.join(common)), realpath(&dir.join(own)))),
-        }
-    }
-}
-
-/// Where ``dir`` is in git, asked once for each directory and all in one question: a command wants to know it up to
-/// ten times.
-///
-/// This process may live long, and be there when a repository is made, removed or put in another's place. So what
-/// git said is said again only while the same repository is found from ``dir``, and an answer that the files do not
-/// bear out is not kept: git refuses to read that repository, its working tree is elsewhere, git did not end in time.
-fn in_git(dir: &Path) -> InGit {
-    static KNOWN: Mutex<BTreeMap<PathBuf, (Option<Nearest>, InGit)>> = Mutex::new(BTreeMap::new());
-    let known = || KNOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let dir = realpath(dir);
-    let nearest = nearest_to(&dir);
-    if let Some((_, found)) = known().get(&dir).filter(|(then, _)| *then == nearest) {
-        return found.clone();
-    }
-    // Git says back an option it does not know: `--then` keeps the answers apart, also where a path has a line break.
-    // Without a working tree git gives the two directories, and then fails.
-    let words = ["rev-parse", "--git-common-dir", "--then", "--absolute-git-dir", "--then", "--show-toplevel"];
-    let (code, out, _) = git_raw(&dir, &words, GIT_TIMEOUT, &[]).text();
-    let found = InGit::read(&dir, code, &out);
-    if found.top.as_ref() == nearest.as_ref().map(|nearest| &nearest.dir) {
-        // From the top of the working tree it is the same.
-        for dir in found.top.iter().cloned().chain([dir]) {
-            known().insert(dir, (nearest.clone(), found.clone()));
-        }
-    }
-    found
-}
-
-/// The nearest directory, from one upwards, that git may take for a repository.
-#[derive(Clone, PartialEq)]
-struct Nearest {
-    dir: PathBuf,
-    /// Where its `.git` is a file, what that says: a linked worktree and a submodule name their git directory there.
-    names: Option<Vec<u8>>,
-}
-
-fn nearest_to(dir: &Path) -> Option<Nearest> {
-    // A repository without a working tree has no `.git`, but a `HEAD`.
-    let dir = dir.ancestors().find(|dir| dir.join(".git").exists() || dir.join("HEAD").exists())?;
-    Some(Nearest { dir: dir.to_path_buf(), names: fs::read(dir.join(".git")).ok() })
+    crate::gitdir::of(cwd).ok().flatten()?.top
 }
 
 pub fn git_head(root: &Path) -> String {
@@ -1792,71 +1724,6 @@ mod tests {
 
     fn commit(place: &Path) {
         run(&["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "c"], place);
-    }
-
-    #[test]
-    fn where_a_directory_is_in_git_is_asked_once_until_it_is_elsewhere() {
-        let env = Env::none();
-        let dir = TempDir::new("util-where-").unwrap();
-        let place = realpath(dir.path());
-        let (deep, near) = (place.join("a/b"), place.join("a"));
-        fs::create_dir_all(&deep).unwrap();
-        // What harness says of `deep` now, and how often it asked git for that, however often it is asked itself.
-        let look = || {
-            let mut said = (None, None);
-            let asked = testutil::asked_of_git(&env, &place, || {
-                said = (git_toplevel(&deep), git_dirs(&deep));
-                assert_eq!((git_toplevel(&deep), git_dirs(&deep.join(""))), said);
-            });
-            (said.0, said.1, asked.len())
-        };
-        let own = |top: &Path| Some((top.join(".git"), top.join(".git")));
-        assert_eq!(look(), (None, None, 1), "outside any repository");
-        assert_eq!(look(), (None, None, 0));
-        testutil::repository(&place);
-        assert_eq!(look(), (Some(place.clone()), own(&place), 1), "one was made above it");
-        assert_eq!(look().2, 0);
-        assert!(testutil::asked_of_git(&env, &place, || assert_eq!(git_toplevel(&place), Some(place.clone()))).is_empty(), "nor for its top");
-        testutil::repository(&near);
-        assert_eq!(look(), (Some(near.clone()), own(&near), 1), "and one nearer to it");
-        fs::remove_dir_all(near.join(".git")).unwrap();
-        assert_eq!(look(), (Some(place.clone()), own(&place), 1), "which is gone again");
-        // A linked worktree has a file that names its git directory, and another repository's may take its place.
-        fs::remove_dir_all(&near).unwrap();
-        for name in ["one", "two"] {
-            let of = place.join(name);
-            testutil::repository(&of);
-            run(&["git", "worktree", "add", "-q", "--detach", &near.to_string_lossy()], &of);
-            fs::create_dir_all(&deep).unwrap();
-            let dirs = Some((of.join(".git"), of.join(".git/worktrees/a")));
-            assert_eq!(look(), (Some(near.clone()), dirs, 1), "a worktree of {name}");
-            assert_eq!(look().2, 0);
-            fs::remove_dir_all(&near).unwrap();
-        }
-    }
-
-    #[test]
-    fn a_repository_without_a_working_tree_and_one_with_a_strange_name_are_read_right() {
-        let (dir, place) = repository();
-        let bare = realpath(dir.path()).join("bare.git");
-        run(&["git", "init", "-q", "--bare", &bare.to_string_lossy()], dir.path());
-        for inside in [&bare, &place.join(".git")] {
-            assert_eq!((git_toplevel(inside), git_dirs(inside)), (None, Some((inside.clone(), inside.clone()))));
-        }
-        let old = InGit::read(&bare, 0, &format!(".\n--then\n{}\n--then", bare.display()));
-        assert_eq!((old.top, old.dirs), (None, Some((bare.clone(), bare.clone()))), "as git before 2.25 says it");
-        let strange = place.join("two\nlines --then");
-        testutil::repository(&strange);
-        assert_eq!(git_toplevel(&strange), Some(strange.clone()));
-        assert_eq!(git_dirs(&strange), Some((strange.join(".git"), strange.join(".git"))));
-        // Git is told of a working tree somewhere else: the files here do not bear that out.
-        let elsewhere = realpath(dir.path()).join("elsewhere");
-        fs::create_dir(&elsewhere).unwrap();
-        run(&["git", "config", "core.worktree", &elsewhere.to_string_lossy()], &strange);
-        fs::create_dir(strange.join("below")).unwrap();
-        assert_eq!(git_toplevel(&strange.join("below")), Some(elsewhere));
-        run(&["git", "config", "--unset", "core.worktree"], &strange);
-        assert_eq!(git_toplevel(&strange.join("below")), Some(strange));
     }
 
     #[test]

@@ -33,6 +33,12 @@ All notable changes to this project are recorded here. The format follows
   hour older. The timestamp is now parsed with `util::parse_iso` and written back with `util::iso`,
   the one way this project writes an instant, which settles both.
 
+- **A git that does not answer no longer turns your checkout into another one.** On an overloaded machine `git` can run out of its
+  time limit. harness then took the directory for one outside any repository, said nothing and exited with 0: `harness lease add`
+  booked a lease without its task, `harness done` accepted a loosened `.harness/project.toml`, and a request for approval was filed
+  a second time. The checkout is now read from git's own files, and the hook before `ls` starts no `git` at all. Where neither the
+  files nor `git` can tell, a command ends with exit code 1 and `cannot tell which checkout … Nothing was done.`
+
 ## [0.2.17] - 2026-12-29
 - **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**
   `tools::tests::a_declaration_that_the_machine_lacks…` made a bare `TempDir`, which leaves

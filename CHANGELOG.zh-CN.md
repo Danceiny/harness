@@ -5,6 +5,20 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **team 测试里有五处等待,放弃时现在会说出自己最后看到了什么。** <!-- test team-waits-say-what-they-saw -->
+  `rust/tests/team.rs` 有三个测试在同一个辅助函数上超时:`a_named_service_is_reached_by_named_members_only`
+  等名册、`asks_and_replies_cross_machines_even_without_the_server` 等回复,以及
+  `progress_announcements_and_messages_reach_the_team` 的几处公告等待。它们只说「等过了<某某>」,
+  而等到有人去读这句话时,它看着的那个沙盒早就没了——**所以那些红一条都用不上**。新增的 `until_seen`
+  会把它最后读到的状态一并报出来。在名册那处用一个不可能满足的条件两个方向都探过:
+  改动前是 `waited for the roster`,改动后是 `waited for the roster. last saw: ""`。
+  `unit tests: 2132 of 2132; parts: 124, 0 failed`。
+  - *这不是在声称*修好了任何东西。这里没有诊断出任何竞争,也没有关掉任何一个;概率还是原来那个。
+    它只让下一次变红值得一读。
+  - *这不是在声称*这一族已经弄清楚了。在这台机器上,改动前整轮文件 40 轮红 1 次,改动后 45 轮一次没红,
+    而按那个概率这两个数都说明不了什么:**大约 40 轮红一次的东西,45 轮全绿是寻常事**。
+  - *这不是在声称*文件里另外十六处等待。它们仍然只说等过了什么;在一处等待真的失败之前,
+    转换它对读者没有任何价值,所以留着,等哪一处失败了再说。
 - **强推护栏原本把「git 没吭声」读成「这个分支不受保护」,现在会保护它。** `is_protected` 通过 `Context::git`
   去问远端的默认分支,而那个函数把「git 没有及时回答」压成空答案——空答案又读作「不是默认分支」。于是在一个
   默认分支不在工程师清单里的仓库上(比如 `trunk` 或 `develop`),只要 git 超过三秒,`git push --force origin

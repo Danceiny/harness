@@ -7,6 +7,21 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Five waits in the team test now say what they last saw when they give up.** <!-- test team-waits-say-what-they-saw -->
+  Three tests in `rust/tests/team.rs` time out at the same helper — `a_named_service_is_reached_by_named_members_only`
+  waiting for the roster, `asks_and_replies_cross_machines_even_without_the_server` waiting for the reply, and
+  the announcement waits of `progress_announcements_and_messages_reach_the_team`. Each said only `waited for
+  <the thing>`, and by the time anyone reads that, the sandbox it was watching is gone, so every one of those
+  reds was unusable. A second helper, `until_seen`, reports the state it last read. Probed both ways on the
+  roster wait with a condition that cannot pass: before, `waited for the roster`; after, `waited for the
+  roster. last saw: ""`. `unit tests: 2132 of 2132; parts: 124, 0 failed`.
+  - *This is not claiming* that anything is fixed. No race is diagnosed here and none is closed; the rate is
+    what it was. This only makes the next red worth reading.
+  - *This is not claiming* that the family is understood. On this machine the whole file was red once in 40
+    runs before this change and not once in 45 runs after it, which at that rate says nothing either way:
+    45 clean runs are ordinary when roughly one run in 40 fails.
+  - *This is not claiming* the other sixteen waits in the file. They still say only what they waited for, and
+    converting one costs a reader nothing until it fails, so they are left until one does.
 - **A force-push guard that read a silent git as an unprotected branch now protects it.** `is_protected`
   asked git for the remote's default branch through `Context::git`, which turns "git did not answer in
   time" into an empty answer — and an empty answer reads as "not the default branch". So on a repository

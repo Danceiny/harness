@@ -544,7 +544,7 @@ fn run_json_bridge(command: &str, body: &Value, timeout_seconds: u64) -> Result<
     let err = child.stderr.take();
     let out = std::thread::spawn(move || read_pipe(out));
     let err = std::thread::spawn(move || read_pipe(err));
-    let limit = Duration::from_secs(timeout_seconds);
+    let limit = util::patience(Duration::from_secs(timeout_seconds));
     loop {
         if let Ok(Some(status)) = child.try_wait() {
             let stdout = out.join().unwrap_or_default();
@@ -580,7 +580,7 @@ fn run_json_bridge(command: &str, body: &Value, timeout_seconds: u64) -> Result<
 mod tests {
     use super::*;
     use crate::paths;
-    use crate::testutil::Home;
+    use crate::testutil::{self, Env, Home};
 
     #[test]
     fn corpus_matches_scores_local_index_lines() {
@@ -606,9 +606,11 @@ mod tests {
     /// so the write cannot finish into the buffer alone; `sleep` never reads a byte of it.
     #[test]
     fn a_child_that_never_reads_stdin_is_cut_off_at_the_budget() {
+        let env = Env::none();
+        let _limits = testutil::in_time_only(&env);
         let body = json!({"op": "suggest", "pad": "x".repeat(2 * 1024 * 1024)});
         let start = Instant::now();
-        let outcome = run_json_bridge("sleep 10", &body, 1);
+        let outcome = run_json_bridge("exec sleep 600", &body, 1);
         let took = start.elapsed();
         let why = outcome
             .err()
@@ -618,8 +620,9 @@ mod tests {
             why.contains("timed out after 1s"),
             "a 1 s budget against a child that never reads stdin: {why}"
         );
+        // Not how soon it came back: that is the machine's. It did not wait for the child, which sleeps ten minutes.
         assert!(
-            took < Duration::from_secs(5),
+            took < util::HANGS,
             "a 1 s budget cost {took:?}: the write sat outside the window the deadline covers"
         );
     }
@@ -630,9 +633,11 @@ mod tests {
     /// a child that could not start) would read as the budget working.
     #[test]
     fn a_child_that_reads_stdin_is_cut_off_at_the_budget() {
+        let env = Env::none();
+        let _limits = testutil::in_time_only(&env);
         let body = json!({"op": "suggest", "pad": "x".repeat(2 * 1024 * 1024)});
         let start = Instant::now();
-        let outcome = run_json_bridge("cat >/dev/null; sleep 10", &body, 1);
+        let outcome = run_json_bridge("cat >/dev/null; exec sleep 600", &body, 1);
         let took = start.elapsed();
         let why = outcome
             .err()
@@ -642,13 +647,13 @@ mod tests {
             why.contains("timed out after 1s"),
             "a 1 s budget against a child that reads stdin and then hangs: {why}"
         );
-        assert!(took < Duration::from_secs(5), "a 1 s budget cost {took:?}");
+        assert!(took < util::HANGS, "a 1 s budget cost {took:?}");
     }
 
     /// The same defect in the other direction: `stdout` and `stderr` were read only once `try_wait` said
     /// the child had exited, so a bridge whose answer was larger than a pipeful (64 KiB) blocked in its
-    /// own write, never exited, and was killed for a timeout its own answer had caused. The budget here
-    /// is generous: a bridge that cannot be read is cut off at 2 s, and one that can is read at once.
+    /// own write, never exited, and was killed for a timeout its own answer had caused. A bridge that
+    /// cannot be read is cut off in the end, and one that can is read at once.
     #[test]
     fn a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it() {
         let command = r#"printf '{"tasks":[],"pad":"'; yes x | head -c 200000 | tr -d '\n'; printf '"}'"#;

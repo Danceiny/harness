@@ -189,6 +189,7 @@ on_write = true              # 每条记录封存后立即镜像
 auto_reclaim = true          # give back processes, containers and worktrees once their session or time is over
 disk_percent = 90            # say so once when a disk harness works on is this full; 0 never does
 load_per_core = 2.0          # the same for the five-minute load per core
+memory_percent = 90          # the same for the memory in use, cached files not counted
 
 # --- lanes: tasks worked on in the background --------------------------------------------------
 [lanes]
@@ -678,7 +679,8 @@ command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) 
 | `HARNESS_UPDATE=off` | 不[自动升级](updates.zh-CN.md) |
 | `HARNESS_PROJECT` | 把这个目录当作项目，而不是从工作目录发现 |
 | `HARNESS_HUMAN_CHANNEL` | 由转发人的决定的聊天桥设置；只有名字列在 `[auth] channels` 中才被承认 |
-| `HARNESS_NOW` | 固定时钟（ISO 8601）——用于测试与回放 |
+| `HARNESS_NOW` | 固定时钟（ISO 8601）——用于测试与回放。固定的时钟上没有时间流逝：平时 git 答得慢就略去不写的内容，这时会等 git 答完，每次最多十分钟 |
+| `HARNESS_PATIENCE` | harness 等 git、等另一个 harness 进程放开的锁、等它启动的多数其他程序（如 `ps` 和你的通知命令）时，至少等这么多秒——用于测试，也用于忙到启动一次 `git` 就要好几秒的机器。不设置时，它们各有自己的时限，从半秒到一分钟，过了就不等答案继续往下走 |
 | `HARNESS_HOUSEKEEPING` | `off`：hook 不归还任何东西，也不检查磁盘和负载——用于测试和回放 |
 | `HARNESS_APPLICATIONS` | 查找应用包的位置（默认 `/Applications`）——席位把它指向空目录 |
 | `HARNESS_BIN` | Agent 插件启动器（`bin/harness`）在既不在 `install.sh` 位置也不在 `PATH` 上时，去哪里找二进制 |

@@ -43,6 +43,8 @@ fn run_python(python: &str, script: &Path) -> (bool, String) {
         .arg(script)
         .current_dir(root())
         .env("ECO02_HARNESS_BIN", root().join("target/debug/harness"))
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("python3 runs");
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();

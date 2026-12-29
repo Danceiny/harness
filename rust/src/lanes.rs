@@ -128,7 +128,7 @@ fn alive(lane: &Lane) -> bool {
 fn launching(lane: &Lane) -> bool {
     lane.pid == 0
         && util::parse_iso(&lane.created)
-            .is_ok_and(|made| (util::now() - made).num_seconds().unsigned_abs() < LAUNCH.as_secs())
+            .is_ok_and(|made| (util::now() - made).num_seconds().unsigned_abs() < util::patience(LAUNCH).as_secs())
 }
 
 // --- how it stands --------------------------------------------------------------------------------
@@ -342,7 +342,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
     let top = util::git_toplevel(&front).map(|top| util::realpath(&top)).unwrap_or_else(|| front.clone());
     let below = front.strip_prefix(&top).unwrap_or(Path::new("")).to_string_lossy().into_owned();
     route::resolve(&orders.role)?; // an unknown role is told here, not in a log
-    let _turn = util::locked(&paths::home().join("lane-start"), Duration::from_secs(60))?;
+    let _turn = util::locked(&paths::home().join("lane-start"), util::patience(Duration::from_secs(60)))?;
     let before = of(&task.id)?;
     if let Some(lane) = &before {
         if lane.phase != ENDED && (alive(lane) || launching(lane)) {
@@ -507,7 +507,7 @@ pub fn resume(project: &Project, task: &Task) -> Result<String> {
 /// Forget a lane that is not at work. Its worktree goes, unless it was given or holds anything uncommitted;
 /// the branch stays, and an open task goes back to the checkout the lane was started from.
 pub fn drop_lane(task_id: &str) -> Result<String> {
-    let _turn = util::locked(&paths::home().join("lane-start"), Duration::from_secs(60))?;
+    let _turn = util::locked(&paths::home().join("lane-start"), util::patience(Duration::from_secs(60)))?;
     let Some(lane) = of(task_id)? else {
         bail!("{task_id} has no lane");
     };
@@ -524,7 +524,7 @@ pub fn drop_lane(task_id: &str) -> Result<String> {
             bail!("worktree kept: {who}, {}", lane.worktree);
         }
         // One that says it ended is still leaving, for a moment.
-        let end = Instant::now() + Duration::from_secs(5);
+        let end = Instant::now() + util::patience(Duration::from_secs(5));
         while leftovers(task_id) && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -627,7 +627,7 @@ const FRONT_ONLY: [&str; 9] = [
 
 /// Wait until the lane's own process has written itself down.
 fn reported(task: &str) -> bool {
-    let until = Instant::now() + LAUNCH;
+    let until = Instant::now() + util::patience(LAUNCH);
     while Instant::now() < until {
         // One that is over already has started too: its process takes its number back.
         if of(task).ok().flatten().is_some_and(|lane| lane.pid != 0 || lane.phase == ENDED) {
@@ -660,7 +660,7 @@ impl Orca {
 
     fn call(&self, args: &[&str]) -> std::result::Result<(), String> {
         let argv = [&[self.program], args].concat();
-        let (code, out, err) = util::capture(&util::strings(&argv), Path::new("/"), Duration::from_secs(60), &[]);
+        let (code, out, err) = util::capture(&util::strings(&argv), Path::new("/"), util::patience(Duration::from_secs(60)), &[]);
         let said = if err.trim().is_empty() { out } else { err };
         (code == 0).then_some(()).ok_or_else(|| util::one_line(&said, 160))
     }

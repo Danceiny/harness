@@ -45,6 +45,7 @@ mod transcript_archive;
 mod followup;
 mod followup_team;
 mod followup_worker;
+mod footprint;
 pub mod formal;
 pub mod freeze;
 mod far;

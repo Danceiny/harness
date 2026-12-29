@@ -47,6 +47,9 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
   a hook stays quiet.
 - `harness gc` also deletes files of harness itself: the temporary ones a killed harness left before it could rename
   them ([how](../concepts.md#leases-and-reclamation)).
+- The answer of `harness gc` says what was given back in disk, memory and cores; `--dry-run` says what would be. A
+  registered process and everything below it is measured just before it is stopped, and counts when it is gone
+  afterwards. `harness gc --auto` adds nothing up: nobody sees its answer when a hook runs it.
 - Hooks register and reclaim without anybody asking, as the table shows. The work runs in the background as
   `harness gc --auto`; `[resources] auto_reclaim = false` turns it off.
 
@@ -56,7 +59,7 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
 | The session ends | What the hooks registered is given back in the background | The lease names this session |
 | A crash | The next hook of any session does it | The agent's process is gone |
 | Expiry or a closed task | Leases made by hand are given back as well, except paths and those with a cleanup command | The lease itself |
-| Disk or load above a limit | One warning, naming the task whose registered things hold most | The measured value |
+| Disk, load or memory above a limit | One warning, naming the task whose registered things hold most | The measured value |
 
 What cannot be proven is named as unknown and left alone. Process 1 and the ancestors of the running command are never
 signalled, whoever runs it.
@@ -73,6 +76,9 @@ The same in every agent tool that can pass the session id on, seen in live sessi
 | Reclaim in the background | Inside the hook | Stopping can take seconds. A hook may not |
 | Kept things say why | Force removal | Uncommitted work cannot be brought back |
 | Automatic leases do not hold a task open | The same gate as for leases by hand | A worktree would have to go before the work in it could be finished |
+| Memory is what exists only because the processes run: the proportional set size (PSS) without files on Linux, the physical footprint less what a family shares on macOS | Resident size (RSS), added up | RSS counts a shared page in every process, includes files the system can read again, and loses what was swapped out |
+| Cores are measured between two looks half a second apart | The percentage `ps` prints | That one is an average: over the whole life of the process on Linux, over up to a minute on macOS |
+| What could not be measured is left out, and `at least` says that there was more | An estimate | Nobody could check it |
 
 ### Failure modes
 
@@ -92,7 +98,8 @@ The same in every agent tool that can pass the session id on, seen in live sessi
 | Safety of deletion and signals | [leases.rs](../../rust/src/leases.rs) | `may_delete`, `stop_process`, `never_signalled`, `release_worktree` |
 | Process ancestry | [lineage.rs](../../rust/src/lineage.rs) | `ancestors`, `proc_stat`, `alive` |
 | The item that holds a task | [tasks.rs](../../rust/src/tasks.rs) | `held_for`, `forget_gone` |
-| The command | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`, `stale_sessions` |
+| The command | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`, `would_release`, `stale_sessions` |
+| What processes use, and what was given back | [footprint.rs](../../rust/src/footprint.rs) | `Meter`, `Reading`, `Tally`, `once` |
 | Naming what no lease covers | [gates.rs](../../rust/src/commands/gates.rs) | `unleased_worktrees`, `standing_checkout`, `say_unleased` |
 | After a command, at a stop and at the end of a session | [hooks.rs](../../rust/src/hooks.rs) | `note_started`, `note_left`, `session_end` |
 | The page's own list of worktree sites | [docs.rs](../../rust/tests/docs.rs) | `worktree_sites`, `the_h3_page_names_every_place_the_product_makes_a_worktree` |
@@ -155,6 +162,9 @@ around it, which is what the earlier reading matched.
 | `docker compose up -d` where one service of the project was up before the session | The service it made is gone; the older one still runs. Holds, real docker compose v5.8.1, with a stand-in |
 | A headless browser, a watcher and a dev server that forks, then the session ends | Every process below them is gone, the browser's helpers included; a dev server started outside still runs. Holds, with a stand-in |
 | A disk passes the limit twice in an hour | One warning |
+| Memory passes its limit | One warning, naming the task whose registered processes hold the most. Holds today |
+| `harness gc` stops a process with three children that share 64 MB | The shared memory counts once. Holds today |
+| Negative: `harness gc` gives back a container, or what an `other` lease held | No number for it; the sum says `at least`. Holds today |
 
 ### What was run
 
@@ -181,10 +191,24 @@ Codex 0.160.0 does it, both left the file seven times (of ten and of eleven); `h
 processes registered, the hook after a command took 15.5 seconds in 0.2.14 and 7.4 in the changed version, and with none
 7.2 and 5.0 (medians of six, turn by turn). It has ten, so on a machine this busy a hook can still run out of time.
 
+On 2026-12-29, on macOS 27.4 with 14 cores at load 36, `harness gc` stopped processes whose use was known. A process
+that wrote 1,200 MB and three forks that read it and wrote 150 MB each, 1,650 MB in all, came back as `1.6 GB of
+memory`; their RSS adds up to 4.7 GB. Three busy loops came back as 2.9 to 3.0 cores; by the processor time `ps` showed
+for the three seconds before, they were 2.8 to 2.9. Measuring added 0.49 s to a `gc` that needed 8 to 29 s to stop a
+family of 21 processes, and 0.44 s of that is the wait between the two looks. `--dry-run` was as quick as before for
+that family (medians 0.96 s and 1.15 s, 18 runs each in turn). With six worktrees it took half a second more (0.83 s and
+0.28 s, 38 runs each), because it now looks which of them hold uncommitted work. The golden cases had found a sum for a
+process that was kept: everything runs below process 1, and something else had ended just then. Now a process that may
+not be stopped counts for nothing. On Linux only the tests were run, by the hosted checks, no staged scene.
+
 ### What this cannot show
 
 Nobody has counted what real sessions leave behind, so the first measure has no baseline. A process that hides its origin
 looks the same as one that belongs to the human.
+
+The sum of `harness gc` is what the stopped processes held, not what is free afterwards: other programs take memory in
+the meantime. Memory shared with a process that goes on running counts in full on macOS and in proportion on Linux. That
+is rare: a program that is started anew shares nothing it wrote. What a container used is not measured.
 
 ## Open questions
 

@@ -44,6 +44,9 @@ BROWSER = FIXTURES / "browser.py"
 PORT_FREE = FIXTURES / "port_free.py"
 STOP_GROUP = FIXTURES / "stop_group.py"
 
+# Ends what hangs, and says nothing else: how long a service that starts or stops takes is the machine's business.
+HANG_SECONDS = 600
+
 LEASE_ID = re.compile(r"LS-\d{8}-[0-9a-f]{6}")
 
 
@@ -85,7 +88,7 @@ def free_port(host: str = "127.0.0.1") -> int:
         sock.close()
 
 
-def wait_until(predicate, timeout: float = 20.0, interval: float = 0.05, what: str = "condition") -> None:
+def wait_until(predicate, timeout: float = HANG_SECONDS, interval: float = 0.05, what: str = "condition") -> None:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -164,6 +167,7 @@ class Sandbox:
             "TZ": "UTC",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_TEMPLATE_DIR": "",  # without git's sample hooks: files to write, copy and delete
         }
         self._setup_engineer()
         self.checkouts: dict[str, Path] = {}

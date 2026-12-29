@@ -18,6 +18,83 @@ All notable changes to this project are recorded here. The format follows
   leaves the file, and Codex sends it at once: `harness gc` deletes such files when their process is gone and they are
   over an hour old. `harness gc --auto` does not (→ [concepts](docs/concepts.md#leases-and-reclamation)).
 
+- **The testing playbook names the refusal that proves nothing.** A test that takes "the command failed" as
+  "the command refused for the reason I meant" passes just as happily on a refusal about something else: a
+  test of mine accepted an exit code that came from `CLAUDECODE` being set, which says nothing about the
+  roster it was named for. The playbook's anti-patterns now carry `A refusal counted as the expected one →
+  assert the reason it gives, not that it failed`, beside its twin about an empty result read as proof of
+  absence. The page stays inside its 6000-byte budget, shown both ways: the longer wording I first wrote put
+  it at 6058 and `docs` went to 36 passed, 1 failed; at 5998 it is 37 passed, 0 failed. The gate: `unit tests: 2061 of 2061; parts: 117, 0 failed`.
+  - *This is not claiming* that a line was added for free. The page was at 5998 of 6000, so one line had to
+    go, and it is quoted verbatim in the pull request: `Weakening an assertion, adding a retry or a skip to
+    pass → fix the cause or report red`, whose rule is stated twice more on the same page, in step 8 and in
+    the checks.
+- **A lease whose cleanup command fails is given back once there is nothing left to give.** `harness
+  lease add --cleanup …` runs that command on release and, until now, nothing else: if the command
+  failed the lease stayed held until it expired, even for a directory that was already gone. A gate
+  worktree registered this way and then removed by hand left `gc` printing `KEPT worktree …: cleanup
+  … failed` and reclaiming nothing, beside a listing that already said `gone`. On a `path` or a
+  `worktree` lease, a failed cleanup is now followed by one question — is it still there? — and the
+  lease is released if it is not, saying so: `cleanup command failed, and nothing is there to give
+  back`. Probed both ways: red with the fallback switched off, green with it, and a lease whose
+  directory is still there is still refused in the same test. `unit tests: 2062 of 2062; parts: 117, 0 failed`.
+  - *This is not claiming* anything for a process or a container lease: whether one of those is gone
+    is not a question the filesystem settles, and neither kind is touched. Nor does harness delete
+    what the cleanup command was meant to deal with: while the path is there, a failed command still
+    holds the lease.
+- **Naming the file you are touching does not stop someone merging your pull request while you gate
+  it.** A session had named `rust/tests/team.rs` and was running the gate on its own pull request for
+  it when another merged that pull request, spending the first session's remaining six minutes on a
+  question already settled. The convention added yesterday now asks for the pull request's number
+  alongside the file, and leaves another session's named pull request to its author.
+- **The golden normalizer wrote the checkout's parent as `<REPO>`, so the gate's result depended on
+  where the checkout sat on disk.** `support::repo_dir` took two steps up from `CARGO_MANIFEST_DIR`,
+  which is `<checkout>/rust`, so one step was the checkout and the second was the directory holding
+  it. From `/home/user/harness` that is `/home/user`, which never appears in a case's output and cost
+  nothing. From a checkout at `/tmp/<name>` it is `/tmp`, and the leases cases name literal paths
+  under `$ROOT/tmp`: `<ROOT>/tmp/wt` normalized to `<ROOT><REPO>/wt` and five of the eighteen failed,
+  on `main`. Found by a session that put its gate worktree there, on the advice added here yesterday
+  to give the gate a worktree of its own. Probed both ways: at `/home/user/harness` 13 of 13 before
+  and after, at `/tmp/g1` 13 of 18 before and 13 of 13 after.
+  - *This is not claiming* that `<REPO>` was unused before. It was bound to a directory no case
+    names, so nothing noticed until a checkout's parent was a directory a case does name.
+- **The first gate run in a fresh worktree is a build, and timing against it invents a win.** The
+  rule added here to run the gate in a worktree of its own creates the trap: that first run builds
+  before any part starts, a cost the wall clock carries and no part's duration shows. Measured on
+  2026-12-29 on four cores: 349s with 104s of it build, then 263s, 256s and 261s with 10s. A
+  reordering of the gate's parts measured against that first run looked like 93s, 27%; measured
+  against the second it does nothing, because the gate already packs at 96% of a perfect split. The
+  reordering was not opened as a pull request. `CONTRIBUTING.md` now says to time from the second run.
+- Release notes now check the comparison against the preceding published version before publication. This prevents earlier pull requests from appearing again.
+- **When to inform and when to control, written down, with what was measured.** <!-- cli feature inform-or-control -->
+  [A page](docs/context.md) says which steps keep an approval (those that cannot be undone, or reach others at once),
+  which are judged by their result, what to do with the approvals there are, what to tell whoever does the rest, and
+  how to see that it was enough. `harness playbook context` is the one-page form an agent loads. Two experiments on
+  one owner's real decisions settled what went in. A page of project background gained 0.9 points (CTX-01; 90%
+  interval −9.3 to +12.0), the list of what the owner had decided before 5.0 (CTX-02; −12.5 to +22.5; −6.7 with a
+  stronger model). Neither reached the gain set before the run, so harness gets a field for neither. On the 17
+  questions without a precedent the list gained 7.4 (+1.5 to +14.7); that is a hint, not a finding.
+- **Agents are told to ask before they change real data in use, backup or not.** <!-- cli fix data-in-use-asks -->
+  The playbook `authorization` let an agent go on once a restore had been tried. While somebody is using the data it now
+  says to ask first (`data-loss`): they meet the damage before the restore does. Data nobody uses stays as it was. What
+  harness stops by itself has not changed: it [does not see](docs/authorization.md#what-it-does-not-catch) what a script
+  changes.
+- **A task that does not say why is named before the work starts.** <!-- cli feature missing-reason-named -->
+  Of 34 tasks opened in [one repository](https://github.com/Danceiny/gotry/pull/735) in eight days, 16 said why.
+  `harness brief` now shows the reason of the task in hand: its goal, else what makes it important or urgent, else the
+  reason of the task it is part of. Where there is nothing beyond the title, it says so, and asks for the owner's words
+  rather than an invented reason. The work order of `harness delegate` carries the same reason; without one it tells
+  the seat to take the way that is easier to undo. It also asks for a line `CHOSE` in the reply: what the order left
+  open and the seat decided. The contract and the skill show `--goal "<why>"` where a task is opened, and a goal counts
+  as the reason for `important`, unless it is the title once more.
+- **A mistake that comes back is not at once a missing check.** <!-- cli fix repeated-mistake-asks-first -->
+  The first question is whether the rule was in front of whoever made it. `harness lesson add --same`, the session
+  brief and `harness retro` used to ask for a check at once. If the rule was out of sight, they now say to write it
+  where the work starts. A check is for words that did not hold.
+- **The hints after `harness task new` name the task when it is not the one in hand.** <!-- cli fix hints-name-the-task -->
+  So does `harness dod list -t`. `harness task edit --why-important`, `harness dod add` and `harness task due` were
+  printed without an id: typed for a task that was only queued, they put its reason, its acceptance and its date on
+  another one.
 - **A removed member is refused whichever way it learns, and the test no longer demands one of them.**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` ended by asking a removed machine
   to open the forward again and requiring exit 0 from it. Both outcomes are the property the test is
@@ -45,6 +122,18 @@ All notable changes to this project are recorded here. The format follows
   check on a re-run. The check reads git history (`git show <dated>:<file>`), so it was never a
   function of the tree alone. `CONTRIBUTING.md` now says to run the gate in a worktree of its own.
   The red was not main's, and no finding was drawn from that run.
+- **`harness gc` says how much memory and processor it gave back, next to the disk.** <!-- cli feature gc-memory-and-cores -->
+  Two leftover programs held 2.8 GB and 7.2 of 14 cores, and the answer named only the disk. A registered process and
+  everything below it is now measured just before it is stopped, and the answer adds up what is really gone: `Reclaimed
+  1.1 GB of disk, 2.8 GB of memory and 7.2 cores.` Only what was measured is named, and `at least` says that there was
+  more. Memory that several processes share counts once, on macOS and on Linux
+  ([how it is counted](docs/concepts.md#leases-and-reclamation)). `harness gc --dry-run` says the same for what would go,
+  and names what would be kept, with the reason. The disk in the sum is what went: session records and what a cleanup
+  command took away are in it, what could not be removed is not.
+- **The notice about a shortage covers memory too.** <!-- cli feature memory-shortage-notice -->
+  At 90% in use (`[resources] memory_percent`, 0 turns it off) the next prompt says so once and names the task whose
+  registered processes hold the most. The cores it names are now measured over half a second on macOS too, where `ps`
+  gave an average over up to a minute.
 - **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
   `harness team server` and `harness team join` set up an EasyTier overlay network with a signed roster. Members send
   asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and
@@ -76,6 +165,46 @@ All notable changes to this project are recorded here. The format follows
   booked a lease without its task, `harness done` accepted a loosened `.harness/project.toml`, and a request for approval was filed
   a second time. The checkout is now read from git's own files, and the hook before `ls` starts no `git` at all. Where neither the
   files nor `git` can tell, a command ends with exit code 1 and `cannot tell which checkout … Nothing was done.`
+- **`make verify` gets through on a Mac whose security software looks at every file.**
+  On a 14-core company Mac, at a load of 35 to 77 from other work, the gate did not get to its end: after thirty minutes
+  79 of 133 parts were green and six were red. The cores stood idle meanwhile. Whatever makes, opens, renames or deletes
+  a file there, or starts a program, waits for the scanner, and fourteen processes of fourteen tests each queued up to
+  196 programs for it. Measured there: 14 programs at a time get 2.4 a second started, 42 get 6.0, 168 get 7.1, and each
+  of those waits 22 s instead of 6. So on a Mac with such software `scripts/rust-test.sh` runs two processes for each
+  core and two tests at once in each. Everywhere else it runs as it did. The tests also make fewer files: scratch
+  repositories go without sample hooks and upkeep, and `host_102`, `host_104`, `host_105`, `org_x1` and `org_x2` run
+  their suite once instead of once for each test. At a load of 32 to 78 all 164 parts now run in 23 minutes; the one
+  that was red was the formatter, over four files of this change, formatted since. *This is not a claim* that it always
+  fits into thirty minutes there: in an hour in which one operation on a small file took 66 ms at the median, it took
+  42.
+- **A time limit in a test ends what hangs, and says nothing about the product any more.** <!-- cli feature patience -->
+  `eco_02` gave a rehearsal 300 s that takes 137 s on its own, `judge` waited for a fact that harness leaves out when
+  git needs more than half a second, and `lanes` gave 180 s to lanes that were still going forward: on a busy machine
+  they were red with nothing wrong. Harness has such limits of its own for git, for a lock that another harness process
+  holds and for most other programs it starts, and goes on without the answer. `HARNESS_PATIENCE=<seconds>` is the least
+  that it waits for each of them. The gate sets it to ten minutes, and so does a clock that `HARNESS_NOW` pins, on which
+  no time passes.
+  The limits in the tests themselves now end only what hangs, and a test about a limit keeps it and says so. The tests
+  that changed were run with a git, or another program they wait for, made slow on purpose: red before, green now.
+- **No test reads the git configuration of whoever runs it, and the gate names the one that does.**
+  Where `core.hooksPath` pointed to a program that scans each commit, one commit in a scratch repository took 5.9 s
+  instead of 1.6 s; `submodule.recurse` turned a suite red that is green elsewhere. 33 of 97 test files kept their git
+  from it. Now all do, and `make verify` gives each part a configuration that has git write down who reads it: that
+  part is red, with the command and what started it. *This is not a claim* about a test that clears the environment and
+  brings a home directory of its own: the gate does not see its git, which finds only the system-wide file there.
+- **A push that git is too slow to explain no longer goes through in silence.** <!-- cli fix slow-git-push -->
+  The guard asks git which branch a bare `git push --force` goes to, and gives it three seconds. A git that took longer
+  read as a push of no branch, so on main the push went through without a word. No answer in time is now an answer of
+  its own: the branch is taken for a protected one, and of a push to another remote the guard says that it cannot tell
+  whose repository it goes to.
+- **`harness rsi reverify` has git write the two trees it compares.** <!-- cli fix reverify-trees -->
+  It unpacked a `git archive` with `tar` and then touched every file. The Mac above took 17 minutes over the 3005 files
+  of this repository that way; git itself, through an index of its own beside the directory, takes one second.
+- **A command opens fewer files.** <!-- cli fix fewer-file-opens -->
+  `/dev/null` was opened for each stream of each program harness starts, and `/dev/urandom` for each id. Nine everyday
+  commands now make 443 file operations together instead of 560.
+- **An org pack has two minutes to arrive, as a mirror and the exchange have.** <!-- cli fix org-pack-time -->
+  It had thirty seconds, and a slow machine was told that the pack could not be fetched.
 
 ## [0.2.17] - 2026-12-29
 - **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**

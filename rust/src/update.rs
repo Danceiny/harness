@@ -339,7 +339,7 @@ fn reported(binary: &Path) -> Result<Version> {
     let (code, out, err) = util::capture(
         &[binary.to_string_lossy().into_owned(), "version".to_string()],
         Path::new("/"),
-        Duration::from_secs(30),
+        util::patience(Duration::from_secs(30)),
         &[(INSIDE.to_string(), "1".to_string())],
     );
     match out.trim().strip_prefix("harness ").and_then(stable) {
@@ -551,7 +551,7 @@ fn update_now(install: &Install, asked: bool, say: &mut dyn FnMut(&str)) -> Resu
                 "--short".to_string(),
             ],
             &install.dir,
-            Duration::from_secs(30),
+            util::patience(Duration::from_secs(30)),
             &[(INSIDE.to_string(), "1".to_string())],
         );
         if code == 0 {

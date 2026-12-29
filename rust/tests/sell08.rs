@@ -39,6 +39,8 @@ fn the_sell08_trial_window_tests_hold() {
     let script = root().join("experiments/sell-08/test_sell08.py");
     let output = Command::new(&python)
         .arg(&script)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("python3 runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -109,6 +111,8 @@ fn the_sell08_replay_holds() {
         .arg("--upstream")
         .arg("fixture")
         .env("PATH", std::env::var("PATH").unwrap_or_default())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("sh runs");
     let stdout = String::from_utf8_lossy(&output.stdout);

@@ -33,9 +33,11 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 REPO = ROOT.parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.append(str(ROOT.parent))
 
 import cache  # noqa: E402
 import services  # noqa: E402
+from side_by_side import side_by_side  # noqa: E402
 
 BINARY = os.environ.get("HARNESS_BIN") or str(REPO / "target" / "debug" / "harness")
 
@@ -55,7 +57,7 @@ def free_port() -> int:
     return services.free_port()
 
 
-def wait_for(predicate, timeout: float = 20.0) -> bool:
+def wait_for(predicate, timeout: float = services.HANG_SECONDS) -> bool:
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -323,7 +325,7 @@ class LeaseSandboxTest(unittest.TestCase):
             self.assertIn("no dev lease owns it", str(caught.exception))
         finally:
             services.stop_process_group(squatter.pid)
-            squatter.wait(timeout=5)
+            squatter.wait(timeout=services.HANG_SECONDS)
         self.assertTrue(wait_for(lambda: not services.port_in_use(port)))
 
     def test_browser_profiles_and_cookies_are_isolated_by_task_checkout_and_environment(self):
@@ -613,8 +615,8 @@ class LeaseSandboxTest(unittest.TestCase):
         finally:
             services.stop_process_group(unregistered.pid)
             services.stop_process_group(other_sleeper.pid)
-            unregistered.wait(timeout=5)
-            other_sleeper.wait(timeout=5)
+            unregistered.wait(timeout=services.HANG_SECONDS)
+            other_sleeper.wait(timeout=services.HANG_SECONDS)
 
     def test_reclaim_in_one_project_does_not_touch_another_projects_lease(self):
         self.sandbox.checkout("checkout-b")
@@ -726,7 +728,7 @@ if __name__ == "__main__":
 
     runner = unittest.TextTestRunner(stream=sys.stdout, verbosity=2, resultclass=Result)
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
-    result = runner.run(suite)
+    result = runner.run(side_by_side(suite))
     total = result.testsRun
     skipped = len(result.skipped)
     passed = total - len(result.failures) - len(result.errors) - skipped

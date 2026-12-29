@@ -3,7 +3,8 @@
 //!
 //! The cases and their recorded results live in `tests/golden/`. One test per area, so a failure
 //! names the area. Every area runs with the rest of the suite: the binary is the product, and
-//! this is the proof that a change changed only what it meant to.
+//! this is the proof that a change changed only what it meant to. A case has a seat of its own, so the
+//! cases of an area run beside each other: `HARNESS_TEST_JOBS` of them in all, or one for each core.
 //!
 //! What the binary does differently from what was recorded on purpose is written down once, in
 //! `support::decided` — each difference with the decision behind it. Everything else is compared
@@ -16,6 +17,8 @@ mod support;
 
 use serde_json::Value;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Condvar, Mutex};
 use support::{compare, load_area, run_case, Case, Template};
 
 /// The rules both sides must agree on, as pairs the Python normalizer produced.
@@ -60,6 +63,60 @@ enum Verdict {
     Differs(String),
 }
 
+/// How many cases run at once, over all the areas: one for each core, or fewer where fewer jobs are asked for.
+fn at_once() -> usize {
+    let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get());
+    let jobs = std::env::var("HARNESS_TEST_JOBS")
+        .ok()
+        .and_then(|jobs| jobs.trim().parse().ok());
+    jobs.unwrap_or(cores).clamp(1, cores)
+}
+
+/// One of the places `at_once` counts, held while a case runs.
+struct Place;
+
+static TAKEN: Mutex<usize> = Mutex::new(0);
+static GIVEN_BACK: Condvar = Condvar::new();
+
+impl Place {
+    fn take() -> Place {
+        let mut taken = GIVEN_BACK
+            .wait_while(TAKEN.lock().unwrap(), |taken| *taken >= at_once())
+            .unwrap();
+        *taken += 1;
+        Place
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        *TAKEN.lock().unwrap() -= 1;
+        GIVEN_BACK.notify_one();
+    }
+}
+
+/// The verdict on every case, in the order of the corpus.
+fn verdicts(cases: &[Case], judge: impl Fn(&Case) -> Verdict + Sync) -> Vec<Verdict> {
+    let next = AtomicUsize::new(0);
+    let done: Mutex<Vec<(usize, Verdict)>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..at_once().min(cases.len()) {
+            scope.spawn(|| loop {
+                let place = Place::take();
+                let at = next.fetch_add(1, Ordering::Relaxed);
+                let Some(case) = cases.get(at) else { return };
+                let verdict = judge(case);
+                drop(place);
+                done.lock().unwrap().push((at, verdict));
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap();
+    done.sort_by_key(|(at, _)| *at);
+    assert_eq!(done.len(), cases.len(), "every case has a verdict");
+    done.into_iter().map(|(_, verdict)| verdict).collect()
+}
+
 /// Replays one area's cases against the harness binary and prints `golden <area>: …` at the end.
 fn replay(area: &str) {
     let bin = env!("CARGO_BIN_EXE_harness");
@@ -68,8 +125,9 @@ fn replay(area: &str) {
     let template = Template::build(bin);
     let mut accepted: Vec<(String, Value)> = Vec::new();
     let (mut pass, mut failures): (usize, Vec<String>) = (0, Vec::new());
-    for case in &cases {
-        match replay_case(&template, bin, case, &expected) {
+    let verdicts = verdicts(&cases, |case| replay_case(&template, bin, case, &expected));
+    for (case, verdict) in cases.iter().zip(verdicts) {
+        match verdict {
             Verdict::Same => pass += 1,
             Verdict::Accepted(entry) => accepted.push((case.id.clone(), entry)),
             Verdict::Differs(problem) => failures.push(format!("FAIL {}\n{}", case.id, problem)),

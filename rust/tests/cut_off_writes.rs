@@ -60,6 +60,7 @@ impl World {
             .args(args)
             .current_dir(self.0.join("repo"))
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", format!("{}:{path}", self.0.join("bin").display()))
             .env("HOME", self.0.join("user"))
             .env("HARNESS_HOME", self.0.join("home"))
@@ -321,11 +322,20 @@ fn gc_removes_what_a_killed_writer_left_and_nothing_else() {
             .unwrap();
     }
 
+    // They count in what is given back.
+    let adds_up = |said: &str, deleted: &str, reclaimed: &str| {
+        let deleted = format!("{deleted} 3 file(s) of writes that were cut off (");
+        let size = said
+            .split_once(&deleted)
+            .and_then(|(_, rest)| rest.split_once(')'));
+        let (size, _) = size.unwrap_or_else(|| panic!("{said}"));
+        assert!(
+            said.contains(&format!("{reclaimed} {size} of disk.")),
+            "{said}"
+        );
+    };
     let said = world.ok(&["gc", "--dry-run"]);
-    assert!(
-        said.contains("would delete 3 file(s) of writes that were cut off ("),
-        "{said}"
-    );
+    adds_up(&said, "would delete", "Would reclaim");
     world.ok(&["gc", "--auto"]); // what runs by itself leaves them to whoever runs `harness gc`
     assert!(
         left.iter().all(|path| path.exists()),
@@ -333,10 +343,7 @@ fn gc_removes_what_a_killed_writer_left_and_nothing_else() {
     );
 
     let said = world.ok(&["gc"]);
-    assert!(
-        said.contains("deleted 3 file(s) of writes that were cut off ("),
-        "{said}"
-    );
+    adds_up(&said, "deleted", "Reclaimed");
     assert!(!left.iter().any(|path| path.exists()), "{said}");
     for path in kept.iter().chain([&fresh]) {
         assert!(

@@ -134,7 +134,7 @@ pub fn inputs(root: &Path, config: Option<&ProjectConfig>) -> Inputs {
 /// command that cannot run, fails or times out is `Unknown` — which forces a miss.
 fn run_input_command(root: &Path, command: &str) -> (String, State) {
     let argv: Vec<String> = vec!["/bin/sh".to_string(), "-c".to_string(), command.to_string()];
-    let captured = util::capture_raw(&argv, root, INPUT_TIMEOUT, &[]);
+    let captured = util::capture_raw(&argv, root, util::patience(INPUT_TIMEOUT), &[]);
     let (code, out, _err) = captured.text();
     let token = format!("command\0{command}");
     if code == 0 {

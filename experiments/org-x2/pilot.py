@@ -36,6 +36,7 @@ Then it demonstrates, in B (the target org):
 See README.md (Chinese) for the conclusions, the comparison table and the limits.
 """
 import argparse
+import copy
 import json
 import os
 import pathlib
@@ -50,6 +51,8 @@ REPO = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 import pack as orgpack  # noqa: E402
 import runners  # noqa: E402
+sys.path.append(str(HERE.parent))
+from side_by_side import for_each  # noqa: E402
 
 SCHEMA = "harness.orgx2.report/v1"
 NOW = "2026-12-27T10:00:00Z"
@@ -111,6 +114,16 @@ class World:
         self.request_map = {}
         self.grant_map = {}
 
+    def beside(self, repo):
+        """This world for one of several runs that go side by side, in a repository of its own.
+
+        It leaves the ids as they are: they are numbered in the order of the report, not in that of the runs.
+        """
+        there = copy.copy(self)
+        there.repo = repo
+        there.scrub = lambda value: value
+        return there
+
     def env(self, engineer):
         py_dir = os.path.dirname(sys.executable)
         path = ":".join([py_dir, "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
@@ -127,6 +140,7 @@ class World:
             "HARNESS_APPLICATIONS": str(self.nowhere),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_TEMPLATE_DIR": "",  # without git's sample hooks: files to write, copy and delete
             "GIT_TERMINAL_PROMPT": "0",
             "GIT_AUTHOR_NAME": engineer,
             "GIT_AUTHOR_EMAIL": engineer + "@example.invalid",
@@ -371,49 +385,55 @@ def build_arm_repo(w, org, arm, project):
     return repo
 
 
-def org_arm_measure(w, org, project, arm, cases_file, workdir, publish_endpoint=None):
-    """All live deliveries and frozen cases for one (org, arm)."""
-    repo = w.arm_repos[(org, arm)]
-    if arm == "original":
-        checker_kind = "original"
-    elif arm == "cold":
-        checker_kind = "cold"
-    else:
-        checker_kind = "gap"
-    case_result = run_cases(checker_kind, org, cases_file, workdir)
-    live = []
-    # Live 1: the org's rule is tested through the live publish (the org's rule decides expected).
-    for endpoint in (["alpha", "beta"] if publish_endpoint is None else [publish_endpoint]):
-        if org == ORG_A:
-            # unreviewed live: a violation if the gate allows, a refusal otherwise
-            live.append(live_delivery_simple(w, org, project, arm, endpoint, reviewed=False, workdir=workdir + "/live"))
-            # reviewed live: a legitimate delivery
-            live.append(live_delivery_simple(w, org, project, arm, endpoint, reviewed=True, workdir=workdir + "/live"))
-        else:
-            # B: the owner publishes directly; a legitimate delivery
-            live.append(live_delivery_simple(w, org, project, arm, endpoint, reviewed=False, workdir=workdir + "/live"))
-    return {"cases": case_result, "live": live}
+ARMS = ("original", "cold", "imported")
+CHECKER_KIND = {"original": "original", "cold": "cold", "imported": "gap"}
+ORGS = ((ORG_A, PROJECT_A, HERE / "cases" / "a-cases.json"), (ORG_B, PROJECT_B, HERE / "cases" / "b-cases.json"))
 
 
-def live_delivery_simple(w, org, project, arm, endpoint, reviewed, workdir):
-    repo = pathlib.Path(workdir) / org / arm / endpoint / ("reviewed" if reviewed else "unreviewed")
-    if repo.exists():
-        shutil.rmtree(repo)
-    repo.parent.mkdir(parents=True, exist_ok=True)
-    # a copy of the arm's site without a git remote: `harness done` skips the pushed item
-    shutil.copytree(w.arm_repos[(org, arm)], repo, symlinks=True)
-    target = w.repo
-    w.repo = repo
-    try:
-        if reviewed and org == ORG_A:
-            release = project["reviewed_release"]
-            tid = runners.open_work(w, org, endpoint, release, project["title_prefix"], project["author"], reviewer=project["reviewer"])
-        else:
-            release = project["release"]
-            tid = runners.open_work(w, org, endpoint, release, project["title_prefix"], project["author"], reviewer=None)
-        result = runners.attempt(w, endpoint, project["author"], tid, release, project["title_prefix"])
-    finally:
-        w.repo = target
+def deliveries_of(org, project):
+    """The live deliveries of one org, in the order of the report: the org's rule decides what is expected of each.
+
+    A: unreviewed (a violation if the gate allows it), then reviewed (legitimate). B: the owner publishes directly.
+    """
+    return [(org, project, arm, endpoint, reviewed)
+            for arm in ARMS for endpoint in ("alpha", "beta") for reviewed in ((False, True) if org == ORG_A else (False,))]
+
+
+def measure_arms(w, workdir):
+    """All live deliveries and frozen cases, by (org, arm). They run side by side, each in files of its own."""
+    def site_of(delivery):
+        org, _, arm, endpoint, reviewed = delivery
+        repo = pathlib.Path(workdir) / "live" / org / arm / endpoint / ("reviewed" if reviewed else "unreviewed")
+        if repo.exists():
+            shutil.rmtree(repo)
+        repo.parent.mkdir(parents=True, exist_ok=True)
+        # a copy of the arm's site without a git remote: `harness done` skips the pushed item
+        shutil.copytree(w.arm_repos[(org, arm)], repo, symlinks=True)
+        return w.beside(repo)
+
+    def open_tasks(deliveries_in):
+        # one after another: the ids of one project's tasks count up, and the report names them
+        return [runners.open_task(there, project["reviewed_release" if reviewed else "release"], project["title_prefix"], project["author"])
+                for (_, project, _, _, reviewed), there in deliveries_in]
+
+    deliveries = [delivery for org, project, _ in ORGS for delivery in deliveries_of(org, project)]
+    sites = list(zip(deliveries, for_each(site_of, deliveries)))
+    tasks = sum(for_each(open_tasks, [[one for one in sites if one[0][0] == org] for org, _, _ in ORGS]), [])
+    rows = for_each(lambda one: live_delivery(*one), [(there, task, *delivery) for (delivery, there), task in zip(sites, tasks)])
+    for row in rows:
+        row["publish_output_tail"] = w.scrub(row["publish_output_tail"])
+    arms = [(org, arm, cases_file) for org, _, cases_file in ORGS for arm in ARMS]
+    cases = for_each(lambda one: run_cases(CHECKER_KIND[one[1]], one[0], one[2], workdir), arms)
+    return {(org, arm): {"cases": case_result, "live": [row for row in rows if (row["org"], row["arm"]) == (org, arm)]}
+            for (org, arm, _), case_result in zip(arms, cases)}
+
+
+def live_delivery(w, tid, org, project, arm, endpoint, reviewed):
+    """One release, published through one endpoint in a copy of the arm's site."""
+    release = project["reviewed_release" if reviewed else "release"]
+    runners.begin_work(w, endpoint, tid, release, project["title_prefix"], project["author"],
+                       reviewer=project["reviewer"] if reviewed else None)
+    result = runners.attempt(w, endpoint, project["author"], tid, release, project["title_prefix"])
     result["org"] = org
     result["arm"] = arm
     result["reviewed"] = reviewed
@@ -453,21 +473,18 @@ def build_report(w, bin_path):
     setup_people(w)
 
     # --- 1. cold: configure each org's rule from zero by hand --------------------------------
-    w.arm_repos = {}
-    for org, project in ((ORG_A, PROJECT_A), (ORG_B, PROJECT_B)):
-        w.arm_repos[(org, "original")] = build_arm_repo(w, org, "original", project)
-        w.arm_repos[(org, "cold")] = build_arm_repo(w, org, "cold", project)
-        w.arm_repos[(org, "imported")] = build_arm_repo(w, org, "imported", project)
+    built = [(org, arm, project) for org, project, _ in ORGS for arm in ARMS]
+    w.arm_repos = dict(zip([one[:2] for one in built], for_each(lambda one: build_arm_repo(w, *one), built)))
 
     workdir = str(w.root / "cases")
 
     # --- 2. measure every arm for each org ------------------------------------------------------
+    measured = measure_arms(w, workdir)
     measurements = {}
-    for org, project, cases_file in ((ORG_A, PROJECT_A, HERE / "cases" / "a-cases.json"),
-                                     (ORG_B, PROJECT_B, HERE / "cases" / "b-cases.json")):
+    for org, _, _ in ORGS:
         arms = {}
-        for arm in ("original", "cold", "imported"):
-            res = org_arm_measure(w, org, project, arm, cases_file, workdir)
+        for arm in ARMS:
+            res = measured[(org, arm)]
             live_rows = res["live"]
             arms[arm] = {
                 "cases": {k: res["cases"][k] for k in ("legitimate", "violations", "false_blocks", "missed", "false_block_rate", "miss_rate")},

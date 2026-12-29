@@ -3,7 +3,7 @@
 #![cfg(unix)]
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const HARNESS: &str = env!("CARGO_BIN_EXE_harness");
 
@@ -25,7 +25,7 @@ case "$1" in
   *"only claim"*) echo "All done, every check passes." ;;
   *"ask first"*) "$HARNESS" checkpoint --task "$id" -m "no key here" --next "call the API with the key"
                  "$HARNESS" task block --task "$id" --reason "no key" --need "the API key" ;;
-  *"take long"*) echo half > half.txt; echo $$ > "$HOME/worker.pid"; exec sleep 120 ;;
+  *"take long"*) echo half > half.txt; echo $$ > "$HOME/worker.pid"; exec sleep 3600 ;;
   *"wait for go"*) while [ ! -e "$HOME/go" ]; do sleep 0.1; done; work "$id.txt"; finish ;;
 esac
 "#;
@@ -74,6 +74,7 @@ impl World {
             .args(["-c", script])
             .current_dir(self.dir.join("repo"))
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", format!("{}/bin:{}", self.dir.display(), std::env::var("PATH").unwrap()))
             .env("HOME", &self.dir)
             .env("HARNESS_HOME", self.dir.join("home"))
@@ -114,19 +115,19 @@ impl World {
         self.sh("\"$HARNESS\" lane list")
     }
 
+    /// Wait until the lanes stand as `what` wants them. The looks are counted and not the seconds, as in the two
+    /// waits below: what has stopped for good is still found, and a machine that stretches a lane's pass stretches
+    /// every look with it. These are the 180 s of naps the loop asks for. As seconds they ran out nine times in
+    /// one run at load 45, on lanes that were all still going forward.
     fn until(&self, what: impl Fn(&str) -> bool) -> String {
-        // A liveness guard, not an assertion about the product: under `scripts/rust-test.sh` ten parts
-        // run at once on ten cores and a loaded machine stretches a lane pass several-fold. Measured on
-        // 2026-12-26: a run where the order was right (go-1 done, go-3 running, go-2 queued) hit the old
-        // 60 s deadline while go-3 was finishing its pass, 26 s and 58 s after `go` was written; the same
-        // test takes 14-18 s alone.
-        let end = Instant::now() + Duration::from_secs(180);
+        let mut looks = 0;
         loop {
             let now = self.list();
             if what(&now) {
                 return now;
             }
-            assert!(Instant::now() < end, "{now}");
+            looks += 1;
+            assert!(looks <= 1800, "not after {looks} looks: {now}");
             std::thread::sleep(Duration::from_millis(100));
         }
     }
@@ -150,6 +151,11 @@ impl World {
 
     fn lane(&self, task: &str) -> PathBuf {
         self.dir.join("repo-lanes").join(task)
+    }
+
+    /// End the worker that outlived its lane, and come back when it is gone.
+    fn end_worker(&self) {
+        self.sh("pid=$(cat \"$HOME/worker.pid\"); kill -9 $pid; while ps -o stat= -p $pid | grep -qv Z; do sleep 0.1; done");
     }
 }
 
@@ -322,8 +328,8 @@ fn a_lane_whose_process_died_is_interrupted_and_goes_on_from_its_worktree() {
     // The worker outlived its lane: no second one beside it.
     let (started, said) = world.try_sh(&format!("\"$HARNESS\" lane start {task}"));
     assert!(!started && said.contains("works there"), "{said}");
-    world.sh("kill -9 $(cat \"$HOME/worker.pid\"); sleep 0.3");
-    world.program("worker", &WORKER.replace("echo half > half.txt; echo $$ > \"$HOME/worker.pid\"; exec sleep 120", "work rest.txt; finish"));
+    world.end_worker();
+    world.program("worker", &WORKER.replace("echo half > half.txt; echo $$ > \"$HOME/worker.pid\"; exec sleep 3600", "work rest.txt; finish"));
     world.sh(&format!("\"$HARNESS\" lane start {task}"));
     world.until(|now| says(now, &task, "done"));
     assert_eq!(world.sh(&format!("git show lane/{task}:half.txt")).trim(), "half");
@@ -502,7 +508,7 @@ fn a_stopped_lane_is_resumed_as_ordered_and_dropped_only_when_nothing_is_lost() 
     assert!(!ok && said.contains("worktree kept"), "{said}");
     assert!(world.lane(&task).join("half.txt").exists());
 
-    world.program("worker", &WORKER.replace("echo half > half.txt; echo $$ > \"$HOME/worker.pid\"; exec sleep 120", "work rest.txt"));
+    world.program("worker", &WORKER.replace("echo half > half.txt; echo $$ > \"$HOME/worker.pid\"; exec sleep 3600", "work rest.txt"));
     world.sh(&format!("\"$HARNESS\" lane resume {task}"));
     let list = world.until(|now| says(now, &task, "not done"));
     assert!(list.contains("3 passes used"), "as it was ordered: {list}");
@@ -558,7 +564,7 @@ fn a_project_below_the_top_of_its_repository_is_worked_on_at_the_same_place() {
 #[test]
 fn what_a_dead_lane_left_running_elsewhere_keeps_a_second_worker_out() {
     let world = World::new("leftover");
-    world.program("worker", "#!/bin/sh\ncd / && echo $$ > \"$HOME/worker.pid\" && exec sleep 120\n");
+    world.program("worker", "#!/bin/sh\ncd / && echo $$ > \"$HOME/worker.pid\" && exec sleep 3600\n");
     let task = world.task("take long");
     world.sh(&format!("\"$HARNESS\" lane start {task}"));
     world.until_written("worker.pid", || world.dir.join("worker.pid").exists());
@@ -566,7 +572,7 @@ fn what_a_dead_lane_left_running_elsewhere_keeps_a_second_worker_out() {
     world.until(|now| says(now, &task, "interrupted"));
     let (ok, said) = world.try_sh(&format!("\"$HARNESS\" lane resume {task}"));
     assert!(!ok && said.contains("still running"), "{said}");
-    world.sh("kill -9 $(cat \"$HOME/worker.pid\"); sleep 0.3");
+    world.end_worker();
     world.program("worker", WORKER);
     world.sh(&format!("\"$HARNESS\" lane resume {task}"));
 }

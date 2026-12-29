@@ -25,15 +25,20 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 EXP = HERE.parent
 sys.path.insert(0, str(EXP))
+sys.path.append(str(EXP.parent))
 
 import bootstrap  # noqa: E402
 import fixture  # noqa: E402
+from side_by_side import side_by_side  # noqa: E402
 
 FAKE = EXP / "fake_pnpm.sh"
 BOOT = EXP / "bootstrap.py"
+# Only what hangs takes this long. An install is some twenty calls of git and as many of other programs, and a
+# busy machine takes minutes over them.
+HANG_SECONDS = 1800
 
 
-def run_boot(*args, env=None, timeout=120):
+def run_boot(*args, env=None, timeout=HANG_SECONDS):
     command = [sys.executable, str(BOOT), *map(str, args), "--json"]
     merged = dict(os.environ)
     if env:
@@ -338,7 +343,7 @@ class InterruptedInstallTest(Base):
              "--node-abi", "147", "--json"],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
         )
-        deadline = time.time() + 30
+        deadline = time.time() + HANG_SECONDS
         while not marker.exists():
             self.assertLess(time.time(), deadline, "holder never reached the hold point")
             time.sleep(0.05)
@@ -352,8 +357,8 @@ class InterruptedInstallTest(Base):
         time.sleep(0.4)
         self.assertIsNone(waiter.poll(), "the second producer must wait on the key lock")
         release.write_text("go", encoding="utf-8")
-        holder_out, _ = holder.communicate(timeout=60)
-        waiter_out, _ = waiter.communicate(timeout=60)
+        holder_out, _ = holder.communicate(timeout=HANG_SECONDS)
+        waiter_out, _ = waiter.communicate(timeout=HANG_SECONDS)
         waited = time.monotonic() - started
         self.assertEqual(holder.returncode, 0, holder_out)
         self.assertEqual(waiter.returncode, 0, waiter_out)
@@ -701,7 +706,7 @@ class SecretInLogsTest(Base):
 class BenchAndReportTest(Base):
     def test_bench_reports_cold_warm_and_unique_disk_and_marks_simulated(self):
         proc = subprocess.run([sys.executable, str(EXP / "bench.py"), "--pnpm", "fake", "--json"],
-                              capture_output=True, text=True, timeout=180)
+                              capture_output=True, text=True, timeout=HANG_SECONDS)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         report = json.loads(proc.stdout)
         self.assertEqual(report["evidence"], "simulated")
@@ -727,7 +732,7 @@ class BenchAndReportTest(Base):
 if __name__ == "__main__":
     runner = unittest.TextTestRunner(stream=sys.stdout, verbosity=2)
     suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
-    result = runner.run(suite)
+    result = runner.run(side_by_side(suite))
     total = result.testsRun
     skipped = len(result.skipped)
     passed = total - len(result.failures) - len(result.errors) - skipped

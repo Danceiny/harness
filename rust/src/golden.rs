@@ -548,6 +548,7 @@ impl World {
         command.env("HARNESS_APPLICATIONS", self.root.join("applications"));
         command.env("GIT_CONFIG_NOSYSTEM", "1");
         command.env("GIT_CONFIG_GLOBAL", "/dev/null");
+        command.env("GIT_TEMPLATE_DIR", ""); // no sample hooks: files to write and delete for each case
         command.env("GIT_TERMINAL_PROMPT", "0");
         command.env("GIT_AUTHOR_NAME", "Test");
         command.env("GIT_AUTHOR_EMAIL", "test@example.invalid");
@@ -639,12 +640,27 @@ impl Template {
             ));
         }
         let result = (|| -> Result<(), String> {
-            git(&base.join("proj"), &["init", "-q", "-b", "main", "."])?;
+            // Without git's templates: every case copies this seat, and would copy their sample hooks too.
+            git(
+                &base.join("proj"),
+                &["init", "-q", "--template=", "-b", "main", "."],
+            )?;
             fs::write(base.join("proj/app.txt"), "hello\n")
                 .map_err(|e| format!("cannot write app.txt: {e}"))?;
             git(&base.join("proj"), &["add", "-A"])?;
             git(&base.join("proj"), &["commit", "-q", "-m", "initial"])?;
-            git(&base, &["init", "-q", "--bare", "-b", "main", "remote.git"])?;
+            git(
+                &base,
+                &[
+                    "init",
+                    "-q",
+                    "--template=",
+                    "--bare",
+                    "-b",
+                    "main",
+                    "remote.git",
+                ],
+            )?;
             git(
                 &base.join("proj"),
                 &[
@@ -841,8 +857,10 @@ fn run_step(
             let mut command = world.command("/bin/sh", now);
             command.arg("-c").arg(script);
             apply_env(&mut command, step, &substitute);
-            command.stdin(Stdio::null());
-            command.stdout(Stdio::null()).stderr(Stdio::null());
+            command.stdin(crate::util::null());
+            command
+                .stdout(crate::util::null())
+                .stderr(crate::util::null());
             command.output().map_err(|e| format!("spawn: {}", e))?;
             return Ok(None);
         }
@@ -892,7 +910,7 @@ fn run_step(
             // stdin: a corpus command that reads stdin would otherwise block on an inherited pipe
             // and hang the whole run. The same rule is held by
             // `a_command_that_reads_stdin_gets_end_of_file_instead_of_hanging` in `evidence`.
-            command.stdin(Stdio::null());
+            command.stdin(crate::util::null());
             command.stdout(Stdio::piped());
             command.stderr(Stdio::piped());
             let output = command.output().map_err(|e| format!("spawn: {}", e))?;

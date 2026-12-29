@@ -39,7 +39,7 @@ a rule version ([#157](https://github.com/Danceiny/harness/issues/157),
   revert` remembers the evidence, so the same signal is not proposed twice.
 - **Changes to harness's own source** come in as candidates. `harness rsi reverify` builds the old and the new
   binary, runs hidden cases on both and answers accept, reject or insufficient evidence. It also exports the
-  base commit's `rust/tests/golden/` corpus (`git archive` from `source.base_sha`, never the candidate's copy)
+  base commit's `rust/tests/golden/` corpus (written out from `source.base_sha`, never the candidate's copy)
   and replays every case against the candidate binary (or an external binary named with `--candidate-bin`).
   The candidate declares the cases it means to change in `source.expected_changes` (ids or globs). A changed
   case not declared, or a declared case that did not change, is a reject that names the case ids; a case that

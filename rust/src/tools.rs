@@ -343,7 +343,7 @@ fn toolchain_problem(toolchain: &Toolchain) -> Option<String> {
     let (code, out, _) = util::capture(
         &util::strings(&["sh", "-c", &check]),
         &std::env::temp_dir(),
-        CHECK_TIMEOUT,
+        util::patience(CHECK_TIMEOUT),
         &[],
     );
     if code != 0 {

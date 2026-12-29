@@ -27,6 +27,7 @@ python3 "$HERE/tests/test_host104.py" 2>&1 | tee "$TESTS_OUT" | grep -E "^(ok - 
 TESTS_LINE="$(grep '^host104 tests: ' "$TESTS_OUT" | tail -1 || true)"
 if [ -z "$TESTS_LINE" ] || ! printf '%s' "$TESTS_LINE" | grep -qE 'host104 tests: ([0-9]+)/\1 passed'; then
   echo "host104-replay-failed reason=tests" >&2
+  cat "$TESTS_OUT" >&2
   exit 1
 fi
 

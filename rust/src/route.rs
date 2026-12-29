@@ -262,10 +262,13 @@ pub fn work_order(
         role_brief(role).to_string(),
         String::new(),
         "## Task".to_string(),
-        if task.goal.is_empty() {
-            task.title.clone()
-        } else {
-            format!("{} — {}", task.title, task.goal)
+        match tasks::reason(task) {
+            reason if reason.is_empty() => format!(
+                "{}\nWhy it matters: nothing beyond the title. Where two ways are open, take the one that is \
+                 easier to undo, and name it under CHOSE.",
+                task.title
+            ),
+            reason => format!("{} — {reason}", task.title),
         },
         String::new(),
         "## Do".to_string(),
@@ -298,6 +301,8 @@ pub fn work_order(
         "RESULT: done | partial | blocked".to_string(),
         "CHANGED: <files, workspace-relative>".to_string(),
         "EVIDENCE: <evidence ids, or commands with their outcome>".to_string(),
+        "CHOSE: <what the order left open and you decided: what, instead of what, how to undo it; `none` if nothing>"
+            .to_string(),
         "OPEN: <what is left, or what blocked you; `none` if nothing>".to_string(),
     ]);
     if matches!(state.mode, Mode::Blitz | Mode::Overdue) {
@@ -1083,6 +1088,29 @@ mod tests {
         let order = work_order(&project, &task, &target, "patch it").unwrap();
         assert!(order.contains("Time is short"), "{}", order);
         assert!(order.contains("due in 20m"), "{}", order);
+    }
+
+    #[test]
+    fn an_order_without_a_reason_says_so_and_what_to_do_about_it() {
+        let world = World::new("route-reason-");
+        let task = world.new_task("Hotfix", "", "3h", &["x"]);
+        let project = world.project();
+        let target = resolve("coder").unwrap();
+        let order = work_order(&project, &task, &target, "patch it").unwrap();
+        assert!(order.contains("Hotfix\nWhy it matters: nothing beyond the title."), "{order}");
+        assert!(order.contains("name it under CHOSE") && order.contains("\nCHOSE: <"), "{order}");
+        let mut known = task.clone();
+        known.why_important = "customers pay twice".to_string();
+        let order = work_order(&project, &known, &target, "patch it").unwrap();
+        assert!(order.contains("Hotfix — customers pay twice"), "{order}");
+        assert!(!order.contains("beyond the title"), "{order}");
+        // What the human asked for is longer than a title: all of it goes along.
+        let wanted = "Export every booking of the last quarter in the layout that the portal takes, one file a month";
+        let draft = crate::intake::draft(wanted, "the files are there", "a run", "").unwrap();
+        let cut = crate::intake::commit(&world.root, None, &draft, Some(false)).unwrap();
+        assert!(cut.title.ends_with('…'), "{}", cut.title);
+        let order = work_order(&project, &cut, &target, "patch it").unwrap();
+        assert!(order.contains(&format!("{} — {wanted}\n", cut.title)), "{order}");
     }
 
     #[test]

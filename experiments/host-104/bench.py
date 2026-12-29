@@ -126,7 +126,7 @@ def measure_idle_processes() -> dict:
             sandbox.cancel_task(task)
         sandbox.gc(checkout="checkout-a")
         services.wait_until(
-            lambda: not svc.idle_processes(checkout="checkout-a"), timeout=15, what="idle processes to stop"
+            lambda: not svc.idle_processes(checkout="checkout-a"), what="idle processes to stop"
         )
         after = svc.idle_processes(checkout="checkout-a")
         leases_after = len(sandbox.leases(checkout="checkout-a"))
@@ -164,10 +164,10 @@ def measure_crashed_reclaim() -> dict:
         port = server.extra["port"]
         before = 1 if services.listening(port) else 0
         os.kill(server.pid, signal.SIGKILL)
-        services.wait_until(lambda: not services.alive(server.pid), timeout=5, what="owner death")
+        services.wait_until(lambda: not services.alive(server.pid), what="owner death")
         orphaned = 1 if services.listening(port) else 0
         sandbox.gc(checkout="checkout-a")
-        services.wait_until(lambda: not services.listening(port), timeout=5, what="listener release")
+        services.wait_until(lambda: not services.listening(port), what="listener release")
         after = 1 if services.listening(port) else 0
         return {
             "kind": "measured",

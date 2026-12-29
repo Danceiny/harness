@@ -31,9 +31,10 @@ taste, and irreversible boundaries) and **high-layer seats** (`system` / `P7` / 
 
 1. **Build clear goals and strategy.** Name the core contradiction, the observable customer outcome,
    and explicit non-goals before writing code (`harness template context-brief`, `harness intake`).
-2. **Empower through Context, not Control.** Hand seats full context, constraints, trade-off rules,
-   and autonomy boundaries — never step-by-step micromanagement (`harness delegate`, `harness task fork`).
+2. **Empower through Context, not Control.** Hand seats what is already decided, the constraints, the
+   trade-off rules and their autonomy boundaries — never step-by-step micromanagement (`harness delegate`, `harness task fork`).
    Keep reversible choices autonomous and irreversible calls gated by scenario (`harness auth policy`).
+   What to tell, and how to see that it was enough: [When to inform, when to control](context.md).
 3. **Raise the bar and deliver real outcomes.** Separate activity from verified value. Turn on
    `[gates] interrogate_layers = ["system", "cross_org", "platform"]` (or `["2-2", "3-1", "3-2"]`)
    so high-leverage tasks cannot close without adversarial counterexample verification.

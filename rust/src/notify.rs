@@ -199,7 +199,7 @@ fn run_channel(
         }
         text
     });
-    let deadline = Instant::now() + Duration::from_secs(timeout);
+    let deadline = Instant::now() + util::patience(Duration::from_secs(timeout));
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
@@ -489,6 +489,7 @@ mod tests {
         let record = journal::tail(10, &["notify"], "").pop().unwrap();
         assert_eq!(record["channel_error"], "cannot open");
 
+        let _limits = crate::testutil::in_time_only(home.env());
         fs::write(
             &engineer_toml,
             "[notify]\ncommand = \"sleep 30\"\ntimeout_seconds = 1\n",

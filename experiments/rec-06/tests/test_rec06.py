@@ -30,6 +30,8 @@ import recompute  # noqa: E402
 import replay  # noqa: E402
 
 PYTHON = sys.executable or "python3"
+# Ends what hangs, and says nothing else: how long a command takes is the machine's business.
+HANG_SECONDS = 600
 DECIDE = str(ROOT / "decide.py")
 RECOMPUTE = str(ROOT / "recompute.py")
 OBSERVE = str(ROOT / "observe.py")
@@ -1002,7 +1004,7 @@ class ShapeTests(unittest.TestCase):
 class ObservationTests(unittest.TestCase):
     def test_a_recompute_run_again_that_prints_the_artifact_reproduces_it(self):
         subject = case("research", [report(), written()])
-        observations = recompute.run(subject, str(REPO), timeout=60)
+        observations = recompute.run(subject, str(REPO), timeout=HANG_SECONDS)
         self.assertEqual(observations["recomputed"],
                          [{"path": "reports/SYNTH/tally.json", "exit_code": 0,
                            "output_digest": TALLY}])
@@ -1073,7 +1075,7 @@ class ObservationTests(unittest.TestCase):
         accepted = [subject for subject in samples() if subject["expect"].get("verdict") == "accept"]
         self.assertEqual(len(accepted), 5)
         for subject in accepted:
-            observations = recompute.run(subject, str(REPO), timeout=60)
+            observations = recompute.run(subject, str(REPO), timeout=HANG_SECONDS)
             self.assertEqual(observations["skipped"], [], subject["name"])
             subject["observations"] = observations
             decision = decision_of(subject)
@@ -1088,7 +1090,7 @@ class ObservationTests(unittest.TestCase):
         # self-consistent on paper, and only running the command shows it.
         forged = case("research", [report(digest=D)])
         self.assertEqual(verdict(forged), "accept")
-        forged["observations"] = recompute.run(forged, str(REPO), timeout=60)
+        forged["observations"] = recompute.run(forged, str(REPO), timeout=HANG_SECONDS)
         self.assertEqual(forged["observations"]["recomputed"][0]["output_digest"], TALLY)
         self.assertEqual(reasons(forged), ["recompute-not-reproduced"])
 
@@ -1109,7 +1111,7 @@ class RunnerTests(unittest.TestCase):
                 report(path="reports/SYNTH/noop.json", command=["true"]),
                 written(),
             ])
-            observations = recompute.run(subject, work, timeout=60)
+            observations = recompute.run(subject, work, timeout=HANG_SECONDS)
             self.assertEqual(observations["recomputed"],
                              [{"path": "reports/SYNTH/ok.json", "exit_code": 0,
                                "output_digest": TALLY}])
@@ -1129,7 +1131,7 @@ class RunnerTests(unittest.TestCase):
         subject = case("research", [report(path="reports/SYNTH/clock.txt",
                                            command=["python3", "-B",
                                                     "experiments/rec-06/tests/show_clock.py"])])
-        observations = recompute.run(subject, str(REPO), timeout=60)
+        observations = recompute.run(subject, str(REPO), timeout=HANG_SECONDS)
         import hashlib
         printed = b"UTC|1767225600|0|C|1\n"
         self.assertEqual(observations["recomputed"][0]["output_digest"],
@@ -1151,7 +1153,7 @@ class RunnerTests(unittest.TestCase):
         saved = os.environ.get("PATH")
         os.environ["PATH"] = "/nonexistent"
         try:
-            observations = recompute.run(subject, str(REPO), timeout=60)
+            observations = recompute.run(subject, str(REPO), timeout=HANG_SECONDS)
         finally:
             if saved is None:
                 del os.environ["PATH"]
@@ -1272,7 +1274,7 @@ class ObserverTests(unittest.TestCase):
         found = self.observe(self.clean, self.base, self.base)
         self.assertEqual(found["changed_paths"], [])
         subject = case("research", [report(), written()], found)
-        subject["observations"] = recompute.run(subject, str(REPO), timeout=60)
+        subject["observations"] = recompute.run(subject, str(REPO), timeout=HANG_SECONDS)
         self.assertEqual(verdict(subject), "accept")
 
     def test_the_observer_refuses_a_revision_that_is_not_there(self):

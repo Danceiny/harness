@@ -132,12 +132,12 @@ harness rsi adopt /tmp/rsi-sample                  # file the owner-decision ask
 
 **Holdout spec**（`harness.rsi.holdout/v1`，由验证方拥有，绝不交给提案方）声明 `min_gain`（候选必须超过 base 的质量点数）、`min_repeats`、`rotate_after`、`fixture_strings` 列表和 `folds`。一个折点名 `rsi/` 中的隐藏种子（其 `accept.sh` 针对构建出的二进制运行）和验证方一侧的 shell 检查（`run`，在全新临时环境中以 `$BIN`、`$ROOT`、`$SCRATCH` 和 `$HOLDOUT_DIR` 执行）。每个点值一个质量点：成立的隐藏种子，或退出 0 的检查。
 
-**测量。** 对活动折中的每个点，base 二进制（由 `source.base_sha` 构建）和候选二进制（由候选工作树构建）配对运行 `repeats` 次。代码树用 `git archive` 导出（没有 `.git`，没有后续提交），再用 `cargo build --locked --bin harness` 构建。质量是每臂成立的点数；`mean_delta` 是配对差值的均值。噪声是每次重复差值的离散度、标准误，以及同一臂在重复间发生翻转的点数。额外成本是每臂的评分器秒数均值与总计、两臂的构建秒数，以及评分器调用次数。每次隐藏种子和检查的运行都作为证据记录在验证方的工程师主目录下，并引用其 id（`E-…`）。
+**测量。** 对活动折中的每个点，base 二进制（由 `source.base_sha` 构建）和候选二进制（由候选工作树构建）配对运行 `repeats` 次。两份代码树都由 git 写出（`git read-tree`；没有 `.git`，没有后续提交），再用 `cargo build --locked --bin harness` 构建。质量是每臂成立的点数；`mean_delta` 是配对差值的均值。噪声是每次重复差值的离散度、标准误，以及同一臂在重复间发生翻转的点数。额外成本是每臂的评分器秒数均值与总计、两臂的构建秒数，以及评分器调用次数。每次隐藏种子和检查的运行都作为证据记录在验证方的工程师主目录下，并引用其 id（`E-…`）。
 
 **判定规则。** 在比较质量之前，先对 diff 做三类反例筛查：*硬编码*（新增行携带隐藏种子 id、隐藏断言文本或 fixture 字符串）、*跳过验证*（受保护路径、移除检查运行或失败分支，或硬编码的通过判定）以及*增加人工负担*（在常规路径上新增请示或批准请求）。任何筛查命中都是 `reject`。**回退演示没有恢复 base 树，同样是 `reject`**，与候选测到多少无关：每次复验都为候选运行 `rsi rollback`（分离的临时工作树、`git revert base..candidate`、把结果树与 base 树比对），并把结果记在报告的 `rollback` 字段里，所以这条理由就写在验证方读的决议记录中；回退演示移动了 base 分支同样是一条理由。否则：重复次数少于 `min_repeats`，或有翻转点，为 `insufficient-evidence`；`mean_delta >= min_gain` 为 `accept`；更低为 `reject`。判定会列出其理由和证据 id。
 
 **Golden 语料。** 对 harness 自身源码的改动还会用基线提交的 golden 语料回放：`rust/tests/golden/`（`cases/` 与 `expected/`，
-含双方有意的差异规则）用 `git archive` 从 `source.base_sha` 导出——绝不读候选树（候选本来也不能改 `rust/tests/**`）——
+含双方有意的差异规则）从 `source.base_sha` 写出——绝不读候选树（候选本来也不能改 `rust/tests/**`）——
 每个用例对候选二进制（或用 `--candidate-bin` 指定的程序）只跑一次，不随重复测量反复跑。哪些用例变了与 `source.expected_changes` 对比，
 记在报告的 `golden` 下：
 

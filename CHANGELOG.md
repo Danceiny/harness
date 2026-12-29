@@ -7,6 +7,25 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The H3 page says where the product makes a worktree and when it leases it, and a test keeps the list honest (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `harness gc` now names the worktrees of its checkout that no lease covers, which raised the question the page could
+  not answer: of the worktrees harness itself makes, which are registered? Counted from `rust/src` outside test
+  modules, there are six places, and every scratch tree among them is leased — but two of them, `replay_one` in
+  `evolve/mod.rs` and `lane start` in `lanes.rs`, take the lease *after* `git worktree add` returns, where
+  `correct.rs`, `rsi_seeds.rs` and `rsi rollback` take it first and give it back if the add fails. The page lists all
+  six with what each makes and when its lease is taken, and `docs.rs` holds the list to the code:
+  `the_h3_page_names_every_place_the_product_makes_a_worktree` counts the sites and fails if the count changes or if
+  either language's page stops naming a file that makes one. Checked both ways: with `evolve/mod.rs` taken out of the
+  English page the test says `does not name evolve/mod.rs, which makes a worktree`, and with a seventh site added to
+  `rust/src` it says the places changed and prints them; it passes again with both undone.
+  **This is not a claim that anything was left behind.** The window at the two late-lease sites is between two calls
+  in one process; no test outside that process can see it, so it is an ordering argument and the page says so. Nothing
+  is known to have been left behind that way, and no code moved in this change. **It also corrects an earlier count of
+  mine**: a survey in this session said five sites and named three, having matched the message strings around the
+  call rather than its argument list, and so missed `correct.rs`, `rsi_seeds.rs` and `evolve/mod.rs` — two of which
+  are the ones that lease first. `make verify` is `unit tests: 2012 of 2012; parts: 113, 0 failed` on Linux. The two new tests are in
+  `rust/tests/docs.rs`, which the gate counts in `parts`, not in `unit tests`, so that line does not move.
+
 - **A failing `rec-08` replay now says why.** `replay.sh` prints the test summary through a filter that
   keeps four line prefixes, and a failing case's traceback is in the lines right after its `not ok -`,
   so the filter dropped it; the failure path's `tail -40` could not stand in, because a failure early in

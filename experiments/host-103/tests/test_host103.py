@@ -27,6 +27,9 @@ import sim  # noqa: E402
 
 BINARY = os.environ.get("HARNESS_BIN") or str(REPO / "target" / "debug" / "harness")
 
+# Ends what hangs, and says nothing else: how long a program takes is the machine's business.
+HANG_SECONDS = 600
+
 
 def trace(name: str) -> dict:
     return next(factory() for factory in sim.TRACES if factory()["name"] == name)
@@ -391,7 +394,7 @@ class BinaryParityTest(unittest.TestCase):
         if extra:
             env.update(extra)
         return subprocess.run(
-            [BINARY] + list(args), capture_output=True, text=True, cwd=str(root), env=env, timeout=30
+            [BINARY] + list(args), capture_output=True, text=True, cwd=str(root), env=env, timeout=HANG_SECONDS
         )
 
     def test_binary_pressure_fixture_hysteresis(self):
@@ -433,7 +436,7 @@ class BinaryParityTest(unittest.TestCase):
             self.skipTest("no HARNESS_BIN at %s" % BINARY)
         with tempfile.TemporaryDirectory(prefix="host103-help-") as tmp:
             proc = subprocess.run(
-                [BINARY, "resource", "run", "--help"], capture_output=True, text=True, timeout=30
+                [BINARY, "resource", "run", "--help"], capture_output=True, text=True, timeout=HANG_SECONDS
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             for flag in ("--priority", "--interactive", "--parent", "--task"):

@@ -468,7 +468,7 @@ impl Line {
 /// that it has not named in the last month and that no open task has in hand. A clone git cannot date stays
 /// silent; a git cut off by the budget stays silent too, but does not spend the day's look on it.
 pub fn brief_line(project: &Project) -> Option<Line> {
-    brief_line_with(project, BRIEF)
+    brief_line_with(project, util::patience(BRIEF))
 }
 
 /// The brief's upkeep line, with the budget the look is given. The budget is a parameter so a test can

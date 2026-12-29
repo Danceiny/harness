@@ -598,9 +598,10 @@ impl Link {
 }
 
 pub(crate) fn patient(stream: &TcpStream) -> Result<()> {
+    let wait = util::patience(WAIT);
     stream.set_nonblocking(false).map_err(failed)?;
-    stream.set_read_timeout(Some(WAIT)).map_err(failed)?;
-    stream.set_write_timeout(Some(WAIT)).map_err(failed)
+    stream.set_read_timeout(Some(wait)).map_err(failed)?;
+    stream.set_write_timeout(Some(wait)).map_err(failed)
 }
 
 /// The three messages of the handshake, from either end. `known` says whether the other side's key may go on: it

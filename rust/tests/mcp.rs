@@ -19,6 +19,7 @@ impl World {
                 .args(args)
                 .current_dir(world.repo())
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
                 .status()
                 .unwrap()
                 .success());
@@ -39,11 +40,13 @@ impl World {
             .args(args)
             .current_dir(at)
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap());
         command
             .env("HOME", self.0.join("user"))
             .env("HARNESS_HOME", self.0.join("home"))
-            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1");
         command
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .stdin(Stdio::piped())

@@ -21,6 +21,7 @@ fn closing_a_task_survives_an_index_command_that_does_not_read() {
             .args(args)
             .current_dir(&repo)
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", &base.0)
             .env("HARNESS_HOME", base.0.join("home"))

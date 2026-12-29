@@ -70,9 +70,7 @@ fn paired(a: &Machine, b: &Machine) {
     let home = a.0.clone();
     let code = new_code().unwrap();
     let shown = code.clone();
-    let waiting = std::thread::spawn(move || {
-        pair(&listener, &home, &shown, "laptop", Duration::from_secs(20))
-    });
+    let waiting = std::thread::spawn(move || pair(&listener, &home, &shown, "laptop", util::HANGS));
     // As a human types it.
     let typed = code.to_lowercase().replace('-', " ");
     assert_eq!(join(&b.0, at, &typed, "desk").unwrap().name, "laptop");
@@ -271,7 +269,7 @@ fn two_serving_machines_converge_with_nobody_typing_anything() {
             )
         });
     }
-    let end = Instant::now() + Duration::from_secs(15);
+    let end = Instant::now() + util::HANGS;
     while (a.knows().len() < 2 || b.knows().len() < 2) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(100));
     }

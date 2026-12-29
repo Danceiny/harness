@@ -59,6 +59,7 @@ impl World {
         let path = format!("{}:{}", self.base.join("bin").display(), std::env::var("PATH").unwrap());
         command
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", path)
             .env("HOME", self.base.join("home"))
             .env("HARNESS_HOME", self.base.join("engineer"))

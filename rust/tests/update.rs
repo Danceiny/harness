@@ -151,10 +151,13 @@ impl World {
             .current_dir(&self.base)
             .stdin(std::process::Stdio::null())
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.base.join("home"))
             .env("HARNESS_HOME", self.base.join("home/.harness"))
             .env("HARNESS_REPO", &self.url)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .envs(more.iter().copied())
             .output()
             .unwrap()
@@ -182,8 +185,9 @@ impl World {
     }
 }
 
+/// The limit ends what hangs: how long an update takes is the machine's business.
 fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
-    let until = Instant::now() + Duration::from_secs(30);
+    let until = Instant::now() + Duration::from_secs(600);
     while !ready() {
         assert!(Instant::now() < until, "never: {what}");
         std::thread::sleep(Duration::from_millis(20));
@@ -332,12 +336,12 @@ fn what_changed_is_said_once_and_to_the_person() {
 /// The machine of one engineer, joined to the repository between machines.
 fn joined(name: &str, between: &Path) -> World {
     let world = World::new(name, "release");
-    let off = [("HARNESS_UPDATE", "off"), ("GIT_CONFIG_GLOBAL", "/dev/null"), ("CLAUDECODE", "1")];
+    let off = [("HARNESS_UPDATE", "off"), ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_CONFIG_NOSYSTEM", "1"), ("CLAUDECODE", "1")];
     let run = |args: &[&str]| {
         let out = world.run(args, &off);
         assert!(out.status.success(), "{args:?}\n{}", String::from_utf8_lossy(&out.stderr));
     };
-    assert!(Command::new("git").args(["init", "-q"]).current_dir(&world.base).status().unwrap().success());
+    assert!(Command::new("git").args(["init", "-q"]).current_dir(&world.base).envs(off).status().unwrap().success());
     run(&["setup", "--name", name]);
     run(&["init", "--verify", "true", "--id", "demo"]);
     let mut hook = Command::new(world.base.join("inst/bin/harness"))
@@ -364,7 +368,7 @@ fn a_machine_that_waits_installs_what_the_first_one_vouches_for() {
     std::fs::create_dir_all(&base).unwrap();
     let git = |args: &[&str]| {
         let who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
-        assert!(Command::new("git").args(who).args(args).current_dir(&base).status().unwrap().success(), "{args:?}");
+        assert!(Command::new("git").args(who).args(args).current_dir(&base).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success(), "{args:?}");
     };
     git(&["init", "-q", "--bare", "-b", "main", "between.git"]);
     let between = base.join("between.git").canonicalize().unwrap();

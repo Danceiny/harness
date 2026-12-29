@@ -106,7 +106,7 @@ fn table() -> Table {
     let (_, text, _) = util::capture(
         &util::strings(&["ps", "-axwwE", "-o", "pid=,ppid=,pgid=,command="]),
         Path::new("/"),
-        Duration::from_secs(5),
+        util::patience(Duration::from_secs(5)),
         &[],
     );
     text.lines().filter_map(ps_line).map(|found| (found.pid, found)).collect()
@@ -482,7 +482,7 @@ fn compose_started(up: &ComposeUp, began: Option<&util::Moment>) -> (Vec<String>
     };
     let mut ps = up.argv.clone();
     ps.extend(util::strings(&["ps", "--all", "--quiet"]));
-    let (code, out, err) = util::capture(&ps, &up.cwd, Duration::from_secs(20), &up.env);
+    let (code, out, err) = util::capture(&ps, &up.cwd, util::patience(Duration::from_secs(20)), &up.env);
     if code != 0 {
         return unknown(&util::one_line(&err, 120));
     }
@@ -496,7 +496,7 @@ fn compose_started(up: &ComposeUp, began: Option<&util::Moment>) -> (Vec<String>
     }
     inspect.extend(util::strings(&["inspect", "--format", "{{.Id}} {{.Created}} {{index .Config.Labels \"com.docker.compose.project.working_dir\"}}"]));
     inspect.extend(ids.iter().map(|id| id.to_string()));
-    let (code, out, err) = util::capture(&inspect, &up.cwd, Duration::from_secs(20), &[]);
+    let (code, out, err) = util::capture(&inspect, &up.cwd, util::patience(Duration::from_secs(20)), &[]);
     if code != 0 {
         return unknown(&util::one_line(&err, 120));
     }
@@ -664,7 +664,7 @@ fn working_directories() -> Vec<(u32, PathBuf)> {
     let (_, text, _) = util::capture(
         &util::strings(&["lsof", "-w", "-d", "cwd", "-Fpn"]),
         Path::new("/"),
-        Duration::from_secs(20),
+        util::patience(Duration::from_secs(20)),
         &[],
     );
     let (mut pid, mut out) = (0, Vec::new());
@@ -1182,7 +1182,7 @@ mod tests {
         let tree = world.worktree("stood");
         world.command("git worktree add -b stood ../stood");
         leases::end_session("S1").unwrap();
-        let mut someone = std::process::Command::new("sleep").arg("60").current_dir(&tree).spawn().unwrap();
+        let mut someone = std::process::Command::new("sleep").arg("3600").current_dir(&tree).spawn().unwrap();
         let lines = world.run().join("\n");
         someone.kill().unwrap();
         someone.wait().unwrap();
@@ -1245,14 +1245,21 @@ mod tests {
     fn a_process_left_behind_is_registered_and_stopped_when_its_session_ends() {
         let world = world("reclaim-process-");
         let start = |session: &str, before: &str| -> u32 {
-            let line = format!("{before} sleep 60 >/dev/null 2>&1 & echo $!");
+            let line = format!("{before} sleep 3600 >/dev/null 2>&1 & echo $!");
             let env = vec![("HARNESS_SESSION".to_string(), session.to_string())];
             let (_, out, _) =
                 util::capture(&util::strings(&["sh", "-c", &line]), &std::env::temp_dir(), util::GIT_TIMEOUT, &env);
             out.trim().parse().unwrap()
         };
         let (mine, other, daemon) = (start("S1", "nohup"), start("S2", "nohup"), start("S1", "setsid"));
-        std::thread::sleep(Duration::from_millis(300)); // until each is the program it was started for
+        // Each is a shell until it has become the program it was started for.
+        let until = std::time::Instant::now() + util::HANGS;
+        for pid in [mine, other, daemon] {
+            let name = || std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+            while name().trim() != "sleep" && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
         let made = note_processes(&world.owner("S1"), false).unwrap();
         let pids: Vec<&str> = made.iter().map(|lease| lease.reference.as_str()).collect();
         assert_eq!(pids, [mine.to_string()], "not the other session's, not the daemon");

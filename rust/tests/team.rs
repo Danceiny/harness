@@ -9,6 +9,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use harness::team::{self, features, node, Envelope, State};
+use harness::util::HANGS;
 use serde_json::{json, Value};
 
 struct World(PathBuf);
@@ -60,7 +61,7 @@ fn port() -> u16 {
 }
 
 fn until(what: &str, mut done: impl FnMut() -> bool) {
-    let end = Instant::now() + Duration::from_secs(60);
+    let end = Instant::now() + HANGS;
     while !done() {
         assert!(Instant::now() < end, "waited for {what}");
         std::thread::sleep(Duration::from_millis(100));
@@ -96,6 +97,7 @@ impl Machine {
             .args(args)
             .current_dir(self.repo())
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .status()
             .unwrap();
         assert!(done.success(), "{args:?}");
@@ -107,6 +109,7 @@ impl Machine {
             .args(args)
             .current_dir(self.repo())
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.at.join("user"))
             .env("HARNESS_HOME", self.at.join("home"))
@@ -368,9 +371,7 @@ fn asks_and_replies_cross_machines_even_without_the_server() {
         .write_all(&(kind.len() as u16).to_be_bytes())
         .unwrap();
     stream.write_all(kind).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
+    stream.set_read_timeout(Some(HANGS)).unwrap();
     let mut byte = [0u8; 1];
     assert!(matches!(stream.read(&mut byte), Ok(0) | Err(_)));
 
@@ -683,9 +684,7 @@ fn a_named_service_is_reached_by_named_members_only() {
             TcpStream::connect(("127.0.0.1", local)).is_ok()
         });
         let mut stream = TcpStream::connect(("127.0.0.1", local)).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
+        stream.set_read_timeout(Some(HANGS)).unwrap();
         let mut text = String::new();
         let _ = stream.read_to_string(&mut text);
         text
@@ -708,9 +707,7 @@ fn a_named_service_is_reached_by_named_members_only() {
             TcpStream::connect(("127.0.0.1", local)).is_ok()
         });
         let mut stream = TcpStream::connect(("127.0.0.1", local)).unwrap();
-        stream
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap();
+        stream.set_read_timeout(Some(HANGS)).unwrap();
         let mut text = String::new();
         let _ = stream.read_to_string(&mut text);
         assert_eq!(text, "", "a removed member still read the service");

@@ -94,7 +94,7 @@ cargo test --manifest-path rust/Cargo.toml --test org_x1
 `replay.sh` 末行可断言：
 
 ```text
-orgx1-replay-ok tests=37/37 exported=4 excluded=51 imported_ok=true idempotent=true tamper_refused=true
+orgx1-replay-ok tests=38/38 exported=4 excluded=51 imported_ok=true idempotent=true tamper_refused=true
 ```
 
 单步命令（离线）：
@@ -115,7 +115,7 @@ python3 experiments/org-x1/pack.py state --workspace <空白工作区>
 | `fixture_org.py` | 无二进制也能用的合成 org home 与 pack 源素材 |
 | `fixtures/pack/` | 已批准复用的 4 个资产 + 1 个未批准草稿 |
 | `fixtures/org/` | 默认排除的非资产样例：客户、凭据、授权、旧通过结论、原始日志、私有文档 |
-| `tests/test_org_x1.py` | 37 个自动测试 |
+| `tests/test_org_x1.py` | 38 个自动测试 |
 | `replay.sh` | 一条复跑命令，末行可断言；`ORGX1_OUT=<dir>` 时与已提交的 `results/` 比对 |
 | `results/report.json`、`report.md` | 记录运行（已脱敏：无机器路径、无随机 id） |
 | `../../rust/tests/org_x1.rs` | 接入 `make verify` 的 Rust 集成测试（记录运行断言 + 复跑 Python 套件 + 复跑 `replay.sh`） |

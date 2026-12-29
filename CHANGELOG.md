@@ -22,6 +22,20 @@ All notable changes to this project are recorded here. The format follows
     45 clean runs are ordinary when roughly one run in 40 fails.
   - *This is not claiming* the other sixteen waits in the file. They still say only what they waited for, and
     converting one costs a reader nothing until it fails, so they are left until one does.
+- **The memory test now has the shell say how much it ended up holding.** <!-- test memory-test-says-what-the-shell-holds -->
+  `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` was red on the macOS runner of the
+  merge of #644: the shell that is meant to hold about 21 MB was measured at 1,101,824 bytes, with
+  `unmeasured: false`, and the failure said only the reading. Two very different faults have that shape —
+  the shell never held the data, or the meter under-reports — and the message could not tell them apart.
+  The shell now prints the length of what it holds, the test reads that line before it measures, and it
+  fails there with that length if the shell is holding nothing. The reading's own failure quotes the length
+  too. On this Linux machine the same shell holds 21,950,464 bytes over three runs, so the premise is sound
+  here. Probed both ways: with a shell told to hold nothing, `the shell holds 0 bytes, so there is nothing
+  to measure`; restored, green. `unit tests: 2137 of 2137; parts: 125, 0 failed`.
+  - *This is not claiming* that the macOS failure is fixed, or that its cause is known. Nothing in the
+    measurement changed. This only makes the next macOS red say which half of the test is at fault.
+  - *This is not claiming* that the macOS reading was wrong. It may be right about a shell that held nothing.
+    That is the question the new line answers, and it cannot be answered from this machine.
 - **On an Intel Mac, the memory a process holds is no longer undercounted.** <!-- cli fix intel-mac-memory -->
   With macOS 15 on Intel, the footprint the system reports left out memory that only one process still maps,
   such as a shell's large variable: 20 MB of it read as under 1 MB. `harness gc` and the notice about a
@@ -43,6 +57,7 @@ All notable changes to this project are recorded here. The format follows
     an empty answer, and each is its own question; only the force-push guard is changed here.
   - *This is not claiming* that a slow git is now harmless. The guard asks more often while git is slow,
     which is the direction an irreversible action should fail in, and that is the trade.
+- Registered Codex hosts can present complete intercepted commands. Approval prompts prefer the current client and explain malformed chat replies and retry deadlines.
 - **`harness --help` left out `desktop-team`, and two new test files cleared the environment without
   handing the patience on.** Both were red on `main`: `docs` held the overview to the command line
   and `gate_git_config` holds every test that calls `.env_clear()` to also set `HARNESS_PATIENCE`.
@@ -53,6 +68,18 @@ All notable changes to this project are recorded here. The format follows
   Every session starts with a brief. On a busy Mac one leased checkout of 3,823 files made it 20 seconds instead
   of half a second. The check of what a task still holds did the same, and so did `harness gc` and `harness
   doctor` for leases that are not due. A size is added up only where it is shown now.
+
+- **A gate that has died no longer holds its place slot because another program was given its pid.** <!-- cli fix slot-of-a-reused-pid -->
+  The slots knew a holder by its number alone. On one machine a gate that was gone for two days still held one of two
+  slots: the number had gone to a desktop program, and every other gate of that repository shared what was left. A
+  holder now writes down when it and its gate started, and one with the number and another start is somebody else.
+  What an older harness wrote needs no repair by hand: a process that started after the slot was taken did not take it,
+  and a process group with the number of its gate counts for one day after that. The line for `harness resource run`
+  had the same fault, and worse: a job that was killed while it waited could stand ahead of every later job on the
+  machine for as long as another program had its number. So had the claim on a check that is running, up to its
+  timeout. Where the system does not say when a process started, the number still decides. A gate that runs on after
+  its harness was killed keeps its slot, as before. New is that a harness which such a gate starts runs under that
+  slot. It used to wait for the slot that its own gate held, or to take a second one.
 
 - **A test repository built outside the serial lock now says so.** Three of the four cases today
   that were quick and steady alone and red in company had one shape: a case holding the lock

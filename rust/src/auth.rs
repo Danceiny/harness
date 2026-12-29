@@ -2419,6 +2419,38 @@ fn when(text: Option<&Value>) -> Option<util::Moment> {
     util::parse_iso(text).ok()
 }
 
+fn approval_ttl(request: &Value, cfg: &AuthConfig) -> chrono::TimeDelta {
+    let hours = if cfg.approval_ttl_hours == 0 {
+        4
+    } else {
+        cfg.approval_ttl_hours
+    };
+    let ttl = chrono::TimeDelta::hours(hours);
+    if red(request) {
+        ttl.min(chrono::TimeDelta::minutes(RED_APPROVAL_MINUTES))
+    } else {
+        ttl
+    }
+}
+
+/// Read the original decision time. Looking up a receipt never renews it.
+pub fn approval_deadline(request: &Value) -> Option<String> {
+    if request["state"] != "approved" {
+        return None;
+    }
+    let decided = when(request.get("decided")).or_else(|| when(request.get("created")))?;
+    decided
+        .checked_add_signed(approval_ttl(request, &settings()))
+        .map(util::iso)
+}
+
+pub fn retry_guidance(request: &Value) -> String {
+    let deadline = approval_deadline(request)
+        .map(|time| format!(" This approval expires at {time}."))
+        .unwrap_or_default();
+    format!("Retry the exact action once now in the original checkout.{deadline}")
+}
+
 fn normalise(state: &mut Value) -> Result<()> {
     check(state)?;
     let moment = util::now();
@@ -2427,11 +2459,6 @@ fn normalise(state: &mut Value) -> Result<()> {
         24
     } else {
         cfg.request_ttl_hours
-    });
-    let approval_ttl = chrono::TimeDelta::hours(if cfg.approval_ttl_hours == 0 {
-        4
-    } else {
-        cfg.approval_ttl_hours
     });
     let keep = chrono::TimeDelta::days(REQUEST_KEEP_DAYS);
     let idents: Vec<String> = state
@@ -2451,12 +2478,7 @@ fn normalise(state: &mut Value) -> Result<()> {
                 request["decided"] = Value::String(util::iso(moment));
             } else if state_name == "approved" {
                 let decided = when(request.get("decided")).unwrap_or(created);
-                let ttl = if red(request) {
-                    approval_ttl.min(chrono::TimeDelta::minutes(RED_APPROVAL_MINUTES))
-                } else {
-                    approval_ttl
-                };
-                if moment - decided > ttl {
+                if moment - decided > approval_ttl(request, &cfg) {
                     request["state"] = Value::String("expired".into());
                 }
             }
@@ -8520,6 +8542,26 @@ mod tests {
     }
 
     #[test]
+    fn with_counting_disabled_the_human_can_still_remember_just_one_merge_target() {
+        let home = Home::new("auth-merge-target-");
+        let (_dir, work) = work_dir("auth-merge-target-");
+        shop(&work);
+        write_engineer_toml(&home, "[auth]\nauto_after = 3\n");
+        write_policy(&home, "[defaults]\nauto_after = 0\n");
+        for number in 1..=4 {
+            let command = format!("gh pr merge {number}");
+            let decision = gate_cmd(&work, &command, &command);
+            assert_eq!(decision.action, ASK);
+            assert_eq!(decision.scope, "pull-request-merge:acme/shop");
+            approve_pending(true, false, number == 4);
+            assert_eq!(gate_cmd(&work, &command, &command).action, ALLOW);
+        }
+        assert_eq!(decide_at(&work, "gh pr merge 5").action, ALLOW);
+        assert_eq!(decide_at(&work, "gh pr merge 5 -R acme/other").action, ASK);
+        assert_eq!(decide_at(&work, "git push origin main").action, ASK);
+    }
+
+    #[test]
     fn a_scenario_set_to_always_ask_never_becomes_standing() {
         let home = Home::new("auth-always-");
         let (_dir, work) = work_dir("auth-always-");
@@ -9484,6 +9526,30 @@ mod tests {
             1,
             "the same thing three times is what a grant is for"
         );
+    }
+
+    #[test]
+    fn receipt_deadline_matches_the_retry_window_and_never_slides() {
+        let mut home = Home::new("auth-retry-deadline-");
+        write_engineer_toml(&home, "[auth]\napproval_ttl_hours = 2\n");
+        let (_dir, work) = work_dir("auth-retry-deadline-");
+        let command = "gh pr merge 42 -R acme/shop --squash";
+        home.set_more("HARNESS_NOW", "2026-03-01T00:00:00Z");
+        let first = gate_cmd(&work, command, "t1");
+        assert_eq!(first.action, ASK);
+        assert_eq!(approval_deadline(&first.request), None);
+        home.set_more("HARNESS_NOW", "2026-03-01T00:20:00Z");
+        let approved = approve_pending(true, true, false).request;
+        let id = approved["id"].as_str().unwrap();
+        home.set_more("HARNESS_NOW", "2026-03-01T02:19:59Z");
+        let receipt = get_request(id).unwrap();
+        assert_eq!(approval_deadline(&receipt).as_deref(), Some("2026-03-01T02:20:00Z"));
+        assert!(retry_guidance(&receipt).contains("2026-03-01T02:20:00Z"));
+        home.set_more("HARNESS_NOW", "2026-03-01T02:20:01Z");
+        assert_eq!(get_request(id).unwrap()["state"], "expired");
+        let again = gate_cmd(&work, command, "t2");
+        assert_eq!(again.action, ASK);
+        assert_ne!(again.request["id"], id);
     }
 
     #[test]

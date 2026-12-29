@@ -296,11 +296,18 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     let binding = util::digest(&action.to_string(), 64);
     let config = config::load_engineer()?;
     let pending = request["state"] == "pending";
+    // Never present a clipped command or a summary as a complete action.
+    let command = request["command"].as_str().unwrap_or_default();
+    let intercepted = request["origin"] == "tripwire"
+        && !auth::red(request)
+        && !command.trim().is_empty()
+        && !command.ends_with('…')
+        && request["fingerprint"] == auth::fingerprint(command);
     let unavailable = if !pending {
         None
     } else if !config.auth.chat_approval {
         Some("chat_disabled")
-    } else if request["origin"] != "declared" && !contract {
+    } else if request["origin"] != "declared" && !contract && !intercepted {
         Some("unsupported_origin")
     } else if crate::commands::is_agent() {
         Some("program_driven")
@@ -331,7 +338,10 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     });
     // Only the user can submit one of these as a new chat message. A selection on
     // a model-authored question never becomes a callback or a signed receipt.
-    if contract && matches!(unavailable, Some("channel_not_registered" | "outside_trusted_host"))
+    if request["state"] == "approved" {
+        card["expires"] = json!(auth::approval_deadline(request));
+    }
+    if (contract || intercepted) && matches!(unavailable, Some("channel_not_registered" | "outside_trusted_host"))
         && !auth::red(request)
     {
         let id = text_of(request, "id");
@@ -559,6 +569,14 @@ fn plan_help(request: &Value) {
     say(&format!("  {}", crate::hooks::plan_command(request)));
 }
 
+pub(crate) fn approval_route(answer: &str) {
+    if crate::hooks::chat_unavailable().is_none() {
+        say(&format!("  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: {answer}"));
+    } else {
+        say(&format!("  Chat unavailable. The human can run `harness auth {answer}` in their own terminal."));
+    }
+}
+
 pub(crate) fn approval_help(request: &Value) {
     if text_of(request, "state") == auth::NEEDS_PLAN {
         return plan_help(request);
@@ -575,9 +593,7 @@ pub(crate) fn approval_help(request: &Value) {
     } else if std::env::var_os("CODEX_THREAD_ID").is_some() {
         say(&format!("  Codex: read `harness auth codex {id}` from any checkout of this repository. Only a registered human-side host can present a button. A chat choice alone is not a receipt."));
     }
-    say(&format!(
-        "  approve: they send `{answer}` as a message of its own in the chat, or run `harness auth {answer}` in a terminal"
-    ));
+    approval_route(&answer);
     say("  then do exactly what was asked about; until then continue with work that does not need it");
     say(&format!(
         "  `harness auth wait {id} --timeout 15m` blocks until they answer"
@@ -589,7 +605,7 @@ fn report_wait(request: &Value) -> i32 {
     let state = text_of(request, "state");
     match state.as_str() {
         auth::NEEDS_PLAN => plan_help(request),
-        "approved" => say(&format!("Approved: {}. Do it now.", id)),
+        "approved" => say(&format!("Approved: {}. {}", id, auth::retry_guidance(request))),
         "denied" | "unconfirmed" => say(&format!(
             "Denied: {}. Do not do it; take another route.",
             id
@@ -933,6 +949,7 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
         auth::request_reach(&outcome.request),
         text_of(&outcome.request, "scope")
     ));
+    say(&auth::retry_guidance(&outcome.request));
     announce(&outcome);
     Ok(EXIT_OK)
 }
@@ -1326,7 +1343,7 @@ pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
                 if threshold != 0 {
                     format!("standing after {} approvals", threshold)
                 } else {
-                    "always asks".to_string()
+                    "always asks (auto_after=0, approvals do not accumulate)".to_string()
                 }
             }
         };
@@ -4904,6 +4921,9 @@ mod tests {
                 .expect("the recorded results"),
         )
         .unwrap();
+        // The lock first: the repository is built with the `PATH` of the process, and the working directory is
+        // process-wide too, and is put back before the lock is let go.
+        let mut home = Home::new("gates-golden-home-");
         let base = TempDir::new("gates-golden-").unwrap();
         let repo = base.path().join("proj");
         testutil::repository(&repo);
@@ -4914,8 +4934,6 @@ mod tests {
             .current_dir(&repo)
             .status();
         assert!(added.expect("git runs").success());
-        // The lock first: the working directory is process-wide too, and is put back before it is let go.
-        let mut home = Home::new("gates-golden-home-");
         let _cwd = CwdGuard(std::env::current_dir().unwrap());
         std::env::set_current_dir(&repo).unwrap();
         home.set_more("HARNESS_NOW", BASE_TIME);
@@ -6114,6 +6132,24 @@ mod command_tests {
     }
 
     #[test]
+    fn intercepted_commands_require_a_complete_matching_command() {
+        let mut s = Sandbox::new("codex-intercept-");
+        let command = "gh pr merge 1 --squash";
+        let (mut request, _) = auth::file_request(
+            Some(&s.project()), "shared-change", "pull-request-merge:acme/shop",
+            command, command, "shared-change.pull-request-merge", "tripwire", "", "", "", "", "",
+        ).unwrap();
+        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["codex"])).unwrap();
+        let id = text_of(&request, "id");
+        let host = [("HARNESS_HUMAN_CHANNEL", "codex")];
+        s.run("auth codex", &[&id], &host).ends_with("intercepted", 3).says("host_choice").says(command);
+        for clipped in ["", "gh pr merge 2", "gh pr merge…"] {
+            request["command"] = json!(clipped);
+            assert_eq!(codex_card(&request, &s.project()).unwrap()["unavailable"], "unsupported_origin");
+        }
+    }
+
+    #[test]
     fn codex_card_only_a_bound_registered_human_reply_can_decide_once() {
         let mut s = Sandbox::new("codex-card-");
         s.run(
@@ -6564,6 +6600,15 @@ mod command_tests {
             .run("auth show", &[&id], &[])
             .ends_with("show withdrawn", auth::EXIT_DENY)
             .says("Pushed a new branch instead");
+    }
+
+    #[test]
+    fn policy_explains_disabled_counting() {
+        let mut sandbox = Sandbox::new("gates-no-count-");
+        sandbox.policy("[defaults]\nauto_after = 0\n");
+        let listing = sandbox.ok("auth policy", &["auth", "policy"]);
+        assert!(listing.out.lines().any(|line| line.trim_start().starts_with("shared-change ")
+            && line.contains("auto_after=0, approvals do not accumulate")));
     }
 
     #[test]

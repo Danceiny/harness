@@ -168,6 +168,19 @@ esac
         "report.json",
     ];
     let publish = ["issue", "publish", "batch.json", "-t", task];
+    let other = World::new("other");
+    other.ok(&["issue", "generate"], &[]);
+    let wrong = other
+        .command(BIN)
+        .env("HARNESS_HOME", &w.base.join("engineer"))
+        .args(draft)
+        .output()
+        .unwrap();
+    assert!(!wrong.status.success());
+    assert!(
+        String::from_utf8_lossy(&wrong.stderr).contains("another checkout"),
+        "{wrong:?}"
+    );
     let source = w.repo().join("notes.md");
     fs::write(&source, "- [ ] retry must not double debit").unwrap();
     let mut batch = json!({"id":"orders","repo":"org/name","sources":["notes.md"],"issues":[{"id":"retry","kind":"task","title":"Verify debit after retry","covers":["D1"],"fields":{"background":"response lost","objective":"retry the same order","deliverable":"redacted ledger","evidence":"mock receipt 12","findings":"server committed before timeout","scope":"payment retries","verification":"query ledger by order","acceptance":"one debit row"}}]});
@@ -183,7 +196,26 @@ esac
     let denied = w.run(&draft, &author);
     assert!(denied.0 != 0 && denied.1.contains("S1.1"), "{denied:?}");
     fs::write(&file, first.to_string()).unwrap();
-    assert!(w.run(&draft, &author).1.contains("reproduction"));
+    assert!(w.run(&draft, &author).1.contains("restore missing"));
+    let mut smaller = batch.clone();
+    smaller["sources"] = json!([]);
+    fs::write(&file, smaller.to_string()).unwrap();
+    assert!(w.run(&draft, &author).1.contains("S1.1"));
+    let proof = w.ok(
+        &["prove", "--task", task, "--", "/bin/echo", "one debit"],
+        &author,
+    );
+    let evidence = regex::Regex::new("E-[a-zA-Z0-9_-]+")
+        .unwrap()
+        .find(&proof)
+        .unwrap()
+        .as_str();
+    let log = fs::read_dir(w.home().join("evidence/demo"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path().join(evidence).join("output.log"))
+        .find(|p| p.is_file())
+        .unwrap();
     batch["issues"][0]["covers"] = json!(["D1", "S1.1"]);
     fs::write(&file, batch.to_string()).unwrap();
     let packet = w.ok(&draft, &author);
@@ -203,6 +235,11 @@ esac
     fs::write(w.repo().join("report.json"), report.to_string()).unwrap();
     assert!(w.run(&review, &author).1.contains("separate agent"));
     w.ok(&review, &reviewer);
+    let saved_log = fs::read(&log).unwrap();
+    fs::write(&log, "changed").unwrap();
+    let denied = w.run(&publish, &author);
+    assert!(denied.0 != 0 && denied.1.contains(evidence), "{denied:?}");
+    fs::write(&log, saved_log).unwrap();
     let mut edited = batch.clone();
     edited["issues"][0]["fields"]["acceptance"] = json!("Two debit rows after retry");
     fs::write(&file, edited.to_string()).unwrap();

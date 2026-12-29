@@ -186,7 +186,11 @@ fn report_ok(r: &Report, digest: &str, items: &[Draft]) -> bool {
                     .split(|c: char| !c.is_ascii_alphanumeric() && c != '.')
                     .map(|word| word.trim_matches('.'))
                     .collect::<BTreeSet<_>>();
-                meaningful(s) && draft.covers.iter().all(|id| words.contains(id.as_str()))
+                let reason = draft
+                    .covers
+                    .iter()
+                    .fold(s.clone(), |text, id| text.replace(id, " "));
+                meaningful(&reason) && draft.covers.iter().all(|id| words.contains(id.as_str()))
             })
         })
 }
@@ -204,6 +208,25 @@ fn session(project: &crate::paths::Project) -> Result<String> {
     }
     Ok(id)
 }
+// Keep even unsuccessful attempts: the next draft must correct the omission,
+// rather than shrinking the set against which coverage is measured.
+fn retain_sources(path: &Path, current: &BTreeSet<String>) -> Result<()> {
+    if path
+        .try_exists()
+        .map_err(|e| HarnessError::new(e.to_string()))?
+    {
+        let previous: BTreeSet<String> = parse(path)?;
+        let lost = previous.difference(current).collect::<Vec<_>>();
+        if !lost.is_empty() {
+            bail!("restore missing investigation sources or TODOs: {lost:?}");
+        }
+        if previous == *current {
+            return Ok(());
+        }
+    }
+    write(path, &json!(current))
+}
+
 pub(crate) fn run(args: &Args) -> Result<i32> {
     let project = commands::adopted_project()?;
     let root = &project.root;
@@ -213,15 +236,30 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
     }
     forms::generate(root, true).map_err(HarnessError::new)?;
     let task = tasks::resolve(args.opt("task"))?;
+    if !tasks::in_checkout(&task, root) {
+        bail!("issue task {} belongs to another checkout", task.id);
+    }
     let batch: Batch = parse(Path::new(&args.first("")))?;
     if !name(&batch.id) {
         bail!("use letters, digits, - or _ for the batch id");
     }
     let dir = tasks::task_dir(&task.id).join("issues").join(&batch.id);
     fs::create_dir_all(&dir).map_err(|e| HarnessError::new(e.to_string()))?;
-    let _lock = util::locked(&dir.join("batch"), util::LOCK_TIMEOUT)?;
+    // A new batch name must not let another session discard a known source.
+    let prior = tasks::task_dir(&task.id).join("issue-investigation");
+    let _lock = util::locked(&prior, util::LOCK_TIMEOUT)?;
     let originals = read(&handoff::path_for(&task))?;
-    let records = evidence::entries(&project, 0, &task.id);
+    let mut records = BTreeMap::new();
+    for row in evidence::entries(&project, 0, &task.id) {
+        let id = row["id"]
+            .as_str()
+            .ok_or_else(|| HarnessError::new("missing evidence id"))?;
+        let meta = evidence::load_intact(&project, id)?;
+        if meta.task != task.id || meta.id != id {
+            bail!("evidence {id} does not belong to {}", task.id);
+        }
+        records.insert(id.to_owned(), meta);
+    }
     let messages = inbox::messages(&project)
         .into_iter()
         .filter(|m| m.task == task.id || task.origin.contains(&m.id))
@@ -257,7 +295,6 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
         messages.join(" ")
     )
     .to_lowercase();
-    let prior = tasks::task_dir(&task.id).join("issue-investigation");
     let investigated = batch.investigated
         || prior.exists()
         || !sources.is_empty()
@@ -285,7 +322,13 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
         .iter()
         .any(|s| context.contains(s));
     if investigated {
-        util::atomic_write(&prior, "investigated", 0o600)?;
+        let mut inventory = BTreeSet::new();
+        for (i, path) in batch.sources.iter().enumerate() {
+            inventory.insert(format!("S{} {path}", i + 1));
+        }
+        inventory.extend(todos.keys().cloned());
+        inventory.extend(records.keys().cloned());
+        retain_sources(&prior, &inventory)?;
         if todos.is_empty() {
             bail!("add original acceptance items or a source with unchecked TODOs");
         }
@@ -443,6 +486,8 @@ mod tests {
             accept: true,
             findings: Fields::from([("debit".into(), "D1 and S1.10 require one debit".into())]),
         };
+        assert!(!report_ok(&r, "version", &b.issues));
+        r.findings.insert("debit".into(), "D1 S1.1".into());
         assert!(!report_ok(&r, "version", &b.issues));
         r.findings
             .insert("debit".into(), "D1 and S1.1 require one debit".into());

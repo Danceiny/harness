@@ -51,7 +51,7 @@ Run `harness issue draft batch.json --task TASK`. The command checks the generat
 
 Source files are local and relative to the project root unless absolute. Export remote documents locally first. Unchecked lists and lines starting with TODO followed by a colon use one-based source and line numbers (S1.1). H refers to the handoff below its metadata and M to linked messages. The error lists missing ids. Map every original item to at least one issue, even when several issues share a source.
 
-An agent's first report requires evidence. Sources, multiple drafts, extra acceptance items, task evidence, checkpoints or recognized investigation instructions trigger stricter review. Set `"investigated": true` to request it explicitly. A task that required review cannot downgrade itself. Check the private packet for missing context and add any external notes before review.
+An agent's first report requires evidence. Sources, multiple drafts, extra acceptance items, task evidence, checkpoints or recognized investigation instructions trigger stricter review. Set `"investigated": true` to request it explicitly. A task that required review cannot downgrade itself. Even a failed draft retains its source inventory. Restore missing files, evidence and checklist ids before retrying. Keep source order and checklist line numbers stable. Check the private packet for missing context and add any external notes before review.
 
 ## Review and publication
 

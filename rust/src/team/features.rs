@@ -55,11 +55,7 @@ pub fn take(home: &Path, state: &State, from: &Member, envelope: &Envelope) -> R
         "ask" => take_ask(home, from, envelope),
         "reply" => take_reply(home, from, envelope),
         "withdraw" => take_withdraw(home, from, envelope),
-        "summary" => take_summary(home, from, body),
-        "unpublish" => {
-            let _ = std::fs::remove_file(summary_path(home, &from.name));
-            Ok(())
-        }
+        "summary" | "unpublish" => take_progress(home, from, envelope),
         "announce" => take_announcement(home, from, envelope),
         "retract" => take_retract(home, from, body),
         "exchange" => take_notice(home, from, body),
@@ -250,7 +246,37 @@ fn take_summary(home: &Path, from: &Member, body: &Value) -> Result<()> {
     save(&path, body)
 }
 
+/// A summary or its withdrawal, unless a later one of that member was taken in already.
+fn take_progress(home: &Path, from: &Member, envelope: &Envelope) -> Result<()> {
+    let path = file(home, "summary-orders.json");
+    let mut orders: BTreeMap<String, u64> = load(&path)?;
+    // By key: a member who joins again starts counting anew.
+    let last = orders.get(&from.sign).copied().unwrap_or(0);
+    if envelope.order > 0 && envelope.order < last {
+        return Ok(());
+    }
+    if envelope.kind == "summary" {
+        take_summary(home, from, &envelope.body)?;
+    } else {
+        let _ = std::fs::remove_file(summary_path(home, &from.name));
+    }
+    if envelope.order > last {
+        orders.insert(from.sign.clone(), envelope.order);
+        save(&path, &orders)?;
+    }
+    Ok(())
+}
+
+/// Held while summaries are queued or withdrawn: a summary being prepared cannot take a withdrawal's place.
+fn publishing(home: &Path) -> Result<crate::util::LockGuard> {
+    util::locked(
+        &file(home, "publishing"),
+        std::time::Duration::from_secs(60),
+    )
+}
+
 pub fn publish(home: &Path, on: bool) -> Result<()> {
+    let guard = publishing(home)?;
     State::edit(home, |state| {
         state.settings.publish = on;
         Ok(())
@@ -261,6 +287,7 @@ pub fn publish(home: &Path, on: bool) -> Result<()> {
         save(&file(home, "published.json"), &now())?;
     } else {
         everyone(home, "unpublish", &json!({}), 0)?;
+        drop(guard);
         let _ = node::online(home, || node::hub(&state, "unpublish", Value::Null));
     }
     Ok(())
@@ -873,6 +900,19 @@ pub fn forget(home: &Path, name: &str) {
     let _ = std::fs::remove_file(summary_path(home, name));
 }
 
+/// Queue the summary prepared for [`tend`], if publishing is still on.
+pub(crate) fn republish(home: &Path, summary: Option<Value>, members: usize) -> Result<()> {
+    let _guard = publishing(home)?;
+    if !State::load(home)?.settings.publish {
+        return Ok(());
+    }
+    save(&file(home, "published-to.json"), &members)?;
+    if let Some(summary) = summary {
+        let _ = everyone(home, "summary", &summary, 0);
+    }
+    save(&file(home, "published.json"), &now())
+}
+
 /// What is due before sending.
 pub fn tend(home: &Path) -> Result<()> {
     let state = State::load(home)?;
@@ -881,11 +921,7 @@ pub fn tend(home: &Path) -> Result<()> {
         let told: usize = load(&file(home, "published-to.json")).unwrap_or_default();
         let members = others(home)?.len();
         if last < now() - SUMMARY_EVERY || members > told {
-            save(&file(home, "published-to.json"), &members)?;
-            if let Ok(summary) = my_summary(&state) {
-                let _ = everyone(home, "summary", &summary, 0);
-            }
-            save(&file(home, "published.json"), &now())?;
+            republish(home, my_summary(&state).ok(), members)?;
         }
     }
     for t in transfers(home) {

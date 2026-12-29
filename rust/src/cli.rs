@@ -2081,6 +2081,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "peer remove", "Stop syncing with a machine; the human's to run.", false, vec![], vec![text("id", "")]);
 
 
+        entry(&mut all, "desktop-team", "One structured team operation for the desktop app, from standard input.", false, vec![flag("foreground", "register no service; run `harness peer serve` yourself")], vec![]);
         entry(&mut all, "team", "A small team's network between separate machines.", true, vec![], vec![]);
         entry(&mut all, "team server", "Set up the team's server on this machine; the human's to run.", false, vec![opt("owner", "the owner's name in the team").with_value_name("NAME"), opt("org", "the owner's organization"), opt("followup", "the project directory whose follow-up service runs here").with_value_name("PATH"), flag("direct", "machines that already reach each other on this host; no overlay network"), flag("foreground", "register no service; run `harness peer serve` yourself")], vec![text("address", "the server's public host[:port]")]);
         entry(&mut all, "team join", "Join a team with an invitation, or repair this machine's setup; the human's to run.", false, vec![opt("port", "the local port of the team link; default 47392"), flag("foreground", "register no service; run `harness peer serve` yourself")], vec![text_opt("invitation", "from `harness team invite`")]);
@@ -4032,6 +4033,7 @@ Bridges
   channel      deliver a notify event to a chat (used by [notify] command)
   archive      closed-task EKB: publish · check (lark-cli or [archive] command)
   hook         entry point for agent-tool hooks
+  desktop-team one structured team operation for the desktop app, from standard input
   self         path · update
 
 `harness <command> --help` explains a command. Docs: {docs}

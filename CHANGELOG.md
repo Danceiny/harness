@@ -14,15 +14,35 @@ All notable changes to this project are recorded here. The format follows
   trunk` went through without a word whenever git took more than three seconds. The guard now reads
   `Context::answer`, whose own documentation says a timeout means nothing is known, and protects the branch
   until git answers. A bare force push was already stopped under the same silence; a named one is no safer.
-  Probed both ways: red with the old reading, green with this one. The gate on this change reads
-  `unit tests: 2121 of 2121; parts: 122, 1 failed`, and the one failure,
-  `verify_audit::tests::a_short_gate_cannot_clear_an_audit_failure`, fails the same way on this base
-  without this change.
+  Probed both ways: red with the old reading, green with this one.
   - *This is not claiming* the rest of `Context::git` is sound. Every other caller still reads a timeout as
     an empty answer, and each is its own question; only the force-push guard is changed here.
   - *This is not claiming* that a slow git is now harmless. The guard asks more often while git is slow,
     which is the direction an irreversible action should fail in, and that is the trade.
-## [0.2.18] - 2026-12-29 <!-- refolded 4 -->
+- **`harness --help` left out `desktop-team`, and two new test files cleared the environment without
+  handing the patience on.** Both were red on `main`: `docs` held the overview to the command line
+  and `gate_git_config` holds every test that calls `.env_clear()` to also set `HARNESS_PATIENCE`.
+  The overview now lists the desktop entry point among the bridges, beside `hook`, and the two files
+  hand the patience on.
+- **`harness brief` no longer reads every file of every leased folder.** <!-- cli fix brief-does-not-size-leases -->
+  It says how many leases have expired, and to know that it added up the size of everything each lease holds.
+  Every session starts with a brief. On a busy Mac one leased checkout of 3,823 files made it 20 seconds instead
+  of half a second. The check of what a task still holds did the same, and so did `harness gc` and `harness
+  doctor` for leases that are not due. A size is added up only where it is shown now.
+
+- **A test repository built outside the serial lock now says so.** Three of the four cases today
+  that were quick and steady alone and red in company had one shape: a case holding the lock
+  changes something process-wide — `PATH` above all — while a case that takes no lock reads it.
+  `testutil::repository` now requires the lock. Every caller already took it, so nothing changed
+  for them; the next one fails at once, in its own words, instead of once in four runs as
+  something else.
+## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
+- **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
+  from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to
+  whole seconds everywhere in harness, so two rechecks in the same second carried the same id, the
+  second was taken for the first and ran no check, and the hold stayed. With `HARNESS_NOW` pinned,
+  only the first recheck of a run ever ran. A count now tells them apart
+  ([#640](https://github.com/Danceiny/harness/issues/640)).
 - **Turning off `harness team publish` now always withdraws your progress summary.** <!-- cli fix team-withdrawal-stays -->
   A summary the team listener was preparing could replace the withdrawal in the outbox, and a summary
   delivered late could bring it back. Preparing and withdrawing now take turns, and each receiver keeps the latest.

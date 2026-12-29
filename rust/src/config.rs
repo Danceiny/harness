@@ -1275,10 +1275,23 @@ impl Default for OwnersConfig {
     }
 }
 
+/// Optional prompts for complex tasks. Existing plans remain checked when disabled.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlanningConfig {
+    pub enabled: bool,
+}
+
+impl PlanningConfig {
+    fn unset(&self) -> bool { !self.enabled }
+}
+
 /// `<repo>/.harness/project.toml`, with every default filled in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectConfig {
+    #[serde(default, skip_serializing_if = "PlanningConfig::unset")]
+    pub planning: PlanningConfig,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub delivery: crate::remote::Policies,
     pub project: ProjectIdentity,
@@ -1463,6 +1476,7 @@ impl EvidenceConfig {
 impl Default for ProjectConfig {
     fn default() -> Self {
         Self {
+            planning: PlanningConfig::default(),
             delivery: BTreeMap::new(),
             project: ProjectIdentity::default(),
             gates: Gates::default(),

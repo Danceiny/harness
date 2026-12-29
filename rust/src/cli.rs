@@ -718,6 +718,22 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![words_required("files", "summary files written by `harness summary export`")],
         );
 
+        entry(&mut all, "plan", "A versioned Markdown plan for a complex task.", true, vec![], vec![]);
+        entry(&mut all, "plan show", "Read the task plan with current progress.", false,
+            vec![task_opt(), flag("json", "print the document and index as JSON")], vec![]);
+        entry(&mut all, "plan check", "Check local review evidence without calling a model.", false,
+            vec![task_opt(), flag("json", "print the status as JSON")], vec![]);
+        entry(&mut all, "plan save", "Register or replace the formal draft under a version check.", false, vec![
+            task_opt(), required("base","observed revision, or new"),
+            flag("stdin","read the Markdown body from standard input"),
+            opt("reason","why this task needs a plan"),
+            opt("requirements","expected requirements fingerprint"),
+            opt("author_evidence","recorded author adapter run").with_long("author-evidence"),
+            flag("recover","reconcile a file/index mismatch after comparing both copies"),
+        ],vec![]);
+        entry(&mut all, "plan review", "Obtain independent review for exactly this revision.", false,
+            vec![task_opt(), required("rev","revision from plan show")],vec![]);
+
         // --- tasks ---
         entry(
             &mut all,

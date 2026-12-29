@@ -69,6 +69,9 @@ pub fn render_meta(task: &Task) -> String {
     let mut lines = vec![META_BEGIN.to_string()];
     lines.push("| | |".to_string());
     lines.push("|---|---|".to_string());
+    if crate::plan::registered(task) {
+        lines.push("| Plan | [PLAN.md](PLAN.md) · run `harness plan check` before acting |".to_string());
+    }
     lines.push(format!("| Task | {} (`{}`) |", util::one_line(&task.title, 100).replace('|', "\\|"), task.id));
     if let Some(parent) = &task.parent {
         lines.push(format!("| Parent | {} |", tasks::named_reference(parent).replace('|', "\\|")));

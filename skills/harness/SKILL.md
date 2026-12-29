@@ -9,6 +9,8 @@ After `harness init`, run `harness brief`. See `harness <command> --help`.
 
 Review the actual output against the original request in both directions. For disputed or consequential files use `harness dod review D1 --file <file>` and give a fresh reviewer only its brief, the original sources and the output. See `harness playbook definition-of-done`.
 
+Use `harness playbook planning` for complex choices or handoffs. Open `harness plan show` in the host and check the latest review before acting. Keep simple replies short.
+
 ## The loop
 
 | Moment | Do | Command |

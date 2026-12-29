@@ -15,9 +15,10 @@ All notable changes to this project are recorded here. The format follows
   musl binaries (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) were built by
   `scripts/release-local-remote.sh` on an Ubuntu 24.04 x86_64 host with one cargo job: the x86_64
   binary's version output was "harness 0.2.18" and `readelf -h` reports the right ELF machine for both. The remote
-  script now refuses to start when `MemAvailable` is below 2.5 GB plus 1 GB per cargo job: one rustc
-  reached 3.2 GB and was OOM-killed on a host whose swap was full. Build on a spare host, not a
-  production one.
+  script now refuses to start when `MemAvailable` is below 4 GB plus 1 GB per cargo job: one rustc
+  reached 3.2 GB and was OOM-killed on a host whose swap was full, and 4.33 GB inside a 4.3 GB
+  cgroup cap before the final crate finished. Build on a spare host, not a production one, and cap
+  the build with a cgroup (`MemoryMax`) on a shared host.
 - **An experiment that installs harness now moves `HOME` as well as `HARNESS_HOME`, and the
   installer's own test is held to it.** `HARNESS_HOME` moves the engineer home and nothing else: the
   agent tools are wired under `HOME`, so an install with `HARNESS_HOME` alone writes the real

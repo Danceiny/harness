@@ -48,10 +48,10 @@ Prerequisites:
     https://static.rust-lang.org/dist/ into the work directory; ~/.rustup is never modified.
   - One Linux host with ssh, sudo (for musl-tools gcc-aarch64-linux-gnu), tar and sha256sum.
     The host is only used inside a fresh release-local.XXXXXX directory under /tmp (or --linux-dir),
-    removed on exit. It needs about 2.5 GB plus 1 GB per cargo job of available memory (one release
-    build of the harness crate peaks around 3.2 GB in a single rustc); the remote script refuses
-    to start when MemAvailable is lower. Use a spare host, not a production one; on a shared host
-    cap the build (for example inside a systemd scope with MemoryMax).
+    removed on exit. It needs about 4 GB plus 1 GB per cargo job of available memory (a single
+    rustc of the final crate exceeded 4.3 GB before finishing); the remote script refuses to start
+    when MemAvailable is lower. Use a spare host, not a production one; on a shared host cap the
+    build (for example inside a systemd scope with MemoryMax) so a shortfall kills only the build.
   - python3 and git (with full history for scripts/check-patch.py).
   - Env: RELEASE_LINUX_HOST (unless --linux-host), RELEASE_LOCAL_REMOTE_DIR (unless --linux-dir),
     RELEASE_LOCAL_WORK_DIR, RELEASE_LOCAL_JOBS (parallel cargo jobs on the Linux host, default 2),

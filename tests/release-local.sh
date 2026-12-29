@@ -473,7 +473,7 @@ if RELEASE_LOCAL_MEMINFO="$tmp/guard/low" sh "$root/scripts/release-local-remote
   fail "remote script started on 1.2 GB MemAvailable"
 fi
 grep -F '1171 MB of memory is available' "$tmp/err" >/dev/null || { cat "$tmp/err" >&2; fail "memory guard message wrong"; }
-grep -F 'about 3584 MB' "$tmp/err" >/dev/null || fail "memory guard did not account for jobs"
+grep -F 'about 5120 MB' "$tmp/err" >/dev/null || fail "memory guard did not account for jobs"
 ! called "cargo build" || fail "remote script built although memory was short"
 # the same file says plenty: the guard passes and the build is attempted
 : > "$STUB_LOG"

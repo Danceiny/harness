@@ -11,25 +11,43 @@ name = "harness"
 verify = "make verify"
 timeout_minutes = 30
 
-# While nothing but the documentation changed since a pass, only what reads it runs again. The
-# documentation is held to the binary, so that part reads everything.
+# Documentation checks also read the release workflow and example indexes.
 [[gates.part]]
 id = "docs"
 run = "make docs-check"
 reads = ["**"]
 
+# Unknown paths and product code still invalidate the entire gate.
 [[gates.part]]
 id = "code"
 run = "make verify"
-reads = ["**", "!docs/**", "!*.md", "!rust/tests/*.rs"]
+reads = [
+  "**", "!docs/**", "!*.md", "!rust/tests/*.rs", "!rust/tests/support/**",
+  "!rust/tests/golden/cases/*.json", "!rust/tests/golden/expected/*.json", "!rust/tests/golden/README.md",
+  "!.github/workflows/release.yml", "!examples/plan-adapter/**", "!experiments/plan-quality/**",
+]
 
-# A top-level integration target is not compiled into the library unit tests.
-# Keep fixtures, nested helpers, and golden data in the unit inputs. Run all
-# integration targets together: some inspect other tests' source at runtime.
+# Integration tests can inspect other integration targets at runtime.
 [[gates.part]]
 id = "integration"
 run = "sh scripts/rust-test.sh --integration"
-reads = ["**", "!docs/**", "!*.md"]
+reads = [
+  "**", "!docs/**", "!*.md", "!rust/tests/golden/cases/*.json", "!rust/tests/golden/expected/*.json",
+  "!rust/tests/golden/README.md", "!.github/workflows/release.yml",
+  "!examples/plan-adapter/**", "!experiments/plan-quality/**",
+]
+
+# Two library tests also read the corpus. Changes to the test harness
+# itself are covered by --integration, which runs the golden binary too.
+[[gates.part]]
+id = "corpus"
+run = "sh scripts/rust-test.sh --corpus"
+reads = ["rust/tests/golden/cases/*.json", "rust/tests/golden/expected/*.json", "rust/src/**", "rust/data/**", "rust/Cargo.*", "scripts/rust-test.sh"]
+
+[[gates.part]]
+id = "planning-tools"
+run = "sh scripts/planning-tools-test.sh"
+reads = ["examples/plan-adapter/**", "experiments/plan-quality/**", "scripts/planning-tools-test.sh"]
 
 # Extra Definition-of-Done items for every task in this repository.
 # `when` limits an item to changes that touch matching paths.

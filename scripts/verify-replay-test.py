@@ -2,8 +2,13 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
+import sys
+from unittest import mock
 from pathlib import Path
 import runpy
+import re
 import tempfile
 import unittest
 
@@ -26,6 +31,32 @@ def pairs():
     return [dict(sample=case(i), scenario="warm", order=replay["ARMS"][::(-1)**i],
                  original=run("original", 10000000, i), candidate=run("candidate", 1000000, i))
             for i in range(30)]
+
+
+native_checks = runpy.run_path(str(Path(__file__).with_name("verify-replay-driver.py")))["native_checks"]
+
+
+class NativeInventory(unittest.TestCase):
+    def test_backend_only_reuses_cacheable_checks(self):
+        sample = dict(project="hotel-be", base="abc")
+        plan = dict(base="abc", tier="T2", manual=[], uncovered=False,
+                    checks=[dict(name="lint"), dict(name="config", always=True)])
+        patterns = native_checks(sample, plan)
+        self.assertRegex("CACHED lint tool 0.0s log=x", patterns["lint"])
+        self.assertRegex("PASS   config tool 0.7s log=x", patterns["config"])
+        self.assertNotRegex("CACHED config tool 0.0s log=x", patterns["config"])
+        for change in [dict(base="def"), dict(manual=["operator"]), dict(uncovered=True),
+                       dict(checks=[]), dict(checks=[dict(name="lint")]*2)]:
+            with self.assertRaises(ValueError):
+                native_checks(sample, dict(plan, **change))
+
+    def test_frontend_requires_all_checks_and_current_sha(self):
+        patterns = native_checks(dict(project="hotel-fe", head="abc"),
+                                 [dict(id="browser"), dict(id="store.build")])
+        self.assertEqual(set(patterns), {"browser", "store.build", "@gate"})
+        self.assertTrue(re.fullmatch(patterns["@gate"], "Verified-Tier: FE-full PASS@abc"))
+        self.assertFalse(re.fullmatch(patterns["@gate"], "Verified-Tier: FE-full PASS@abcd"))
+        self.assertFalse(re.fullmatch(patterns["store.build"], "PASS storeXbuild exit=0 log=x"))
 
 
 class Replay(unittest.TestCase):
@@ -105,6 +136,94 @@ else:
             self.assertEqual(replay["summarize"](rows)["invalid"], 0)
             with self.assertRaises(FileExistsError):
                 replay["pair"](cases, driver, "cold", output)
+
+
+
+class DisposableDriver(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name).resolve()
+        self.driver = Path(__file__).with_name("verify-replay-driver.py").resolve()
+        patch = mock.patch.dict(os.environ, VERIFY_REPLAY_ROOT=str(self.root))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.arm = {}
+        self.cfg = dict(command=[sys.executable, "-c", "print('ok unit');print('ok fmt')"],
+                        toolchain=[sys.executable, "--version"], checks={"unit": "ok unit", "fmt": "ok fmt"},
+                        entry="direct", cache_snapshot="empty")
+        for name in replay["ARMS"]:
+            source = self.root / name
+            source.mkdir()
+
+            def git(*args, data=None):
+                return subprocess.check_output(["git", *args], cwd=source, text=True, input=data,
+                                               env=dict(PATH=os.environ["PATH"], HOME=str(self.root),
+                                                        GIT_CONFIG_GLOBAL=os.devnull,
+                                                        GIT_CONFIG_NOSYSTEM="1")).strip()
+
+            git("init", "-q", "-b", "main")
+            git("fast-import", "--quiet", data="""commit refs/heads/main
+committer Test <test@example.invalid> 1000000000 +0000
+data 4
+base
+M 100644 inline item
+data 1
+A
+
+commit refs/heads/main
+committer Test <test@example.invalid> 1000000001 +0000
+data 4
+edit
+M 100644 inline item
+data 1
+B
+
+done
+""")
+            git("read-tree", "HEAD")
+            (source / "item").write_text("B")
+            self.sample = dict(project="example", head=git("rev-parse", "HEAD"), base=git("rev-parse", "HEAD^"))
+            arm = self.root / "example" / self.sample["head"] / "warm" / name
+            (arm / "home").mkdir(parents=True)
+            source.rename(arm / "repo")
+            (arm / "fixture.json").write_text(json.dumps(self.cfg))
+            self.arm[name] = arm
+
+    def run_pair(self):
+        output = self.root / "pairs"
+        replay["pair"]([self.sample], self.driver, "warm", output)
+        return json.loads(output.read_text())
+
+    def test_real_gate_and_retained_evidence(self):
+        row = self.run_pair()
+        self.assertEqual(replay["summarize"]([row])["invalid"], 0)
+        for name, directory in self.arm.items():
+            evidence = directory / "evidence"
+            actual = json.loads((evidence / "result.json").read_text())
+            self.assertEqual(actual["result"], row[name]["result"])
+            self.assertGreater(actual["result"]["stages_ms"]["gate"], 0)
+            self.assertEqual(actual["result"]["matches"]["fmt"]["line"], 2)
+            self.assertEqual(len(actual["result"]["log_sha256"]["evidence/gate.log"]), 64)
+            self.assertEqual((evidence / "gate.log").read_text(), "ok unit\nok fmt\n")
+
+    def test_missing_check_cannot_use_stale_log(self):
+        arm = self.arm["candidate"]
+        stale = arm / "home" / ".harness" / "output.log"
+        stale.parent.mkdir()
+        stale.write_text("ok fmt\n")
+        self.cfg["command"][-1] = "print('ok unit')"
+        (arm / "fixture.json").write_text(json.dumps(self.cfg))
+        row = self.run_pair()
+        self.assertEqual(row["candidate"]["result"]["checks"]["fmt"], "fail")
+        self.assertEqual(replay["summarize"]([row])["discrepancies"], 1)
+
+    def test_dirty_repo_refused_before_execution(self):
+        arm = self.arm["original"]
+        (arm / "repo" / "item").write_text("changed")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_pair()
+        self.assertFalse((arm / "evidence").exists())
 
 
 if __name__ == "__main__":

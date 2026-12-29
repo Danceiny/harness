@@ -368,9 +368,12 @@ grep -F 'git diff --name-only "$commit" origin/main -- .github/workflows' "$job"
 source_job() {
   # $1: the dispatch commit (empty when started by a tag push)
   : > "$tmp/GITHUB_OUTPUT"
-  env COMMIT="$1" GITHUB_REF="${STUB_REF:-${GITHUB_REF:-refs/heads/main}}" \
-    GITHUB_REF_TYPE="${GITHUB_REF_TYPE:-branch}" \
-    GITHUB_REF_NAME="${GITHUB_REF_NAME:-main}" GITHUB_SHA="${GITHUB_SHA:-$tip_commit}" \
+  # Only this test's own STUB_ names are read: a runner sets GITHUB_REF, GITHUB_REF_TYPE,
+  # GITHUB_REF_NAME and GITHUB_SHA on every job, and falling back to those put the runner's real
+  # commit and ref into a job that can only see this sandbox, where that commit does not exist.
+  env COMMIT="$1" GITHUB_REF="${STUB_REF:-refs/heads/main}" \
+    GITHUB_REF_TYPE="${STUB_REF_TYPE:-branch}" \
+    GITHUB_REF_NAME="${STUB_REF_NAME:-main}" GITHUB_SHA="${STUB_SHA:-$tip_commit}" \
     GITHUB_OUTPUT="$tmp/GITHUB_OUTPUT" GITHUB_REPOSITORY=owner/repo \
     PATH="$tmp/bin:$PATH" \
     bash -ec "$(cat "$job")" > "$tmp/job.out" 2> "$tmp/job.err"
@@ -388,11 +391,11 @@ if ! source_job "$tip_commit"; then cat "$tmp/job.err" >&2; fail "rejected curre
 grep -qx 'publish=true' "$tmp/GITHUB_OUTPUT" || { cat "$tmp/GITHUB_OUTPUT" >&2; fail "publish not set for main"; }
 grep -qx 'skip=false' "$tmp/GITHUB_OUTPUT" || fail "skip should be false for main"
 # a tag push whose release already exists builds and publishes nothing; one without a release publishes
-GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v9.8.7 STUB_RELEASE_VIEW_EXIT=0 source_job "" ||
+STUB_REF_TYPE=tag STUB_REF_NAME=v9.8.7 STUB_RELEASE_VIEW_EXIT=0 source_job "" ||
   { cat "$tmp/job.err" >&2; fail "rejected a tag whose release exists"; }
 grep -qx 'skip=true' "$tmp/GITHUB_OUTPUT" && grep -qx 'publish=false' "$tmp/GITHUB_OUTPUT" ||
   { cat "$tmp/GITHUB_OUTPUT" >&2; fail "a tag with an existing release must set publish=false skip=true"; }
-GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v9.8.7 STUB_RELEASE_VIEW_EXIT=1 source_job "" ||
+STUB_REF_TYPE=tag STUB_REF_NAME=v9.8.7 STUB_RELEASE_VIEW_EXIT=1 source_job "" ||
   { cat "$tmp/job.err" >&2; fail "rejected a tag without a release"; }
 grep -qx 'publish=true' "$tmp/GITHUB_OUTPUT" || { cat "$tmp/GITHUB_OUTPUT" >&2; fail "a tag without a release must publish"; }
 # the existing checks still hold

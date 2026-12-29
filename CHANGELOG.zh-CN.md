@@ -5,6 +5,14 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`tests/release-local.sh` 只读它自己的桩变量,门禁的 `verify` 作业因此能在 runner 上通过。** <!-- test release-local-ignores-the-runner -->
+  夹具里的 `source_job` 会回退到环境里的 `GITHUB_REF`、`GITHUB_REF_TYPE`、`GITHUB_REF_NAME` 和 `GITHUB_SHA`,
+  而 GitHub 在每个作业上都会设这四个。于是在 runner 上,抽出来的 `source` 作业拿着 runner 真实的提交和 ref,
+  跑在一个两者都没有的沙箱仓库里:`fatal: Not a valid object name <sha>^{commit}`,作业的快速失败也就没能点出
+  测试等着的那个工作流文件。现在的覆盖名是 `STUB_REF`、`STUB_REF_TYPE`、`STUB_REF_NAME`、`STUB_SHA`,
+  不再从别处读。
+  - *这不是在声称*这个测试对产品的判断有错。`release.yml` 一字未动,变的是夹具放进来哪个环境。
+  - *这不是在声称*这是 `main` 上唯一的红。它是让 `verify (Linux)` 在 `main` 以及任何从它拉出的分支上退出 1 的那一个。
 - **`make verify` 的 `fmt` 部分在 `main` 上是红的**，点名 `rust/tests/distribution.rs`——它不在
   `scripts/fmt-debt.txt` 里，却有 44 行格式差异。现在按那个部分自己给出的那条命令格式化好了。
 - **契约 hold 只告诉人怎么「仅此一次」地批准它。** 那条消息只写了 `approve <ID:R> once`，而聊天

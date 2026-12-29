@@ -294,19 +294,19 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "<ID:LS> holds path <ROOT>/proj until 2026-12-18T18:00:02Z\n",
+          "out": "<ID:LS> holds path <ROOT>/user-home until 2026-12-18T18:00:02Z\n",
           "err": ""
         },
         {
           "step": 4,
           "exit": 0,
-          "out": "would release <ID:LS> path <ROOT>/tmp/cache (released on request; 2.0 KB)\nwould release <ID:LS> path <ROOT>/tmp/cache/deep (released on request; 2.0 KB)\nwould keep <ID:LS> path <ROOT>/proj: not deleted: it is outside the workspace, the harness home and the temp directories \u2014 remove it yourself, then release again\nWould reclaim 2.0 KB of disk.\n",
+          "out": "would release <ID:LS> path <ROOT>/tmp/cache (released on request; 2.0 KB)\nwould release <ID:LS> path <ROOT>/tmp/cache/deep (released on request; 2.0 KB)\nwould keep <ID:LS> path <ROOT>/user-home: not deleted: it is a root directory \u2014 remove it yourself, then release again\nWould reclaim 2.0 KB of disk.\n",
           "err": ""
         },
         {
           "step": 5,
           "exit": 1,
-          "out": "released path <ROOT>/tmp/cache: removed (2.0 KB)\nreleased path <ROOT>/tmp/cache/deep: already gone\nKEPT path <ROOT>/proj: not deleted: it is outside the workspace, the harness home and the temp directories \u2014 remove it yourself, then release again\nReclaimed 2.0 KB of disk.\n",
+          "out": "released path <ROOT>/tmp/cache: removed (2.0 KB)\nreleased path <ROOT>/tmp/cache/deep: already gone\nKEPT path <ROOT>/user-home: not deleted: it is a root directory \u2014 remove it yourself, then release again\nReclaimed 2.0 KB of disk.\n",
           "err": ""
         }
       ],

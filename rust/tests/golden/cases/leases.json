@@ -384,7 +384,7 @@
             "lease",
             "add",
             "path",
-            "$ROOT/proj"
+            "$ROOT/user-home"
           ],
           "now": "2026-12-18T10:00:02Z"
         },

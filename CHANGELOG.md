@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.17] - 2026-12-29
 - **The testing playbook names the empty result read as proof of absence.** Four times in one night a
   probe that could not have matched was read as nothing to find: `grep -c '^not ok'` against a CI log
   whose every line carries a timestamp (0 hits, while the failure sat at line 409, which produced a
@@ -2622,7 +2624,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.16...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14

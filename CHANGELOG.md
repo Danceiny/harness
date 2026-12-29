@@ -8,6 +8,15 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **git spells UTC two ways, and the upstream walk now reads the instant instead of the spelling.**
+  `evolve::queue` asks git for `%cI` and kept the string. git 2.43 writes `2026-12-20T04:00:00+00:00`
+  where newer git writes `…Z`, so
+  `evolve::queue::tests::the_upstream_walk_reports_a_merge_that_resolved_a_pin` failed on one machine
+  and passed in CI -- red 2 of 2 here on the commit before it was noticed, green there. Worse than the
+  spelling: these strings are compared with `>` to find the newest commit, and an offset sorts by its
+  digits rather than by its instant, so `04:00+08:00` reads as newer than `04:00+00:00` while being an
+  hour older. The timestamp is now parsed with `util::parse_iso` and written back with `util::iso`,
+  the one way this project writes an instant, which settles both.
 ## [0.2.17] - 2026-12-29
 - **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**
   `tools::tests::a_declaration_that_the_machine_lacks…` made a bare `TempDir`, which leaves

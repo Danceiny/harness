@@ -12,10 +12,9 @@ acts. Nothing is asked, and nothing is recorded unless the project [keeps an aud
 meanwhile, such as production or `main`: that asks until you have approved it three times in a row.
 
 Real data that somebody is using counts as what cannot be undone, backup or not: whoever uses it meets the damage before
-the restore does. That is a rule the agent is given ([when to inform, when to control](context.md)). harness itself stops
-only what it recognises. A `DELETE` or an `UPDATE` typed at a database asks when it has no filter and the server is not
-this machine (`data-loss`), or when the name of the server [says production](#which-environment) (`shared-change`). Any
-other runs, and what a script changes it [does not see](#what-it-does-not-catch).
+the restore does. That is a rule the agent is given ([when to inform, when to control](context.md)). Of what reaches
+such data harness itself stops only what it recognises: some of the statements typed at a database, and nothing that a
+script does ([what it does not catch](#what-it-does-not-catch)). That it did not ask does not mean that the step is safe.
 
 If it cannot, the action belongs to a **scenario** and needs the human's yes.
 
@@ -678,9 +677,12 @@ It is a seat belt for a capable, over-eager colleague — not a sandbox for an a
 - **Data that a script changes, or that is on this machine.** A repair script runs without a question, and so does a
   statement to a local database, also while somebody is using the data. The agent is told to ask first, and nothing stops
   it when it does not.
-- **A production database whose server does not say so.** `DELETE FROM users WHERE id = 3` runs without a question on a
-  server called `db7`, also when the database there is called `shop_prod`: only the name of the server counts. List such
-  servers under [`[environments]`](configuration.md#engineertoml), and it asks.
+- **Statements at a database that it does not recognise.** It reads what is given to the clients it knows, `psql`,
+  `mysql`, `mongosh` and a few more, and does not understand every way to write a statement; what is given to `sqlcmd`
+  or `cockroach sql` it does not read (for `sqlcmd` there is a [rule pack](auth-packs.md#on-site)). A change to some of
+  the rows asks only when the name of the server [says production](#which-environment): `DELETE FROM users WHERE id = 3`
+  runs without a question on `db7.example.com`, also when the database there is called `shop_prod`. List such servers
+  under [`[environments]`](configuration.md#engineertoml), by the full name or as `db7*`, and it asks.
 - **Anything that is not a command or a write the agent tool reports.** A program the agent wrote that calls
   an API directly is not seen.
 - **Files only the agent's honesty protects.** Task records in the engineer home can be edited by hand; a

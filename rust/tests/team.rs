@@ -461,10 +461,27 @@ fn progress_announcements_and_messages_reach_the_team() {
     let path = team::dir(&ada.home()).join("summaries/cy.json");
     let mut old: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     old["generated_at"] = json!("2020-01-01T00:00:00Z");
-    std::fs::write(&path, old.to_string()).unwrap();
-    assert!(sources(&ada)
-        .iter()
-        .any(|s| s["engineer"]["id"] == "cy" && s["stale"] == true));
+    // Stopping cy does not unsend what cy published before it stopped: a summary still in flight
+    // lands in ada's home after this edit and restores a fresh stamp, so a single write and read
+    // is a race the test does not own. The stamp is written until the read agrees; what is
+    // asserted is unchanged — a summary stamped 2020 is reported stale, and nothing else is.
+    let end = Instant::now() + HANGS;
+    loop {
+        std::fs::write(&path, old.to_string()).unwrap();
+        let seen = sources(&ada);
+        if seen
+            .iter()
+            .any(|s| s["engineer"]["id"] == "cy" && s["stale"] == true)
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "cy was never reported stale. last read: {}",
+            serde_json::to_string(&seen).unwrap()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
 
     let state = State::load(&bob.home()).unwrap();
     let mut wrong = old.clone();
@@ -478,7 +495,20 @@ fn progress_announcements_and_messages_reach_the_team() {
     );
 
     bob.does(&["team", "publish", "off"]);
-    until("the withdrawal", || sources(&ada).len() == 2);
+    let end = Instant::now() + HANGS;
+    loop {
+        let seen = sources(&ada);
+        if seen.len() == 2 {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "the withdrawal left {} sources. last read: {}",
+            seen.len(),
+            serde_json::to_string(&seen).unwrap()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
 
     let said = ada.does(&[
         "team",

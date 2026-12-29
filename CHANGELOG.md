@@ -161,11 +161,20 @@ All notable changes to this project are recorded here. The format follows
 
 - **The worktree probe asserts the path git names, not its resolved form (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none` checked that `harness gc` prints the
-  resolved path of an unleased worktree. `gc` prints the path git recorded, which is the one `git worktree remove` takes;
-  on macOS the scratch tree sits under a symlinked `/var`, so the two differ and the probe would have gone red there on a
-  product that works. It now asks git for the path each worktree goes by and asserts on that. Checked by running the
-  probe, with this wording, against main as it stood before the change (`d77bcd57`): red there, green here — a test
-  change has to stay a probe. The baseline is named by commit, not as `origin/main`, which has since moved.
+  resolved path of an unleased worktree. `gc` prints the path git recorded, which is the one `git worktree remove` takes.
+  It now asks git for the path each worktree goes by and asserts on that: the probe reads the string the product prints,
+  instead of a different string that happens to equal it. Checked by running the probe, with this wording, against main
+  as it stood before the change (`d77bcd57`): red there, green here — a test change has to stay a probe. The baseline is
+  named by commit, not as `origin/main`, which has since moved.
+  **An earlier version of this entry claimed the old wording "would have gone red on macOS, where the scratch tree sits
+  under a symlinked `/var`". That is wrong, and nothing here rests on it.** Two runs say so. The macOS job of the pull
+  request that added the probe passed it — its only failure was `retro::tests::hygiene_asks_for_a_decision_once_a_waiver_has_been_renewed_often`,
+  which this does not touch — and the probe carries no `target_os` gate while that job's gate line reads `N of N`, which
+  `scripts/rust-test.sh` prints only when every listed test ran. Then the mechanism itself was tried: with the scratch
+  tree reached through a symlink, `git worktree add` **records the resolved path**, so git's path and its resolved form
+  agree and the old wording passes there too. **There is therefore no known input on which the old wording fails**, and
+  this change is a clarity fix, not a repair and not a prevention. It stays because a probe should assert what the
+  product prints; the claim that it was saving a red should not have been made without running it.
 
 - **The session brief chooses which memories to show by the task in hand (Refs [#14](https://github.com/Danceiny/harness/issues/14), [#260](https://github.com/Danceiny/harness/issues/260)).**
   The brief has four slots for memories and ordered them by type — feedback first, then project, then date — with the

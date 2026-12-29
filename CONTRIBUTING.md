@@ -76,7 +76,32 @@ clean and drifted.
 - Keep material measurements under `## Before / After` in the pull request body. Follow the
   [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and release notes.
   Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
-- `make verify` must pass; CI runs it on Linux, and runs the installer's tests.
+- `make verify` must pass. CI runs it on Linux for every commit, and on macOS for one at a time: on main only
+  the newest commit waits for the macOS runner, so on a day of many merges main can go hours with no
+  completed macOS answer. That lag is accepted — Apple Silicon runners are few. Measured on 2026-12-28:
+  of the last 100 completed CI runs on main, 46 were `cancelled`, 29 failed and 25 passed. Two things
+  follow. A `cancelled` macOS check is neither a
+  pass nor a red: it means nobody looked. And **read a pull request's completed checks before merging it**,
+  because a gate you ran on Linux cannot see a defect that only macOS has — on 2026-12-28 a path
+  comparison that macOS resolves two ways went in 369 seconds after its macOS check had finished red.
+- A pull request has a waiting place of its own; every commit on main shares one. So a pull request's
+  macOS answer arrives sooner and is the one to read before merging. It is not the only one there is:
+  measured on 2026-12-28, of the last fifteen commits on main seven had a completed green macOS check,
+  four were `cancelled`, one failed, one had no run and two were still going.
+- That last sentence replaced a wrong one, and the way it was wrong is worth more than the number. It
+  had said the last ten commits of main *finished none* — written from a reading taken while several of
+  those runs were still in flight. A count of what has finished at this moment is not a count of what
+  finishes. Say which you measured, and re-read before you write a number down as a property of the
+  system rather than a state of it.
+- Which is why you do not touch a pull request's head branch to "update" it. Pushing `main` into the head
+  makes a new commit, and GitHub starts a new run and cancels the one you were waiting for: the answer you
+  wanted arrives, if it arrives, on a head you are no longer merging. Merging needs nothing pushed — the
+  merge reads the pull request's own head — so push only when GitHub reports a conflict it cannot resolve.
+  This was learnt the second time: a macOS check read as complete and green, then `main` merged into the
+  branch, then merged at `mergeable_state: unstable`, which is GitHub saying a check has not finished.
+- On main, read the **jobs**, not the run. A displaced macOS job makes the whole run read `cancelled`
+  even when every Linux job passed: on 2026-12-28 four commits of main read `cancelled` with all five
+  Linux jobs green. The run's conclusion on main carries no information; the jobs do.
 - Add a line under `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md`.
 - A release commit moves the entries under `[Unreleased]` to a dated section for its version, in both files,
   and updates the comparison links at the bottom.

@@ -65,6 +65,46 @@ All notable changes to this project are recorded here. The format follows
   booked a lease without its task, `harness done` accepted a loosened `.harness/project.toml`, and a request for approval was filed
   a second time. The checkout is now read from git's own files, and the hook before `ls` starts no `git` at all. Where neither the
   files nor `git` can tell, a command ends with exit code 1 and `cannot tell which checkout … Nothing was done.`
+- **`make verify` gets through on a Mac whose security software looks at every file.**
+  On a 14-core company Mac, at a load of 35 to 77 from other work, the gate did not get to its end: after thirty minutes
+  79 of 133 parts were green and six were red. The cores stood idle meanwhile. Whatever makes, opens, renames or deletes
+  a file there, or starts a program, waits for the scanner, and fourteen processes of fourteen tests each queued up to
+  196 programs for it. Measured there: 14 programs at a time get 2.4 a second started, 42 get 6.0, 168 get 7.1, and each
+  of those waits 22 s instead of 6. So on a Mac with such software `scripts/rust-test.sh` runs two processes for each
+  core and two tests at once in each. Everywhere else it runs as it did. The tests also make fewer files: scratch
+  repositories go without sample hooks and upkeep, and `host_102`, `host_104`, `host_105`, `org_x1` and `org_x2` run
+  their suite once instead of once for each test. At a load of 32 to 78 all 164 parts now run in 23 minutes; the one
+  that was red was the formatter, over four files of this change, formatted since. *This is not a claim* that it always
+  fits into thirty minutes there: in an hour in which one operation on a small file took 66 ms at the median, it took
+  42.
+- **A time limit in a test ends what hangs, and says nothing about the product any more.** <!-- cli feature patience -->
+  `eco_02` gave a rehearsal 300 s that takes 137 s on its own, `judge` waited for a fact that harness leaves out when
+  git needs more than half a second, and `lanes` gave 180 s to lanes that were still going forward: on a busy machine
+  they were red with nothing wrong. Harness has such limits of its own for git, for a lock that another harness process
+  holds and for most other programs it starts, and goes on without the answer. `HARNESS_PATIENCE=<seconds>` is the least
+  that it waits for each of them. The gate sets it to ten minutes, and so does a clock that `HARNESS_NOW` pins, on which
+  no time passes.
+  The limits in the tests themselves now end only what hangs, and a test about a limit keeps it and says so. The tests
+  that changed were run with a git, or another program they wait for, made slow on purpose: red before, green now.
+- **No test reads the git configuration of whoever runs it, and the gate names the one that does.**
+  Where `core.hooksPath` pointed to a program that scans each commit, one commit in a scratch repository took 5.9 s
+  instead of 1.6 s; `submodule.recurse` turned a suite red that is green elsewhere. 33 of 97 test files kept their git
+  from it. Now all do, and `make verify` gives each part a configuration that has git write down who reads it: that
+  part is red, with the command and what started it. *This is not a claim* about a test that clears the environment and
+  brings a home directory of its own: the gate does not see its git, which finds only the system-wide file there.
+- **A push that git is too slow to explain no longer goes through in silence.** <!-- cli fix slow-git-push -->
+  The guard asks git which branch a bare `git push --force` goes to, and gives it three seconds. A git that took longer
+  read as a push of no branch, so on main the push went through without a word. No answer in time is now an answer of
+  its own: the branch is taken for a protected one, and of a push to another remote the guard says that it cannot tell
+  whose repository it goes to.
+- **`harness rsi reverify` has git write the two trees it compares.** <!-- cli fix reverify-trees -->
+  It unpacked a `git archive` with `tar` and then touched every file. The Mac above took 17 minutes over the 3005 files
+  of this repository that way; git itself, through an index of its own beside the directory, takes one second.
+- **A command opens fewer files.** <!-- cli fix fewer-file-opens -->
+  `/dev/null` was opened for each stream of each program harness starts, and `/dev/urandom` for each id. Nine everyday
+  commands now make 443 file operations together instead of 560.
+- **An org pack has two minutes to arrive, as a mirror and the exchange have.** <!-- cli fix org-pack-time -->
+  It had thirty seconds, and a slow machine was told that the pack could not be fetched.
 
 ## [0.2.17] - 2026-12-29
 - **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**

@@ -14,7 +14,7 @@ All notable changes to this project are recorded here. The format follows
   <the thing>`, and by the time anyone reads that, the sandbox it was watching is gone, so every one of those
   reds was unusable. A second helper, `until_seen`, reports the state it last read. Probed both ways on the
   roster wait with a condition that cannot pass: before, `waited for the roster`; after, `waited for the
-  roster. last saw: ""`. `unit tests: 2155 of 2155; parts: 125, 0 failed`.
+  roster. last saw: ""`. `unit tests: 2177 of 2177; parts: 126, 0 failed`.
   - *This is not claiming* that anything is fixed. No race is diagnosed here and none is closed; the rate is
     what it was. This only makes the next red worth reading.
   - *This is not claiming* that the family is understood. On this machine the whole file was red once in 40

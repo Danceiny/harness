@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **一个护栏用例的 fixture 是在别的用例占着进程级 `PATH` 时建起来的。** `main` 上的 `make verify`
+  四轮红三轮：强推护栏对默认分支不触发，因为 fixture 交回的仓库根本没有 `.git`。有个用例会把一个
+  **永不回答的 `git`** 放在 `PATH` 首位，并持着串行锁；而 `fixture()` 在拿那把锁之前就跑 `git init`，
+  撞上它、等满超时，退出码还被丢弃了。现在 fixture 在锁内建仓库，`testutil::repository` 也不再
+  丢弃 git 的退出码。
 - **那个「刚盖完戳就去读」的 team 测试现在会等戳盖稳,而且它的两处等待都会说出自己看见了什么。**
   `progress_announcements_and_messages_reach_the_team` 在这个文件的七个测试一起跑时(门禁正是这样跑的)
   大约三四轮就红一次,单独跑则每次都过。背后是两个各自独立的竞争,这次只解决其中一个。

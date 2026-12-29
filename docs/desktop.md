@@ -2,7 +2,66 @@
 
 [简体中文](desktop.zh-CN.md)
 
-A preview, built from source. There is no download, no signature and no installer yet, and the name may change.
+## Install on macOS
+
+The preview includes its CLI. No terminal or developer tools are needed.
+
+1. Check Apple menu  → About This Mac. Sign in to GitHub and open the latest run on `main` of the [Mac disk images](https://github.com/Danceiny/harness/actions/workflows/desktop-dmg.yml?query=branch%3Amain). Under **Artifacts**, download the ZIP for your Mac. If the build is queued or running, the ZIP will appear after the corresponding packaging job succeeds.
+   - **Apple silicon (M series)** — `Harness-aarch64-apple-darwin`
+   - **Intel** — `Harness-x86_64-apple-darwin`
+2. Unzip the download, open the DMG, drag **Harness** to **Applications**, then eject the disk image.
+3. Press ⌘ Space, type Harness and press Return. Choose **See an example** if you have no tasks yet.
+
+After closing the window, reopen it from the Dock or menu bar. Quit with ⌘Q before dragging in a new version and choosing Replace. Moving the app to the Trash leaves your tasks intact.
+
+### What if macOS cannot verify the developer on first launch?
+
+Apple has not notarized this preview. If macOS cannot verify the developer or check Harness for malware, proceed only if you trust the download above and know the app has not been altered.
+
+1. Dismiss the alert. Open Apple menu  → **System Settings** → **Privacy & Security**.
+2. Scroll down to Security. Find the message naming **Harness** and click **Open Anyway**.
+3. Authenticate if prompted, then click **Open**. You can usually double-click Harness next time.
+
+**No Open Anyway button?** Try opening Harness from Applications again, then immediately return to Privacy & Security. On a managed Mac, your administrator may restrict this option.
+
+**Stop if macOS says the app will damage your computer, is damaged or contains malware.** These steps do not apply to those warnings. See [Apple’s guidance](https://support.apple.com/en-us/102445).
+
+## Daily use
+
+**Projects** groups issues, branches and checkouts by the project recorded when the task was created. Expand Project in a task to see its checkout path.
+
+In **Tasks**, filter by Open, Blocked, Questions or Closed. Tasks whose reminders were cleared by an older version remain under Open with the last issue in their details. In Blocked, search or filter by Overdue before selecting visible tasks. Browsing starts no agent.
+
+**Automatic GitHub reconciliation** runs at launch and five minutes after each check. For active tasks titled `Issue #123 … (PR #456)`, the desktop uses a signed-in GitHub CLI to confirm that the same repository merged the linked PR and closed the issue as completed. The branch must match, the checkout must be clean and the attested local commit must belong to that PR. Multi-repository tasks, pending questions or approvals and outstanding checks are left alone. An offline check retries on the next cycle.
+
+Find these tasks under Closed. GitHub delivery is recorded separately from local acceptance. Sync never runs the gate, sends messages, changes GitHub or cleans up the checkout. Use `harness task focus <id>` to resume work.
+
+**Check progress** (Mac preview 0.5.2 and later). Opening a task detects the local Orca CLI and matches chats by workspace. **Progress** reads existing records without sending a message or starting an agent. If the latest question is unanswered, the last response is labeled **Previous reply**. The window indicates when the latest 100 entries contain no text reply.
+
+**Task progress** and **View chat** update automatically while open. The next read starts about 5 seconds after the previous one finishes while working or waiting for a reply, or about 12 seconds otherwise. Closing the window stops refreshes. If the match is ambiguous, choose and check the recipient first. If the CLI is missing, install and start Orca, then click **Retry**.
+
+**Accept and close a task**. Once the [buttons are allowed](#allow-the-buttons), the **Checks** tab of an open task can move it on. **Confirm** records your own check of an item that has no command. An item with a command passes only when **Run checks** runs it. **Waive** needs a reason, which stays on the record. **Update handoff** adds a note for whoever comes next. **Ask agent** puts the open items into an Orca draft for you to send. **Accept and close** is available once every check holds on the current code; it asks for the outcome and runs every check again before closing. If the task or its code changed since it was shown, the step is refused and you read it again. Items that need a particular run or another reviewer session stay on the command line.
+
+**Send a message**. In task details, **Blockers** and **Continue** send immediately and may start work and use tokens. Hover to preview the message. **Continue** asks the agent to check prerequisites, proceed and verify if possible, or report what is missing. Use **View chat** to compose your own message. A successful send only means Orca accepted it. Check the conversation before resending after uncertain delivery.
+
+- **Check blockers** shows what is missing, who needs to reply and which decisions you can make. Use **Review request** for pending approvals. For explicit PR numbers with an identifiable local GitHub origin, the app checks merge status through your signed-in GitHub CLI. A merge may still need verification.
+- **Check and continue** gives each eligible task to your configured agent for up to ten minutes, using tokens. The agent receives task context, the obstacle and any linked reply. It is asked to verify the obstacle first and take one reversible local step with tests only if clear. Select only trusted projects. A busy or missing folder, branch mismatch or changed task stops that item.
+- **View results** lists reported changes, checks and remaining needs by task name. Unconfirmed progress leaves the task in place. Review the report before accepting the work. The check does not grant approval, answer questions or close tasks.
+
+**Impact** shows the last 7 or 30 days of local activity. Each standing grant hit counts as one avoided decision. Reusing a one-time approval adds nothing. Time saved uses an adjustable 30 seconds per decision. Estimated prompt tokens cover only the omitted question at roughly one token per four ASCII characters or one other character. Recorded usage loads separately and includes input, output, cache writes and cache reads. Missing usage shows a dash. Cache reads are reported separately from savings.
+
+Open **Inbox** to see approvals and direct questions. Select a task for its checks and handoff notes. In narrow windows, use the top-left menu to change projects.
+
+| Action | Shortcut |
+|---|---|
+| Search titles, IDs, project paths and branches | ⌘K |
+| Move between items | ↑ / ↓ |
+| Focus on the selected item | Return |
+| Leave focus mode or dismiss navigation | Esc |
+
+The workspace lists local tasks using the default priority rules and checks only the selected task’s working tree. The CLI board also considers custom project priorities and manual ordering, so the order can differ.
+
+**If local tasks time out**, click Retry. You can browse the last successful read if available. Wait for a fresh read before answering requests. See an example uses separate data and cannot change real tasks.
 
 The app is an acceptance desk. It answers three questions across all your projects:
 
@@ -11,9 +70,12 @@ The app is an acceptance desk. It answers three questions across all your projec
   commit.
 - Where does the next agent start? The last checkpoint, and the whole handoff.
 
-It does not start agents, show diffs, edit anything or hold an account.
+An agent launched with **Check and continue** can edit local project files. Approvals are separate.
 
-## Build and run
+<details>
+<summary>Developer option — build from source</summary>
+
+On macOS, install stable Rust and Xcode Command Line Tools. From the repository root run `./apps/desktop/Install.command` for a user-local build or `./apps/desktop/package-macos.sh` for a DMG for your architecture.
 
 You need a current stable Rust and a harness CLI from this repository's `main`. On Debian or Ubuntu, install the web view first:
 
@@ -27,28 +89,32 @@ Then, from a checkout:
 cargo run --release --manifest-path apps/desktop/Cargo.toml
 ```
 
-The app looks for the CLI in `$HARNESS_BIN`, the installer's place, `PATH`, then `~/.local/bin`. **See an example**
+The app looks for the CLI in `$HARNESS_BIN`, the bundled Mac CLI, the installer's place, `PATH`, then `~/.local/bin`. **See an example**
 works without one: a scripted payment task that is stopped, fixed and accepted. Its verdicts and documents were
 recorded from the real binary by `apps/desktop/record-demo.py`.
+
+</details>
 
 ## What it shows
 
 - **A pass only when it still holds.** If the code changed since the check, or git cannot tell, the item reads
   "Passed before the last change", not passed. Waived items are never green.
 - **Decisions.** Each request shows what harness read itself, apart from what the agent says, which nobody checked.
-  **Approve once** and **Deny**, once you have [allowed it](#allow-the-buttons). Until then the app
-  copies the sentence, and you send it to the agent as a message of its own.
+  **Approve once** and **Deny**, once you have [allowed it](#allow-the-buttons). On first use choose **Enable decisions** and confirm in Terminal.
 - **Menu bar.** The number is what waits for you: requests and blocked tasks. With none, there is no number.
 - **Trouble.** A missing or old CLI, or a record that cannot be read, is said as such. The last board stays on
   screen, marked as old.
 
-It reads through the [JSON commands](cli.md#json-for-another-program), never the files. Your answer to a request is
-the only thing it passes to harness. It reads again when the window gets focus, and about every 15 seconds otherwise; less often if a reading
+It reads through the [JSON commands](cli.md#json-for-another-program), never the files. The CLI also handles task updates and decisions. It reads again when the window gets focus, and about every 15 seconds otherwise; less often if a reading
 is slow. On macOS, closing the window leaves the menu bar item; on Linux it ends the app.
 
 ## Allow the buttons
 
-Run this once, in your own terminal and not through an agent:
+In the Mac app choose **Enable decisions** on a request. Review the Terminal prompt and type `YES` yourself to opt in. Press Return without typing to cancel. Return to the app and refresh. This does not approve a request.
+
+You can also run the command below in your own terminal.
+
+With only the DMG installed, replace the leading `harness` below with `/Applications/Harness.app/Contents/MacOS/harness`.
 
 ```bash
 harness auth channel desktop
@@ -80,5 +146,5 @@ control of your screen, leave this off.
 | Where | What was run |
 |---|---|
 | Linux (Ubuntu 24.04, virtual display) | The window against a real CLI and a scratch home: overview, task, evidence, copying, approving a red line, denying, the refusal of an app started by an agent, refresh after a change from outside, the example, a changed evidence record, and a missing, old and damaged source. The tray count and menu were read over D-Bus, not seen in a desktop |
-| macOS | Not run |
+| macOS | Mounted both DMGs, copied the app and checked signatures. On Apple silicon, tested search, verdicts and handoff in a browser with the bundled CLI and 150 temporary tasks. |
 | Windows | Not supported |

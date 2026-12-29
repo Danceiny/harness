@@ -1,12 +1,14 @@
 //! The acceptance desk: a window and a menu bar item over the harness CLI. It is not a service. It
-//! reads, and it passes on one thing: the human's yes or no to a request, once they have allowed that in
+//! reads, delegates selected work and passes on decisions once the human has allowed them in
 //! their own terminal. A paired phone gets the same, through this app. Close it and harness works as before.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod harness;
+mod merge;
+mod orca;
 mod phone;
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{mpsc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -31,6 +33,7 @@ struct Desk(Mutex<Shown>);
 
 #[derive(Default)]
 struct Shown {
+    recent: Option<(Instant, Reading)>,
     waiting: Option<Vec<(String, String)>>,
     /// The last board that could be read.
     board: Value,
@@ -54,7 +57,14 @@ fn binary() -> Result<std::path::PathBuf, Problem> {
 fn read(app: &AppHandle) -> Reading {
     let desk = app.state::<Desk>();
     let mut shown = desk.lock();
-    match binary().and_then(|binary| harness::board(&binary)) {
+    // Startup, focus and the webview can all request the same slow read. Join it,
+    // including a failed read, instead of running a queue of identical CLI calls.
+    if let Some((at, reading)) = &shown.recent {
+        if at.elapsed() < Duration::from_secs(1) {
+            return reading.clone();
+        }
+    }
+    let reading = match binary().and_then(|binary| harness::board(&binary)) {
         Ok(board) => {
             let waiting = harness::waiting(&board);
             if shown.waiting.as_ref() != Some(&waiting) {
@@ -75,12 +85,132 @@ fn read(app: &AppHandle) -> Reading {
             board: None,
             problem: Some(problem),
         },
-    }
+    };
+    shown.recent = Some((Instant::now(), reading.clone()));
+    reading
 }
 
 #[tauri::command(async)]
 fn board(app: AppHandle) -> Reading {
     read(&app)
+}
+
+#[tauri::command(async)]
+fn impact(days: u32, usage: bool) -> Result<Value, Problem> {
+    harness::impact(&binary()?, days, usage)
+}
+
+/// Desktop only. Recheck the selected block against the last good board and on disk.
+#[tauri::command(async)]
+fn continue_task(app: AppHandle, id: String, revision: String) -> Result<Value, Problem> {
+    {
+        let desk = app.state::<Desk>();
+        let shown = desk.lock();
+        if shown
+            .recent
+            .as_ref()
+            .is_some_and(|(_, r)| r.problem.is_some())
+            || !shown.board["open"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|row| {
+                    row["id"] == id
+                        && row["next_action"] == "check"
+                        && row["block_revision"] == revision
+                })
+        {
+            return Err(harness::failed(
+                "Task changed. Refresh and select it again.",
+            ));
+        }
+    }
+    let result = harness::continue_task(&binary()?, &id, &revision);
+    app.state::<Desk>().lock().recent = None;
+    result
+}
+
+/// One acceptance step at a time, so two windows' worth of clicks never run the same checks twice.
+static ACCEPTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Desktop only. The folder is the board's, never one the window names.
+#[tauri::command(async)]
+fn accept(app: AppHandle, step: harness::Step) -> Result<Value, Problem> {
+    use std::sync::atomic::Ordering;
+    let root = {
+        let desk = app.state::<Desk>();
+        let shown = desk.lock();
+        if shown
+            .recent
+            .as_ref()
+            .is_some_and(|(_, r)| r.problem.is_some())
+        {
+            return Err(harness::failed("Refresh the board first."));
+        }
+        shown.board["open"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|row| row["id"] == step.id)
+            .and_then(|row| row["root"].as_str())
+            .map(str::to_string)
+            .ok_or_else(|| harness::failed("Task changed. Refresh and select it again."))?
+    };
+    if ACCEPTING.swap(true, Ordering::SeqCst) {
+        return Err(harness::failed("Another acceptance step is still running."));
+    }
+    let result = binary().and_then(|binary| harness::accept(&binary, &root, &step));
+    ACCEPTING.store(false, Ordering::SeqCst);
+    app.state::<Desk>().lock().recent = None;
+    result
+}
+
+#[tauri::command(async)]
+fn check_merge(app: AppHandle, id: String, revision: String, number: u32) -> Option<Value> {
+    let board = app.state::<Desk>().lock().board.clone();
+    let row = board["open"]
+        .as_array()?
+        .iter()
+        .find(|r| r["id"] == id && r["block_revision"] == revision && !revision.is_empty())?;
+    let block = if row["blocked"].is_null() {
+        &row["previous_block"]
+    } else {
+        &row["blocked"]
+    };
+    let mentioned = [&row["title"], &block["need"], &block["reason"]]
+        .into_iter()
+        .filter_map(Value::as_str)
+        .any(|s| {
+            s.split(|c: char| !c.is_ascii_digit())
+                .any(|n| n.parse::<u32>().ok() == Some(number))
+        });
+    if !mentioned || number == 0 {
+        return None;
+    }
+    merge::lookup(&board, row, number)
+}
+
+/// Present the bundled, fixed opt-in prompt. Only a human at their terminal can register a channel.
+#[tauri::command(async)]
+fn setup_approvals() -> Result<(), Problem> {
+    #[cfg(target_os = "macos")]
+    {
+        let path = std::env::current_exe().map_err(|e| harness::failed(e.to_string()))?;
+        if let Some(contents) = path.parent().and_then(|p| p.parent()) {
+            let script = contents.join("Resources/EnableApprovals.command");
+            if script.is_file()
+                && std::process::Command::new("/usr/bin/open")
+                    .arg(&script)
+                    .status()
+                    .is_ok_and(|s| s.success())
+            {
+                return Ok(());
+            }
+        }
+    }
+    Err(harness::failed(
+        "Run harness auth channel desktop in your terminal.",
+    ))
 }
 
 #[tauri::command(async)]
@@ -96,8 +226,16 @@ fn handoff(id: String) -> Result<Value, Problem> {
 /// A button of the window. What it may do is harness's to say: the red line's target, the request as it
 /// was shown, the channel the human registered.
 #[tauri::command(async)]
-fn decide(id: String, digest: String, approve: bool, target: String) -> Result<(), Problem> {
-    harness::decide(&binary()?, harness::DESKTOP, &id, &digest, approve, &target)
+fn decide(
+    app: AppHandle,
+    id: String,
+    digest: String,
+    approve: bool,
+    target: String,
+) -> Result<(), Problem> {
+    harness::decide(&binary()?, harness::DESKTOP, &id, &digest, approve, &target)?;
+    app.state::<Desk>().lock().recent = None;
+    Ok(())
 }
 
 #[tauri::command]
@@ -199,9 +337,20 @@ fn open(app: &AppHandle, task: Option<&str>) {
     }
 }
 
+/// Network work never holds the desk lock. Wait after each run so slow checks cannot overlap.
+fn sync_github(changed: mpsc::Sender<()>) {
+    loop {
+        if harness::find().as_deref().is_some_and(harness::sync_github) && changed.send(()).is_err()
+        {
+            return;
+        }
+        std::thread::sleep(Duration::from_secs(300));
+    }
+}
+
 /// Read again and again, for the menu bar while the window is closed. A slow board is asked for less
-/// often, so that reading never takes more than a twentieth of the time.
-fn watch(app: AppHandle) {
+/// often, but a timeout must not leave the window waiting twenty minutes for a retry.
+fn watch(app: AppHandle, changes: mpsc::Receiver<()>) {
     let mut last = None;
     loop {
         let started = Instant::now();
@@ -215,15 +364,84 @@ fn watch(app: AppHandle) {
             let _ = app.emit("board", &reading);
             last = Some(same);
         }
-        std::thread::sleep(Duration::from_secs(15).max(started.elapsed() * 20));
+        let delay = (started.elapsed() * 4).clamp(Duration::from_secs(15), Duration::from_secs(60));
+        match changes.recv_timeout(delay) {
+            Ok(()) => app.state::<Desk>().lock().recent = None,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => std::thread::sleep(delay),
+        }
     }
+}
+
+// A deep link may select an existing item. It cannot select a chat or send text.
+#[derive(Default)]
+struct TaskLink(Mutex<Option<String>>);
+
+#[tauri::command]
+fn take_task_link(app: AppHandle) -> Option<String> {
+    app.state::<TaskLink>().0.lock().ok()?.take()
+}
+
+fn on_board(app: &AppHandle, id: &str, open_only: bool) -> Result<String, String> {
+    let desk = app.state::<Desk>();
+    let shown = desk.lock();
+    if shown
+        .recent
+        .as_ref()
+        .is_none_or(|(_, r)| r.problem.is_some())
+    {
+        return Err("stale".into());
+    }
+    ["open", "closed"]
+        .into_iter()
+        .filter(|k| !open_only || *k == "open")
+        .flat_map(|k| shown.board[k].as_array().into_iter().flatten())
+        .find(|t| t["id"] == id)
+        .and_then(|t| t["root"].as_str())
+        .map(str::to_owned)
+        .ok_or_else(|| "stale".into())
+}
+
+#[tauri::command(async)]
+fn orca_chats(app: AppHandle, id: String) -> Result<Value, String> {
+    orca::list(&on_board(&app, &id, false)?)
+}
+
+#[tauri::command(async)]
+fn orca_read(app: AppHandle, id: String, session: String, tree: String) -> Result<Value, String> {
+    on_board(&app, &id, false)?;
+    orca::read(&session, &tree)
+}
+
+#[tauri::command(async)]
+fn orca_send(
+    app: AppHandle,
+    id: String,
+    session: String,
+    tree: String,
+    text: String,
+    direct: Option<bool>,
+) -> Result<(), String> {
+    let direct = direct.unwrap_or(false);
+    let root = on_board(&app, &id, direct)?;
+    orca::send(&session, &tree, &text, direct.then_some(root.as_str()))
 }
 
 fn main() {
     tauri::Builder::default()
         .manage(Desk::default())
+        .manage(TaskLink::default())
         .invoke_handler(tauri::generate_handler![
             board,
+            impact,
+            orca_chats,
+            orca_read,
+            orca_send,
+            take_task_link,
+            continue_task,
+            accept,
+            check_merge,
+            setup_approvals,
             evidence,
             handoff,
             decide,
@@ -251,7 +469,9 @@ fn main() {
                     other => open(app, other.splitn(3, ' ').nth(2)),
                 })
                 .build(app)?;
-            std::thread::spawn(move || watch(handle));
+            let (changed, changes) = mpsc::channel();
+            std::thread::spawn(move || watch(handle, changes));
+            std::thread::spawn(move || sync_github(changed));
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -270,6 +490,34 @@ fn main() {
             }
             _ => {}
         })
-        .run(tauri::generate_context!())
-        .expect("the window could not be opened");
+        .build(tauri::generate_context!())
+        .expect("the window could not be opened")
+        .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { ref urls } = _event {
+                for url in urls {
+                    if url.scheme() != "harness-desk" || url.host_str() != Some("task") {
+                        continue;
+                    }
+                    let id = url.path().trim_start_matches('/');
+                    if id.starts_with("T-")
+                        && id.len() <= 256
+                        && id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+                    {
+                        if let Ok(mut pending) = _app.state::<TaskLink>().0.lock() {
+                            *pending = Some(id.to_owned());
+                        }
+                        open(_app, None);
+                        let _ = _app.emit("open-task-link", ());
+                        break;
+                    }
+                }
+            }
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                open(_app, None);
+            }
+        });
 }

@@ -1668,7 +1668,7 @@ pub fn board(project: &Project) -> Result<String> {
 
     let mut closed: Vec<&Task> = everything
         .iter()
-        .filter(|task| (task.state == "done" || task.state == "cancelled") && task.closed.is_some())
+        .filter(|task| matches!(task.state.as_str(), "done" | "cancelled" | "integrated") && task.closed.is_some())
         .collect();
     closed.sort_by(|a, b| b.closed.cmp(&a.closed));
     if !closed.is_empty() {

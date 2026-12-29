@@ -111,12 +111,18 @@ clean and drifted.
   first had merged by API, one second earlier, and recorded it as the owner's own act. The webhook marks
   `actor` untrusted for the same reason.
 - Add a line under `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md`.
+- Keep the version for small fixes. Each patch increment needs at least **10 distinct features or bug fixes**
+  since that product's previous version change. Count the CLI and desktop separately. Count each outcome
+  once across commits, tests, docs and translations. Reviewers check that the outcomes are distinct.
+  At the end of the first line of the English changelog bullet, put a stable, unique key such as
+  `<!-- desktop fix sync-closed-tasks -->` or `<!-- cli feature task-search -->`. Keep the key when
+  moving the entry. After committing a version change, run `python3 scripts/check-patch.py HEAD`.
 - A release commit moves the entries under `[Unreleased]` to a dated section for its version, in both files,
   and updates the comparison links at the bottom.
 - Work can land between that release commit and the tag: a release by hand tags a commit of main once every
   build is there. Those entries belong to the version being tagged, because the tag contains them. Fold them
   into the dated section and set its date when the tag is taken, not when the release commit was written.
-  Nothing reads the changelog at tag time, so this one is held by whoever tags.
+  The person tagging checks that the release notes match the tagged tree.
 - If a release lands on `main` while your branch is open, merging it conflicts in both files. Take main's
   `[Unreleased]` list and put your own line back on top of it: keeping both sides of the conflict copies the
   released entries back under `[Unreleased]`, where they are a second time. Check where your own line ended

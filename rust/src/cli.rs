@@ -950,6 +950,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task sync-github",
+            "Record GitHub delivery of attested Issue / PR tasks without certifying local checks.",
+            false,
+            vec![task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
             "task list",
             "List tasks by priority.",
             false,

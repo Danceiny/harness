@@ -14,7 +14,8 @@ What a round is, and what it cites:
   recheck that ran the same check on the same tree with the same outcome adds no digest, and a
   recheck that recorded nothing adds none either.
 - A **content digest** is the digest of an evidence record's `command`, `exit_code`, `head` and
-  `label`. Time and duration are left out: a run that took longer is not new evidence.
+  `label`, cut to its first 16 hex digits. Time and duration are left out: a run that took longer
+  is not new evidence.
 
 Nothing private leaves this script. The gap id is `gap-<12 hex of a digest of project, task and
 item>`; evidence ids, commands, heads, task titles, session ids and the project name are never
@@ -41,10 +42,18 @@ import decide
 DERIVATION = "rec02.extract_real/v1"
 CONTENT_FIELDS = ("command", "exit_code", "head", "label")
 ITEM = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,23}")
+DIGEST_HEX = 16
 
 
 def content_digest(record):
-    return decide.digest_of({field: record.get(field) for field in CONTENT_FIELDS})
+    """The record's content digest, cut to its first 16 hex digits.
+
+    Sixteen digits tell two sets apart many times over, and the full 64 of 590 digests make the
+    e-mail scan of `rust/tests/docs.rs` take minutes instead of milliseconds: its pattern runs on
+    a backtracking engine whose cost explodes on a file this dense in word characters."""
+    algorithm, _, digits = decide.digest_of(
+        {field: record.get(field) for field in CONTENT_FIELDS}).partition(":")
+    return "%s:%s" % (algorithm, digits[:DIGEST_HEX])
 
 
 def gap_id(project, task, item):
@@ -184,6 +193,7 @@ def rules():
         "evidence_set": "content digests of the task's evidence records dated at or "
                         "before the round (cumulative)",
         "content_digest_fields": list(CONTENT_FIELDS),
+        "content_digest_length": "the first %d hex digits of the digest" % DIGEST_HEX,
         "gap_id": "gap-<first 12 hex digits of sha256('rec-02|' + project + '|' + task "
                   "+ '|' + item)>",
         "item": "the acceptance item's own id, or `other` when it is not a short token",

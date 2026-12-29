@@ -634,6 +634,11 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "whoami", "Who this engineer is.", false, vec![], vec![]);
         entry(&mut all, "version", "Print the version.", false, vec![], vec![]);
 
+        entry(&mut all, "followup", "Answer from versioned evidence and deliver updates.", true, vec![], vec![]);
+        entry(&mut all, "followup request", "Read one JSON request from stdin.", false, vec![], vec![]);
+        entry(&mut all, "followup serve", "Handle one authenticated team request.", false, vec![], vec![]);
+        entry(&mut all, "followup stream", "Serve local requests on one JSON-lines pipe until EOF.", false, vec![], vec![]);
+        entry(&mut all, "followup tick", "Resume due verification and delivery work.", false, vec![], vec![]);
         // --- orientation ---
         entry(
             &mut all,
@@ -786,6 +791,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 flag("important", "important (the default)"),
                 flag("not_important", "").with_long("not-important"),
                 append("carries", "D-n", "an acceptance item of the parent this part carries (repeatable)"),
+                append("after", "FORK", "a sibling fork this one waits for (repeatable; a cycle is refused)"),
                 flag("no_focus", "queue the fork; keep focus on the parent").with_long("no-focus"),
                 task_opt(),
             ],
@@ -913,7 +919,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "task transfer",
-            "Hand a task to another engineer on this machine: the record moves to their home.",
+            "Hand a task to another engineer on this machine: the record moves to their home. To @name in the team, it is offered and frozen here until they answer.",
             false,
             vec![required("to", "the engineer who takes it").with_value_name("ENGINEER")],
             vec![text("task", "task id or a unique part of it")],
@@ -926,6 +932,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![
                 opt("out", "write the bundle to FILE (default: stdout, `-`; send JSON, warnings on stderr)").with_value_name("FILE"),
                 flag("with_logs", "carry each evidence record's raw output.log in the bundle (default: not carried; its SHA-256 and size still are)"),
+                flag("with_forks", "also carry this task's open forks, with their handoffs and evidence (default: not carried)").with_long("with-forks"),
                 append("allow_sensitive", "S-…", "a person's allowance for one sensitive finding by id (repeatable; recorded in the bundle)"),
             ],
             vec![text("task", "task id or a unique part of it")],
@@ -940,6 +947,14 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("root", "local checkout the task works on (default: the repository of the current directory)").with_value_name("PATH"),
             ],
             vec![text("bundle", "path of the bundle file written by `harness task export`")],
+        );
+        entry(
+            &mut all,
+            "task sync-github",
+            "Record GitHub delivery of attested Issue / PR tasks without certifying local checks.",
+            false,
+            vec![task_opt()],
+            vec![],
         );
         entry(
             &mut all,
@@ -1212,6 +1227,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "Add an acceptance item to the task.",
             false,
             vec![
+                opt("from", "bind a regression check to confirmed task feedback").with_value_name("M-n"),
                 opt("check", "the command that proves it (exit 0)").with_value_name("COMMAND"),
                 append("when", "GLOB", "only when a changed file matches (repeatable)"),
                 append("on", "KEY=VALUE", "the run that attests it must have been about this: hw=B, env=staging (repeatable)"),
@@ -1232,15 +1248,16 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "dod waive",
-            "Waive one of the task's own items, on the record: optional expiry, compensating control and ladder class. `risk`: the high-risk checks, the human only.",
+            "Waive one of the task's own items, on the record: expiry above the ladder's lowest class, compensating control and ladder class. `risk`: the high-risk checks, the human only.",
             false,
             vec![
                 required("why", ""),
                 opt(
                     "until",
-                    "when the waiver expires and the item re-opens (2h, 3d, 18:00, 2026-01-31T18:00 ...)",
+                    "when the waiver expires and the item re-opens (2h, 3d, 18:00, 2026-01-31T18:00 ...); required above the ladder's lowest class",
                 )
                 .with_value_name("WHEN"),
+                opt("said", "the human's message that renews the waiver again (M-…)").with_value_name("MESSAGE"),
                 opt(
                     "compensate",
                     "the compensating control that holds while the item is waived",
@@ -1806,6 +1823,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "A conclusion-first report skeleton for an audience; `report lint` checks one.",
             false,
             vec![
+                flag("pr", "print or lint a pull request's Before / After measurements"),
                 opt("audience", "who reads it; several with commas").with_long("for").with_value_name("AUDIENCE"),
                 task_opt(),
             ],
@@ -1871,6 +1889,72 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
             vec![text_opt("name", "")],
         );
+        entry(
+            &mut all,
+            "packs",
+            "Organization packs pinned at a rev: sync, list, show, check and new.",
+            true,
+            vec![],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "packs sync",
+            "Fetch the pinned [packs] rev from its remote into the engineer home, read-only; offline uses the cached copy and says so.",
+            false,
+            vec![
+                flag("offline", "do not touch the network: use the cached copy at the pinned rev, or fail if there is none"),
+                opt("rev", "fetch this rev instead of the project's pin (also needs --remote, or uses the pinned remote)"),
+                opt("remote", "fetch from this remote instead of the project's pin"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "packs list",
+            "List the packs in the pinned org pack, and the ids this project declares.",
+            false,
+            vec![
+                flag("json", "one snapshot for another program"),
+                opt("dir", "an org pack directory to list (default: the project's synced pinned copy)"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "packs show",
+            "Show one org pack, or the synced copy and its manifest when no name is given.",
+            false,
+            vec![
+                flag("json", "one snapshot for another program"),
+                opt("dir", "an org pack directory to read (default: the project's synced pinned copy)"),
+            ],
+            vec![text_opt("name", "a pack id from manifest.toml; empty prints the manifest")],
+        );
+        entry(
+            &mut all,
+            "packs check",
+            "Check manifest.toml and every body: unique ids, kind, scope and path match the content, no authority keys.",
+            false,
+            vec![flag("json", "one snapshot for another program")],
+            vec![text_opt("dir", "an org pack directory to check (default: the project's synced pinned copy)")],
+        );
+        entry(
+            &mut all,
+            "packs new",
+            "Create a minimal pack from the shipped templates, or add one to an existing org pack; it must pass the same check.",
+            false,
+            vec![
+                opt("kind", "craft, stack or domain (default: craft)").with_choices(&["craft", "stack", "domain"]),
+                opt("scope", "domain only: shared or custom (default: shared)").with_choices(&["shared", "custom"]),
+                append("extends", "ID", "a shared domain id a custom domain extends (repeatable)"),
+                opt("org", "org id for a new manifest.toml (default: the directory name)"),
+                opt("when", "front matter load_when (default: a sentence from the name)"),
+                opt("title", "title used in the body heading (default: the name)"),
+                opt("dir", "where to create or add the pack (default: .)"),
+            ],
+            vec![text("name", "the new pack id, lower-case with dashes")],
+        );
 
         // --- memory ---
         entry(
@@ -1900,6 +1984,17 @@ fn specs() -> &'static Vec<CmdSpec> {
             ],
             vec![words("text", "")],
         );
+        entry(&mut all, "memory auto", "Whether harness writes candidates down by itself; the human's to say.", false, vec![], vec![text_opt("state", "on or off")]);
+        entry(&mut all, "memory candidates", "What it wrote down and nobody has confirmed.", false, vec![], vec![]);
+        entry(
+            &mut all,
+            "memory confirm",
+            "Make a candidate a memory or a lesson; the human's to say.",
+            false,
+            vec![opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n")],
+            vec![text("id", "C-n")],
+        );
+        entry(&mut all, "memory drop", "Discard a candidate.", false, vec![], vec![text("id", "C-n")]);
         entry(
             &mut all,
             "memory list",
@@ -1959,6 +2054,46 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![int("limit", "8", "")],
             vec![words_required("query", "")],
         );
+
+        entry(&mut all, "peer", "Your own machines on the local network.", true, vec![], vec![]);
+        entry(&mut all, "peer pair", "Show a one-time code for another machine of yours; the human's to run.", false, vec![], vec![]);
+        entry(&mut all, "peer join", "Pair with the machine that shows this code; the human's to run.", false, vec![opt("at", "its address, when it is not found by itself").with_value_name("HOST[:PORT]")], vec![text("code", "")]);
+        entry(&mut all, "peer serve", "Listen, and keep memory and lessons the same as on your paired machines; in a team, run the team listener; the human's to run.", false, vec![flag("own", "in a team, also listen for your own machines on port 47391")], vec![]);
+        entry(&mut all, "peer sync", "Sync once with your paired machines.", false, vec![opt("at", "one machine's address").with_value_name("HOST[:PORT]")], vec![]);
+        entry(&mut all, "peer list", "The paired machines, and when each last synced.", false, vec![], vec![]);
+        entry(&mut all, "peer remove", "Stop syncing with a machine; the human's to run.", false, vec![], vec![text("id", "")]);
+
+
+        entry(&mut all, "team", "A small team's network between separate machines.", true, vec![], vec![]);
+        entry(&mut all, "team server", "Set up the team's server on this machine; the human's to run.", false, vec![opt("owner", "the owner's name in the team").with_value_name("NAME"), opt("org", "the owner's organization"), opt("followup", "the project directory whose follow-up service runs here").with_value_name("PATH"), flag("direct", "machines that already reach each other on this host; no overlay network"), flag("foreground", "register no service; run `harness peer serve` yourself")], vec![text("address", "the server's public host[:port]")]);
+        entry(&mut all, "team join", "Join a team with an invitation, or repair this machine's setup; the human's to run.", false, vec![opt("port", "the local port of the team link; default 47392"), flag("foreground", "register no service; run `harness peer serve` yourself")], vec![text_opt("invitation", "from `harness team invite`")]);
+        entry(&mut all, "team invite", "Make a one-time invitation for a new member; the owner's to run.", false, vec![opt("org", "the member's organization")], vec![text("name", "")]);
+        entry(&mut all, "team remove", "Take a member out of the team; the owner's to run.", false, vec![], vec![text("name", "")]);
+        entry(&mut all, "team leave", "Leave the team and remove what setup created; the human's to run.", false, vec![], vec![]);
+        entry(&mut all, "team status", "Who is in the team and how each is reached.", false, vec![], vec![]);
+        entry(&mut all, "team sync", "Send what waits and fetch what arrived.", false, vec![], vec![]);
+        entry(&mut all, "team listen", "Switch the team listener on or off; the human's to run.", false, vec![flag("foreground", "register no service; run `harness peer serve` yourself")], vec![text("switch", "on or off").with_choices(&["on", "off"])]);
+        entry(&mut all, "team publish", "Send your progress summary to the team, or withdraw it; the human's to run.", false, vec![], vec![text("switch", "on or off").with_choices(&["on", "off"])]);
+        entry(&mut all, "team progress", "The team's progress summaries, merged.", false, vec![opt("stale_after", "treat a summary older than this as not latest; default 24h").with_long("stale-after").with_value_name("WHEN"), flag("json", "print JSON")], vec![]);
+        entry(&mut all, "team announce", "Tell the whole team something that holds for a while.", false, vec![opt("text", "the announcement's text"), opt("for", "how long it holds; default 1d").with_value_name("DURATION")], vec![text("title", "")]);
+        entry(&mut all, "team announcements", "The announcements that hold now.", false, vec![], vec![]);
+        entry(&mut all, "team retract", "Withdraw an announcement of yours.", false, vec![], vec![text("id", "")]);
+        entry(&mut all, "team follow", "Sync from the exchange repository when a member pushed something new; the human's to run.", false, vec![], vec![text("switch", "on or off").with_choices(&["on", "off"])]);
+        entry(&mut all, "team transfers", "Tasks handed on over the team network.", false, vec![], vec![]);
+        entry(&mut all, "team accept", "Take on a task a member offered; the human's to run.", false, vec![opt("root", "the local checkout the task works on").with_value_name("PATH")], vec![text("id", "")]);
+        entry(&mut all, "team refuse", "Refuse a task a member offered; the human's to run.", false, vec![], vec![text("id", "")]);
+        entry(&mut all, "team cancel", "Take back a task you offered; the human's to run.", false, vec![flag("force", "even after the bundle was sent; two copies may result")], vec![text("id", "")]);
+        entry(&mut all, "team say", "Write to one member or to the team channel.", false, vec![], vec![text("to", "@name or channel"), words_required("text", "")]);
+        entry(&mut all, "team messages", "Messages of the team channel, or with one member.", false, vec![], vec![text_opt("with", "@name or channel")]);
+        entry(&mut all, "team allow", "Let agents read messages of one member or the channel; the human's to run.", false, vec![flag("off", "stop allowing it")], vec![text("with", "@name or channel")]);
+        entry(&mut all, "team offer", "Open a local service to named members; the human's to run.", false, vec![required("port", "its port on 127.0.0.1"), required("to", "members, separated by commas")], vec![text("name", "")]);
+        entry(&mut all, "team unoffer", "Close a service you offered or use; the human's to run.", false, vec![], vec![text("name", "")]);
+        entry(&mut all, "team use", "Reach another member's service on a local port; the human's to run.", false, vec![opt("port", "the local port")], vec![text("service", "@member/name")]);
+        entry(&mut all, "team followup", "Reach this project's shared follow-up facts through the team server; the human's to run.", false, vec![opt("project_name", "the project's name in the server's policy").with_long("as")], vec![]);
+        entry(&mut all, "team transport", "Carry one follow-up request to the team server.", false, vec![], vec![]);
+
+        entry(&mut all, "mcp", "For an agent tool that speaks MCP.", true, vec![], vec![]);
+        entry(&mut all, "mcp serve", "Serve the brief, memory search and candidate notes over MCP on stdin and stdout.", false, vec![], vec![]);
 
         entry(&mut all, "skill", "The agent tools' skills: pass one on to another machine, or install one that came from there.", true, vec![], vec![]);
         entry(&mut all, "skill list", "The skills here, and those from other machines that wait for a yes.", false, vec![], vec![]);
@@ -2416,7 +2551,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "rsi reverify",
-            "Independent reverification of a source candidate: frozen holdout fold, verifier-side grader, pre-declared min gain, repeated paired measurement, accept/reject/insufficient verdict with evidence, proposer summary, rotation after repeated use.",
+            "Independent reverification of a source candidate: frozen holdout fold, verifier-side grader, pre-declared min gain, repeated paired measurement, the base commit's golden corpus replayed against the candidate binary (undeclared changes reject; missing cases are insufficient evidence), accept/reject/insufficient verdict with evidence, proposer summary, rotation after repeated use.",
             false,
             vec![
                 opt("manifest", "filename inside the candidate directory (default: manifest.json)")
@@ -2427,6 +2562,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("fold", "run one named fold instead of the next in rotation").with_value_name("ID"),
                 opt("rsi", "the rsi/ replay-seed directory (default: rsi/)").with_value_name("PATH"),
                 opt("target_dir", "cargo target dir for the arm builds").with_long("target-dir").with_value_name("PATH"),
+                opt("candidate_bin", "an external harness binary to replay the base commit's golden corpus against, instead of the binary built from the candidate tree").with_long("candidate-bin").with_value_name("PATH"),
                 opt("out", "directory for the report and proposer summary (default: under the harness home)").with_value_name("DIR"),
                 flag("json", "print the verifier report as JSON"),
             ],
@@ -2469,7 +2605,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "resource status", "Show host capacity, pressure, active command owners and waiters as JSON.", false, vec![], vec![]);
         entry(&mut all, "resource archive", "Preview this project's closed-day transcript migration. Use --apply to commit verified gzip copies.", false, vec![flag("apply", "commit verified replacements"), flag("restore", "reverse the migration")], vec![]);
         entry(&mut all, "resource prune", "Preview cold Go build entries and ignored TypeScript build metadata.", false, vec![flag("go", "inspect the effective Go build cache"), flag("ts", "inspect this Git checkout for TypeScript metadata"), flag("apply", "remove eligible cold entries while idle")],vec![]);
-        entry(&mut all, "resource reclaim", "Inspect completed rustc incremental sessions in this checkout. Stop all builds before applying.", false, vec![flag("cold-deps","instead inspect idle debug dependency libraries older than 24 hours"),flag("apply", "remove verified idle compiler sessions"), append("path","PATH","select target or rust/target in this checkout")],vec![]);
+        entry(&mut all, "resource reclaim", "Inspect completed rustc incremental sessions in this checkout. Stop all builds before applying.", false, vec![flag("cold-project","inspect superseded debug project library pairs in a clean merged linked worktree"),flag("cold-tests","inspect old Cargo test executables in a clean merged linked worktree"),flag("cold-deps","instead inspect idle debug dependency libraries older than 24 hours"),flag("apply", "remove verified idle compiler sessions"), append("path","PATH","select target or rust/target in this checkout")],vec![]);
         entry(&mut all, "resource disk", "Measure managed scratch and optional paths in KiB. Only --apply removes idle managed scratch.", false, vec![flag("apply", "delete idle managed scratch"), append("path", "PATH", "measure only (repeatable)")], vec![]);
         entry(&mut all, "lane", "Work on tasks in the background, each in a worktree of its own.", true, vec![], vec![]);
         entry(
@@ -2723,7 +2859,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("where", "where it was sent, when --channel other").with_value_name("WHERE"),
                 opt(
                     "to",
-                    "the engineer who takes it, when --channel engineer",
+                    "the engineer who takes it, when --channel engineer; @name in the team",
                 )
                 .with_value_name("ENGINEER"),
                 opt("note", ""),
@@ -2819,6 +2955,33 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "tool declare",
+            "Declare a toolchain in .harness/tools.toml from two recorded runs — declaration only, never an install.",
+            false,
+            vec![
+                required("name", "the toolchain's name, as the failing output names it (e.g. protoc)"),
+                opt("need", "the version constraint, e.g. >=1.27; empty when the runs name none"),
+                opt("check", "the command whose output says the version (default: <name> --version)"),
+                append("runs", "RUN", "an evidence id of a run that showed the need (give two)"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "tool change",
+            "Record a change to the repository's tool that names the two runs it answers (failed and passed).",
+            false,
+            vec![
+                required("failed", "the evidence id of the failing run"),
+                required("passed", "the evidence id of the passing run that followed"),
+                required("what", "what changed in the tool, in a sentence"),
+                append("file", "PATH", "a file of the tool that changed (default: .harness/tools.toml)"),
+                task_opt(),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "tool generate",
             "Write the scripts and the skills again from the manifest.",
             false,
@@ -2846,9 +3009,9 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "evolve list",
-            "Every signal in the records: a hand fix, a stall met twice, a correction heard twice, a claim sent back.",
+            "Every signal in the records: a hand fix, a toolchain failed twice, a stall met twice, a correction heard twice, a claim sent back.",
             false,
-            vec![opt("kind", "only this kind").with_choices(&["hand-fix", "stall", "correction", "claim"])],
+            vec![opt("kind", "only this kind").with_choices(&["hand-fix", "toolchain", "stall", "correction", "claim"])],
             vec![],
         );
         entry(
@@ -2938,7 +3101,13 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("run", "for a hand fix: the fix"),
                 opt("bad", "the run whose tree the check must fail on"),
                 opt("good", "the run whose tree the check must pass on"),
-                append("quiet", "RUN", "a run whose tree the check must leave alone"),
+                append("quiet", "RUN", "a run whose tree the check must leave alone (at least one is required when a contract check is kept, unless --no-quiet says why none exists)"),
+                opt(
+                    "no_quiet",
+                    "why no commit can be named where the check must stay silent (kept contract checks need --quiet or this reason)",
+                )
+                .with_long("no-quiet")
+                .with_value_name("WHY"),
                 opt(
                     "baseline",
                     "economics Score JSON from before the change; refuse keep if reward indicators regressed",
@@ -3120,16 +3289,57 @@ fn specs() -> &'static Vec<CmdSpec> {
             "comments scan",
             "List restating comments in a file, or among those the task in hand added.",
             false,
-            vec![flag("changed", "only comments added since the task began (without a task: since the branch point)")],
+            vec![
+                flag("changed", "only comments added since the task began (without a task: since the branch point)"),
+                flag("all", "also the findings a reviewer already kept or replaced in the record"),
+            ],
             vec![text_opt("file", "source file")],
         );
         entry(
             &mut all,
             "comments apply",
-            "Delete whole-line restatements from a file.",
+            "Delete whole-line restatements from a file, by another session or the human, and record the removed text.",
             false,
-            vec![],
+            vec![task_opt()],
             vec![text("file", "source file")],
+        );
+        entry(
+            &mut all,
+            "comments keep",
+            "Record that a suspect comment stays, with the reason.",
+            false,
+            vec![opt("because", "why the comment stays").with_value_name("WHY"), task_opt()],
+            vec![text("file", "source file"), text("line", "line the comment starts on")],
+        );
+        entry(
+            &mut all,
+            "comments replace",
+            "Record that a comment was replaced by a name, type, assertion or lint proven on a bad and a good sample.",
+            false,
+            vec![
+                opt("check", "the replacement check, with {path} for the sample").with_value_name("CMD"),
+                opt("bad", "a sample the check must fail on").with_value_name("FILE"),
+                opt("good", "a sample the check must pass on").with_value_name("FILE"),
+                opt("because", "what replaced the comment").with_value_name("TEXT"),
+                task_opt(),
+            ],
+            vec![text("file", "source file"), text("line", "line the comment starts on")],
+        );
+        entry(
+            &mut all,
+            "comments report",
+            "The recorded outcomes of scanned comments: deleted, kept with a reason, or replaced.",
+            false,
+            vec![flag("json", ""), task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "comments score",
+            "Precision and recall of the scanner on a labelled sample of comments.",
+            false,
+            vec![flag("json", ""), flag("misses", "each sample the scanner got wrong, and the gate that decided it")],
+            vec![text("samples", "labelled sample JSON file")],
         );
         entry(
             &mut all,
@@ -3142,7 +3352,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "formal init",
-            "Write a TLA+ skeleton under .harness/formal/<name>/.",
+            "Write a TLA+ model, its broken variant, the config and a README under .harness/formal/<name>/.",
             false,
             vec![],
             vec![text("name", "spec name")],
@@ -3150,7 +3360,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "formal check",
-            "Run tlc against a formal skeleton when present.",
+            "Run tlc on a model and its broken variant; pass only when the model holds and the variant violates a property.",
             false,
             vec![],
             vec![text_opt("name", "spec name")],
@@ -3160,7 +3370,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             "chain",
             "Draw the call chain in the handoff and check its times and retries.",
             false,
-            vec![opt("from", "draft the table from Python code instead: <file.py>:<function>")],
+            vec![
+                opt("from", "draft the table from Python code instead: <file.py>:<function>"),
+                opt("against", "read the code and say where the handoff's table disagrees: <file.py>:<function>"),
+            ],
             vec![text_opt("task", "task id (default: the task in hand)")],
         );
         entry(
@@ -3720,6 +3933,7 @@ Start
 
 Work
   brief        where things stand: task, clock, open items, what waits for the human
+  followup     expand a previous answer or verify a new observation: request · stream · tick · serve
   task         new · fork · inquire · relate · watch · suggest-context · writeback · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   dod          the Definition of Done: list · add · rm · waive · attest · check
@@ -3754,7 +3968,7 @@ Prove
   interrogate  every claim cites a failing run
   correct      replay a check on bad/good trees; --promote after prove
   bootstrap    detect how the repository builds, tests and deploys; --write keeps it as tools
-  tool         what was learned the hard way: learn · note · check · generate
+  tool         what was learned the hard way: learn · note · change · declare · check · generate
 
 Authorize
   secret       use a credential by name, without anybody seeing it
@@ -3769,15 +3983,19 @@ Think and delegate
   lane         work on tasks in the background, a worktree each
   report       a conclusion-first report for an audience; lint one
   template     task brief, design note, incident review, ...
+  packs        org packs at a pinned rev: sync · list · show · check · new
   comments     Comment Sicko: scan · apply
   formal       TLA+/TLC skeleton: init · check
 
 Remember
-  memory       add · list · show · rm · search
+  memory       add · list · show · rm · search · auto · candidates · confirm · drop
+  mcp          serve: the brief and memory for a tool that speaks MCP
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
   exchange     pass knowledge on to other machines: join · sync · list · leave
+  peer         your own machines on the local network: pair · join · serve · sync · list · remove
+  team         a small team's network: server · join · invite · status · progress · announce · say
   takeover     take on a system or directory: how it runs, whom to ask, what nobody wrote down
   growth       for you alone: a draft of what you did, and what the record does not show
   estimate     for you alone: how the dates you gave compare with what happened

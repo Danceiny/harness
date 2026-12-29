@@ -35,7 +35,7 @@ harness resource disk --apply
 
 仅包装重型前台阶段。短检查、交互命令、常驻服务直接运行。可在现有验证命令内显式接入，普通 shell、验证和委派不会自动被拦截。Cargo、Go 和 Rust 测试默认设置 CARGO_BUILD_JOBS、GOMAXPROCS、RUST_TEST_THREADS，保留已有环境覆盖和命令参数。Node 构建工具需要自行将 HARNESS_RESOURCE_JOBS 映射到线程设置。这里没有内核级 CPU 或内存硬限额。
 
-- **准入。** 对编号文件尝试非阻塞排他 flock，失败后每 20 毫秒重试。监督进程和子进程共同持有文件描述符，最后关闭时由内核释放。后代进程继承描述符会延迟释放。如果子进程主动关闭继承的描述符且监督进程退出，保护会失效。取消时应终止整个前台进程组。同一目录拒绝嵌套包装。P1-2 下重型等待者按优先级与等待时间排队，但仍拒绝同一主目录的嵌套包装。
+- **准入。** 谁持有编号文件的排他 flock，谁就占有该槽位。排队的任务每 20 毫秒看一次，只有需要写入时才拿队列的锁（[原因](architecture.zh-CN.md#排队等主机槽位的任务看队列时不加锁)）。监督进程和子进程共同持有文件描述符，最后关闭时由内核释放。后代进程继承描述符会延迟释放。如果子进程主动关闭继承的描述符且监督进程退出，保护会失效。取消时应终止整个前台进程组。同一目录拒绝嵌套包装。P1-2 下重型等待者按优先级与等待时间排队，但仍拒绝同一主目录的嵌套包装。
 - **观察。** JSON 列出 CPU 并行度、内存、文件系统、槽位、工程师、任务、目录、程序名、等待时间、开始时间和进程号。ps 仅采样直接子进程的 CPU 百分比和 RSS（KiB）。采样时进程可能退出，缺失值为 null。避免记录完整参数和环境变量，保护本地元数据。Linux procfs 可能显示宿主机数据，Mac 已用交换空间不能反映实时压力。`pressure`、`waiters`、`interactive_slots`、`parent_slots`、`aging_per_sec` 与 `heavy_limit` 是下文 P1-2 新增字段；原有键名与结构不变。
 - **磁盘。** 每次提供独立的 HARNESS_RESOURCE_SCRATCH，仅放可丢弃数据。工具需显式使用此目录。普通源码和产物位置不变。du -sk 逐目录统计，可能较慢。额外指定的路径仅作测量。清理尝试获取调度锁，跳过忙碌槽位，校验真实目录和归属记录，仅在显式执行时删除闲置的托管临时目录。无保留期，不可撤销。预览是瞬时快照，任务结束后应重新查看。登记前崩溃的目录保留供人工检查。同一账户恶意篡改不在信任模型内。已有租约继续管理工作区和服务。
 
@@ -51,7 +51,7 @@ harness resource disk --apply
 * **macOS。** 读取 `memory_pressure` 的 “System-wide memory free percentage”（≤ 20% 为 elevated、≤ 10% 为 critical）、`sysctl -n vm.swapusage` 的已用字节及两次采样间的增量（增 ≥ 128 MiB 为 elevated、≥ 1 GiB 为 critical），以及 `vm_stat` 的压缩页与 swapout 增量（页数 × 页大小，同一阈值）。**仅凭已用交换空间不能反映当前压力**：机器可能在交换很高时仍有健康的空闲比例，因此以空闲比例为主，增量只用于上调级别。
 * **覆盖（测试与运维）。** `HARNESS_RESOURCE_PRESSURE_FILE` 指向一个 JSON 快照，如 `{"level":"elevated"}`（可选原始数值原样作为 `signals` 透传）。文件缺失或不可读时报告不可用并按 `ok` 处理。测试只通过这一方式让压力确定可复现，此时不读取真实主机传感器。
 
-**迟滞。** 报告的级别只在连续 `HARNESS_RESOURCE_PRESSURE_SAMPLES`（默认 2）次采样都等于新原始级别、且距上次变化至少 `HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS`（默认 2000 ms，0 关闭冷却）时才变化。采样状态保存在 `$HARNESS_HOME/resources-v1/pressure.json`，含 `changed_at`、`changed_ms`、`changes` 与当前 `pending` 目标，便于重放断言单次尖峰没有翻转级别。`HARNESS_RESOURCE_PRESSURE_INTERVAL_MS`（默认 250 ms）限制重采样频率：准入探测与 `harness resource status` 复用尚未过期的采样；状态文件缺失时每次调用采样一次。压力**只会减少重型任务准入**，绝不终止或暂停正在运行的任务。
+**迟滞。** 报告的级别只在连续 `HARNESS_RESOURCE_PRESSURE_SAMPLES`（默认 2）次采样都等于新原始级别、且距上次变化至少 `HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS`（默认 2000 ms，0 关闭冷却）时才变化。采样状态保存在 `$HARNESS_HOME/resources-v1/pressure.json`，含 `changed_at`、`changed_ms`、`changes` 与当前 `pending` 目标，便于重放断言单次尖峰没有翻转级别。`HARNESS_RESOURCE_PRESSURE_INTERVAL_MS`（默认 250 ms）限制重采样频率：准入探测与 `harness resource status` 复用尚未过期的采样；状态文件缺失时每次调用采样一次。一次只有一个进程采样；在繁忙的机器上这可能要几秒，期间排队的任务沿用上次记录的级别。压力**只会减少重型任务准入**，绝不终止或暂停正在运行的任务。
 
 ### 交互保留位、优先级与老化
 
@@ -356,3 +356,26 @@ rustc 依赖记录都匹配的单链接注册表 rlib、rmeta。保留可执行�
 下次构建可能重新编译依赖。通过 lsof 检查当前用户的打开文件和工作目录（包括终端），
 再尝试非阻塞获取三个已有的 Cargo 锁。无法确认时跳过。无法检测没有打开文件的休眠
 agent，也无法协调绕过 Cargo 的程序。仅用于闲置工作区。字节数指逻辑大小，实际释放空间可能不同。
+
+### 旧 Cargo 测试程序
+
+单独运行 `harness resource reclaim --path target --cold-tests` 预览。从工作区外启动进程，
+将其工作目录设为闲置的关联工作区。确认工作区已停用后才加 `--apply` 重新检查并清理。
+不能与 `--cold-deps` 同时使用。
+
+工作区必须无改动、未锁定，且当前提交已包含在本地的 origin/main 中。进程命令引用该路径、
+有打开的文件、进程停留在目录中或无法读取进程状态时跳过。debug/deps 中的文件都必须至少
+24 小时未修改。清理依赖库也会修改目录时间，因此不单凭目录时间判断。仅回收 Cargo 测试指纹、
+rustc 输出规则和二进制文件头都匹配的单链接可执行文件。以非阻塞方式获取 Cargo 锁。
+普通程序、release 文件和构建脚本保留。下次测试时 Cargo 会重新构建。
+进程检查只反映当时状态，无法识别没有可见引用的休眠 agent 或预知后续直接调用。
+不要在共享或活跃工作区定时执行。
+
+### 旧项目库
+
+从已停用的关联工作区外启动进程，将子进程的工作目录设为该工作区，先用
+`harness resource reclaim --path target --cold-project` 预览。每次只选一种模式，加
+`--apply` 后重新检查。沿用测试程序模式的 Git、进程、文件年龄和 Cargo 锁检查。
+仅处理本地 src/lib.rs 编译记录和库指纹都匹配的 rlib 与 rmeta 配对。每个库保留最新的
+完整版本及时间相同的版本。存在硬链接或与顶层库大小相同的配对也保留。不删除指纹和源码。
+下次切回旧编译配置时可能需要重新编译。

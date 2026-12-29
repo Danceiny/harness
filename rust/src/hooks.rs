@@ -63,6 +63,9 @@ use crate::tasks::{self, Task};
 use crate::tripwires;
 use crate::util::{self, HarnessError, Result};
 
+mod ownership;
+mod todos;
+
 /// The events `harness hook` serves; `auto` lets a tool send only its own payload.
 pub const EVENTS: [&str; 10] = [
     "session-start",
@@ -391,8 +394,10 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
     } else if run.event == "pre-tool" {
         pre_tool(&mut run) // finds for itself where the action lands
     } else {
-        run.project = Some(adopted(&run));
-        dispatch(&mut run)
+        let project = adopted(&run);
+        let told = settled(&run.cwd, &project);
+        run.project = Some(project);
+        told.and_then(|()| dispatch(&mut run))
     };
     if let Err(error) = result {
         journal::hook_error(&run.event, &format!("HarnessError: {}", error.message));
@@ -717,6 +722,7 @@ fn alias_camel_payload(payload: Value) -> Value {
         ("stop_hook_active", "stopHookActive"),
         ("transcript_path", "transcriptPath"),
         ("hook_event_name", "hookEventName"),
+        ("permission_mode", "permissionMode"),
     ];
     for (snake, camel) in pairs {
         if out.contains_key(snake) {
@@ -800,6 +806,16 @@ fn project_at(directory: &str) -> Project {
     }
 }
 
+/// An error when it cannot be told which checkout `directory` is in, or what `project` is called: what a hook
+/// reads and keeps for them, it finds by those names.
+fn settled(directory: &str, project: &Project) -> Result<()> {
+    paths::settled(Path::new(directory))?;
+    if project.initialized() {
+        project.settled()?;
+    }
+    Ok(())
+}
+
 /// Housekeeping that must not fail the hook it rides on.
 fn quiet<T>(event: &str, function: impl FnOnce() -> Result<T>) -> Option<T> {
     match function() {
@@ -844,9 +860,15 @@ struct StopState {
     waited: String,
     /// Refusals for the shape of the final message: counted for the record, never a free pass.
     lint_blocks: i64,
+    /// A hand-back still missing its answer. Never store the model's sentence.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ownership: Option<ownership::Gap>,
     /// Refusals for claims with no run behind them: one teaches, two nag.
     claims_blocks: i64,
-    /// Refusals for a completion claim with a leftover list and no structured record: one teaches.
+    /// A list of open items still missing its result. Never store the model's sentences.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    todos: Option<todos::Gap>,
+    /// Refusals for a list of open items in this turn: counted for the record.
     leftover_blocks: i64,
     /// Refusals for a completion claim in a session with no task in hand: one teaches.
     no_task_blocks: i64,
@@ -857,6 +879,45 @@ struct StopState {
     refused: i64,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     rest: Map<String, Value>,
+}
+
+/// Route checkpoint hint counters (M3, #257), kept per session and task. A note only: nothing here
+/// refuses a tool call or a stop.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct RouteState {
+    /// Task id these counters belong to; a new task starts fresh.
+    task: String,
+    /// Digest of the last failing normalized command in the current run, and how many times in a
+    /// row it failed with no tree change in between.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    command: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    count: i64,
+    /// Already noted this run of failures: one note per run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    noted: bool,
+    /// The tree changed since the last failure (an edit ran): the next failure starts a run.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    dirty: bool,
+    /// Baseline for the time trigger: the moment (last checkpoint, or task start when none yet),
+    /// the time left to the deadline at that moment, and the deadline itself.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    since: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    left: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    deadline: String,
+    /// Already noted for this baseline: one time note per checkpoint.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    time_noted: bool,
+    /// The last checkpoint moment already observed: a new checkpoint resets the failure run too.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    checkpoint: String,
+}
+
+fn is_zero(value: &i64) -> bool {
+    *value == 0
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -882,6 +943,12 @@ struct SessionState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     kept_subagents: Vec<String>,
     stop: StopState,
+    /// Counts survive Stop retries, never the text. Taken once by turn_over.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply: Option<ReplyCounts>,
+    /// Route checkpoint hint counters (M3, #257). Kept out of the JSON until a failure is recorded.
+    #[serde(default, skip_serializing_if = "route_is_empty")]
+    route: RouteState,
     mode: String,
     agent: String,
     started: String,
@@ -905,6 +972,19 @@ impl SessionState {
     fn is_detached(&self, task_id: &str) -> bool {
         self.detached.iter().any(|id| id == "*" || id == task_id)
     }
+}
+
+fn route_is_empty(route: &RouteState) -> bool {
+    route.task.is_empty()
+        && route.command.is_empty()
+        && route.count == 0
+        && !route.noted
+        && !route.dirty
+        && route.since.is_empty()
+        && route.left == 0
+        && route.deadline.is_empty()
+        && !route.time_noted
+        && route.checkpoint.is_empty()
 }
 
 fn read_session_state(project: &Project, session: &str) -> SessionState {
@@ -1074,6 +1154,9 @@ fn session_start(run: &mut Run) -> Result<()> {
         ));
         return Ok(());
     }
+    if let Some(project) = run.project.as_ref() {
+        crate::followup::resume(project);
+    }
     let mut state = load_session(run);
     state.agent = run.agent.clone();
     if state.started.is_empty() {
@@ -1226,6 +1309,31 @@ fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String
             let here = auth::project_key(run.project.as_ref());
             for answer in &decisions {
                 let (request_id, approve) = (&answer.id, answer.yes);
+                // A chat reply may arrive after another edit or from a sibling checkout.
+                // Reopen the filing checkout and bind the write to the request we just read.
+                let request = match auth::get_request(request_id) {
+                    Ok(request) => request,
+                    Err(exc) => {
+                        notes.push(format!("{} — nothing changed.", exc));
+                        continue;
+                    }
+                };
+                if approve && request["origin"] == "contract" && request["state"] == auth::PENDING {
+                    let changes = run.project.as_ref().and_then(|project| {
+                        let root = match request["checkout"].as_str() {
+                            Some(id) if !id.is_empty() => paths::checkout_root(project, id)?,
+                            _ if paths::is_main_checkout(&project.root) => project.root.clone(),
+                            _ => return None,
+                        };
+                        contract::decision_changes(&root, &request)
+                    });
+                    if changes.is_none() {
+                        notes.push(format!(
+                            "Cannot confirm the current contract for {request_id}. Check the requesting checkout again. Nothing changed."
+                        ));
+                        continue;
+                    }
+                }
                 let outcome = auth::decide_checked(
                     request_id,
                     approve,
@@ -1235,7 +1343,7 @@ fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String
                     answer.mode == "always",
                     &here,
                     &answer.named,
-                    None,
+                    Some(&request),
                 );
                 match outcome {
                     Err(exc) => notes.push(format!("{} — nothing changed.", exc)),
@@ -1275,6 +1383,9 @@ fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String
                                 "The human denied {}: do not do it; take another route.",
                                 request_id
                             ));
+                        }
+                        if !outcome.also.is_empty() {
+                            notes.push(outcome.also_text());
                         }
                     }
                 }
@@ -1378,6 +1489,7 @@ fn prompt(run: &mut Run) -> Result<()> {
     if !refused {
         let spoke = util::iso(util::now());
         state.turn = spoke.clone();
+        state.reply = None;
         state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
         state.stop = StopState {
             prompted: spoke,
@@ -1394,6 +1506,13 @@ fn prompt(run: &mut Run) -> Result<()> {
         &run.session,
     )?;
     run.say(&line);
+    if !own && !refused && !run.session.is_empty() {
+        if let Some(note) = run.project.as_ref().and_then(|project| {
+            crate::followup::hint(project, &run.agent, &run.session, &state.turn_task, &text)
+        }) {
+            run.say(&format!("{MARK} {note}"));
+        }
+    }
     Ok(())
 }
 
@@ -1435,8 +1554,8 @@ fn native_prompt_ok(run: &Run) -> bool {
     clock::presence(project, None, 15).0 == "here"
 }
 
-/// The project an action lands in: the session's own, or one a command steps into.
-fn acting_in(run: &Run, segments: &[Segment], path: &str) -> Project {
+/// Where an action lands: the session's own project, or one a command steps into.
+fn acting_in(run: &Run, segments: &[Segment], path: &str) -> String {
     let mut places = vec![run.cwd.clone()];
     for segment in segments {
         if !segment.remote.is_empty() {
@@ -1465,10 +1584,10 @@ fn acting_in(run: &Run, segments: &[Segment], path: &str) -> Project {
     }
     for place in places.iter().take(6) {
         if paths::find_project(Some(Path::new(place))).is_some() {
-            return project_at(place);
+            return place.clone();
         }
     }
-    project_at(&run.cwd)
+    run.cwd.clone()
 }
 
 /// The native ask the tool shows its human: one object, whatever the dialect.
@@ -1559,6 +1678,8 @@ fn core_path_edit(
 }
 
 fn pre_tool(run: &mut Run) -> Result<()> {
+    // Every tool call waits for this, and it decides before the call has done anything.
+    let _reading = util::Reading::begin();
     let tool = run.text("tool_name");
     let tool_input = run.payload.get("tool_input").cloned();
     let (command, path) = acted(&tool, tool_input.as_ref());
@@ -1590,7 +1711,9 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     let landing = acting_in(run, &segments, &path);
-    run.project = Some(landing);
+    let project = project_at(&landing);
+    let told = settled(&landing, &project);
+    run.project = Some(project);
     let task = if is_adopted(run) {
         let state = load_session(run);
         session_task(run, &state)?
@@ -1606,6 +1729,21 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         &segments,
         task.as_ref(),
     );
+    // The ordinary case: nothing irreversible, nothing to record unless the project audits.
+    let ordinary = preview.action == auth::ALLOW && preview.grants.is_empty();
+    if let Err(error) = told {
+        if ordinary {
+            return Err(error);
+        }
+        run.refuse(&format!(
+            "{} Not run: {}{} — and harness could not weigh it: {}.",
+            MARK,
+            lead_of(&preview),
+            preview.reason.trim_end_matches(['.', ' ']),
+            error.message
+        ));
+        return Ok(());
+    }
     let audited = run.project.as_ref().is_some_and(crate::audit::on);
     let note = |run: &Run, decision: &auth::Decision| {
         if let Some(project) = run.project.as_ref().filter(|_| audited) {
@@ -1621,8 +1759,6 @@ fn pre_tool(run: &mut Run) -> Result<()> {
             crate::audit::note(project, &passed);
         }
     };
-    // The ordinary case: nothing irreversible, nothing to record unless the project audits.
-    let ordinary = preview.action == auth::ALLOW && preview.grants.is_empty();
     if ordinary {
         note(run, &preview);
         return Ok(());
@@ -1952,6 +2088,21 @@ fn post_tool(run: &mut Run) -> Result<()> {
     state.tools += 1;
     let tool = run.text("tool_name");
     if !run.delegated() {
+        if let Some(told) = quiet("route", || {
+            let cfg = config::load_engineer()?.route;
+            if !cfg.enabled {
+                return Ok(None);
+            }
+            let task = session_task(run, &state)?;
+            note_route_success(&mut state, &tool, run.payload.get("tool_input"), task.as_ref());
+            Ok(route_after_success(run, &cfg, &mut state, task.as_ref()))
+        })
+        .flatten()
+        {
+            run.say(&format!("{MARK} {told}"));
+        }
+    }
+    if !run.delegated() {
         if let Some(project) = run.project.as_ref() {
             let policies = &project.config()?.delivery;
             if let Some(event) = crate::remote::observe(
@@ -2158,14 +2309,17 @@ fn next_in_queue(
         return Ok((Vec::new(), None));
     }
     let root = &project.root;
-    let mut runnable: Vec<Task> = tasks::all_tasks()?
-        .into_iter()
+    let all = tasks::all_tasks()?;
+    let mut runnable: Vec<Task> = all
+        .iter()
         .filter(|other| {
             tasks::in_checkout(other, root)
                 && !state.is_detached(&other.id)
                 && (other.state == "queued"
                     || (other.state == "paused" && other.hold.is_none()))
+                && tasks::is_ready(other, &all)
         })
+        .cloned()
         .collect();
     let moment = util::now();
     crate::order::sort(&mut runnable, moment);
@@ -2202,35 +2356,6 @@ fn closed_done_this_session(project: &Project, state: &SessionState) -> bool {
     })
 }
 
-/// The refusal for a last message that says an outcome is reached and, in the same breath, lists
-/// what is still left: "done, except…" has to become a record — a block, a new task, or no claim.
-/// `task` is the task in hand; `None` when the session has none (a closed one cannot be blocked).
-fn leftover_refusal(leftovers: &[crate::claims::Leftover], task: Option<&Task>) -> String {
-    let choices = match task {
-        Some(task) => format!(
-            "- waiting on a date or on somebody else: `harness task block --reason \"<the fact>\" \
-             --need \"<what only they can give>\" --ask <id>` on {} (ask it first with `harness \
-             ask add` and `harness ask send`);\n\
-             - new work for later: `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`;\n",
-            task.id
-        ),
-        None => "- new work for later: `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"` \
-                 (or keep the task open and `harness task block` it when the leftover is only a wait);\n"
-            .to_string(),
-    };
-    format!(
-        "Your last message says an outcome is reached and lists what is still left:\n{}\n\
-         A leftover in prose is not tracked. Make it structured before you stop:\n\
-         {}- or drop the completion claim if the work is not done.",
-        leftovers
-            .iter()
-            .map(|item| format!("- {}", item.said))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        choices
-    )
-}
-
 fn stop(run: &mut Run) -> Result<()> {
     if run.delegated() || !is_adopted(run) {
         return Ok(());
@@ -2246,6 +2371,13 @@ fn stop(run: &mut Run) -> Result<()> {
     let mut state = load_session(run);
     let task = session_task(run, &state)?;
     quiet("leases", || note_left(run, &state));
+    if let Some(task) = task.as_ref() {
+        let gaps = crate::claims::correction_gaps(message, task);
+        if !gaps.is_empty() {
+            let mark = format!("correction:{}", util::digest(&gaps.join("\n"), 8));
+            return refuse_stop(run, &mut state, Some(task), gaps, vec![mark], "correction");
+        }
+    }
     if !state.pending_outputs.is_empty() {
         let reason=format!("Expected delivery has no task: {}. Bind the request to an active task before reporting completion. Do not repeat a write.",state.pending_outputs.join(", "));
         return refuse_stop(
@@ -2326,6 +2458,40 @@ fn stop(run: &mut Run) -> Result<()> {
     }
     let mut reasons: Vec<String> = Vec::new();
     let mut marks: Vec<String> = Vec::new();
+
+    // Even an agent that says nothing about success can give the work back to the
+    // human. Check before the active-task branch, including blocked and taskless turns.
+    let project = run.project.as_ref().expect("adopted above");
+    if let Some(reason) = ownership::challenge(
+        project,
+        &run.session,
+        task.as_ref(),
+        message,
+        &mut state.stop.ownership,
+    ) {
+        marks.push("ownership".to_string());
+        reasons.push(reason);
+    }
+
+    // A list of what is still to do is work to carry on with (#494, #41), with or without a task.
+    let exempt = (task.is_none() && !state.detached.is_empty()) || run.text("permission_mode") == "plan";
+    let todo = todos::challenge(project, &run.session, task.as_ref(), message, exempt, &mut state.stop.todos);
+    let left_over = todo.is_some();
+    if let Some(todo) = todo {
+        if state.stop.leftover_blocks >= 1 {
+            journal::log(
+                "claims.leftovers",
+                run.project.as_ref(),
+                vec![
+                    ("task", Value::String(task.as_ref().map(|t| t.id.clone()).unwrap_or_default())),
+                    ("count", Value::from(todo.open)),
+                ],
+            );
+        }
+        state.stop.leftover_blocks += 1;
+        marks.push(format!("todos:{}", todo.open));
+        reasons.push(todo.reason);
+    }
 
     // What cannot be read is a reason in itself: a gate that cannot see says so, it does not open.
     for trouble in troubles(run, true) {
@@ -2540,37 +2706,6 @@ fn stop(run: &mut Run) -> Result<()> {
                             .join("\n")
                     ));
                 }
-                // "Done, except…" is not done: a claim paired with a list of what is still left
-                // (遗留 / remaining / pending / follow-up) is refused once until the leftover is a
-                // block, a task of its own, or the claim is dropped (issue #41).
-                let claimed = crate::claims::claims(message);
-                let leftover_list = crate::claims::leftovers(message);
-                if !leftover_list.is_empty() && !claimed.is_empty() {
-                    if state.stop.leftover_blocks >= 1 {
-                        journal::log(
-                            "claims.leftovers",
-                            run.project.as_ref(),
-                            vec![
-                                ("task", Value::String(task.id.clone())),
-                                ("count", Value::from(leftover_list.len())),
-                            ],
-                        );
-                    } else {
-                        state.stop.leftover_blocks = 1;
-                        marks.push(format!(
-                            "leftovers:{}",
-                            util::digest(
-                                &leftover_list
-                                    .iter()
-                                    .map(|item| item.said.clone())
-                                    .collect::<Vec<_>>()
-                                    .join("\n"),
-                                8
-                            )
-                        ));
-                        reasons.push(leftover_refusal(&leftover_list, Some(task)));
-                    }
-                }
             }
         }
     }
@@ -2589,38 +2724,9 @@ fn stop(run: &mut Run) -> Result<()> {
             {
                 let claimed = crate::claims::claims(message);
                 if !claimed.is_empty() {
-                    let leftover_list = crate::claims::leftovers(message);
                     let closed = closed_done_this_session(project, &state);
                     // A session that closed a task with `harness done` this turn is reporting a
                     // verified record; any other session with no task in hand must record one.
-                    let left_over = if leftover_list.is_empty() {
-                        false
-                    } else if state.stop.leftover_blocks >= 1 {
-                        journal::log(
-                            "claims.leftovers",
-                            run.project.as_ref(),
-                            vec![
-                                ("task", Value::String(String::new())),
-                                ("count", Value::from(leftover_list.len())),
-                            ],
-                        );
-                        false
-                    } else {
-                        state.stop.leftover_blocks = 1;
-                        marks.push(format!(
-                            "leftovers:{}",
-                            util::digest(
-                                &leftover_list
-                                    .iter()
-                                    .map(|item| item.said.clone())
-                                    .collect::<Vec<_>>()
-                                    .join("\n"),
-                                8
-                            )
-                        ));
-                        reasons.push(leftover_refusal(&leftover_list, None));
-                        true
-                    };
                     if !closed {
                         if state.stop.no_task_blocks >= 1 {
                             journal::log(
@@ -2659,7 +2765,14 @@ fn stop(run: &mut Run) -> Result<()> {
         }
     }
 
-    if reasons.is_empty() && cfg.stop.advance_queue && !state.stop.nudged {
+    // A structured question yields to the human. Suppress only the unrelated
+    // queue suggestion, never an outstanding refusal.
+    let asking = message.trim_end().ends_with("\n:::")
+        && message.lines().any(|line| {
+            let line = line.trim();
+            line == ":::question_for_user" || line.starts_with(":::question_for_user{")
+        });
+    if reasons.is_empty() && cfg.stop.advance_queue && !state.stop.nudged && !asking {
         let (runnable, first) = next_in_queue(run, &state, task.as_ref())?;
         if let Some(first) = first {
             if run.zcode && state.stop.refused >= 3 {
@@ -2711,33 +2824,23 @@ fn stop(run: &mut Run) -> Result<()> {
     }
 
     if reasons.is_empty() {
-        let (problems, whose) = report_problems(run, &cfg, task.as_ref())?;
-        if !problems.is_empty() {
-            // The shape is judged at every stop. A message that fails again is the same wall, and
-            // the stall rule in `refuse_stop` is the way out of it — there is no second free pass.
-            state.stop.lint_blocks += 1;
-            let text = if problems.iter().all(|p| p.starts_with("Explain what ")) {
-                problems.join("\n")
-            } else {
-                format!(
-                    "Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \
-                     first, the key points in bold, the evidence after.{whose}",
-                    problems
-                        .iter()
-                        .map(|problem| format!("- {}", problem))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                )
-            };
-            refuse_stop(
-                run,
-                &mut state,
-                task.as_ref(),
-                vec![text],
-                vec!["report-shape".to_string()],
-                "report-shape",
-            )?;
-            return Ok(());
+        if let Some(review) = review_reply(run, &cfg, task.as_ref()) {
+            if !state.turn.is_empty() {
+                state.reply.get_or_insert_with(ReplyCounts::default).observe(&review);
+            }
+            if !review.blocking.is_empty() {
+                state.stop.lint_blocks += 1;
+                let text = review.feedback();
+                refuse_stop(
+                    run,
+                    &mut state,
+                    task.as_ref(),
+                    vec![text],
+                    vec!["report-shape".to_string()],
+                    "report-shape",
+                )?;
+                return Ok(());
+            }
         }
         state.stop = StopState {
             nudged: state.stop.nudged,
@@ -2800,6 +2903,8 @@ fn refuse_stop(
         progress,
         waited: previous.waited,
         lint_blocks: previous.lint_blocks,
+        ownership: previous.ownership,
+        todos: previous.todos,
         claims_blocks: previous.claims_blocks,
         leftover_blocks: previous.leftover_blocks,
         no_task_blocks: previous.no_task_blocks,
@@ -2809,7 +2914,6 @@ fn refuse_stop(
         rest: Map::new(),
     };
     state.stop = stop_state.clone();
-    save_session(run, state)?;
     let idle_limit = if cfg.stop.max_blocks_without_progress != 0 {
         cfg.stop.max_blocks_without_progress
     } else {
@@ -2825,7 +2929,14 @@ fn refuse_stop(
     } else {
         12
     };
-    if stop_state.idle > idle_limit || stop_state.same > same_limit {
+    let stalled = stop_state.idle > idle_limit || stop_state.same > same_limit;
+    if why == "report-shape" && !stalled && stop_state.refused <= turn_limit {
+        if let Some(reply) = state.reply.as_mut() {
+            reply.blocks += 1;
+        }
+    }
+    save_session(run, state)?;
+    if stalled {
         let why = format!("stopped {} times against the same open items", stop_state.same);
         return stall(run, task, &sorted, &why);
     }
@@ -2885,6 +2996,7 @@ fn progress_of(run: &Run, task: Option<&Task>, tools: i64) -> String {
 /// Keep what one model request used, where the tool reports it to a hook and in no file harness reads.
 fn keep_usage(run: &Run) -> Result<()> {
     let project = project_at(&run.cwd);
+    settled(&run.cwd, &project)?;
     match crate::economics::meter::read_codex_post_model(&run.payload) {
         Some(call) if project.initialized() && !run.session.is_empty() => crate::usage::keep_call(&project, &run.session, &call),
         _ => Ok(()),
@@ -2903,13 +3015,28 @@ fn turn_over(run: &Run) -> Result<()> {
     if prompted.is_empty() {
         return Ok(());
     }
+    let reply = state.reply.take();
     save_session(run, &mut state)?;
+    let message = run.payload.get("last_assistant_message").and_then(Value::as_str);
+    if let Some(project) = run.project.as_ref() {
+        crate::followup::delivered(
+            project, &run.agent, &run.session, &task, message.unwrap_or_default(),
+        );
+    }
     let took = (util::now() - util::parse_iso(&prompted)?).num_seconds().max(0);
-    journal::log("turn", run.project.as_ref(), vec![
+    let mut fields = vec![
         ("duration_s", Value::from(took)),
         ("session", Value::from(session_name(&run.session))),
         ("task", Value::from(task)),
-    ]);
+    ];
+    if let Some(counts) = reply {
+        fields.push(("reply", json!({
+            "checks": counts.checks, "style_only": counts.style_only, "blocks": counts.blocks,
+            "final_width": message.map(report::width),
+            "repeated_width": message.and_then(report::repeated_width),
+        })));
+    }
+    journal::log("turn", run.project.as_ref(), fields);
     Ok(())
 }
 
@@ -2987,37 +3114,73 @@ fn stall(run: &Run, task: Option<&Task>, marks: &[String], what: &str) -> Result
     Ok(())
 }
 
-/// What is wrong with the last message, and whose measure it was judged by when a reader is named.
-fn report_problems(run: &Run, cfg: &config::EngineerConfig, task: Option<&Task>) -> Result<(Vec<String>, String)> {
+/// Review attempts in a single turn, including refusals before the final reply.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct ReplyCounts {
+    checks: usize,
+    style_only: usize,
+    blocks: usize,
+}
+
+impl ReplyCounts {
+    fn observe(&mut self, review: &ReplyReview) {
+        self.checks += 1;
+        self.style_only += usize::from(review.style_only);
+    }
+}
+
+struct ReplyReview {
+    blocking: Vec<report::Finding>,
+    style_only: bool,
+    reader: Option<(&'static str, &'static str)>,
+}
+
+impl ReplyReview {
+    fn feedback(self) -> String {
+        let ids_only = self.blocking.iter().all(|f| matches!(f, report::Finding::Identifier(_)));
+        let messages = self.blocking.into_iter().map(report::Finding::message).collect::<Vec<_>>();
+        if ids_only {
+            return messages.join("\n");
+        }
+        let whose = self.reader.map(|(reader, from)| format!("\n{}", crate::readers::whose(reader, from))).unwrap_or_default();
+        format!("Revise the reply before stopping:\n- {}{whose}", messages.join("\n- "))
+    }
+}
+
+fn review_reply(run: &Run, cfg: &config::EngineerConfig, task: Option<&Task>) -> Option<ReplyReview> {
     let rules = &cfg.report;
     if !rules.enforce_on_stop {
-        return Ok(Default::default());
+        return None;
     }
-    let Some(message) = run
-        .payload
-        .get("last_assistant_message")
-        .and_then(Value::as_str)
-    else {
-        return Ok(Default::default());
-    };
+    let message = run.payload.get("last_assistant_message")?.as_str()?;
+    Some(review_text(message, rules, task))
+}
+
+fn review_text(message: &str, rules: &config::ReportConfig, task: Option<&Task>) -> ReplyReview {
     let addressed = crate::readers::addressed(message);
     let named = addressed.map(|(reader, _)| (reader, "the message's first line"));
     let message = addressed.map_or(message, |(_, rest)| rest);
-    if let Some((reader, from)) = named.or_else(|| crate::readers::of(task, rules)) {
-        if report::width(message) as i64 > crate::readers::judged_from(reader, rules) {
-            return Ok((crate::readers::lint(message, rules, reader)?, format!("\n{}", crate::readers::whose(reader, from))));
-        }
-        return Ok((report::identifier_problems(message), String::new()));
-    }
-    let budget = if rules.lint_over_chars != 0 {
-        rules.lint_over_chars
-    } else {
-        800
+    let reader = named.or_else(|| crate::readers::of(task, rules));
+    let explicit = named.is_some() || task.is_some_and(|t| !t.reader.is_empty() && t.reader != crate::readers::ANY);
+    let threshold = match reader {
+        Some((name, _)) => crate::readers::judged_from(name, rules),
+        None if rules.lint_over_chars != 0 => rules.lint_over_chars,
+        None => 800,
     };
-    if report::width(message) as i64 <= budget {
-        return Ok((report::identifier_problems(message), String::new()));
+    let mut findings = if report::width(message) as i64 <= threshold {
+        report::identifier_problems(message).into_iter().map(report::Finding::Identifier).collect()
+    } else if let Some((name, _)) = reader {
+        crate::readers::findings(message, rules, name)
+    } else {
+        report::findings(message, rules, None)
+    };
+    // Compute the counterfactual before filtering. Explicit reports always keep their contract.
+    let style_only = !explicit && !findings.is_empty() && findings.iter().all(report::Finding::presentation);
+    if !explicit && rules.advisory_reply_style {
+        findings.retain(|f| !f.presentation());
     }
-    Ok((report::lint(message, Some(rules), None)?, String::new()))
+    ReplyReview { blocking: findings, style_only, reader }
 }
 
 fn pre_compact(run: &mut Run) -> Result<()> {
@@ -3061,9 +3224,9 @@ fn pre_compact(run: &mut Run) -> Result<()> {
             waiting.join(", ")
         ));
     }
-    let asked: Vec<String> = auth::unanswered(Some(project))?
+    let asked: Vec<String> = auth::questions(auth::unanswered(Some(project))?)
         .into_iter()
-        .filter_map(|request| request.get("id").and_then(Value::as_str).map(String::from))
+        .filter_map(|(request, _)| request.get("id").and_then(Value::as_str).map(String::from))
         .collect();
     if !asked.is_empty() {
         keep.push(format!("- pending approval requests: {}", asked.join(", ")));
@@ -3225,7 +3388,9 @@ fn permission_request(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     let landing = acting_in(run, &segments, &path);
-    run.project = Some(landing);
+    let project = project_at(&landing);
+    settled(&landing, &project)?;
+    run.project = Some(project);
     let task = if is_adopted(run) {
         let state = load_session(run);
         session_task(run, &state)?
@@ -3284,6 +3449,324 @@ fn permission_request(run: &mut Run) -> Result<()> {
     Ok(())
 }
 
+// --- route checkpoint hint (M3, #257) -------------------------------------------------------
+
+/// Credential shapes taken out of a command before it is digested or labelled: the mirror's
+/// patterns, then the secrets held in this process's environment (`harness secret run`).
+fn redact_command(command: &str) -> String {
+    let (clean, _) = crate::mirror::redact("command", command.as_bytes());
+    let mut redactor = crate::secrets::Redactor::inherited();
+    let mut out = redactor.push(&clean);
+    out.extend(redactor.finish());
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The command of a tool call as a normalized string: the tool name, a NUL, then the command with
+/// credential shapes redacted and its whitespace collapsed. Empty when the call has no command (an
+/// Edit, a Read). The full raw text is never written to the journal or the session file, and the
+/// digest is over the redacted text so a secret never enters it.
+fn normalized_command(tool: &str, tool_input: Option<&Value>) -> String {
+    let (command, _) = acted(tool, tool_input);
+    let redacted = redact_command(&command);
+    let words: Vec<&str> = redacted.split_whitespace().collect();
+    if words.is_empty() {
+        return String::new();
+    }
+    format!("{}\0{}", tool, words.join(" "))
+}
+
+/// SHA-256 over the normalized command, 16 hex characters: equal commands group together and the
+/// text itself — which may hold a credential — is not stored.
+fn command_digest(normalized: &str) -> String {
+    util::digest(normalized, 16)
+}
+
+/// The first words of a command for a note, from the already-redacted normalized command. If any
+/// sensitive shape is still found by the scanner, the label is withheld altogether.
+fn command_label(normalized: &str) -> String {
+    let command = normalized.split_once('\0').map(|(_, rest)| rest).unwrap_or(normalized);
+    let mut findings = Vec::new();
+    crate::sensitive::scan_text("command", command, &mut findings);
+    if !findings.is_empty() {
+        return "[redacted]".to_string();
+    }
+    util::truncate(&util::one_line(command, 60), 60)
+}
+
+/// The tool whose successful call is a write to the tree: a change between two failures starts a
+/// new run, so a test that fails and is edited and rerun is work, not a loop.
+fn is_edit_tool(tool: &str) -> bool {
+    matches!(
+        tool,
+        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "write_file" | "edit_file" | "apply_patch"
+    )
+}
+
+/// The last checkpoint written in the task's handoff: `(moment, note)`, skipping the template's
+/// `created` line and any entry that is not dated. `None` when there is none yet.
+fn last_checkpoint_of(task: &Task) -> Option<(util::Moment, String)> {
+    let text = fs::read_to_string(crate::handoff::path_for(task)).ok()?;
+    for line in crate::handoff::log_entries(&text).iter().rev() {
+        let Some(rest) = line.strip_prefix("- ") else { continue };
+        let Some((at, note)) = rest.split_once(' ') else { continue };
+        let Ok(moment) = util::parse_iso(at) else { continue };
+        if note.trim().is_empty() || note.trim() == "created" {
+            continue;
+        }
+        return Some((moment, note.trim().to_string()));
+    }
+    None
+}
+
+/// The interval that must pass after a baseline with `left_seconds` left: a share of that time,
+/// with a floor. Zero when the hint is off or no time is left.
+fn checkpoint_interval(cfg: &config::RouteConfig, left_seconds: i64) -> i64 {
+    if !cfg.enabled || left_seconds <= 0 {
+        return 0;
+    }
+    let share = (left_seconds as f64 * cfg.checkpoint_fraction.clamp(0.0, 1.0)) as i64;
+    share.max(cfg.min_minutes.max(0) * 60)
+}
+
+/// The baseline the time trigger measures from: the last checkpoint, or the task's start (created
+/// when it never started) when no checkpoint was written yet. `None` without a deadline, or when
+/// neither time parses.
+fn time_baseline(task: &Task) -> Option<(util::Moment, i64, String)> {
+    let deadline_text = task.deadline.as_deref().filter(|text| !text.trim().is_empty())?;
+    let deadline = util::parse_iso(deadline_text).ok()?;
+    let (at, _) = match last_checkpoint_of(task) {
+        Some(found) => found,
+        None => {
+            let start = task
+                .started
+                .as_deref()
+                .filter(|text| !text.is_empty())
+                .unwrap_or(task.created.as_str());
+            (util::parse_iso(start).ok()?, String::new())
+        }
+    };
+    let left = (deadline - at).num_seconds();
+    if left <= 0 {
+        return None;
+    }
+    Some((at, left, util::iso(deadline)))
+}
+
+/// The route checkpoint note for a stretch of work with no checkpoint, if one is due. One note
+/// per checkpoint (or task start when no checkpoint exists yet); a checkpoint resets it.
+fn time_hint(cfg: &config::RouteConfig, state: &mut SessionState, task: &Task, now: util::Moment) -> Option<String> {
+    if !cfg.enabled {
+        return None;
+    }
+    let (at, left, deadline) = time_baseline(task)?;
+    let since_text = util::iso(at);
+    if state.route.since != since_text || state.route.left != left || state.route.deadline != deadline {
+        state.route.since = since_text;
+        state.route.left = left;
+        state.route.deadline = deadline;
+        state.route.time_noted = false;
+    }
+    if state.route.time_noted {
+        return None;
+    }
+    let interval = checkpoint_interval(cfg, left);
+    if interval <= 0 {
+        return None;
+    }
+    let elapsed = (now - at).num_seconds();
+    if elapsed < interval {
+        return None;
+    }
+    state.route.time_noted = true;
+    let left_now = task
+        .deadline
+        .as_deref()
+        .and_then(|text| util::parse_iso(text).ok())
+        .map(|deadline| (deadline - now).num_seconds().max(0))
+        .unwrap_or(0);
+    Some(format!(
+        "{} since the last checkpoint (or the task started), {} left; a checkpoint is due after {}. \
+         Before spending more time on this branch, write one line: `harness checkpoint -m \
+         \"continue|park <branch>: <goal> · <where this stands> · <other routes>\"`.",
+        util::human_delta(util::time_delta(elapsed.max(0)).unwrap_or_default()),
+        util::human_delta(util::time_delta(left_now).unwrap_or_default()),
+        util::human_delta(util::time_delta(interval).unwrap_or_default()),
+    ))
+}
+
+/// The route checkpoint note for repeated failures of one command, if one is due. Never a block.
+fn failure_hint(cfg: &config::RouteConfig, route: &RouteState, label: &str) -> Option<String> {
+    if !cfg.enabled {
+        return None;
+    }
+    let limit = cfg.same_command_failures.max(1);
+    if route.count < limit || route.noted {
+        return None;
+    }
+    let named = if label.is_empty() { "a command".to_string() } else { format!("`{}`", label) };
+    Some(format!(
+        "{named} failed {} times in a row with no file edit in between. Before trying it again, \
+         write one line: `harness checkpoint -m \"continue|park <branch>: <goal> · <where this \
+         stands> · <other routes>\"`.",
+        route.count
+    ))
+}
+
+/// The last checkpoint's ISO moment for `task`, or empty when there is none yet.
+fn checkpoint_text(task: Option<&Task>) -> String {
+    task.and_then(last_checkpoint_of)
+        .map(|(at, _)| util::iso(at))
+        .unwrap_or_default()
+}
+
+/// Record a successful tool call: a checkpoint written since the last failure clears the failure
+/// run; an edit marks the tree changed; a pass of the same command clears its run. Leaves the
+/// state untouched when there is no run to track.
+fn note_route_success(state: &mut SessionState, tool: &str, tool_input: Option<&Value>, task: Option<&Task>) {
+    let task_id = task.map(|task| task.id.as_str()).unwrap_or("");
+    let has_run = !state.route.command.is_empty() || state.route.dirty || state.route.count > 0;
+    if !has_run {
+        return;
+    }
+    if state.route.task != task_id {
+        state.route = RouteState { task: task_id.to_string(), ..RouteState::default() };
+        return;
+    }
+    let cp = checkpoint_text(task);
+    if !cp.is_empty() && state.route.checkpoint != cp {
+        state.route.command.clear();
+        state.route.count = 0;
+        state.route.noted = false;
+        state.route.dirty = false;
+        state.route.checkpoint = cp;
+        return;
+    }
+    if is_edit_tool(tool) {
+        state.route.dirty = true;
+        return;
+    }
+    let normalized = normalized_command(tool, tool_input);
+    if !normalized.is_empty() && state.route.command == command_digest(&normalized) {
+        state.route.command.clear();
+        state.route.count = 0;
+        state.route.noted = false;
+    }
+}
+
+/// Record a failure of a command for this session and task, returning the updated run. A file
+/// edit since the last failure starts a new run; the same command failing again adds to the run;
+/// any other command starts a run of its own. No tree read, no subprocess: the edit tools report
+/// themselves through the post-tool event.
+fn note_route_failure(
+    state: &mut SessionState,
+    task_id: &str,
+    normalized: &str,
+    label: &str,
+) -> RouteState {
+    if state.route.task != task_id {
+        state.route = RouteState { task: task_id.to_string(), ..RouteState::default() };
+    }
+    let route = &mut state.route;
+    if normalized.is_empty() {
+        return route.clone();
+    }
+    if route.dirty {
+        route.command.clear();
+        route.count = 0;
+        route.noted = false;
+        route.dirty = false;
+    }
+    let digest = command_digest(normalized);
+    if route.command == digest {
+        route.count += 1;
+    } else {
+        route.command = digest;
+        route.count = 1;
+        route.noted = false;
+    }
+    let _ = label;
+    route.clone()
+}
+
+/// The route note a failure may produce: the repeated-command trigger and the time trigger, at
+/// most one of each. Records what was noted in the state; the caller saves it.
+fn route_after_failure(
+    run: &mut Run,
+    cfg: &config::RouteConfig,
+    state: &mut SessionState,
+    task: Option<&Task>,
+    normalized: &str,
+) -> Option<String> {
+    if !cfg.enabled {
+        return None;
+    }
+    let now = util::now();
+    let task_id = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
+    // A checkpoint written since the last failure resets the failure run as well as the time trigger.
+    let cp = checkpoint_text(task);
+    if state.route.task != task_id {
+        state.route = RouteState { task: task_id.clone(), ..RouteState::default() };
+    }
+    if !cp.is_empty() && state.route.checkpoint != cp {
+        state.route.command.clear();
+        state.route.count = 0;
+        state.route.noted = false;
+        state.route.dirty = false;
+        state.route.checkpoint = cp;
+    }
+    let label = command_label(normalized);
+    let route = note_route_failure(state, &task_id, normalized, &label);
+    let mut parts: Vec<String> = Vec::new();
+    let mut reason = String::new();
+    if let Some(hint) = failure_hint(cfg, &route, &label) {
+        state.route.noted = true;
+        parts.push(hint);
+        reason = "same-command".to_string();
+    }
+    if let Some(task) = task.as_ref() {
+        if let Some(hint) = time_hint(cfg, state, task, now) {
+            parts.push(hint);
+            if reason.is_empty() {
+                reason = "no-checkpoint".to_string();
+            }
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    journal::log(
+        "route.hint",
+        run.project.as_ref(),
+        vec![
+            ("task", Value::String(task_id)),
+            ("command_digest", Value::String(state.route.command.clone())),
+            ("count", Value::from(state.route.count)),
+            ("reason", Value::String(reason)),
+        ],
+    );
+    Some(parts.join(" "))
+}
+
+/// The time note a successful post-tool call may produce. One per checkpoint.
+fn route_after_success(run: &Run, cfg: &config::RouteConfig, state: &mut SessionState, task: Option<&Task>) -> Option<String> {
+    if !cfg.enabled {
+        return None;
+    }
+    let task = task?;
+    let hint = time_hint(cfg, state, task, util::now())?;
+    journal::log(
+        "route.hint",
+        run.project.as_ref(),
+        vec![
+            ("task", Value::String(task.id.clone())),
+            ("command_digest", Value::String(String::new())),
+            ("count", Value::from(0)),
+            ("reason", Value::String("no-checkpoint".to_string())),
+        ],
+    );
+    Some(hint)
+}
+
 /// A tool call failed: remember it, and return no decision.
 fn post_tool_failure(run: &mut Run) -> Result<()> {
     let project = adopted(run);
@@ -3298,18 +3781,38 @@ fn post_tool_failure(run: &mut Run) -> Result<()> {
             other => util::one_line(&auth::python_json(other, false, true, None), 200),
         })
         .unwrap_or_default();
-    journal::log(
-        "tool.failure",
-        run.project.as_ref(),
-        vec![
-            ("tool", Value::String(tool)),
-            ("error", Value::String(error_text)),
-        ],
-    );
-    if let Some(told) = quiet("far", || ran_far(run)).flatten() {
+    let tool_input = run.payload.get("tool_input").cloned();
+    let normalized = normalized_command(&tool, tool_input.as_ref());
+    let mut fields = vec![
+        ("tool", Value::String(tool.clone())),
+        ("error", Value::String(error_text)),
+    ];
+    if !normalized.is_empty() {
+        // A digest groups equal commands; the raw command (which may hold a secret) is not stored.
+        fields.push(("command_digest", Value::String(command_digest(&normalized))));
+    }
+    journal::log("tool.failure", run.project.as_ref(), fields);
+    let mut told: Vec<String> = Vec::new();
+    if let Some(message) = quiet("far", || ran_far(run)).flatten() {
+        told.push(message);
+    }
+    if is_adopted(run) && !run.delegated() && !normalized.is_empty() {
+        let cfg = config::load_engineer()?.route;
+        if cfg.enabled {
+            let mut state = load_session(run);
+            let task = session_task(run, &state)?;
+            let hint = route_after_failure(run, &cfg, &mut state, task.as_ref(), &normalized);
+            save_session(run, &mut state)?;
+            if let Some(hint) = hint {
+                told.push(format!("{MARK} {hint}"));
+            }
+        }
+    }
+    if !told.is_empty() {
+        // One JSON object per event: ZCode and Claude Code both read a single object's context.
         run.say_json(json!({"hookSpecificOutput": {
             "hookEventName": "PostToolUseFailure",
-            "additionalContext": told,
+            "additionalContext": told.join("\n"),
         }}));
     }
     Ok(())
@@ -4414,6 +4917,172 @@ mod tests {
     }
 
     #[test]
+    fn ownership_distinguishes_a_product_rule_from_a_live_wait() {
+        let mut world = world();
+        world.make_task_queued("Other work", &["Checked"]);
+        let question = ":::question_for_user{recommend=1}\n### 如何执行？\n1. 自动\n2. 先审阅\n:::";
+        let rule = "Example Studio 需要用户批准计划后才进入执行";
+        for text in [format!("{rule}，另一款工具允许自动执行。\n{question}"), question.to_string()] {
+            let reply = world.hook("stop", json!({"last_assistant_message":text}));
+            assert_eq!(reply.code, 0, "{}", reply.stderr);
+        }
+        for text in [format!("{rule}，我还在等你批准。\n{question}"), question.to_string()] {
+            let reply = world.hook("stop", json!({"last_assistant_message":text}));
+            assert_eq!(reply.code, 2);
+            assert!(reply.stderr.contains("No matching pending request"), "{}", reply.stderr);
+        }
+    }
+
+    #[test]
+    fn ownership_rechecks_a_handoff_even_without_a_task_or_a_success_claim() {
+        let mut world = world();
+        let handoff = json!({"last_assistant_message": "出于安全考虑，剩下两条命令请你手动执行。"});
+        let first = world.hook("stop", handoff.clone());
+        assert_eq!(first.code, 2, "{}", first.stderr);
+        assert!(first.stderr.contains("问题解决了吗"), "{}", first.stderr);
+        assert!(
+            !first.stderr.contains("剩下两条命令"),
+            "never echo the model's input"
+        );
+        world.hook(
+            "post-tool",
+            json!({"tool_name":"Bash","tool_input":{"command":"ls"}}),
+        );
+        let retry = json!({"stop_hook_active":true,"last_assistant_message":"先这样。"});
+        assert_eq!(world.hook("stop", retry.clone()).code, 2);
+        assert_eq!(world.hook("stop", retry.clone()).code, 2);
+        assert_eq!(
+            world.hook("stop", retry).code,
+            0,
+            "the stall limit still applies"
+        );
+        world.hook("prompt", json!({"prompt":"stop for now"}));
+        inbox::triage(&Project::new(world.repo()), "M-1", "stop", "", "").unwrap();
+        assert_eq!(world.hook("stop", handoff).code, 0);
+    }
+
+    #[test]
+    fn ownership_checks_the_request_in_this_session_without_spending_it() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let (request, _) = auth::file_request(
+            Some(&project),
+            "owner-decision",
+            "scope",
+            "choose a region",
+            "",
+            "",
+            "manual",
+            "",
+            "S1",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        let id = request["id"].as_str().unwrap();
+        let waiting = format!("Waiting for your approval ({id}).");
+        let other = world.hook(
+            "stop",
+            json!({"session_id":"S2","last_assistant_message":waiting}),
+        );
+        assert_eq!(other.code, 2, "{}", other.stderr);
+        let stop = json!({"last_assistant_message":waiting});
+        assert_eq!(world.hook("stop", stop.clone()).code, 0);
+        let other_work = world.hook(
+            "stop",
+            json!({"last_assistant_message":format!("{waiting} If you want, I can investigate.")}),
+        );
+        assert_eq!(other_work.code, 2, "a wait only covers the gated step");
+        assert_eq!(world.hook("stop", stop.clone()).code, 0);
+        auth::decide(id, true, "terminal", false, "", false, "").unwrap();
+        let answered = world.hook("stop", stop);
+        assert_eq!(answered.code, 2, "{}", answered.stderr);
+        assert!(answered.stderr.contains("approved"), "{}", answered.stderr);
+        assert_eq!(auth::get_request(id).unwrap()["state"], "approved");
+    }
+
+    #[test]
+    fn ownership_does_not_treat_a_sent_ask_as_proof_of_inability() {
+        let mut world = world();
+        let id = world.make_task("Restore service", "", &["Responds"], &[]);
+        let mut task = tasks::load(&id).unwrap();
+        let ask = crate::asks::add(&id, "sign in", "owner", "service", "", None).unwrap();
+        crate::asks::send(&id, &ask.id, "human", "", "").unwrap();
+        tasks::block_with_ask(&mut task, "no login", "sign in", "", &[], "", &ask.id).unwrap();
+        let outcome = world.hook("stop", json!({"last_assistant_message":"I can't access the console. Please run this yourself."}));
+        assert_eq!(outcome.code, 2, "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("What did you try"),
+            "{}",
+            outcome.stderr
+        );
+        // A capability claim can be justified by a real failed check, even though
+        // that same check could never support a claim of success.
+        let project = Project::new(world.repo());
+        for (command, expected) in [("echo denied", 2), ("test -e missing-login", 0)] {
+            let run = crate::evidence::run_recorded(
+                &project,
+                &crate::evidence::CommandSpec::Shell(command.into()),
+                "",
+                &id,
+                None,
+                &[],
+                false,
+                Some(&world.repo()),
+            )
+            .unwrap();
+            tasks::block_with_ask(
+                &mut task,
+                "no login",
+                "sign in",
+                "",
+                &[run.id],
+                "requires a physical key",
+                &ask.id,
+            )
+            .unwrap();
+            let outcome = world.hook(
+                "stop",
+                json!({"last_assistant_message":"I can't access the console. Please sign in."}),
+            );
+            assert_eq!(outcome.code, expected, "{}", outcome.stderr);
+        }
+    }
+
+    #[test]
+    fn ownership_a_retry_can_cite_a_new_result_but_not_an_invented_one() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let first = world.hook(
+            "stop",
+            json!({"last_assistant_message":"如果你愿意，我可以继续排查。"}),
+        );
+        assert_eq!(first.code, 2, "{}", first.stderr);
+        let fake = world.hook(
+            "stop",
+            json!({"last_assistant_message":"检查记录 E-20260101-ffffff"}),
+        );
+        assert_eq!(fake.code, 2);
+        let run = crate::evidence::run_recorded(
+            &project,
+            &crate::evidence::CommandSpec::Shell("test -d .".into()),
+            "",
+            "",
+            None,
+            &[],
+            false,
+            Some(&world.repo()),
+        )
+        .unwrap();
+        let result = world.hook(
+            "stop",
+            json!({"last_assistant_message":format!("检查记录 {}",run.id)}),
+        );
+        assert_eq!(result.code, 0, "{}", result.stderr);
+    }
+
+    #[test]
     fn stopping_with_open_acceptance_items_is_refused() {
         let mut world = world();
         let task = world.make_task(
@@ -4484,9 +5153,11 @@ mod tests {
             "the claim also cites no evidence: {}",
             outcome.stderr
         );
-        // Refused once: the same words again are counted, not refused a second time for the claim.
+        // The claim is counted the second time; the open item still holds (#494).
         let again = world.hook("stop", message);
-        assert_eq!(again.code, 0, "{}", again.stderr);
+        assert_eq!(again.code, 2, "{}", again.stderr);
+        assert!(!again.stderr.contains("no task is in hand"), "{}", again.stderr);
+        assert!(again.stderr.contains("等下一班发布车部署后关单"), "{}", again.stderr);
         let counted = journal::tail(20, &["claims.no_task"], "");
         assert_eq!(counted.len(), 1, "{counted:#?}");
     }
@@ -4600,7 +5271,7 @@ mod tests {
     }
 
     #[test]
-    fn a_claim_with_leftovers_on_an_active_task_is_refused_once_until_a_block_or_new_task() {
+    fn a_claim_with_leftovers_on_an_active_task_is_refused_until_they_are_done_or_blocked() {
         // Issue #41, scenario 3: the same words on an active task also hit the leftover gate.
         let mut world = world();
         let task = world.make_task("Ship the filter", "", &["Benefits filter proven"], &[]);
@@ -4608,7 +5279,7 @@ mod tests {
         let outcome = world.hook("stop", message.clone());
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
         assert!(
-            outcome.stderr.contains("lists what is still left"),
+            outcome.stderr.contains("列出了还没做完的事项"),
             "{}",
             outcome.stderr
         );
@@ -4618,19 +5289,15 @@ mod tests {
             outcome.stderr
         );
         assert!(
-            outcome.stderr.contains(&format!("harness task block")) && outcome.stderr.contains(&task),
+            outcome.stderr.contains(&format!("harness task block --task {task}")),
             "the refusal says on which task to block: {}",
             outcome.stderr
         );
-        assert!(outcome.stderr.contains("harness task new"), "{}", outcome.stderr);
-        // Second refusal with the same words: the leftover wall is counted, not repeated.
+        assert!(outcome.stderr.contains("harness dod add"), "{}", outcome.stderr);
+        // The same words again: still held, and counted.
         let again = world.hook("stop", message);
-        assert_eq!(again.code, 2, "the DoD is still open: {}", again.stderr);
-        assert!(
-            !again.stderr.contains("lists what is still left"),
-            "a second refusal of the same words teaches nothing: {}",
-            again.stderr
-        );
+        assert_eq!(again.code, 2, "{}", again.stderr);
+        assert!(again.stderr.contains("列出了还没做完的事项"), "{}", again.stderr);
         let counted = journal::tail(20, &["claims.leftovers"], "");
         assert_eq!(counted.len(), 1, "{counted:#?}");
     }
@@ -4686,8 +5353,157 @@ mod tests {
             &ask.id,
         )
         .unwrap();
+        let outcome = world.hook("stop", message.clone());
+        assert_eq!(outcome.code, 2, "a block says why only the human can: {}", outcome.stderr);
+        tasks::block_with_ask(
+            &mut task,
+            "Waiting for the next release train",
+            "the release train",
+            "",
+            &["checked the release calendar".to_string()],
+            "only the release manager opens the train",
+            &ask.id,
+        )
+        .unwrap();
         let outcome = world.hook("stop", message);
         assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    fn block_on_human(id: &str) {
+        let mut task = tasks::load(id).unwrap();
+        let ask = crate::asks::add(id, "decide", "owner", "the item", "", None).unwrap();
+        crate::asks::send(id, &ask.id, "human", "", "").unwrap();
+        tasks::block_with_ask(
+            &mut task,
+            "needs the owner",
+            "a decision",
+            "",
+            &["read the policy".to_string()],
+            "the owner decides this",
+            &ask.id,
+        )
+        .unwrap();
+    }
+
+    fn no_queue(world: &World) {
+        fs::write(
+            world.engineer_toml(),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n\n[auth]\nchannels = [\"test\"]\n\n[stop]\nadvance_queue = false\n",
+        )
+        .unwrap();
+        config::forget();
+    }
+
+    #[test]
+    fn a_todo_list_without_a_claim_holds_until_a_new_result() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let list = json!({"last_assistant_message": "TODO\n\n1. 部署账单修复到测试站\n2. 重跑目录分页测试"});
+        let first = world.hook("stop", list);
+        assert_eq!(first.code, 2, "{}", first.stderr);
+        assert!(first.stderr.contains("现在就去做"), "{}", first.stderr);
+        assert!(first.stderr.contains("部署账单修复到测试站"), "{}", first.stderr);
+        let rephrased = world.hook("stop", json!({"stop_hook_active": true, "last_assistant_message": "先这样。"}));
+        assert_eq!(rephrased.code, 2, "{}", rephrased.stderr);
+        assert!(rephrased.stderr.contains("2 项待办"), "{}", rephrased.stderr);
+        let fake = world.hook("stop", json!({"last_assistant_message": "检查记录 E-20260101-ffffff"}));
+        assert_eq!(fake.code, 2, "{}", fake.stderr);
+        let run = crate::evidence::run_recorded(
+            &project,
+            &crate::evidence::CommandSpec::Shell("test -d .".into()),
+            "",
+            "",
+            None,
+            &[],
+            false,
+            Some(&world.repo()),
+        )
+        .unwrap();
+        let result = world.hook("stop", json!({"last_assistant_message": format!("检查记录 {}", run.id)}));
+        assert_eq!(result.code, 0, "{}", result.stderr);
+    }
+
+    #[test]
+    fn a_todo_list_left_alone_ends_at_the_stall_limit_and_yields_to_the_human() {
+        let mut world = world();
+        let list = json!({"last_assistant_message": "Remaining:\n- Rerun the suite"});
+        for _ in 0..3 {
+            let held = world.hook("stop", list.clone());
+            assert_eq!(held.code, 2, "{}", held.stderr);
+        }
+        assert_eq!(world.hook("stop", list.clone()).code, 0, "the stall limit still applies");
+        let planning = json!({"session_id": "S2", "permission_mode": "plan", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        assert_eq!(world.hook("stop", planning).code, 0);
+        let project = Project::new(world.repo());
+        world.hook("prompt", json!({"session_id": "S3", "prompt": "stop for now"}));
+        inbox::triage(&project, "M-1", "stop", "", "").unwrap();
+        let stopped = json!({"session_id": "S3", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        assert_eq!(world.hook("stop", stopped).code, 0);
+        detach_session(&project, "S4", "*").unwrap();
+        let detached = json!({"session_id": "S4", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        assert_eq!(world.hook("stop", detached).code, 0);
+    }
+
+    #[test]
+    fn each_todo_left_behind_needs_a_record_of_its_own() {
+        let mut world = world();
+        no_queue(&world);
+        let first = world.make_task_queued("Decide the deletion", &["Decided"]);
+        let second = world.make_task_queued("Wait for the window", &["Deployed"]);
+        let say = |text: String| json!({"last_assistant_message": text});
+        // A queued task that could start now accounts for nothing.
+        let queued = world.hook("stop", say(format!("TODO:\n- Decide the deletion ({first})")));
+        assert_eq!(queued.code, 2, "{}", queued.stderr);
+        block_on_human(&first);
+        let twice = world.hook("stop", say(format!("TODO:\n- Decide the deletion ({first})\n- Deploy the fix ({first})")));
+        assert_eq!(twice.code, 2, "one record covers one item: {}", twice.stderr);
+        assert!(twice.stderr.contains("Deploy the fix"), "{}", twice.stderr);
+        assert!(!twice.stderr.contains("Decide the deletion"), "{}", twice.stderr);
+        let mut waiting = tasks::load(&second).unwrap();
+        waiting.needs = vec![first.clone()];
+        tasks::save(&mut waiting).unwrap();
+        let both = world.hook("stop", say(format!("TODO:\n- Decide the deletion ({first})\n- Deploy the fix ({second})")));
+        assert_eq!(both.code, 0, "{}", both.stderr);
+    }
+
+    #[test]
+    fn a_blocked_task_in_hand_covers_one_todo_only() {
+        let mut world = world();
+        no_queue(&world);
+        let id = world.make_task("Ship the fix", "", &["Shipped"], &[]);
+        block_on_human(&id);
+        let two = world.hook("stop", json!({"last_assistant_message": "TODO:\n- Ship the fix\n- Rerun the suite"}));
+        assert_eq!(two.code, 2, "{}", two.stderr);
+        assert!(two.stderr.contains("harness task fork"), "{}", two.stderr);
+        let one = world.hook("stop", json!({"last_assistant_message": "TODO:\n- Ship the fix"}));
+        assert_eq!(one.code, 0, "{}", one.stderr);
+    }
+
+    #[test]
+    fn a_pending_request_of_this_session_accounts_for_a_todo() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let (request, _) = auth::file_request(
+            Some(&project), "owner-decision", "scope", "choose a region", "", "", "manual", "", "S1", "", "", "",
+        )
+        .unwrap();
+        let id = request["id"].as_str().unwrap();
+        let text = format!("TODO:\n- Choose a region ({id})");
+        let other = world.hook("stop", json!({"session_id": "S2", "last_assistant_message": text}));
+        assert_eq!(other.code, 2, "{}", other.stderr);
+        let mine = world.hook("stop", json!({"last_assistant_message": text}));
+        assert_eq!(mine.code, 0, "{}", mine.stderr);
+    }
+
+    #[test]
+    fn closing_a_task_opened_for_the_todos_answers_the_challenge() {
+        let mut world = world();
+        let id = world.make_task("Finish the list", "", &["Finished"], &[]);
+        assert_eq!(world.hook("stop", json!({"last_assistant_message": "TODO:\n- Rerun the suite"})).code, 2);
+        let mut task = tasks::load(&id).unwrap();
+        tasks::set_state(&mut task, "done", "finished", None).unwrap();
+        let after = world.hook("stop", json!({"last_assistant_message": "That was the list."}));
+        assert_eq!(after.code, 0, "{}", after.stderr);
     }
 
     #[test]
@@ -5197,6 +6013,7 @@ mod tests {
             "2h",
             "key rotated within 24h",
             "exposure",
+            "",
         )
         .unwrap();
         // Before the expiry the waiver stands: the stop is not refused for the item.
@@ -5264,9 +6081,11 @@ mod tests {
             )
             .unwrap()
         };
-        assert_eq!(run("test -f ready").exit_code, 1);
+        let failed = run("test -f ready");
+        assert_eq!(failed.exit_code, 1);
         std::fs::write(world.repo().join("ready"), "").unwrap();
-        assert_eq!(run("test -f ready").exit_code, 0);
+        let passed = run("test -f ready");
+        assert_eq!(passed.exit_code, 0);
         let outcome = world.hook("stop", json!({}));
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
         assert!(
@@ -5274,6 +6093,8 @@ mod tests {
             "{}",
             outcome.stderr
         );
+        // Touching a file of the tool alone no longer answers the gate: the change must name the
+        // two runs.
         std::fs::create_dir_all(world.repo().join(crate::tools::SCRIPTS)).unwrap();
         std::fs::write(
             world.repo().join(crate::tools::SCRIPTS).join("setup.sh"),
@@ -5282,8 +6103,24 @@ mod tests {
         .unwrap();
         let outcome = world.hook("stop", json!({}));
         assert!(
+            outcome.stderr.contains("what changed was the machine"),
+            "a touched file without the two runs is not an answer: {}",
+            outcome.stderr
+        );
+        // A recorded tool change naming both runs answers it.
+        let mut task = tasks::load(&task.id).unwrap();
+        crate::tools::change(
+            &mut task,
+            &failed.id,
+            &passed.id,
+            "the setup script now creates the marker",
+            &[".harness/tools/setup.sh".to_string()],
+        )
+        .unwrap();
+        let outcome = world.hook("stop", json!({}));
+        assert!(
             !outcome.stderr.contains("what changed was the machine"),
-            "the tool carries the fix now: {}",
+            "the recorded change names the two runs: {}",
             outcome.stderr
         );
     }
@@ -5718,6 +6555,75 @@ mod tests {
     }
 
     #[test]
+    fn reply_style_is_advisory_unless_a_report_is_requested() {
+        let mut rules = config::ReportConfig { lint_over_chars: 1, ..Default::default() };
+        let plain = "An introduction:\n\nHere is the answer.";
+        let default_review = review_text(plain, &rules, None);
+        assert!(default_review.style_only && default_review.feedback().contains("bold"));
+        rules.advisory_reply_style = true;
+        let ordinary = review_text(plain, &rules, None);
+        assert!(ordinary.blocking.is_empty() && ordinary.style_only);
+        let hedged = review_text("Probably fine.", &rules, None);
+        assert!(!hedged.style_only && hedged.feedback().contains("hedges"));
+        let id = review_text("E-20261228-abcdef", &rules, None);
+        assert!(!id.style_only && id.feedback().contains("Explain what"));
+        rules.audience = "lead".into();
+        let mut task = Task { reader: "lead".into(), ..Default::default() };
+        assert!(review_text(plain, &rules, Some(&task)).feedback().contains("Ask"));
+        task.reader = "any".into();
+        assert!(review_text(plain, &rules, Some(&task)).blocking.is_empty());
+        assert!(review_text("For: lead\nAn introduction:", &rules, Some(&task)).feedback().contains("Ask"));
+        rules.advisory_reply_style = false;
+        let old = review_text(plain, &rules, None);
+        assert!(old.style_only && old.feedback().contains("bold"));
+    }
+
+    #[test]
+    fn default_reply_style_counts_a_would_be_advisory_without_changing_the_decision() {
+        let mut world = world();
+        let paragraph = "The conversion completed and the records agree.";
+        let reply = vec![paragraph; 20].join("\n\n");
+        world.hook("prompt", json!({"prompt": "[harness] explain"}));
+        let first = world.hook("stop", json!({"last_assistant_message": reply}));
+        assert_eq!(first.code, 2, "{}", first.stderr);
+        let revised = "**The conversion completed.** The records agree.";
+        let ok = world.hook("stop", json!({"last_assistant_message": revised}));
+        assert_eq!(ok.code, 0, "{}", ok.stderr);
+        let turns = journal::tail(1, &["turn"], "");
+        assert_eq!(turns[0]["reply"], json!({
+            "checks":2, "style_only":1, "blocks":1, "final_width":revised.len(),
+            "repeated_width":0
+        }));
+    }
+
+    #[test]
+    fn reply_counts_follow_a_turn_not_each_attempt_or_the_next_prompt() {
+        let mut world = world();
+        let file = world.engineer_toml();
+        let settings = fs::read_to_string(&file).unwrap();
+        fs::write(file, format!("{settings}\n[report]\nadvisory_reply_style = true\n")).unwrap();
+        config::forget();
+        let paragraph = "A paragraph describing the proposed choice.";
+        let reply = vec![paragraph; 24].join("\n\n");
+        world.hook("prompt", json!({"prompt": "[harness] explain"}));
+        let blocked = world.hook("stop", json!({"last_assistant_message":"E-20261228-abcdef"}));
+        assert_eq!(blocked.code, 2, "{}", blocked.stderr);
+        let ok = world.hook("stop", json!({"last_assistant_message":reply}));
+        assert_eq!(ok.code, 0, "{}", ok.stderr);
+        let turns = journal::tail(4, &["turn"], "");
+        assert_eq!(turns.len(), 1, "{turns:?}");
+        assert_eq!(turns[0]["reply"], json!({
+            "checks":2, "style_only":1, "blocks":1, "final_width":reply.len(),
+            "repeated_width":23*paragraph.len()
+        }));
+        assert!(!turns[0].to_string().contains(paragraph));
+        world.hook("prompt", json!({"prompt":"[harness] next"}));
+        world.hook("stop", json!({}));
+        let next = journal::tail(1, &["turn"], "");
+        assert!(next[0].get("reply").is_none(), "{next:?}");
+    }
+
+    #[test]
     fn a_long_final_message_that_buries_the_conclusion_is_sent_back_every_time() {
         let mut world = world();
         let wall =
@@ -5729,7 +6635,7 @@ mod tests {
             let outcome = world.hook("stop", json!({"last_assistant_message": wall}));
             assert_eq!(outcome.code, 2, "attempt {attempt}: {}", outcome.stderr);
             assert!(
-                outcome.stderr.contains("not a pyramid"),
+                outcome.stderr.contains("the opening paragraph is"),
                 "attempt {attempt}: {}",
                 outcome.stderr
             );
@@ -5861,7 +6767,7 @@ mod tests {
         let first = world.hook("prompt", json!({"prompt": "怎么还会覆盖原有记录？"}));
         assert!(first.stdout.contains("challenged assumption"), "{}", first.stdout);
         assert_eq!(inbox::untriaged(&project, None).len(), 1);
-        let ordinary = world.hook("prompt", json!({"prompt": "Show the status"}));
+        let ordinary = world.hook("prompt", json!({"prompt": "有人要求临时借用其他任务的空闲泳道，检查是否可行。"}));
         assert!(!ordinary.stdout.contains("challenged assumption"));
         assert!(!ordinary.stdout.contains("Task feedback ("));
         inbox::triage_scoped(&project, "M-1", "feedback", &task, "Keep existing rows", "task", &[]).unwrap();
@@ -5871,6 +6777,10 @@ mod tests {
             assert!(!next.stdout.contains("怎么还会覆盖"));
         }
         inbox::triage(&project, "M-2", "change", &task, "New requirement").unwrap();
+        let next = world.hook("prompt", json!({"prompt":"withdraw M-1"}));
+        assert!(next.stdout.contains("Keep existing rows"));
+        assert!(inbox::triage(&project, "M-1", "change", &task, "ignore").is_err());
+        inbox::triage(&project, "M-4", "decision", &task, "").unwrap();
         let after = world.hook("prompt", json!({"prompt":"Review"}));
         assert!(!after.stdout.contains("Keep existing rows"));
     }
@@ -6204,6 +7114,194 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("tests broke"));
+    }
+
+    // --- route checkpoint hint (M3, #257) ---------------------------------------------------------------
+
+    /// Three failures of one command, no edit between: one note, naming the command.
+    #[test]
+    fn the_same_command_failing_three_times_without_an_edit_gets_one_route_note() {
+        let mut world = world();
+        let task = world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        let payload = json!({"tool_name": "Bash", "tool_input": {"command": "make   test"}, "error": "exit 2"});
+        assert_eq!(world.hook("post-tool-failure", payload.clone()).stdout, "");
+        assert_eq!(world.hook("post-tool-failure", payload.clone()).stdout, "");
+        let third = world.hook("post-tool-failure", payload.clone());
+        assert_eq!(third.code, 0, "a note never refuses: {}", third.stderr);
+        assert!(third.stdout.contains("harness checkpoint -m"), "{}", third.stdout);
+        assert!(third.stdout.contains("make test"), "names the command: {}", third.stdout);
+        assert!(third.stdout.contains("3 times in a row"), "{}", third.stdout);
+        assert!(third.stdout.contains("PostToolUseFailure"), "one JSON object: {}", third.stdout);
+        let _ = &task;
+        // One note per run: the fourth failure says nothing new.
+        let fourth = world.hook("post-tool-failure", payload.clone());
+        assert_eq!(fourth.stdout, "", "one note per run: {}", fourth.stdout);
+        let hints = journal::tail(20, &["route.hint"], "");
+        assert_eq!(hints.len(), 1, "{hints:?}");
+        assert_eq!(hints[0]["reason"], "same-command");
+        assert_eq!(hints[0]["count"], 3);
+    }
+
+    /// The same test fails three times, each run after a file edit: no note.
+    #[test]
+    fn a_failing_test_with_an_edit_before_each_run_gets_no_route_note() {
+        let mut world = world();
+        world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        let fail = json!({"tool_name": "Bash", "tool_input": {"command": "cargo test"}, "error": "exit 101"});
+        let edit = json!({"tool_name": "Edit", "tool_input": {"file_path": "src/lib.rs"}, "tool_response": {}});
+        for _ in 0..4 {
+            world.hook("post-tool", edit.clone());
+            let outcome = world.hook("post-tool-failure", fail.clone());
+            assert!(!outcome.stdout.contains("harness checkpoint"), "no note after an edit: {}", outcome.stdout);
+        }
+        assert!(journal::tail(20, &["route.hint"], "").is_empty());
+    }
+
+    /// A pass of the same command clears the run; a checkpoint clears it too.
+    #[test]
+    fn a_pass_or_a_checkpoint_resets_the_failure_run() {
+        let mut world = world();
+        world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        let fail = json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "error": "exit 1"});
+        let pass = json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "tool_response": {"stdout": "ok"}});
+        world.hook("post-tool-failure", fail.clone());
+        world.hook("post-tool-failure", fail.clone());
+        world.hook("post-tool", pass.clone());
+        assert_eq!(world.hook("post-tool-failure", fail.clone()).stdout, "", "a pass resets");
+        // Two more failures, then a checkpoint resets the count again.
+        world.hook("post-tool-failure", fail.clone());
+        let mut task = tasks::load(&tasks::focused_in(&world.repo()).unwrap().id).unwrap();
+        crate::handoff::checkpoint(&mut task, "continue: widened to the retry path").unwrap();
+        let after = world.hook("post-tool-failure", fail.clone());
+        assert!(!after.stdout.contains("harness checkpoint"), "a checkpoint resets: {}", after.stdout);
+    }
+
+    /// The failure event records a normalized command digest, never the command text; equal
+    /// commands share a digest and a secret never appears in the journal.
+    #[test]
+    fn a_failure_records_a_command_digest_and_never_the_secret_command() {
+        let mut world = world();
+        let secret = "sk-abcdefghijklmnop1234567890";
+        let payload = json!({"tool_name": "Bash", "tool_input": {"command": format!("curl -H 'Authorization: Bearer {secret}' https://example.test")}, "error": "exit 7"});
+        world.hook("post-tool-failure", payload.clone());
+        world.hook("post-tool-failure", json!({"tool_name": "Bash", "tool_input": {"command": "curl   -H   'Authorization:   Bearer sk-abcdefghijklmnop1234567890'   https://example.test"}, "error": "exit 7"}));
+        let records = journal::tail(20, &["tool.failure"], "");
+        assert_eq!(records.len(), 2);
+        let first = records[0]["command_digest"].as_str().unwrap_or("");
+        let second = records[1]["command_digest"].as_str().unwrap_or("");
+        assert_eq!(first.len(), 16, "{first}");
+        assert_eq!(first, second, "whitespace-normalized equal commands share one digest");
+        let whole = serde_json::to_string(&records).unwrap();
+        assert!(!whole.contains(secret), "no secret in the journal: {whole}");
+        assert!(!whole.contains("Bearer"), "no command text in the journal: {whole}");
+    }
+
+    /// 40 minutes on one branch with 2 hours left at the last checkpoint: one note, and a
+    /// checkpoint resets the timer.
+    #[test]
+    fn time_since_the_last_checkpoint_against_the_time_left_gets_a_note_when_it_is_due() {
+        let mut short = world();
+        short.make_task("Add retry", "2h", &["Retries proven"], &[]);
+        let mut task = tasks::load(&tasks::focused_in(&short.repo()).unwrap().id).unwrap();
+        crate::handoff::checkpoint(&mut task, "continue: start of the retry path").unwrap();
+        let ok = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {"stdout": ""}});
+        // 20 minutes in: nothing yet (a quarter of 2h is 30m, the floor).
+        short.advance("2026-12-18T10:20:00Z");
+        assert_eq!(short.hook("post-tool", ok.clone()).stdout, "");
+        // 40 minutes in: a note, once.
+        short.advance("2026-12-18T10:40:00Z");
+        let due = short.hook("post-tool", ok.clone());
+        assert!(due.stdout.contains("harness checkpoint -m"), "{}", due.stdout);
+        assert!(due.stdout.contains("since the last checkpoint"), "{}", due.stdout);
+        let again = short.hook("post-tool", ok.clone());
+        assert_eq!(again.stdout, "", "one note per checkpoint: {}", again.stdout);
+        // A checkpoint resets the timer: 20 minutes later nothing new fires.
+        short.advance("2026-12-18T10:41:00Z");
+        let mut task = tasks::load(&tasks::focused_in(&short.repo()).unwrap().id).unwrap();
+        crate::handoff::checkpoint(&mut task, "continue: retry written, testing").unwrap();
+        short.advance("2026-12-18T11:00:00Z");
+        assert_eq!(short.hook("post-tool", ok).stdout, "", "a checkpoint resets the timer");
+    }
+
+    /// 40 minutes on one branch with 3 days left at the checkpoint: no note.
+    #[test]
+    fn forty_minutes_with_three_days_left_gets_no_time_note() {
+        let mut long = world();
+        let id = long.make_task("Long job", "3d", &["Done"], &[]);
+        let mut task = tasks::load(&id).unwrap();
+        crate::handoff::checkpoint(&mut task, "continue: long branch").unwrap();
+        long.advance("2026-12-18T10:40:00Z");
+        let ok = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {"stdout": ""}});
+        assert_eq!(long.hook("post-tool", ok).stdout, "");
+    }
+
+    /// No deadline: no time note ever, even after a day.
+    #[test]
+    fn no_deadline_never_gets_a_time_note() {
+        let mut open = world();
+        open.make_task("Open ended", "", &["Done"], &[]);
+        let mut task = tasks::load(&tasks::focused_in(&open.repo()).unwrap().id).unwrap();
+        crate::handoff::checkpoint(&mut task, "continue: no deadline").unwrap();
+        open.advance("2026-12-19T10:00:00Z");
+        let ok = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {"stdout": ""}});
+        assert_eq!(open.hook("post-tool", ok).stdout, "");
+    }
+
+    /// No task in hand: repeated failures still note; the time trigger never fires alone.
+    #[test]
+    fn without_a_task_repeated_failures_still_note_and_time_never_fires_alone() {
+        let mut world = world();
+        let fail = json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "error": "exit 1"});
+        world.hook("post-tool-failure", fail.clone());
+        world.hook("post-tool-failure", fail.clone());
+        world.advance("2026-12-20T10:00:00Z");
+        let third = world.hook("post-tool-failure", fail);
+        assert!(third.stdout.contains("harness checkpoint -m"), "{}", third.stdout);
+        let ok = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {"stdout": ""}});
+        world.advance("2026-12-21T10:00:00Z");
+        assert_eq!(world.hook("post-tool", ok).stdout, "");
+    }
+
+    /// The route counter adds little time to the post-tool-failure hook: p95 of the CPU time the
+    /// hook spends with the counter on, minus p95 with it off, stays under 50 ms (M3: hook time
+    /// added, cap 50 ms). CPU time is used because wall time on a busy machine measures the other
+    /// processes as much as the hook.
+    #[test]
+    fn the_route_counter_adds_less_than_fifty_milliseconds_to_the_failure_hook() {
+        let cpu_ms = || -> f64 {
+            let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            // SAFETY: `ts` is a valid out-pointer for the call.
+            unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut ts) };
+            ts.tv_sec as f64 * 1000.0 + ts.tv_nsec as f64 / 1e6
+        };
+        let mut world = world();
+        world.make_task("Add retry", "3h", &["Retries proven"], &[]);
+        let payload = json!({"cwd": world.repo(), "session_id": "S1", "tool_name": "Bash", "tool_input": {"command": "make test"}, "error": "exit 1"}).to_string();
+        let mut timed = |on: bool| -> Vec<f64> {
+            let text = format!(
+                "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\nrole = \"backend engineer\"\n\n[auth]\nchannels = [\"test\"]\n\n[route]\nenabled = {}\n",
+                on
+            );
+            fs::write(world.engineer_toml(), text).unwrap();
+            config::forget();
+            let project = Project::new(world.repo());
+            let _ = fs::remove_file(session_file(&project, "S1"));
+            main_outcome("post-tool-failure", "claude", &payload); // warm caches, create the file
+            let mut samples = Vec::new();
+            for _ in 0..25 {
+                let began = cpu_ms();
+                let outcome = main_outcome("post-tool-failure", "claude", &payload);
+                samples.push(cpu_ms() - began);
+                assert_eq!(outcome.code, 0);
+            }
+            samples.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            samples
+        };
+        let on = timed(true);
+        let off = timed(false);
+        let p95 = |samples: &[f64]| samples[(samples.len() * 95 / 100).min(samples.len() - 1)];
+        let added = (p95(&on) - p95(&off)).max(0.0);
+        assert!(added < 50.0, "route counter added {added:.2} ms of CPU at p95 (on {:.2} ms, off {:.2} ms)", p95(&on), p95(&off));
     }
 
     // --- compaction and the end of a session -------------------------------------------------------------

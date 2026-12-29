@@ -9,11 +9,15 @@ pub mod documents;
 pub mod evolve;
 pub mod gates;
 pub mod loopx;
+pub mod mcp;
 pub mod memory;
+pub mod packs;
+pub mod peer;
 pub mod poteto;
 pub mod project;
 pub mod route;
 pub mod secret;
+pub mod team;
 pub mod testbed;
 pub(crate) mod resource;
 pub mod work;
@@ -32,6 +36,10 @@ use crate::bail;
 /// The command in whichever file serves it; `None` when no file does. The order is the order the
 /// files were ported in; a path is served by one file only.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
+    // What a command reads and writes, it finds by the name of the checkout.
+    if let Err(error) = crate::projects::settled() {
+        return Some(Err(error));
+    }
     resource::dispatch(name, args)
         .or_else(|| project::dispatch(name, args))
         .or_else(|| work::dispatch(name, args))
@@ -42,10 +50,14 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         .or_else(|| evolve::dispatch(name, args))
         .or_else(|| route::dispatch(name, args))
         .or_else(|| memory::dispatch(name, args))
+        .or_else(|| packs::dispatch(name, args))
         .or_else(|| loopx::dispatch(name, args))
         .or_else(|| documents::dispatch(name, args))
         .or_else(|| poteto::dispatch(name, args))
         .or_else(|| archive::dispatch(name, args))
+        .or_else(|| mcp::dispatch(name, args))
+        .or_else(|| peer::dispatch(name, args))
+        .or_else(|| team::dispatch(name, args))
 }
 
 /// Exit codes, as the Python's were.
@@ -228,18 +240,22 @@ pub(crate) served: Vec<(Vec<String>, String)>,
 #[cfg(test)]
 pub(crate) fn scan() -> Vec<Scanned> {
     use fancy_regex::Regex;
-    let sources: [(&str, &str); 14] = [
+    let sources: [(&str, &str); 18] = [
         ("archive.rs", include_str!("archive.rs")),
         ("documents.rs", include_str!("documents.rs")),
         ("evolve.rs", include_str!("evolve.rs")),
         ("gates.rs", include_str!("gates.rs")),
         ("loopx.rs", include_str!("loopx.rs")),
+        ("mcp.rs", include_str!("mcp.rs")),
         ("memory.rs", include_str!("memory.rs")),
+        ("packs.rs", include_str!("packs.rs")),
+        ("peer.rs", include_str!("peer.rs")),
         ("poteto.rs", include_str!("poteto.rs")),
         ("project.rs", include_str!("project.rs")),
         ("resource.rs", include_str!("resource.rs")),
         ("route.rs", include_str!("route.rs")),
         ("secret.rs", include_str!("secret.rs")),
+        ("team.rs", include_str!("team.rs")),
         ("testbed.rs", include_str!("testbed.rs")),
         ("work.rs", include_str!("work.rs")),
         ("worker.rs", include_str!("worker.rs")),

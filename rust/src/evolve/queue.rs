@@ -7,9 +7,9 @@
 //! source kind and canonical key (`Q-<8 hex>`), so the same problem met twice is one entry and a
 //! second sighting adds its evidence to it.
 //!
-//! - **Source.** Where the problem was seen: evidence ids (hand fix), journal marks (`stall:<mark>`),
+//! - **Source.** Where the problem was seen: evidence ids (hand fix, toolchain), journal marks (`stall:<mark>`),
 //!   inbox message ids (`M-n`), commits and upstream pins (`path@base..head`). `source_kind` is one
-//!   of `hand-fix`, `stall`, `correction`, `claim`, `upstream`, `repeated-failure`.
+//!   of `hand-fix`, `toolchain`, `stall`, `correction`, `claim`, `upstream`, `repeated-failure`.
 //! - **Hypothesis, expected impact, budget, falsification.** Phrased from the source kind and the
 //!   numbers the records hold (refusal count, distinct sessions, evidence durations). Where a number
 //!   cannot be estimated it is `Unknown`, never 0: cost is unknown for a check (the phrasing agent's
@@ -38,7 +38,7 @@
 //! Everything is plain files under the engineer's home: `evolve-queue.jsonl` (manual scores and
 //! exploration settings), `evolve-rejected.jsonl`, `evolve-reviews.jsonl`.
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -135,7 +135,7 @@ pub struct Plan {
     pub hypothesis: String,
     /// What shows the problem: evidence ids, journal marks, message ids, commits, pins.
     pub source: Vec<String>,
-    /// `hand-fix` | `stall` | `correction` | `claim` | `upstream` | `repeated-failure`.
+    /// `hand-fix` | `toolchain` | `stall` | `correction` | `claim` | `upstream` | `repeated-failure`.
     pub source_kind: String,
     /// The task the candidate belongs to; empty when the records name none or several.
     pub task: String,
@@ -411,6 +411,90 @@ fn is_upstream(path: &str) -> bool {
     UPSTREAM_GLOBS.iter().any(|glob| util::glob_match(path, glob))
 }
 
+/// The commit a repository's upstream is at: what `origin/main` names, else its `HEAD`. `None` when
+/// the path is no repository at all — a task whose checkout has been thrown away.
+fn upstream_head(repo: &Path) -> Option<String> {
+    util::git_toplevel(repo)?;
+    for reference in ["origin/main", "HEAD"] {
+        let (code, value, _) = util::git(repo, &["rev-parse", "--verify", "--quiet", reference]);
+        if code == 0 && !value.trim().is_empty() {
+            return Some(value.trim().to_string());
+        }
+    }
+    None
+}
+
+/// What one range holds: the upstream files that moved, the commits that moved them, and the newest
+/// of those commits. `None` when the base is gone from the repository, or nothing upstream moved.
+fn upstream_in_range(
+    repo: &Path,
+    base: &str,
+    head: &str,
+) -> Option<(Vec<String>, Vec<String>, String)> {
+    let (code, _out, _err) = util::git(repo, &["cat-file", "-e", &format!("{base}^{{commit}}")]);
+    if code != 0 {
+        return None;
+    }
+    let (code, names, _) = util::git(repo, &["diff", "--name-only", base, head]);
+    if code != 0 {
+        return None;
+    }
+    let files: Vec<String> = names
+        .lines()
+        .map(str::trim)
+        .filter(|path| !path.is_empty() && is_upstream(path))
+        .map(str::to_string)
+        .collect();
+    if files.is_empty() {
+        return None;
+    }
+    // One walk of the whole range, never a `git show` per commit: a range of n commits cost n+1
+    // git processes, and the record here holds ranges of thousands, so the walk never finished.
+    // `--name-only --cc` prints the same names `git show` prints — the combined diff for a merge,
+    // the plain diff otherwise — and a NUL before each header separates the records, which no
+    // path can contain.
+    let (code, log, _) = util::git(
+        repo,
+        &[
+            "log",
+            "--name-only",
+            "--cc",
+            "--format=%x00%H%x09%cI",
+            &format!("{base}..{head}"),
+        ],
+    );
+    let mut commits = Vec::new();
+    let mut newest = String::new();
+    if code == 0 {
+        // The first piece is what stands before the first NUL: empty, and empty for an empty log.
+        for record in log.split('\0').skip(1) {
+            let mut lines = record.lines();
+            let mut parts = lines.next().unwrap_or("").splitn(2, '\t');
+            let sha = parts.next().unwrap_or("").trim().to_string();
+            // `%cI` spells UTC `+00:00` on git 2.43 and `Z` on newer git, and an offset other than
+            // UTC sorts by its digits rather than by its instant -- and these strings are compared
+            // with `>` to find the newest. Read the instant and write it the one way this project
+            // writes instants.
+            let when = parts.next().unwrap_or("").trim().to_string();
+            let when = util::parse_iso(&when).map(util::iso).unwrap_or(when);
+            if sha.is_empty() {
+                continue;
+            }
+            let touches = lines.any(|path| {
+                let path = path.trim();
+                !path.is_empty() && is_upstream(path)
+            });
+            if touches {
+                if newest.is_empty() || when > newest {
+                    newest = when.clone();
+                }
+                commits.push(sha);
+            }
+        }
+    }
+    Some((files, commits, newest))
+}
+
 /// Upstream changes since each open task's base commit. A task with no base, or a repository that
 /// cannot be read, yields nothing — never an error: the record is optional.
 pub fn upstream_changes() -> Vec<UpstreamChange> {
@@ -418,65 +502,34 @@ pub fn upstream_changes() -> Vec<UpstreamChange> {
     let Ok(all) = tasks::all_tasks() else {
         return out;
     };
+    // The record holds hundreds of tasks over a few dozen repositories, and the tasks cut from one
+    // commit share a whole range. Every answer below costs git processes that take seconds on a large
+    // repository, so each repository and each range is asked about once, however many tasks share it.
+    let mut heads: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
+    let mut ranges: BTreeMap<(PathBuf, String, String), Option<(Vec<String>, Vec<String>, String)>> =
+        BTreeMap::new();
     for task in all {
         if task.state == "cancelled" || task.base.is_empty() || task.root.is_empty() {
             continue;
         }
         let repo = PathBuf::from(&task.root);
-        if util::git_toplevel(&repo).is_none() {
+        let head = heads
+            .entry(repo.clone())
+            .or_insert_with(|| upstream_head(&repo))
+            .clone();
+        let Some(head) = head else {
+            continue;
+        };
+        if head == task.base {
             continue;
         }
-        let mut head = String::new();
-        for reference in ["origin/main", "HEAD"] {
-            let (code, value, _) = util::git(&repo, &["rev-parse", "--verify", "--quiet", reference]);
-            if code == 0 && !value.trim().is_empty() {
-                head = value.trim().to_string();
-                break;
-            }
-        }
-        if head.is_empty() || head == task.base {
+        let found = ranges
+            .entry((repo.clone(), task.base.clone(), head.clone()))
+            .or_insert_with(|| upstream_in_range(&repo, &task.base, &head))
+            .clone();
+        let Some((files, commits, newest)) = found else {
             continue;
-        }
-        let (code, _out, _err) = util::git(&repo, &["cat-file", "-e", &format!("{}^{{commit}}", task.base)]);
-        if code != 0 {
-            continue;
-        }
-        let (code, names, _) = util::git(&repo, &["diff", "--name-only", &task.base, &head]);
-        if code != 0 {
-            continue;
-        }
-        let files: Vec<String> = names
-            .lines()
-            .map(str::trim)
-            .filter(|path| !path.is_empty() && is_upstream(path))
-            .map(str::to_string)
-            .collect();
-        if files.is_empty() {
-            continue;
-        }
-        let (code, log, _) = util::git(
-            &repo,
-            &["log", "--format=%H%x09%cI", &format!("{}..{}", task.base, head)],
-        );
-        let mut commits = Vec::new();
-        let mut newest = String::new();
-        if code == 0 {
-            for line in log.lines() {
-                let mut parts = line.splitn(2, '\t');
-                let sha = parts.next().unwrap_or("").trim().to_string();
-                let when = parts.next().unwrap_or("").trim().to_string();
-                if sha.is_empty() {
-                    continue;
-                }
-                let (code, touched, _) = util::git(&repo, &["show", "--name-only", "--format=", &sha]);
-                if code == 0 && touched.lines().any(|path| is_upstream(path.trim())) {
-                    if newest.is_empty() || when > newest {
-                        newest = when.clone();
-                    }
-                    commits.push(sha);
-                }
-            }
-        }
+        };
         out.push(UpstreamChange {
             task: task.id.clone(),
             repo,
@@ -590,6 +643,7 @@ fn falsification_for(source_kind: &str, marks: &[String], task: &str) -> String 
         "correction" => "the check that encodes the correction fails on the tree the human corrected or passes where it still applies".to_string(),
         "claim" => "the claim passes on replay, or the failing run it names exists on the tree where it was made".to_string(),
         "upstream" => "the pin moves back, or the new version's checks pass with no harness change and no evidence shows a behaviour change".to_string(),
+        "toolchain" => "the declared toolchain is present at a version the runs accept, or the declaration is reverted as not a toolchain problem".to_string(),
         _ => "the repeated failure does not recur once the proposed check is in place".to_string(),
     }
 }
@@ -622,6 +676,9 @@ fn hypothesis_for(source_kind: &str, marks: &[String], task: &str, count: usize)
         "upstream" => format!(
             "the upstream change{task_part} ({}) needs a harness check or adapter update to keep the contract true",
             marks.join(", ")
+        ),
+        "toolchain" => format!(
+            "a `[[toolchain]]` declaration for `{first}`{task_part} stops the same missing-or-outdated toolchain from being hit twice"
         ),
         _ => format!("a check removes the repeated failure{task_part}"),
     }
@@ -742,12 +799,18 @@ fn observe() -> Observed {
     let mut durations: BTreeMap<String, Vec<(String, f64, i64)>> = BTreeMap::new();
     let mut task_map: BTreeMap<String, tasks::Task> = BTreeMap::new();
     if let Ok(all) = tasks::all_tasks() {
+        // Tasks share repositories: one handle a repository, so the id every evidence lookup needs is
+        // derived once — it costs a `git config` process — and not once a task, nor once a row.
+        let mut projects: BTreeMap<String, paths::Project> = BTreeMap::new();
         for task in all {
             if !task.root.is_empty() {
-                let project = paths::Project::new(&task.root);
-                for row in crate::evidence::entries(&project, EVIDENCE_WINDOW, &task.id) {
+                let project = projects
+                    .entry(task.root.clone())
+                    .or_insert_with(|| paths::Project::new(&task.root));
+                let id = project.id();
+                for row in crate::evidence::entries(project, EVIDENCE_WINDOW, &task.id) {
                     if let Some(duration) = row.get("duration_s").and_then(Value::as_f64) {
-                        durations.entry(project.id()).or_default().push((
+                        durations.entry(id.clone()).or_default().push((
                             row.get("id").and_then(Value::as_str).unwrap_or("").to_string(),
                             duration,
                             row.get("exit_code").and_then(Value::as_i64).unwrap_or(0),
@@ -859,6 +922,63 @@ fn build_all(observed: &Observed) -> Vec<Built> {
             times,
             sessions: group.len(),
             tasks_touched: tasks_hit.len(),
+            exploratory: false,
+        });
+    }
+
+    // --- toolchain failures seen twice (M14): one candidate per toolchain and kind ---------------
+    for candidate in observed.candidates.iter().filter(|c| c.kind == Kind::Toolchain) {
+        let Some(toolchain) = candidate.toolchain.as_ref() else {
+            continue;
+        };
+        let described = toolchain.describe();
+        let mut notes = vec![format!(
+            "source: runs {} and {} both showed {described}",
+            toolchain.runs.first().cloned().unwrap_or_default(),
+            toolchain.runs.get(1).cloned().unwrap_or_default(),
+        )];
+        if !toolchain.line.is_empty() {
+            notes.push(format!("output: `{}`", toolchain.line));
+        }
+        notes.push(
+            "declaration only: a [[toolchain]] entry says what this machine lacks; nothing is installed"
+                .to_string(),
+        );
+        let (seconds, tokens, cost, budget_notes) = estimate_budget(observed, &candidate.task);
+        notes.extend(budget_notes);
+        let key = format!("{}|{}", toolchain.toolchain, toolchain.kind);
+        let marks = vec![format!("toolchain:{}", toolchain.toolchain)];
+        built.push(Built {
+            id: candidate_id("toolchain", &key),
+            evolve_id: candidate.id(),
+            plan: Plan {
+                impact: Estimate::known(2.0),
+                repeat: Estimate::known(1.0),
+                budget_seconds: seconds,
+                budget_tokens: tokens,
+                budget_cost_micro: cost,
+                falsification: format!(
+                    "the toolchain `{}` is present at a version the runs accept, or the failure is \
+                     shown not to be a toolchain problem and the declaration is reverted",
+                    toolchain.toolchain
+                ),
+                hypothesis: format!(
+                    "a `[[toolchain]]` declaration for `{}` stops the same missing-or-outdated \
+                     toolchain from being hit twice",
+                    toolchain.toolchain
+                ),
+                source: toolchain.runs.clone(),
+                source_kind: "toolchain".to_string(),
+                task: candidate.task.clone(),
+                marks,
+            },
+            notes,
+            observations: 2,
+            tokens: sorted_unique(toolchain.runs.clone()),
+            newest: candidate.times.iter().max().cloned().unwrap_or_default(),
+            times: candidate.times.clone(),
+            sessions: 1,
+            tasks_touched: 1,
             exploratory: false,
         });
     }

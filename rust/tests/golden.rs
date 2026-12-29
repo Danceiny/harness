@@ -16,7 +16,7 @@ mod support;
 
 use serde_json::Value;
 use std::path::Path;
-use support::{load_area, run_case, Case, Template};
+use support::{compare, load_area, run_case, Case, Template};
 
 /// The rules both sides must agree on, as pairs the Python normalizer produced.
 #[test]
@@ -175,7 +175,7 @@ fn replay_case(
     for (want, got) in want_expect.iter().zip(expect.iter()) {
         let at = want.get("step").and_then(Value::as_i64).unwrap_or_default();
         let kind = step_kind(&case.raw, at);
-        if let Err(problem) = support::compare(kind, want, got) {
+        if let Err(problem) = compare(kind, want, got) {
             // `HARNESS_GOLDEN_DUMP=<dir>` keeps both sides of a failing step as they were compared.
             if let Some(dir) = std::env::var_os("HARNESS_GOLDEN_DUMP") {
                 let name = format!("{}__step{}", case.id.replace('/', "__"), at);
@@ -246,49 +246,8 @@ fn replay_case(
     Verdict::Same
 }
 
-fn step_kind(case: &Value, at: i64) -> &'static str {
-    case.get("steps")
-        .and_then(Value::as_array)
-        .and_then(|steps| steps.get(at as usize))
-        .map(|step| {
-            if step.get("argv").is_some() {
-                "argv"
-            } else if step.get("hook").is_some() {
-                "hook"
-            } else {
-                "sh"
-            }
-        })
-        .unwrap_or("step")
-}
-
-fn steps_summary(case: &Value) -> String {
-    let steps: Vec<String> = case
-        .get("steps")
-        .and_then(Value::as_array)
-        .map(|steps| {
-            steps
-                .iter()
-                .enumerate()
-                .map(|(index, step)| {
-                    let head = if let Some(argv) = step.get("argv").and_then(Value::as_array) {
-                        let words: Vec<String> = argv
-                            .iter()
-                            .map(|word| word.as_str().unwrap_or("?").to_string())
-                            .collect();
-                        format!("harness {}", words.join(" "))
-                    } else if let Some(event) = step.get("hook").and_then(Value::as_str) {
-                        format!("harness hook {}", event)
-                    } else {
-                        "(sh)".to_string()
-                    };
-                    format!("    {}: {}", index, head)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    steps.join("\n")
-}
+use support::step_kind;
+use support::steps_summary;
 
 /// Whether `HARNESS_GOLDEN_ACCEPT` names this case: itself, a glob over the area's cases, or `*`.
 fn accepts(case_id: &str) -> bool {

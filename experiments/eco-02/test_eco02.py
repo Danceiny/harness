@@ -207,7 +207,25 @@ def test_drill_reruns_offline_and_matches_checks(case: str):
     return last
 
 
+def test_git_selection(case):
+    from unittest.mock import patch
+    import run
+    with patch.object(run.sys, "platform", "linux"), patch.object(run.subprocess, "check_output") as call:
+        assert run.selected_git() is None
+        call.assert_not_called()
+    with patch.object(run.sys, "platform", "darwin"):
+        with patch.object(run.subprocess, "check_output", return_value=sys.executable + "\n"):
+            assert run.selected_git() == sys.executable
+        for invalid in ("git", str(Path(case) / "missing")):
+            with patch.object(run.subprocess, "check_output", return_value=invalid):
+                assert run.selected_git() is None
+        with patch.object(run.subprocess, "check_output", side_effect=OSError):
+            assert run.selected_git() is None
+    return "only an executable absolute developer tool is selected on macOS"
+
+
 TESTS = [
+    test_git_selection,
     test_versioned_files_parse,
     test_stub_translates_gemini_native_events,
     test_stub_translates_opencode_plugin_events,

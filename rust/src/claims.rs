@@ -39,7 +39,8 @@ pub struct Claim {
 
 /// "is done", "was fixed", "tests pass", "no errors", a terse "Done." — the words an outcome is
 /// announced with. A line is read sentence by sentence; a hit in any sentence makes the line a claim.
-const SAYS: [&str; 11] = [
+const SAYS: [&str; 12] = [
+    r"已(?:经)?(?:按|对|做了|做过|进行了)?[^，。；]{0,24}回归验证",
     r"(?i)\b(?:is|are|was|were|has been|have been|now|'s|’s)\s+(?:now\s+|all\s+)?(?:done|fixed|complete[d]?|resolved|in place|merged|deployed|published|pushed|verified|tested|covered|green|working|live)\b",
     r"(?i)\b(?:tests?|checks?|build|lint|gates?|suite|ci|e2e|specs?|types?|compil\w+)\b[^.;!?]{0,60}?\b(?:pass(?:es|ed)?|green|succeed(?:s|ed)?|clean)\b",
     r"(?i)\b(?:all|everything|every test|both)\b[^.;!?]{0,40}\b(?:pass(?:es|ed)?|green|clean|covered|done|fixed|working|verified|good)\b",
@@ -219,7 +220,7 @@ fn find(task: &Task, id: &str) -> Option<(Project, Evidence)> {
 
 fn has_commit(task: &Task, commit: &str) -> bool {
     projects(task).into_iter().any(|project| {
-        util::git(
+        util::git_ask(
             &project.root,
             &["cat-file", "-e", &format!("{commit}^{{commit}}")],
         )
@@ -231,6 +232,49 @@ fn has_commit(task: &Task, commit: &str) -> bool {
 
 /// A human's message, as the inbox numbers it.
 const MESSAGE_ID: &str = r"\bM-[1-9]\d*\b";
+
+/// Even a real commit or a green run from a sibling task says nothing about this regression.
+/// Stop hooks read receipts only. The check itself runs at DoD time.
+pub(crate) fn correction_gaps(message: &str, task: &Task) -> Vec<String> {
+    static VERIFICATION: OnceLock<Regex> = OnceLock::new();
+    let verification = VERIFICATION.get_or_init(|| Regex::new(
+        r"(?i)回归|验证|测试|单测|用例|检查|\b(?:tests?|checks?|suite|regressions?|tested|verified|ci)\b"
+    ).unwrap());
+    let reports: Vec<_> = claims(message).into_iter().filter(|c| verification.is_match(&c.said)).collect();
+    if reports.is_empty() || task.root.is_empty() {
+        return Vec::new();
+    }
+    let project = Project::new(Path::new(&task.root));
+    let messages = crate::inbox::messages(&project);
+    let required: Vec<_> = task.dod.iter().filter(|item| {
+        crate::correction::origin(item).is_some_and(|id| !crate::correction::withdrawn(&messages, &task.id, id))
+    }).collect();
+    if required.is_empty() && crate::correction::reminder(&messages, &task.id).is_none() {
+        return Vec::new();
+    }
+    let mut gaps = Vec::new();
+    for claim in reports {
+        let runs: Vec<_> = claim.evidence.iter().filter_map(|id| {
+            let (repo, run) = find(task, id)?;
+            (run.task == task.id && repo.root == project.root && run.exit_code == 0 && !run.timed_out
+                && crate::correction::latest(&repo, &task.id, &run.command, id)
+                && !proves_nothing(&run.command) && changed_record(task, id).is_none()
+                && not_standing(id, &run).is_none() && stale(&run, &repo).is_none())
+                .then_some(run.command)
+        }).collect();
+        if required.is_empty() && runs.is_empty() {
+            gaps.push("Verification of corrected behavior needs a current passing run of this task on the same line. Cite its evidence ID or say what remains unverified.".to_string());
+        }
+        for item in &required {
+            if !runs.contains(&item.check) {
+                gaps.push(format!("Correction check {} ({}) needs its current passing receipt on this line. Run the task checks and cite the evidence ID or narrow the claim.", item.id, item.text));
+            }
+        }
+    }
+    gaps.sort();
+    gaps.dedup();
+    gaps
+}
 
 /// Programs whose exit code says nothing about the work.
 const PROVES_NOTHING: [&str; 7] = [":", "true", "echo", "printf", "exit", "sleep", "pwd"];
@@ -329,10 +373,14 @@ fn silent_passed(passed: &[Evidence]) -> String {
 /// The evidence of an item no command decides, checked: it names a run of this task's repositories
 /// that passed, or the human's own message. An agent's word alone is not evidence, nor is a message
 /// that says no, or one the human has since changed the requirement after. `quote` is the words in
-/// the message or the run that show the item; from `module` up a run is cited with them, so that a
-/// green run about something else does not pass for this. A run that did not pass supports nothing,
-/// so a refusal that follows one names the run, what it ran and how it ended — never the quote, which
-/// can be in that run's own output (#435). Returns the text to keep, with the words.
+/// the message or the run that show the item; from `module` up, and for a task that names no layer,
+/// a run is cited with them, so that a green run about something else does not pass for this. A run
+/// that did not pass supports nothing, so a refusal that follows one names the run, what it ran and
+/// how it ended — never the quote, which can be in that run's own output (#435). A run that started
+/// before the task record was created is set aside too: its result was already in hand when the item
+/// was written, so the item could have been written to fit the result instead of the result
+/// answering the item. That rule costs whoever meets it a re-run, so the refusal gives the reason
+/// and not only the verdict. Returns the text to keep, with the words.
 pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &Project) -> util::Result<String> {
     let mut passed: Vec<Evidence> = Vec::new();
     let mut weak = Vec::new();
@@ -348,7 +396,9 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
         } else if crate::seal::omitted(&meta) {
             "arrived without its raw output (omitted, not verified)".to_string()
         } else if util::parse_iso(&meta.started)? < util::parse_iso(&task.created)? {
-            "ran before this task existed".to_string()
+            "ran before this task existed: its result was already in hand when the item was written, so the \
+             item could have been written to fit it"
+                .to_string()
         } else if proves_nothing(&meta.command) {
             format!("is `{}`, which passes whatever the work is", util::one_line(&meta.command, 60))
         } else {
@@ -428,9 +478,9 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
         if !quote.is_empty() {
             return Ok(format!("{} [\u{201c}{}\u{201d}]", text.trim(), util::one_line(&quote, 120)));
         }
-        if tasks::layer_rank(&task.layer) >= tasks::layer_rank("module") {
+        if tasks::asks_for_quote(&task.layer) {
             crate::bail!(
-                "{} passed `{}`. Say where it shows \u{201c}{}\u{201d}: add `--quote \"<the words in its output, such as the name of the test>\"` (asked from P6 up)",
+                "{} passed `{}`. Say where it shows \u{201c}{}\u{201d}: add `--quote \"<the words in its output, such as the name of the test>\"` (asked from P6 up, and of a task that names no layer)",
                 run.id, util::one_line(&run.command, 60), util::one_line(item, 80)
             );
         }
@@ -445,11 +495,12 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
     )
 }
 
-// --- leftovers: "done" and "what is left" in one message -------------------------------------------------
+// --- leftovers: what a final message lists as still to do ------------------------------------------------
 
 /// A label that announces a list of what is still left: "遗留", "**Remaining**", "TODO left:",
 /// "Follow-ups:", "Pending:". Matched at the start of a line (after a list or heading marker).
-const LEFTOVER_LABEL: &str = r"(?i)(?:^|(?P<lead>[.!?。！？;；—–]\s+|\s+[—–-]\s+))(?:[#>*+\-]+\s*)?(?:\*\*|__)?\s*(?P<label>遗留(?:事项|问题|任务|工作)?|remaining(?:\s+(?:work|items?|todo|tasks?))?|leftovers?|left\s+over|pending(?:\s+(?:items?|work|tasks?))?|follow[- ]?ups?|todo(?:\s+left)?|still\s+(?:to\s+do|open|left|remaining)|what(?:'s| is| remains)\s+(?:left|open|next)|open\s+items?|not\s+done(?:\s+yet)?|outstanding)\s*(?:\*\*|__)?\s*[:：]?\s*";
+/// A generic "next step" is no label: the contract asks every report for one.
+const LEFTOVER_LABEL: &str = r"(?i)(?:^|(?P<lead>[.!?。！？;；—–]\s+|\s+[—–-]\s+))(?:[#*+\-]+\s*)?(?:\*\*|__)?\s*(?P<label>遗留(?:事项|问题|任务|工作)?|待办(?:事项|列表|清单|任务)?|待处理(?:事项|问题|任务|工作)?|剩余(?:事项|工作|任务|问题)|未完成(?:事项|工作|任务|项)?|后续(?:事项|工作|任务)|remaining(?:\s+(?:work|items?|todos?|tasks?))?|leftovers?|left\s+over|pending(?:\s+(?:items?|work|tasks?))?|follow[- ]?ups?|to-?dos?(?:\s+(?:left|list|items?))?|still\s+(?:to\s+do|open|left|remaining)|what(?:'s| is| remains)\s+(?:left|open|next)|open\s+items?|not\s+done(?:\s+yet)?|outstanding)(?P<after>.*)$";
 
 /// A bullet that says something is still open even without a label above it.
 const LEFTOVER_WORDS: &str = r"(?i)\b(?:pending|follow[- ]?up|todo|tbd|not\s+done|still\s+(?:open|pending|left|to\s+be|needs?|has\s+to)|needs?\s+(?:to\s+be|another|a\s+release|a\s+deploy)|waiting\s+(?:on|for)|awaiting|blocked\s+(?:on|by|until)|until\s+[^.;!?]{0,40}\b(?:ships?|lands?|merges?|closes?|deploys?|happens?|releases?))\b|遗留|待(?:办|发布|部署|确认|合并|完成)|还需|尚未|还没|未完成|等(?:待|下一|发布|部署|确认|合并)|后再|才能";
@@ -460,13 +511,18 @@ const NO_LEFTOVER: &str = r"(?i)^\s*(?:no|zero|nothing|none|not\s+any|without)\b
 /// What sits in front of a label that means its opposite: "no remaining work", "无遗留".
 const NO_LEFTOVER_BEFORE: &str = r"(?i)(?:\b(?:no|zero|nothing|none|not\s+any|without)\s+$)|(?:无|没有|已无|零)\s*$";
 
+/// The label of an item that no heading announced.
+pub const UNLABELED: &str = "leftover";
+
 /// One leftover item as the stop gate quotes it, with the words that announced it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Leftover {
     /// The line or clause naming what is left, as the gate quotes it.
     pub said: String,
-    /// The label of the list it is in, when it had one ("遗留", "Remaining", ...); "leftover" otherwise.
+    /// The label of the list it is in, when it had one ("遗留", "Remaining", ...); [`UNLABELED`] otherwise.
     pub label: String,
+    /// The whole item, untruncated, where the ids it cites are read.
+    pub text: String,
 }
 
 fn label_pattern() -> &'static Regex {
@@ -493,57 +549,117 @@ fn has_cjk(text: &str) -> bool {
     text.chars().any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
 }
 
+/// Only the reported classification, never another cue in the same sentence.
+pub(crate) fn reported_wait(before: &str) -> bool {
+    static PREFIX: OnceLock<Regex> = OnceLock::new();
+    PREFIX
+        .get_or_init(|| Regex::new(r"误(?:判|认)为(?:助手|模型|代理|我)?(?:正在|在)?$").unwrap())
+        .is_match(before.trim_end())
+}
+
 fn is_bullet(line: &str) -> bool {
     let trimmed = line.trim_start();
-    trimmed.starts_with(['-', '*', '+'])
+    (trimmed.starts_with(['-', '*', '+', '•']) && !trimmed.starts_with("**"))
         || trimmed
             .chars()
             .take_while(char::is_ascii_digit)
             .count()
             .gt(&0)
-            && (trimmed.contains(". ") || trimmed.contains(") "))
+            && (trimmed.contains(". ") || trimmed.contains(") ") || trimmed.contains('、'))
+}
+
+/// What follows a label when the label really opens a list: the end of the line, a colon, or a
+/// word for a list and then one of those. `None` for "Remaining balance is 10".
+fn after_label(after: &str) -> Option<&str> {
+    static OPENING: OnceLock<Regex> = OnceLock::new();
+    let opening = OPENING.get_or_init(|| {
+        Regex::new(
+            r"(?i)^(?:\*\*|__)?\s*(?:(?:items?|work|tasks?|todos?|things|list|事项|问题|任务|工作|列表|清单)(?:\*\*|__)?\s*)?(?:[（(][^)）]{0,12}[)）](?:\*\*|__)?\s*)?(?P<end>[:：]|$)",
+        )
+        .expect("the label opening pattern compiles")
+    });
+    let found = opening.captures(after)?;
+    let end = found.get(0)?.end();
+    Some(after[end..].trim().trim_start_matches(['*', '_']).trim())
+}
+
+/// The label that opens `line`, and what follows it on that line.
+fn opening_label(line: &str) -> Option<(String, &str)> {
+    let pattern = label_pattern();
+    let mut from = 0;
+    while from <= line.len() {
+        let found = pattern.captures_at(line, from)?;
+        let whole = found.get(0)?;
+        let label = found.name("label")?;
+        let after = found.name("after")?.as_str();
+        let negated = no_leftover_before().is_match(&line[..whole.start()])
+            || no_leftover_before().is_match(&line[..label.start()]);
+        if !negated {
+            if let Some(rest) = after_label(after) {
+                return Some((label.as_str().trim().to_string(), rest));
+            }
+        }
+        // The match ran to the end of the line: look again after this label.
+        from = label.end();
+    }
+    None
+}
+
+/// An item already ticked off: `- [x] …`, `~~…~~`, `✅ …`.
+fn ticked(item: &str) -> bool {
+    let item = item.trim_start();
+    let lower = item.get(..3).map(str::to_ascii_lowercase);
+    lower.as_deref() == Some("[x]")
+        || item.starts_with(['✅', '☑', '✔'])
+        || (item.starts_with("~~") && item.len() > 4 && item.trim_end_matches(['.', '。']).ends_with("~~"))
 }
 
 /// One item: a clause or a whole bullet, trimmed of markup.
-fn as_item(text: &str) -> Option<String> {
+fn as_item(text: &str, label: &str) -> Option<Leftover> {
     let cleaned = text
         .trim()
-        .trim_start_matches(['-', '*', '+', '|'])
+        .trim_start_matches(['-', '*', '+', '|', '•'])
         .trim()
         .trim_matches('*')
         .trim()
         .trim_end_matches(['.', '!'])
         .trim();
-    if cleaned.is_empty() || no_leftover().is_match(cleaned) {
+    if cleaned.is_empty() || ticked(bare(cleaned)) || no_leftover().is_match(bare(cleaned)) {
         return None;
     }
     // A lone word ("Remaining", "Pending") is the label itself, not an item.
     if !has_cjk(cleaned) && cleaned.split_whitespace().count() < 2 {
         return None;
     }
-    Some(util::truncate(cleaned, 160))
+    Some(Leftover {
+        said: util::truncate(cleaned, 160),
+        label: label.to_string(),
+        text: cleaned.to_string(),
+    })
 }
 
 /// The leftovers of `message`, in the order they are listed: what each label announces, and any
-/// bullet that says on its own that something is pending, waiting or not done.
-///
-/// A message that lists nothing open has none — and the stop gate only pairs this with a claim
-/// (`claims`), so an honest "only this is left" report is never refused.
+/// bullet that says on its own that something is pending, waiting or not done ([`UNLABELED`]).
+/// Code fences and quotations are not read.
 pub fn leftovers(message: &str) -> Vec<Leftover> {
-    let label = label_pattern();
     let words = leftover_words();
     let mut out: Vec<Leftover> = Vec::new();
-    let mut fenced = false;
+    let mut fence: Option<&str> = None;
     let mut section = String::new();
     let mut in_section = false;
     let mut last_was_label = false;
+    let mut bulleted = false;
     for raw in message.lines() {
         let line = raw.trim();
-        if line.starts_with("```") {
-            fenced = !fenced;
+        if let Some(marker) = ["```", "~~~"].into_iter().find(|m| line.starts_with(m)) {
+            if fence.is_none() {
+                fence = Some(marker);
+            } else if fence == Some(marker) {
+                fence = None;
+            }
             continue;
         }
-        if fenced {
+        if fence.is_some() || line.starts_with('>') {
             continue;
         }
         if line.is_empty() {
@@ -553,37 +669,11 @@ pub fn leftovers(message: &str) -> Vec<Leftover> {
             continue;
         }
         let is_heading = line.starts_with('#');
-        if let Some(found) = label.captures(line) {
-            if let Some(whole) = found.get(0) {
-                if no_leftover_before().is_match(&line[..whole.start()]) {
-                    continue;
-                }
-            }
-            let word = found
-                .name("label")
-                .map(|m| m.as_str())
-                .unwrap_or("")
-                .trim()
-                .to_string();
+        if let Some((word, rest)) = opening_label(line) {
             section = word;
-            let end = found.get(0).map(|m| m.end()).unwrap_or(line.len());
-            let rest = line[end..]
-                .trim()
-                .trim_start_matches([':', '：', '-', '—', '*'])
-                .trim();
-            let plain = rest.trim_matches(['*', ':', '：', ' ', '\t']).to_lowercase();
-            let rest_is_label_only = rest.is_empty()
-                || (rest.starts_with('*') && rest.trim_matches('*').trim().is_empty())
-                || matches!(
-                    plain.as_str(),
-                    "items" | "item" | "work" | "tasks" | "task" | "todo" | "things" | "list" | "事项" | "问题" | "任务"
-                );
-            if !rest_is_label_only {
-                for part in rest.split(['；', ';']) {
-                    if let Some(item) = as_item(part) {
-                        out.push(Leftover { said: item, label: section.clone() });
-                    }
-                }
+            bulleted = false;
+            if !rest.is_empty() {
+                out.extend(rest.split(['；', ';']).filter_map(|part| as_item(part, &section)));
                 in_section = false;
             } else {
                 in_section = true;
@@ -593,23 +683,28 @@ pub fn leftovers(message: &str) -> Vec<Leftover> {
         }
         let bullet = is_bullet(line);
         if in_section && !is_heading {
-            if let Some(item) = as_item(line) {
-                out.push(Leftover { said: item, label: section.clone() });
+            // A plain line after a bulleted list is the next paragraph, not one more item.
+            if bulleted && !bullet && !raw.starts_with([' ', '\t']) {
+                in_section = false;
+            } else {
+                bulleted |= bullet;
+                out.extend(as_item(line, &section));
+                last_was_label = false;
+                continue;
             }
-            last_was_label = false;
-            continue;
         }
         last_was_label = false;
         if is_heading {
             in_section = false;
             continue;
         }
-        if bullet && words.is_match(line) {
-            for part in line.split(['；', ';']) {
-                if let Some(item) = as_item(part) {
-                    out.push(Leftover { said: item, label: "leftover".to_string() });
-                }
-            }
+        if bullet
+            && !ticked(bare(line))
+            && words.find_iter(line).any(|m| {
+                m.as_str() != "等待" || !reported_wait(&line[..m.start()])
+            })
+        {
+            out.extend(line.split(['；', ';']).filter_map(|part| as_item(part, UNLABELED)));
         }
     }
     let mut seen: Vec<String> = Vec::new();
@@ -903,7 +998,7 @@ pub fn problems_in_project(message: &str, project: &Project) -> Vec<String> {
 }
 
 fn in_project(project: &Project, commit: &str) -> bool {
-    util::git(
+    util::git_ask(
         &project.root,
         &["cat-file", "-e", &format!("{commit}^{{commit}}")],
     )
@@ -1123,6 +1218,47 @@ mod tests {
     }
 
     #[test]
+    fn a_todo_list_is_read_in_both_languages() {
+        let message = "已接手 4 个中断的主会话，涉及的 8 个 PR 均已合入主干。\n\nTODO\n\n1. 前端账单修复尚未部署至测试站。\n2. 两份前端 PR 的全量验证存在目录分页测试超时。\n3. 批量取消主实例专项验收、语言巡检仍未通过。\n4. 保留了涉及现有业务功能的删除草稿，未贸然合入。\n\n未改生产环境。";
+        let list = leftovers(message);
+        assert_eq!(list.len(), 4, "{list:#?}");
+        assert!(list.iter().all(|item| item.label == "TODO"));
+        for label in [
+            "To-do", "TODO list", "### Todos", "**TODO:**", "TODO (2)", "待办", "待办事项：", "待处理",
+            "剩余事项", "未完成", "后续事项",
+        ] {
+            let list = leftovers(&format!("{label}\n- Deploy the billing fix"));
+            assert_eq!(list.len(), 1, "{label}: {list:#?}");
+            assert_ne!(list[0].label, UNLABELED, "{label}");
+        }
+        let long = format!("TODO:\n- {} (R-20260101-abcdef)", "x ".repeat(100));
+        assert!(leftovers(&long)[0].text.contains("R-20260101-abcdef"));
+        let inline = leftovers("Remaining balance is fine. TODO: rerun the suite");
+        assert_eq!(inline.len(), 1, "{inline:#?}");
+    }
+
+    #[test]
+    fn what_is_no_open_todo_is_left_alone() {
+        for message in [
+            "Remaining balance is 10",
+            "Pending orders are retried nightly.",
+            "未完成的订单会自动重试。",
+            "Next step:\n- Watch the dashboard",
+            "下一步：\n- 观察监控",
+            "> TODO:\n> - Deploy the fix",
+            "~~~\nTODO:\n- Deploy the fix\n~~~",
+            "TODO:\n- [x] Deploy the fix\n- ~~Rerun the suite~~\n1. ✅ Merge the branch",
+            "TODO: none",
+            "待办：无",
+            "TODO:\n1. Nothing left",
+        ] {
+            assert!(leftovers(message).is_empty(), "{message:?}: {:?}", leftovers(message));
+        }
+        let list = leftovers("TODO:\n- [ ] Deploy the fix\n- [x] Rerun the suite");
+        assert_eq!(list.len(), 1, "{list:#?}");
+    }
+
+    #[test]
     fn a_claim_borrows_what_its_line_cites() {
         let message = "- The build is green: E-20261218-abc123\n- Pushed 1a2b3c4 to origin.\n- Everything is covered.";
         let found = claims(message);
@@ -1147,7 +1283,10 @@ mod tests {
 
     #[test]
     fn an_attestation_names_a_run_that_can_fail_or_the_humans_own_words() {
-        let world = world("attestation-");
+        let mut world = world("attestation-");
+        // What this is about: which run or message can be named. The words are asked of a task
+        // from `module` up and of one that names no layer (#433), so say `task` here.
+        world.task.layer = "task".into();
         let rests = |text: &str| attestation(text, "", "the limit holds", &world.task, &world.project);
         assert!(rests("looks good to me").is_err());
         assert!(rests("see E-20260101-abcdef").is_err(), "no such run");
@@ -1288,6 +1427,76 @@ mod tests {
         assert!(nowhere.contains("none of what is cited"), "{nowhere}");
     }
 
+    /// The rule that had no test: a run whose `started` is before the task record's `created` is set
+    /// aside, whatever it printed. Its result was already in hand when the item was written, so the
+    /// item could have been written to fit the result rather than the result answering the item.
+    /// Time is the only anchor there is for that — a Definition-of-Done item records no moment
+    /// of its own (the item's `at` stays empty until it is attested), so `task.created` is what a
+    /// cited run is held against.
+    #[test]
+    fn a_run_that_started_before_the_task_existed_is_set_aside_and_says_why() {
+        let world = world("attestation-predates-");
+        let item = "the limit holds";
+
+        // A run that passed, that is not a command which passes whatever the work is, and that
+        // prints words an attestation could quote.
+        let earlier = prove(&world, "printf 'the limit holds at %s a minute' 60 && test -d .");
+        assert_eq!((earlier.exit_code, earlier.timed_out), (0, false), "it passed");
+        assert!(!proves_nothing(&earlier.command), "and it ran something");
+        assert!(shows(&earlier, "the limit holds at 60 a minute"), "the words are in its output");
+
+        // A second task in the same repository, created after that run. `started` and `created` are
+        // ISO seconds, so a second has to pass between them for the comparison to mean anything.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        let later =
+            tasks::create(&world.repo, None, "Hold the limit", "", "", None, true, &[], &[], &[], None).unwrap();
+        assert!(
+            util::parse_iso(&earlier.started).unwrap() < util::parse_iso(&later.created).unwrap(),
+            "the run started before the task record was created: {} < {}",
+            earlier.started,
+            later.created
+        );
+
+        let rests = |task: &Task, text: &str, quote: &str| {
+            attestation(text, quote, item, task, &world.project).map_err(|error| error.message)
+        };
+
+        // Cited against the later task it is set aside, and the refusal gives the reason, not only
+        // the verdict: the reader pays for this one with a re-run.
+        let refused = rests(&later, &earlier.id, "").unwrap_err();
+        assert!(refused.contains(&earlier.id), "{refused}");
+        assert!(refused.contains("ran before this task existed"), "{refused}");
+        assert!(refused.contains("already in hand when the item was written"), "{refused}");
+        assert!(refused.contains("could have been written to fit it"), "{refused}");
+        assert!(refused.contains("nothing here can be checked"), "{refused}");
+
+        // Quoted from its own output, the run is still what is wrong, not the words (#435's shape).
+        let quoted = rests(&later, &earlier.id, "the limit holds at 60 a minute").unwrap_err();
+        assert!(quoted.contains(&format!("is in the output of {}", earlier.id)), "{quoted}");
+        assert!(quoted.contains("ran before this task existed"), "{quoted}");
+        assert!(quoted.contains("already in hand when the item was written"), "{quoted}");
+        assert!(!quoted.contains("is in none of what is cited"), "{quoted}");
+
+        // The legs that have to stay standing. The same command, run once the task exists, is taken:
+        // the rule turns on when the run started, not on what it ran.
+        let again = evidence::run_recorded(
+            &world.project,
+            &CommandSpec::Shell("printf 'the limit holds at %s a minute' 60 && test -d .".to_string()),
+            "",
+            &later.id,
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(rests(&later, &again.id, "the limit holds at 60 a minute").is_ok());
+
+        // And the earlier run still attests the task it was run under. The anchor is this task's own
+        // record, not the clock: nothing about the run changed.
+        assert!(rests(&world.task, &earlier.id, "the limit holds at 60 a minute").is_ok());
+    }
+
     #[test]
     fn an_attestation_is_about_the_item_and_newer_than_the_last_change() {
         let mut world = world("attestation-item-");
@@ -1307,7 +1516,10 @@ mod tests {
         assert!(rests(&world, &mixed, "满减全对").unwrap_err().contains("none of what is cited"));
 
         let run = prove(&world, "printf 'partial_discount ok' && test -d .").id;
-        assert!(rests(&world, &run, "").is_ok(), "small work is not asked for the words");
+        world.task.layer = "task".into();
+        assert!(rests(&world, &run, "").is_ok(), "work that says it is a task's own is not asked for the words");
+        world.task.layer = String::new();
+        assert!(rests(&world, &run, "").unwrap_err().contains("P6"), "a task that names no layer is asked");
         world.task.layer = "module".into();
         assert!(rests(&world, &run, "").unwrap_err().contains("P6"));
         assert!(rests(&world, &run, "partial_discount ok").unwrap().contains("partial_discount ok"));
@@ -1366,6 +1578,67 @@ mod tests {
         assert!(refused.contains("passes whatever the work is"), "{refused}");
         assert!(refused.contains("is in the command of"), "{refused}");
         assert!(!refused.contains("is in none of what is cited"), "{refused}");
+    }
+
+    /// #433: a task that names no layer has not chosen the rung that asks for the least. The words
+    /// are asked of every layer from `module` (P6) up, and of a task that names none — a record
+    /// from before layers existed among them. Only a task that says `task` (P5) is not asked.
+    #[test]
+    fn an_attestation_asks_for_the_words_from_module_up_and_of_a_task_that_names_no_layer() {
+        let mut world = world("attestation-layer-");
+        let item = "the limit holds";
+        let run = prove(&world, "printf 'the limit holds' && test -d .").id;
+        let rests = |world: &World, quote: &str| {
+            attestation(&run, quote, item, &world.task, &world.project).map_err(|error| error.message)
+        };
+        for layer in ["", "task", "module", "system", "cross_org", "platform", "company"] {
+            world.task.layer = layer.to_string();
+            let bare = rests(&world, "");
+            if layer == "task" {
+                assert!(bare.is_ok(), "{layer}: a task that says it is a task's own is not asked");
+            } else {
+                let asked = bare.unwrap_err();
+                assert!(asked.contains("--quote") && asked.contains("P6"), "{layer}: {asked}");
+            }
+            assert_eq!(
+                rests(&world, "the limit holds").unwrap(),
+                format!("{run} [\u{201c}the limit holds\u{201d}]"),
+                "{layer}: the words that are there are kept"
+            );
+        }
+        assert!(rests(&world, "the limit is gone").unwrap_err().contains("none of what is cited"));
+
+        // A record from before layers existed carries no `layer` at all, and is asked like the rest.
+        let stored = tasks::load(&world.task.id).unwrap();
+        assert_eq!(stored.layer, "", "the record names no layer");
+        assert!(stored.loaded.as_ref().unwrap().get("layer").is_none(), "and holds no key for one");
+        let asked = attestation(&run, "", item, &stored, &world.project).unwrap_err().message;
+        assert!(asked.contains("--quote"), "{asked}");
+    }
+
+    #[test]
+    fn correction_checks_need_their_own_receipts() {
+        let mut w = world("correction-receipt-");
+        let feedback = crate::inbox::add(&w.project, "Why did you overwrite it?", "s", "codex").unwrap().unwrap();
+        crate::inbox::triage_scoped(&w.project, &feedback.id, "feedback", &w.task.id, "Preserve rows", "task", &[]).unwrap();
+        assert!(!correction_gaps("已按 8 组真值表回归验证。", &w.task).is_empty());
+        assert!(!correction_gaps("Tests pass at deadbee.", &w.task).is_empty());
+        assert!(correction_gaps("回归测试未通过。", &w.task).is_empty());
+        assert!(correction_gaps("> Tests passed.", &w.task).is_empty());
+        let dummy = prove(&w, "true");
+        assert!(!correction_gaps(&format!("Tests pass ({})", dummy.id), &w.task).is_empty());
+        let item = tasks::dod_add_from(&mut w.task, &feedback.id, "Regression", "test -d .", &[], &[], "").unwrap();
+        assert!(tasks::dod_remove(&mut w.task, &item.id, "suggestion").is_err());
+        let wrong = prove(&w, "test -f .git/config");
+        assert!(!correction_gaps(&format!("Tests pass ({})", wrong.id), &w.task).is_empty());
+        let ok = prove(&w, "test -d .");
+        assert!(correction_gaps(&format!("回归通过 ({})", ok.id), &w.task).is_empty());
+        let again = prove(&w, "test -d .");
+        assert!(!correction_gaps(&format!("回归通过 ({})", ok.id), &w.task).is_empty());
+        assert!(correction_gaps(&format!("回归通过 ({})", again.id), &w.task).is_empty());
+        let withdrawal = crate::inbox::add(&w.project, &format!("撤销 {}", feedback.id), "s", "codex").unwrap().unwrap();
+        crate::inbox::triage(&w.project, &withdrawal.id, "decision", &w.task.id, "").unwrap();
+        assert!(tasks::dod_remove(&mut w.task, &item.id, "withdrawn").is_ok());
     }
 
     #[test]

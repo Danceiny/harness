@@ -302,7 +302,7 @@ pub fn news(root: &Path) -> Result<Vec<String>> {
 /// The worktree of a closed task is due: what is committed stays on its branch, and a worktree with
 /// anything else in it is kept by the rules for giving back ([`crate::reclaim`]).
 fn settle(lane: &Lane) -> Result<()> {
-    let closed = tasks::load(&lane.task).is_ok_and(|task| matches!(task.state.as_str(), "done" | "cancelled"));
+    let closed = tasks::load(&lane.task).is_ok_and(|task| matches!(task.state.as_str(), "done" | "cancelled" | "integrated"));
     if closed && !alive(lane) && (lane.phase == ENDED && lane.open.is_empty()) {
         leases::end_session(&mark(&lane.task))?;
     }
@@ -328,13 +328,14 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
     {
         bail!("this session is a worker itself: only the front session starts lanes");
     }
-    if matches!(task.state.as_str(), "done" | "cancelled" | "blocked") {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated" | "blocked") {
         bail!("{} is {}: a lane needs a task that can be worked on", task.id, task.state);
     }
     if !task.workspace.is_empty() {
         bail!("{} works on a LayerFS Branch: mount a Branch per task there, lanes are for git worktrees", task.id);
     }
     let front = util::realpath(&project.root);
+    paths::settled(Path::new(&task.root))?;
     if Path::new(&task.root).is_dir() && paths::place(Path::new(&task.root)) != paths::place(&front) {
         bail!("{} belongs to {}, not to this repository", task.id, task.root);
     }
@@ -465,6 +466,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
 /// A worktree somebody named for a lane: another one of this repository, on a branch, with nothing in hand.
 fn given(top: &Path, named: &str, below: &str, task: &str) -> Result<PathBuf> {
     let named = util::realpath(&paths::expand_user(named));
+    paths::settled(&named)?;
     let Some(tree) = util::git_toplevel(&named).map(|tree| util::realpath(&tree)) else {
         bail!("{} is not a git worktree", named.display());
     };
@@ -562,8 +564,8 @@ pub fn drop_lane(task_id: &str) -> Result<String> {
 /// `<repository>-lanes/<task>`, beside the main checkout: inside it, every search and check would find a
 /// second copy of the project.
 fn place(front: &Path, task: &str) -> PathBuf {
-    let common = util::git(front, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).1;
-    let main = Path::new(common.trim()).parent().unwrap_or(front).to_path_buf();
+    let common = crate::gitdir::of(front).ok().flatten().map(|found| found.common);
+    let main = common.as_deref().and_then(Path::parent).unwrap_or(front).to_path_buf();
     let name = main.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     main.with_file_name(format!("{name}-lanes")).join(task)
 }
@@ -794,7 +796,7 @@ fn work(lane: &Lane, say: &mut dyn FnMut(&str)) -> Result<String> {
     }
     let project = Project::new(lane.root());
     let mut task = tasks::load(&lane.task)?;
-    if matches!(task.state.as_str(), "done" | "cancelled" | "blocked") {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated" | "blocked") {
         return Ok(format!("task is {}", task.state));
     }
     tasks::focus_in(&project.root, &mut task, "")?;

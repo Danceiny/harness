@@ -316,13 +316,70 @@ const BRIEF_ORDER: [(&str, i64); 4] = [
     ("reference", 3),
 ];
 
+/// Words that say nothing about what a task is about, so a memory that merely shares one of them
+/// is not about the task either. Short words (three letters or fewer) are dropped before this list
+/// is consulted, so it only has to carry the longer ones.
+const SAYS_NOTHING: &[&str] = &[
+    "about", "after", "again", "also", "another", "because", "been", "before", "being", "both",
+    "could", "does", "doing", "done", "down", "each", "else", "even", "ever", "every", "from",
+    "give", "have", "here", "into", "just", "keep", "like", "make", "many", "more", "most", "much",
+    "must", "need", "needs", "only", "other", "over", "same", "should", "since", "some", "such",
+    "take", "than", "that", "their", "them", "then", "there", "these", "they", "thing", "things",
+    "this", "those", "through", "time", "under", "until", "very", "want", "well", "were", "what",
+    "when", "where", "which", "while", "will", "with", "without", "work", "would", "your",
+];
+
+/// The words of the task in hand worth matching a memory against: four letters or more, and not
+/// one of the words almost every task uses. Lowercased, each word once.
+fn words_worth_matching(about: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    for word in about
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| word.chars().count() >= 4 && !SAYS_NOTHING.contains(word))
+    {
+        if !words.iter().any(|seen| seen == word) {
+            words.push(word.to_string());
+        }
+    }
+    words
+}
+
+/// How many of the task's words a memory carries. Containment, as [`search`] counts it, so a
+/// possessive or a plural still matches. Zero means the task in hand says nothing about it.
+fn about_score(meta: &MemoryMeta, words: &[String]) -> i64 {
+    if words.is_empty() {
+        return 0;
+    }
+    let haystack = format!("{} {}", meta.name, meta.text).to_lowercase();
+    words
+        .iter()
+        .filter(|word| haystack.contains(word.as_str()))
+        .count() as i64
+}
+
 /// The few memories worth putting in front of the agent at the start of a session.
-pub fn for_brief(project_id: &str, limit: usize, max_chars: usize) -> Vec<String> {
-    let mut candidates = memories(Some(project_id), "");
-    candidates.sort_by(|a, b| brief_key(a, project_id).cmp(&brief_key(b, project_id)));
+///
+/// `about` is the task in hand — its title and goal — or empty when there is none. A memory whose
+/// words the task names comes first, because the brief has four slots and a memory that is never
+/// brought back when it matters is a file, not a memory. With no task the order is unchanged:
+/// feedback, then this project's facts, newest first.
+pub fn for_brief(project_id: &str, about: &str, limit: usize, max_chars: usize) -> Vec<String> {
+    let words = words_worth_matching(about);
+    // Scored once per memory, not once per comparison: the brief runs inside a hook.
+    let mut candidates: Vec<(MemoryMeta, i64)> = memories(Some(project_id), "")
+        .into_iter()
+        .map(|meta| {
+            let score = about_score(&meta, &words);
+            (meta, score)
+        })
+        .collect();
+    candidates.sort_by(|(a, a_score), (b, b_score)| {
+        brief_key(a, project_id, *a_score).cmp(&brief_key(b, project_id, *b_score))
+    });
     let mut lines: Vec<String> = Vec::new();
     let mut used = 0usize;
-    for meta in candidates.into_iter().take(limit * 2) {
+    for (meta, _) in candidates.into_iter().take(limit * 2) {
         let line = util::one_line(&meta.text, 150);
         if used + line.chars().count() > max_chars || lines.len() >= limit {
             break;
@@ -334,13 +391,14 @@ pub fn for_brief(project_id: &str, limit: usize, max_chars: usize) -> Vec<String
     lines
 }
 
-fn brief_key(meta: &MemoryMeta, project_id: &str) -> (i64, i64, String) {
+fn brief_key(meta: &MemoryMeta, project_id: &str, score: i64) -> (i64, i64, i64, String) {
     let order = BRIEF_ORDER
         .iter()
         .find(|(kind, _)| *kind == meta.kind)
         .map(|(_, order)| *order)
         .unwrap_or(9);
     (
+        -score,
         order,
         if meta.project == project_id { 0 } else { 1 },
         negated(&meta.updated),
@@ -471,6 +529,57 @@ pub fn lessons_in(home: &Path) -> Vec<Lesson> {
         }
     }
     lessons
+}
+
+fn peer_known(home: &Path, project: &str, digest: &str) -> Option<Lesson> {
+    lessons_in(home).into_iter().find(|lesson| lesson.project == project && lesson.digest == digest)
+}
+
+/// A lesson of this engineer's from another of their machines ([`crate::peer`]), under a number of this one's.
+pub(crate) fn peer_lesson(home: &Path, text: &str, project: &str, digest: &str, created: &str) -> Result<()> {
+    let path = home.join(paths::LESSONS);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    if peer_known(home, project, digest).is_some() {
+        return Ok(());
+    }
+    let fresh = next_lesson(&path, &lessons_in(home));
+    util::append_jsonl(
+        &path,
+        &util::object(vec![
+            ("ev", Value::from("add")),
+            ("id", Value::from(fresh.as_str())),
+            ("at", Value::from(created)),
+            ("text", Value::from(util::one_line(text, LESSON_CHARS))),
+            ("project", Value::from(project)),
+            ("digest", Value::from(digest)),
+        ]),
+    )
+}
+
+/// Count it as having come back as often as on the other machine.
+pub(crate) fn peer_lesson_count(home: &Path, project: &str, digest: &str, count: i64) -> Result<()> {
+    let path = home.join(paths::LESSONS);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    let Some(found) = peer_known(home, project, digest) else {
+        return Ok(());
+    };
+    for _ in found.count..count {
+        util::append_jsonl(
+            &path,
+            &util::object(vec![("ev", Value::from("again")), ("id", Value::from(found.id.as_str())), ("at", Value::from(util::iso(util::now())))]),
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) fn peer_lesson_rm(home: &Path, project: &str, digest: &str) -> Result<bool> {
+    let path = home.join(paths::LESSONS);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    let Some(found) = peer_known(home, project, digest) else {
+        return Ok(false);
+    };
+    util::append_jsonl(&path, &util::object(vec![("ev", Value::from("rm")), ("id", Value::from(found.id.as_str()))]))?;
+    Ok(true)
 }
 
 /// What a lesson is kept to, in characters — counted the way `util::truncate` counts, not in bytes.
@@ -1162,7 +1271,7 @@ Prefer small pull requests.\n";
         remember("Alpha project rule", "project", "p-alpha", "alpha", "").unwrap();
         remember("Never skip the gate", "feedback", "gate", EVERYWHERE, "").unwrap();
         assert_eq!(
-            for_brief("alpha", 4, 480),
+            for_brief("alpha", "", 4, 480),
             vec![
                 "Never skip the gate (gate)".to_string(),
                 "Alpha project rule (p-alpha)".to_string(),
@@ -1179,9 +1288,93 @@ Prefer small pull requests.\n";
         env.set_more("HARNESS_NOW", "2026-02-01T00:00:00Z");
         remember("Newer feedback", "feedback", "newer", EVERYWHERE, "").unwrap();
         assert_eq!(
-            for_brief("alpha", 1, 480),
+            for_brief("alpha", "", 1, 480),
             vec!["Newer feedback (newer)".to_string()]
         );
+    }
+
+    #[test]
+    fn for_brief_puts_the_memory_the_task_names_before_the_ones_it_does_not() {
+        let (_dir, _env) = sandbox("brief-about-", "2026-01-01T00:00:00Z");
+        for index in 0..5 {
+            remember(
+                &format!("Keep the commit message short, note {index}"),
+                "feedback",
+                &format!("style-{index}"),
+                EVERYWHERE,
+                "",
+            )
+            .unwrap();
+        }
+        remember(
+            "The exporter's page-size table lives in docs/export.md",
+            "reference",
+            "exporter-pointer",
+            EVERYWHERE,
+            "",
+        )
+        .unwrap();
+        let shown = for_brief("alpha", "Make the exporter honour the page size", 4, 480);
+        assert!(
+            shown[0].contains("exporter-pointer"),
+            "the pointer the task names comes first: {shown:?}"
+        );
+        assert_eq!(shown.len(), 4, "{shown:?}");
+    }
+
+    #[test]
+    fn for_brief_keeps_its_old_order_when_there_is_no_task() {
+        let (_dir, _env) = sandbox("brief-no-task-", "2026-01-01T00:00:00Z");
+        remember("Alpha project rule", "project", "p-alpha", "alpha", "").unwrap();
+        remember("Never skip the gate", "feedback", "gate", EVERYWHERE, "").unwrap();
+        assert_eq!(
+            for_brief("alpha", "", 2, 480),
+            vec![
+                "Never skip the gate (gate)".to_string(),
+                "Alpha project rule (p-alpha)".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_word_every_task_uses_does_not_make_a_memory_relevant() {
+        let (_dir, _env) = sandbox("brief-common-", "2026-01-01T00:00:00Z");
+        remember("Never skip the gate", "feedback", "gate", EVERYWHERE, "").unwrap();
+        remember(
+            "This will make the work take time",
+            "reference",
+            "filler",
+            EVERYWHERE,
+            "",
+        )
+        .unwrap();
+        // Every word the two share — make, will, work, take, time — says nothing about a task.
+        let shown = for_brief("alpha", "Make the work take time, this will", 2, 480);
+        assert_eq!(
+            shown,
+            vec![
+                "Never skip the gate (gate)".to_string(),
+                "This will make the work take time (filler)".to_string(),
+            ],
+            "feedback stays first when nothing really matches"
+        );
+    }
+
+    #[test]
+    fn the_memory_that_matches_more_of_the_task_comes_first() {
+        let (_dir, _env) = sandbox("brief-score-", "2026-01-01T00:00:00Z");
+        remember("Retries are capped at three", "project", "retries", "alpha", "").unwrap();
+        remember(
+            "Retries against the billing gateway must be idempotent",
+            "reference",
+            "billing-retries",
+            "alpha",
+            "",
+        )
+        .unwrap();
+        let shown = for_brief("alpha", "Fix retries against the billing gateway", 2, 480);
+        assert!(shown[0].contains("billing-retries"), "{shown:?}");
+        assert!(shown[1].contains("retries"), "{shown:?}");
     }
 
     #[test]
@@ -1191,9 +1384,9 @@ Prefer small pull requests.\n";
             let text = format!("fact {} {}", index, "x".repeat(93)); // 100 characters each
             remember(&text, "project", &format!("fact-{}", index), EVERYWHERE, "").unwrap();
         }
-        assert_eq!(for_brief("alpha", 4, 250).len(), 2);
-        assert_eq!(for_brief("alpha", 4, 300).len(), 3);
-        for line in for_brief("alpha", 4, 1000) {
+        assert_eq!(for_brief("alpha", "", 4, 250).len(), 2);
+        assert_eq!(for_brief("alpha", "", 4, 300).len(), 3);
+        for line in for_brief("alpha", "", 4, 1000) {
             let body = line
                 .rsplit_once(" (")
                 .map(|(body, _)| body)

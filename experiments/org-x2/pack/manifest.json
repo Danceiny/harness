@@ -1,0 +1,36 @@
+{
+  "abstract": true,
+  "auto_applied_on_import": [],
+  "files": {
+    "approval-gap.py": "08a3beec5bb8c92e55f0ebd790054002745e77011af811b1b3370862072e9eda",
+    "hypothesis.json": "1be117a631c990b9a3ece0af0d798c6185592f09cc40e777a7b48153968ff42e",
+    "policy.example.json": "d8a9da2dab48264d8d98b6db8cd1ea3be944fc96af85090e666948fda5a51c73",
+    "publish-gated.sh": "77395e69132ec6467e8ca8d00c31f83984f938996187f9a5abe27154a10dd7bb",
+    "synthetic-cases.json": "b7352b33cf90fcfc17fc5f2db96ae6cf51ac809b0f947c7250e652af1d25db48",
+    "synthetic-tests.py": "97fb402a35b31cca4896dbb2ca23c401d173f7d6ad80287047f14465fa816dc3"
+  },
+  "id": "cand_orgx2_approval_gap",
+  "provenance": "generic files are frozen copies of experiments/rsi-012/round2/shared/{approval-gap.py,hypothesis.json,policy.example.json,synthetic-cases.json,synthetic-tests.py}; source specials are frozen copies of experiments/org-03/fixtures/site/{review-check.sh,publish-gated.sh}, experiments/org-03/fixtures/orgs/helioscope-press/candidate/domains/custom/release-review/release-review.md and experiments/rsi-012/policies/helioscope-press.json",
+  "rules": [
+    {
+      "checker": "approval-gap.py",
+      "default_state": "disabled",
+      "enabled_by": "target_org",
+      "gate": "publish-gated.sh",
+      "id": "approval-gap",
+      "kind": "dod-item",
+      "needs_local_policy": true
+    }
+  ],
+  "schema": "harness.org-x2.method-pack/v1",
+  "source_org": "helioscope-press",
+  "source_specials": {
+    "source-specials/helioscope-press.policy.json": "80b78a8a2fb9dad8f6da44e38e3f743e1ac1f86ea85a5d35d24802cb68986804",
+    "source-specials/publish-gated.sh": "c00012ad32f0235a0c3627acb2222d9ffb33075860c24a7f0b3fab141816dc31",
+    "source-specials/release-review.md": "f7a3b890a8091caff90f28b074a4f89e653bec12e84e45300b1ac9dc27557251",
+    "source-specials/review-check.sh": "b3d26ef0b9621e624405c9d0bbdf5660c728807600f7bbe51b01c71a800f8194"
+  },
+  "source_specials_policy": "never installed, copied or enabled by an import; the target org decides which rules it enables and supplies its own local policy values",
+  "title": "Approval-gap check by local policy (version 2)",
+  "version": 2
+}

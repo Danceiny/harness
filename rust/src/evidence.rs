@@ -3,7 +3,7 @@
 //! [`run_recorded`] executes a command and persists its full output, exit code,
 //! duration and the git state it ran on under
 //! `<engineer home>/evidence/<project>/<day>/<id>/`. A claim then cites an id
-//! instead of a memory. Evidence is kept at least 90 days (`[retention]`).
+//! instead of a memory. Evidence is kept at least 100 days (`[retention]`).
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -13,7 +13,7 @@ use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -33,8 +33,10 @@ const TAIL_WINDOW_BYTES: u64 = 64 * 1024;
 pub(crate) const KEEP_COPY_LIMIT: u64 = 64 * 1024 * 1024;
 /// Named artifacts: one file (or tree) over this is listed in `artifacts_not_kept`, never dropped.
 pub const ARTIFACT_FILE_LIMIT: u64 = 64 * 1024 * 1024;
-/// Named artifacts: all kept artifacts of one run together over this are listed in `artifacts_not_kept`.
+/// Named or declared artifacts: all kept artifacts of one run together over this are listed in `artifacts_not_kept`.
 pub const ARTIFACT_RUN_LIMIT: u64 = 256 * 1024 * 1024;
+/// How many directories or files a declared-artifact scan looks at before it stops.
+const DECLARED_SCAN_LIMIT: usize = 200_000;
 
 thread_local! {
     static ECHO: std::cell::RefCell<Option<Box<dyn FnMut(&[u8])>>> =
@@ -127,7 +129,7 @@ pub struct Evidence {
     /// [`crate::layerfs::Subject::record`]. Absent for every other run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub layerfs: Option<Value>,
-    /// Artifacts that were named and could not be kept, and why.
+    /// Artifacts that were named or declared and could not be kept, and why.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub artifacts_not_kept: Vec<NotKept>,
     /// What the run was about beyond the commit — a device, firmware, environment or interface
@@ -186,6 +188,8 @@ impl UnderTest {
             .arg("-c")
             .arg(command)
             .current_dir(root)
+            .env_remove("HARNESS_HUMAN_CHANNEL")
+            .env_remove(crate::snapshot::accept::SHOWN)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
@@ -456,6 +460,72 @@ pub fn run_recorded_testbed(
     under_test: &BTreeMap<String, UnderTest>,
     after: &mut dyn FnMut(i32) -> Option<crate::testbed::Record>,
 ) -> Result<Evidence> {
+    run_recorded_full(
+        project, command, label, task_id, timeout, artifacts, stream, cwd, extra_env, about,
+        under_test, after, false,
+    )
+}
+
+/// [`run_recorded_on`] for a gate or check run: files that the project's `[evidence] artifacts`
+/// declares and that were written during the run are kept with the record (#265). Files that were
+/// already there before the run began are not this run's artifacts.
+#[allow(clippy::too_many_arguments)]
+pub fn run_recorded_declared(
+    project: &Project,
+    command: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+    stream: bool,
+    cwd: Option<&Path>,
+    extra_env: &[(String, String)],
+    about: Option<&Value>,
+    under_test: &BTreeMap<String, UnderTest>,
+) -> Result<Evidence> {
+    run_recorded_full(
+        project, command, label, task_id, timeout, artifacts, stream, cwd, extra_env, about,
+        under_test, &mut |_| None, true,
+    )
+}
+
+/// [`run_recorded_declared`] with an `after` hook for a verifiable environment (H8).
+#[allow(clippy::too_many_arguments)]
+pub fn run_recorded_declared_testbed(
+    project: &Project,
+    command: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+    stream: bool,
+    cwd: Option<&Path>,
+    extra_env: &[(String, String)],
+    under_test: &BTreeMap<String, UnderTest>,
+    after: &mut dyn FnMut(i32) -> Option<crate::testbed::Record>,
+) -> Result<Evidence> {
+    run_recorded_full(
+        project, command, label, task_id, timeout, artifacts, stream, cwd, extra_env, None,
+        under_test, after, true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_recorded_full(
+    project: &Project,
+    command: &CommandSpec,
+    label: &str,
+    task_id: &str,
+    timeout: Option<f64>,
+    artifacts: &[&str],
+    stream: bool,
+    cwd: Option<&Path>,
+    extra_env: &[(String, String)],
+    about: Option<&Value>,
+    under_test: &BTreeMap<String, UnderTest>,
+    after: &mut dyn FnMut(i32) -> Option<crate::testbed::Record>,
+    declared: bool,
+) -> Result<Evidence> {
     let started = util::now();
     let evidence_id = util::new_id("E")?;
     let directory = day_dir(project, started).join(&evidence_id);
@@ -476,6 +546,13 @@ pub fn run_recorded_testbed(
         _ => None,
     };
     let mut log = File::create(&log_path)?;
+    // Files written from this moment on count as this run's; mtimes come from the filesystem's clock.
+    // A filesystem that stores whole seconds rounds the mtime of a file written in the same second
+    // down, so the mark is the start of that second: a file written during the run never reads older.
+    let written_since = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map(|elapsed| SystemTime::UNIX_EPOCH + Duration::from_secs(elapsed.as_secs()))
+        .unwrap_or(SystemTime::UNIX_EPOCH);
     let outcome = run_into_log(command, &workdir, extra_env, &mut log, deadline, stream);
     drop(log);
     let (exit_code, timed_out) = match outcome {
@@ -533,6 +610,17 @@ pub fn run_recorded_testbed(
                 path: artifact.to_string(),
                 why,
             }),
+        }
+    }
+    if declared {
+        let declared_paths = crate::contract::declared_artifacts(project);
+        if !declared_paths.is_empty() {
+            let already = meta.artifacts.clone();
+            let (kept, lost) = keep_declared(
+                project, &directory, &declared_paths, written_since, &mut kept_bytes, &already,
+            );
+            meta.artifacts.extend(kept);
+            meta.artifacts_not_kept.extend(lost);
         }
     }
     util::write_json(
@@ -621,6 +709,8 @@ fn build_command(command: &CommandSpec, workdir: &Path, extra_env: &[(String, St
         }
     };
     built.current_dir(workdir);
+    // A command that is run for its output does not speak for the human who asked for it.
+    built.env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN);
     built.envs(extra_env.iter().map(|(key, value)| (key, value)));
     built
 }
@@ -641,6 +731,7 @@ fn run_into_log(
         log.write_all(b"harness: cannot start: an empty command\n")?;
         return Ok((127, false));
     }
+    util::forget_said(); // it may write to any repository
     let (read_end, write_end) = private_pipe()?;
     let spawned = (|| -> io::Result<std::process::Child> {
         // `try_clone` keeps the copies close-on-exec; the child gets them as its streams only.
@@ -862,6 +953,190 @@ fn set_nonblocking(fd: RawFd) {
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
     if flags >= 0 {
         unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) };
+    }
+}
+
+/// Whether `path` (relative to the project root, `/`-separated) matches one of `globs`, and none
+/// with a `!` in front does. A literal path with no glob also matches everything beneath it, so
+/// `dist` means the directory tree.
+fn declared_matches(globs: &[String], path: &str) -> bool {
+    let one = |glob: &str| -> bool {
+        let glob = glob.trim().trim_start_matches("./");
+        if glob.is_empty() {
+            return false;
+        }
+        if util::glob_match(path, glob) {
+            return true;
+        }
+        let literal = !glob.contains(['*', '?', '[']);
+        literal && (path == glob || path.strip_prefix(glob).is_some_and(|rest| rest.starts_with('/')))
+    };
+    globs.iter().any(|glob| !glob.starts_with('!') && one(glob))
+        && !globs.iter().any(|glob| glob.strip_prefix('!').is_some_and(one))
+}
+
+/// Whether some file under directory `dir` (relative, `/`-separated, empty for the root) could match
+/// one of the positive `globs`: a directory that cannot hold a match is not walked.
+fn may_hold_declared(globs: &[String], dir: &str) -> bool {
+    let dir_segments: Vec<&str> = if dir.is_empty() { Vec::new() } else { dir.split('/').collect() };
+    globs.iter().any(|glob| {
+        let glob = glob.trim().trim_start_matches("./");
+        if glob.is_empty() || glob.starts_with('!') {
+            return false;
+        }
+        let segments: Vec<&str> = glob.split('/').collect();
+        let mut i = 0;
+        for segment in &segments {
+            if *segment == "**" {
+                return true;
+            }
+            let Some(have) = dir_segments.get(i) else {
+                return true; // the glob is deeper than the directory: descend
+            };
+            if !util::glob_match(have, segment) {
+                return false;
+            }
+            i += 1;
+        }
+        // Every segment of the glob is used up. A literal path matches everything beneath it, so a
+        // directory at or below it may hold matches; a glob without `**` stops at its own depth.
+        let last = segments.last().copied().unwrap_or("");
+        let literal = !last.contains(['*', '?', '[']);
+        literal || i >= dir_segments.len()
+    })
+}
+
+/// Keep the files under the project's declared artifact paths that were written since `written_since`
+/// (#265). Files older than that are not this run's artifacts and are left alone, not listed.
+/// Anything that matches and is over a limit is listed with the reason. Files already kept by name
+/// (`already`) are not kept a second time.
+fn keep_declared(
+    project: &Project,
+    directory: &Path,
+    globs: &[String],
+    written_since: SystemTime,
+    kept_bytes: &mut u64,
+    already: &[String],
+) -> (Vec<String>, Vec<NotKept>) {
+    let mut found: Vec<(String, PathBuf, u64)> = Vec::new();
+    let mut visits = 0usize;
+    collect_declared(&project.root, &project.root, globs, written_since, &mut visits, &mut found);
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut kept = Vec::new();
+    let mut lost = Vec::new();
+    let target_dir = directory.join("artifacts");
+    for (relative, source, size) in found {
+        // Already kept by name: the same file, or a file inside a directory a named artifact copied.
+        let covered = already.iter().any(|kept| {
+            relative == *kept
+                || relative.strip_prefix(kept.as_str()).is_some_and(|rest| rest.starts_with('/'))
+        });
+        if covered {
+            continue;
+        }
+        if size > ARTIFACT_FILE_LIMIT {
+            lost.push(NotKept {
+                path: relative,
+                why: format!(
+                    "over the artifact size limit: {} is more than {}",
+                    util::human_size(size),
+                    util::human_size(ARTIFACT_FILE_LIMIT)
+                ),
+            });
+            continue;
+        }
+        if *kept_bytes + size > ARTIFACT_RUN_LIMIT {
+            lost.push(NotKept {
+                path: relative,
+                why: format!(
+                    "over the per-run artifact limit: this run already keeps {}, and {} more is more than {}",
+                    util::human_size(*kept_bytes),
+                    util::human_size(size),
+                    util::human_size(ARTIFACT_RUN_LIMIT)
+                ),
+            });
+            continue;
+        }
+        if let Err(error) = fs::create_dir_all(&target_dir) {
+            lost.push(NotKept { path: relative, why: format!("the copy failed: {error}") });
+            continue;
+        }
+        let target = target_dir.join(&relative);
+        if fs::symlink_metadata(&target).is_ok() {
+            lost.push(NotKept {
+                path: relative,
+                why: "another artifact of this run has the same name".to_string(),
+            });
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            if let Err(error) = fs::create_dir_all(parent) {
+                lost.push(NotKept { path: relative, why: format!("the copy failed: {error}") });
+                continue;
+            }
+        }
+        if let Err(error) = fs::copy(&source, &target) {
+            let _ = fs::remove_file(&target);
+            lost.push(NotKept { path: relative, why: format!("the copy failed: {error}") });
+            continue;
+        }
+        *kept_bytes += size;
+        kept.push(relative);
+    }
+    (kept, lost)
+}
+
+/// Walk the project for declared artifact files written since `written_since`. Symlinks are not
+/// followed, `.git` is never walked, and a directory that cannot hold a match is skipped.
+fn collect_declared(
+    root: &Path,
+    dir: &Path,
+    globs: &[String],
+    written_since: SystemTime,
+    visits: &mut usize,
+    out: &mut Vec<(String, PathBuf, u64)>,
+) {
+    if *visits >= DECLARED_SCAN_LIMIT {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    paths.sort();
+    for path in paths {
+        if *visits >= DECLARED_SCAN_LIMIT {
+            return;
+        }
+        *visits += 1;
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        if meta.file_type().is_dir() {
+            if name == ".git" {
+                continue;
+            }
+            let relative = match path.strip_prefix(root) {
+                Ok(relative) => relative.to_string_lossy().replace('\\', "/"),
+                Err(_) => continue,
+            };
+            if may_hold_declared(globs, &relative) {
+                collect_declared(root, &path, globs, written_since, visits, out);
+            }
+        } else if meta.file_type().is_file() {
+            let relative = match path.strip_prefix(root) {
+                Ok(relative) => relative.to_string_lossy().replace('\\', "/"),
+                Err(_) => continue,
+            };
+            if !declared_matches(globs, &relative) {
+                continue;
+            }
+            let fresh = meta.modified().map(|at| at >= written_since).unwrap_or(false);
+            if fresh {
+                out.push((relative, path.clone(), meta.len()));
+            }
+        }
     }
 }
 
@@ -2207,11 +2482,11 @@ mod tests {
     }
 
     #[test]
-    fn days_older_than_the_default_ninety_are_expired() {
+    fn days_older_than_the_default_hundred_are_expired() {
         let (_home, _repo, _project, _old, _new) = retention_sandbox(None);
         at("2026-04-25T00:00:00Z");
         assert_eq!(day_names(None), vec!["2026-01-10"]);
-        at("2026-04-08T00:00:00Z"); // 88 days after the old run
+        at("2026-04-15T00:00:00Z"); // 95 days after the old run: inside the 100-day floor
         assert!(day_names(None).is_empty());
         at("");
     }
@@ -2227,11 +2502,23 @@ mod tests {
     }
 
     #[test]
-    fn retention_never_drops_below_the_ninety_day_floor() {
+    fn retention_never_drops_below_the_hundred_day_floor() {
         let (_home, _repo, _project, _old, _new) = retention_sandbox(Some(30));
         at("2026-03-01T00:00:00Z"); // 50 days after the old run
         assert!(day_names(None).is_empty());
+        at("2026-04-15T00:00:00Z"); // 95 days: still inside the floor
+        assert!(day_names(None).is_empty());
         at("2026-04-25T00:00:00Z");
+        assert_eq!(day_names(None), vec!["2026-01-10"]);
+        at("");
+    }
+
+    #[test]
+    fn a_written_ninety_is_raised_to_one_hundred_and_keeps_a_95_day_old_run() {
+        let (_home, _repo, _project, _old, _new) = retention_sandbox(Some(90));
+        at("2026-04-15T00:00:00Z"); // 95 days after the old run
+        assert!(day_names(None).is_empty(), "a config written as 90 is raised to 100");
+        at("2026-04-25T00:00:00Z"); // 105 days after the old run
         assert_eq!(day_names(None), vec!["2026-01-10"]);
         at("");
     }
@@ -2321,5 +2608,157 @@ mod tests {
         let loaded = load(&project, &meta.id).unwrap();
         assert_eq!(loaded.artifacts_not_kept, meta.artifacts_not_kept);
         assert!(!Path::new(meta.path.as_deref().unwrap()).join("artifacts/huge.bin").exists());
+    }
+
+    // --- declared artifacts (#265) -------------------------------------------------------------------
+
+    /// Write `[evidence] artifacts = [...]` into the sandbox project's contract.
+    fn declare_artifacts(repo: &Path, artifacts: &[&str]) {
+        let list: Vec<String> = artifacts.iter().map(|one| format!("{one:?}")).collect();
+        std::fs::write(
+            repo.join(".harness/project.toml"),
+            format!("[project]\nid = \"demo\"\n\n[evidence]\nartifacts = [{}]\n", list.join(", ")),
+        )
+        .unwrap();
+    }
+
+    fn keep_declared_run(project: &Project, command: &str) -> Result<Evidence> {
+        run_recorded_declared(
+            project,
+            &CommandSpec::Shell(command.to_string()),
+            "",
+            "",
+            None,
+            &[],
+            false,
+            None,
+            &[],
+            None,
+            &BTreeMap::new(),
+        )
+    }
+
+    #[test]
+    fn a_declared_artifact_written_during_a_gate_run_is_kept_without_being_named() {
+        let (_home, repo, project) = sandbox("evidence-declared-");
+        declare_artifacts(&repo, &["dist/**", "reports/report.html"]);
+        let meta = keep_declared_run(
+            &project,
+            "mkdir -p dist reports && echo built > dist/app.js && echo report > reports/report.html && echo other > notes.txt",
+        )
+        .unwrap();
+        assert_eq!(
+            meta.artifacts,
+            vec!["dist/app.js".to_string(), "reports/report.html".to_string()]
+        );
+        assert!(meta.artifacts_not_kept.is_empty(), "{:?}", meta.artifacts_not_kept);
+        let kept = Path::new(meta.path.as_deref().unwrap()).join("artifacts");
+        assert_eq!(std::fs::read_to_string(kept.join("dist/app.js")).unwrap(), "built\n");
+        assert_eq!(
+            std::fs::read_to_string(kept.join("reports/report.html")).unwrap(),
+            "report\n"
+        );
+        assert!(!kept.join("notes.txt").exists(), "a file outside the declaration is not kept");
+        let loaded = load(&project, &meta.id).unwrap();
+        assert_eq!(loaded.artifacts, meta.artifacts);
+    }
+
+    #[test]
+    fn a_declared_file_older_than_the_run_is_not_taken_for_its_artifact() {
+        let (_home, repo, project) = sandbox("evidence-declared-old-");
+        declare_artifacts(&repo, &["dist/**"]);
+        std::fs::create_dir_all(repo.join("dist")).unwrap();
+        let old = repo.join("dist/old.js");
+        std::fs::write(&old, "before the run\n").unwrap();
+        // Age the old file so its mtime is clearly before the run begins.
+        let past = SystemTime::now() - Duration::from_secs(3600);
+        File::options().write(true).open(&old).unwrap().set_modified(past).unwrap();
+        let meta = keep_declared_run(&project, "echo fresh > dist/fresh.js").unwrap();
+        assert_eq!(meta.artifacts, vec!["dist/fresh.js".to_string()]);
+        assert!(meta.artifacts_not_kept.is_empty(), "an old file is not listed as lost");
+        let kept = Path::new(meta.path.as_deref().unwrap()).join("artifacts");
+        assert!(kept.join("dist/fresh.js").is_file());
+        assert!(!kept.join("dist/old.js").exists());
+    }
+
+    #[test]
+    fn a_declared_artifact_over_a_limit_is_listed_with_its_reason() {
+        let (_home, repo, project) = sandbox("evidence-declared-limit-");
+        declare_artifacts(&repo, &["dist/**"]);
+        let big = repo.join("dist/huge.bin");
+        std::fs::create_dir_all(big.parent().unwrap()).unwrap();
+        let meta = keep_declared_run(
+            &project,
+            &format!("dd if=/dev/zero of='{}' bs=1 count=0 seek={} 2>/dev/null && echo ok > dist/small.txt", big.display(), ARTIFACT_FILE_LIMIT + 1),
+        )
+        .unwrap();
+        assert_eq!(meta.artifacts, vec!["dist/small.txt".to_string()]);
+        let lost: Vec<(&str, &str)> = meta
+            .artifacts_not_kept
+            .iter()
+            .map(|one| (one.path.as_str(), one.why.as_str()))
+            .collect();
+        assert_eq!(lost.len(), 1, "{lost:?}");
+        assert_eq!(lost[0].0, "dist/huge.bin");
+        assert!(lost[0].1.contains("over the artifact size limit"), "{}", lost[0].1);
+        let loaded = load(&project, &meta.id).unwrap();
+        assert_eq!(loaded.artifacts_not_kept, meta.artifacts_not_kept);
+        assert!(!Path::new(meta.path.as_deref().unwrap()).join("artifacts/dist/huge.bin").exists());
+    }
+
+    #[test]
+    fn declared_artifacts_over_the_run_limit_are_listed_with_their_reason() {
+        let (_home, repo, project) = sandbox("evidence-declared-runlimit-");
+        declare_artifacts(&repo, &["dist/**"]);
+        // Five 60 MB files: each is under the 64 MB file limit, together they pass 256 MB.
+        let mut command = String::from("mkdir -p dist && ");
+        for index in 0..5 {
+            command.push_str(&format!(
+                "dd if=/dev/zero of=dist/part{index}.bin bs=1 count=0 seek={} 2>/dev/null; ",
+                60 * 1024 * 1024
+            ));
+        }
+        command.push_str("true");
+        let meta = keep_declared_run(&project, &command).unwrap();
+        assert_eq!(meta.artifacts.len(), 4, "{:?}", meta.artifacts);
+        assert_eq!(meta.artifacts_not_kept.len(), 1, "{:?}", meta.artifacts_not_kept);
+        assert_eq!(meta.artifacts_not_kept[0].path, "dist/part4.bin");
+        assert!(
+            meta.artifacts_not_kept[0].why.contains("over the per-run artifact limit"),
+            "{}",
+            meta.artifacts_not_kept[0].why
+        );
+    }
+
+    #[test]
+    fn a_declared_artifact_also_honours_exclusion_patterns_and_literal_directories() {
+        let (_home, repo, project) = sandbox("evidence-declared-excl-");
+        declare_artifacts(&repo, &["dist", "!dist/tmp/**"]);
+        let meta = keep_declared_run(
+            &project,
+            "mkdir -p dist/tmp && echo a > dist/a.js && echo t > dist/tmp/scratch.js",
+        )
+        .unwrap();
+        assert_eq!(meta.artifacts, vec!["dist/a.js".to_string()]);
+        assert!(meta.artifacts_not_kept.is_empty());
+    }
+
+    #[test]
+    fn a_run_that_does_not_declare_artifacts_keeps_none() {
+        let (_home, repo, project) = sandbox("evidence-undeclared-");
+        let meta = run_recorded(
+            &project,
+            &CommandSpec::Shell("mkdir -p dist && echo built > dist/app.js".into()),
+            "",
+            "",
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap();
+        assert!(meta.artifacts.is_empty());
+        assert!(meta.artifacts_not_kept.is_empty());
+        let _ = repo;
     }
 }

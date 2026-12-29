@@ -3,10 +3,13 @@
 //! Every module stands on this one, so it stays free of harness concepts: a
 //! function here either answers a question about the clock or the file system, or
 //! it is a wrapper an engineer would otherwise write five times.
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
+use std::marker::PhantomData;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::path::{Path, PathBuf};
@@ -360,12 +363,10 @@ pub const DEFAULT_DIGEST_LENGTH: usize = 12;
 
 /// ``add-retry-to-the-payment-client``: lower case, runs of other characters as one dash.
 pub fn slugify(text: &str, limit: usize) -> String {
-    static NON_ALNUM: OnceLock<Regex> = OnceLock::new();
+    // By hand: every hook asks, and compiling an expression for it costs more than the rest of the call.
     let lower = text.to_lowercase();
-    let dashed = NON_ALNUM
-        .get_or_init(|| Regex::new(r"[^a-z0-9]+").expect("slug pattern"))
-        .replace_all(&lower, "-");
-    let mut slug: String = dashed.trim_matches('-').chars().take(limit).collect();
+    let words = lower.split(|c: char| !matches!(c, 'a'..='z' | '0'..='9')).filter(|word| !word.is_empty());
+    let mut slug: String = words.collect::<Vec<_>>().join("-").chars().take(limit).collect();
     while slug.ends_with('-') {
         slug.pop();
     }
@@ -574,6 +575,15 @@ impl Drop for LockGuard {
 pub const LOCK_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub fn locked(path: &Path, timeout: Duration) -> Result<LockGuard> {
+    match locked_within(path, timeout)? {
+        Some(guard) => Ok(guard),
+        None => bail!("another harness process holds {}.lock", path.display()),
+    }
+}
+
+/// [`locked`] for a caller that has something better to do than fail: nothing when somebody else still has the
+/// lock after ``timeout``.
+pub fn locked_within(path: &Path, timeout: Duration) -> Result<Option<LockGuard>> {
     let lock = PathBuf::from(format!("{}.lock", path.display()));
     if let Some(parent) = lock.parent() {
         fs::create_dir_all(parent)?;
@@ -589,14 +599,14 @@ pub fn locked(path: &Path, timeout: Duration) -> Result<LockGuard> {
         // SAFETY: `file` is an open descriptor that outlives the call.
         let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
         if taken {
-            return Ok(LockGuard { file });
+            return Ok(Some(LockGuard { file }));
         }
         let error = io::Error::last_os_error();
         if error.kind() != ErrorKind::WouldBlock {
             return Err(HarnessError::new(format!("{}: {}", lock.display(), error)));
         }
         if Instant::now() > deadline {
-            bail!("another harness process holds {}", lock.display());
+            return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -745,6 +755,9 @@ pub fn strings(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| part.to_string()).collect()
 }
 
+/// The code of a command that did not start, or did not end in time.
+const NOT_RUN: i32 = 127;
+
 /// Run a command to the end, capturing both streams.
 pub fn capture_raw(
     argv: &[String],
@@ -752,18 +765,31 @@ pub fn capture_raw(
     timeout: Duration,
     extra_env: &[(String, String)],
 ) -> Captured {
+    forget_said();
+    capture_reading(argv, cwd, timeout, extra_env, Stdio::null())
+}
+
+/// [`capture_raw`] of a command that reads ``stdin``.
+fn capture_reading(
+    argv: &[String],
+    cwd: &Path,
+    timeout: Duration,
+    extra_env: &[(String, String)],
+    stdin: Stdio,
+) -> Captured {
     let mut command = Command::new(&argv[0]);
-    command
-        .args(&argv[1..])
-        .current_dir(cwd)
-        .stdin(Stdio::null());
+    command.args(&argv[1..]).current_dir(cwd).stdin(stdin);
+    // A shell line somebody configured does not speak for the human who started harness.
+    if matches!(argv[0].as_str(), "sh" | "/bin/sh") {
+        command.env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN);
+    }
     for (key, value) in extra_env {
         command.env(key, value);
     }
     match run_timed(&mut command, timeout) {
         Ok(captured) => captured,
         Err(why) => Captured {
-            code: 127,
+            code: NOT_RUN,
             out: Vec::new(),
             err: why.into_bytes(),
         },
@@ -805,6 +831,16 @@ fn next_step(step: Duration) -> Duration {
     (step * 3 / 2).min(POLL_STEP)
 }
 
+/// Run `command` to the end, capturing both streams, or give up on it after `timeout`: [`run_timed_napping`]
+/// with the sleep it takes between looks.
+fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Captured, String> {
+    run_timed_napping(command, timeout, std::thread::sleep)
+}
+
+/// [`run_timed`] with the sleep between two looks handed to the caller. The loop naps in no other way, so a
+/// test that passes one which notes what it was given reads the poll itself: what a clock says a hung child
+/// cost is mostly what the machine was doing meanwhile, and on a saturated one it is all of that (#478).
+///
 /// `stdout` and `stderr` have no timeout of their own: the streams are drained on helper threads while the
 /// parent waits, so waiting for a hung child costs no more than the timeout. Starting it, killing it and
 /// reaping it are outside that cap: it is a cap on the wait, not on the whole call.
@@ -814,7 +850,11 @@ fn next_step(step: Duration) -> Duration {
 /// outlives the killed child made a 200 ms budget cost 5 s, and one that never ends never returned. That
 /// join was two thirds of the cost of a hung child on a busy machine; the threads are left to end on their
 /// own, which they do as soon as the dead child's ends of the pipes are closed (#406).
-fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Captured, String> {
+fn run_timed_napping(
+    command: &mut Command,
+    timeout: Duration,
+    mut nap: impl FnMut(Duration),
+) -> std::result::Result<Captured, String> {
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -838,7 +878,7 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
                     let _ = child.wait();
                     return Err(timed_out(timeout));
                 }
-                std::thread::sleep(left.min(step));
+                nap(left.min(step));
                 step = next_step(step);
             }
             Err(error) => {
@@ -918,20 +958,67 @@ fn signal_of(status: &std::process::ExitStatus) -> Option<i32> {
 
 pub const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// What to start for `git`.
+///
+/// On a Mac `/usr/bin/git` is not git but Apple's forwarder: it looks up which developer tools are in use and starts
+/// the git in there. That is a second program start in every call, and every hook waits for two or three calls. So
+/// where `PATH` leads to the forwarder, harness starts the git behind it, here and wherever else it starts git.
+pub(crate) fn git_program() -> PathBuf {
+    let path = cfg!(target_os = "macos").then(|| std::env::var_os("PATH")).flatten();
+    let chosen = std::env::var_os("DEVELOPER_DIR");
+    path.and_then(|path| behind_forwarder(&path, chosen.as_deref(), Path::new("/"))).unwrap_or_else(|| PathBuf::from("git"))
+}
+
+/// The git that Apple's forwarder would start, if the first git in ``path`` is the forwarder under ``root``. It is
+/// in the developer directory that `DEVELOPER_DIR` names (``chosen``), that `xcode-select` was set to, or else in
+/// Xcode's or the command line tools'. Nothing when that directory has none: the forwarder says what is wrong then.
+fn behind_forwarder(path: &OsStr, chosen: Option<&OsStr>, root: &Path) -> Option<PathBuf> {
+    let is_program = |file: &PathBuf| fs::metadata(file).is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0);
+    let first = std::env::split_paths(path).map(|dir| dir.join("git")).find(is_program)?;
+    if first != root.join("usr/bin/git") {
+        return None;
+    }
+    let tools = match chosen.filter(|dir| !dir.is_empty()) {
+        Some(dir) => PathBuf::from(dir),
+        None => fs::read_link(root.join("var/db/xcode_select_link")).ok().or_else(|| {
+            let usual = ["Applications/Xcode.app/Contents/Developer", "Library/Developer/CommandLineTools"];
+            usual.iter().map(|dir| root.join(dir)).find(|dir| dir.is_dir())
+        })?,
+    };
+    // `DEVELOPER_DIR` may name the application alone.
+    [tools.join("usr/bin/git"), tools.join("Contents/Developer/usr/bin/git")].into_iter().find(is_program)
+}
+
+/// The command that runs git with ``args`` in ``root``.
+pub(crate) fn git_argv(root: &Path, args: &[&str]) -> Vec<String> {
+    let mut argv = strings(&[&git_program().to_string_lossy(), "-C", &root.to_string_lossy()]);
+    argv.extend(strings(args));
+    argv
+}
+
 fn git_raw(
     root: &Path,
     args: &[&str],
     timeout: Duration,
     extra_env: &[(String, String)],
 ) -> Captured {
-    let mut argv = strings(&["git", "-C", &root.to_string_lossy()]);
-    argv.extend(strings(args));
+    git_reading(root, args, timeout, extra_env, Stdio::null())
+}
+
+fn git_reading(
+    root: &Path,
+    args: &[&str],
+    timeout: Duration,
+    extra_env: &[(String, String)],
+    stdin: Stdio,
+) -> Captured {
+    let argv = git_argv(root, args);
     // What harness reads must not lock what others write: `git status` would otherwise take `index.lock`
     // to write a refreshed index, and an agent's or a lane worker's `git add` or `git commit` that meets
     // it fails. Writes take their own locks all the same.
     let mut env = vec![("GIT_OPTIONAL_LOCKS".to_string(), "0".to_string())];
     env.extend_from_slice(extra_env);
-    capture_raw(&argv, root, timeout, &env)
+    capture_reading(&argv, root, timeout, &env, stdin)
 }
 
 /// Run git in ``root``; returns (exit code, stdout, stderr), never fails on git's own failure.
@@ -945,16 +1032,155 @@ pub fn git_timed(
     timeout: Duration,
     extra_env: &[(String, String)],
 ) -> (i32, String, String) {
+    forget_said();
     git_raw(root, args, timeout, extra_env).text()
 }
 
+/// A stretch of work that only reads repositories. While one lives, a question ([`git_ask`]) is put to git once: a
+/// verdict asks for the same change a dozen times, and starting git is most of what it waits for.
+///
+/// `HEAD`, the index and the files change. So nothing is remembered outside one, and inside one everything is
+/// forgotten as soon as this thread runs a check, or anything else through [`capture_raw`] or [`git`]. What harness
+/// writes or starts in another way is not noticed: end the reading before that.
+#[must_use = "it lasts for as long as it is held"]
+pub struct Reading {
+    outermost: bool,
+    /// It is of the thread that began it.
+    here: PhantomData<*const ()>,
+}
+
+thread_local! {
+    /// What git said in the reading this thread is in, by the directory and the words.
+    static SAID: RefCell<Option<HashMap<(PathBuf, Vec<String>), Captured>>> = const { RefCell::new(None) };
+}
+
+impl Reading {
+    pub fn begin() -> Self {
+        let outermost = SAID.with_borrow_mut(|said| {
+            let outermost = said.is_none();
+            said.get_or_insert_default();
+            outermost
+        });
+        Self { outermost, here: PhantomData }
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        if self.outermost {
+            SAID.set(None);
+        }
+    }
+}
+
+/// A command ran that may have written to a repository: what git said before it holds no longer.
+pub(crate) fn forget_said() {
+    SAID.with_borrow_mut(|said| {
+        if let Some(said) = said {
+            said.clear();
+        }
+    });
+}
+
+/// [`git`] for a question: words that change nothing in any repository. In a [`Reading`] it is asked once.
+pub fn git_ask(root: &Path, args: &[&str]) -> (i32, String, String) {
+    git_ask_raw(root, args).text()
+}
+
+/// [`git_ask`] with the answer as git wrote it.
+pub fn git_ask_raw(root: &Path, args: &[&str]) -> Captured {
+    git_ask_within(root, args, GIT_TIMEOUT)
+}
+
+/// [`git_ask_raw`] with a time limit of its own.
+pub fn git_ask_within(root: &Path, args: &[&str], timeout: Duration) -> Captured {
+    said(root, args).unwrap_or_else(|| {
+        let answer = git_raw(root, args, timeout, &[]);
+        // A git that did not start, or did not end in time, has not answered.
+        if answer.code != NOT_RUN {
+            remember(root, args, &answer);
+        }
+        answer
+    })
+}
+
+/// What git said to this in the reading this thread is in.
+fn said(root: &Path, args: &[&str]) -> Option<Captured> {
+    SAID.with_borrow(|said| said.as_ref()?.get(&(realpath(root), strings(args))).cloned())
+}
+
+fn remember(root: &Path, args: &[&str], answer: &Captured) {
+    SAID.with_borrow_mut(|said| said.as_mut().map(|said| said.insert((realpath(root), strings(args)), answer.clone())));
+}
+
+/// Each of ``files`` as ``commit`` holds it, read through one git: with a process for each file, starting processes
+/// is most of what a long change costs. The paths are relative to ``root``, and the text is as [`git`] gives it.
+/// A file that was not there is not in the answer. Nothing at all when they cannot be read in this way.
+pub fn git_files_at(root: &Path, commit: &str, files: &[&str]) -> Option<HashMap<String, String>> {
+    // It is given one name a line; `-z` is not known to every git in use.
+    if files.iter().any(|file| file.contains('\n')) {
+        return None;
+    }
+    let name = |file: &str| format!("{commit}:./{file}");
+    // For one file this is [`git_file_at`], so what either has read the other need not.
+    let mut read: HashMap<&str, Captured> =
+        files.iter().filter_map(|file| Some((*file, said(root, &["show", &name(file)])?))).collect();
+    let unread: Vec<&str> = files.iter().copied().filter(|file| !read.contains_key(file)).collect();
+    if !unread.is_empty() {
+        let names: Vec<String> = unread.iter().map(|file| name(file)).collect();
+        for (file, answer) in unread.into_iter().zip(read_through_one(root, &names)?) {
+            remember(root, &["show", &name(file)], &answer);
+            read.insert(file, answer);
+        }
+    }
+    let text = |(file, answer): (&str, Captured)| (answer.code == 0).then(|| (file.to_string(), answer.text().1));
+    Some(read.into_iter().filter_map(text).collect())
+}
+
+/// ``file`` as ``commit`` holds it, the path relative to ``root``. None when it was not there.
+pub fn git_file_at(root: &Path, commit: &str, file: &str) -> Option<String> {
+    let (code, out, _) = git_ask(root, &["show", &format!("{commit}:./{file}")]);
+    (code == 0).then_some(out)
+}
+
+/// What `git show` says to each of ``names``, from one `git cat-file --batch`.
+fn read_through_one(root: &Path, names: &[String]) -> Option<Vec<Captured>> {
+    // The names come from a file: through a pipe, git could wait for us to read while we wait for it to.
+    let scratch = TempDir::new("harness-git-").ok()?;
+    let list = scratch.path().join("names");
+    fs::write(&list, names.iter().map(|name| format!("{name}\n")).collect::<String>()).ok()?;
+    let read = git_reading(root, &["cat-file", "--batch"], GIT_TIMEOUT, &[], File::open(&list).ok()?.into());
+    if read.code != 0 {
+        return None;
+    }
+    let answer = |code, out: &[u8]| Captured { code, out: out.to_vec(), err: Vec::new() };
+    // For each name a line `<object> <kind> <size>`, that many bytes and a newline; or `<name> missing`.
+    let mut rest = read.out.as_slice();
+    let mut next = || {
+        let end = rest.iter().position(|byte| *byte == b'\n')?;
+        let line = String::from_utf8_lossy(&rest[..end]);
+        rest = &rest[end + 1..];
+        if line.ends_with(" missing") {
+            return Some(answer(128, b""));
+        }
+        let (object, size) = line.rsplit_once(' ')?;
+        let size: usize = size.parse().ok()?;
+        let bytes = rest.get(..size)?;
+        rest = rest.get(size + 1..)?;
+        // What was a directory or a repository of its own was no file.
+        Some(if object.ends_with(" blob") { answer(0, bytes) } else { answer(128, b"") })
+    };
+    names.iter().map(|_| next()).collect()
+}
+
+/// The top of the working tree ``cwd`` is in. None outside a repository, in one that has no working tree, and when
+/// it cannot be told: whoever must know the difference asks [`crate::paths::settled`] first.
 pub fn git_toplevel(cwd: &Path) -> Option<PathBuf> {
-    let (code, out, _) = git(cwd, &["rev-parse", "--show-toplevel"]);
-    (code == 0 && !out.is_empty()).then(|| PathBuf::from(out))
+    crate::gitdir::of(cwd).ok().flatten()?.top
 }
 
 pub fn git_head(root: &Path) -> String {
-    let (code, out, _) = git(root, &["rev-parse", "HEAD"]);
+    let (code, out, _) = git_ask(root, &["rev-parse", "HEAD"]);
     if code == 0 {
         out
     } else {
@@ -963,7 +1189,7 @@ pub fn git_head(root: &Path) -> String {
 }
 
 pub fn git_branch(root: &Path) -> String {
-    let (code, out, _) = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]);
+    let (code, out, _) = git_ask(root, &["rev-parse", "--abbrev-ref", "HEAD"]);
     if code == 0 {
         out
     } else {
@@ -989,7 +1215,7 @@ pub fn git_status(root: &Path) -> Option<Vec<StatusEntry>> {
 fn status_with(root: &Path, options: &[&str]) -> Option<Vec<StatusEntry>> {
     let mut words = vec!["status", "--porcelain=v1", "-z", "--untracked-files=all"];
     words.extend(options);
-    let captured = git_raw(root, &words, GIT_TIMEOUT, &[]);
+    let captured = git_ask_raw(root, &words);
     if captured.code != 0 {
         return None;
     }
@@ -1026,19 +1252,19 @@ pub fn git_status_lines(root: &Path) -> Option<Vec<String>> {
 }
 
 pub fn git_has_remote(root: &Path) -> bool {
-    let (code, out, _) = git(root, &["remote"]);
+    let (code, out, _) = git_ask(root, &["remote"]);
     code == 0 && !out.trim().is_empty()
 }
 
 pub fn git_is_pushed(root: &Path) -> bool {
-    let (code, out, _) = git(root, &["branch", "-r", "--contains", "HEAD"]);
+    let (code, out, _) = git_ask(root, &["branch", "-r", "--contains", "HEAD"]);
     code == 0 && !out.trim().is_empty()
 }
 
 /// The commit a task's change is measured from: merge-base with the default branch.
 pub fn git_base(root: &Path, configured: &str) -> String {
     for reference in git_default_branches(root, configured) {
-        let (code, out, _) = git(root, &["merge-base", "HEAD", &reference]);
+        let (code, out, _) = git_ask(root, &["merge-base", "HEAD", &reference]);
         if code == 0 && !out.is_empty() {
             return out;
         }
@@ -1052,7 +1278,7 @@ pub fn git_default_branches(root: &Path, configured: &str) -> Vec<String> {
     if !configured.is_empty() {
         candidates.push(configured.to_string());
     }
-    let (code, out, _) = git(
+    let (code, out, _) = git_ask(
         root,
         &["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"],
     );
@@ -1072,13 +1298,8 @@ pub fn git_changed_files(root: &Path, base: &str) -> Option<Vec<String>> {
     if base.is_empty() {
         return None;
     }
-    let captured = git_raw(
-        root,
-        // A file that moved changed both places.
-        &["diff", "--name-only", "--no-renames", "-z", &format!("{}...HEAD", base)],
-        GIT_TIMEOUT,
-        &[],
-    );
+    // A file that moved changed both places.
+    let captured = git_ask_raw(root, &["diff", "--name-only", "--no-renames", "-z", &format!("{}...HEAD", base)]);
     if captured.code != 0 {
         return None;
     }
@@ -1107,7 +1328,7 @@ pub fn git_tree_files(root: &Path, tree: &str) -> Option<Vec<(String, String)>> 
     if tree.is_empty() {
         return None;
     }
-    let listed = git_raw(root, &["ls-tree", "-r", "-z", "--full-tree", tree], GIT_TIMEOUT, &[]);
+    let listed = git_ask_raw(root, &["ls-tree", "-r", "-z", "--full-tree", tree]);
     if listed.code != 0 {
         return None;
     }
@@ -1125,7 +1346,7 @@ pub fn git_content_id_unwritten(root: &Path, exclude: &str) -> String {
 }
 
 fn content_id(root: &Path, exclude: &str, unwritten: bool) -> String {
-    let (code, index_path, _) = git(root, &["rev-parse", "--git-path", "index"]);
+    let (code, index_path, _) = git_ask(root, &["rev-parse", "--git-path", "index"]);
     if code != 0 {
         return String::new();
     }
@@ -1155,7 +1376,7 @@ fn content_id(root: &Path, exclude: &str, unwritten: bool) -> String {
         temp_index.to_string_lossy().into_owned(),
     )];
     if unwritten {
-        let (code, objects, _) = git(root, &["rev-parse", "--git-path", "objects"]);
+        let (code, objects, _) = git_ask(root, &["rev-parse", "--git-path", "objects"]);
         let scratch_objects = scratch.path().join("objects");
         let Ok(objects) = fs::canonicalize(root.join(objects)) else {
             return String::new();
@@ -1183,11 +1404,12 @@ fn content_id(root: &Path, exclude: &str, unwritten: bool) -> String {
         exclusion = format!(":(exclude){}", exclude);
         args.push(&exclusion);
     }
-    if git_timed(root, &args, Duration::from_secs(300), &env).0 != 0 {
+    // They write to the index above, which no question is about: `git_timed` would forget what git said.
+    if git_raw(root, &args, Duration::from_secs(300), &env).code != 0 {
         return String::new();
     }
     if !exclude.is_empty() {
-        git_timed(
+        git_raw(
             root,
             &[
                 "rm",
@@ -1202,7 +1424,7 @@ fn content_id(root: &Path, exclude: &str, unwritten: bool) -> String {
             &env,
         );
     }
-    let (code, out, _) = git_timed(root, &["write-tree"], Duration::from_secs(120), &env);
+    let (code, out, _) = git_raw(root, &["write-tree"], Duration::from_secs(120), &env).text();
     if code == 0 {
         out
     } else {
@@ -1223,6 +1445,7 @@ pub fn object(entries: Vec<(&str, Value)>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil::{self, Env};
 
     fn moment(text: &str) -> Moment {
         parse_iso(text).unwrap()
@@ -1293,6 +1516,8 @@ mod tests {
         );
         assert_eq!(slugify("a", 40).len(), 6);
         assert_eq!(slugify("支付", 40), "9a2dba");
+        assert_eq!(slugify("--Ünit  tests -- №5, now__", 40), "nit-tests-5-now");
+        assert_eq!(slugify("one two three", 8), "one-two", "no dash is left where it is cut");
         assert_eq!(digest("abc", 12), "ba7816bf8f01");
         assert_eq!(truncate("abcdef", 4), "abc…");
         assert_eq!(truncate("abc", 4), "abc");
@@ -1353,6 +1578,7 @@ mod tests {
         let path = dir.path().join("ledger.json");
         let held = locked(&path, Duration::from_millis(100)).unwrap();
         assert!(locked(&path, Duration::from_millis(100)).is_err());
+        assert!(locked_within(&path, Duration::ZERO).unwrap().is_none());
         drop(held);
         assert!(locked(&path, Duration::from_millis(100)).is_ok());
     }
@@ -1362,6 +1588,214 @@ mod tests {
         assert_eq!(human_size(12), "12 B");
         assert_eq!(human_size(1536), "1.5 KB");
         assert_eq!(human_size(230 * 1024 * 1024), "230.0 MB");
+    }
+
+    /// The program `file`, which says its own path.
+    fn program(file: &Path) {
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "#!/bin/sh\necho \"$0\"\n").unwrap();
+        fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn the_git_behind_apples_forwarder_is_the_one_the_forwarder_would_start() {
+        let mac = TempDir::new("util-mac-").unwrap();
+        let root = mac.path();
+        let (forwarder, brew) = (root.join("usr/bin"), root.join("opt/homebrew/bin"));
+        let path = |dirs: &[&Path]| std::env::join_paths(dirs).unwrap();
+        let usual = path(&[&root.join("not/there"), &forwarder]);
+        let behind = |path: &OsStr, chosen: Option<&Path>| behind_forwarder(path, chosen.map(Path::as_os_str), root);
+        let git = |tools: &str| Some(root.join(tools).join("usr/bin/git"));
+
+        // No forwarder, then one with no developer tools: it is left to say so.
+        assert_eq!(behind(&usual, None), None);
+        program(&forwarder.join("git"));
+        assert_eq!(behind(&usual, None), None);
+
+        // The command line tools, Xcode before them, what `xcode-select` was set to before both, and
+        // `DEVELOPER_DIR` before all; an empty one is none.
+        let (tools, xcode) = ("Library/Developer/CommandLineTools", "Applications/Xcode.app/Contents/Developer");
+        for (dir, chosen) in [(tools, None), (xcode, None), ("beta", None), ("mine", Some(root.join("mine")))] {
+            program(&git(dir).unwrap());
+            if dir == "beta" {
+                fs::create_dir_all(root.join("var/db")).unwrap();
+                std::os::unix::fs::symlink(root.join("beta"), root.join("var/db/xcode_select_link")).unwrap();
+            }
+            assert_eq!(behind(&usual, chosen.as_deref()), git(dir), "{dir}");
+        }
+        assert_eq!(behind(&usual, Some(Path::new(""))), git("beta"));
+        assert_eq!(behind(&usual, Some(&root.join("Applications/Xcode.app"))), git(xcode));
+
+        // A directory without a git is not passed over for another: the forwarder knows what to say.
+        assert_eq!(behind(&usual, Some(&root.join("gone"))), None);
+        fs::remove_file(git("beta").unwrap()).unwrap();
+        assert_eq!(behind(&usual, None), None);
+
+        // Somebody's own git, before the forwarder in `PATH`, is the one that runs; one after it is not.
+        program(&git("beta").unwrap());
+        program(&brew.join("git"));
+        assert_eq!(behind(&path(&[&brew, &forwarder]), None), None);
+        assert_eq!(behind(&path(&[&forwarder, &brew]), None), git("beta"));
+    }
+
+    /// The rule above is Apple's to change, so it is held to what Apple's own program answers.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn here_harness_starts_the_git_that_xcrun_finds() {
+        let _env = Env::set(&[("PATH", "/usr/bin:/bin")]);
+        let (code, says, err) = capture(&strings(&["/usr/bin/xcrun", "--find", "git"]), Path::new("/"), GIT_TIMEOUT, &[]);
+        assert_eq!(code, 0, "{err}");
+        let argv = git_argv(Path::new("/"), &["status"]);
+        assert_eq!(realpath(Path::new(&argv[0])), realpath(Path::new(&says)));
+        assert_eq!(argv[1..], ["-C", "/", "status"]);
+        // Git finds its own programs from where it was started.
+        let helpers = |git: &str| capture(&strings(&[git, "--exec-path"]), Path::new("/"), GIT_TIMEOUT, &[]);
+        assert_eq!(helpers(&argv[0]), helpers("/usr/bin/git"));
+    }
+
+    /// By its bare name git is the forwarder again, and on Linux nobody would notice.
+    #[test]
+    fn harness_starts_git_by_its_bare_name_nowhere() {
+        // `git push` is only ever words here: what the human is asked about.
+        let bare = Regex::new(r#"Command::new\("git"\)|\[\s*"git",\s*("[^p]|[^"\s])|"git"\.to_string\(\)"#).unwrap();
+        let (mut folders, mut read) = (vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")], 0);
+        while let Some(folder) = folders.pop() {
+            for path in fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path()) {
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension() == Some(OsStr::new("rs")) && !path.ends_with("tests.rs") && !path.ends_with("testutil.rs") {
+                    let text = fs::read_to_string(&path).unwrap();
+                    let product = text.split("#[cfg(test)]\nmod ").next().unwrap();
+                    assert!(!bare.is_match(product), "{}: start git with util::git_program()", path.display());
+                    read += 1;
+                }
+            }
+        }
+        assert!(read > 100, "only {read} files were read");
+    }
+
+    #[test]
+    fn many_files_are_read_through_one_git_as_one_by_one() {
+        let dir = TempDir::new("util-files-").unwrap();
+        run(&["git", "init", "-q"], dir.path());
+        let app = dir.path().join("app");
+        fs::create_dir_all(app.join("sub")).unwrap();
+        let held: [(&str, &[u8]); 8] = [
+            ("plain", b"one\ntwo\n"),
+            ("with space.txt", b"\n  kept inside, not at the ends  \n\n"),
+            ("\u{4e2d}\u{6587}.md", "\u{4e2d}\n".as_bytes()),
+            ("empty", b""),
+            ("no newline", b"end"),
+            ("crlf", b"a\r\nb\r\n"),
+            ("bytes", b"x\0y\xffz\n"),
+            ("sub/is missing", b"deep\n"),
+        ];
+        for (name, bytes) in held {
+            fs::write(app.join(name), bytes).unwrap();
+        }
+        run(&["git", "add", "-A"], dir.path());
+        run(&["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "c"], dir.path());
+        let head = git_head(dir.path());
+        fs::remove_file(app.join("plain")).unwrap();
+        fs::write(app.join("later"), "new\n").unwrap();
+
+        // From below the top of the repository, which is where a project may sit.
+        let names: Vec<&str> = held.iter().map(|(name, _)| *name).chain(["later", "never"]).collect();
+        let read = git_files_at(&app, &head, &names).unwrap();
+        for name in &names {
+            let (code, alone, _) = git(&app, &["show", &format!("{head}:./{name}")]);
+            assert_eq!(read.get(*name), (code == 0).then_some(&alone), "{name}");
+        }
+        assert_eq!(read.len(), held.len());
+
+        assert!(!git_files_at(&app, &head, &["sub"]).unwrap().contains_key("sub"), "a directory is no file");
+        assert!(git_files_at(&app, &head, &[]).unwrap().is_empty());
+        assert_eq!(git_files_at(&app, &head, &["two\nlines"]), None, "left to be read alone");
+        assert_eq!(git_files_at(&dir.path().join("gone"), &head, &["plain"]), None);
+    }
+
+    /// A repository with one commit in a scratch directory, by its real path.
+    fn repository() -> (TempDir, PathBuf) {
+        let dir = TempDir::new("util-git-").unwrap();
+        let place = realpath(dir.path()).join("place");
+        testutil::repository(&place);
+        (dir, place)
+    }
+
+    fn commit(place: &Path) {
+        run(&["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "c"], place);
+    }
+
+    #[test]
+    fn a_git_that_did_not_run_has_not_answered() {
+        let (_dir, place) = repository();
+        let _reading = Reading::begin();
+        // There is no directory yet to run it in.
+        let later = place.join("later");
+        let inside = || git_ask(&later, &["rev-parse", "--is-inside-work-tree"]).1;
+        assert_eq!((git_toplevel(&later), inside().as_str()), (None, ""));
+        fs::create_dir(&later).unwrap();
+        assert_eq!((git_toplevel(&later), inside().as_str()), (Some(place), "true"));
+    }
+
+    #[test]
+    fn a_reading_asks_git_once_and_never_says_what_is_no_longer_so() {
+        let env = Env::none();
+        let (_dir, place) = repository();
+        let heads = |work: &dyn Fn()| {
+            let asked = testutil::asked_of_git(&env, &place, work);
+            asked.iter().filter(|words| *words == "rev-parse HEAD").count()
+        };
+        // Outside one, git is asked each time: whoever reads twice wants to know what changed.
+        assert_eq!(heads(&|| assert_eq!(git_head(&place), git_head(&place))), 2);
+        let asked = heads(&|| {
+            let _reading = Reading::begin();
+            let first = git_head(&place);
+            {
+                let _within = Reading::begin();
+                assert_eq!(git_head(&place.join("")), first);
+            }
+            // Naming the tree writes to an index of its own.
+            assert_eq!(git_content_id(&place, "").len(), 40);
+            assert_eq!(git_head(&place), first, "the end of one within is not the end");
+            // Nobody told this thread; and another thread is in no reading.
+            std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    commit(&place);
+                    assert_ne!(git_head(&place), first);
+                });
+            });
+            assert_eq!(git_head(&place), first);
+            // What this thread runs may have written: git, and any other command.
+            assert_eq!(git(&place, &["checkout", "-q", "--detach", "HEAD~1"]).0, 0);
+            assert_eq!(git_head(&place), first);
+            commit(&place);
+            assert_ne!(git_head(&place), first);
+        });
+        assert_eq!(asked, 4, "at first, by the other thread, after `git checkout`, after a command");
+        assert_eq!(heads(&|| assert_eq!(git_head(&place), git_head(&place))), 2, "and it is over");
+    }
+
+    #[test]
+    fn in_a_reading_a_file_of_a_commit_is_read_once_alone_or_with_others() {
+        let env = Env::none();
+        let (_dir, place) = repository();
+        for name in ["a", "b", "c"] {
+            fs::write(place.join(name), name).unwrap();
+        }
+        run(&["git", "add", "-A"], &place);
+        commit(&place);
+        let head = git_head(&place);
+        let asked = testutil::asked_of_git(&env, &place, || {
+            let _reading = Reading::begin();
+            assert_eq!(git_file_at(&place, &head, "a").as_deref(), Some("a"));
+            assert_eq!(git_files_at(&place, &head, &["a", "b", "gone"]).unwrap().len(), 2);
+            assert_eq!(git_file_at(&place, &head, "b").as_deref(), Some("b"));
+            assert_eq!(git_file_at(&place, &head, "gone"), None);
+            assert_eq!(git_files_at(&place, &head, &["b", "gone"]).unwrap()["b"], "b");
+            assert_eq!(git_files_at(&place, &head, &["a", "c"]).unwrap()["c"], "c");
+        });
+        assert_eq!(asked, [format!("show {head}:./a").as_str(), "cat-file --batch", "cat-file --batch"]);
     }
 
     #[test]
@@ -1444,25 +1878,33 @@ mod tests {
     #[test]
     fn a_hung_child_is_not_waited_for_past_the_deadline() {
         // The poll slept a flat 5 ms and read the deadline only on waking, so no budget under 5 ms could
-        // be honoured at all: a 1 ms budget cost at least one whole sleep. Starting and ending a child
-        // costs milliseconds of its own on a busy machine, 6 on a macOS runner; a budget of nothing pays
-        // that and never sleeps, so what a 1 ms budget costs above it is the wait alone. The quickest of
-        // twenty runs is the statistic, because a loaded machine can delay any single one of them, and
-        // the two budgets take turns, so that both see the same machine.
-        let mut quickest = [Duration::MAX; 2];
-        for _ in 0..20 {
-            for (budget, quickest) in [Duration::ZERO, Duration::from_millis(1)].into_iter().zip(&mut quickest) {
-                let start = Instant::now();
-                let (code, _, err) = capture(&strings(&["sleep", "10"]), Path::new("."), budget, &[]);
-                assert_eq!(code, 127, "{}", err);
-                *quickest = start.elapsed().min(*quickest);
-            }
+        // be honoured at all: a 1 ms budget cost at least one whole sleep. That is read from the naps the
+        // poll asks for and not from a clock. A clock cannot say it on a busy machine: starting and ending
+        // a child costs milliseconds of its own, 6 on a macOS runner, and one that is ten times
+        // oversubscribed can hold the thread off for longer than that between any two looks — so the
+        // quickest of twenty runs measured the machine and not the poll, and went red on a product that
+        // had not changed (#478). The poll naps in no other way than by handing the sleep to the closure
+        // below, so what that closure is given is every sleep the wait takes: never more than the step
+        // the poll is on, and never past the deadline. A budget of nothing is given none at all.
+        for budget in [Duration::ZERO, Duration::from_millis(1)] {
+            let mut naps: Vec<Duration> = Vec::new();
+            let mut command = Command::new("sleep");
+            command.args(["10"]).stdin(Stdio::null());
+            let outcome = run_timed_napping(&mut command, budget, |nap| {
+                naps.push(nap);
+                std::thread::sleep(nap);
+            });
+            assert_eq!(outcome.unwrap_err(), timed_out(budget));
+            assert!(
+                naps.iter().sum::<Duration>() <= budget,
+                "a {budget:?} budget slept {naps:?}, past its deadline"
+            );
+            let steps = std::iter::successors(Some(FIRST_LOOK), |step| Some(next_step(*step)));
+            assert!(
+                naps.iter().zip(steps).all(|(nap, step)| *nap <= step),
+                "a {budget:?} budget slept {naps:?}, more than the step it was on"
+            );
         }
-        let [child, waited] = quickest;
-        assert!(
-            waited.saturating_sub(child) < Duration::from_millis(5),
-            "a 1 ms budget took {waited:?}, and a child alone {child:?}"
-        );
     }
 
     #[test]

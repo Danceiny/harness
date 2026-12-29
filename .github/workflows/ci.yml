@@ -27,12 +27,27 @@ jobs:
       # rather than compare the file with itself.
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - name: Check patch increments
+        run: |
+          sh tests/check-patch.sh
+          python3 scripts/check-patch.py HEAD
       - name: Check the Orca release tree and concurrent installs
         run: |
           sh tests/orca-release-tree.sh
           sh tests/orca-install.sh
+      - name: Check the declared toolchains (generated from .harness/tools.toml)
+        run: ./.harness/tools/check
       - name: make verify
+        env:
+          DOCS_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: make verify
+      - name: Follow-up binding, project isolation and delivery
+        run: |
+          python3 tests/followup-local.py
+          python3 tests/followup-team.py
+          python3 tests/followup-host-test.py
+          python3 tests/followup-scheduler.py target/debug/harness --static
+          node --test examples/followup-local.test.cjs
       - name: Codex host adapter against the built CLI
         run: |
           npm ci --prefix integrations/codex --ignore-scripts --no-audit --no-fund
@@ -44,6 +59,13 @@ jobs:
       - name: Check cross-worktree admission and identical frontend output
         run: |
           python3 scripts/resource-bench.py target/debug/harness --agents 4 --rounds 2 --packages 2
+      # H3 with real things instead of stand-ins for them: the runner's docker daemon, Chrome and node.
+      # The agent is still a stand-in; experiments/h3-live/README.md says what that leaves out.
+      - name: Environments reclaimed with a real container engine and a real browser (H3)
+        run: |
+          sh experiments/h3-live/stand-in-docker.sh target/debug/harness "$RUNNER_TEMP/h3-docker"
+          CRASH=1 sh experiments/h3-live/stand-in-docker.sh target/debug/harness "$RUNNER_TEMP/h3-crash"
+          sh experiments/h3-live/stand-in-frontend.sh target/debug/harness "$RUNNER_TEMP/h3-frontend"
 
   # The read MCP server (integrations/chatgpt/server.py) against a pinned MCP Python SDK, in a
   # throwaway HOME, HARNESS_HOME and project: it is not a gate and no job ran its test before #273.
@@ -101,6 +123,52 @@ jobs:
           mkdir -p "$HOME" "$CODEX_HOME" "$HARNESS_HOME"
           PATH="$RUNNER_TEMP/codex/node_modules/.bin:$PATH" python3 integrations/chatgpt/test_install.py
 
+  # TLC is not installed on the machine that runs `make verify`, so this job installs a pinned
+  # `tla2tools.jar` (SHA-256 checked) and runs `harness formal check` on a real state machine of
+  # harness: the authorization request lifecycle in `.harness/formal/authorization-request/`.
+  # It is a separate job so the verify matrix keeps its short list of needs.
+  formal:
+    name: formal (TLC, Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TLA2TOOLS_URL: https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+      TLA2TOOLS_SHA256: 936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install pinned TLC (tla2tools.jar) and check its checksum
+        run: |
+          mkdir -p "$RUNNER_TEMP/tla"
+          curl --fail --location --silent --show-error --output "$RUNNER_TEMP/tla/tla2tools.jar" "$TLA2TOOLS_URL"
+          echo "$TLA2TOOLS_SHA256  $RUNNER_TEMP/tla/tla2tools.jar" | sha256sum --check --strict
+          printf '%s\n' '#!/bin/sh' 'exec java -cp "$TLA2TOOLS_JAR" tlc2.TLC "$@"' > "$RUNNER_TEMP/tla/tlc"
+          chmod +x "$RUNNER_TEMP/tla/tlc"
+          echo "TLA2TOOLS_JAR=$RUNNER_TEMP/tla/tla2tools.jar" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/tla" >> "$GITHUB_PATH"
+          TLA2TOOLS_JAR="$RUNNER_TEMP/tla/tla2tools.jar" "$RUNNER_TEMP/tla/tlc" -help 2>&1 | grep -q "TLC"
+      - name: Build the harness binary
+        run: |
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo build --locked --quiet
+        working-directory: rust
+      - name: The authorization request state machine holds and its broken variant violates a property
+        run: |
+          export HARNESS_HOME="$RUNNER_TEMP/harness-home"
+          mkdir -p "$HARNESS_HOME"
+          target/debug/harness formal check authorization-request
+      - name: A fresh model parses under TLC for a hyphenated name
+        run: |
+          export HARNESS_HOME="$RUNNER_TEMP/harness-home"
+          scratch="$RUNNER_TEMP/formal-init"
+          mkdir -p "$scratch"
+          cd "$scratch"
+          "$GITHUB_WORKSPACE/target/debug/harness" formal init retry-queue
+          "$GITHUB_WORKSPACE/target/debug/harness" formal check retry-queue
+
   # The installer, run for real: a release made here and verified, a tampered one refused, the
   # engineer created, the agent tools wired, the uninstall — and the binary built from source.
   installer:
@@ -129,6 +197,20 @@ jobs:
     # On main, one run at a time and only the newest commit waits behind it. Apple Silicon runners are
     # few: with a run for every commit, 24 of 60 never got one, and each was cancelled after three
     # hours, which showed as a red main. Linux still measures every commit.
+    #
+    # The cost, accepted: a commit that is displaced from the waiting place is cancelled, so on a day of
+    # many merges no commit on main gets a completed macOS answer. On 2026-12-28, merges about six
+    # minutes apart against a job that needs 32 to 60 left the last twelve commits of main with none.
+    # So a `cancelled` here is not a red and not a pass — it means nobody looked, and a macOS-only
+    # defect can sit on main unseen for hours. Read a pull request's own macOS check before merging it.
+    #
+    # A displaced job also makes the whole run read `cancelled`: on that day four commits of main read
+    # cancelled with all five Linux jobs green. On main, read the jobs, not the run.
+    #
+    # Note which side gets the answer: a pull request's group is its own ref, so each has a waiting
+    # place; every commit of main shares the one literal `macos-main`. On that day two pull request
+    # heads finished green here while the last ten commits of main finished none. The pull request's
+    # check is where this platform can be seen at all.
     concurrency:
       group: macos-${{ github.event_name == 'pull_request' && github.ref || 'main' }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}

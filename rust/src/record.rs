@@ -167,9 +167,9 @@ pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], sessi
         }
     }
 
-    // The existing evolve signals of this task: hand fix, stall, correction, claim.
+    // The existing evolve signals of this task: hand fix, toolchain, stall, correction, claim.
     let mut signals: BTreeMap<&'static str, usize> = BTreeMap::new();
-    for kind in [Kind::HandFix, Kind::Stall, Kind::Correction, Kind::Claim] {
+    for kind in [Kind::HandFix, Kind::Toolchain, Kind::Stall, Kind::Correction, Kind::Claim] {
         signals.insert(kind.word(), 0);
     }
     for candidate in evolve::candidates().unwrap_or_default() {
@@ -277,8 +277,9 @@ pub struct Closure {
     pub agent: String,
     pub model: String,
     pub dod: Vec<DodFact>,
-    /// The evolve signals of the task (hand fix, stall, correction, claim).
+    /// The evolve signals of the task (hand fix, toolchain, stall, correction, claim).
     pub hand_fixes: usize,
+    pub toolchains: usize,
     pub stalls: usize,
     pub corrections: usize,
     pub claims: usize,
@@ -337,6 +338,7 @@ fn closure_from_line(record: &Value) -> Closure {
         model: field(record, "model"),
         dod,
         hand_fixes: nested_count(record, "signals", "hand-fix"),
+        toolchains: nested_count(record, "signals", "toolchain"),
         stalls: nested_count(record, "signals", "stall"),
         corrections: nested_count(record, "signals", "correction"),
         claims: nested_count(record, "signals", "claim"),
@@ -364,17 +366,19 @@ fn closure_from_line(record: &Value) -> Closure {
 }
 
 /// The evolve signal counts of one task, read from [`evolve::candidates`].
-fn signal_counts(candidates: &[evolve::Candidate], task_id: &str) -> (usize, usize, usize, usize) {
-    let (mut hand_fixes, mut stalls, mut corrections, mut claims) = (0, 0, 0, 0);
+fn signal_counts(candidates: &[evolve::Candidate], task_id: &str) -> (usize, usize, usize, usize, usize) {
+    let (mut hand_fixes, mut toolchains, mut stalls, mut corrections, mut claims) =
+        (0, 0, 0, 0, 0);
     for candidate in candidates.iter().filter(|c| c.task == task_id) {
         match candidate.kind {
             Kind::HandFix => hand_fixes += 1,
+            Kind::Toolchain => toolchains += 1,
             Kind::Stall => stalls += 1,
             Kind::Correction => corrections += 1,
             Kind::Claim => claims += 1,
         }
     }
-    (hand_fixes, stalls, corrections, claims)
+    (hand_fixes, toolchains, stalls, corrections, claims)
 }
 
 /// A closure derived from an old journal's `task.state` done line: no closure line exists, so the
@@ -387,7 +391,7 @@ fn derived_closure(
     records: &[Value],
     requests: &[Value],
 ) -> Closure {
-    let (hand_fixes, stalls, corrections, claims) = signal_counts(candidates, task_id);
+    let (hand_fixes, toolchains, stalls, corrections, claims) = signal_counts(candidates, task_id);
     let blocks = records
         .iter()
         .filter(|record| {
@@ -430,6 +434,7 @@ fn derived_closure(
         model: String::new(),
         dod: Vec::new(),
         hand_fixes,
+        toolchains,
         stalls,
         corrections,
         claims,
@@ -662,8 +667,8 @@ fn auth_usage(
         }
         match kind.as_str() {
             "auth.request" => usage.requests += 1,
-            "auth.approve" => usage.approvals += 1,
-            "auth.denied" => usage.denials += 1,
+            "auth.approve" => usage.approvals += crate::auth::settled(record),
+            "auth.denied" => usage.denials += crate::auth::settled(record),
             "auth.auto" => usage.auto_granted += 1,
             "auth.deny" => usage.refused += 1,
             "auth.promote" => usage.grants_created += 1,
@@ -1694,7 +1699,8 @@ mod tests {
         for (kind, ts, extra) in [
             ("auth.request", "2026-12-15T10:00:00Z", json!({"request": "R-1"})),
             ("auth.approve", "2026-12-15T10:01:00Z", json!({"request": "R-1", "project_id": "demo@place"})),
-            ("auth.denied", "2026-12-16T10:00:00Z", json!({"request": "R-2", "project_id": "demo@place"})),
+            // One answer to the same question from three checkouts.
+            ("auth.denied", "2026-12-16T10:00:00Z", json!({"request": "R-2", "project_id": "demo@place", "also": ["R-3", "R-4"]})),
             ("auth.auto", "2026-12-17T10:00:00Z", json!({"grant": "G-1"})),
             ("auth.deny", "2026-12-17T10:01:00Z", json!({"rule": "self-approval"})),
             ("auth.promote", "2026-12-18T10:00:00Z", json!({"grant": "G-1", "project_id": "demo@place"})),
@@ -1712,14 +1718,14 @@ mod tests {
         let auth = &report.projects[0].current.auth;
         assert_eq!(auth.requests, 1);
         assert_eq!(auth.approvals, 1);
-        assert_eq!(auth.denials, 1);
+        assert_eq!(auth.denials, 3);
         assert_eq!(auth.auto_granted, 1);
         assert_eq!(auth.refused, 1);
         assert_eq!(auth.grants_created, 1);
         assert_eq!(report.projects[0].previous.auth.requests, 1);
         let text = render(&report).join("\n");
         assert!(
-            text.contains("Authorization: current requests 1, approved 1, denied 1, auto-granted 1, refused by policy 1, grants 1"),
+            text.contains("Authorization: current requests 1, approved 1, denied 3, auto-granted 1, refused by policy 1, grants 1"),
             "{text}"
         );
     }

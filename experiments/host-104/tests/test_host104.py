@@ -350,6 +350,14 @@ class LeaseSandboxTest(unittest.TestCase):
             "other": self.services.profile_dir(task=other_task, checkout="checkout-a", env="dev"),
         }
         self.assertEqual(len({str(path) for path in profiles.values()}), 4, "four distinct profiles")
+        # A sibling uses the same task and environment. Its launch must observe its own
+        # browser's state, even when the first browser has already written a marker.
+        states = [json.loads(path.read_text(encoding="utf-8"))
+                  for path in (self.sandbox.root / "state").glob("browser-*.json")]
+        self.assertEqual(
+            {state["pid"]: Path(state["profile"]) for state in states},
+            {browser.pid: browser.path for browser in (dev, staging, sibling, other)},
+        )
         for key, profile in profiles.items():
             jar = profile / "Cookies"
             self.assertTrue(jar.is_file(), "the %s browser wrote its cookie jar" % key)
@@ -411,7 +419,8 @@ class LeaseSandboxTest(unittest.TestCase):
 
         # The task is open, the leases are unexpired and the processes are alive.
         dry = self.sandbox.gc(checkout="checkout-a", extra=["--dry-run"]).stdout
-        self.assertIn("Nothing to reclaim.", dry)
+        # The claim, not the punctuation: the sentence after it names what gc looked at.
+        self.assertIn("Nothing to reclaim", dry)
         self.sandbox.gc(checkout="checkout-a")
         self.assertTrue(services.listening(port), "the dev server still listens")
         self.assertTrue(services.alive(server.pid))
@@ -445,7 +454,7 @@ class LeaseSandboxTest(unittest.TestCase):
         )
         # Before expiry: nothing is due.
         dry = self.sandbox.gc(checkout="checkout-a", extra=["--dry-run"], now="2026-12-20T10:00:30Z")
-        self.assertIn("Nothing to reclaim.", dry.stdout)
+        self.assertIn("Nothing to reclaim", dry.stdout)
         # Two minutes later: the one-minute lease is due and released; the two-hour lease stays.
         at = "2026-12-20T10:02:00Z"
         dry = self.sandbox.gc(checkout="checkout-a", extra=["--dry-run"], now=at)

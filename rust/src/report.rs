@@ -33,7 +33,7 @@ pub static AUDIENCES: &[(&str, Audience)] = &[
             sections: &[
                 "**Conclusion** — what now works (or does not), in one sentence.",
                 "**Changes** — file by file: what and why; anything surprising in the diff.",
-                "**Proof** — the checks run and their evidence ids; what was *not* tested.",
+                "**Proof** — the checks run and their evidence ids; what was *not* tested. For material measurements, put the filled `harness report --pr` section in the PR and link it from the handoff and release notes.",
                 "**Watch out** — edge cases, follow-ups, things the next person must know.",
             ],
         },
@@ -61,7 +61,7 @@ pub static AUDIENCES: &[(&str, Audience)] = &[
             sections: &[
                 "**Conclusion** — safe to ship or not, and the condition if conditional.",
                 "**Compatibility** — backward and forward: data, APIs, clients, configuration, rollout order.",
-                "**Coverage** — unit, integration, API, end to end: what each proved, with evidence ids.",
+                "**Coverage** — unit, integration, API, end to end: what each proved, with evidence ids. Link the PR's Before / After measurements and limits.",
                 "**Failure and rollback** — how it fails, how it is noticed, how it is undone.",
             ],
         },
@@ -269,6 +269,110 @@ pub struct Facts {
     pub change: Option<String>,
     /// What was decided, assumed and changed on the way, a line each.
     pub record: Vec<String>,
+}
+
+/// Keep the results searchable even after the checkout or a local log disappears.
+pub const PR_MEASUREMENTS: &str = "## Before / After
+
+- Metric: <what was measured>
+- Unit: <unit of both values>
+- Before: <value, or unavailable with a reason and no gain claim>
+- After: <measured value>
+- Reproduce: <command or procedure, workload, environment and repetitions>
+- Evidence: <revisions and results or durable source>
+- Limits: <scope, variability and what was not tested>";
+
+/// A structural check only. Comparability and the figures themselves need a reviewer.
+pub fn lint_measurements(text: &str) -> Vec<String> {
+    static COMMENTS: OnceLock<Regex> = OnceLock::new();
+    let prose = strip_fences(text);
+    let prose = COMMENTS
+        .get_or_init(|| Regex::new(r"(?s)<!--.*?(?:-->|\z)").expect("HTML comments"))
+        .replace_all(&prose, "");
+    let multiple = prose
+        .lines()
+        .filter(|line| line.trim() == "## Before / After")
+        .count()
+        > 1;
+    let mut lines = prose.lines().map(str::trim).peekable();
+    let mut problems = Vec::new();
+    let mut count = 0;
+    while lines.any(|line| line == "## Before / After") {
+        count += 1;
+        let section = std::iter::from_fn(|| {
+            let line = *lines.peek()?;
+            if line.starts_with("## ") || line.starts_with("# ") {
+                return None;
+            }
+            lines.next()
+        });
+        let section = section.collect::<Vec<_>>().join("\n");
+        // A PR with one observation may put a gain claim in the summary. With
+        // several metrics, each comparison belongs to its own section.
+        for issue in measurement_problems(&section, if multiple { &section } else { &prose }) {
+            problems.push(format!("Before / After {count}: {issue}"));
+        }
+    }
+    if count == 0 {
+        problems.push("missing ## Before / After (print it with `harness report --pr`)".into());
+    }
+    problems
+}
+
+fn measurement_problems(section: &str, claim: &str) -> Vec<String> {
+    static GAIN: OnceLock<Regex> = OnceLock::new();
+    static LOCAL: OnceLock<Regex> = OnceLock::new();
+    let gain = GAIN.get_or_init(|| {
+        Regex::new(concat!(
+            r"(?i)(?:faster|slower|cheaper|reduced?|improved?|saved?|gain|lower|down|up by|提升|减少|下降|缩短|加速|提速|降低|提高|快了)[^\n]{0,32}\d\s*(?:%|％|x\b|×|倍)",
+            r"|\d\s*(?:%|％|x|×|倍)\s*(?:faster|slower|cheaper|reduction|gain|improvement|less|lower|提升|减少|加速)"
+        )).expect("quantified comparison")
+    });
+    let local = LOCAL.get_or_init(|| {
+        Regex::new(r"(?i)^(?:[\s`,、;/]+|E-[a-z0-9-]+|(?:see )?chat(?: only)?|聊天(?:记录)?|(?:/tmp/|/private/tmp/|/var/folders/|file:|~/)\S+)+$")
+            .expect("nonportable evidence")
+    });
+    let fields: Vec<_> = section
+        .lines()
+        .filter_map(|line| line.strip_prefix("- ")?.split_once(':'))
+        .map(|(name, value)| (name, value.trim()))
+        .collect();
+    let mut problems = Vec::new();
+    for field in PR_MEASUREMENTS.lines().filter_map(|line| {
+        line.strip_prefix("- ")?
+            .split_once(':')
+            .map(|(name, _)| name)
+    }) {
+        let values: Vec<_> = fields
+            .iter()
+            .filter_map(|&(key, value)| (key == field).then_some(value))
+            .collect();
+        let [value] = values.as_slice() else {
+            problems.push(format!("expected one `{field}` line"));
+            continue;
+        };
+        let value = value.trim_matches('`').trim();
+        if value.is_empty()
+            || value.starts_with('<')
+            || matches!(value, "-" | "..." | "N/A" | "TBD")
+        {
+            problems.push(format!("fill in `{field}`"));
+        } else if field == "Before" && value.starts_with("unavailable") {
+            let reason = value
+                .trim_start_matches("unavailable")
+                .trim_matches([' ', '-', '—', ':']);
+            if reason.is_empty() || reason.contains(['%', '％']) || gain.is_match(claim) {
+                problems.push("say why Before is unavailable and make no gain claim".into());
+            }
+        } else if matches!(field, "Before" | "After") && !value.chars().any(|c| c.is_numeric()) {
+            problems.push(format!("give the measured number for `{field}`"));
+        } else if field == "Evidence" && local.is_match(value) {
+            problems.push(
+                "include the result and source in the PR alongside any local references".into(),
+            );
+        }
+    }
+    problems
 }
 
 /// The shape of a report for one audience, pre-filled with the facts on record.
@@ -710,6 +814,54 @@ fn readable_identifiers() {
     }
 }
 
+/// Only these presentation issues can be advisory. A new check blocks by default.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Finding {
+    Identifier(String),
+    MissingHighlight(String),
+    IntroductoryLead(String),
+    MissingSection(String),
+    Required(String),
+}
+
+impl Finding {
+    pub(crate) fn presentation(&self) -> bool {
+        matches!(self, Self::MissingHighlight(_) | Self::IntroductoryLead(_) | Self::MissingSection(_))
+    }
+
+    pub(crate) fn message(self) -> String {
+        match self {
+            Self::Identifier(s) | Self::MissingHighlight(s) | Self::IntroductoryLead(s)
+            | Self::MissingSection(s) | Self::Required(s) => s,
+        }
+    }
+}
+
+/// Exact repeated prose only. Keep numbers, punctuation and negations intact.
+/// Never persist the text, the set or a fingerprint. None means unmeasured.
+pub(crate) fn repeated_width(text: &str) -> Option<usize> {
+    if text.len() > 65_536 {
+        return None;
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut repeated = 0;
+    let prose = strip_fences(text);
+    for block in paragraph_breaks().split(&prose) {
+        let paragraph = block.trim();
+        if paragraph.chars().take(16).count() < 16 || paragraph.lines().any(|line| {
+            let line = line.trim_start();
+            line.starts_with('#') || line.contains('|') || structured().is_match(line)
+                || rule_line().is_match(line)
+        }) {
+            continue;
+        }
+        if !seen.insert(paragraph) {
+            repeated += width(paragraph);
+        }
+    }
+    Some(repeated)
+}
+
 /// Problems with the shape of a report; empty when it is a pyramid. `cfg` or `budget` left out fall
 /// back to the engineer's settings (and the built-in zeros), as the Python's `or` chains do.
 pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Result<Vec<String>> {
@@ -721,12 +873,16 @@ pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Resu
             &loaded
         }
     };
+    Ok(findings(text, cfg, budget).into_iter().map(Finding::message).collect())
+}
+
+pub(crate) fn findings(text: &str, cfg: &ReportConfig, budget: Option<i64>) -> Vec<Finding> {
     let mut problems = Vec::new();
     let body = text.trim();
     if body.is_empty() {
-        return Ok(vec!["the report is empty".to_string()]);
+        return vec![Finding::Required("the report is empty".to_string())];
     }
-    problems.extend(identifier_problems(body));
+    problems.extend(identifier_problems(body).into_iter().map(Finding::Identifier));
     let prose = strip_fences(body);
     let lead = lead_of(&prose);
     let lead_max = if cfg.lead_max_chars != 0 {
@@ -735,28 +891,27 @@ pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Resu
         200
     };
     if lead.is_empty() {
-        problems.push("there is no opening paragraph: start with the conclusion".to_string());
+        problems.push(Finding::Required("there is no opening paragraph: start with the conclusion".to_string()));
     } else {
         if width(&lead) as i64 > lead_max {
-            problems.push(format!(
+            problems.push(Finding::Required(format!(
                 "the opening paragraph is {} characters; the conclusion must fit in {} — say the outcome \
                  first, move the detail below",
                 width(&lead),
                 lead_max
-            ));
+            )));
         }
         if lead.trim_end().ends_with(':') || lead.trim_end().ends_with('：') {
-            problems.push(
+            problems.push(Finding::IntroductoryLead(
                 "the opening paragraph introduces instead of concluding (it ends with a colon): state the outcome"
-                    .to_string(),
-            );
+                    .to_string()));
         }
         if cfg.check_hedging {
             if let Some(found) = hedge().find(&lead) {
-                problems.push(format!(
+                problems.push(Finding::Required(format!(
                     "the opening conclusion hedges (\"{}\"): state verified facts directly and list anything unverified separately",
                     found.as_str()
-                ));
+                )));
             }
         }
     }
@@ -779,10 +934,10 @@ pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Resu
         }
         let length = width(&kept.join("\n")) as i64;
         if length > paragraph_max {
-            problems.push(format!(
+            problems.push(Finding::Required(format!(
                 "a paragraph runs {} characters; a layer is at most {} — split it, one idea per paragraph",
                 length, paragraph_max
-            ));
+            )));
         }
     }
     let total_max = budget
@@ -794,11 +949,11 @@ pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Resu
         })
         .unwrap_or(6000);
     if width(&prose) as i64 > total_max {
-        problems.push(format!(
+        problems.push(Finding::Required(format!(
             "the report is {} characters; the budget is {} — cut narration, keep conclusions and evidence",
             width(&prose),
             total_max
-        ));
+        )));
     }
     let highlights = bold().find_iter(&prose).count() as i64;
     let most = if cfg.max_highlights != 0 {
@@ -807,17 +962,17 @@ pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Resu
         5
     };
     if highlights == 0 {
-        problems.push(format!(
+        problems.push(Finding::MissingHighlight(format!(
             "no key point is marked: put the 1–{} things the reader must not miss in **bold**",
             most
-        ));
+        )));
     } else if highlights > most {
-        problems.push(format!(
+        problems.push(Finding::Required(format!(
             "{} things are in bold; when everything is a key point nothing is — keep at most {}",
             highlights, most
-        ));
+        )));
     }
-    Ok(problems)
+    problems
 }
 
 #[cfg(test)]
@@ -826,10 +981,23 @@ mod tests {
     use crate::testutil::Env;
     use crate::util::TempDir;
 
+    #[test]
+    fn repeated_prose_excludes_structure_and_keeps_meaningful_differences() {
+        let a = "预发环境已经更新，生产环境仍未更新。";
+        let b = "预发环境已经更新，生产环境也已更新。";
+        assert_eq!(repeated_width(&[a, b, a, a].join("\n\n")), Some(2 * width(a)));
+        for item in [format!("> {a}"), format!("1. {a}"), format!("| {a} |"), format!("- {a}"),
+                     format!("~~~\n{a}\n~~~"), format!("# {a}"), "Short.".to_string()] {
+            assert_eq!(repeated_width(&format!("{item}\n\n{item}")), Some(0), "{item}");
+        }
+        assert_eq!(repeated_width(&"x".repeat(65537)), None);
+    }
+
     fn limits() -> ReportConfig {
         ReportConfig {
             audience: String::new(),
             enforce_on_stop: true,
+            advisory_reply_style: false,
             lint_over_chars: 800,
             lead_max_chars: 60,
             max_chars: 300,

@@ -11,6 +11,7 @@ from pathlib import Path
 ask = argparse.ArgumentParser()
 ask.add_argument("binaries", nargs="+")
 ask.add_argument("--runs", type=int, default=100)
+ask.add_argument("--hook", action="append", default=[], help="another command to put to the hook")
 args = ask.parse_args()
 
 cases = json.loads((Path(__file__).resolve().parents[2] / "rust/tests/golden/cases/report.json").read_text())
@@ -21,14 +22,17 @@ with tempfile.TemporaryDirectory() as home:
     env = {"HOME": home, "HARNESS_HOME": f"{home}/h", "PATH": "/usr/bin:/bin", "TZ": "UTC", "LANG": "en_US.UTF-8"}
     work = f"{home}/w"
     subprocess.run(["git", "init", "-q", work], env=env, check=True)
-    event = {"session_id": "s", "cwd": work, "hook_event_name": "PreToolUse", "tool_name": "Bash",
-             "tool_input": {"command": "ls -la"}}
+    def event(command):
+        return json.dumps({"session_id": "s", "cwd": work, "hook_event_name": "PreToolUse", "tool_name": "Bash",
+                           "tool_input": {"command": command}})
     commands = {
         "version": (["version"], ""),
         "report lint": (["report", "lint", "-", "--for", "lead"], draft),
         "auth check": (["auth", "check", "--", "git", "push", "--force", "origin", "main"], ""),
-        "hook pre-tool": (["hook", "pre-tool", "--agent", "claude"], json.dumps(event)),
+        "hook pre-tool": (["hook", "pre-tool", "--agent", "claude"], event("ls -la")),
     }
+    for command in args.hook:
+        commands[command[:14]] = (commands["hook pre-tool"][0], event(command))
     arms = {("true", ""): (["/usr/bin/true"], ""), ("git rev-parse", ""): (["git", "rev-parse", "--show-toplevel"], "")}
     for name, (argv, stdin) in commands.items():
         for i, binary in enumerate(args.binaries):

@@ -14,7 +14,7 @@ Plain-language table in `docs/design-brief.md` under **Poteto gaps**. Cursor sup
 | `decisions` | `decisions.tsv` beside the task; keep/discard/pending; `resolve`; `problems` + `show_work` |
 | `intake` | goal + done + evidence → draft (playbook match, DoD/checks); `commit` → `tasks::create` |
 | `comments` | Comment Sicko scanner: restating comments vs decision comments |
-| `formal` | `.harness/formal/<name>/` skeleton; `check` calls `tlc` when present; `suggested` heuristic |
+| `formal` | `.harness/formal/<name>/` model + broken variant + config; `check` runs `tlc` on both and passes only when the model holds and the broken variant violates a property; `suggested` whole-word heuristic |
 | `interrogate` | read-only review; mouth-only challenges dropped; failing evidence required |
 | `correct` | `replay` / `prove_then_promote` — check must fail on bad commit, pass on good, then promote |
 | `rsi` | candidates + bad/good evidence only; `adopt` via correct or owner-decision |

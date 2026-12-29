@@ -4,7 +4,7 @@ use crate::util;
 use regex::Regex;
 use std::sync::LazyLock;
 
-pub(crate) const ADVICE: &str = "Check the challenged assumption against evidence. Explain why and its impact. If wrong, fix and verify within scope now. If right, show why. A question alone authorizes no change. For confirmed task feedback, triage with --scope task --note covering the constraint and a regression check.";
+pub(crate) const ADVICE: &str = "Check the challenged assumption against evidence. Explain why and its impact. If wrong, fix and verify within scope now. If right, show why. A question alone authorizes no change. For confirmed task feedback, triage with --scope task --note covering the constraint. Bind an executable regression with harness dod add <text> --from M-n --check <command>. Never claim a test ran without its passing receipt.";
 
 pub(crate) fn challenged(text: &str) -> bool {
     static CUE: LazyLock<Regex> = LazyLock::new(|| {
@@ -33,23 +33,94 @@ pub(crate) fn challenged(text: &str) -> bool {
     })
 }
 
-/// Surface only a triaged note. Later changes, decisions or stops retire the hint.
-/// No separate ledger and no replay of the user's raw message.
-pub(crate) fn reminder(messages: &[Message], task: &str) -> Option<String> {
-    let last = messages.iter().rev().find(|m| {
-        !task.is_empty()
-            && m.task == task
-            && matches!(m.kind.as_str(), "feedback" | "change" | "decision" | "stop")
-            && m.scope != "personal"
-    })?;
-    if last.kind != "feedback" || last.scope != "task" || last.note.trim().is_empty() {
+/// Only an explicit human withdrawal naming this message can retire the correction.
+/// Classifications, notes and pasted examples are insufficient on their own.
+fn withdrawal(m: &Message) -> Option<&str> {
+    if m.source.is_empty()
+        || m.source == "manual"
+        || m.scope == "personal"
+        || !matches!(m.kind.as_str(), "change" | "decision")
+    {
         return None;
     }
-    Some(format!(
-        "Task feedback ({}). Recheck if still applicable: {}",
-        last.id,
-        util::one_line(&last.note, 180)
-    ))
+    static WITHDRAW: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+            r"(?i)^(?:请?(?:明确)?撤销[ \t]*|(?:please )?(?:withdraw|revoke) )(M-[0-9]+)[.!。！]?$",
+        )
+        .unwrap()
+    });
+    Some(WITHDRAW.captures(m.text.trim())?.get(1)?.as_str())
+}
+
+pub(crate) fn confirmed(m: &Message, task: &str) -> bool {
+    !task.is_empty()
+        && m.task == task
+        && m.kind == "feedback"
+        && m.scope == "task"
+        && !m.note.trim().is_empty()
+}
+
+/// Require both records in arrival order. Missing inbox data must never disable a check.
+pub(crate) fn withdrawn(messages: &[Message], task: &str, id: &str) -> bool {
+    let Some(i) = messages
+        .iter()
+        .position(|m| m.id == id && confirmed(m, task))
+    else {
+        return false;
+    };
+    messages[i + 1..]
+        .iter()
+        .any(|m| m.task == task && withdrawal(m) == Some(id))
+}
+
+pub(crate) fn reminder(messages: &[Message], task: &str) -> Option<String> {
+    let mut retired = std::collections::HashSet::new();
+    let mut active = Vec::new();
+    for m in messages.iter().rev().filter(|m| m.task == task) {
+        if let Some(id) = withdrawal(m) {
+            retired.insert(id);
+        }
+        if confirmed(m, task) && !retired.contains(m.id.as_str()) {
+            active.push(m);
+        }
+    }
+    if active.is_empty() {
+        return None;
+    }
+    let mut lines: Vec<_> = active
+        .iter()
+        .take(3)
+        .map(|m| format!("Task feedback ({}): {}", m.id, util::one_line(&m.note, 180)))
+        .collect();
+    if active.len() > 3 {
+        lines.push(format!(
+            "{} more active corrections in the task inbox.",
+            active.len() - 3
+        ));
+    }
+    lines.push("A proposal or feasibility question changes nothing. Preserve the counterexample. Only a direct human withdrawal (withdraw M-n) retires it. Cite the passing check receipt before claiming verification.".into());
+    Some(lines.join(" "))
+}
+
+/// A cached pass from a different task, or superseded by a failure, cannot discharge the check.
+pub(crate) fn latest(project: &crate::paths::Project, task: &str, command: &str, id: &str) -> bool {
+    let key = util::one_line(command, 160);
+    crate::evidence::entries(project, 0, task)
+        .iter()
+        .rev()
+        .find(|entry| entry["command"].as_str() == Some(key.as_str()))
+        .is_some_and(|entry| entry["id"].as_str() == Some(id) && entry["exit_code"] == 0)
+}
+
+pub(crate) fn origin(item: &crate::tasks::Item) -> Option<&str> {
+    item.rest.get("correction_from")?.as_str()
+}
+
+pub(crate) fn protects(task: &crate::tasks::Task, item: &crate::tasks::Item) -> bool {
+    origin(item).is_some_and(|id| {
+        let project = crate::paths::Project::new(std::path::Path::new(&task.root));
+        !withdrawn(&crate::inbox::messages(&project), &task.id, id)
+    })
 }
 
 #[cfg(test)]
@@ -80,8 +151,55 @@ mod tests {
     }
 
     #[test]
+    fn only_a_direct_withdrawal_retires_the_named_feedback() {
+        let mut messages: Vec<Message> = ["M-1", "M-2"]
+            .into_iter()
+            .map(|id| Message {
+                id: id.into(),
+                task: "t".into(),
+                scope: "task".into(),
+                kind: "feedback".into(),
+                note: format!("retain {id}"),
+                ..Default::default()
+            })
+            .collect();
+        for (source, text) in [
+            ("manual", "withdraw M-1"),
+            ("codex", "withdraw M-1?"),
+            ("codex", "撤销 M-1 可以吗？"),
+            ("codex", "> withdraw M-1"),
+            ("codex", "check whether we can withdraw M-1"),
+            ("codex", "withdraw M-10"),
+        ] {
+            messages.push(Message {
+                id: "M-3".into(),
+                task: "t".into(),
+                kind: "change".into(),
+                source: source.into(),
+                text: text.into(),
+                ..Default::default()
+            });
+            assert!(!withdrawn(&messages, "t", "M-1"), "{text}");
+            messages.pop();
+        }
+        messages.push(Message {
+            id: "M-4".into(),
+            task: "t".into(),
+            kind: "decision".into(),
+            source: "codex".into(),
+            text: "withdraw M-1".into(),
+            ..Default::default()
+        });
+        let shown = reminder(&messages, "t").unwrap();
+        assert!(!shown.contains("retain M-1") && shown.contains("retain M-2"));
+        let (recalled, _) = crate::inbox::recall(&messages, "t", 3);
+        assert!(!recalled.iter().any(|m| m.id == "M-1"));
+    }
+
+    #[test]
     fn reminders_are_scoped_and_can_be_superseded() {
         let note = Message {
+            id: "M-1".into(),
             kind: "feedback".into(),
             scope: "task".into(),
             task: "t".into(),
@@ -98,6 +216,9 @@ mod tests {
         });
         assert!(!reminder(&messages, "t").unwrap().contains("private"));
         messages.push(Message {
+            id: "M-2".into(),
+            source: "codex".into(),
+            text: "撤销 M-1".into(),
             kind: "decision".into(),
             ..note
         });

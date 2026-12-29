@@ -4,14 +4,14 @@
 
 | | |
 |---|---|
-| 状态 | **部分** |
+| 状态 | **已建成** |
 | 版本 | 0.2（循环），0.5（把 golden 语料作为测量之一） |
 | 跟踪 | [#259](https://github.com/Danceiny/harness/issues/259)，路线图 [#14](https://github.com/Danceiny/harness/issues/14) |
 | 核对基准 | `0491cb0`，2026-12-24 |
 
-**从发现信号到保留检查，这条循环已经跑通：没有测量、没有人批准，什么都不会留下。还缺一项测量：改 harness 自身时，
-没有用 golden 语料回放。** 语料里录了 524 个用例，记录程序实际输出什么。现在它们只在测试套件里跑，候选的作者可能漏跑，
-而最后做决定的独立复验并不跑它们。
+**从发现信号到保留检查，这条循环已经跑通：没有测量、没有人批准，什么都不会留下。改 harness 自身时，
+由复验方用基线提交的 golden 语料回放，而不是靠作者的测试运行。** 语料里录了 527 个用例，记录程序实际输出什么；
+`harness rsi reverify` 把它们全部对候选二进制回放，候选没有声明的变化一律拒绝。
 
 ## 需求与范围
 
@@ -26,23 +26,27 @@
 
 - **感知。** `harness evolve list` 不调用模型，读取四类信号：手工修复、因同一项被拒两次的停止、听到两次的纠正、被退回的断言。
   `harness evolve queue` 把它们和上游版本变化一起排序。记录支撑不了的估计写 `unknown`。
-- **验证。** `harness evolve replay` 在临时工作树里，分别对失败和通过那次运行的提交执行检查。`--quiet` 可以再加几个检查应当保持安静的提交，
-  但不是必填。`harness evolve settle` 在本机测量手工修复，顺序是检查、修复、再检查、再修复。
-- **保留或回退。** `harness evolve keep` 会重新测量，拒绝没有验证通过的检查，然后提交申请等人批准。
+- **验证。** `harness evolve replay` 在临时工作树里，分别对失败和通过那次运行的提交执行检查。`--quiet` 再加几个检查应当保持安静的提交。
+  `harness evolve settle` 在本机测量手工修复，顺序是检查、修复、再检查、再修复。
+- **保留或回退。** `harness evolve keep` 会重新测量，拒绝没有验证通过的检查，然后提交申请等人批准。保留合约检查时，
+  必须至少有一个检查应当保持安静的 `--quiet` 提交，或用 `--no-quiet "<原因>"` 说明为什么没有；这个原因会随保留一起记入 journal。
   `harness evolve revert` 记住对应的证据，同一信号不会再提一次。
 - **修改 harness 源码**要以候选的形式提交。`harness rsi reverify` 构建新旧两个程序，在隐藏用例上对跑，结论是接受、拒绝或证据不足。
-  候选不能改 `rust/tests/**`，所以改不了语料。但也没有任何环节去跑语料。
+  它还会从基线提交导出 `rust/tests/golden/` 语料（用 `git archive` 从 `source.base_sha` 导出，绝不读候选的副本），
+  对候选二进制（或用 `--candidate-bin` 指定的外部程序）回放每个用例。候选在 `source.expected_changes`（用例 id 或 glob）里
+  声明预期会变的用例：变了却没声明、声明了却没变，都判拒绝并列出用例 id；有用例没跑到，结论是证据不足；
+  全部对上，判定仍由测量决定。候选不能改 `rust/tests/**`，所以改不了语料。
 
 ### 目标方案
 
 ```text
-源码候选 -> 构建新旧两个程序 -> 隐藏用例（已有）
-                          -> 基线提交里的 golden 语料（新增）
+源码候选 -> 构建新旧两个程序 -> 隐藏用例
+                          -> 基线提交里的 golden 语料
 ```
 
 1. 语料、录制结果和“有意的差异”清单都取自基线提交，不用候选自带的版本。
-2. 候选要写明打算改变哪些用例。写了却没变，或者变了却没写，都判为拒绝，并打印用例 id 和前后输出。
-3. 报告列出四个数：未变、按声明改变、未声明却改变、没跑到。只要有用例没跑到，结论就是证据不足，不能是接受。
+2. 候选要写明打算改变哪些用例。写了却没变，或者变了却没写，都判为拒绝，并打印用例 id。
+3. 报告列出这些数：未变、按声明改变、未声明却改变、声明了却没变、没跑到。只要有用例没跑到，结论就是证据不足，不能是接受。
 
 ### 决定与备选
 
@@ -71,13 +75,16 @@
 | 独立复验 | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `reverify`、`screen_candidate`、`proposer_summary` |
 | 是什么撑住判定 | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `backing`、`Binding`、`accepted_report` |
 | 是哪一种证据库撑住的 | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `Store`、`measure_store`、`probe_write` |
-| 语料 | [golden.rs](../../rust/tests/golden.rs) | `replay_case`、`HARNESS_GOLDEN_ACCEPT` |
+| 语料引擎（库） | [golden.rs](../../rust/src/golden.rs) | `replay_corpus`、`replay_corpus_with`、`CaseStatus`、`CorpusRun` |
+| 语料测试垫片 | [support/mod.rs](../../rust/tests/support/mod.rs)、[golden.rs](../../rust/tests/golden.rs) | `run_case`、`record_in` |
+| 复验里的语料回放 | [rsi_reverify.rs](../../rust/src/rsi_reverify.rs) | `export_base_golden`、`replay_golden`、`apply_golden`、`CorpusReport` |
+| 声明预期变化 | [rsi.rs](../../rust/src/rsi.rs) | `expected_changes`、`Source` |
+| 保留检查的安静提交 | [evolve/mod.rs](../../rust/src/evolve/mod.rs) | `quiet_requirement`、`keep_with_quiet_note` |
 
 ### 剩余工作
 
-1. 让语料能对外部指定的程序运行。现在测试只认 Cargo 在旁边构建的那个。完成标准：用这种方式调用时，基线语料在基线程序上全部通过。
-2. 在复验里加上语料步骤和用例声明清单。完成标准：下面的用例全部通过。
-3. 保留合约检查时，要求给出一个应当保持安静的提交，或说明为什么没有。完成标准：只在一个好提交上通过、在别处都失败的检查，不会悄悄留下。
+三项都已落地：语料能对外部指定的程序运行（`--candidate-bin`，或从候选树构建的候选二进制）；基线提交的语料和
+`source.expected_changes` 已纳入 `rsi reverify`；`evolve keep` 在没有 `--quiet` 提交时要求 `--no-quiet` 说明原因。
 
 ## 评测
 
@@ -130,6 +137,10 @@
 可写目录（被拒）。拦不住什么同样是测出来的：提案方自己写完、事后连同上一层目录一起冻上的证据库会被采用——`chmod`
 要的是所有权，不是写权限——闸门会同时打印该证据库属于它自己运行所用的那个用户。以 uid 0 运行时没有任何 mode 能挡住
 写入，于是每个证据库都读作可写。仍未通过 `experiments/rsi-011/run.sh` 重跑。
+
+2026-12-28 在 macOS 上，基于 `528a38f5` 加上本次改动：新增的 `rsi_reverify` 测试通过（沉默变化被接受；未声明的变化被拒并点名
+`demo/hello`；声明了却没变被拒并点名 `demo/version`；用例没跑到判证据不足；`--candidate-bin` 指定的外部程序就是语料回放的对象），
+`evolve` 单元测试和 golden 测试垫片也通过。本机没有跑完整的 `make verify`。
 
 以往结果，各有局限：
 

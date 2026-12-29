@@ -77,7 +77,7 @@ comments ([M15](M15-comment-sicko.md)).
 | Another session looks at loosened checks | [loosened.rs](../../rust/src/loosened.rs) | `look`, `found` |
 | Adversarial report by layer | [interrogate.rs](../../rust/src/interrogate.rs) | `gate_problems_for`, `none_found` |
 | Claims that need evidence | [claims.rs](../../rust/src/claims.rs) | `SAYS`, `problems` |
-| The method | [coding.md](../../rust/data/playbooks/coding.md) | `No numbers, no performance claim` |
+| The method | [coding.md](../../rust/data/playbooks/coding.md) | `Without a comparable baseline, give the observation and the reason, never a gain` |
 
 ### What is left
 

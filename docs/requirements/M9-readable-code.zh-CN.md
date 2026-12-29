@@ -68,7 +68,7 @@
 | 放宽检查时由另一个会话查看 | [loosened.rs](../../rust/src/loosened.rs) | `look`、`found` |
 | 按层级要求的对抗性评审报告 | [interrogate.rs](../../rust/src/interrogate.rs) | `gate_problems_for`、`none_found` |
 | 需要证据的结论 | [claims.rs](../../rust/src/claims.rs) | `SAYS`、`problems` |
-| 方法 | [coding.md](../../rust/data/playbooks/coding.md) | `No numbers, no performance claim` |
+| 方法 | [coding.md](../../rust/data/playbooks/coding.md) | `Without a comparable baseline, give the observation and the reason, never a gain` |
 
 ### 剩余工作
 

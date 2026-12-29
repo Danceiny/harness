@@ -238,7 +238,7 @@ that declares no level is verified as before.
 A project can make an engineer stricter. It cannot grant authority: a project rule with `decision = "allow"`
 is ignored and reported. And it cannot quietly loosen itself: the engineer remembers the contract it accepted
 for each checkout, and a change that weakens it — another `verify` command, a check or tripwire removed, an
-operation's approval dropped, a generic item switched off — is a question for the human, not in force until they say yes
+owner area removed or changed, an operation's approval dropped, a generic item switched off — is a question for the human, not in force until they say yes
 (→ [the project contract](authorization.md#the-project-contract)).
 
 ## Task
@@ -340,6 +340,11 @@ names its workspace root (`Task::root`). A home that still has the old single `t
 that record resolves only for the checkout the task it names belongs to, or for the main checkout when it
 cannot be attributed, and is never trusted by a linked worktree.
 
+Which checkout a directory is in, harness reads from git's own files, so a git that is slow to answer changes
+nothing. Where that cannot be told, a command ends with exit code 1 and
+`cannot tell which checkout … Nothing was done.`: run it again once git answers. In a hook, an ordinary
+action goes on, one that needs approval is refused, and so is a stop.
+
 **A task is put down on the human's word.** The stop gate holds an agent to the task in hand, so pausing it,
 cancelling it or switching to another must not be a way out. Each needs the human — at their own terminal,
 or by the agent naming the message in which they said so:
@@ -380,10 +385,13 @@ not on this machine), and refuses to overwrite an existing task id or evidence w
 content.
 
 **Dynamic granularity:** one parent task can spawn unlimited **forks** (`harness task fork`) for
-side threads while it is open; each fork closes with its own DoD and **writebacks** into the parent's
-handoff. After the parent is **done**, unlimited **inquiries** (`harness task inquire`) answer
-later questions; each answer is archived on the parent and becomes **context for the next ask**. →
-[task lineage](task-lineage.md).
+side threads while it is open; forks can wait for sibling forks (`--after`, cycles refused), each fork
+closes with its own DoD and **writebacks** into the parent's handoff, and the parent cannot close while
+any fork is unsettled (its `forks` item names each open fork; a fork cancelled with a written reason
+settles). A fork taken up in another checkout binds to it and is checked there; `harness task export
+--with-forks` carries unfinished forks. After the parent is **done**, unlimited **inquiries** (`harness
+task inquire`) answer later questions; each answer is archived on the parent and becomes **context for
+the next ask**. → [task lineage](task-lineage.md).
 
 ## Definition of Done
 
@@ -484,11 +492,11 @@ is refused once, naming the next one (`[stop] advance_queue`). A project file or
 read is itself a reason to refuse — a gate that cannot see does not open — and if the gate itself crashes it
 still holds, then hands the task to the human.
 
-**"Done, except…" is not done.** A final message that claims an outcome and lists what is still left
-("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet) is refused once:
-the leftover has to become structured — blocked on the task (`harness task block --reason "…" --need "…"
---ask <id>`, with `harness ask add` and `harness ask send` first when somebody else must act), a task of its
-own (`harness task new`), or the completion claim dropped. The same wording of a claim is refused once for missing evidence; the later ones
+**A list of what is left is work to do.** A final message that lists open items ("TODO", "遗留", "待办",
+"remaining", "pending", "follow-up") is refused until they are done. An unlabeled bullet counts beside a
+claim of an outcome. An item may stay only when its line cites a blocked task (`harness task block --reason
+"…" --need "…" --why-human "…" --ask <id>`, after `harness ask add` and `harness ask send`) or a pending
+request. The same wording of a claim is refused once for missing evidence; the later ones
 are counted for the record.
 
 **No task is no escape hatch.** In an initialized repository, a session with no task in hand (harness
@@ -509,9 +517,10 @@ harness evidence show E-20260301-9d8892
 ```
 
 Each record holds the command, working directory, exit code, duration, the full output, the commit and
-branch, and any files named with `--artifact`. Records are kept for at least 90 days — the floor cannot be
-configured away — and `harness gc` removes older ones. Session transcripts are kept alongside when the agent
-tool hands them over.
+branch, and any files named with `--artifact` or matched by the project's `[evidence] artifacts`
+declaration and written during the run. Records are kept for at least 100 days — the floor cannot be
+configured away; a smaller number, including one written as 90, is raised to 100 and the file says so —
+and `harness gc` removes older ones. Session transcripts are kept alongside when the agent tool hands them over.
 
 The Definition of Done and the closing record refer to evidence by id, so "it passed" can always be opened.
 
@@ -614,7 +623,7 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 | `task` | New work | `harness task new "<title>" --from M-7 …` (the message must name the task: `--from M-7` at creation, or `--task <id>`; without one, triage refuses and the message stays open) |
 | `change` | The definition of an existing task changed | Update its Definition of Done |
 | `question` | They want an answer | Answer it |
-| `decision` | They decided something that was open | Record it in the handoff |
+| `decision` | They decided something that was open | Record it in the handoff. With `--scope task` it holds for the whole task: it is shown first whenever the task is taken up, and in the brief |
 | `feedback` | How they want the work done | Choose `--scope personal`, `--scope task` or `--scope project` |
 | `stop` | Stop or switch | The task is paused and the agent may stop |
 | `other` | None of these | — |
@@ -741,6 +750,19 @@ harness lane limit 1                    # fewer at once from now on
 When the front session runs inside Orca, Orca makes the worktree and shows the lane in a terminal
 ([integrations](integrations.md#orca-and-cc-switch--coexist)).
 
+**Liveness, takeover after confirmed exit, alerts.** A lane that died or went quiet is only shown as
+interrupted on the next look; nothing alerts you while you are away. [`experiments/rec-08/`](../experiments/rec-08/README.md)
+holds the offline classifier and watchdog for the opposite: one execution instance is classified from real
+signals — pid liveness, the lane record's standing and update time, Claude Code's `result.is_error`, the exit
+code and the last progress moment — as normal completion, explicit error, process dead, no progress or still
+running. Delivery is proven only by a passed check, a recorded delivery or a `done` lane standing; a count of
+tool calls is not proof. A lost instance alerts once, and is handed to the next generation of the same work
+item only after the old process is confirmed ended, the backoff has elapsed and the generation budget has room;
+the previous round's record travels with it, and at most one generation may write. An unconfirmed exit, a live
+pid, a human stop or an exhausted budget escalates instead of preempting. The pure Rust mirror is
+`rust/src/liveness.rs`, checked against the Python model by `cargo test --test rec_08`; no product command
+changes.
+
 Because the task, the handoff and the Definition of Done are plain files — in the engineer home, moved as a
 portable bundle — the same task can be started by one tool on a laptop and finished by another in the cloud.
 
@@ -791,6 +813,20 @@ harness memory search deploy
 
 The most relevant memories appear in the session brief. With [OpenViking](integrations.md#openviking--bridge)
 configured, recall is semantic and new facts are sent there too.
+
+**Written down by itself.** Switched off until the human runs `harness memory auto on` in their own terminal. Then
+harness writes a **candidate** when a message is triaged as personal feedback (its `--note` if there is one, else the
+message), and when a check of the task or the project fails and later passes. No model is asked.
+
+```sh
+harness memory candidates           # what was written down, and where it was seen
+harness memory confirm C-1          # the human's word: now a memory or a lesson (an agent names it with --from M-n)
+harness memory drop C-1             # wrong: it is not proposed again
+```
+
+A candidate is a guess. The brief shows the two newest as unconfirmed. It never becomes a check and is never passed
+on. The same thing from another message or task confirms it by itself; one that does not come back within 30 days is
+no longer shown. Text over 300 characters, or that looks like a secret or personal data, is not kept.
 
 **Lessons** are the engineer's own mistakes. The first time, a lesson is a note. The second time
 (`harness lesson add --same L-1 …`) it is evidence that notes do not work, and it should stop being prose:
@@ -871,6 +907,8 @@ harness exchange leave
 - **Everything above works across machines too**, one `sync` on each side later: updating, taking back, and what
   `harness lesson shared`, `memory shared` and `playbook shared` say. They show the other machine as of its last sync.
 - **Nothing runs by itself.** Without a sync nothing goes over and nothing is taken back.
+- **Syncs on one machine take turns.** The second says that it waits for the first. Passing something on or taking it back
+  waits for neither.
 - **What was said yes to is what goes.** Changing your copy changes nothing there until you share it again.
 - **It leaves the machine.** Everybody who can read the repository can read it, and the repository's history keeps it
   after `withdraw`. What goes back to you is numbers: how often a lesson was noted again, tasks closed, pages opened.
@@ -902,6 +940,43 @@ harness skill shared                             # who installed it; `harness sk
 A lesson or memory of one project shows up where the project has the same id. This was tested with two homes on one
 Linux machine and a repository on its disk, not yet between real machines or through a hosting service.
 
+## Your own machines
+
+Two machines of one person can hold the same memory and lessons, with no server between them.
+
+```bash
+harness peer pair
+```
+
+shows a one-time code. In your own terminal on the other machine:
+
+```bash
+harness peer join ABCD-EFGH-JKLM-NPQR
+```
+
+Then, on each, `harness peer serve` keeps them the same while it runs; `harness peer sync` does it once, with a machine
+that is serving. `--at <address>` names a machine that is not found by itself. `harness peer list` shows them and
+`harness peer remove <id>` ends it.
+
+- **All memory and lessons go over, preferences included.** Skills, candidates, tasks, evidence and authorizations do
+  not. Pair only machines that are yours.
+- **The later change of a record wins**, a removal included, where *later* means by at least a whole second. A
+  memory records the second it was written in, not the millisecond, so two changes to one record inside the same
+  second are indistinguishable: both machines then keep the one whose text hashes higher. They still agree with
+  each other — which of the two they agree on is arbitrary, and is not who wrote last. A text that is replaced is
+  kept under `peers/replaced/`. A memory counts from when harness wrote it; a removal, and a file edited by hand,
+  from the first sync that sees it, and never from before the change it replaces — so a machine whose clock reads
+  earlier than its own records, one put right after running fast or back from a snapshot, does not lose later work
+  to earlier work. A record that claims a time in the future counts from when this machine first saw it.
+- **Who may.** Pairing, serving and removing are done by the human in their own terminal. An agent may run `sync` and
+  `list`, and may not write under `peers/`, where the keys are.
+- **The link.** Noise (`snow`), with each side's key fixed at pairing; the code is mixed into the pairing handshake and
+  is good for one machine, ten minutes and a few wrong tries. A machine that serves tells whoever asks on the local
+  network a random id and its port, no name.
+- **Limits.** Nothing starts `serve` for you. A sync carries at most 8 MiB. Removing a machine stops further syncs; it
+  cannot take back what that machine holds. Some networks and firewalls drop the question who is there: then use
+  `--at`. Tested with two homes on one Linux machine, not yet between two real machines.
+
 ## Leases and reclamation
 
 Agents start dev servers, create scratch directories, build worktrees and containers — and leave them.
@@ -920,8 +995,10 @@ session left running, for the task in hand, and tells the agent after the comman
 - a process whose environment carries the session's `HARNESS_SESSION` and that still runs under the agent or was
   left behind by its shell. One that made itself a daemon (a build server, `tmux`) may serve others: `harness lease
   list` shows it as unknown, and harness leaves it alone;
-- a container, when `docker run -d` printed its id and nothing else on the line could have. Compose, Podman and
-  remote engines are named as not registered;
+- a container, when `docker run -d` printed its id and nothing else on the line could have, or when `docker compose
+  up -d` started it: compose lists it in the project of the directory the command ran in, and the engine says it
+  was made there after the session began (a second after, since the start is written to the second). The
+  project's older containers stay. Podman and remote engines are named as not registered;
 - a worktree made by `git worktree add` in this session.
 
 **The end of the session gives them back.** The hook starts `harness gc --auto` in the background: it also takes
@@ -950,6 +1027,11 @@ start says so once and names the task whose registered things hold the most (`[r
 
 The `leases` item keeps a task open while it still holds something you registered, so cleaning up is part of done rather
 than a favour. `harness gc --dry-run` shows what would go.
+
+**What no lease covers.** `harness gc` also reads the worktree list of the checkout it stands in and names every
+worktree outside every lease — what it holds, and, when its directory is gone, that `git worktree prune` clears the
+record. It names them and stops: a worktree harness did not register may be another session's checkout, or the one you
+are in. Everything else nobody leased — a process, a container, a scratch tree — it still cannot see, and says so.
 
 A lease belongs to the task, the checkout (`root`) and — with `--env` — the environment it serves. A dev
 server on `:8080` in `dev` and one on `:8080` in `staging` are two leases, not one; a browser profile
@@ -987,11 +1069,13 @@ conclusion, shaped for who will read it:
 budget, and the few things the reader must not miss are marked — a few, not everything. With the stop hook
 installed, a long final message that buries its conclusion is sent back.
 
-Name the usual reader once, with `audience` under `[report]` in `engineer.toml`, and both checks use that reader's
-length and look for what they need: a lead's report says what is to be decided, or that nothing is. A refusal names the
-reader. One task for somebody else: `harness task edit --for quality`. One message: `For: quality` as its first line.
-Several readers get several files from `harness report --for lead,quality`; checked together, their numbers and open
-items have to agree.
+Set `audience` under `[report]` in `engineer.toml` to choose the usual reader and budget. The default still enforces report style and counts how often style alone would block an ordinary reply. Set `advisory_reply_style = true` under `[report]` to let ordinary replies omit bold emphasis or a default reader section, or introduce the answer with a colon. A factual answer to a lead need not say “no decision needed”. Length, hedging, identifier and evidence checks still apply.
+
+A task reader (`harness task edit --for quality`) or a first line such as `For: quality` still applies that reader's full checks to long replies. Short replies still need meaningful names for IDs. Several readers get several files from `harness report --for lead,quality`. Checked together, their numbers and open items have to agree.
+
+The journal's `turn.reply` counts reviews (`checks`), ordinary replies flagged only for style (`style_only`), and actual report refusals (`blocks`). It records the display widths of the final reply and its repeated prose (`final_width`, `repeated_width`). Missing or null means unmeasured. Each extra exact copy of a prose paragraph of at least 16 characters counts once. Above 64 KiB repetition is unmeasured. These counters store no text and cannot count intermediate messages shown by the host.
+
+Ordinary parked and done notifications skip a repeated status and message already accepted by the same channel (`notify.duplicate`). Failures can retry. Incidents, urgent work and approvals still go through. Acceptance does not imply a human read it. An unavailable receipt or lock can result in another delivery.
 
 ## The journal
 

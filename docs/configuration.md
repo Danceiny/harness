@@ -103,6 +103,17 @@ max_blocks_same_gaps = 10          # refusals against the same open items even w
 max_blocks_per_turn = 12           # refusals in one turn, whatever the reasons
 advance_queue = true               # nothing in hand but tasks waiting: refuse the stop once, naming the next task
 
+# --- the route checkpoint note (M3, #257) -------------------------------------------------------
+# A note, never a refusal: the post-tool-failure hook asks for a one-line `harness checkpoint -m`
+# when the same normalized command fails this many times in a row with no file edit in between,
+# or when the time since the last checkpoint exceeds this share of the time left at that checkpoint
+# (never less than min_minutes). A checkpoint resets both counters; one note per run, one per checkpoint.
+[route]
+enabled = true
+same_command_failures = 3    # consecutive failures of one command (whitespace-normalized, credentials redacted)
+checkpoint_fraction = 0.25   # share of the time left at the last checkpoint before the time note fires
+min_minutes = 30             # floor of that interval, in minutes
+
 # --- the human's messages --------------------------------------------------------------------
 [inbox]
 require_triage = true
@@ -110,9 +121,10 @@ max_chars = 4000             # a longer message is stored truncated
 
 # --- reports -----------------------------------------------------------------------------------
 [report]
-enforce_on_stop = true       # send back a final message that is not a pyramid (every time, until it fits)
+enforce_on_stop = true       # check the final reply
+advisory_reply_style = false # true counts ordinary reply style issues without requiring a rewrite
 audience = ""                # who usually reads the reports: lead, quality, programmer ...; empty: nobody in particular
-lint_over_chars = 800        # shorter answers are never linted
+lint_over_chars = 800        # short replies still need meaningful names for IDs
 lead_max_chars = 200         # the conclusion must fit in this; a paragraph below it may run to three of these
 max_chars = 6000
 max_highlights = 5           # bold key points: more than this and nothing is key
@@ -166,7 +178,7 @@ dry_run = false
 
 # --- evidence ----------------------------------------------------------------------------------
 [retention]
-evidence_days = 90           # 90 is the floor: a smaller number is raised to it
+evidence_days = 100          # 100 is the floor (three calendar months can last 92 days): a smaller number is raised to it
 
 # Optional: copy each finished evidence record off this machine (#181). Off while target is empty.
 # `dir:/path` writes a local directory; anything else is a shell command that gets the payload on stdin.
@@ -280,6 +292,14 @@ commands = "one"             # or any: every command of the task
 on = true
 days = 30
 megabytes = 5
+
+# Artifacts kept with a recorded gate or check run (#265). Each entry is a glob from the repository's
+# root (`**` spans directories, `*` stays inside one; `!` in front leaves files out again). After a gate
+# or check run, files matching one that were written during the run are kept with its record; files
+# already there before the run began are not. A file over 64 MB or a run over 256 MB in total is
+# listed in `artifacts_not_kept` with the reason. Taking a path off the list asks the human first.
+[evidence]
+artifacts = ["dist/**", "reports/report.html", "!dist/tmp/**"]
 
 # Change freeze windows: during them standing grants do not count and a matching action asks again
 # or is refused, with the reason and the end time. Removing or loosening an accepted window asks.
@@ -419,6 +439,7 @@ message = "chore(harness): {action} {task} — {summary}"
 [core]
 path = ["src/trade/service/**/*.go"]                  # the paths whose dependencies are the human's to decide
 dependency = ['^\s*import\s+".*/supplier', "client\\.New\\("]   # a line of a core path that matches one is a dependency
+chain = ["src/report/**/*.go"]                        # paths that owe a call chain and no dependency question
 
 # Problem domains and stacks this repo participates in (see docs/skills-and-levels.md).
 [domains]
@@ -450,6 +471,12 @@ company = "4-1"
 remote = ""                  # git remote of the org-packs repo
 rev = ""                     # tag or commit on the org-packs repo
 ```
+
+`harness packs sync` fetches `remote` at `rev` into the engineer home read-only
+(`packs/org/<project-id>/<rev>/`); `harness doctor` reports whether the pinned copy is synced and
+its `manifest.toml` valid, and `harness brief` loads the packs named by `[domains].ids` and
+`[stacks].ids` inside its character budget. An org pack is content only: a manifest that declares
+rules, tools or grants is refused. → [data organization](data-organization.md#org-pack-commands)
 
 
 `when` limits an item to tasks that changed a matching path. "Changed" means everything that differs —
@@ -492,18 +519,35 @@ core-path:<file>` (one file). A project-wide grant made by counting before scope
 (`core-path@<project>`) is kept on record and not honoured; `harness doctor` names it. A repository that
 declares nothing is asked nothing.
 
-Code changed under a `[core]` path also needs its **call chain** in the handoff, with or without `dependency`. Under
-`## Call chain`, write `Entry: POST /orders, limit 3 s` and a table `hop | from → to | group | strength | timeout |
+Code changed under a `[core] path` also needs its **call chain** in the handoff, with or without `dependency`; so does
+code under a glob of `[core] chain`, which owes the chain and nothing else — no dependency line of such a path is put to
+a person. Taking a glob out of either list is a weakening the human answers, and the accepted rule holds until they do.
+Under `## Call chain`, write `Entry: POST /orders, limit 3 s` and a table `hop | from → to | group | strength | timeout |
 retries | on failure | basis`, one row for every call that leaves the process. Hops made at the same time share a
-`group`. `basis` is a run (`E-…`) or a file. The item `chain` fails on an empty cell, on calls that can take longer than
-the limit, and on retries in more than one layer, and names the hop. `harness chain` draws the table as a graph.
-`[dod] disable = ["chain"]` turns it off. → [why, and what it cannot show](requirements/M6-call-chains.md)
+`group`. `basis` is a run (`E-…`) or a file. `strength` is `strong` when nothing on the way from the entry to the call
+catches its failure and `weak` when something does; `unknown: <who knows>` where it cannot be read. Every hop hangs off
+the one place the request starts, and where the trace stops the section carries one line per hole:
+`Not followed: <what> — <who knows>`. The item `chain` fails on an empty cell, on calls that can take longer than
+the limit, on retries in more than one layer, on a caller nothing reaches and on a hole with nobody named, and names the
+hop. `harness chain` draws the table as a graph with its holes; `harness chain --against <file.py>:<function>` reads
+Python and names where the code and the table disagree. `[dod] disable = ["chain"]` turns it off.
+→ [why, and what it cannot show](requirements/M6-call-chains.md)
+
+`[evidence] artifacts` lists paths whose files a recorded gate or check run keeps with its record without
+anyone naming them: each entry is a glob from the repository's root (`**` spans directories, `*` stays
+inside one, `!` in front leaves files out again). After the run, files matching one that were written
+during it (their modification time is at or after the run began) are copied into the record's
+`artifacts/`; a file that was already there before the run is not this run's artifact. A file over
+64 MB, or files of one run over 256 MB in total, are listed in `artifacts_not_kept` with the reason
+rather than dropped in silence. Adding a path only keeps more and takes effect at once; taking a path
+off the list weakens the accepted contract and asks the human first, and the accepted paths stay in
+force until the human agrees. → [Evidence](concepts.md#evidence)
 
 `[[owners.area]]` says which team owns which directory tree (`owner = "payments"`, `path = ["payments/**"]`,
 one glob or a list). When a change touches two owners or more, the task's Definition of Done gains an
 `owners` item: the handoff needs an `## Owner map` section with one row per owner touched
 (`behavior | owner | consumers | decider | evidence` — see the `business-architecture` playbook), with no cell
-left open: what nobody knows yet is `unknown:` and how to find out. Changed files that no area covers are named, not refused. A
+left open: what nobody knows yet is `unknown:` and how to find out. Only a table is a map; a list under the heading is not read. A blank cell, a bare `unknown` or `unknown:` with nothing after it fails and names the row and column, as does a row whose owner cell is blank; `unknown: ask finance` passes. Changed files that no area covers are named, not refused. A
 project that declares no areas is asked nothing, and `[dod] disable = ["owners"]` switches the item off.
 `harness bootstrap --boundaries` drafts the areas from a CODEOWNERS file, for you to check and put in; it writes nothing.
 → [Org layers](org-layers.md)
@@ -525,6 +569,54 @@ first. → [Priority ladder and severity](concepts.md#task)
 again) and a `run` (commands), one or a list each. A level missing either is not declared. `[risk.high]` can take a
 `level` beside `run` or in its place: a passing `[[dod.item]]` at that test level or above, whose `when` matches the change.
 → [Verify as deeply as the change is risky](concepts.md#project)
+
+### `.harness/tools.toml` — how this repository builds, tests and deploys
+
+`.harness/tools.toml` is the tool manifest (M14): the toolchains a machine needs and the steps that
+set up, build, test and deploy. `harness bootstrap` detects it from files such as `go.mod`,
+`Cargo.toml`, `package.json` and the Makefile and `harness bootstrap --write` writes it once; from
+then on it is reviewed and versioned with the code. `harness tool generate` writes the plain `sh`
+scripts and skills under `.harness/tools/` from it, and `harness tool check` names a generated file
+that was edited by hand.
+
+```toml
+version = 1
+
+[[toolchain]]
+name = "go"
+need = ">=1.27"            # >=X, X (that prefix) or =X.Y.Z; empty constrains nothing
+check = "go version"       # empty: `<name> --version`
+learned_from = ["E-20261218-aaaaaa", "E-20261218-bbbbbb"]   # optional: the two runs that showed the need
+
+[[step]]
+name = "test"
+run = "make verify"
+timeout = "30m"
+after = ["build"]          # optional: steps that run first
+check = "test -f done"     # optional: when it passes the step is skipped (--force runs it anyway)
+```
+
+- **Toolchain failures seen twice become a declaration.** A recorded run whose output says a command
+  was not found (`sh: protoc: command not found`, exit 127) or that a toolchain's version is too low
+  (`go: go.mod requires go >= 1.22 …`, `requires rustc 1.85 or newer`, …) is read with fixed
+  patterns. The same finding in two runs of a task becomes a candidate in `harness evolve list`
+  (`--kind toolchain`) and the research queue, naming the toolchain, the constraint and both runs.
+  `harness evolve keep <id>` (with the human's yes) writes the `[[toolchain]]` entry with
+  `learned_from`; `harness evolve revert <id>` puts it down and the same evidence is not proposed
+  again. `harness tool declare --name <name> [--need <constraint>] --runs <run> --runs <run>` does
+  the same directly. It only declares: nothing is installed. Once declared, the session brief and
+  `harness doctor` say what this machine lacks, and the generated `check` script fails fast at the
+  top of every step.
+- **The stop gate wants the two runs.** When a recorded command fails and later passes on the same
+  commit, the gate asks for one of: `harness tool learn --failed <id> --passed <id> --what "…" --run
+  "<command>"` (writes a step with `learned_from`), `harness tool change --failed <id> --passed <id>
+  --what "…" [--file <path>]` (records a change to the tool, naming both runs; the named file must
+  have been written after the failing run), or `harness tool note <failed> <passed> --because "…"`
+  (it was the code). Touching `.harness/tools.toml` or a script without naming the runs no longer
+  answers the gate.
+- **Only recorded runs count.** `harness prove` and `harness verify` write evidence; a failure
+  nobody recorded is invisible to the patterns.
+- → [M14](requirements/M14-learned-toolchain.md)
 
 ### The k8s lane bridge
 

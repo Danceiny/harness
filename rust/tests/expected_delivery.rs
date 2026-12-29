@@ -53,6 +53,8 @@ fn expected_delivery_requires_a_write_to_the_requested_target() {
             "D1",
             "--evidence",
             shown,
+            "--quote",
+            "test -d .",
         ]);
         cli(&["checkpoint", "-m", "Release notes reviewed"]);
     };

@@ -15,7 +15,7 @@
 //!
 //! The board is the engineer's: the task in hand (`focus`), the index and "tasks elsewhere" all
 //! live next to the task records, so one engineer sees every task of every repository in one place.
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -36,7 +36,7 @@ use crate::paths::{self, Project};
 use crate::task_recall;
 use crate::util::{self, HarnessError, Moment, Result};
 
-pub const STATES: [&str; 7] = [
+pub const STATES: [&str; 8] = [
     "queued",
     "active",
     "paused",
@@ -44,6 +44,7 @@ pub const STATES: [&str; 7] = [
     "stalled",
     "done",
     "cancelled",
+    "integrated",
 ];
 pub const OPEN_STATES: [&str; 5] = ["queued", "active", "paused", "blocked", "stalled"];
 pub const TASK_FILE: &str = "task.json";
@@ -122,6 +123,15 @@ pub struct Task {
     pub workspace: String,
     /// Where every git repository under the root stood when the task began.
     pub baselines: Vec<Baseline>,
+    /// The checkout a fork is bound to, as [`paths::checkout`] names it: the checkout it was created
+    /// in, and the one it moves to when it is taken up in another worktree of the same repository.
+    /// Empty for tasks that are not forks, so other records stay byte for byte as they were.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub checkout: String,
+    /// Why a cancelled task was cancelled, in the words of whoever cancelled it. A fork cancelled
+    /// without a reason does not settle its parent. Absent unless cancelled with a reason.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub cancel_reason: String,
     /// Parent task when this record was created with `harness task fork`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
@@ -142,8 +152,9 @@ pub struct Task {
     pub context_tasks: Vec<String>,
     /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org`,
     /// `platform` or `company` (P5–P10), as `docs/org-layers.md` names them. Empty means not stated (the readers
-    /// in `brief` and `archive` treat an empty layer as `task`). Kept out of the record when empty so
-    /// older records stay byte for byte as they were.
+    /// in `brief` and `archive` treat an empty layer as `task`; the evidence quote reads it as `module`,
+    /// [`asks_for_quote`]). Kept out of the record when empty so older records stay byte for byte as
+    /// they were.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub layer: String,
     /// The agent session that claimed this task (`HARNESS_SESSION` / hook `session_id`), when one
@@ -177,6 +188,9 @@ pub struct Task {
     /// impact, a failing check. Required for every class but the ladder's lowest (`hygiene`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub severity_evidence: String,
+    /// The human's message that reports a defect, when the task comes from one ([`crate::reported`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub defect: String,
     /// Why the task cannot wait, and why it matters, in the words of whoever set it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why_urgent: String,
@@ -282,12 +296,20 @@ pub fn normalize_layer(layer: &str) -> Result<String> {
 }
 
 /// Where a layer sits on the ladder: 0 for `task` (P5) … 5 for `company` (P10); None for an
-/// unknown name. An empty layer is `task`.
+/// unknown name. An empty layer is `task`, except where [`asks_for_quote`] reads it as `module`.
 pub fn layer_rank(layer: &str) -> Option<usize> {
     if layer.is_empty() {
         return Some(0);
     }
     LAYERS.iter().position(|known| *known == layer)
+}
+
+/// Whether an attestation that cites a passing run has to say where the run shows the item: from
+/// `module` (P6) up, and of a task that names no layer. A task with no layer has not chosen the
+/// rung that asks for the least, so it is read as `module` here (#433); only a task that says
+/// `task` (P5) is not asked. An unknown name is not asked, as it is not above anything.
+pub fn asks_for_quote(layer: &str) -> bool {
+    layer_rank(if layer.is_empty() { "module" } else { layer }) >= layer_rank("module")
 }
 
 /// Whether `higher` is strictly above `lower` on the ladder (an unknown name is never above).
@@ -383,6 +405,8 @@ impl Default for Task {
             root: String::new(),
             workspace: String::new(),
             baselines: Vec::new(),
+            checkout: String::new(),
+            cancel_reason: String::new(),
             parent: None,
             forks: Vec::new(),
             writeback_at: None,
@@ -397,6 +421,7 @@ impl Default for Task {
             needs: Vec::new(),
             escalation: None,
             severity: String::new(),
+            defect: String::new(),
             severity_evidence: String::new(),
             why_urgent: String::new(),
             why_important: String::new(),
@@ -444,6 +469,10 @@ impl Review {
         self.fingerprint(root)
             .is_ok_and(|value| value == self.digest)
     }
+
+    pub(crate) fn is_current(&self, root: &Path) -> bool {
+        self.current(root)
+    }
 }
 
 pub(crate) fn snapshot(root: &Path, file: &str) -> Result<String> {
@@ -489,6 +518,11 @@ pub struct Item {
     /// Omitted when empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub waive_because: String,
+    /// Every time this item's waiver was given a later expiry, oldest first. A waiver renewed
+    /// without end is the requirement deleted without anyone saying so, so the renewals are
+    /// counted and from the second one the human decides. Omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waive_renewals: Vec<Renewal>,
     /// What the run that attests it must have been about, `hw` → `B` (#236): a run about anything
     /// else, or about nothing named, does not attest it. Omitted when empty.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -503,6 +537,25 @@ pub struct Item {
     pub signed: Option<Sign>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
+}
+
+/// One renewal of a waiver that carried an expiry: the date it ran from, the date it was moved to,
+/// why, and whose word allowed it (`by`, empty for the first renewal, which needs nobody's).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Renewal {
+    /// The expiry that was in force, as ISO 8601 UTC.
+    pub from: String,
+    /// The expiry it was moved to, as ISO 8601 UTC.
+    pub to: String,
+    /// Why it was moved, in the words of whoever moved it.
+    pub why: String,
+    /// The human's message that allowed it (`M-…`), or `the human` when they typed it themselves.
+    /// Empty on the first renewal.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub by: String,
+    /// When the renewal was recorded, as ISO 8601 UTC.
+    pub at: String,
 }
 
 /// One sign-off of an item that names a signer: who was taken for them, how they spoke, when, and
@@ -780,6 +833,7 @@ impl Default for Item {
             waived_until: String::new(),
             waive_compensate: String::new(),
             waive_because: String::new(),
+            waive_renewals: Vec::new(),
             on: BTreeMap::new(),
             signer: String::new(),
             signed: None,
@@ -1276,6 +1330,14 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
     let merged = {
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
         let merged = match util::read_json(&path)? {
+            disk if disk != baseline && (task.state == "integrated"
+                || disk.as_ref().is_some_and(|v| v["state"] == "integrated")) => {
+                bail!("task changed during GitHub sync; reload it");
+            }
+            disk if baseline.as_ref().is_some_and(|old| old["state"] == "blocked")
+                && task.state != "blocked" && disk != baseline => {
+                bail!("blocked task changed before it could be saved");
+            }
             Some(disk) => merge_task_record(baseline.as_ref(), &ours, &disk),
             None => ours,
         };
@@ -1677,11 +1739,15 @@ fn clear_focus_for(task: &Task) -> Result<()> {
 
 /// Give the task to the checkout at `root`, waiting to be taken up there and in hand nowhere else.
 pub(crate) fn move_to(task: &Task, root: &Path) -> Result<()> {
+    paths::settled(root)?;
     let mut task = load(&task.id)?;
     clear_focus_for(&task)?;
     if util::realpath(Path::new(&task.root)) != util::realpath(root) {
         task.root = root.to_string_lossy().into_owned();
         task.branch = util::git_branch(root);
+        if is_fork(&task) {
+            task.checkout = paths::checkout(root);
+        }
         if task.started.is_none() {
             // Nothing was done yet: what counts as changed starts here.
             task.base = util::git_head(root);
@@ -1703,6 +1769,15 @@ pub fn resolve(reference: &str) -> Result<Task> {
                 "no task in focus here: `harness task new \"...\"` or `harness task focus <id>`",
             )
         });
+    }
+    // An exact id already names the record. Reading hundreds of unrelated tasks to show
+    // one archived verdict can take longer than the check itself on a busy machine.
+    if reference.starts_with("T-") && !reference.contains(['/', '\\']) {
+        if let Ok(task) = load(reference) {
+            if task.id == reference {
+                return Ok(task);
+            }
+        }
     }
     let everything = all_tasks()?;
     for task in &everything {
@@ -2140,6 +2215,339 @@ fn lineage_base_id(kind: LineageKind, parent_id: &str, title: &str, goal: &str) 
     }
 }
 
+/// The checkout a fork is created in: the directory this process is in when it is another checkout
+/// of the same repository as `parent_root` (a sibling worktree), else `parent_root` itself.
+fn fork_checkout(parent_root: &Path) -> Option<PathBuf> {
+    let here = cwd_root();
+    let here = util::realpath(&here);
+    let parent = util::realpath(parent_root);
+    if here == parent {
+        return None;
+    }
+    let top = util::git_toplevel(&here)?;
+    let top = util::realpath(&top);
+    if paths::place(&top) != paths::place(&parent) {
+        return None;
+    }
+    Some(top)
+}
+
+/// The baselines a fork starts from in the checkout it is created in: where every repository under
+/// that root stands now, so its own change is measured from where it began there.
+fn fork_baselines(root: &Path, parent: &Task) -> Vec<Baseline> {
+    let found = baselines(root);
+    if found.is_empty() {
+        parent.baselines.clone()
+    } else {
+        found
+    }
+}
+
+/// Resolve the sibling forks a new fork waits for. Each must be an existing fork of `parent`;
+/// duplicates collapse, and the wait is kept in the order given.
+fn resolve_fork_dependencies(parent: &Task, _root: &Path, needs: &[&str]) -> Result<Vec<String>> {
+    let all = all_tasks()?;
+    let mut out: Vec<String> = Vec::new();
+    for raw in needs {
+        let wanted = raw.trim();
+        if wanted.is_empty() {
+            continue;
+        }
+        let other = resolve_in(&all, wanted)?;
+        if other.id == parent.id || other.parent.as_deref() != Some(parent.id.as_str()) {
+            bail!(
+                "{} is not a fork of {}: a fork can only wait for a sibling fork (one of: {})",
+                other.id,
+                parent.id,
+                if parent.forks.is_empty() {
+                    "none yet".to_string()
+                } else {
+                    parent.forks.join(", ")
+                }
+            );
+        }
+        if !out.contains(&other.id) {
+            out.push(other.id.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// Whether `task` is a fork: a child of another task that is not a follow-up inquiry.
+pub fn is_fork(task: &Task) -> bool {
+    task.parent.is_some()
+        && task.lineage_kind.as_deref() != Some("inquiry")
+        && !task.id.contains("-Q-")
+}
+
+/// Whether a fork no longer holds its parent open: done, or cancelled with a written reason.
+pub fn fork_settled(fork: &Task) -> bool {
+    fork.state == "done" || (fork.state == "cancelled" && !fork.cancel_reason.trim().is_empty())
+}
+
+/// Every fork of `task` whose record is present in `others` (and any id listed on `task.forks`
+/// that no record backs, marked missing).
+pub fn forks_of<'a>(task: &Task, others: &'a [Task]) -> Vec<&'a Task> {
+    let mut found: Vec<&Task> = Vec::new();
+    for id in &task.forks {
+        if let Some(other) = others.iter().find(|other| {
+            other.id == *id && other.parent.as_deref() == Some(task.id.as_str()) && is_fork(other)
+        }) {
+            if !found.iter().any(|seen| seen.id == other.id) {
+                found.push(other);
+            }
+        }
+    }
+    for other in others {
+        if other.parent.as_deref() == Some(task.id.as_str())
+            && is_fork(other)
+            && !found.iter().any(|seen| seen.id == other.id)
+        {
+            found.push(other);
+        }
+    }
+    found
+}
+
+/// The parent's fork gate: None when the task has no forks; Some((pass, detail)) otherwise.
+/// Open forks fail it by name; a fork cancelled with a reason settles; cancelled without one does not.
+pub fn fork_gate(task: &Task, others: &[Task]) -> Option<(bool, String)> {
+    let present = forks_of(task, others);
+    let missing: Vec<String> = task
+        .forks
+        .iter()
+        .filter(|id| !id.contains("-Q-") && !present.iter().any(|fork| &fork.id == *id))
+        .cloned()
+        .collect();
+    if present.is_empty() && missing.is_empty() {
+        return None;
+    }
+    let mut open: Vec<String> = missing.iter().map(|id| format!("{id} (missing)")).collect();
+    let mut waived: Vec<String> = Vec::new();
+    let mut settled = 0usize;
+    for fork in &present {
+        match fork.state.as_str() {
+            "done" => settled += 1,
+            "cancelled" if !fork.cancel_reason.trim().is_empty() => {
+                settled += 1;
+                waived.push(format!(
+                    "{} cancelled: {}",
+                    fork.id,
+                    util::one_line(&fork.cancel_reason, 140)
+                ));
+            }
+            "cancelled" => open.push(format!("{} (cancelled without a reason)", fork.named())),
+            state => open.push(format!("{} ({state})", fork.named())),
+        }
+    }
+    Some(if open.is_empty() {
+        let extra = if waived.is_empty() {
+            String::new()
+        } else {
+            format!(" — {}", waived.join("; "))
+        };
+        (true, format!("{settled} fork(s) settled{extra}"))
+    } else {
+        (
+            false,
+            format!(
+                "open forks: {} — finish each (`harness done --task <id>`) or cancel it with a reason (`harness task cancel <id> --why \"<reason>\"`)",
+                open.join(", ")
+            ),
+        )
+    })
+}
+
+/// What `task` is still waiting for: every name in its `needs` that is not `done` yet. Cancelled
+/// ones stay listed (a cancelled part satisfies nobody), with their state or reason.
+pub fn waiting_for(task: &Task, all: &[Task]) -> Vec<String> {
+    task.needs
+        .iter()
+        .map(|id| match all.iter().find(|other| other.id == *id) {
+            None => format!("{id} (missing)"),
+            Some(other) if other.state == "done" => String::new(),
+            Some(other) if other.state == "cancelled" => format!(
+                "{} (cancelled{})",
+                other.named(),
+                if other.cancel_reason.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!(": {}", util::one_line(&other.cancel_reason, 120))
+                }
+            ),
+            Some(other) => format!("{} ({})", other.named(), other.state),
+        })
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+/// Whether every task `task` needs is done: a waiting fork is not offered by the queue or the board's
+/// next pick until its dependencies are finished.
+pub fn is_ready(task: &Task, all: &[Task]) -> bool {
+    waiting_for(task, all).is_empty()
+}
+
+/// Bind a fork to the checkout at `root`: its root, branch, baseline and checkout digest move
+/// there, so its changes are measured and checked in that checkout, not its parent's.
+pub fn bind_checkout(task: &mut Task, root: &Path) -> Result<bool> {
+    let root = util::realpath(root);
+    let checkout = paths::checkout(&root);
+    let moved = task.checkout != checkout || util::realpath(Path::new(&task.root)) != root;
+    if !moved {
+        return Ok(false);
+    }
+    let from = task.root.clone();
+    task.root = root.to_string_lossy().into_owned();
+    task.branch = util::git_branch(&root);
+    task.checkout = checkout;
+    task.base = util::git_head(&root);
+    let fresh = baselines(&root);
+    if !fresh.is_empty() {
+        task.baselines = fresh;
+    }
+    if task.loaded.is_some() {
+        note(
+            task,
+            &format!(
+                "bound to checkout {}{}",
+                task.root,
+                if from.is_empty() || from == task.root {
+                    String::new()
+                } else {
+                    format!(" (was {from})")
+                }
+            ),
+        );
+    }
+    Ok(true)
+}
+
+/// The fork that currently waits for `task` (if any) among its siblings; used by cycle checks.
+fn reaches<'a>(from: &str, wanted: &str, all: &'a [Task], parent: &str) -> Option<Vec<String>> {
+    let mut seen = BTreeSet::new();
+    let mut stack: Vec<(String, Vec<String>)> = vec![(from.to_string(), vec![from.to_string()])];
+    while let Some((id, path)) = stack.pop() {
+        if id == wanted {
+            return Some(path);
+        }
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        for other in all.iter().filter(|other| other.id == id) {
+            for need in &other.needs {
+                if all.iter().any(|candidate| {
+                    candidate.id == *need && candidate.parent.as_deref() == Some(parent)
+                }) {
+                    let mut next = path.clone();
+                    next.push(need.clone());
+                    stack.push((need.clone(), next));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Make `task` wait for a sibling fork `other` (`--after` / `task needs` on forks). Refuses a
+/// cycle (including self), a task that is not a sibling fork, and keeps the order first given.
+pub fn add_dependency(task: &mut Task, other: &Task) -> Result<Vec<String>> {
+    if !is_fork(task) {
+        bail!(
+            "{} is not a fork: `harness task needs` orders sibling forks of one parent; put `--needs` on `harness task fork` for a new part",
+            task.id
+        );
+    }
+    let parent = task.parent.clone().unwrap_or_default();
+    if other.id == task.id {
+        bail!(
+            "{} cannot wait for itself — a circle: {} → {}",
+            task.id,
+            task.id,
+            task.id
+        );
+    }
+    if other.parent.as_deref() != Some(parent.as_str()) {
+        bail!(
+            "{} and {} are not sibling forks of one parent: a fork can only wait for a sibling fork",
+            task.id,
+            other.id
+        );
+    }
+    let all = all_tasks()?;
+    if let Some(path) = reaches(&other.id, &task.id, &all, &parent) {
+        let mut chain = vec![task.id.clone()];
+        chain.extend(path);
+        bail!(
+            "{} would depend on {} — a circle: {}",
+            task.id,
+            other.id,
+            chain.join(" → ")
+        );
+    }
+    let mut changed = false;
+    if !task.needs.contains(&other.id) {
+        task.needs.push(other.id.clone());
+        changed = true;
+        note(
+            task,
+            &format!("after {} — {}", other.id, util::one_line(&other.title, 120)),
+        );
+        save(task)?;
+    }
+    if changed {
+        Ok(task.needs.clone())
+    } else {
+        Ok(task.needs.clone())
+    }
+}
+
+/// Remove the wait on `other`; returns whether it was there.
+pub fn drop_dependency(task: &mut Task, other: &Task) -> Result<bool> {
+    let before = task.needs.len();
+    task.needs.retain(|id| id != &other.id);
+    if task.needs.len() == before {
+        return Ok(false);
+    }
+    note(task, &format!("no longer waits for {}", other.id));
+    save(task)?;
+    Ok(true)
+}
+
+fn resolve_in(all: &[Task], reference: &str) -> Result<Task> {
+    for task in all {
+        if task.id == reference {
+            return Ok(task.clone());
+        }
+    }
+    let needle = reference.to_lowercase();
+    let matches: Vec<&Task> = all
+        .iter()
+        .filter(|task| {
+            task.id.to_lowercase().contains(&needle) || task.title.to_lowercase().contains(&needle)
+        })
+        .collect();
+    if matches.len() == 1 {
+        return Ok(matches[0].clone());
+    }
+    if matches.is_empty() {
+        bail!(
+            "no task matches {} (see `harness task list`)",
+            repr(reference)
+        );
+    }
+    bail!(
+        "{} matches {} tasks: {}",
+        repr(reference),
+        matches.len(),
+        matches
+            .iter()
+            .take(6)
+            .map(|task| task.id.clone())
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
+}
+
 /// Branch a sub-task from `parent`: same workspace anchor, lighter DoD, conclusions write back on close.
 pub fn fork(
     parent: &mut Task,
@@ -2151,6 +2559,35 @@ pub fn fork(
     dod: &[&str],
     checks: &[&str],
     focus: Option<bool>,
+) -> Result<Task> {
+    fork_after(
+        parent,
+        title,
+        goal,
+        due,
+        urgent,
+        important,
+        dod,
+        checks,
+        focus,
+        &[],
+    )
+}
+
+/// [`fork`] that also names the sibling forks this one waits for (by id or unique prefix). Every
+/// name must be an existing fork of the same parent; a link that would close a circle is refused.
+#[allow(clippy::too_many_arguments)]
+pub fn fork_after(
+    parent: &mut Task,
+    title: &str,
+    goal: &str,
+    due: &str,
+    urgent: Option<bool>,
+    important: bool,
+    dod: &[&str],
+    checks: &[&str],
+    focus: Option<bool>,
+    needs: &[&str],
 ) -> Result<Task> {
     spawn_lineage(
         parent,
@@ -2164,10 +2601,12 @@ pub fn fork(
         checks,
         focus,
         &[],
+        needs,
     )
 }
 
 /// Answer a later question about a **done** task; conclusions append to the parent's inquiry archive.
+#[allow(clippy::too_many_arguments)]
 pub fn inquire(
     parent: &mut Task,
     title: &str,
@@ -2192,6 +2631,7 @@ pub fn inquire(
         checks,
         focus,
         extra_context,
+        &[],
     )
 }
 
@@ -2340,9 +2780,10 @@ fn spawn_lineage(
     checks: &[&str],
     focus: Option<bool>,
     extra_context: &[&str],
+    needs: &[&str],
 ) -> Result<Task> {
     match kind {
-        LineageKind::Fork if matches!(parent.state.as_str(), "done" | "cancelled") => {
+        LineageKind::Fork if matches!(parent.state.as_str(), "done" | "cancelled" | "integrated") => {
             bail!(
                 "cannot fork {}: parent is {} — use `harness task inquire` on closed work, or start a new task",
                 parent.id,
@@ -2375,8 +2816,32 @@ fn spawn_lineage(
         task_id = format!("{}-{}", base, suffix);
         suffix += 1;
     }
-    let current = focused_in(&root);
-    let take_focus = focus.unwrap_or(true);
+    // A fork is bound to the checkout it is created in: its root and its change baseline come from
+    // the directory the command runs in when that is another checkout of the parent's repository,
+    // so work done there is measured from where the fork began, not from the parent's start.
+    paths::settled(&root)?;
+    let current_root = if kind == LineageKind::Fork {
+        fork_checkout(&root).unwrap_or_else(|| root.clone())
+    } else {
+        root.clone()
+    };
+    let current = focused_in(&current_root);
+    let needs = if kind == LineageKind::Fork {
+        resolve_fork_dependencies(parent, &root, needs)?
+    } else {
+        Vec::new()
+    };
+    let waiting = !needs.is_empty()
+        && needs
+            .iter()
+            .any(|id| load(id).map(|other| other.state != "done").unwrap_or(true));
+    // A fork whose dependencies are unfinished does not take focus: it waits in the queue, and the
+    // queue will not offer it until its dependencies are done.
+    let take_focus = if waiting {
+        false
+    } else {
+        focus.unwrap_or(true)
+    };
     let mut child = Task {
         expected: Vec::new(),
         expected_baselines: Default::default(),
@@ -2405,8 +2870,12 @@ fn spawn_lineage(
             Some(util::iso(util::parse_when(due, Some(moment))?))
         },
         owner: me()?,
-        branch: parent.branch.clone(),
-        base: util::git_head(&root),
+        branch: if kind == LineageKind::Fork {
+            util::git_branch(&current_root)
+        } else {
+            parent.branch.clone()
+        },
+        base: util::git_head(&current_root),
         origin: vec![format!(
             "{}:{}",
             match kind {
@@ -2422,9 +2891,23 @@ fn spawn_lineage(
         history: Vec::new(),
         hold: None,
         removed: Vec::new(),
-        root: parent.root.clone(),
+        root: if kind == LineageKind::Fork {
+            current_root.to_string_lossy().into_owned()
+        } else {
+            parent.root.clone()
+        },
         workspace: parent.workspace.clone(),
-        baselines: parent.baselines.clone(),
+        baselines: if kind == LineageKind::Fork {
+            fork_baselines(&current_root, &parent)
+        } else {
+            parent.baselines.clone()
+        },
+        checkout: if kind == LineageKind::Fork {
+            paths::checkout(&current_root)
+        } else {
+            String::new()
+        },
+        cancel_reason: String::new(),
         parent: Some(parent.id.clone()),
         forks: Vec::new(),
         writeback_at: None,
@@ -2447,8 +2930,9 @@ fn spawn_lineage(
         checks_review: None,
         change_review: None,
         carries: Vec::new(),
-        needs: Vec::new(),
+        needs,
         severity: String::new(),
+        defect: String::new(),
         severity_evidence: String::new(),
         why_urgent: String::new(),
         why_important: String::new(),
@@ -2518,13 +3002,16 @@ fn spawn_lineage(
                 clear_focus_for(&active)?;
             }
         }
-        if kind == LineageKind::Fork && parent.state == "active" {
+        if kind == LineageKind::Fork
+            && parent.state == "active"
+            && paths::checkout(&root) == paths::checkout(&current_root)
+        {
             set_state(parent, "paused", &format!("focus on fork {task_id}"), None)?;
         }
     }
     save_touch(&mut child, false)?;
     if take_focus {
-        set_focus_in(&root, &task_id)?;
+        set_focus_in(&current_root, &task_id)?;
     }
     if !parent.forks.contains(&child.id) {
         parent.forks.push(child.id.clone());
@@ -2575,7 +3062,9 @@ pub fn writeback_to_parent(child: &mut Task) -> Result<()> {
         return Ok(());
     }
     let mut parent = load(&parent_id)?;
-    let headline = if child.summary.is_empty() {
+    let headline = if child.state == "cancelled" && !child.cancel_reason.trim().is_empty() {
+        format!("cancelled: {}", util::one_line(&child.cancel_reason, 200))
+    } else if child.summary.is_empty() {
         child.title.clone()
     } else {
         child.summary.clone()
@@ -2723,6 +3212,7 @@ pub fn create(
     }
     let moment = util::now();
     let chosen = choose_root(cwd, root);
+    paths::settled(&chosen)?;
     let project_id = paths::find_project(Some(cwd))
         .filter(|project| project.initialized())
         .and_then(|project| config::load_project(&project).ok().map(|cfg| cfg.project.id))
@@ -2786,6 +3276,8 @@ pub fn create(
         root: chosen.to_string_lossy().into_owned(),
         workspace: workspace_of(&chosen),
         baselines: baselines(&chosen),
+        checkout: String::new(),
+        cancel_reason: String::new(),
         parent: None,
         forks: Vec::new(),
         writeback_at: None,
@@ -2804,6 +3296,7 @@ pub fn create(
         carries: Vec::new(),
         needs: Vec::new(),
         severity: String::new(),
+        defect: String::new(),
         severity_evidence: String::new(),
         why_urgent: String::new(),
         why_important: String::new(),
@@ -2911,6 +3404,7 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
         waived_until: String::new(),
         waive_compensate: String::new(),
         waive_because: String::new(),
+        waive_renewals: Vec::new(),
         on: BTreeMap::new(),
         signer: String::new(),
         signed: None,
@@ -2936,6 +3430,22 @@ pub fn dod_add_on(
     on: &[String],
     signer: &str,
 ) -> Result<Item> {
+    dod_add_from(task, "", text, command, when, on, signer)
+}
+
+pub fn dod_add_from(task: &mut Task, from: &str, text: &str, command: &str,
+    when: &[String], on: &[String], signer: &str) -> Result<Item> {
+    if !from.is_empty() {
+        if command.trim().is_empty() || crate::claims::proves_nothing(command) || !when.is_empty() {
+            bail!("--from requires an executable regression --check without --when");
+        }
+        let project = Project::new(Path::new(&task.root));
+        let messages = inbox::messages(&project);
+        if !messages.iter().any(|m| m.id == from && crate::correction::confirmed(m, &task.id))
+            || crate::correction::withdrawn(&messages, &task.id, from) {
+            bail!("{from} must be active feedback with a note on this task");
+        }
+    }
     let mut wanted = BTreeMap::new();
     for pair in on {
         let (key, value) = evidence::split_pair(pair)?;
@@ -2958,6 +3468,12 @@ pub fn dod_add_on(
         bail!("an item {signer} signs off is closed by their word, not by a run: drop --on, or drop --signer");
     }
     let mut item = add_item(task, text, command, when)?;
+    if !from.is_empty() {
+        let at = item_index(task, &item.id)?;
+        task.dod[at].rest.insert("correction_from".into(), Value::String(from.into()));
+        task.dod[at].text = format!("[{from}] {}", item.text);
+        item = task.dod[at].clone();
+    }
     if !wanted.is_empty() || !signer.is_empty() {
         let at = item_index(task, &item.id)?;
         task.dod[at].on = wanted;
@@ -3101,12 +3617,12 @@ fn item_index(task: &Task, item_id: &str) -> Result<usize> {
 
 /// Why HEAD is on no remote branch, and the command that puts it there.
 fn how_to_push(root: &Path) -> String {
-    let (code, branch, _) = util::git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    let (code, branch, _) = util::git_ask(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
     if code != 0 || branch.is_empty() {
         return "HEAD is not on any remote branch, and not on a branch: check one out, then push it"
             .to_string();
     }
-    let (upstream, _, _) = util::git(
+    let (upstream, _, _) = util::git_ask(
         root,
         &[
             "rev-parse",
@@ -3118,7 +3634,7 @@ fn how_to_push(root: &Path) -> String {
     if upstream == 0 {
         return "HEAD is not on any remote branch: `git push`".to_string();
     }
-    let (_code, remotes, _) = util::git(root, &["remote"]);
+    let (_code, remotes, _) = util::git_ask(root, &["remote"]);
     let names: Vec<&str> = remotes.split_whitespace().collect();
     let remote = if names.contains(&"origin") {
         "origin"
@@ -3142,6 +3658,9 @@ pub fn dod_remove(task: &mut Task, item_id: &str, why: &str) -> Result<Gone> {
         .is_some_and(|r| !r.producer.is_empty() && Path::new(&r.file).exists())
     {
         bail!("withdraw the output from the delivery location before removing its review");
+    }
+    if crate::correction::protects(task, &task.dod[at]) {
+        bail!("a confirmed regression needs a direct human withdrawal before it can be removed or waived");
     }
     signer_speaking(&task.dod[at], &task.id, "take it off the list")?;
     let item = task.dod.remove(at);
@@ -3172,15 +3691,19 @@ pub fn dod_remove(task: &mut Task, item_id: &str, why: &str) -> Result<Gone> {
 }
 
 pub fn dod_waive(task: &mut Task, item_id: &str, why: &str) -> Result<Item> {
-    dod_waive_with(task, item_id, why, "", "", "")
+    dod_waive_with(task, item_id, why, "", "", "", "")
 }
 
 /// Waive one of the task's own items, on the record, with an optional expiry (`until`: the same
 /// durations, wall-clock times and ISO dates `--due` takes), a compensating control (`compensate`)
 /// and the ladder class it is recorded under (`because`). A plain waiver (`--why` only) is what it
-/// always was; an expiry in the past is refused, and an unknown class is refused listing the
-/// ladder's classes. When the expiry passes the item re-opens itself ([`waiver_expired`]) and
-/// [`record_expired_waivers`] leaves one follow-up task.
+/// always was for an item whose class is the ladder's lowest; an expiry in the past is refused, and
+/// an unknown class is refused listing the ladder's classes. Above the lowest class an expiry is
+/// required ([`waiver_needs_expiry`]), because a waiver that never comes back is the requirement
+/// deleted with nobody saying so. When the expiry passes the item re-opens itself
+/// ([`waiver_expired`]), the stop gate refuses while it stands open, and [`record_expired_waivers`]
+/// leaves one follow-up task. Moving an expiry later is a renewal: they are counted on the record
+/// and from the second one `said` must carry the human's word.
 pub fn dod_waive_with(
     task: &mut Task,
     item_id: &str,
@@ -3188,6 +3711,7 @@ pub fn dod_waive_with(
     until: &str,
     compensate: &str,
     because: &str,
+    said: &str,
 ) -> Result<Item> {
     if why.trim().is_empty() {
         bail!("a waiver needs --why: it is shown in the handoff and the final report");
@@ -3207,23 +3731,43 @@ pub fn dod_waive_with(
         util::iso(expiry)
     };
     let because = because.trim().to_lowercase();
-    if !because.is_empty() {
-        let ladder = ladder_of(task);
-        if !ladder.iter().any(|known| *known == because) {
+    let ladder = ladder_of(task);
+    if !because.is_empty() && !ladder.iter().any(|known| *known == because) {
+        bail!(
+            "unknown --because `{}`: use one of {} (this project's [priority] ladder, highest first)",
+            because.trim(),
+            ladder.join(", ")
+        );
+    }
+    // The class the waiver answers to: what it is recorded under, or — when it names none — the
+    // task's own class, so leaving `--because` out does not buy a waiver without a date.
+    let class = if because.is_empty() {
+        task.severity.trim().to_lowercase()
+    } else {
+        because.clone()
+    };
+    if waived_until.is_empty() {
+        if let Some(lowest) = waiver_needs_expiry(&ladder, &class) {
             bail!(
-                "unknown --because `{}`: use one of {} (this project's [priority] ladder, highest first)",
-                because.trim(),
-                ladder.join(", ")
+                "a `{class}` waiver needs --until \"<when the item comes back>\" (2h, 3d, 2026-01-31T18:00 ...): \
+                 a waiver with no date is this requirement deleted with nobody saying so. Only `{lowest}` may stand \
+                 without one — or take the item off the list for good: `harness dod rm {} --why \"<why the scope changed>\"`",
+                item_id.trim()
             );
         }
     }
     let compensate = util::one_line(compensate, 240);
     let at = item_index(task, item_id)?;
+    if crate::correction::protects(task, &task.dod[at]) {
+        bail!("a confirmed regression needs a direct human withdrawal before it can be removed or waived");
+    }
     signer_speaking(&task.dod[at], &task.id, "waive it")?;
+    let renewal = renewal_of(&task.dod[at], &waived_until, why, said, moment)?;
     let item = &mut task.dod[at];
     if item.review.as_ref().is_some_and(|r| !r.producer.is_empty()) {
         bail!("an output review needs a separate reviewer; withdraw the file if it is no longer being delivered");
     }
+    item.waive_renewals.extend(renewal.clone());
     item.status = "waived".to_string();
     item.why = util::one_line(why, 240);
     item.at = util::iso(moment);
@@ -3250,6 +3794,9 @@ pub fn dod_waive_with(
     if !item.waived_until.is_empty() {
         line.push_str(&format!(" (until {})", item.waived_until));
     }
+    if renewal.is_some() {
+        line.push_str(&format!(" — renewed {}", times(item.waive_renewals.len())));
+    }
     note(task, &line);
     save(task)?;
     let mut fields = vec![
@@ -3266,8 +3813,69 @@ pub fn dod_waive_with(
     if !item.waive_because.is_empty() {
         fields.push(("because", Value::String(item.waive_because.clone())));
     }
+    if let Some(renewal) = &renewal {
+        fields.push(("renewals", Value::from(item.waive_renewals.len())));
+        fields.push(("renewed_from", Value::String(renewal.from.clone())));
+        if !renewal.by.is_empty() {
+            fields.push(("by", Value::String(renewal.by.clone())));
+        }
+    }
     journal::log("dod.waive", project_of(task).as_ref(), fields);
     Ok(item)
+}
+
+/// The ladder's lowest class when `class` sits above it, so a waiver recorded under it owes an
+/// expiry; `None` when the class is the lowest (`hygiene` by default), or is not stated at all.
+/// The boundary is the project's `[priority] ladder`, the same one [`normalize_severity`] holds a
+/// task's severity to: the lowest class is the one a fact is not demanded for, and it is the one a
+/// waiver may stand under without a date.
+pub fn waiver_needs_expiry(ladder: &[String], class: &str) -> Option<String> {
+    let class = class.trim().to_lowercase();
+    let lowest = ladder.last().cloned().unwrap_or_else(|| "hygiene".to_string());
+    (!class.is_empty() && class != lowest).then_some(lowest)
+}
+
+/// The renewal this waiver is, if it is one: the item already stands waived until a date, and the
+/// new expiry is later than that one. An earlier or equal date is free, as a debt's is. From the
+/// second renewal `said` must carry the human's word, and the refusal names the other road — taking
+/// the item off the list is a decision on the record, where renewing it forever is not.
+fn renewal_of(item: &Item, until: &str, why: &str, said: &str, moment: Moment) -> Result<Option<Renewal>> {
+    if item.status != "waived" || item.waived_until.is_empty() || until.is_empty() {
+        return Ok(None);
+    }
+    let (Ok(from), Ok(to)) = (util::parse_iso(&item.waived_until), util::parse_iso(until)) else {
+        return Ok(None);
+    };
+    if to <= from {
+        return Ok(None);
+    }
+    if !item.waive_renewals.is_empty() && said.trim().is_empty() {
+        bail!(
+            "this waiver on {} was first let stand until {} and has been renewed {} already: from the second time the \
+             human decides. Ask them and name their message, --said M-… — or say that this requirement does not apply \
+             here and take it off the list: `harness dod rm {} --why \"<why the scope changed>\"`",
+            item.id,
+            item.waive_renewals[0].from,
+            times(item.waive_renewals.len()),
+            item.id
+        );
+    }
+    Ok(Some(Renewal {
+        from: item.waived_until.clone(),
+        to: until.to_string(),
+        why: util::one_line(why, 240),
+        by: said.trim().to_string(),
+        at: util::iso(moment),
+    }))
+}
+
+/// `once`, `twice`, `<n> times`.
+fn times(count: usize) -> String {
+    match count {
+        1 => "once".to_string(),
+        2 => "twice".to_string(),
+        _ => format!("{count} times"),
+    }
 }
 
 /// Whether a waived item's expiry has passed at `moment`. A waiver without `waived_until` — and a
@@ -3708,7 +4316,7 @@ pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
     if to.is_empty() {
         bail!("say who takes the task: `harness task transfer <id> --to <engineer>`");
     }
-    if task.state == "done" || task.state == "cancelled" {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!(
             "{} is {}: a closed task is a record, not work to hand on",
             task.id,
@@ -3780,6 +4388,33 @@ pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
         ],
     );
     Ok(target_id)
+}
+
+/// Take a task off this engineer's board into `parked`, where nobody works on it.
+pub fn park(task: &Task, parked: &Path) -> Result<()> {
+    let source = task_dir(&task.id);
+    if !source.is_dir() {
+        bail!("{} has no record directory to move", task.id);
+    }
+    if parked.exists() {
+        bail!("{} is taken", parked.display());
+    }
+    move_dir(&source, parked)?;
+    clear_focus_for(task)?;
+    unindex_in(&paths::tasks_dir(), &task.id);
+    Ok(())
+}
+
+/// Put a parked task back on the board.
+pub fn unpark(task_id: &str, parked: &Path) -> Result<()> {
+    let target = task_dir(task_id);
+    if target.exists() {
+        bail!("{task_id} is on the board already");
+    }
+    fs::create_dir_all(paths::tasks_dir())?;
+    move_dir(parked, &target)?;
+    index_in(&paths::tasks_dir(), &load(task_id)?);
+    Ok(())
 }
 
 /// Move a directory tree; a rename when it is on the same filesystem, a copy and remove otherwise.
@@ -3859,8 +4494,18 @@ pub fn set_state(
         hold.insert("at".to_string(), Value::String(util::iso(util::now())));
         task.hold = Some(hold);
     }
-    if state == "done" || state == "cancelled" {
+    if matches!(state, "done" | "cancelled" | "integrated") {
         task.closed = Some(util::iso(util::now()));
+    }
+    if state == "cancelled" {
+        // Kept on forks only: a fork's reason is what settles its parent, and records that are not
+        // forks stay byte for byte as they were.
+        if is_fork(task) {
+            task.cancel_reason = why.trim().to_string();
+        }
+    } else if state == "active" || state == "queued" || state == "paused" {
+        // Taken up again: the old cancellation reason no longer describes the record.
+        task.cancel_reason.clear();
     }
     if state == "done" || state == "cancelled" || state == "paused" {
         task.session.clear();
@@ -3879,7 +4524,13 @@ pub fn set_state(
             }
         ),
     );
+    if state == "integrated" {
+        task.session.clear();
+    }
     save(task)?;
+    if state == "integrated" {
+        clear_focus_for(task)?;
+    }
     journal::log(
         "task.state",
         project_of(task).as_ref(),
@@ -3907,14 +4558,20 @@ pub fn focus(task: &mut Task, reopen: &str) -> Result<()> {
 /// was in hand there is paused, not forgotten. Every other checkout keeps its own focus and its
 /// own task in hand.
 pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
-    if task.state == "done" || (task.state == "cancelled" && reopen.is_empty()) {
+    paths::settled(root)?;
+    paths::settled(Path::new(&task.root))?;
+    if task.state == "done" || (matches!(task.state.as_str(), "cancelled" | "integrated") && reopen.is_empty()) {
         bail!(
             "{} is {}: it cannot be taken in hand again. Follow-up work is a new task (`harness task new \"...\"`).",
             task.id,
             task.state
         );
     }
-    if task.state == "cancelled" {
+    if matches!(task.state.as_str(), "cancelled" | "integrated") {
+        if task.state == "integrated" {
+            task.summary.clear();
+            // Keep the receipt so the next background check respects the explicit reopen.
+        }
         task.closed = None;
         set_state(
             task,
@@ -3936,13 +4593,27 @@ pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
     // Taking a task in hand on another LayerFS Branch moves the work there: that is where it is checked.
     let workspace = workspace_of(root);
     let moved = !workspace.is_empty() && workspace != task.workspace;
+    let plain = workspace.is_empty();
     if moved {
         task.workspace = workspace;
         task.root = root.to_string_lossy().into_owned();
     }
+    // A fork taken up in another checkout of the same repository binds to it: its work is measured
+    // from where it began there, and checked in that checkout — never its parent's.
+    let mut rebound = false;
+    if is_fork(task) && plain {
+        let here = util::realpath(root);
+        if paths::checkout(&here) != paths::checkout(Path::new(&task.root)) {
+            rebound = bind_checkout(task, &here)?;
+            if rebound {
+                // In hand in the new checkout only: the old one lets it go.
+                clear_focus_for(task)?;
+            }
+        }
+    }
     set_focus_in(root, &task.id)?;
     let session = current_session();
-    let session_changed = moved || task.session != session;
+    let session_changed = moved || rebound || task.session != session;
     if session_changed {
         task.session = session;
     }
@@ -4084,8 +4755,9 @@ pub fn baselines(root: &Path) -> Vec<Baseline> {
         .collect()
 }
 
-/// The repositories [`baselines`] records, by their path below the root ("" is the root itself).
-fn repo_paths(root: &Path) -> Vec<String> {
+/// The repositories [`baselines`] records, by their path below the root ("" is the root itself). Enough where nothing
+/// more is asked of them: a baseline starts git three times.
+pub(crate) fn repo_paths(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if is_repo_root(root) {
         out.push(String::new());
@@ -4149,7 +4821,7 @@ fn is_repo_root(path: &Path) -> bool {
 }
 
 fn baseline_record(repo: &Path, relative: &str) -> Baseline {
-    let (code, tree, _) = util::git(repo, &["rev-parse", "HEAD^{tree}"]);
+    let (code, tree, _) = util::git_ask(repo, &["rev-parse", "HEAD^{tree}"]);
     Baseline {
         path: relative.to_string(),
         place: paths::place(repo),
@@ -4184,14 +4856,14 @@ pub fn change_base(repo: &Path, task: &Task) -> String {
         .map(|record| record.head.clone())
         .filter(|head| !head.is_empty())
         .unwrap_or_else(|| task.base.clone());
-    if start.is_empty() || branch_point.is_empty() {
+    if start.is_empty() || branch_point.is_empty() || start == branch_point {
         return if start.is_empty() {
             branch_point
         } else {
             start
         };
     }
-    let (older, _, _) = util::git(
+    let (older, _, _) = util::git_ask(
         repo,
         &["merge-base", "--is-ancestor", &start, &branch_point],
     );
@@ -4277,24 +4949,33 @@ fn further_took(state_dir: &Path, task: &str, seconds: f64) -> Result<()> {
 }
 
 /// How long the least checks of this change usually take, in seconds, when they have not passed on this tree
-/// and that is more than `left`. None when it is not known: a gate in parts runs only some of them.
+/// and that is more than `left`. A gate in parts counts the parts that would run on this tree, as the gate
+/// itself picks them (A9).
 pub fn least_over(root: &Path, task: &Task, left: f64) -> Result<Option<f64>> {
     let state_dir = workspace_state_dir(root);
     let gate = gate_for(root)?;
     let project = Project::new(root);
     let usual = |command: &str| crate::verif_cache::usual_cost(&state_dir, command);
+    let in_parts = !contract::gate_parts(&project, &gate).is_empty();
+    // What the gate usually takes here: the whole command, or the parts this tree leaves to run.
+    let gate_takes = if in_parts {
+        Evaluation::new(root, task, false)?.gate_due(&project, &gate).into_iter().filter_map(|run| usual(&run)).sum()
+    } else {
+        usual(&gate).unwrap_or(0.0)
+    };
     let (low, high) = contract::risk(&project);
-    let most: f64 = [vec![gate.clone()], low.run, high.run].concat().iter().filter_map(|command| usual(command)).sum();
-    if gate.is_empty() || most <= left || !contract::gate_parts(&project, &gate).is_empty() {
+    let most: f64 = gate_takes + [low.run, high.run].concat().iter().filter_map(|command| usual(command)).sum::<f64>();
+    if gate.is_empty() || most <= left {
         return Ok(None);
     }
     let risk = crate::risk::of(&project, task, || util::git_changed_files(root, &change_base(root, task)));
-    let owed = match risk.as_ref().map(|risk| risk.level) {
-        Some(crate::risk::Level::Low) => risk.map(|risk| risk.run).unwrap_or_default(),
-        Some(crate::risk::Level::High) => [vec![gate], risk.map(|risk| risk.run).unwrap_or_default()].concat(),
-        _ => vec![gate],
+    let (owes_gate, others) = match risk.as_ref().map(|risk| risk.level) {
+        Some(crate::risk::Level::Low) => (false, risk.map(|risk| risk.run).unwrap_or_default()),
+        Some(crate::risk::Level::High) => (true, risk.map(|risk| risk.run).unwrap_or_default()),
+        _ => (true, Vec::new()),
     };
-    let takes: f64 = owed.iter().filter_map(|command| usual(command)).sum();
+    let takes: f64 = if owes_gate { gate_takes } else { 0.0 }
+        + others.iter().filter_map(|command| usual(command)).sum::<f64>();
     if takes <= left {
         return Ok(None);
     }
@@ -4399,31 +5080,19 @@ struct Evaluation<'a> {
 
 impl<'a> Evaluation<'a> {
     fn new(root: &'a Path, task: &'a Task, run: bool) -> Result<Self> {
-        let found_now = baselines(root);
-        let fresh = task.baselines.is_empty();
-        let mut records = if fresh {
-            Vec::new()
-        } else {
-            task.baselines.clone()
-        };
+        let mut records = task.baselines.clone();
         let mut appeared: Vec<String> = Vec::new();
-        for found in found_now {
-            if !fresh && records.iter().any(|record| record.path == found.path) {
-                continue;
+        if records.is_empty() {
+            records = baselines(root);
+        } else {
+            for path in repo_paths(root) {
+                if !records.iter().any(|record| record.path == path) {
+                    // Under the root now, not there when the task began: with no baseline to measure from,
+                    // everything in it is this task's work.
+                    appeared.push(path.clone());
+                    records.push(Baseline { path, ..Baseline::default() });
+                }
             }
-            if !fresh {
-                // Under the root now, not there when the task began: with no baseline to measure from,
-                // everything in it is this task's work.
-                appeared.push(found.path.clone());
-            }
-            records.push(Baseline {
-                path: found.path,
-                place: found.place,
-                head: if fresh { found.head } else { String::new() },
-                tree: if fresh { found.tree } else { String::new() },
-                branch: found.branch,
-                rest: found.rest,
-            });
         }
         let mut repos = Vec::new();
         let mut content = String::new();
@@ -4436,7 +5105,7 @@ impl<'a> Evaluation<'a> {
                 .unwrap_or_default();
             let content_id = util::git_content_id(&path, &exclude);
             // Left its baseline: the tree changed (committed or not), or its HEAD moved.
-            let moved = util::git_head(&path) != record.head || content_id != record.tree;
+            let moved = content_id != record.tree || util::git_head(&path) != record.head;
             let repo_inputs = inputs_of(&path);
             repos.push(RepoState {
                 rel: record.path.clone(),
@@ -4562,7 +5231,11 @@ impl<'a> Evaluation<'a> {
     /// when the tree cannot be listed: the whole gate runs.
     fn part_keys(&self, root: &Path, gate: &str, parts: &[config::GatePart]) -> Option<Vec<String>> {
         // More than one repository has no one tree to read the parts from.
-        if parts.is_empty() || self.repos.len() != 1 || !self.repos[0].rel.is_empty() {
+        if self.inputs.unknown
+            || parts.is_empty()
+            || self.repos.len() != 1
+            || !self.repos[0].rel.is_empty()
+        {
             return None;
         }
         let files = util::git_tree_files(root, &self.content)?;
@@ -4576,9 +5249,6 @@ impl<'a> Evaluation<'a> {
                     text.push('\0');
                 }
             }
-        }
-        if self.inputs.unknown {
-            return None;
         }
         Some(
             parts
@@ -4710,6 +5380,29 @@ impl<'a> Evaluation<'a> {
             };
             result(item_id, text, "generic", "pass", &detail, &last)
         }))
+    }
+
+    /// The commands the gate would run on this tree, chosen as [`Evaluation::gate`] chooses them, without
+    /// running any: none when it passed as a whole here, the parts left to run, or the whole command when
+    /// every part is.
+    fn gate_due(&mut self, project: &Project, command: &str) -> Vec<String> {
+        let whole = self.command_key(command);
+        let parts = contract::gate_parts(project, command);
+        let any_live = parts.iter().any(|part| part.live);
+        self.distrust(project, &whole);
+        if !any_live && self.receipt(&whole).is_some() {
+            return Vec::new();
+        }
+        let keys = self.part_keys(&project.root, command, &parts).unwrap_or_default();
+        for key in &keys {
+            self.distrust(project, key);
+        }
+        let stale: Vec<usize> =
+            (0..keys.len()).filter(|&index| parts[index].live || self.receipt(&keys[index]).is_none()).collect();
+        if stale.len() == keys.len() {
+            return vec![command.to_string()];
+        }
+        stale.into_iter().map(|index| parts[index].run.trim().to_string()).collect()
     }
 
     /// The verification gate: the whole command, or only the parts whose files changed since each
@@ -5476,7 +6169,7 @@ impl<'a> Evaluation<'a> {
             };
             let mut child_env = run::cell_env(&cell);
             child_env.extend(slot.as_ref().map(|guard| guard.child_env()).unwrap_or_default());
-            let meta = evidence::run_recorded_testbed(
+            let meta = evidence::run_recorded_declared_testbed(
                 project,
                 &CommandSpec::Shell(command.to_string()),
                 &label,
@@ -5486,7 +6179,6 @@ impl<'a> Evaluation<'a> {
                 false,
                 None,
                 &child_env,
-                None,
                 &under_test,
                 &mut after,
             )?;
@@ -5584,7 +6276,7 @@ impl<'a> Evaluation<'a> {
         let timeout = timeout_minutes
             .filter(|minutes| *minutes != 0.0)
             .map(|minutes| minutes * 60.0);
-        let meta = evidence::run_recorded_on(
+        let meta = evidence::run_recorded_declared(
             project,
             &CommandSpec::Shell(command.to_string()),
             item_id,
@@ -5931,6 +6623,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 .collect()
         })
         .unwrap_or_default();
+    let reading = util::Reading::begin();
     let mut ev = Evaluation::new(root, task, run)?;
     let mut results = Vec::new();
 
@@ -6160,6 +6853,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     let changed = ev.changed();
     let others = all_tasks().unwrap_or_default();
     results.extend(crate::fundamentals::results(task, &changed, &others, &cfg.core.path, crate::position::current()));
+    // From here on a check may wait for its turn, run, and write to any of the repositories.
+    let _reading = (!run).then_some(reading);
 
     // verify, committed and pushed are per repository: one pass per repository that left its
     // baseline, one untouched note per repository that did not. Outside any repository, what the
@@ -6411,7 +7106,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 results.push(result(&item.id, &item.text, "task", "waived", &detail, ""));
             }
         } else if !item.check.is_empty() {
-            if !ev.applies(&item.when) {
+            let correction = crate::correction::origin(item).is_some();
+            if correction && !crate::correction::protects(task, item) {
+                results.push(result(&item.id, &item.text, "task", "skip", "human withdrew this correction", ""));
+            } else if !ev.applies(&item.when) {
                 results.push(result(
                     &item.id,
                     &item.text,
@@ -6422,7 +7120,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 ));
             } else {
                 let minutes = cfg.gates.timeout_minutes as f64;
-                results.push(ev.command(
+                let mut checked = ev.command(
                     &project,
                     &item.id,
                     &item.text,
@@ -6430,8 +7128,15 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     &item.check,
                     Some(minutes),
                     false,
-                    false,
-                )?);
+                    correction && ev.run,
+                )?;
+                if correction && !ev.run && checked.status == "pass"
+                    && !crate::correction::latest(&project, &task.id, &item.check, &checked.evidence)
+                {
+                    checked = result(&item.id, &item.text, "task", "fail",
+                        "run this task's regression check again", "");
+                }
+                results.push(checked);
             }
         } else if item
             .review
@@ -6489,6 +7194,19 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 "",
             ));
         }
+    }
+
+    // A parent with forks waits for all of them: each is settled by done, or by cancelled with a
+    // written reason. A task nobody split emits no item, so its verdicts stay exactly as before.
+    if let Some((pass, detail)) = fork_gate(task, &others) {
+        results.push(result(
+            "forks",
+            "Every fork is settled (done, or cancelled with a reason)",
+            "task",
+            if pass { "pass" } else { "fail" },
+            &detail,
+            "",
+        ));
     }
 
     // A root cause recorded above this task's layer: the task cannot close at the lower layer
@@ -6553,6 +7271,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         results.extend(ev.further_item(&project, task, item_id, extra, minutes)?);
     }
     ev.finish(root)?;
+    propose_lessons(root, &project.id(), task, &results)?;
     remember(root, task, &results, &with_unseen(ev.full_content(), &ev.unseen))?;
     Ok(results)
 }
@@ -6579,13 +7298,18 @@ pub const OWNERS_ITEM: &str = "owners";
 pub const OWNERS_TEXT: &str = "A change across two owners carries an owner map in the handoff";
 
 /// The owners whose areas a changed file belongs to, in the order the project declared them.
+/// One owner with two areas over the same file (an accepted area and its pending edit, say) is
+/// named once.
 pub fn owners_of<'a>(owners: &'a config::OwnersConfig, path: &str) -> Vec<&'a str> {
-    owners
-        .areas
-        .iter()
-        .filter(|area| area.path.iter().any(|glob| util::glob_match(path, glob)))
-        .map(|area| area.owner.as_str())
-        .collect()
+    let mut out: Vec<&'a str> = Vec::new();
+    for area in &owners.areas {
+        if area.path.iter().any(|glob| util::glob_match(path, glob))
+            && !out.contains(&area.owner.as_str())
+        {
+            out.push(area.owner.as_str());
+        }
+    }
+    out
 }
 
 /// The owners touched by a change, and the verdict on its owner map.
@@ -6606,17 +7330,18 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
         [first] => format!("; no area covers {first}"),
         [first, rest @ ..] => format!("; no area covers {first} and {} more", rest.len()),
     };
-    // In the order the project declared them, whatever order the files came in.
-    let touched: Vec<&str> = owners
-        .areas
-        .iter()
-        .filter(|area| {
-            changed
-                .iter()
-                .any(|path| owners_of(owners, path).contains(&area.owner.as_str()))
-        })
-        .map(|area| area.owner.as_str())
-        .collect();
+    // In the order the project declared them, whatever order the files came in. One owner named
+    // by two areas — an accepted area and an edit of it still waiting for the human — counts once:
+    // a change that crosses one boundary crosses it once.
+    let mut touched: Vec<&str> = Vec::new();
+    for area in &owners.areas {
+        let hit = changed
+            .iter()
+            .any(|path| owners_of(owners, path).contains(&area.owner.as_str()));
+        if hit && !touched.iter().any(|name| name.eq_ignore_ascii_case(&area.owner)) {
+            touched.push(area.owner.as_str());
+        }
+    }
     if touched.len() < 2 {
         let what = match touched.len() {
             0 => "touches no owner's area".to_string(),
@@ -6637,11 +7362,23 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
         .copied()
         .filter(|owner| !named.iter().any(|name| name.eq_ignore_ascii_case(owner)))
         .collect();
-    let gaps: Vec<String> = handoff::owner_map_gaps(task)
+    // Every open cell is named with where it is: the row (counted from 1 below the header) and the
+    // columns. A row with no owner cell at all is shown as such rather than dropped.
+    let gaps: Vec<handoff::OwnerMapGap> = handoff::owner_map_gaps(task)
         .into_iter()
-        .filter(|(owner, _)| touched.iter().any(|name| name.eq_ignore_ascii_case(owner)))
-        .map(|(owner, cells)| format!("{owner} ({})", cells.join(", ")))
+        .filter(|gap| {
+            gap.owner.is_empty() || touched.iter().any(|name| name.eq_ignore_ascii_case(&gap.owner))
+        })
         .collect();
+    let open_cells: Vec<String> = gaps
+        .iter()
+        .map(|gap| format!("{} ({}) in row {}", gap.who(), gap.cells.join(", "), gap.row))
+        .collect();
+    let open = if open_cells.is_empty() {
+        String::new()
+    } else {
+        format!("the owner map leaves cells open: {}", open_cells.join("; "))
+    };
     if missing.is_empty() && !gaps.is_empty() {
         result(
             OWNERS_ITEM,
@@ -6649,8 +7386,7 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             "generic",
             "fail",
             &format!(
-                "the owner map leaves cells open: {}. Fill them; what nobody knows yet is `unknown:` and how to find out",
-                gaps.join("; ")
+                "{open}. Fill them; what nobody knows yet is `unknown:` and how to find out"
             ),
             "",
         )
@@ -6664,13 +7400,14 @@ fn owners_result(task: &Task, owners: &config::OwnersConfig, changed: Option<Vec
             "",
         )
     } else {
+        let also = if open.is_empty() { String::new() } else { format!("; {open}") };
         result(
             OWNERS_ITEM,
             text,
             "generic",
             "fail",
             &format!(
-                "this change crosses {} and the handoff does not map {} — add a `{}` section to \
+                "this change crosses {} and the handoff does not map {}{also} — add a `{}` section to \
                  the handoff with one row per owner (behavior | owner | consumers | decider | \
                  evidence), then agree the contract between them before shipping",
                 touched.join(", "),
@@ -6818,7 +7555,7 @@ pub(crate) fn prove_with_output(
     } else {
         timeout
     };
-    let meta = evidence::run_recorded_on(
+    let meta = evidence::run_recorded_declared(
         project,
         spec,
         label,
@@ -6866,7 +7603,18 @@ pub(crate) fn check_part(root: &Path, task: Option<&Task>, id: &str) -> Result<I
     let stand_in = Task::default();
     let mut ev = Evaluation::new(root, task.unwrap_or(&stand_in), true)?;
     let Some(keys) = ev.part_keys(root, &gate, &parts) else {
-        let mut result = run_verify(root, task, true)?;
+        // Keep the original input snapshot. Starting a second evaluation would
+        // repeat the probes and might cache a pass after a transient failure.
+        if gate.is_empty() {
+            bail!("no verification command: set [gates] verify in .harness/project.toml");
+        }
+        ev.whole = true;
+        let minutes = project
+            .config()
+            .map(|config| config.gates.timeout_minutes as f64)
+            .unwrap_or(30.0);
+        let mut result = ev.verify(&project, "verify", &gate, minutes, None)?;
+        ev.finish(root)?;
         result.detail = format!("part inputs unknown, ran the whole gate: {}", result.detail);
         return Ok(result);
     };
@@ -6930,7 +7678,7 @@ fn gate_verdict(root: &Path, task: Option<&Task>, whole: bool, run: bool) -> Res
 /// Whether `branch` of `remote` holds `commit` already, going by the last fetch.
 pub fn on_remote(root: &Path, remote: &str, branch: &str, commit: &str) -> bool {
     let tracked = format!("refs/remotes/{remote}/{branch}");
-    util::git(root, &["merge-base", "--is-ancestor", commit, &tracked]).0 == 0
+    util::git_ask(root, &["merge-base", "--is-ancestor", commit, &tracked]).0 == 0
 }
 
 /// The commit a push of `source` would put on a protected branch, when it may go there: checked out here
@@ -6949,7 +7697,7 @@ pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> R
     if gate.is_none() && !project.initialized() && contract::dispute(&project).is_empty() {
         return Ok(None);
     }
-    let (code, commit, _) = util::git(root, &["rev-parse", "-q", "--verify", &format!("{source}^{{commit}}")]);
+    let (code, commit, _) = util::git_ask(root, &["rev-parse", "-q", "--verify", &format!("{source}^{{commit}}")]);
     if code != 0 {
         bail!("harness cannot read which commit `{source}` is: write it out");
     }
@@ -6973,8 +7721,8 @@ pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> R
         bail!("{}: a verification of these files says nothing about {short}. Commit or remove them", clean.detail);
     }
     let tracked = format!("refs/remotes/{remote}/{branch}");
-    if util::git(root, &["rev-parse", "-q", "--verify", &tracked]).0 == 0
-        && util::git(root, &["merge-base", "--is-ancestor", &tracked, &commit]).0 != 0
+    if util::git_ask(root, &["rev-parse", "-q", "--verify", &tracked]).0 == 0
+        && util::git_ask(root, &["merge-base", "--is-ancestor", &tracked, &commit]).0 != 0
     {
         bail!("{branch} on {remote} has commits {short} does not: merge {remote}/{branch}, then verify the result");
     }
@@ -6988,12 +7736,12 @@ pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> R
 
 /// The branch of `origin` a project publishes to: the remote's default, else `main` or `master`.
 fn published_branch(root: &Path) -> String {
-    let (code, default, _) = util::git(root, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
+    let (code, default, _) = util::git_ask(root, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
     if let Some(branch) = default.strip_prefix("origin/").filter(|_| code == 0) {
         return branch.to_string();
     }
-    let master = util::git(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/master"]).0 == 0;
-    let main = util::git(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/main"]).0 == 0;
+    let master = util::git_ask(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/master"]).0 == 0;
+    let main = util::git_ask(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/main"]).0 == 0;
     if master && !main { "master" } else { "main" }.to_string()
 }
 
@@ -7150,7 +7898,7 @@ fn verify_subject(
     }
     let minutes = project.config()?.gates.timeout_minutes as f64;
     let slot = crate::place_slots::admit(&root, &command, &task_id)?;
-    let meta = evidence::run_recorded_about(
+    let meta = evidence::run_recorded_declared(
         &project,
         &CommandSpec::Args(crate::layerfs::exec(workspace, &command)),
         "verify",
@@ -7161,6 +7909,7 @@ fn verify_subject(
         None,
         &slot.child_env(),
         Some(&subject.record(&terms)),
+        &BTreeMap::new(),
     )?;
     drop(slot);
     if meta.timed_out {
@@ -7185,6 +7934,25 @@ fn verify_subject(
     Ok((answer("pass", &format!("{:.1}s", meta.duration_s), &meta.id), String::new()))
 }
 
+/// A check of the project's or the task's that was red at the last evaluation and is green now is worth a
+/// candidate lesson, in the words the failing run ended with.
+fn propose_lessons(root: &Path, project: &str, task: &Task, results: &[ItemResult]) -> Result<()> {
+    let Some(last) = last_verdicts(root, task) else {
+        return Ok(());
+    };
+    for now in results.iter().filter(|r| r.status == "pass" && !r.evidence.is_empty() && matches!(r.source.as_str(), "task" | "project")) {
+        let failed = last["results"].as_array().into_iter().flatten().find(|was| {
+            was["id"].as_str() == Some(now.id.as_str()) && was["status"] == "fail" && was["evidence"].as_str().is_some_and(|run| !run.is_empty())
+        });
+        let Some(why) = failed.and_then(|was| was["why"].as_str()).filter(|why| !why.is_empty()) else {
+            continue;
+        };
+        let text = format!("\"{}\" failed at first: {why}", now.text);
+        crate::candidates::propose("lesson", &text, &now.text, project, &task.id)?;
+    }
+    Ok(())
+}
+
 /// Keep the last verdicts so the stop hook can answer without running anything.
 fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> Result<()> {
     let record = json!({
@@ -7199,6 +7967,9 @@ fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> 
                 "text": r.text,
                 "source": r.source,
                 "evidence": r.evidence,
+                // What a failing run ended with.
+                "why": if r.status == "fail" { r.detail.lines().rev().find(|line| !line.trim().is_empty()).map(|line| util::one_line(line, 160)).unwrap_or_default() } else { String::new() },
+                "detail": r.detail,
             }))
             .collect::<Vec<_>>(),
     });
@@ -7584,6 +8355,43 @@ mod tests {
             })
     }
 
+    /// A verdict that may run checks can wait for a place in the queue, or for another process that runs the same
+    /// one. The repository changes meanwhile, so what git said before that is not said again: here, which files
+    /// changed, which the risk levels go by.
+    #[test]
+    fn a_verdict_asks_git_once_and_again_when_it_may_have_waited_for_a_check() {
+        let (home, root) = sandbox("task-asks-");
+        add_contract(&root, "\n[risk.low]\npath = [\"docs/**\"]\nrun = \"true\"\n");
+        let task = new_task(&root, "Ask once", NewTask::default());
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        evaluate(&root, &task, true).unwrap(); // from here on the gate is remembered: nothing runs below
+        let repeated = |run| {
+            let mut asked = testutil::asked_of_git(home.env(), &root, || drop(evaluate(&root, &task, run).unwrap()));
+            let all = asked.len();
+            asked.sort();
+            asked.dedup();
+            all - asked.len()
+        };
+        assert_eq!(repeated(false), 0);
+        assert!(repeated(true) > 0);
+    }
+
+    #[test]
+    fn a_check_that_commits_is_on_record_with_the_commit_it_made() {
+        for held in [false, true] {
+            let (_home, root) = sandbox("task-commits-");
+            let commits = "it commits :: git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x";
+            let task = new_task(&root, "It commits", NewTask { checks: lines(&[commits]), ..NewTask::default() });
+            let before = util::git_head(&root);
+            let reading = held.then(util::Reading::begin);
+            let results = evaluate(&root, &task, true).unwrap();
+            drop(reading);
+            let ran = evidence::load(&Project::new(&root), &verdicts(&results, "D1").evidence).unwrap();
+            assert_ne!(ran.head, before, "with a reading around it: {held}");
+            assert_eq!(ran.head, util::git_head(&root));
+        }
+    }
+
     // --- ids and creation ----------------------------------------------------------------------
 
     #[test]
@@ -7742,6 +8550,296 @@ mod tests {
             "{parent_handoff}"
         );
         assert!(child.writeback_at.is_some());
+    }
+
+    #[test]
+    fn an_open_fork_holds_the_parent_open_and_a_reasoned_cancel_settles_it() {
+        let (mut home, root) = sandbox("tasks-fork-gate-");
+        at(&mut home, "2026-03-01T09:00:00Z");
+        let mut parent = new_task(&root, "Add retry to the payment client", NewTask::default());
+        let parent_id = parent.id.clone();
+        let mut open = fork(
+            &mut parent,
+            "Refund service",
+            "",
+            "",
+            None,
+            true,
+            &["part done"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let open_id = open.id.clone();
+        assert!(parent.forks.contains(&open_id), "{:?}", parent.forks);
+
+        // One open fork: the parent's `forks` item fails and names the fork.
+        let results = evaluate(&root, &load(&parent_id).unwrap(), false).unwrap();
+        let gate = verdicts(&results, "forks");
+        assert_eq!(gate.status, "fail", "{}", gate.detail);
+        assert!(gate.detail.contains(&open_id), "{}", gate.detail);
+
+        // A fork closed as done lets the parent pass.
+        close(&root, &mut open, "service done", &[]).unwrap();
+        let results = evaluate(&root, &load(&parent_id).unwrap(), false).unwrap();
+        assert_eq!(verdicts(&results, "forks").status, "pass");
+
+        // A second fork cancelled with a reason also settles: the handoff carries the reason.
+        let mut second = fork(
+            &mut parent,
+            "Reader part",
+            "",
+            "",
+            None,
+            true,
+            &["x"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let second_id = second.id.clone();
+        set_state(
+            &mut second,
+            "cancelled",
+            "not needed: the old reader stays",
+            None,
+        )
+        .unwrap();
+        writeback_to_parent(&mut second).unwrap();
+        let parent = load(&parent_id).unwrap();
+        let verdicts_now = evaluate(&root, &parent, false).unwrap();
+        let gate = verdicts(&verdicts_now, "forks");
+        assert_eq!(gate.status, "pass", "{}", gate.detail);
+        assert!(
+            gate.detail.contains("not needed: the old reader stays"),
+            "{}",
+            gate.detail
+        );
+        let parent_handoff = std::fs::read_to_string(handoff::path_for(&parent)).unwrap();
+        assert!(
+            parent_handoff.contains("cancelled: not needed: the old reader stays"),
+            "{parent_handoff}"
+        );
+
+        // Cancelled without a reason does not settle: the fork is still named.
+        let mut parent_mut = load(&parent_id).unwrap();
+        let mut third = fork(
+            &mut parent_mut,
+            "Writer part",
+            "",
+            "",
+            None,
+            true,
+            &["x"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let third_id = third.id.clone();
+        third.state = "cancelled".to_string();
+        third.cancel_reason.clear();
+        save(&mut third).unwrap();
+        let verdicts_now = evaluate(&root, &load(&parent_id).unwrap(), false).unwrap();
+        let gate = verdicts(&verdicts_now, "forks");
+        assert_eq!(gate.status, "fail");
+        assert!(
+            gate.detail.contains(&third_id) && gate.detail.contains("without a reason"),
+            "{}",
+            gate.detail
+        );
+
+        // A task nobody split has no `forks` item at all.
+        let plain = new_task(&root, "Unchanged task", NewTask::default());
+        let plain_results = evaluate(&root, &plain, false).unwrap();
+        assert!(plain_results.iter().all(|item| item.id != "forks"));
+        let _ = second_id;
+    }
+
+    #[test]
+    fn a_fork_cannot_wait_for_itself_or_close_a_circle() {
+        let (_home, root) = sandbox("tasks-fork-cycle-");
+        let mut parent = new_task(&root, "Parent", NewTask::default());
+        let a = fork(
+            &mut parent,
+            "Part A",
+            "",
+            "",
+            None,
+            true,
+            &["a"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let b = fork(
+            &mut parent,
+            "Part B",
+            "",
+            "",
+            None,
+            true,
+            &["b"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        let mut a_rec = load(&a.id).unwrap();
+        let b_rec = load(&b.id).unwrap();
+        add_dependency(&mut a_rec, &b_rec).unwrap();
+        assert_eq!(a_rec.needs, vec![b.id.clone()]);
+        // B waiting for A now would close a circle: refused with the circle named.
+        let mut b_rec = load(&b.id).unwrap();
+        let error = add_dependency(&mut b_rec, &a_rec).unwrap_err();
+        assert!(error.message.contains("circle"), "{}", error.message);
+        assert!(
+            error.message.contains(&a.id) && error.message.contains(&b.id),
+            "{}",
+            error.message
+        );
+        assert!(b_rec.needs.is_empty());
+        // Self is refused.
+        let mut a_rec = load(&a.id).unwrap();
+        let self_copy = a_rec.clone();
+        assert!(add_dependency(&mut a_rec, &self_copy).is_err());
+        // New fork naming a cycle: B --after A where A --after B would be checked via fork_after.
+        let mut parent = load(&parent.id).unwrap();
+        let error = fork_after(
+            &mut parent,
+            "Part C",
+            "",
+            "",
+            None,
+            true,
+            &["c"],
+            &[],
+            Some(false),
+            &["nonexistent"],
+        )
+        .unwrap_err();
+        assert!(
+            error.message.contains("no task matches"),
+            "{}",
+            error.message
+        );
+    }
+
+    #[test]
+    fn a_fork_waits_in_the_queue_until_its_dependencies_are_done() {
+        let (_home, root) = sandbox("tasks-fork-ready-");
+        let mut parent = new_task(&root, "Parent", NewTask::default());
+        let a = fork(
+            &mut parent,
+            "Schema",
+            "",
+            "",
+            None,
+            true,
+            &["a"],
+            &[],
+            Some(true),
+        )
+        .unwrap();
+        let mut parent = load(&parent.id).unwrap();
+        let b = fork_after(
+            &mut parent,
+            "Writer",
+            "",
+            "",
+            None,
+            true,
+            &["b"],
+            &[],
+            Some(true),
+            &[&a.id],
+        )
+        .unwrap();
+        assert_eq!(b.state, "queued", "a fork waiting on A does not take focus");
+        let all = all_tasks().unwrap();
+        assert!(is_ready(&a, &all));
+        assert!(!is_ready(&b, &all));
+        let waiting = waiting_for(&b, &all);
+        assert_eq!(waiting.len(), 1);
+        assert!(
+            waiting[0].contains(&a.id) && waiting[0].contains("active"),
+            "{:?}",
+            waiting
+        );
+        // Once A is done, B is ready.
+        let mut a_rec = load(&a.id).unwrap();
+        close(&root, &mut a_rec, "schema done", &[]).unwrap();
+        let all = all_tasks().unwrap();
+        assert!(is_ready(&load(&b.id).unwrap(), &all));
+        assert!(waiting_for(&load(&b.id).unwrap(), &all).is_empty());
+        // A cancelled dependency still does not satisfy the wait.
+        let c = fork_after(
+            &mut load(&parent.id).unwrap(),
+            "Reader",
+            "",
+            "",
+            None,
+            true,
+            &["c"],
+            &[],
+            Some(false),
+            &[&b.id],
+        )
+        .unwrap();
+        let mut b_rec = load(&b.id).unwrap();
+        set_state(&mut b_rec, "cancelled", "dropped", None).unwrap();
+        let all = all_tasks().unwrap();
+        let waiting = waiting_for(&load(&c.id).unwrap(), &all);
+        assert!(waiting[0].contains("cancelled"), "{:?}", waiting);
+    }
+
+    #[test]
+    fn a_fork_taken_up_in_a_sibling_worktree_is_bound_and_checked_there() {
+        let (_home, root) = sandbox("tasks-fork-checkout-");
+        let wt = linked_worktree(&root, "fork-wt");
+        let mut parent = new_task(&root, "Parent", NewTask::default());
+        let child = fork(
+            &mut parent,
+            "Part in sibling",
+            "",
+            "",
+            None,
+            true,
+            &["part proves"],
+            &[],
+            Some(false),
+        )
+        .unwrap();
+        assert_eq!(child.checkout, paths::checkout(&root));
+        assert_eq!(
+            util::realpath(Path::new(&child.root)),
+            util::realpath(&root)
+        );
+        // Take it up in the sibling worktree: the fork binds to that checkout and measures from there.
+        let mut record = load(&child.id).unwrap();
+        record.checkout = paths::checkout(&root);
+        focus_in(&wt, &mut record, "").unwrap();
+        let bound = load(&child.id).unwrap();
+        assert_eq!(bound.checkout, paths::checkout(&wt));
+        assert_eq!(util::realpath(Path::new(&bound.root)), util::realpath(&wt));
+        assert_eq!(focused_in(&wt).unwrap().id, child.id);
+        // A file changed in the sibling is that fork's change, checked there; the main checkout is untouched.
+        std::fs::write(
+            wt.join("fork-file.txt"),
+            "changed in the sibling
+",
+        )
+        .unwrap();
+        let changed = changed_files(&wt, &bound).unwrap().unwrap();
+        assert!(
+            changed.contains(&"fork-file.txt".to_string()),
+            "{:?}",
+            changed
+        );
+        let in_root = changed_files(&root, &bound).unwrap().unwrap();
+        assert!(
+            !in_root.contains(&"fork-file.txt".to_string()),
+            "{:?}",
+            in_root
+        );
     }
 
     #[test]
@@ -9070,6 +10168,114 @@ mod tests {
     }
 
     #[test]
+    fn a_waiver_above_the_ladders_lowest_class_needs_an_expiry() {
+        let (mut home, root) = sandbox("tasks-waive-expiry-owed-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed", "Rotated"]),
+                ..NewTask::default()
+            },
+        );
+        // The boundary is the ladder's lowest class, the one `normalize_severity` asks no fact for.
+        let ladder = ladder_of(&task);
+        assert_eq!(waiver_needs_expiry(&ladder, "hygiene"), None, "the lowest class may stand without a date");
+        assert_eq!(waiver_needs_expiry(&ladder, ""), None, "no class stated, nothing owed by the flag alone");
+        assert_eq!(waiver_needs_expiry(&ladder, "EXPOSURE"), Some("hygiene".to_string()));
+        // A class above it, with no --until: refused, and the refusal names both roads out.
+        let refused = dod_waive_with(&mut task, "D1", "the sandbox is down", "", "", "gate", "")
+            .unwrap_err()
+            .message;
+        for part in ["a `gate` waiver needs --until", "deleted with nobody saying so", "Only `hygiene` may stand", "harness dod rm D1 --why"] {
+            assert!(refused.contains(part), "no {part:?} in: {refused}");
+        }
+        assert_eq!(load(&task.id).unwrap().dod[0].status, "open", "a refused waiver leaves the item open");
+        // The lowest class still stands on --why alone, and so does a waiver that names no class.
+        dod_waive_with(&mut task, "D1", "cosmetic; the owner accepted it", "", "", "hygiene", "").unwrap();
+        dod_waive(&mut task, "D2", "not this week").unwrap();
+        // With a date, the same class goes through.
+        let item = dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "").unwrap();
+        assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn a_waiver_on_a_task_above_the_lowest_class_owes_a_date_even_with_no_because() {
+        let (mut home, root) = sandbox("tasks-waive-inherit-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed"]),
+                ..NewTask::default()
+            },
+        );
+        task.severity = "exposure".to_string();
+        task.severity_evidence = "the key is in a public commit".to_string();
+        save(&mut task).unwrap();
+        // Leaving --because out does not buy a waiver without a date: the task's own class answers.
+        let refused = dod_waive(&mut task, "D1", "the sandbox is down").unwrap_err().message;
+        assert!(refused.contains("a `exposure` waiver needs --until"), "{refused}");
+        // The class is only what decides: a waiver that names none still records none, so the
+        // handoff and the brief read for it exactly as they did before.
+        let item = dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "", "").unwrap();
+        assert_eq!(item.waive_because, "", "an inherited class is not written onto the item");
+        assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn renewing_a_waiver_is_counted_and_the_second_one_is_the_humans_call() {
+        let (mut home, root) = sandbox("tasks-waive-renew-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed"]),
+                ..NewTask::default()
+            },
+        );
+        dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "").unwrap();
+        assert!(task.dod[0].waive_renewals.is_empty(), "the first waiver is no renewal");
+        // Pulling the date in is free, and is not a renewal.
+        let earlier = dod_waive_with(&mut task, "D1", "the sandbox is back tomorrow", "1h", "", "gate", "").unwrap();
+        assert!(earlier.waive_renewals.is_empty(), "an earlier date is free");
+        // The first renewal needs nobody's word and is recorded with the date it moved from.
+        let once = dod_waive_with(&mut task, "D1", "the sandbox is still down", "5h", "", "gate", "").unwrap();
+        assert_eq!(once.waive_renewals.len(), 1);
+        assert_eq!(once.waive_renewals[0].from, "2026-12-18T11:00:00Z");
+        assert_eq!(once.waive_renewals[0].to, "2026-12-18T15:00:00Z");
+        assert_eq!(once.waive_renewals[0].why, "the sandbox is still down");
+        assert_eq!(once.waive_renewals[0].by, "");
+        // The second is the human's call, and the refusal names the honest alternative.
+        let refused = dod_waive_with(&mut task, "D1", "still down", "9h", "", "gate", "")
+            .unwrap_err()
+            .message;
+        for part in ["renewed once already", "from the second time the human decides", "--said M-", "harness dod rm D1 --why"] {
+            assert!(refused.contains(part), "no {part:?} in: {refused}");
+        }
+        let stored = load(&task.id).unwrap();
+        assert_eq!(stored.dod[0].waived_until, "2026-12-18T15:00:00Z", "a refused renewal leaves the expiry alone");
+        assert_eq!(stored.dod[0].waive_renewals.len(), 1);
+        // Named, it goes through and is counted.
+        let twice = dod_waive_with(&mut task, "D1", "still down", "9h", "", "gate", "M-4").unwrap();
+        assert_eq!(twice.waive_renewals.len(), 2);
+        assert_eq!(twice.waive_renewals[1].by, "M-4");
+        assert_eq!(twice.waived_until, "2026-12-18T19:00:00Z");
+        let note = load(&task.id).unwrap().history.iter().map(|e| e.what.clone()).collect::<Vec<_>>().join(" | ");
+        assert!(note.contains("renewed twice"), "{note}");
+        let last = journal::tail(20, &["dod.waive"], "").last().cloned().expect("a dod.waive line");
+        assert_eq!(last["renewals"], 2);
+        assert_eq!(last["renewed_from"], "2026-12-18T15:00:00Z");
+        assert_eq!(last["by"], "M-4");
+        at(&mut home, "");
+    }
+
+    #[test]
     fn a_time_bounded_waiver_stores_its_expiry_control_and_class() {
         let (mut home, root) = sandbox("tasks-waive-bound-");
         at(&mut home, "2026-12-18T10:00:00Z");
@@ -9088,9 +10294,9 @@ mod tests {
         assert!(!raw.contains("waive_compensate"), "{raw}");
         assert!(!raw.contains("waive_because"), "{raw}");
         // A past expiry and an unknown class are refused.
-        let past = dod_waive_with(&mut task, "D1", "x", "2026-12-18T09:00:00Z", "", "");
+        let past = dod_waive_with(&mut task, "D1", "x", "2026-12-18T09:00:00Z", "", "", "");
         assert!(past.unwrap_err().message.contains("not in the future"));
-        let unknown = dod_waive_with(&mut task, "D1", "x", "2h", "", "urgent");
+        let unknown = dod_waive_with(&mut task, "D1", "x", "2h", "", "urgent", "");
         let message = unknown.unwrap_err().message;
         assert!(message.contains("unknown --because"), "{message}");
         assert!(message.contains("incident, exposure, gate, hygiene"), "{message}");
@@ -9102,6 +10308,7 @@ mod tests {
             "2h",
             "key rotated within 24h",
             "exposure",
+            "",
         )
         .unwrap();
         assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
@@ -9152,6 +10359,7 @@ mod tests {
             "2h",
             "key rotated within 24h",
             "exposure",
+            "",
         )
         .unwrap();
         // Before the expiry the item is waived and the task may close.
@@ -9458,6 +10666,39 @@ mod tests {
         // A run that passes whatever the work is shows no hop.
         std::fs::write(&path, text.replace(&real, &empty)).unwrap();
         assert!(chain(&task).unwrap().detail.ends_with("1, 2, 3"));
+    }
+
+    /// The answer to "may a path ask for a call chain without asking a person about dependencies":
+    /// yes, `[core] chain`, in the one table the contract protects. The chain is owed there; no
+    /// dependency line of such a path is ever put to a person.
+    #[test]
+    fn a_chain_only_path_owes_its_chain_and_asks_nobody_about_dependencies() {
+        let (home, _root) = sandbox("tasks-chain-only-");
+        let root = home.dir.path().join("orders");
+        crate::testutil::repository(&root);
+        std::fs::create_dir_all(root.join(".harness")).unwrap();
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"orders\"\n[core]\nchain = [\"report/**\"]\ndependency = [\"client\\\\.New\\\\(\"]\n",
+        )
+        .unwrap();
+        let task = new_task(&root, "Report the orders", NewTask::default());
+        let item = |task: &Task, id: &str| evaluate(&root, task, true).unwrap().into_iter().find(|item| item.id == id);
+        std::fs::create_dir_all(root.join("report")).unwrap();
+        std::fs::write(root.join("report/daily.go"), "func main() { client.New(ctx) }\n").unwrap();
+        let owed = item(&task, crate::chain::ITEM).expect("a chain is owed on a declared request path");
+        assert!(owed.status == "fail" && owed.detail.starts_with("report/daily.go is on a request path"), "{}", owed.detail);
+        // The line that would be a dependency on a core path asks nobody here.
+        assert!(item(&task, crate::core::ITEM).is_none(), "a chain-only path put a dependency line to a person");
+        handoff::checkpoint(&task, "started").unwrap();
+        append_section(
+            &task,
+            crate::chain::HEADING,
+            "Entry: GET /report, limit 2 s\n\n             | 1 | report → orders | | strong | 500 ms | 0 | fail with an error | report/daily.go:1 |\n",
+        );
+        let done = item(&task, crate::chain::ITEM).unwrap();
+        assert_eq!(done.status, "pass", "{}", done.detail);
+        assert!(item(&task, crate::core::ITEM).is_none(), "{:?}", item(&task, crate::core::ITEM));
     }
 
     #[test]
@@ -10828,6 +12069,57 @@ mod tests {
         assert!(run_verify(quiet.path(), None, false).is_err());
     }
 
+    #[test]
+    fn a_gate_run_keeps_files_written_under_declared_artifact_paths() {
+        let (_home, root) = sandbox("tasks-declared-gate-");
+        // The gate writes a report into a declared directory and touches nothing else.
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"mkdir -p dist && echo built > dist/app.js && test -f app.txt\"\n\n[evidence]\nartifacts = [\"dist/**\"]\n",
+        )
+        .unwrap();
+        commit(&root);
+        // An old file already under the declared path is not this run's artifact.
+        std::fs::create_dir_all(root.join("dist")).unwrap();
+        let old = root.join("dist/old.js");
+        std::fs::write(&old, "from an earlier build\n").unwrap();
+        let past = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(past).unwrap();
+        let outcome = run_verify(&root, None, true).unwrap();
+        assert_eq!(outcome.status, "pass", "{}", outcome.detail);
+        let meta = evidence::load(&Project::new(&root), &outcome.evidence).unwrap();
+        assert_eq!(meta.artifacts, vec!["dist/app.js".to_string()]);
+        assert!(meta.artifacts_not_kept.is_empty(), "{:?}", meta.artifacts_not_kept);
+        let kept = Path::new(meta.path.as_deref().unwrap()).join("artifacts");
+        assert!(kept.join("dist/app.js").is_file());
+        assert!(!kept.join("dist/old.js").exists());
+    }
+
+    #[test]
+    fn a_project_check_run_keeps_files_written_under_declared_artifact_paths() {
+        let (home, root) = sandbox("tasks-declared-check-");
+        let _ = &home;
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[gates]\nverify = \"test -f app.txt\"\n\n[evidence]\nartifacts = [\"reports/**\"]\n\n[[dod.item]]\nid = \"report\"\ntext = \"Report is produced\"\nrun = \"mkdir -p reports && echo r > reports/out.txt\"\n",
+        )
+        .unwrap();
+        commit(&root);
+        let task = new_task(
+            &root,
+            "Produce the report",
+            NewTask {
+                due: "3h",
+                ..NewTask::default()
+            },
+        );
+        let items = evaluate(&root, &task, true).unwrap();
+        let report = items.iter().find(|item| item.id == "report").expect("the project item");
+        assert_eq!(report.status, "pass", "{}", report.detail);
+        let meta = evidence::load(&Project::new(&root), &report.evidence).unwrap();
+        assert_eq!(meta.artifacts, vec!["reports/out.txt".to_string()]);
+    }
+
     // --- closing ------------------------------------------------------------------------------------
 
     #[test]
@@ -10911,6 +12203,26 @@ mod tests {
         let error = focus(&mut record, "").unwrap_err();
         assert!(error.message.contains("new task"), "{}", error.message);
         at(&mut home, "");
+    }
+
+    #[test]
+    fn github_delivery_neither_certifies_checks_nor_overwrites_concurrent_work() {
+        let (_home, root) = sandbox("tasks-integrated-");
+        let mut task = new_task(&root, "Delivery", NewTask {
+            dod: lines(&["x"]), ..NewTask::default()
+        });
+        let mut stale = load(&task.id).unwrap();
+        task.title.push_str(" changed");
+        save(&mut task).unwrap();
+        assert!(set_state(&mut stale, "integrated", "merged", None).is_err());
+        assert_eq!(load(&task.id).unwrap().state, "active");
+        task.rest.insert("github_delivery".into(), Value::Bool(true));
+        set_state(&mut task, "integrated", "merged", None).unwrap();
+        let mut record = load(&task.id).unwrap();
+        assert!(record.closed.is_some() && record.result.is_none());
+        assert!(focus(&mut record, "").is_err());
+        focus(&mut record, "human follow-up").unwrap();
+        assert!(record.closed.is_none() && record.rest.contains_key("github_delivery"));
     }
 
     #[test]
@@ -12017,6 +13329,16 @@ mod tests {
         assert!(!layer_above("task", "system"));
         assert!(!layer_above("system", "system"));
         assert!(!layer_above("nonsense", "task"));
+    }
+
+    #[test]
+    fn the_quote_is_asked_from_module_up_and_of_a_task_that_names_no_layer() {
+        for layer in LAYERS.iter().skip(1) {
+            assert!(asks_for_quote(layer), "{layer}");
+        }
+        assert!(asks_for_quote(""), "a task that names no layer has not chosen the rung that asks for the least");
+        assert!(!asks_for_quote("task"), "a task that says it is a task's own is not asked");
+        assert!(!asks_for_quote("nonsense"), "an unknown name is not above anything");
     }
 
     #[test]

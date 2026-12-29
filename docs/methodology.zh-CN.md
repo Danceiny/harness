@@ -75,7 +75,7 @@ harness template rca              # one, to stdout
 手册是 `rust/data/playbooks/` 下的 Markdown 文件，带三行 front matter（`name`、`title`、`load_when`）。测试套件约束每本手册的大小预算，并要求它至少点名一条能把它付诸实践的 harness 命令——只会喊口号的手册不算数。
 **通用** craft 内容提交到 harness 仓库本身；某个组织自己保留的内容放在它自己的 pack 里（见[数据组织](data-organization.zh-CN.md)）。
 
-**非通用**的 craft / stack / domain：**不要**放进 harness 或产品仓库。用 `harness template pack-*` 生成脚手架后手工填写；pack 的 `manifest.toml` 列出它包含什么。creator 和 sync 命令计划在 0.5 推出——见[数据组织](data-organization.zh-CN.md)。
+**非通用**的 craft / stack / domain：**不要**放进 harness 或产品仓库。用 `harness packs new <name>`（或 `harness template pack-*` 生成脚手架后手工填写）；pack 的 `manifest.toml` 列出它包含什么，`harness packs check` 校验它。`harness packs sync` 为项目取用固定版本——见[数据组织](data-organization.zh-CN.md)。
 
 **Site** 方法属于产品仓库：检查写在 `.harness/project.toml`，无法检查的写在 `AGENTS.md`。
 

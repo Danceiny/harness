@@ -1,0 +1,1219 @@
+{
+  "counts": {
+    "claim_comments": 111,
+    "claims_naming_a_branch": 110,
+    "claims_naming_a_generation": 0,
+    "claims_naming_a_run": 42,
+    "claims_naming_a_timeout": 0,
+    "claims_naming_an_executor": 0,
+    "events": 436,
+    "items_with_more_than_one_claim": 22,
+    "items_with_pull_requests": 73,
+    "reclaim_comments": 16,
+    "work_items": 84
+  },
+  "findings": {
+    "branch_work_with_no_pull_request": [
+      {
+        "at": "2026-12-25T07:05:01Z",
+        "branch": "rsi/235-export-redact",
+        "comment_id": 8059202092,
+        "pull_requests_open_at_that_time": [],
+        "work_item": "harness#235"
+      },
+      {
+        "at": "2026-12-25T07:12:15Z",
+        "branch": "rsi/235-export-redact",
+        "comment_id": 8059362409,
+        "pull_requests_open_at_that_time": [],
+        "work_item": "harness#235"
+      },
+      {
+        "at": "2026-12-25T07:06:37Z",
+        "branch": "rsi/271-economics-clock-score",
+        "comment_id": 8059237133,
+        "pull_requests_open_at_that_time": [],
+        "work_item": "harness#271"
+      },
+      {
+        "at": "2026-12-25T07:12:16Z",
+        "branch": "rsi/271-economics-clock-score",
+        "comment_id": 8059362966,
+        "pull_requests_open_at_that_time": [],
+        "work_item": "harness#271"
+      }
+    ],
+    "gone_statements_contradicted_by_the_stream": [
+      {
+        "at": "2026-12-21T08:31:16Z",
+        "comment_id": 7906297364,
+        "pull_requests": [
+          {
+            "pr": 55,
+            "state": "merged"
+          }
+        ],
+        "work_item": "harness#18"
+      },
+      {
+        "at": "2026-12-21T08:31:17Z",
+        "comment_id": 7906297902,
+        "pull_requests": [
+          {
+            "pr": 56,
+            "state": "merged"
+          },
+          {
+            "pr": 58,
+            "state": "merged"
+          }
+        ],
+        "work_item": "harness#28"
+      },
+      {
+        "at": "2026-12-21T08:31:19Z",
+        "comment_id": 7906298626,
+        "pull_requests": [
+          {
+            "pr": 54,
+            "state": "open"
+          }
+        ],
+        "work_item": "harness#35"
+      }
+    ],
+    "items_reclaimed_twice_within_minutes": [
+      {
+        "comment_ids": [
+          8059343065,
+          8059365526
+        ],
+        "minutes_apart": 1.0,
+        "work_item": "harness#233"
+      },
+      {
+        "comment_ids": [
+          8059314204,
+          8059364183
+        ],
+        "minutes_apart": 2.2,
+        "work_item": "harness#234"
+      },
+      {
+        "comment_ids": [
+          8059202092,
+          8059362409
+        ],
+        "minutes_apart": 7.2,
+        "work_item": "harness#235"
+      },
+      {
+        "comment_ids": [
+          8059285895,
+          8059363578
+        ],
+        "minutes_apart": 3.5,
+        "work_item": "harness#266"
+      },
+      {
+        "comment_ids": [
+          8059237133,
+          8059362966
+        ],
+        "minutes_apart": 5.7,
+        "work_item": "harness#271"
+      }
+    ]
+  },
+  "modes": {
+    "comments_only": {
+      "competing_claims": [
+        {
+          "at": "2026-12-25T08:29:57Z",
+          "comment_id": 8061046106,
+          "gap_hours": 0.2061,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T10:29:57Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#106"
+        },
+        {
+          "at": "2026-12-25T08:21:22Z",
+          "comment_id": 8060863799,
+          "gap_hours": 0.0661,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T10:21:22Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#156"
+        },
+        {
+          "at": "2026-12-25T08:21:06Z",
+          "comment_id": 8060858354,
+          "gap_hours": 0.0614,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T10:21:06Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#157"
+        },
+        {
+          "at": "2026-12-25T08:19:55Z",
+          "comment_id": 8060833050,
+          "gap_hours": 0.0406,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T10:19:55Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#158"
+        },
+        {
+          "at": "2026-12-25T08:17:27Z",
+          "comment_id": 8060780882,
+          "gap_hours": 0.0292,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T10:17:27Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#159"
+        },
+        {
+          "at": "2026-12-25T08:30:09Z",
+          "comment_id": 8061050614,
+          "gap_hours": 0.2106,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T10:30:09Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#160"
+        },
+        {
+          "at": "2026-12-25T10:22:20Z",
+          "comment_id": 8063385613,
+          "gap_hours": 2.0811,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T12:22:20Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#181"
+        },
+        {
+          "at": "2026-12-25T08:29:01Z",
+          "comment_id": 8061026825,
+          "gap_hours": 0.19,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T10:29:01Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#267"
+        },
+        {
+          "at": "2026-12-25T08:25:00Z",
+          "comment_id": 8060941364,
+          "gap_hours": 0.1233,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T10:25:00Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#269"
+        },
+        {
+          "at": "2026-12-25T08:18:46Z",
+          "comment_id": 8060809062,
+          "gap_hours": 0.0186,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T10:18:46Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#273"
+        },
+        {
+          "at": "2026-12-21T13:59:36Z",
+          "comment_id": 7914445768,
+          "gap_hours": 0.3153,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-21T15:59:36Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#38"
+        }
+      ],
+      "ignored": [],
+      "mode": "comments_only",
+      "reclaims": [
+        {
+          "at": "2026-12-21T08:31:16Z",
+          "comment_id": 7906297364,
+          "gap_hours": 4.6992,
+          "reasons": [
+            "merged_pr_not_acknowledged"
+          ],
+          "run_named": true,
+          "settled_at": null,
+          "verdict": "refused",
+          "wait_hours": null,
+          "work_item": "harness#18"
+        },
+        {
+          "at": "2026-12-25T07:11:23Z",
+          "comment_id": 8059343065,
+          "gap_hours": 11.4408,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T07:11:23Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#233"
+        },
+        {
+          "at": "2026-12-25T07:12:23Z",
+          "comment_id": 8059365526,
+          "gap_hours": 0.0167,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T09:12:23Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#233"
+        },
+        {
+          "at": "2026-12-25T07:10:06Z",
+          "comment_id": 8059314204,
+          "gap_hours": 11.4203,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T07:10:06Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#234"
+        },
+        {
+          "at": "2026-12-25T07:12:19Z",
+          "comment_id": 8059364183,
+          "gap_hours": 0.0369,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T09:12:19Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#234"
+        },
+        {
+          "at": "2026-12-25T07:05:01Z",
+          "comment_id": 8059202092,
+          "gap_hours": 11.335,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T07:05:01Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#235"
+        },
+        {
+          "at": "2026-12-25T07:12:15Z",
+          "comment_id": 8059362409,
+          "gap_hours": 0.1206,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T09:12:15Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#235"
+        },
+        {
+          "at": "2026-12-25T07:08:48Z",
+          "comment_id": 8059285895,
+          "gap_hours": 11.3989,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T07:08:48Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#266"
+        },
+        {
+          "at": "2026-12-25T07:12:18Z",
+          "comment_id": 8059363578,
+          "gap_hours": 0.0583,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T09:12:18Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#266"
+        },
+        {
+          "at": "2026-12-25T07:03:47Z",
+          "comment_id": 8059174904,
+          "gap_hours": 11.3156,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T07:03:47Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#270"
+        },
+        {
+          "at": "2026-12-25T07:06:37Z",
+          "comment_id": 8059237133,
+          "gap_hours": 11.3611,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T07:06:37Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#271"
+        },
+        {
+          "at": "2026-12-25T07:12:16Z",
+          "comment_id": 8059362966,
+          "gap_hours": 0.0942,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T09:12:16Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#271"
+        },
+        {
+          "at": "2026-12-21T08:31:17Z",
+          "comment_id": 7906297902,
+          "gap_hours": 4.6986,
+          "reasons": [
+            "merged_pr_not_acknowledged"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-21T09:55:59Z",
+          "verdict": "refused",
+          "wait_hours": 1.4117,
+          "work_item": "harness#28"
+        },
+        {
+          "at": "2026-12-21T08:31:19Z",
+          "comment_id": 7906298626,
+          "gap_hours": 4.6944,
+          "reasons": [
+            "merged_pr_not_acknowledged"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-21T10:31:19Z",
+          "verdict": "refused",
+          "wait_hours": 2.0,
+          "work_item": "harness#35"
+        },
+        {
+          "at": "2026-12-21T11:15:33Z",
+          "comment_id": 7910234722,
+          "gap_hours": 2.7369,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-21T13:15:33Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#41"
+        },
+        {
+          "at": "2026-12-23T06:38:06Z",
+          "comment_id": 7982511054,
+          "gap_hours": 8.5858,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-23T06:38:06Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#90"
+        }
+      ],
+      "states_at_observation": {
+        "expired": [
+          "harness#102",
+          "harness#103",
+          "harness#104",
+          "harness#105",
+          "harness#106",
+          "harness#123",
+          "harness#124",
+          "harness#125",
+          "harness#126",
+          "harness#127",
+          "harness#138",
+          "harness#140",
+          "harness#141",
+          "harness#142",
+          "harness#143",
+          "harness#144",
+          "harness#145",
+          "harness#146",
+          "harness#147",
+          "harness#148",
+          "harness#149",
+          "harness#15",
+          "harness#150",
+          "harness#151",
+          "harness#152",
+          "harness#153",
+          "harness#155",
+          "harness#156",
+          "harness#157",
+          "harness#158",
+          "harness#159",
+          "harness#16",
+          "harness#160",
+          "harness#17",
+          "harness#18",
+          "harness#181",
+          "harness#19",
+          "harness#20",
+          "harness#21",
+          "harness#22",
+          "harness#23",
+          "harness#233",
+          "harness#234",
+          "harness#235",
+          "harness#237",
+          "harness#238",
+          "harness#24",
+          "harness#25",
+          "harness#257",
+          "harness#26",
+          "harness#266",
+          "harness#267",
+          "harness#268",
+          "harness#269",
+          "harness#27",
+          "harness#270",
+          "harness#271",
+          "harness#273",
+          "harness#28",
+          "harness#29",
+          "harness#30",
+          "harness#31",
+          "harness#32",
+          "harness#33",
+          "harness#34",
+          "harness#35",
+          "harness#36",
+          "harness#37",
+          "harness#38",
+          "harness#41",
+          "harness#53",
+          "harness#81",
+          "harness#88",
+          "harness#89",
+          "harness#90",
+          "harness#91",
+          "harness#92"
+        ],
+        "hijack_pr": [
+          "harness#327"
+        ],
+        "incomplete": [
+          "harness#419",
+          "harness#420",
+          "harness#421",
+          "harness#427",
+          "harness#433",
+          "harness#435"
+        ]
+      },
+      "summary": {
+        "competing_claims": {
+          "claims": 11,
+          "effective_after_waiting": 11,
+          "effective_at_once": 0,
+          "max_wait_hours": 2.0,
+          "median_wait_hours": 2.0,
+          "refused": 0,
+          "verdicts": {
+            "incomplete": 11
+          }
+        },
+        "reclaims": {
+          "claims": 16,
+          "effective_after_waiting": 6,
+          "effective_at_once": 7,
+          "max_wait_hours": 2.0,
+          "median_wait_hours": 2.0,
+          "refused": 3,
+          "verdicts": {
+            "incomplete": 13,
+            "refused": 3
+          }
+        }
+      },
+      "warnings": []
+    },
+    "host_checks": {
+      "competing_claims": [
+        {
+          "at": "2026-12-25T08:29:57Z",
+          "comment_id": 8061046106,
+          "gap_hours": 0.2061,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T10:29:57Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#106"
+        },
+        {
+          "at": "2026-12-25T08:21:22Z",
+          "comment_id": 8060863799,
+          "gap_hours": 0.0661,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T10:21:22Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#156"
+        },
+        {
+          "at": "2026-12-25T08:21:06Z",
+          "comment_id": 8060858354,
+          "gap_hours": 0.0614,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T10:21:06Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#157"
+        },
+        {
+          "at": "2026-12-25T08:19:55Z",
+          "comment_id": 8060833050,
+          "gap_hours": 0.0406,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T10:19:55Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#158"
+        },
+        {
+          "at": "2026-12-25T08:17:27Z",
+          "comment_id": 8060780882,
+          "gap_hours": 0.0292,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T10:17:27Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#159"
+        },
+        {
+          "at": "2026-12-25T08:30:09Z",
+          "comment_id": 8061050614,
+          "gap_hours": 0.2106,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T10:30:09Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#160"
+        },
+        {
+          "at": "2026-12-25T10:22:20Z",
+          "comment_id": 8063385613,
+          "gap_hours": 2.0811,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T12:22:20Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#181"
+        },
+        {
+          "at": "2026-12-25T08:29:01Z",
+          "comment_id": 8061026825,
+          "gap_hours": 0.19,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T10:29:01Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#267"
+        },
+        {
+          "at": "2026-12-25T08:25:00Z",
+          "comment_id": 8060941364,
+          "gap_hours": 0.1233,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T10:25:00Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#269"
+        },
+        {
+          "at": "2026-12-25T08:18:46Z",
+          "comment_id": 8060809062,
+          "gap_hours": 0.0186,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T10:18:46Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#273"
+        },
+        {
+          "at": "2026-12-21T13:59:36Z",
+          "comment_id": 7914445768,
+          "gap_hours": 0.3153,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-21T15:59:36Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#38"
+        }
+      ],
+      "ignored": [],
+      "mode": "host_checks",
+      "reclaims": [
+        {
+          "at": "2026-12-21T08:31:16Z",
+          "comment_id": 7906297364,
+          "gap_hours": 4.6992,
+          "reasons": [
+            "merged_pr_not_acknowledged"
+          ],
+          "run_named": true,
+          "settled_at": null,
+          "verdict": "refused",
+          "wait_hours": null,
+          "work_item": "harness#18"
+        },
+        {
+          "at": "2026-12-25T07:11:23Z",
+          "comment_id": 8059343065,
+          "gap_hours": 11.4408,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T07:11:23Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#233"
+        },
+        {
+          "at": "2026-12-25T07:12:23Z",
+          "comment_id": 8059365526,
+          "gap_hours": 0.0167,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T09:12:23Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#233"
+        },
+        {
+          "at": "2026-12-25T07:10:06Z",
+          "comment_id": 8059314204,
+          "gap_hours": 11.4203,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T07:10:06Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#234"
+        },
+        {
+          "at": "2026-12-25T07:12:19Z",
+          "comment_id": 8059364183,
+          "gap_hours": 0.0369,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T09:12:19Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#234"
+        },
+        {
+          "at": "2026-12-25T07:05:01Z",
+          "comment_id": 8059202092,
+          "gap_hours": 11.335,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T07:05:01Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#235"
+        },
+        {
+          "at": "2026-12-25T07:12:15Z",
+          "comment_id": 8059362409,
+          "gap_hours": 0.1206,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T09:12:15Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#235"
+        },
+        {
+          "at": "2026-12-25T07:08:48Z",
+          "comment_id": 8059285895,
+          "gap_hours": 11.3989,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T07:08:48Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#266"
+        },
+        {
+          "at": "2026-12-25T07:12:18Z",
+          "comment_id": 8059363578,
+          "gap_hours": 0.0583,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T09:12:18Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#266"
+        },
+        {
+          "at": "2026-12-25T07:03:47Z",
+          "comment_id": 8059174904,
+          "gap_hours": 11.3156,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T07:03:47Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#270"
+        },
+        {
+          "at": "2026-12-25T07:06:37Z",
+          "comment_id": 8059237133,
+          "gap_hours": 11.3611,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-25T07:06:37Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#271"
+        },
+        {
+          "at": "2026-12-25T07:12:16Z",
+          "comment_id": 8059362966,
+          "gap_hours": 0.0942,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_timeout"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-25T09:12:16Z",
+          "verdict": "incomplete",
+          "wait_hours": 2.0,
+          "work_item": "harness#271"
+        },
+        {
+          "at": "2026-12-21T08:31:17Z",
+          "comment_id": 7906297902,
+          "gap_hours": 4.6986,
+          "reasons": [
+            "merged_pr_not_acknowledged"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-21T09:55:59Z",
+          "verdict": "refused",
+          "wait_hours": 1.4117,
+          "work_item": "harness#28"
+        },
+        {
+          "at": "2026-12-21T08:31:19Z",
+          "comment_id": 7906298626,
+          "gap_hours": 4.6944,
+          "reasons": [
+            "merged_pr_not_acknowledged"
+          ],
+          "run_named": true,
+          "settled_at": "2026-12-21T10:31:19Z",
+          "verdict": "refused",
+          "wait_hours": 2.0,
+          "work_item": "harness#35"
+        },
+        {
+          "at": "2026-12-21T11:15:33Z",
+          "comment_id": 7910234722,
+          "gap_hours": 2.7369,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-21T11:15:33Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#41"
+        },
+        {
+          "at": "2026-12-23T06:38:06Z",
+          "comment_id": 7982511054,
+          "gap_hours": 8.5858,
+          "reasons": [
+            "missing_executor",
+            "missing_generation",
+            "missing_run",
+            "missing_timeout"
+          ],
+          "run_named": false,
+          "settled_at": "2026-12-23T06:38:06Z",
+          "verdict": "incomplete",
+          "wait_hours": 0.0,
+          "work_item": "harness#90"
+        }
+      ],
+      "states_at_observation": {
+        "expired": [
+          "harness#102",
+          "harness#103",
+          "harness#104",
+          "harness#105",
+          "harness#106",
+          "harness#123",
+          "harness#124",
+          "harness#125",
+          "harness#126",
+          "harness#127",
+          "harness#138",
+          "harness#140",
+          "harness#141",
+          "harness#142",
+          "harness#143",
+          "harness#144",
+          "harness#145",
+          "harness#146",
+          "harness#147",
+          "harness#148",
+          "harness#149",
+          "harness#15",
+          "harness#150",
+          "harness#151",
+          "harness#152",
+          "harness#153",
+          "harness#155",
+          "harness#156",
+          "harness#157",
+          "harness#158",
+          "harness#159",
+          "harness#16",
+          "harness#160",
+          "harness#17",
+          "harness#18",
+          "harness#181",
+          "harness#19",
+          "harness#20",
+          "harness#21",
+          "harness#22",
+          "harness#23",
+          "harness#233",
+          "harness#234",
+          "harness#235",
+          "harness#237",
+          "harness#238",
+          "harness#24",
+          "harness#25",
+          "harness#257",
+          "harness#26",
+          "harness#266",
+          "harness#267",
+          "harness#268",
+          "harness#269",
+          "harness#27",
+          "harness#270",
+          "harness#271",
+          "harness#273",
+          "harness#28",
+          "harness#29",
+          "harness#30",
+          "harness#31",
+          "harness#32",
+          "harness#33",
+          "harness#34",
+          "harness#35",
+          "harness#36",
+          "harness#37",
+          "harness#38",
+          "harness#41",
+          "harness#53",
+          "harness#81",
+          "harness#88",
+          "harness#89",
+          "harness#90",
+          "harness#91",
+          "harness#92"
+        ],
+        "hijack_pr": [
+          "harness#327"
+        ],
+        "incomplete": [
+          "harness#419",
+          "harness#420",
+          "harness#421",
+          "harness#427",
+          "harness#433",
+          "harness#435"
+        ]
+      },
+      "summary": {
+        "competing_claims": {
+          "claims": 11,
+          "effective_after_waiting": 11,
+          "effective_at_once": 0,
+          "max_wait_hours": 2.0,
+          "median_wait_hours": 2.0,
+          "refused": 0,
+          "verdicts": {
+            "incomplete": 11
+          }
+        },
+        "reclaims": {
+          "claims": 16,
+          "effective_after_waiting": 5,
+          "effective_at_once": 8,
+          "max_wait_hours": 2.0,
+          "median_wait_hours": 2.0,
+          "refused": 3,
+          "verdicts": {
+            "incomplete": 13,
+            "refused": 3
+          }
+        }
+      },
+      "warnings": []
+    }
+  },
+  "observation_time": "2026-12-26T16:00:00Z",
+  "policy": {
+    "incomplete_ttl": "8h",
+    "max_ttl": "168h",
+    "missing_ceiling": "24h",
+    "probe_window": "2h"
+  },
+  "provenance": {
+    "counterexamples": "synthetic: experiments/rec-07/synthetic.py, never part of the real history",
+    "events": "real: comments and pull requests of one public repository, desensitized, read by history_adapter.py",
+    "host_checks": "annotated: the 'gone' sentences were written after a look outside the comments; only the host_checks mode promotes them"
+  },
+  "schema": "harness.rec07.real-replay/v1"
+}

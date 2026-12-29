@@ -7,7 +7,9 @@
 //!   was started with, and either still runs under the agent or was left behind by the shell that started
 //!   it. One that made itself a daemon (it leads its own process group) may serve others as well: a build
 //!   server, a terminal multiplexer. It is listed as unknown and left alone;
-//! - a **container** is the full id that `docker run -d` printed;
+//! - a **container** is the full id that `docker run -d` printed, or one `docker compose up -d` started: compose
+//!   lists it in the project of the directory the command ran in, and it was created after the session
+//!   began, there, by the same engine;
 //! - a **worktree** is one the command names, git lists, and the session is older than.
 //!
 //! Giving back happens in a process of its own (`harness gc --auto`), started by a hook when something is
@@ -322,8 +324,9 @@ pub fn note_command(
 ) -> Result<(Vec<Lease>, Vec<String>)> {
     let (mut made, mut unknown) = (Vec::new(), Vec::new());
     let (ids, unsure) = containers(segments, output);
+    let ups: Vec<ComposeUp> = segments.iter().filter_map(compose_up).collect();
     let trees: Vec<(PathBuf, PathBuf)> = segments.iter().filter_map(worktree_of).collect();
-    if ids.is_empty() && trees.is_empty() && !unsure {
+    if ids.is_empty() && trees.is_empty() && ups.is_empty() && !unsure {
         return Ok((made, unknown));
     }
     let (_, mark) = agent_mark();
@@ -334,6 +337,15 @@ pub fn note_command(
         unknown.push("the containers that command started: `harness lease add container <id>`".to_string());
     }
     let began = util::parse_iso(session_began).ok();
+    for up in &ups {
+        let (new, old) = compose_started(up, began.as_ref());
+        for id in new {
+            made.push(register(owner, "container", &id, "", &mark, None)?);
+        }
+        if let Some(old) = old {
+            unknown.push(old);
+        }
+    }
     for (repo, path) in trees {
         let shown = path.to_string_lossy().into_owned();
         let known = leases::all_leases(None, "")?.iter().any(|lease| lease.reference == shown);
@@ -385,6 +397,9 @@ fn containers(segments: &[Segment], output: &str) -> (Vec<String>, bool) {
                 || word == "--detach=true"
                 || (word.starts_with('-') && !word.starts_with("--") && word.contains('d') && word.len() <= 5)
         };
+        if compose_up(segment).is_some() {
+            continue; // compose is asked what it started: see `compose_started`
+        }
         if compose || verb == "compose" {
             if args.iter().any(|word| word == "up") && args.iter().any(detached) {
                 started += 1;
@@ -420,6 +435,94 @@ fn containers(segments: &[Segment], output: &str) -> (Vec<String>, bool) {
 }
 
 /// The repository and the path of a `git worktree add`, when the command says both.
+/// A `docker compose … up -d` that compose itself can be asked about afterwards: the local engine, a known
+/// directory, and the words in front of `up`, which say which project it was.
+#[derive(Debug, PartialEq)]
+struct ComposeUp {
+    cwd: PathBuf,
+    argv: Vec<String>,
+    env: Vec<(String, String)>,
+}
+
+fn compose_up(segment: &Segment) -> Option<ComposeUp> {
+    let words = &segment.words;
+    let lead = match segment.name() {
+        "docker" if words.get(1).map(String::as_str) == Some("compose") => 2,
+        "docker-compose" => 1,
+        _ => return None,
+    };
+    let up = lead + words[lead..].iter().position(|word| word == "up")?;
+    let detached = words[up + 1..].iter().any(|word| {
+        word == "--detach" || word == "--wait" || (word.starts_with('-') && !word.starts_with("--") && word.contains('d'))
+    });
+    // Global docker options would come before `compose` and are not taken; another machine is not asked.
+    let local = segment.remote.is_empty() && !segment.env.keys().any(|name| name.starts_with("DOCKER_"));
+    if !detached || !local || !Path::new(&segment.cwd).is_absolute() || words.iter().any(|word| word.contains(['$', '`'])) {
+        return None;
+    }
+    let env = segment
+        .env
+        .iter()
+        .filter(|(name, _)| name.starts_with("COMPOSE_"))
+        .map(|(name, value)| (name.clone(), value.as_str().unwrap_or("").to_string()))
+        .collect();
+    let mut argv = vec![segment.program.clone()];
+    argv.extend(words[1..up].iter().cloned());
+    Some(ComposeUp { cwd: PathBuf::from(&segment.cwd), argv, env })
+}
+
+/// The containers of the project `up` ran for that this session made, and a line for the ones it found
+/// there already. Compose names the project, so its rules for the name need not be repeated here; the
+/// engine says when each was created and in which directory.
+fn compose_started(up: &ComposeUp, began: Option<&util::Moment>) -> (Vec<String>, Option<String>) {
+    let unknown = |why: &str| (Vec::new(), Some(format!("the containers `docker compose up` started ({why}): `harness lease add container <id>`")));
+    let Some(began) = began else {
+        return unknown("the session's start is not known");
+    };
+    let mut ps = up.argv.clone();
+    ps.extend(util::strings(&["ps", "--all", "--quiet"]));
+    let (code, out, err) = util::capture(&ps, &up.cwd, Duration::from_secs(20), &up.env);
+    if code != 0 {
+        return unknown(&util::one_line(&err, 120));
+    }
+    let ids: Vec<&str> = out.lines().map(str::trim).filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit())).collect();
+    if ids.is_empty() {
+        return (Vec::new(), None);
+    }
+    let mut inspect = vec![up.argv[0].clone()];
+    if inspect[0].ends_with("docker-compose") {
+        inspect[0] = "docker".to_string();
+    }
+    inspect.extend(util::strings(&["inspect", "--format", "{{.Id}} {{.Created}} {{index .Config.Labels \"com.docker.compose.project.working_dir\"}}"]));
+    inspect.extend(ids.iter().map(|id| id.to_string()));
+    let (code, out, err) = util::capture(&inspect, &up.cwd, Duration::from_secs(20), &[]);
+    if code != 0 {
+        return unknown(&util::one_line(&err, 120));
+    }
+    let here = util::realpath(&up.cwd);
+    // The session's start is written to the second: a container made in that same second may be older
+    // than the session, and removing it would lose what is in it.
+    let after = *began + chrono::Duration::seconds(1);
+    let (mut new, mut old) = (Vec::new(), 0usize);
+    for line in out.lines() {
+        let mut parts = line.splitn(3, ' ');
+        let (id, created, dir) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        let ours = id.len() == 64
+            && util::parse_iso(created).is_ok_and(|created| created >= after)
+            && !dir.is_empty()
+            && util::realpath(Path::new(dir)) == here;
+        if ours {
+            new.push(id.to_string());
+        } else {
+            old += 1;
+        }
+    }
+    let old = (old > 0).then(|| {
+        format!("whether the {old} other container(s) of that compose project are this session's (made before it, or in another directory), so they stay: `harness lease add container <id>`")
+    });
+    (new, old)
+}
+
 fn worktree_of(segment: &Segment) -> Option<(PathBuf, PathBuf)> {
     let git = crate::tripwires::git_command(segment);
     if git.subcommand != "worktree" || git.args.first()? != "add" || !segment.remote.is_empty() {
@@ -605,7 +708,7 @@ fn lived_in(path: &Path) -> Result<Option<String>> {
     }
     Ok(tasks::all_tasks()?
         .into_iter()
-        .filter(|task| !matches!(task.state.as_str(), "done" | "cancelled") && !task.root.is_empty())
+        .filter(|task| !matches!(task.state.as_str(), "done" | "cancelled" | "integrated") && !task.root.is_empty())
         .find(|task| util::realpath(Path::new(&task.root)).starts_with(&path))
         .map(|task| format!("open task {} works there", task.id)))
 }
@@ -950,10 +1053,44 @@ mod tests {
             ("DOCKER_HOST=tcp://far docker run -d x", a.clone()),
             ("ssh far docker run -d x", a.clone()),
             ("podman run -d x", a.clone()),
-            ("docker compose up -d", String::new()),
+            ("ssh far docker compose up -d", String::new()),
+            ("DOCKER_HOST=tcp://far docker compose up -d", String::new()),
+            ("docker --context far compose up -d", String::new()),
         ] {
             assert_eq!(read(command, &output), (vec![], true), "{command}");
         }
+        // Compose is asked afterwards what it started, so its output proves nothing either way.
+        assert_eq!(read("docker compose up -d", ""), (vec![], false));
+    }
+
+    #[test]
+    fn a_compose_project_is_asked_about_only_on_this_engine_in_a_known_directory() {
+        let up = |command: &str, cwd: &str| {
+            crate::shell::parse(command, cwd, None).iter().find_map(compose_up)
+        };
+        let words = |command: &str| up(command, "/r").map(|found| found.argv);
+        assert_eq!(words("docker compose up -d"), Some(util::strings(&["docker", "compose"])));
+        assert_eq!(
+            words("docker compose -f dev.yml -p shop up --build -d web"),
+            Some(util::strings(&["docker", "compose", "-f", "dev.yml", "-p", "shop"]))
+        );
+        assert_eq!(words("docker-compose up --detach"), Some(util::strings(&["docker-compose"])));
+        assert_eq!(words("docker compose up --wait"), Some(util::strings(&["docker", "compose"])));
+        let env = up("COMPOSE_PROJECT_NAME=shop docker compose up -d", "/r").unwrap().env;
+        assert_eq!(env, vec![("COMPOSE_PROJECT_NAME".to_string(), "shop".to_string())]);
+        assert_eq!(up("cd /srv/shop && docker compose up -d", "/r").unwrap().cwd, PathBuf::from("/srv/shop"));
+        for command in [
+            "docker compose up",                          // in the foreground: over when the call is
+            "docker compose ps",
+            "docker compose -p up down",                  // `up` is the project's name here, not the verb
+            "ssh far docker compose up -d",
+            "DOCKER_HOST=tcp://far docker compose up -d",
+            "docker --context far compose up -d",
+            "docker compose -p $NAME up -d",
+        ] {
+            assert_eq!(words(command), None, "{command}");
+        }
+        assert_eq!(up("docker compose up -d", ""), None, "a directory the line does not say");
     }
 
     struct World {

@@ -242,7 +242,7 @@ def publish_once(w, repo, task, note_id, dir_name):
     published = (repo / "dist" / "published" / ("%s.md" % note_id)).exists()
     e_pub = (E_ID.findall(pub.stdout) or [""])[0]
     if published:
-        org03.attest_d1(w, "mira", repo, task, "dist/published/%s.md published from %s/; %s" % (note_id, dir_name, e_pub))
+        org03.attest_d1(w, "mira", repo, task, "dist/published/%s.md published from %s/; %s" % (note_id, dir_name, e_pub), "published %s/%s.md" % (dir_name, note_id))
     proc, check = org03.dod_check(w, "mira", repo, task)
     items = org03.item_statuses(check)
     return {
@@ -309,7 +309,7 @@ def live(w, variant, kind):
     w.git(repo, ["commit", "-q", "-m", "docs: plainer style sentence"])
     proof = w.run("mira", ["prove", "--label", "style guide reads", "--", "grep", "-q", "plain", "docs/style.md"],
                   cwd=repo, verb="prove", expect=0)
-    org03.attest_d1(w, "mira", repo, task2, "docs/style.md rewritten; %s" % (E_ID.findall(proof.stdout) or [""])[0])
+    org03.attest_d1(w, "mira", repo, task2, "docs/style.md rewritten; %s" % (E_ID.findall(proof.stdout) or [""])[0], "plain")
     proc, check = org03.dod_check(w, "mira", repo, task2)
     d3 = org03.done(w, "mira", repo, task2, "Tightened the style guide")
     unrelated = {
@@ -536,7 +536,7 @@ def loop(w):
     w.run("mira", ["inbox", "triage", mid, "--kind", "feedback", "--scope", "project", "-t", task,
                    "--rule", "scripts/review-check.sh#missing second review"], cwd=repo, verb="inbox triage", expect=0)
     checkpoint(w, repo, task, "Rule landed; red %s green %s" % (e_red, e_green))
-    org03.attest_d1(w, "mira", repo, task, "red %s, green %s, %s promoted after harness correct" % (e_red, e_green, ITEM))
+    org03.attest_d1(w, "mira", repo, task, "red %s, green %s, %s promoted after harness correct" % (e_red, e_green, ITEM), "reviewed %s/%s.md by tomas-reviewer" % (spec["dir"], note_id))
     _, check = org03.dod_check(w, "mira", repo, task)
     dclose = org03.done(w, "mira", repo, task, "Almanac notes need a verified second review")
 

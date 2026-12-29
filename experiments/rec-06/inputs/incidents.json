@@ -1,0 +1,5 @@
+[
+  {"id": "SYNTH-I-01", "type": "rollback", "gated": false},
+  {"id": "SYNTH-I-02", "type": "restore", "gated": false},
+  {"id": "SYNTH-I-03", "type": "rollback", "gated": false}
+]

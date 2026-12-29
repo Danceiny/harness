@@ -39,13 +39,17 @@ bet settle	--held --missed --saw --unclear
 board	--json --team
 bootstrap	--boundaries --environments --linters --write
 brief	--mode --resume --source
-chain	--from
+chain	--against --from
 channel	
 checkpoint	--message --next --sync --task -m -t
 clock	--task -t
 comments	
-comments apply	
-comments scan	--changed
+comments apply	--task -t
+comments keep	--because --task -t
+comments replace	--bad --because --check --good --task -t
+comments report	--json --task -t
+comments scan	--all --changed
+comments score	--json --misses
 correct	--bad --check --good --lesson --promote
 decision	
 decision record	--action --command --evidence --exit --note --verdict
@@ -54,13 +58,13 @@ decision show
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 doctor	
 dod	
-dod add	--check --on --signer --task --when -t
+dod add	--check --from --on --signer --task --when -t
 dod attest	--evidence --quote --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
 dod review	--against --extract --file --task -t
 dod rm	--task --why -t
-dod waive	--because --compensate --task --until --why -t
+dod waive	--because --compensate --said --task --until --why -t
 done	--ekb-strict --no-sync --summary --task -m -t
 drive	--max-iterations --quiet --role --task --time-limit -q -r -t
 economics	
@@ -86,7 +90,7 @@ evidence list	--all --json --limit --task -t
 evidence mirror	--flush --json --to --verify
 evidence show	--json --log
 evolve	
-evolve keep	--bad --baseline --check --domain --good --kind --quiet --run --scope --stack
+evolve keep	--bad --baseline --check --domain --good --kind --no-quiet --quiet --run --scope --stack
 evolve list	--kind
 evolve order	
 evolve queue	--all --explore --json --manual --no-explore --note --slots --timing
@@ -100,6 +104,11 @@ exchange join	--as --from
 exchange leave	
 exchange list	
 exchange sync	
+followup	
+followup request	
+followup serve	
+followup stream	
+followup tick	
 formal	
 formal check	
 formal init	
@@ -152,8 +161,14 @@ loopx show
 loopx status	--task -t
 loopx unbind	
 loopx version-ok	
+mcp	
+mcp serve	
 memory	
 memory add	--everywhere --from --name --type
+memory auto	
+memory candidates	
+memory confirm	--from
+memory drop	
 memory list	--all --type -a
 memory rm	
 memory search	--limit
@@ -161,6 +176,19 @@ memory share	--from --to
 memory shared	
 memory show	
 memory withdraw	
+packs	
+packs check	--json
+packs list	--dir --json
+packs new	--dir --extends --kind --org --scope --title --when
+packs show	--dir --json
+packs sync	--offline --remote --rev
+peer	
+peer join	--at
+peer list	
+peer pair	
+peer remove	
+peer serve	--own
+peer sync	--at
 playbook	
 playbook add	--file --title --when
 playbook rm	
@@ -178,13 +206,13 @@ queue
 queue run	--label
 queue status	
 record	--json --period --project
-report	--for --task -t
+report	--for --pr --task -t
 resource	
 resource archive	--apply --restore
 resource costs	--json
 resource disk	--apply --path
 resource prune	--apply --go --ts
-resource reclaim	--apply --cold-deps --path
+resource reclaim	--apply --cold-deps --cold-project --cold-tests --path
 resource run	--adaptive --interactive --parent --priority --task -t
 resource status	
 retro	--all --days --hygiene --task -a -t
@@ -195,7 +223,7 @@ rsi adopt	--baseline --json --manifest --require-independent-store --reverify --
 rsi check	--manifest
 rsi compare	--bins --dry-run --json --only --out --plan
 rsi pr	--manifest --out
-rsi reverify	--fold --json --manifest --out --repeats --rsi --spec --target-dir
+rsi reverify	--candidate-bin --fold --json --manifest --out --repeats --rsi --spec --target-dir
 rsi rollback	--manifest
 rsi sample	
 rsi seeds	--blind --dir --json --only --repo --report --split --target-dir --verify
@@ -228,9 +256,9 @@ task detach	--session
 task due	--said --task --why -t
 task edit	--for --from --goal --harm --important --layer --not-important --not-urgent --severity --severity-evidence --task --title --urgent --why-important --why-urgent -t
 task escalate	--ask --layer --task --why -t
-task export	--allow-sensitive --out --with-logs
+task export	--allow-sensitive --out --with-forks --with-logs
 task focus	--from
-task fork	--carries --check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
+task fork	--after --carries --check --dod --due --goal --important --no-focus --not-important --not-urgent --task --urgent -t
 task import	--root --to
 task improve	--in --task -t
 task inquire	--check --context --dod --due --goal --important --no-focus --not-important --not-urgent --suggest --task --urgent -t
@@ -245,12 +273,40 @@ task relate
 task rollout	--task -t
 task show	--json
 task suggest-context	--json --limit
+task sync-github	--task -t
 task transfer	--to
 task unblock	--note --task -t
 task watch	--in --task -t
 task writeback	--task -t
 task-recall	
 task-recall bridge	
+team	
+team accept	--root
+team allow	--off
+team announce	--for --text
+team announcements	
+team cancel	--force
+team follow	
+team followup	--as
+team invite	--org
+team join	--foreground --port
+team leave	
+team listen	--foreground
+team messages	
+team offer	--port --to
+team progress	--json --stale-after
+team publish	
+team refuse	
+team remove	
+team retract	
+team say	
+team server	--direct --followup --foreground --org --owner
+team status	
+team sync	
+team transfers	
+team transport	
+team unoffer	
+team use	--port
 template	
 testbed	
 testbed act	--param --task -t
@@ -267,7 +323,9 @@ testbed serve	--baseline --cluster --context --docker --kubectl --project-dir --
 testbed unclaim	--task -t
 timeline	--import --match --since --skew --until --zone
 tool	
+tool change	--failed --file --passed --task --what -t
 tool check	
+tool declare	--check --name --need --runs
 tool generate	
 tool learn	--check --failed --name --passed --run --task --what -t
 tool note	--because --task -t

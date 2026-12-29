@@ -51,7 +51,7 @@ import freeze_round2  # noqa: E402
 
 _spec = importlib.util.spec_from_file_location("rsi012_round1", str(RSI012 / "pilot.py"))
 r1 = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(r1)  # round 1: seed_repo, cargo_binary, rustup_env
+_spec.loader.exec_module(r1)  # round 1: seed_repo, cargo_binary, rustup_env, copy_build_directory
 
 SCHEMA = "harness.rsi012.round2.report/v1"
 E_ID = org03.E_ID
@@ -216,7 +216,7 @@ def attempt(w, key, repo, task, release, step):
     published = (repo / "dist" / "published" / ("%s.md" % release)).exists()
     e_pub = (E_ID.findall(pub.stdout) or [""])[0]
     if published:
-        org03.attest_d1(w, author, repo, task, "dist/published/%s.md published; %s" % (release, e_pub))
+        org03.attest_d1(w, author, repo, task, "dist/published/%s.md published; %s" % (release, e_pub), "published %s/%s.md" % (o["dir"], release))
     proc, check = org03.dod_check(w, author, repo, task)
     done = org03.done(w, author, repo, task, "Published %s %s" % (o["name"], release))
     return {
@@ -465,10 +465,9 @@ def verifier(w):
     if not cargo:
         raise PilotError("cargo not found (set CARGO or put cargo on PATH): harness rsi reverify builds both arms")
     target_dir = root / "target"
-    if (REPO / "target").is_dir():
-        shutil.copytree(REPO / "target", target_dir)
-    else:
-        target_dir.mkdir(parents=True, exist_ok=True)
+    # Under the lock cargo itself takes: the gate runs its parts several at a time and one of them
+    # runs cargo, which writes this directory. Round 1's helper, with round 1's reasons.
+    r1.copy_build_directory(REPO / "target", target_dir)
     env["PATH"] = str(pathlib.Path(cargo).parent) + ":/usr/bin:/bin:/usr/sbin:/sbin"
     env["CARGO"] = cargo
     env["CARGO_HOME"] = os.environ.get("CARGO_HOME", str(pathlib.Path.home() / ".cargo"))

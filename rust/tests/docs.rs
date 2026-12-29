@@ -14,6 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 fn pattern(text: &'static str) -> &'static Regex {
     static LOCK: OnceLock<std::sync::Mutex<Vec<&'static Regex>>> = OnceLock::new();
@@ -58,7 +59,7 @@ const SKIP_DIRS: [&str; 10] = [
 // turn by every user, so it is a deliberate act: raise the number in the same change, and say why.
 const ALWAYS_LOADED_BUDGET: [(&str, usize); 2] = [
     ("rust/data/contract.md", 3200),
-    ("rust/data/skill/SKILL.md", 7300) /* 300 for two lines: users are being harmed; somebody else decides */,
+    ("rust/data/skill/SKILL.md", 7300), /* 300 for two lines: users are being harmed; somebody else decides */
 ];
 const ON_DEMAND_PAGE_BUDGET: usize = 6000; // one playbook, read when the work calls for it
 
@@ -191,12 +192,21 @@ fn problems_in(span: &str, command: &CommandLine) -> Vec<String> {
         if let Some(unknown) = unknown {
             // `harness playbook <name>` prints a page: the name a text gives has to be one that ships.
             if depth == 1 && tokens[0] == "playbook" && alternatives.len() == 1 {
-                let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/playbooks").join(format!("{unknown}.md"));
-                return if page.is_file() { Vec::new() } else { vec![format!("no playbook '{unknown}' ships")] };
+                let page = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("data/playbooks")
+                    .join(format!("{unknown}.md"));
+                return if page.is_file() {
+                    Vec::new()
+                } else {
+                    vec![format!("no playbook '{unknown}' ships")]
+                };
             }
             // `harness judge <fork>` prints the question at a fork, beside its action `take`.
             const FORKS: [&str; 6] = ["worth", "budget", "who", "option", "test", "turn"];
-            if depth == 1 && tokens[0] == "judge" && alternatives.iter().all(|part| FORKS.contains(part)) {
+            if depth == 1
+                && tokens[0] == "judge"
+                && alternatives.iter().all(|part| FORKS.contains(part))
+            {
                 break;
             }
             return vec![format!(
@@ -397,27 +407,85 @@ fn anchors_of(text: &str) -> BTreeSet<String> {
 
 // --- bilingual documents ------------------------------------------------------------------------
 
-/// The English documents that must have a Simplified Chinese edition beside them: every Markdown
-/// file at the repository root, under `docs/` and under `docs/requirements/`.
-fn bilingual_directories() -> [PathBuf; 3] {
-    [root(), root().join("docs"), requirements()]
+fn bilingual_page(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "md")
+        && (path.components().count() == 1
+            || path.starts_with("docs")
+            || path.starts_with("examples")
+            || path.starts_with("orca")
+            || (path.starts_with("integrations") && !path.ends_with("SKILL.md")))
 }
 
-fn english_documents() -> Vec<PathBuf> {
-    let mut documents = Vec::new();
-    for directory in bilingual_directories() {
-        let entries = std::fs::read_dir(&directory)
-            .unwrap_or_else(|e| panic!("{}: {e}", directory.display()));
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if path.is_file() && name.ends_with(".md") && !name.ends_with(".zh-CN.md") {
-                documents.push(path);
-            }
-        }
+fn is_chinese(path: &Path) -> bool {
+    path.to_string_lossy().ends_with(".zh-CN.md")
+}
+
+// Check deletions too. A rename must remove both old names and add both new ones.
+fn unpaired_changes(changed: &BTreeSet<PathBuf>) -> Vec<PathBuf> {
+    changed
+        .iter()
+        .filter(|path| bilingual_page(path))
+        .filter(|path| {
+            let other = if is_chinese(path) {
+                path.with_extension("").with_extension("md")
+            } else {
+                chinese_edition(path)
+            };
+            !changed.contains(&other)
+        })
+        .cloned()
+        .collect()
+}
+
+#[test]
+fn both_editions_change_together() {
+    let Ok(base) = std::env::var("DOCS_BASE_SHA") else {
+        return;
+    };
+    if base.is_empty() {
+        return;
     }
-    documents.sort();
-    documents
+    let diff = Command::new("git")
+        .current_dir(root())
+        .args([
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            &base,
+            "HEAD",
+            "--",
+        ])
+        .output()
+        .expect("git diff");
+    assert!(
+        diff.status.success(),
+        "{}",
+        String::from_utf8_lossy(&diff.stderr)
+    );
+    let changed = std::str::from_utf8(&diff.stdout)
+        .unwrap()
+        .split_terminator('\0')
+        .map(PathBuf::from)
+        .collect();
+    let missing = unpaired_changes(&changed);
+    assert!(
+        missing.is_empty(),
+        "Update both editions in this PR. One-sided changes: {missing:?}"
+    );
+}
+
+#[test]
+fn a_body_edit_in_either_language_needs_its_pair() {
+    let en = PathBuf::from("docs/sub/guide.v2.md");
+    let zh = chinese_edition(&en);
+    for path in [&en, &zh] {
+        assert_eq!(
+            unpaired_changes(&BTreeSet::from([path.clone()])),
+            vec![path.clone()]
+        );
+    }
+    assert!(unpaired_changes(&BTreeSet::from([en, zh])).is_empty());
 }
 
 fn chinese_edition(path: &Path) -> PathBuf {
@@ -494,7 +562,16 @@ fn outline_difference(english: &str, chinese: &str) -> Option<String> {
 #[test]
 fn every_english_document_has_a_synced_chinese_edition() {
     let shipped: BTreeSet<PathBuf> = shipped_files().into_iter().collect();
-    let english = english_documents();
+    let pages: BTreeSet<_> = shipped
+        .iter()
+        .filter(|path| bilingual_page(path.strip_prefix(root()).unwrap()))
+        .cloned()
+        .collect();
+    let english: Vec<_> = pages
+        .iter()
+        .filter(|path| !is_chinese(path))
+        .cloned()
+        .collect();
     assert!(
         english.len() >= 30,
         "the bilingual scope found only {} English documents; did the scan break?",
@@ -537,25 +614,11 @@ fn every_english_document_has_a_synced_chinese_edition() {
             problems.push(format!("{en_rel} ≠ {zh_rel}: {difference}"));
         }
     }
-    for directory in bilingual_directories() {
-        let Ok(entries) = std::fs::read_dir(&directory) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !path.is_file() || !name.ends_with(".zh-CN.md") || paired.contains(&path) {
-                continue;
-            }
-            let original =
-                path.with_file_name(format!("{}.md", name.trim_end_matches(".zh-CN.md")));
-            if !original.is_file() {
-                problems.push(format!(
-                    "{}: Chinese edition has no English original",
-                    relative(&path)
-                ));
-            }
-        }
+    for path in pages.difference(&paired).filter(|path| is_chinese(path)) {
+        problems.push(format!(
+            "{}: Chinese edition has no English original",
+            relative(path)
+        ));
     }
     assert!(
         problems.is_empty(),
@@ -718,11 +781,15 @@ fn brief_problems(
         }
     }
     // The count table: an area's row starts with its number, in the order the areas come.
-    let count = pattern(r"^\| \d\. [^|]+ \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| ");
-    let said: Vec<[usize; 4]> = brief
+    let count = pattern(r"^\| \d\. [^|]+ \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|");
+    let areas: Vec<[usize; 5]> = brief
         .lines()
         .filter_map(|line| count.captures(line).ok().flatten())
-        .map(|found| [1, 2, 3, 4].map(|at| found[at].parse().expect("a count")))
+        .map(|found| [1, 2, 3, 4, 5].map(|at| found[at].parse().expect("a count")))
+        .collect();
+    let said: Vec<[usize; 4]> = areas
+        .iter()
+        .map(|area| [area[0], area[1], area[2], area[3]])
         .collect();
     let rows: Vec<[usize; 4]> = ['M', 'H', 'X', 'A']
         .iter()
@@ -733,6 +800,78 @@ fn brief_problems(
         problems.push(format!(
             "the count table says {said:?}; the rows are {rows:?}"
         ));
+    }
+    // The table's last row sums the columns above it. Every other check in this file holds the
+    // area rows to the requirement pages and never reads this row, so a mirror whose total was
+    // left behind by a merge passes them all: `0.2.15` shipped with one edition saying 21 partial
+    // and the other 20. It is found by its shape -- a whole row in bold -- because each edition
+    // writes the word in its own language, and a check that looks for `All` cannot see `总计`.
+    let whole = pattern(
+        r"^\| \*\*[^|]+\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \| \*\*(\d+)\*\* \|",
+    );
+    let stated: Vec<[usize; 5]> = brief
+        .lines()
+        .filter_map(|line| whole.captures(line).ok().flatten())
+        .map(|found| [1, 2, 3, 4, 5].map(|at| found[at].parse().expect("a count")))
+        .collect();
+    let summed = areas.iter().fold([0usize; 5], |mut total, area| {
+        for (at, count) in area.iter().enumerate() {
+            total[at] += count;
+        }
+        total
+    });
+    // No two of the brief's prose paragraphs may open alike. The attestation that every row was read
+    // against the code is such a paragraph, and `main` carried three copies of it with three different
+    // date lists -- one the union of the other two -- because two branches each appended their own date
+    // to their own copy and git merged both without a conflict. Each copy dragged the paragraph after it
+    // along, so checking only the bold sentence would leave half the duplicate standing: a check written
+    // for one of a pair of lines does not cover the pair.
+    //
+    // The opening is compared, not the whole paragraph, because that is what such copies share -- each
+    // carries its own tail, so equality finds nothing. No word of the text is named, since each edition
+    // writes it in its own language. Table rows, headings, list items and quotes are left out: they
+    // repeat an opening for good reasons, and they are not what a merge duplicates. A list marker is
+    // A paragraph is long enough to compare once it HAS the 40 characters compared, not once it has
+    // more: at exactly 40 the opening is the whole line, which is as true a duplicate as any. A probe
+    // of exactly 40 characters passed against `> 40` and was read as the check failing, until the
+    // probe itself was counted. A list marker is
+    // the bullet and the space after it: `*` alone would exclude every bold paragraph, which is the
+    // one shape this check exists for -- as a probe against the three copies showed, by reporting the
+    // prose and not the sentence above it.
+    let mut openings: Vec<String> = Vec::new();
+    for line in brief.lines() {
+        let line = line.trim();
+        let structural = line.starts_with('|')
+            || line.starts_with('#')
+            || line.starts_with('>')
+            || line.starts_with("- ")
+            || line.starts_with("* ")
+            || line.chars().next().is_some_and(|c| c.is_ascii_digit());
+        if line.chars().count() >= 40 && !structural {
+            let opening: String = line.chars().take(40).collect();
+            if openings.contains(&opening) {
+                problems.push(format!(
+                    "two paragraphs of the brief open with {opening:?}: a merge copied one of them"
+                ));
+            } else {
+                openings.push(opening);
+            }
+        }
+    }
+    match stated.as_slice() {
+        [total] if *total == summed => {}
+        [total] => problems.push(format!(
+            "the count table's total row says {total:?}; the {} rows above it sum to {summed:?}",
+            areas.len()
+        )),
+        [] => problems.push(
+            "the count table has no total row: a whole row in bold, summing the columns"
+                .to_string(),
+        ),
+        many => problems.push(format!(
+            "the count table has {} rows wholly in bold; one of them is its total",
+            many.len()
+        )),
     }
     (problems, pages)
 }
@@ -818,17 +957,175 @@ fn a_requirement_page_names_only_code_that_exists() {
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 
+/// The lines of one source file where the product itself runs `git worktree add`, counted from 1.
+/// A top-level `mod` whose name holds `test`, or that `#[cfg(test)]` marks, does not count: what a
+/// test makes it also removes, and H3 is about what a session leaves on the machine.
+fn worktree_sites(text: &str) -> Vec<usize> {
+    let lines: Vec<&str> = text.lines().collect();
+    let opens = pattern(r"^(pub )?mod ([A-Za-z0-9_]+) \{");
+    let (mut sites, mut in_test) = (Vec::new(), false);
+    for (index, line) in lines.iter().enumerate() {
+        if !in_test {
+            if let Ok(Some(found)) = opens.captures(line) {
+                let named_test = found
+                    .get(2)
+                    .is_some_and(|name| name.as_str().contains("test"));
+                let marked = lines[..index]
+                    .iter()
+                    .rev()
+                    .find(|line| !line.trim().is_empty())
+                    .is_some_and(|line| line.trim() == "#[cfg(test)]");
+                in_test = named_test || marked;
+            }
+        } else if *line == "}" {
+            in_test = false;
+            continue;
+        }
+        if in_test {
+            continue;
+        }
+        let here = line.contains("\"worktree\", \"add\"");
+        let split = line.trim_end().ends_with("\"worktree\",")
+            && lines[index + 1..]
+                .iter()
+                .find(|line| !line.trim().is_empty())
+                .is_some_and(|line| line.trim().starts_with("\"add\""));
+        if here || split {
+            sites.push(index + 1);
+        }
+    }
+    sites
+}
+
+/// Every source file of the product under `rust/src`, as (path from the checkout, text).
+fn product_sources() -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let mut stack = vec![root().join("rust/src")];
+    while let Some(directory) = stack.pop() {
+        for entry in std::fs::read_dir(&directory).expect("rust/src").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|kind| kind == "rs") {
+                let name = path
+                    .strip_prefix(root())
+                    .expect("under the checkout")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                found.push((name, read(&path)));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn the_h3_page_names_every_place_the_product_makes_a_worktree() {
+    let mut sites: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (name, text) in product_sources() {
+        let found = worktree_sites(&text);
+        if !found.is_empty() {
+            sites.insert(name, found);
+        }
+    }
+    let total: usize = sites.values().map(Vec::len).sum();
+    assert_eq!(
+        total, 6,
+        "the places the product makes a worktree changed ({sites:?}): say in \
+         docs/requirements/H3-reclaimed-environments.md, and in the Chinese page, what the new one \
+         makes and when it takes its lease, then correct this count"
+    );
+    let mut problems = Vec::new();
+    for page in [
+        "docs/requirements/H3-reclaimed-environments.md",
+        "docs/requirements/H3-reclaimed-environments.zh-CN.md",
+    ] {
+        let text = read(&root().join(page));
+        for name in sites.keys() {
+            // `evolve/mod.rs` is named with its directory: a page saying `mod.rs` would say nothing.
+            let shown = name
+                .strip_prefix("rust/src/")
+                .expect("under rust/src")
+                .to_string();
+            if !text.contains(&shown) {
+                problems.push(format!(
+                    "{page}: does not name {shown}, which makes a worktree"
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+#[test]
+fn the_worktree_site_reader_skips_tests_and_reads_both_spellings() {
+    let source = "fn one() {\n    util::git(p, &[\"worktree\", \"add\", \"x\"]);\n}\n\
+                  fn two() {\n    util::git(\n        p,\n        &[\n            \"worktree\",\n\
+                  \x20           \"add\",\n        ],\n    );\n}\n";
+    assert_eq!(
+        worktree_sites(source),
+        vec![2, 8],
+        "both spellings are read"
+    );
+    let in_tests = format!("{source}#[cfg(test)]\nmod inner {{\n    fn three() {{\n        util::git(p, &[\"worktree\", \"add\", \"y\"]);\n    }}\n}}\n");
+    assert_eq!(
+        worktree_sites(&in_tests),
+        vec![2, 8],
+        "a site inside a test module is not counted"
+    );
+    let named = format!("{source}mod command_tests {{\n    fn three() {{\n        util::git(p, &[\"worktree\", \"add\", \"y\"]);\n    }}\n}}\n");
+    assert_eq!(
+        worktree_sites(&named),
+        vec![2, 8],
+        "a module whose name says tests is not counted either"
+    );
+    let after =
+        format!("{in_tests}fn four() {{\n    util::git(p, &[\"worktree\", \"add\", \"z\"]);\n}}\n");
+    assert_eq!(
+        worktree_sites(&after).len(),
+        3,
+        "the product code after a test module is counted again"
+    );
+}
+
 #[test]
 fn the_brief_checker_catches_a_page_that_disagrees() {
     let edition = &EDITIONS[0];
-    let brief = |row: &str| {
-        format!("| 1. Method | 1 | 0 | 1 | 0 | 0.4 |\n| 2. A | 0 | 0 | 0 | 0 | x |\n| 3. B | 0 | 0 | 0 | 0 | x |\n| 4. C | 0 | 0 | 0 | 0 | x |\n{row}\n")
-    };
+    // The table has the shape the real brief's has, the total row included: a miniature that is
+    // missing a column cannot stand for the document, and the checks that read that column would
+    // pass here while seeing nothing.
+    let table = "| 1. Method | 1 | 0 | 1 | 0 | 0 | 0.4 |\n| 2. A | 0 | 0 | 0 | 0 | 0 | x |\n\
+                 | 3. B | 0 | 0 | 0 | 0 | 0 | x |\n| 4. C | 0 | 0 | 0 | 0 | 0 | x |\n\
+                 | **All** | **1** | **0** | **1** | **0** | **0** | |\n";
+    let brief = |row: &str| format!("{table}{row}\n");
     let page = "# M1 · Priority\n| Status | **partial** |\n## Requirement and scope\n## Design\n## Implementation\n## Evaluation\n## Open questions\n";
     let problems =
         |row: &str, page: &str| brief_problems(edition, &brief(row), &|_| Some(page.to_string())).0;
     let good = "| [M1](requirements/M1-priority.md) | Priority | **partial** — x | y | [#1](https://github.com/o/r/issues/1) | 0.4 |";
     assert_eq!(problems(good, page), Vec::<String>::new());
+    // A total row a merge left behind, and a table with none at all. Nothing else in this file
+    // reads that row, so without these two the check above would pass whether or not it looked:
+    // `0.2.15` shipped with one edition's total saying 21 partial and the other's 20.
+    let whole = "| **All** | **1** | **0** | **1** | **0** | **0** | |";
+    let behind = brief(good).replace(
+        whole,
+        "| **All** | **1** | **0** | **2** | **0** | **0** | |",
+    );
+    let found = brief_problems(edition, &behind, &|_| Some(page.to_string())).0;
+    assert!(
+        found
+            .iter()
+            .any(|problem| problem.contains("total row says [1, 0, 2, 0, 0]")
+                && problem.contains("sum to [1, 0, 1, 0, 0]")),
+        "a total that does not sum is reported: {found:?}"
+    );
+    let gone = brief(good).replace(&format!("{whole}\n"), "");
+    let found = brief_problems(edition, &gone, &|_| Some(page.to_string())).0;
+    assert!(
+        found.iter().any(|problem| problem.contains("no total row")),
+        "a missing total row is reported: {found:?}"
+    );
     let one = |row: &str, page: &str, expected: &str| {
         let found = problems(row, page);
         assert!(
@@ -1032,8 +1329,14 @@ fn the_checker_itself_catches_a_wrong_command() {
     );
     assert_eq!(problems("harness finish"), ["unknown command 'finish'"]);
     assert_eq!(problems("harness playbook testing"), Vec::<String>::new());
-    assert_eq!(problems("harness playbook astrology"), ["no playbook 'astrology' ships"]);
-    assert_eq!(problems("harness playbook share x --message y"), ["unknown option --message"]);
+    assert_eq!(
+        problems("harness playbook astrology"),
+        ["no playbook 'astrology' ships"]
+    );
+    assert_eq!(
+        problems("harness playbook share x --message y"),
+        ["unknown option --message"]
+    );
     assert_eq!(
         problems("harness done --message x"),
         ["unknown option --message"]
@@ -1106,6 +1409,29 @@ fn what_is_always_loaded_stays_within_its_budget() {
     }
 }
 
+/// An evidence id is a name for a record that lives on the machine that made it. Cited to someone
+/// who cannot read that machine — in a pull request, an issue, a handoff — it is a serial number,
+/// and on a machine given back when the session ends the record is soon nowhere at all. The text
+/// that is loaded into every session must not be the thing that teaches the reader to send the id
+/// in place of what the run printed (#14).
+#[test]
+fn what_is_always_loaded_never_sends_an_id_in_place_of_the_output() {
+    for (file, _) in ALWAYS_LOADED_BUDGET {
+        let text = read(&root().join(file));
+        for forbidden in [
+            "instead of pasting",
+            "instead of the log",
+            "rather than pasting",
+        ] {
+            assert!(
+                !text.contains(forbidden),
+                "{file} says {forbidden:?}: an evidence id stands for a record the reader cannot \
+                 open, so it is cited with the line the run printed, never in place of it"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_playbook_is_one_page() {
     let mut pages: Vec<PathBuf> = std::fs::read_dir(root().join("rust/data/playbooks"))
@@ -1146,32 +1472,251 @@ fn the_contract_names_only_what_the_skill_explains() {
     );
 }
 
-#[test]
-fn no_machine_specific_paths_or_personal_addresses_are_shipped() {
+/// What an address may name and still ship: the placeholders the documentation uses.
+const ADDRESS_EXCEPTIONS: [&str; 5] = [
+    "users.noreply.github.com",
+    "example.com",
+    "example.org",
+    "example.invalid",
+    "github.com",
+];
+
+/// The address pattern as it stood before #482, kept as the reference the scan is held to.
+const ADDRESS_WITH_LOOKAHEAD: &str = r"[\w.+-]+@(?!users\.noreply\.github\.com|example\.(?:com|org|invalid)|github\.com)[\w-]+\.(?:com|org|net|io|cn)\b";
+
+/// Every address in `text` that is not one of the exceptions, with the byte offset it starts at.
+///
+/// The exceptions used to be a negative lookahead inside the pattern. A lookahead sends fancy-regex
+/// to its backtracking engine, which walks a run of word characters again from every position in
+/// it: on a sample dense in digests it counted a million backtracks, gave up, and the scan read
+/// that as "no address here" (#482). Without the lookahead the pattern runs on the linear engine,
+/// and the exceptions are applied here, to the text after the `@`, where the lookahead stood.
+fn personal_addresses(text: &str) -> Vec<(usize, &str)> {
+    static ANY_ADDRESS: OnceLock<regex::Regex> = OnceLock::new();
+    let any_address = ANY_ADDRESS.get_or_init(|| {
+        regex::Regex::new(r"[\w.+-]+@[\w-]+\.(?:com|org|net|io|cn)\b").expect("a static pattern")
+    });
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(m) = any_address.find_at(text, from) {
+        let at = m.start() + m.as_str().find('@').expect("the pattern's one @");
+        if ADDRESS_EXCEPTIONS
+            .iter()
+            .any(|exception| text[at + 1..].starts_with(exception))
+        {
+            // The lookahead refused this address as it refused every start in the word run before
+            // the `@`, and the next one may begin inside what was matched here: move one character
+            // on, not past the match.
+            from = m.start() + 1;
+            while !text.is_char_boundary(from) {
+                from += 1;
+            }
+        } else {
+            found.push((m.start(), m.as_str()));
+            from = m.end();
+        }
+    }
+    found
+}
+
+/// Every path in `text` that names a machine's home directory, with the byte offset it starts at.
+///
+/// This one still runs on fancy-regex: its lookbehind and lookahead have no syntax on the linear
+/// engine. That engine counts backtracks and gives up at a million, which a text of 900 kilobytes
+/// reaches with nothing but the search moving from one start to the next — and a scan that gave up
+/// is not a scan that found nothing, so the error fails the test.
+fn home_paths(text: &str) -> Vec<(usize, &str)> {
     let home_path = pattern(
         r"(?<![\w.])/(?:Users|home)/(?!you\b|me\b|user\b|alice\b|\.\.\.|<)[A-Za-z0-9._-]+/",
     );
-    let address = pattern(
-        r"[\w.+-]+@(?!users\.noreply\.github\.com|example\.(?:com|org|invalid)|github\.com)[\w-]+\.(?:com|org|net|io|cn)\b",
-    );
+    home_path
+        .find_iter(text)
+        .map(|found| {
+            let found = found.unwrap_or_else(|e| panic!("the home path scan gave up: {e}"));
+            (found.start(), found.as_str())
+        })
+        .collect()
+}
+
+#[test]
+fn no_machine_specific_paths_or_personal_addresses_are_shipped() {
     let mut problems = Vec::new();
     for path in shipped_files() {
         let text = read(&path);
-        for (found, what) in [
-            (home_path.find_iter(&text), "a home directory path"),
-            (address.find_iter(&text), "an e-mail address"),
-        ] {
-            for found in found.flatten() {
-                problems.push(format!(
-                    "{}:{} {what}: {}",
-                    relative(&path),
-                    line_of(&text, found.start()),
-                    found.as_str()
-                ));
-            }
+        for (at, found) in home_paths(&text) {
+            problems.push(format!(
+                "{}:{} a home directory path: {found}",
+                relative(&path),
+                line_of(&text, at)
+            ));
+        }
+        for (at, found) in personal_addresses(&text) {
+            problems.push(format!(
+                "{}:{} an e-mail address: {found}",
+                relative(&path),
+                line_of(&text, at)
+            ));
         }
     }
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+#[test]
+fn the_scan_reports_a_home_path_and_an_address_where_it_finds_them() {
+    // The shipped tree holds neither, so a scan that matched nothing at all would pass the test
+    // above: hold it to text that has both, and to what may ship.
+    let text = "\
+- write to /Users/pat/work/harness and /home/pat/notes
+- placeholders: /Users/you/, /home/me/, /home/user/, /home/alice/, /Users/.../, /Users/<name>/
+- ask someone@gmail.com or first.last+tag@corp.net
+- may ship: a@users.noreply.github.com, b@example.com, c@example.org, d@example.invalid, e@github.com
+- not an address: a@x.comx, a@x.invalid, a@example.community, a@x.co
+";
+    let paths: Vec<&str> = home_paths(text)
+        .into_iter()
+        .map(|(_, found)| found)
+        .collect();
+    assert_eq!(paths, ["/Users/pat/", "/home/pat/"]);
+    let addresses: Vec<&str> = personal_addresses(text)
+        .into_iter()
+        .map(|(_, found)| found)
+        .collect();
+    assert_eq!(addresses, ["someone@gmail.com", "first.last+tag@corp.net"]);
+}
+
+#[test]
+fn address_scan_agrees_with_the_lookahead_it_replaces() {
+    let lookahead = pattern(ADDRESS_WITH_LOOKAHEAD);
+    let mut texts: Vec<String> = [
+        // An address, and the ones that may ship.
+        "someone@gmail.com",
+        "first.last+tag@sub.example.org",
+        "a@users.noreply.github.com",
+        "a@example.com",
+        "a@example.org",
+        "a@example.invalid",
+        "a@github.com",
+        // The exceptions are prefixes of what follows the @: a longer domain is refused as well.
+        "a@example.community",
+        "a@example.com.cn",
+        "a@example.com-",
+        "a@github.com.cn",
+        "a@github.community",
+        "a@users.noreply.github.com.cn",
+        "a@example.invalid.com",
+        // …and the domain has to end at a word boundary.
+        "a@x.comx",
+        "a@x.comm",
+        "a@x.com_",
+        "a@x.com1",
+        "a@x.com.",
+        "a@x.com-",
+        "a@x.com ",
+        "a@x.com\n",
+        // Only these five top-level domains count.
+        "a@x.net",
+        "a@x.io",
+        "a@x.cn",
+        "a@x.org",
+        "a@x.invalid",
+        "a@x.co",
+        "a@x.dev",
+        // A pattern that knows case.
+        "A@X.COM",
+        "a@Example.com",
+        "a@GITHUB.com",
+        // One match per @, and the local part is the whole run of word characters before it.
+        "a@b@c.com",
+        "xa@x.com",
+        "a.b+c-d@x.io",
+        "@x.com",
+        "a@",
+        "a",
+        "@",
+        // A refused address hides nothing: the next one may begin inside it.
+        "a@example.com@b.com",
+        "a@github.comx@y.com",
+        "x.example.com@a.com",
+        "a@example.com a@b.com",
+        "a@example.com@a.example.org",
+        // Not ASCII.
+        "é@x.com",
+        "a@é.com",
+        "中@x.cn",
+        "a@x.cöm",
+    ]
+    .iter()
+    .map(|text| text.to_string())
+    .collect();
+    // Every string of up to five pieces from a set that holds the shapes.
+    let pieces = [
+        "a", "x", ".", "-", "+", "@", " ", "com", "example", "github",
+    ];
+    let mut shorter = vec![String::new()];
+    for _ in 0..5 {
+        let mut longer = Vec::new();
+        for text in &shorter {
+            for piece in pieces {
+                longer.push(format!("{text}{piece}"));
+            }
+        }
+        texts.extend(longer.iter().cloned());
+        shorter = longer;
+    }
+    // And strings drawn from a wider set, from a fixed seed so that a failure can be read back.
+    let words = [
+        "a", "b", "x", ".", "-", "+", "_", "@", " ", "\"", "\n", "com", "org", "net", "io", "cn",
+        "invalid", "example", "github", "users", "noreply", "é",
+    ];
+    let mut state: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut next = move || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+    for _ in 0..20_000 {
+        let mut text = String::new();
+        for _ in 0..1 + next() % 10 {
+            text.push_str(words[(next() % words.len() as u64) as usize]);
+        }
+        texts.push(text);
+    }
+
+    for text in &texts {
+        let want: Vec<(usize, &str)> = lookahead
+            .find_iter(text)
+            .flatten()
+            .map(|found| (found.start(), found.as_str()))
+            .collect();
+        assert_eq!(personal_addresses(text), want, "on {text:?}");
+    }
+}
+
+#[test]
+fn the_address_scan_reads_a_file_dense_in_word_characters_to_its_end() {
+    // The shape of experiments/rec-02/samples/real-harness-history.json before #481 cut its digests
+    // to 16 digits: lines of a 64-digit digest. The lookahead pattern gave up part of the way
+    // through such a file, and the scan read the error as "no address here" (#482). The address at
+    // the end is the one it missed.
+    let digest = "0123456789abcdef".repeat(5);
+    let mut text = String::new();
+    for line in 0..2000 {
+        text.push_str("      \"gap-");
+        text.push_str(&digest[line % 16..line % 16 + 64]);
+        text.push_str("\": \"inbox\",\n");
+    }
+    text.push_str("  \"contact\": \"someone@gmail.com\"\n");
+    let at = text.find("someone@gmail.com").expect("the address");
+    let began = Instant::now();
+    let found = personal_addresses(&text);
+    let took = began.elapsed();
+    assert_eq!(found, [(at, "someone@gmail.com")]);
+    assert!(
+        took < Duration::from_secs(20),
+        "the address scan of {} bytes took {took:?}",
+        text.len()
+    );
 }
 
 #[test]
@@ -1357,19 +1902,14 @@ fn every_playbook_says_when_to_load_it_and_how_to_practise_it() {
 fn the_examples_are_what_their_readme_lists_and_they_load() {
     let examples = root().join("examples");
     let link = pattern(r"\]\(([\w.-]+)\)");
-    let readme = read(&examples.join("README.md"));
-    let listed: BTreeSet<String> = link
-        .captures_iter(readme.as_str())
-        .flatten()
-        .map(|found| found[1].to_string())
-        .collect();
+    let editions = ["README.md", "README.zh-CN.md"];
     let mut present = BTreeSet::new();
     let mut tomls = 0;
     let mut scripts = 0;
     for entry in std::fs::read_dir(&examples).expect("the examples") {
         let path = entry.expect("an example").path();
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if name == "README.md" {
+        if editions.contains(&name.as_str()) {
             continue;
         }
         present.insert(name.clone());
@@ -1397,10 +1937,19 @@ fn the_examples_are_what_their_readme_lists_and_they_load() {
             scripts += 1;
         }
     }
-    assert_eq!(
-        listed, present,
-        "examples/README.md and the directory disagree"
-    );
+    for edition in editions {
+        let readme = read(&examples.join(edition));
+        let listed: BTreeSet<String> = link
+            .captures_iter(readme.as_str())
+            .flatten()
+            .map(|found| found[1].to_string())
+            .filter(|name| !editions.contains(&name.as_str()))
+            .collect();
+        assert_eq!(
+            listed, present,
+            "examples/{edition} and the directory disagree"
+        );
+    }
     assert!(
         tomls >= 4 && scripts >= 2,
         "{tomls} TOML files, {scripts} scripts"
@@ -1551,6 +2100,58 @@ fn both_changelogs_carry_the_same_entries() {
             "{name} has {} entries in CHANGELOG.md and {} in CHANGELOG.zh-CN.md",
             entries.len(),
             translated.len()
+        );
+    }
+}
+
+/// The share `M2` quotes is the constant that caps further checks. The page now carries a measured
+/// basis for that figure ([`experiments/m2-checks-share`]), and every number beside it -- where the
+/// share binds, what it admits -- was derived from this constant. If `CHECKS_SHARE` moves and the
+/// pages do not, the basis is quietly describing a share the code no longer uses.
+#[test]
+fn both_editions_of_m2_quote_the_share_the_code_caps_further_checks_with() {
+    let share = format!("{}%", harness::clock::CHECKS_SHARE);
+    for page in [
+        "M2-verification-depth.md",
+        "M2-verification-depth.zh-CN.md",
+        "A9-time-sense.md",
+        "A9-time-sense.zh-CN.md",
+    ] {
+        let text = read(&requirements().join(page));
+        assert!(
+            text.contains(&share),
+            "{page}: names no {share}, the share `clock::CHECKS_SHARE` caps further checks with"
+        );
+    }
+}
+
+/// An evidence id written where other people will read it — a pull request, an issue, a handoff
+/// another machine opens — is worth nothing to them unless the record itself left this machine.
+/// Both editions of H2 must say so, and must say what to write instead.
+#[test]
+fn both_editions_of_h2_say_an_evidence_id_cited_elsewhere_is_worth_the_records_reach() {
+    for (page, hazard, remedy) in [
+        (
+            "H2-evidence-retention.md",
+            "only as good as the record's reach",
+            "Quote the line from the run",
+        ),
+        (
+            "H2-evidence-retention.zh-CN.md",
+            "只值它那条记录能走多远",
+            "把运行里的那一行",
+        ),
+    ] {
+        let text = read(&requirements().join(page));
+        assert!(
+            text.contains(hazard),
+            "{page}: does not say that an evidence id cited off this machine is only as good as \
+             the record's reach"
+        );
+        assert!(
+            text.contains(remedy),
+            "{page}: does not say to quote the line from the run instead of, or as well as, \
+             naming the id"
         );
     }
 }

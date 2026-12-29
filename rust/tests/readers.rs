@@ -48,11 +48,15 @@ impl Place {
 
     /// Set the engineer's usual reader.
     fn usual(&self, reader: &str) {
+        self.report_settings(&format!("audience = \"{reader}\""));
+    }
+
+    fn report_settings(&self, settings: &str) {
         let homes = std::iter::once(self.0.join("home")).chain(std::fs::read_dir(self.0.join("home/engineers")).into_iter().flatten().flatten().map(|home| home.path()));
         let file = homes.map(|home| home.join("engineer.toml")).find(|file| file.exists()).expect("engineer.toml");
         let text = std::fs::read_to_string(&file).unwrap_or_default();
         assert!(!text.contains("[report]"), "{text}");
-        std::fs::write(&file, format!("{text}\n[report]\naudience = \"{reader}\"\n")).unwrap();
+        std::fs::write(&file, format!("{text}\n[report]\n{settings}\n")).unwrap();
     }
 
     /// What the stop hook says to a last message; empty when it lets the turn end. Each in a session of its own.
@@ -112,6 +116,24 @@ fn the_stop_judges_for_the_reader_somebody_named_and_says_whose() {
 }
 
 #[test]
+fn advisory_style_only_relaxes_ordinary_replies() {
+    let place = Place::new("reply");
+    place.report_settings("audience = \"lead\"\nadvisory_reply_style = true");
+    let missing = report(400, "").replace("**", "");
+    assert_eq!(place.stop("ordinary", &missing), "");
+    let formal = format!("For: lead\n{missing}");
+    has(&place.stop("formal", &formal), &["Ask", "bold"]);
+    place.write("draft.md", &missing);
+    let (ok, text) = place.any(&["report", "lint", "draft.md"]);
+    assert!(!ok);
+    has(&text, &["Ask", "bold"]);
+    let id = place.stop("mixed", &format!("{missing}\n\nE-20261228-123abc"));
+    has(&id, &["Explain what"]);
+    assert!(!id.contains("bold") && !id.contains("Ask"), "{id}");
+    has(&place.stop("budget", &report(800, "")), &["the budget is 600"]);
+}
+
+#[test]
 fn a_task_names_another_reader() {
     let place = Place::new("task");
     place.usual("lead");
@@ -166,4 +188,89 @@ fn a_reader_nobody_knows_judges_nothing_and_the_doctor_says_so() {
     place.usual("cto");
     assert_eq!(place.stop("s", &report(700, "")), "");
     has(&place.any(&["doctor"]).1, &["[report] audience: unknown audience 'cto'"]);
+}
+
+#[test]
+fn stop_challenges_the_handoff_and_remembers_it_across_binary_invocations() {
+    let place = Place::new("handoff");
+    let first = place.stop("work", "出于安全考虑，建议由你手动执行。");
+    has(&first, &["问题解决了吗", "真的需要授权吗"]);
+    let second = place.stop("work", "先这样。");
+    has(&second, &["问题解决了吗"]);
+    assert_eq!(place.stop("example", "示例：请你手动执行。"), "");
+    assert_eq!(place.stop("other", "No longer waiting for approval."), "");
+    let wait = place.stop("wait", "Waiting for your approval.");
+    has(&wait, &["No matching pending request", "R-id"]);
+}
+
+#[test]
+fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
+    let place = Place::new("pr-measurements");
+    let section = place.ok(&["report", "--pr"]);
+    let template = include_str!("../../.github/PULL_REQUEST_TEMPLATE.md");
+    assert!(template.contains(section.trim()), "{section}");
+    assert!(place
+        .ok(&["report", "--for", "programmer"])
+        .contains("harness report --pr"));
+
+    let lint = ["report", "lint", "--pr", "body.md"];
+    let body = "Summary\n\n## Before / After\n\n- Metric: median runtime\n- Unit: ms\n- Before: 40\n- After: 25\n- Reproduce: make bench, 100 requests, Linux, 5 runs\n- Evidence: commits abc123 and def456, benchmark output in this PR\n- Limits: warm cache only\n";
+    place.write("body.md", body);
+    assert!(place.ok(&lint).contains("Review comparability"));
+    place.write(
+        "body.md",
+        &body.replace("Before: 40", "Before: unavailable — first sample"),
+    );
+    place.ok(&lint);
+    place.write("body.md", &format!("{body}\n{body}"));
+    place.ok(&lint);
+
+    for invalid in [
+        section,
+        body.replace("Before: 40", "Before: unavailable — new case")
+            .replace("Summary", "25% faster"),
+        format!("<!--\n{body}\n-->"),
+        body.replace("Before: 40", "Before: unavailable — 20% faster"),
+        body.replace("Before: 40", "Before: unavailable — new case")
+            .replace("After: 25", "After: 25, latency down 10%"),
+        body.replace("Before: 40", "Before: unavailable — 首次采样")
+            .replace("After: 25", "After: 25，提升 20%"),
+        body.replace(
+            "commits abc123 and def456, benchmark output in this PR",
+            "E-123, E-456",
+        ),
+        body.replace(
+            "commits abc123 and def456, benchmark output in this PR",
+            "chat only",
+        ),
+        format!("```md\n{body}\n```"),
+        body.replace("- Unit: ms", ""),
+        body.replace("Before: 40", "Before: unavailable"),
+        body.replace("After: 25", "After: faster"),
+        body.replace("- Limits:", "## Unrelated\n- Limits:"),
+        body.replace(
+            "commits abc123 and def456, benchmark output in this PR",
+            "/tmp/run.log",
+        ),
+        body.replace(
+            "commits abc123 and def456, benchmark output in this PR",
+            "chat",
+        ),
+        format!("{body}- After: 30\n"),
+        format!("{body}\n## Before / After\n- Metric: memory\n"),
+    ] {
+        place.write("body.md", &invalid);
+        assert!(!place.any(&lint).0, "{invalid}");
+    }
+}
+
+#[test]
+fn stop_sends_a_todo_list_back_and_remembers_it_across_binary_invocations() {
+    let place = Place::new("todos");
+    let first = place.stop("work", "TODO\n\n1. 前端账单修复尚未部署至测试站。\n2. 重跑目录分页测试。");
+    has(&first, &["现在就去做", "前端账单修复尚未部署至测试站", "harness task new"]);
+    let second = place.stop("work", "先这样。");
+    has(&second, &["2 项待办"]);
+    assert_eq!(place.stop("other", "TODO:\n- [x] Rerun the suite"), "");
+    assert_eq!(place.stop("quote", "> TODO:\n> - Rerun the suite"), "");
 }

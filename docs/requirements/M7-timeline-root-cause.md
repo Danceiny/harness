@@ -7,7 +7,7 @@
 | Status | **partial** |
 | Release | 0.4 |
 | Tracked by | [#188](https://github.com/Danceiny/harness/issues/188) |
-| Read against | `6fcd998` with the change for #188, 2026-12-25 |
+| Read against | `6fcd998` with the change for #188, 2026-12-25; access logs and old syslog 2026-12-28 |
 
 **One command puts what is on record on one clock and shows the holes, and a report may only name a cause that two runs
 confirmed.** One past incident of this repository has been replayed with it. Nobody has investigated a new one with it, so
@@ -37,6 +37,11 @@ Out of scope: collecting logs from production systems, alerting, and finding the
 
 - **Tracks**: commits from git, runs from the evidence index, events from the journal, and imported files under a name of
   your choice. `deploy`, `config` and `logs` are always listed, so a kind nobody imported is seen to be missing.
+- **Times as files write them**: ISO 8601 and RFC 3339, seconds or milliseconds since 1970 in JSON lines, the access
+  log of nginx and Apache (`[10/Jan/2027:09:41:00 +0800]`, as it is written), and the old BSD syslog form
+  (`Jan 10 09:41:00 host prog: …`). The last names neither zone nor year: the zone must be stated, and the year is
+  the one in which the file was last written, or the year before for a month later than that; the note under the
+  table says so.
 - **One clock**: UTC. A file whose times name no zone is refused until `--zone` states it. `--skew` gives a clock's known
   difference, and two rows of different tracks within it are marked `~`: which came first is not known.
 - **Holes are shown.** A track says `no data` before its first record and after its last. Runs removed after the
@@ -80,6 +85,7 @@ the Definition-of-Done item `cause` in the handoff of an incident or of a task w
 | Part | File | Symbols |
 |---|---|---|
 | The timeline: tracks, zones, holes, unknown order | [timeline.rs](../../rust/src/timeline.rs) | `draw`, `import`, `holes`, `table` |
+| Times as files write them | [timeline.rs](../../rust/src/timeline.rs) | `moment`, `access_time`, `syslog_time` |
 | The hypotheses and the check on a root cause | [hypotheses.rs](../../rust/src/hypotheses.rs) | `confirm`, `refute`, `problem`, `judge` |
 | Runs with times, commit and task | [evidence.rs](../../rust/src/evidence.rs) | `started`, `duration_s`, `index_rows` |
 | Events in order | [journal.rs](../../rust/src/journal.rs) | `log`, `tail`, `all` |
@@ -90,7 +96,6 @@ the Definition-of-Done item `cause` in the handoff of an incident or of a task w
 ### What is left
 
 1. Use on a new incident, and the same incident investigated with and without it. Done when the times are published.
-2. Times that are not ISO 8601, such as those of nginx and syslog. Done when an unchanged access log can be imported.
 
 ## Evaluation
 
@@ -126,6 +131,12 @@ On 2026-12-25, on Linux:
   and the changelog. The race that the fix names was confirmed: 5 of 700 runs of the old test failed, 0 of 700 of
   the fixed one.
 - **The cases above**: 4 unit tests of `timeline` and `hypotheses`.
+
+On 2026-12-28, on Linux: `an_access_log_and_an_old_syslog_are_read_as_they_are` imports nginx's combined format as it
+writes it, with each request's quotes kept, and an old syslog whose file was last written in January: refused
+without a zone, then a January line in that year and a December line in the year before. With the real binary in a
+scratch home, `harness timeline --import logs=access.log` put two unchanged access log lines at 01:41:00 and
+01:41:05 UTC from their `+0800`. `make verify` passed with every Rust test.
 
 ### What this cannot show
 

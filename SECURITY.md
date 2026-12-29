@@ -58,6 +58,14 @@ For real isolation, combine harness with:
   does not protect you from someone who can publish releases of this repository: they are not signed.
 - Every other request is one you ask for: your `[notify]` command, an OpenViking server, the LoopX CLI,
   `git push` to your own remote, and `harness self update`.
+- `harness peer` talks to machines you paired, on the local network, and only when you run it. `peer serve` and
+  `peer pair` open port 47391 (TCP, and UDP for finding); you start them, in your own terminal. All memory and lessons
+  go to a paired machine, and what it sends is read by your agents: whoever takes over a paired machine can put text in
+  front of them. → [your own machines](docs/concepts.md#your-own-machines)
+- `harness team` runs only after you set up or join a team in your own terminal. It downloads EasyTier 2.7.2 from
+  EasyTier's releases, held to a SHA-256 compiled into harness, and runs it as a service. Only members on the owner's
+  signed roster are admitted. What waits on the server is sealed to its receiver; the server sees who sent to whom.
+  A member's asks and announcements are read by your agents. → [team network](docs/team-network.md)
 - No telemetry.
 - Secrets: harness never prints the contents of agent-tool settings files; the OpenViking key is read from
   an environment variable or OpenViking's own configuration file, and harness neither stores nor logs it.

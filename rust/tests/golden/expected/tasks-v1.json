@@ -379,6 +379,12 @@
         {
           "step": 4,
           "exit": 0,
+          "out": "Noted in <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\nNext: add the retry once the vendor has decided\n",
+          "err": ""
+        },
+        {
+          "step": 5,
+          "exit": 0,
           "out": "Paused Add retry (T-demo-20261218-add-retry): the vendor changed their mind\n",
           "err": ""
         }
@@ -401,6 +407,12 @@
         },
         {
           "step": 3,
+          "exit": 0,
+          "out": "Noted in <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\nNext: add the retry once the vendor has decided\n",
+          "err": ""
+        },
+        {
+          "step": 4,
           "exit": 0,
           "out": "Paused Add retry (T-demo-20261218-add-retry): not this week\n",
           "err": ""
@@ -460,11 +472,17 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "Blocked Rotate key (T-demo-20261218-rotate-key). Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
+          "out": "Noted in <ROOT>/engineer/tasks/T-demo-20261218-rotate-key/HANDOFF.md\nNext: rotate the key in the vendor console once the login arrives\n",
           "err": ""
         },
         {
           "step": 4,
+          "exit": 0,
+          "out": "Blocked Rotate key (T-demo-20261218-rotate-key). Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
+          "err": ""
+        },
+        {
+          "step": 5,
           "exit": 0,
           "out": "* Rotate key (T-demo-20261218-rotate-key) [blocked P1] no deadline\n",
           "err": ""
@@ -489,11 +507,17 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "Blocked Rotate key (T-demo-20261218-rotate-key). Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
+          "out": "Noted in <ROOT>/engineer/tasks/T-demo-20261218-rotate-key/HANDOFF.md\nNext: rotate the key in the vendor console once the login arrives\n",
           "err": ""
         },
         {
           "step": 4,
+          "exit": 0,
+          "out": "Blocked Rotate key (T-demo-20261218-rotate-key). Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
+          "err": ""
+        },
+        {
+          "step": 5,
           "exit": 0,
           "out": "Unblocked Rotate key (T-demo-20261218-rotate-key) \u2014 in hand again (no deadline [open]).\n",
           "err": ""
@@ -541,17 +565,23 @@
         {
           "step": 3,
           "exit": 0,
-          "out": "Blocked Rotate key (T-demo-20261218-rotate-key). Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
+          "out": "Noted in <ROOT>/engineer/tasks/T-demo-20261218-rotate-key/HANDOFF.md\nNext: rotate the key in the vendor console once the login arrives\n",
           "err": ""
         },
         {
           "step": 4,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P1 \u00b7 no deadline [open]\n  why: no reason given for important \u2014 say it: `harness task edit --why-important \"<reason>\"` (or --why-urgent)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "out": "Blocked Rotate key (T-demo-20261218-rotate-key). Nobody was notified (no notification channel is set up): say in your reply what is needed \u2014 the vendor login\nTake up other open work (`harness board`), or stop.\n",
           "err": ""
         },
         {
           "step": 5,
+          "exit": 0,
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P1 \u00b7 no deadline [open]\n  why: no reason given for important \u2014 say it: `harness task edit --why-important \"<reason>\"` (or --why-urgent)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "err": ""
+        },
+        {
+          "step": 6,
           "exit": 1,
           "out": "",
           "err": "harness: no task matches 'T-20261218-rotate-key' (see `harness task list`)\n"
@@ -1733,6 +1763,35 @@
       "after": {
         ".harness/tasks/T-demo-20261218-add-retry/HANDOFF.md": "# Handoff \u2014 Add retry\n\n<!-- harness:meta:begin \u2014 rewritten by `harness`; write below this block -->\n| | |\n|---|---|\n| Task | Add retry (`T-demo-20261218-add-retry`) |\n| State | active \u00b7 P0 |\n| Due | 2026-12-18T13:00:00Z |\n| Owner | ada-test |\n| Branch | `main` |\n| Updated | 2026-12-18T10:00:00Z |\n| Workspace | `<ROOT>/proj` |\n\n**Repositories** \u2014 .\n\n**Goal** \u2014 Stop the double charge\n\n**Definition of Done** (plus the project's generic items; `harness dod check`)\n- [ ] `D1` Retries proven\n- [ ] `D2` Retry file \u2014 check: `test -f retry.txt`\n<!-- harness:meta:end -->\n\n## Current state\n_What works, what does not, what was tried. Facts with evidence ids, not narration._\n\n## Decisions\n_Decision \u2014 why \u2014 alternatives rejected._\n\n## Next steps\n_Ordered. The first line is what whoever picks this up does next._\n\n## References\n_Workspace-relative paths, URLs, evidence ids. No absolute paths._\n\n## Log\n- 2026-12-18T10:00:00Z created\n"
       }
+    },
+    "tasks-v1/block-without-a-next-step": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 0,
+          "out": "Rotate key (T-demo-20261218-rotate-key)\n  active P1 \u00b7 no deadline [open]\n  why: no reason given for important \u2014 say it: `harness task edit --why-important \"<reason>\"` (or --why-urgent)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-rotate-key/HANDOFF.md\n  D1 Key rotated\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "err": ""
+        },
+        {
+          "step": 3,
+          "exit": 2,
+          "out": "Not blocked Rotate key (T-demo-20261218-rotate-key): the handoff does not describe the work as it stands.\n- the handoff names no next step for whoever takes the task up: run `harness checkpoint -m \"<state>\" --next \"<the first thing to do>\"` (tasks/T-demo-20261218-rotate-key/HANDOFF.md)\n",
+          "err": ""
+        },
+        {
+          "step": 4,
+          "exit": 0,
+          "out": "* Rotate key (T-demo-20261218-rotate-key) [active P1] no deadline\n",
+          "err": ""
+        }
+      ],
+      "after": {}
     }
   }
 }

@@ -1,0 +1,37 @@
+# How this repository builds, tests and deploys. Written by harness from what the files say, then
+# reviewed and versioned with the code. `harness doctor` checks a machine against it before anything
+# runs; what is learned the hard way goes in as a step, never into a note.
+#
+# This repository keeps its Cargo workspace under rust/, so `harness bootstrap` sees only the
+# Makefile; the toolchains below are the ones CI installs, declared here so the generated check
+# script names what a machine lacks before `make verify` runs.
+
+version = 1
+
+[[toolchain]]
+name = "rustc"
+need = ">=1.85"
+check = "rustc --version"
+
+[[toolchain]]
+name = "node"
+need = ">=18"
+check = "node --version"
+
+[[toolchain]]
+name = "python3"
+need = ">=3.9"
+check = "python3 --version"
+
+[[step]]
+name = "wait-for-a-quiet-machine"
+run = 'load() { uptime | sed "s/.*average[s]*:* *//" | tr -d "," | cut -d" " -f1 | cut -d. -f1; }; waited=0; while v=$(load); test -n "$v" && test "$v" -ge 7 && test "$waited" -lt 30; do sleep 60; waited=$((waited + 1)); done'
+check = 'v=$(uptime | sed "s/.*average[s]*:* *//" | tr -d "," | cut -d" " -f1 | cut -d. -f1); test -z "$v" || test "$v" -lt 7'
+why = "Nothing changed in the code between the two runs: both are commit 0274ef429ecf; what changed was the load, 22 at the red run and 11 at the green one. The end-to-end rsi compare tests drive a scripted agent CLI with a 120s timeout a run, so on a loaded machine they overrun it and two pre-existing tests go red on the exit code; the file's own comment records this group as needing headroom on a busy host (#495). The load is read through uptime, which macOS and Linux both have; if no number can be read it does not wait, because a machine it cannot measure must never be one it blocks, and it gives up after 30 minutes and runs anyway, so no gate can hang on it."
+learned_from = ["E-20261229-25356d", "E-20261229-e4124a"]
+
+[[step]]
+name = "test"
+run = "make verify"
+timeout = "30m"
+after = ["wait-for-a-quiet-machine"]

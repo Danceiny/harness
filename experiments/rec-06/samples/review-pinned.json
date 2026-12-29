@@ -1,0 +1,57 @@
+{
+  "schema": "harness.rec06.case/v1",
+  "name": "review-pinned",
+  "counterexample": null,
+  "about": "审查：钉住被审查的修订，复算产物是对该修订快照的核对，文字报告引用它；树没有变。",
+  "delivery": {
+    "schema": "harness.rec06.delivery/v1",
+    "task": "SYNTH-424-02",
+    "artifacts": [
+      {
+        "kind": "report",
+        "path": "reports/SYNTH-424-02/audit.json",
+        "digest": "sha256:c420fd74e922364c",
+        "recompute": {
+          "command": [
+            "python3",
+            "-B",
+            "experiments/rec-06/recompute/audit.py",
+            "experiments/rec-06/inputs/revision-SYNTH-a1.json"
+          ],
+          "exit_code": 0,
+          "output_digest": "sha256:c420fd74e922364c"
+        }
+      },
+      {
+        "kind": "report",
+        "path": "reports/SYNTH-424-02/findings.md",
+        "digest": "sha256:5eed4e1a5f5f1e2b",
+        "cites": [
+          "reports/SYNTH-424-02/audit.json"
+        ]
+      }
+    ],
+    "type": "review",
+    "reviewed": {
+      "repo": "SYNTH-org/SYNTH-repo",
+      "revision": "SYNTH-rev-a1"
+    }
+  },
+  "facts": {
+    "schema": "harness.rec06.facts/v1",
+    "base": "SYNTH-base-a1",
+    "head": "SYNTH-base-a1",
+    "changed_paths": []
+  },
+  "expect": {
+    "verdict": "accept",
+    "effective_type": "review",
+    "classes": [
+      "report"
+    ],
+    "reasons": [],
+    "requirements": {
+      "recomputable-report": true
+    }
+  }
+}

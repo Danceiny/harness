@@ -9,6 +9,9 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 | Page | Read it when |
 |---|---|
 | [Concepts](concepts.md) · [中文](concepts.zh-CN.md) | You want to know what an engineer, a task, the Definition of Done, evidence, the clock, the handoff, the inbox, tiers, memory and leases are — and why each exists |
+| [Memory and sync plan](memory-sync-plan.md) · [中文](memory-sync-plan.zh-CN.md) | You want to know how knowledge is meant to accumulate by itself and reach your other machines. A plan, not built |
+| [Team network](team-network.md) · [中文](team-network.zh-CN.md) | You want a small team on separate machines to work together over one network |
+| [Team network plan](team-network-plan.md) · [中文](team-network-plan.zh-CN.md) | You want to know how that network was designed and how far it was tested |
 | [Task ids](task-ids.md) · [中文](task-ids.zh-CN.md) | How `task new` builds readable ids (project + date + slug) and how to resolve them |
 | [Task lineage](task-lineage.md) · [中文](task-lineage.zh-CN.md) | Fork sub-tasks, unlimited threads, writeback into the parent handoff |
 | [Task recall bridge](task-recall-bridge.md) · [中文](task-recall-bridge.zh-CN.md) | Runtime hook for semantic multi-task context (JSON subprocess) |
@@ -44,10 +47,10 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 Also: [Security](../SECURITY.md) · [Contributing](../CONTRIBUTING.md) · [Changelog](../CHANGELOG.md) ·
 [Examples](../examples/README.md) · [简体中文](../README.zh-CN.md)
 
-**Bilingual scope.** Every page in `docs/` and the repository-root `README.md`, `CONTRIBUTING.md`,
-`SECURITY.md`, `CODE_OF_CONDUCT.md`, `AGENTS.md` and `CHANGELOG.md` has an English and a Simplified
-Chinese edition (`<name>.zh-CN.md`); the sync test in `rust/tests/docs.rs` holds each pair to the same
-heading structure, code block count and language switch links. `experiments/` is not translated: its
-notes and drafts are historical records, and translating them would not make the product more
-trustworthy while letting them drift from the frozen runs they describe. Texts compiled into the binary
-(`rust/data/`), `examples/` and `rsi/` are also outside this scope.
+**Bilingual scope.** Keep every Markdown page at the repository root and under `docs/`, `examples/`,
+`integrations/` and `orca/` in English and Simplified Chinese. Add a sibling `<name>.zh-CN.md`
+and link the two editions both ways. Update both in the same pull request. The documentation tests
+check headings, code block counts and language links. PR checks also catch one-sided edits and
+deletions. Review the meaning of both versions, especially commands, limits and examples.
+Agent instructions in `SKILL.md`, compiled text in `rust/data/`, frozen experiment records and
+RSI fixtures are outside this scope.

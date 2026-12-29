@@ -27,6 +27,7 @@ Lead with the conclusion, then two to five key points, then the evidence, in the
 9. **Lint**: run `harness report lint <file> --for <audience>` (several files are compared too) and fix every finding. Produces: a clean report.
 
 ## Checks
+- Can readers find material measurements in the PR body under `## Before / After`? Use `harness report --pr` and `harness report lint --pr body.md`. Link that PR from the handoff and release notes. Keep the numbers and conditions there even when the logs are temporary. Without a comparable baseline, report the observation alone.
 - Is the first line the conclusion, ≤ ~140 characters, with a status?
 - Could the reader act after reading only the first three lines?
 - Does every number carry a unit, a time window and a source?
@@ -64,3 +65,5 @@ The checker flags common unexplained references in replies and table cells, incl
 task, evidence and approval IDs, UUIDs, hashes, tickets, HTTP errors, enum values and
 numeric ID fields. It cannot know every private format or verify names. Apply the
 same rule to unfamiliar identifiers and to progress messages before sending.
+
+Keep evidence IDs on each point for `harness followup request`.

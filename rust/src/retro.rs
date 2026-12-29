@@ -3,7 +3,7 @@
 //! Numbers first, then the few suggestions the numbers support. This is the raw material for getting
 //! better: a pattern here becomes a lesson, and a lesson that recurs becomes a check.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::Value;
 
@@ -297,6 +297,8 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
     let requests = of("auth.request");
     let approved = of("auth.approve");
     let denied = of("auth.denied");
+    // As many requests as were asked for: one answer may settle several.
+    let settled = |answers: &[&Value]| answers.iter().map(|answer| crate::auth::settled(answer)).sum::<usize>();
     let automatic = of("auth.auto");
     let refused = of("auth.deny");
     let grants = of("auth.promote");
@@ -315,8 +317,8 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
              {} refused by policy; {} standing grant(s) created",
             requests.len(),
             most,
-            approved.len(),
-            denied.len(),
+            settled(&approved),
+            settled(&denied),
             automatic.len(),
             refused.len(),
             grants.len()
@@ -459,6 +461,86 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
     Ok(lines)
 }
 
+/// How many requests it takes to judge the approvals, and the share the human should at least answer.
+const APPROVALS_ENOUGH: usize = 5;
+const APPROVALS_ANSWERED: f64 = 0.2;
+
+/// Approvals that are asked for and hardly ever answered: they stop nothing and hold work up.
+///
+/// A prompt the agent tool puts up itself is left out: it is answered on the spot, or not at all.
+fn idle_approvals(project: Option<&Project>, since: &str, days: i64) -> Option<String> {
+    let asked: Vec<Value> = crate::auth::requests(project, &[])
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|request| {
+            field(request, "created").is_some_and(|at| at >= since)
+                && field(request, "origin") != Some("native")
+                && field(request, "state") != Some(crate::auth::NEEDS_PLAN)
+        })
+        .collect();
+    // Whoever takes an answered request back leaves who had answered it.
+    let by_human = |request: &&Value| {
+        !field(request, "by").unwrap_or("").is_empty() || !matches!(field(request, "via").unwrap_or(""), "" | "asker")
+    };
+    let answered = asked.iter().filter(by_human).count();
+    if asked.len() < APPROVALS_ENOUGH || answered as f64 >= asked.len() as f64 * APPROVALS_ANSWERED {
+        return None;
+    }
+    let ended = |state: &str| asked.iter().filter(|one| !by_human(one) && field(one, "state") == Some(state)).count();
+    let mut words: BTreeMap<&str, usize> = BTreeMap::new();
+    for request in &asked {
+        *words.entry(field(request, "what").unwrap_or("")).or_default() += 1;
+    }
+    let again = words.into_iter().max_by_key(|(_, times)| *times).filter(|(_, times)| *times > 2);
+    let contract = asked.iter().any(|one| !by_human(&one) && field(one, "origin") == Some("contract"));
+    Some(format!(
+        "[context-not-control] {} approval(s) asked for in {} day(s), {} answered by the human: {} lapsed, {} taken \
+         back, {} waiting.{} A question nobody answers protects nothing and holds work up. The human can allow what \
+         can be undone (`harness auth grant`) and take out a rule that stops nothing (`harness auth policy --edit`).{}",
+        asked.len(),
+        days,
+        answered,
+        ended("expired"),
+        ended("withdrawn"),
+        ended("pending"),
+        again.map_or(String::new(), |(what, times)| {
+            format!(" Filed {times} times in the same words: \"{}\".", util::one_line(what, 90))
+        }),
+        if contract {
+            " A change to the project contract is asked about every time: one answer settles it for every checkout \
+             that waits with it."
+        } else {
+            ""
+        }
+    ))
+}
+
+/// How many renewals of one waiver make it a decision rather than a waiver: at the second the human
+/// already has to allow it, and from the third `harness retro --hygiene` asks for the decision
+/// itself. No number is the right one on its own, so it is the lowest that shows a pattern.
+pub const RENEWALS: usize = 3;
+
+/// Every item of `project` whose waiver has been renewed `least` times or more, as (task, item).
+/// Read from the task records, not from the journal window: a waiver renewed over months would
+/// fall outside any window, and it is the standing state that is the finding.
+fn renewed_often(project: Option<&Project>, least: usize) -> Result<Vec<(String, crate::tasks::Item)>> {
+    let mut found = Vec::new();
+    for task in tasks::all_tasks()? {
+        // By the project's id, not by the spelling of its path: on macOS a sandbox under
+        // /var/folders is reached as /private/var/folders too, and the same project then fails to
+        // match itself.
+        if project.is_some_and(|project| Project::lenient(&task.root).id() != project.id()) {
+            continue;
+        }
+        for item in &task.dod {
+            if item.status == "waived" && item.waive_renewals.len() >= least {
+                found.push((task.named(), item.clone()));
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// Day-1 / anti-bureaucracy hygiene audit (`harness retro --hygiene`).
 ///
 /// Guards against harness itself accumulating maintenance tax, process theater, or micromanagement
@@ -516,13 +598,28 @@ pub fn hygiene(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
         ));
     }
 
+    // 2b. A waiver renewed and renewed again is the requirement deleted without a decision: the
+    //     renewals are on the item, so the finding is read from the tasks and not from the window.
+    for (task, item) in renewed_often(project, RENEWALS)? {
+        findings.push(format!(
+            "[process-theater] {} on {} has been waived and renewed {} times (first due back {}) — \
+             decide: say this requirement does not apply here and take it off the list \
+             (`harness dod rm {} --why \"<why the scope changed>\"` on the record), or do the work.",
+            item.id,
+            task,
+            item.waive_renewals.len(),
+            item.waive_renewals.first().map(|first| first.from.as_str()).unwrap_or("?"),
+            item.id
+        ));
+    }
+
     // 3. Context, not Control: human attention overload (decisions > budget or nudge loops).
     let home = crate::paths::home();
     let mut over_budget_tasks: Vec<String> = Vec::new();
     if let Ok(all_tasks) = tasks::all_tasks() {
         for task in all_tasks {
             if let Some(proj) = project {
-                if task.root != proj.root.to_string_lossy() {
+                if Project::lenient(&task.root).id() != proj.id() {
                     continue;
                 }
             }
@@ -547,6 +644,7 @@ pub fn hygiene(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
             over_budget_tasks.join(", ")
         ));
     }
+    findings.extend(idle_approvals(project, &since, days));
     if let Some(proj) = project {
         let nudges = inbox::messages(proj)
             .into_iter()
@@ -662,6 +760,18 @@ mod tests {
             &"Tasks: 1 opened, 1 done, 0 cancelled, 0 blocked, 1 stalled; median time to done 1h30m".to_string()
         ));
         assert!(lines.contains(&"- 1 task(s) stalled: read their handoffs, and write the cause down as a lesson (`harness lesson add`).".to_string()));
+    }
+
+    #[test]
+    fn an_answer_counts_for_every_request_it_settled() {
+        let (_dir, _env) = sandbox("retro-also-");
+        for _ in 0..5 {
+            journal::log("auth.request", None, vec![("scenario", json!("owner-decision"))]);
+        }
+        journal::log("auth.approve", None, vec![("also", json!(["R-2", "R-3"]))]);
+        journal::log("auth.denied", None, vec![("also", json!(["R-5"]))]);
+        let said = summarize(7, None).unwrap().join("\n");
+        assert!(said.contains("Authorization: 5 request(s) (owner-decision ×5) — 3 approved, 2 denied"), "{said}");
     }
 
     #[test]
@@ -882,6 +992,78 @@ mod tests {
             "{:?}",
             lines
         );
+    }
+
+    #[test]
+    fn hygiene_flags_approvals_that_nobody_answers() {
+        let (dir, mut env) = sandbox("retro-hygiene-idle-");
+        let project = project_in(&dir, "idle-repo", "idle");
+        let ask = |what: &str| {
+            let (request, _) = crate::auth::file_request(
+                Some(&project), "shared-change", what, what, "", "", "declared", "", "", "", "", "",
+            )
+            .unwrap();
+            request["id"].as_str().unwrap().to_string()
+        };
+        let finding = |days: i64, project: Option<&Project>| {
+            hygiene(days, project).unwrap().into_iter().find(|line| line.contains("approval(s) asked for"))
+        };
+        env.set_more("HARNESS_NOW", "2026-06-03T09:00:00Z");
+        ask("Merge PR 1");
+        ask("Merge PR 1b");
+        env.set_more("HARNESS_NOW", "2026-06-04T12:00:00Z");
+        crate::auth::withdraw(&ask("Merge PR 1"), "opened a new PR instead").unwrap();
+        ask("Merge PR 1");
+        assert_eq!(finding(7, Some(&project)), None, "four are too few to judge");
+        env.set_more("HARNESS_NOW", "2026-06-08T12:00:00Z");
+        ask("Merge PR 1");
+        let told = finding(7, Some(&project)).expect("a finding");
+        assert!(told.contains("5 approval(s) asked for in 7 day(s), 0 answered by the human"), "{told}");
+        assert!(told.contains("3 lapsed, 1 taken back, 1 waiting"), "{told}");
+        assert!(told.contains("Filed 4 times in the same words: \"Merge PR 1\""), "{told}");
+        // The window counts, and so does the project.
+        assert_eq!(finding(1, Some(&project)), None);
+        assert_eq!(finding(7, Some(&project_in(&dir, "other-repo", "other"))), None);
+        assert!(finding(7, None).is_some());
+        assert!(!told.contains("project contract"), "{told}");
+        // One answer in five is a queue that somebody works through, whatever became of the action since.
+        let last = crate::auth::pending(Some(&project)).unwrap().remove(0);
+        let last = last["id"].as_str().unwrap();
+        crate::auth::decide(last, true, "tty", false, "", false, "").unwrap();
+        crate::auth::withdraw(last, "the merge was not needed after all").unwrap();
+        assert_eq!(finding(7, Some(&project)), None);
+    }
+
+    #[test]
+    fn hygiene_asks_for_a_decision_once_a_waiver_has_been_renewed_often() {
+        let (dir, mut env) = sandbox("retro-hygiene-renewals-");
+        let project = project_in(&dir, "renew-repo", "renew");
+        env.set_more("HARNESS_NOW", "2026-06-01T09:00:00Z");
+        let mut task = tasks::create(&project.root, None, "Rotate the leaked key", "", "", None, true, &["Reviewed"], &[], &[], None).unwrap();
+        // One waiver, renewed up to the limit: each renewal from the second carries the human's word.
+        tasks::dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "").unwrap();
+        tasks::dod_waive_with(&mut task, "D1", "still down", "4h", "", "gate", "").unwrap();
+        let renewal = |task: &mut tasks::Task, until: &str| tasks::dod_waive_with(task, "D1", "still down", until, "", "gate", "the human").unwrap();
+        renewal(&mut task, "6h");
+        let found = |lines: &[String]| lines.iter().any(|line| line.contains("has been waived and renewed"));
+        assert!(!found(&hygiene(7, Some(&project)).unwrap()), "two renewals is the human's call, not yet a finding");
+        renewal(&mut task, "8h");
+        let lines = hygiene(7, Some(&project)).unwrap();
+        let told = lines.iter().find(|line| line.contains("has been waived and renewed")).unwrap_or_else(|| panic!("{lines:?}"));
+        for part in ["[process-theater]", "D1 on", "renewed 3 times", "first due back 2026-06-01T11:00:00Z", "harness dod rm D1 --why"] {
+            assert!(told.contains(part), "no {part:?} in: {told}");
+        }
+        // The same project reached by another spelling of its path is the same project. On macOS a
+        // sandbox under /var/folders is also /private/var/folders, and comparing the two as strings
+        // lost this finding there while every Linux run stayed green.
+        let link = dir.path().join("renew-link");
+        std::os::unix::fs::symlink(&project.root, &link).unwrap();
+        assert!(found(&hygiene(7, Some(&Project::lenient(&link))).unwrap()), "the same project by another path");
+        // It is the standing state, not the window: an old renewal is still the thing to decide.
+        env.set_more("HARNESS_NOW", "2027-06-01T09:00:00Z");
+        assert!(found(&hygiene(7, Some(&project)).unwrap()), "a waiver renewed long ago still asks for the decision");
+        // Another project's board is not this one's finding.
+        assert!(!found(&hygiene(7, Some(&project_in(&dir, "other-repo", "other"))).unwrap()));
     }
 
     #[test]

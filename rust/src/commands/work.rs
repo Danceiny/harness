@@ -165,14 +165,12 @@ fn tell_parked(project: &Project, task: &Task, word: &Value, verb: &str, why: &s
             why,
             task.id
         );
-        let _ = notify::send(
+        let _ = notify::status(
             "parked",
             &format!("{}: {}", verb, task.title),
             &body,
-            Some(project),
-            &task.id,
-            "",
-            false,
+            project,
+            task,
         );
     }
 }
@@ -582,7 +580,18 @@ pub fn cmd_board(args: &Args) -> Result<i32> {
         if args.flag("team") {
             bail!("--json is this engineer's snapshot; --team has none. Run it once per engineer, with HARNESS_HOME set.");
         }
-        say(&auth::python_json(&snapshot::board()?, false, false, Some(2)));
+        if let Ok(view) = std::env::var("HARNESS_DESKTOP_VIEW") {
+            if matches!(view.as_str(), "impact7" | "impact30" | "usage7" | "usage30") {
+                let days = if view.ends_with('7') { 7 } else { 30 };
+                say(&snapshot::impact::report(days, view.starts_with("usage"))?.to_string());
+                return Ok(EXIT_OK);
+            }
+        }
+        if std::env::var("HARNESS_DESKTOP_VIEW").as_deref() == Ok("overview") {
+            say(&snapshot::board_view(true)?.to_string());
+        } else {
+            say(&auth::python_json(&snapshot::board()?, false, false, Some(2)));
+        }
         return Ok(EXIT_OK);
     }
     let project = cwd_project();
@@ -693,6 +702,12 @@ pub fn cmd_summary_merge(args: &Args) -> Result<i32> {
 /// Python's Namespace had one), else the task in hand.
 fn task_for(args: &Args) -> Result<Task> {
     tasks::resolve(args.opt("task"))
+}
+
+fn cmd_task_sync_github(args: &Args) -> Result<i32> {
+    let result = crate::github_sync::sync(args.opt("task"))?;
+    say(&result.to_string());
+    Ok(EXIT_OK)
 }
 
 pub fn cmd_task_new(args: &Args) -> Result<i32> {
@@ -844,6 +859,14 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         clock::guidance(state.mode).first().copied().unwrap_or("")
     ));
     say_if_dates_slip(args.opt("due"));
+    let mut told = None;
+    for ident in &origin {
+        told = crate::reported::hear(&mut task, &inbox::get(&project, ident)?)?.or(told);
+    }
+    let told = told.or_else(|| crate::fundamentals::is_fix(&task).then(|| crate::reported::first(&task)));
+    for line in &told {
+        say(&format!("  {line}"));
+    }
     let bet = crate::bets::reminder(&task.title, "");
     let judge = crate::judge::start_line(&task, bet.is_some());
     for line in bet.into_iter().chain(judge) {
@@ -896,7 +919,9 @@ pub fn cmd_task_fork(args: &Args) -> Result<i32> {
     let mut parent = tasks::resolve(args.opt("task"))?;
     let title = args.first("");
     let carries = crate::breakdown::known_items(&parent, &args.list("carries"))?;
-    let mut child = tasks::fork(
+    let after: Vec<String> = args.list("after");
+    let after_refs: Vec<&str> = after.iter().map(String::as_str).collect();
+    let mut child = tasks::fork_after(
         &mut parent,
         &title,
         args.opt("goal"),
@@ -918,6 +943,7 @@ pub fn cmd_task_fork(args: &Args) -> Result<i32> {
         } else {
             None
         },
+        &after_refs,
     )?;
     if !carries.is_empty() {
         crate::breakdown::carry(&mut child, &parent, &carries)?;
@@ -926,6 +952,28 @@ pub fn cmd_task_fork(args: &Args) -> Result<i32> {
         "fork {} ({}) (parent {} ({}))",
         child.title, child.id, parent.title, parent.id
     ));
+    if !child.needs.is_empty() {
+        let all = tasks::all_tasks()?;
+        let names: Vec<String> = child
+            .needs
+            .iter()
+            .map(|id| {
+                all.iter()
+                    .find(|task| task.id == *id)
+                    .map_or_else(|| id.clone(), |task| task.named())
+            })
+            .collect();
+        say(&format!("  waits for: {}", names.join(", ")));
+        if let Some(wait) = tasks::waiting_for(&child, &all).first() {
+            say(&format!("  not ready yet: waiting for {wait}"));
+        }
+    }
+    if !child.root.is_empty() && child.root != parent.root {
+        say(&format!(
+            "  checkout: {} (fork bound here, not the parent's {})",
+            child.root, parent.root
+        ));
+    }
     say(&format!(
         "  handoff: {}",
         project.relative(&handoff::path_for(&child))
@@ -1014,6 +1062,24 @@ pub fn cmd_task_needs(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
     let other = tasks::resolve(&args.first(""))?;
     let drop = args.flag("drop");
+    if tasks::is_fork(&task) {
+        if drop {
+            tasks::drop_dependency(&mut task, &other)?;
+        } else {
+            tasks::add_dependency(&mut task, &other)?;
+        }
+        say(&format!(
+            "{} {} {}.",
+            task.named(),
+            if drop {
+                "no longer waits for"
+            } else {
+                "waits for"
+            },
+            other.named()
+        ));
+        return Ok(EXIT_OK);
+    }
     let against = crate::breakdown::need(&mut task, &other, drop)?;
     say(&format!("{} {} {}.", task.named(), if drop { "no longer waits for" } else { "waits for" }, other.named()));
     if let Some(against) = against {
@@ -1245,6 +1311,9 @@ pub fn cmd_task_writeback(args: &Args) -> Result<i32> {
 pub fn cmd_task_transfer(args: &Args) -> Result<i32> {
     let mut task = tasks::resolve(&args.first(""))?;
     let to = args.opt("to").to_string();
+    if to.trim().starts_with('@') {
+        return crate::commands::team::transfer(&task, to.trim());
+    }
     let owner = tasks::transfer(&mut task, &to)?;
     say(&format!(
         "Transferred {} to {} ({}) — owner now {}",
@@ -1277,6 +1346,7 @@ pub fn cmd_task_export(args: &Args) -> Result<i32> {
     let options = bundle::ExportOptions {
         with_logs: args.flag("with_logs"),
         allow_sensitive: args.list("allow_sensitive"),
+        with_forks: args.flag("with_forks"),
     };
     let prepared = bundle::prepare_export(reference.trim(), &options)?;
     let out = args.opt("out").trim();
@@ -1319,7 +1389,7 @@ pub fn cmd_task_export(args: &Args) -> Result<i32> {
     // private, like the evidence store.
     util::atomic_write(&path, &text, util::PRIVATE_MODE)?;
     say(&format!(
-        "wrote {} — task {}: {} evidence record(s){}",
+        "wrote {} — task {}: {} evidence record(s){}{}",
         path.display(),
         exported.bundle.task_id,
         exported.bundle.evidence.len(),
@@ -1327,6 +1397,21 @@ pub fn cmd_task_export(args: &Args) -> Result<i32> {
             ", asks included"
         } else {
             ""
+        },
+        if exported.bundle.forks.is_empty() {
+            String::new()
+        } else {
+            format!(
+                ", {} fork(s): {}",
+                exported.bundle.forks.len(),
+                exported
+                    .bundle
+                    .forks
+                    .iter()
+                    .map(|fork| fork.task_id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         }
     ));
     let logs = exported
@@ -1402,11 +1487,28 @@ pub fn cmd_task_import(args: &Args) -> Result<i32> {
             imported.evidence_omitted.join(", ")
         ));
     }
+    if !imported.forks.is_empty() {
+        let all = tasks::all_tasks().unwrap_or_default();
+        say(&format!(
+            "  forks: {} (open parts carried with the parent)",
+            imported.forks.join(", ")
+        ));
+        let ready: Vec<String> = all
+            .iter()
+            .filter(|task| imported.forks.contains(&task.id))
+            .filter(|task| !tasks::fork_settled(task))
+            .filter(|task| tasks::is_ready(task, &all))
+            .map(|task| task.id.clone())
+            .collect();
+        if let Some(next) = ready.first() {
+            say(&format!("  next ready part: `harness task focus {}`", next));
+        }
+    }
     for missing in &imported.evidence_not_carried {
         say(&format!("  {}", missing.line()));
     }
     say(&format!("  handoff: {}", imported.handoff.display()));
-    if imported.task.state == "done" || imported.task.state == "cancelled" {
+    if matches!(imported.task.state.as_str(), "done" | "cancelled" | "integrated") {
         say("  closed task: the record is here; `harness task show <id>` reads it.");
     } else {
         say(&format!(
@@ -1553,6 +1655,21 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     if !task.forks.is_empty() {
         say(&format!("Forks: {}", task.forks.join(", ")));
     }
+    if !task.checkout.is_empty() {
+        say(&format!("Checkout: {} ({})", task.checkout, task.root));
+    }
+    if !task.needs.is_empty() {
+        let all = tasks::all_tasks().unwrap_or_default();
+        let waiting = tasks::waiting_for(&task, &all);
+        if waiting.is_empty() {
+            say(&format!("Waits for: {} (all done)", task.needs.join(", ")));
+        } else {
+            say(&format!("Waits for: {}", waiting.join(", ")));
+        }
+    }
+    if !task.cancel_reason.is_empty() {
+        say(&format!("Cancelled: {}", task.cancel_reason));
+    }
     if let Some(at) = &task.writeback_at {
         say(&format!("Writeback: {at}"));
     }
@@ -1690,7 +1807,7 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
     let root = tasks::cwd_root();
     let current = tasks::focused_in(&root);
     let mut reopen = String::new();
-    if task.state == "cancelled" {
+    if matches!(task.state.as_str(), "cancelled" | "integrated") {
         // Whoever cancelled it, bringing it back is the human's word: what they cancelled stays
         // cancelled unless they say otherwise, and what was cancelled on a misreading of them they
         // can take back.
@@ -1698,7 +1815,7 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
             &project,
             &task,
             args,
-            &format!("Taking up {} again after it was cancelled", task.id),
+            &format!("Taking up {} again after it was {}", task.id, task.state),
             false,
         )?;
         reopen = if !word_str(&word, "from").is_empty() {
@@ -1739,6 +1856,10 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
         "Read the handoff first: {}",
         project.relative(&handoff::path_for(&task))
     ));
+    // Coming back to a task brings back what the human said about it, however long ago (A8).
+    for line in crate::inbox::recall_lines(&crate::inbox::messages(&project), &task.id, 10) {
+        say(&line);
+    }
     Ok(EXIT_OK)
 }
 
@@ -1800,8 +1921,13 @@ pub fn cmd_task_detach(args: &Args) -> Result<i32> {
 /// What the handoff still owes before the work is put down (A5). Printed and refused: putting a
 /// task down is the moment the next reader inherits it, and a note about earlier code is what
 /// makes a takeover start with questions.
-fn handoff_put_down_refusal(task: &Task, what: &str) -> Option<i32> {
-    let problems = handoff::put_down_problems(Path::new(&task.root), task);
+/// `left` is true when the task is left for someone else to take up (paused, blocked): then the handoff
+/// must also name the next step (A5).
+fn handoff_put_down_refusal(task: &Task, what: &str, left: bool) -> Option<i32> {
+    let mut problems = handoff::put_down_problems(Path::new(&task.root), task);
+    if left {
+        problems.extend(handoff::missing_next_step(task));
+    }
     if problems.is_empty() {
         return None;
     }
@@ -1819,12 +1945,12 @@ fn handoff_put_down_refusal(task: &Task, what: &str) -> Option<i32> {
 pub fn cmd_task_pause(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut task = task_for(args)?;
-    if task.state == "done" || task.state == "cancelled" {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("{} is already {}", task.id, task.state);
     }
     let why = args.opt("why").to_string();
     let word = release(&project, &task, args, "Pausing a task", true)?;
-    if let Some(code) = handoff_put_down_refusal(&task, "Not paused") {
+    if let Some(code) = handoff_put_down_refusal(&task, "Not paused", true) {
         return Ok(code);
     }
     tasks::set_state(
@@ -1860,7 +1986,7 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
              add --recommend \"<your recommended option or default>\""
         );
     }
-    if let Some(code) = handoff_put_down_refusal(&task, "Not blocked") {
+    if let Some(code) = handoff_put_down_refusal(&task, "Not blocked", true) {
         return Ok(code);
     }
     tasks::block_with_ask(&mut task, &reason, &need, &recommend, &tried, &why_human, &ask)?;
@@ -1936,12 +2062,29 @@ pub fn cmd_task_unblock(args: &Args) -> Result<i32> {
 pub fn cmd_task_cancel(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut task = tasks::resolve(&args.first(""))?;
-    if task.state == "done" || task.state == "cancelled" {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("{} is already {}", task.id, task.state);
     }
     let why = args.opt("why").to_string();
-    let word = release(&project, &task, args, "Cancelling a task", true)?;
+    let word = if tasks::is_fork(&task) {
+        // A fork is a part of its parent: an agent may decide a part is not needed. A written
+        // reason is what lets the parent close; without one the parent stays held.
+        util::object(vec![(
+            "by",
+            Value::String(if commands::is_agent() {
+                "agent".into()
+            } else {
+                "human".into()
+            }),
+        )])
+    } else {
+        release(&project, &task, args, "Cancelling a task", true)?
+    };
     tasks::set_state(&mut task, "cancelled", &why, None)?;
+    if tasks::is_fork(&task) && task.parent.is_some() && !why.trim().is_empty() {
+        // The parent's handoff shows the reason the part did not finish.
+        let _ = tasks::writeback_to_parent(&mut task);
+    }
     tell_parked(&project, &task, &word, "Cancelled", &why);
     say(&format!("Cancelled {}: {}", task.named(), why));
     Ok(EXIT_OK)
@@ -2295,8 +2438,9 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_add(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
-    let item = tasks::dod_add_on(
+    let item = tasks::dod_add_from(
         &mut task,
+        args.opt("from"),
         &args.first(""),
         args.opt("check"),
         &args.list("when"),
@@ -2342,6 +2486,7 @@ pub fn cmd_dod_rm(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
+    snapshot::accept::guard(&task, args.opt("task"))?;
     if args.first("").eq_ignore_ascii_case(crate::risk::ITEM) {
         if ["until", "compensate", "because"].iter().any(|key| !args.opt(key).is_empty()) {
             bail!("a waiver of the high-risk checks holds for the change as it stands: it takes --why only");
@@ -2362,6 +2507,7 @@ pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
         args.opt("until"),
         args.opt("compensate"),
         args.opt("because"),
+        &human_word(args)?,
     )?;
     let extra = tasks::waiver_text(&item);
     say(&format!(
@@ -2403,7 +2549,7 @@ pub fn cmd_dod_review(args: &Args) -> Result<i32> {
     ));
     if !reference.is_empty() {
         let output = if extract.is_empty() { file } else { extract };
-        let diff = std::process::Command::new("git")
+        let diff = std::process::Command::new(util::git_program())
             .current_dir(&task.root)
             .args([
                 "diff",
@@ -2493,6 +2639,7 @@ pub fn cmd_review(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
+    snapshot::accept::guard(&task, args.opt("task"))?;
     let (id, given) = (args.first(""), args.opt("evidence"));
     let project = cwd_project();
     let human = !commands::is_agent() && !auth::human_channel().is_empty();
@@ -2622,6 +2769,8 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
                 }
             ));
         }
+    } else if task.state == "integrated" {
+        say(&task.summary);
     } else {
         say(&format!("{} was cancelled, not done.", task.named()));
     }
@@ -2629,11 +2778,12 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
 }
 
 pub fn cmd_dod_check(args: &Args) -> Result<i32> {
-    let project = cwd_project();
     let mut task = task_for(args)?;
-    if task.state == "done" || task.state == "cancelled" {
+    snapshot::accept::guard(&task, args.opt("task"))?;
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         return closed_verdict(args, &task);
     }
+    let project = cwd_project();
     let root = PathBuf::from(&task.root);
     // An expired waiver re-opens its item and leaves one follow-up task (idempotent).
     let _ = tasks::record_expired_waivers(&mut task);
@@ -2692,11 +2842,12 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_done(args: &Args) -> Result<i32> {
-    let project = cwd_project();
     let mut task = task_for(args)?;
-    if task.state == "done" || task.state == "cancelled" {
+    snapshot::accept::guard(&task, args.opt("task"))?;
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("{} is already {}", task.id, task.state);
     }
+    let project = cwd_project();
     let mut files = crate::delivery::links(Path::new(&task.root), args.opt("summary"));
     files.extend(crate::expected::files(&task));
     files.sort();
@@ -2747,7 +2898,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         ));
         return Ok(EXIT_NOT_DONE);
     }
-    if let Some(code) = handoff_put_down_refusal(&task, "Not done") {
+    if let Some(code) = handoff_put_down_refusal(&task, "Not done", false) {
         say("Nothing was closed.");
         return Ok(code);
     }
@@ -2871,14 +3022,12 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             removed.join("; ")
         ));
     }
-    let _ = notify::send(
+    let _ = notify::status(
         "done",
         &format!("Done: {}", task.title),
         &body.join("\n"),
-        Some(&project),
-        &task.id,
-        "",
-        false,
+        &project,
+        &task,
     );
     let ekb_strict = args.flag("ekb_strict");
     match crate::archive::publish_on_close(&project, &task, &results, &notes, ekb_strict) {
@@ -2895,12 +3044,15 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     }
     let moment = util::now();
     let root = tasks::cwd_root();
-    let mut following: Vec<Task> = tasks::all_tasks()?
-        .into_iter()
+    let all = tasks::all_tasks()?;
+    let mut following: Vec<Task> = all
+        .iter()
         .filter(|other| {
             tasks::in_checkout(other, &root)
                 && (other.state == "queued" || other.state == "paused")
+                && tasks::is_ready(other, &all)
         })
+        .cloned()
         .collect();
     crate::order::sort(&mut following, moment);
     if let Some(next) = following.first() {
@@ -2909,9 +3061,6 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             next.title, next.id, next.id
         ));
     }
-    let named = config::load_engineer().ok().and_then(|cfg| crate::readers::of(Some(&task), &cfg.report)).map(|(reader, _)| reader);
-    let reader = named.unwrap_or_else(|| crate::position::current().map_or("lead", |known| known.reader));
-    say(&format!("Report it conclusion-first: `harness report --for {reader}` (or programmer, architect, quality, business ...)."));
     Ok(EXIT_OK)
 }
 
@@ -2955,6 +3104,7 @@ fn try_openviking(
 pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let task = task_for(args)?;
+    snapshot::accept::guard(&task, args.opt("task"))?;
     // `--next ""` is not "no next step": it is a line asked for and not given.
     let next = args.given("next");
     if next.is_some_and(|step| step.trim().is_empty()) {
@@ -2975,12 +3125,22 @@ pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
 
 pub fn cmd_handoff(args: &Args) -> Result<i32> {
     let project = cwd_project();
-    let task = task_for(args)?;
+    let detail = args.flag("json") && std::env::var("HARNESS_DESKTOP_VIEW").as_deref() == Ok("detail");
+    let id = args.opt("task");
+    let task = if detail && id.starts_with("T-") && !id.contains(['/', '\\']) {
+        tasks::load(id)?
+    } else {
+        task_for(args)?
+    };
     if args.flag("json") {
         if args.flag("check") || args.flag("path") {
             bail!("--json prints the handoff as last written; use it without --check and --path.");
         }
-        say(&auth::python_json(&snapshot::handoff(&task)?, false, false, Some(2)));
+        let mut document = snapshot::handoff(&task)?;
+        if detail && task.closed.is_none() {
+            document["acceptance"] = snapshot::accept::describe(&task, crate::util::now());
+        }
+        say(&auth::python_json(&document, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
     let path = handoff::refresh(&task)?;
@@ -3175,6 +3335,14 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
             }
         ));
     }
+    if kind == "task" && !linked.is_empty() {
+        let mut task = tasks::load(&linked)?;
+        for ident in ids.iter().filter(|ident| !task.origin.contains(ident)).cloned().collect::<Vec<_>>() {
+            if let Some(line) = crate::reported::hear(&mut task, &inbox::get(&project, &ident)?)? {
+                say(&line);
+            }
+        }
+    }
     // A word of the human may be the answer to what an agent proposed; nobody else notices.
     if matches!(kind.as_str(), "decision" | "change" | "feedback") {
         let task = if linked.is_empty() { tasks::focused_in(&root) } else { tasks::load(&linked).ok() };
@@ -3245,6 +3413,22 @@ fn in_another_home() -> bool {
     util::realpath(&machine::machine_home()) != util::realpath(&paths::user_home().join(".harness"))
 }
 
+fn cmd_followup_request(args: &Args) -> Result<i32> {
+    crate::followup::request(args)
+}
+
+fn cmd_followup_stream(args: &Args) -> Result<i32> {
+    crate::followup::stream(args)
+}
+
+fn cmd_followup_serve(args: &Args) -> Result<i32> {
+    crate::followup::serve(args)
+}
+
+fn cmd_followup_tick(args: &Args) -> Result<i32> {
+    crate::followup::tick(args)
+}
+
 /// The commands of this file, by the path typed on the command line; `None` when the path is
 /// another file's.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
@@ -3255,6 +3439,10 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "doctor" => cmd_doctor,
         "whoami" => cmd_whoami,
         "version" => cmd_version,
+        "followup request" => cmd_followup_request,
+        "followup serve" => cmd_followup_serve,
+        "followup stream" => cmd_followup_stream,
+        "followup tick" => cmd_followup_tick,
         "brief" => cmd_brief,
         "clock" => cmd_clock,
         "board" => cmd_board,
@@ -3278,6 +3466,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task export" => cmd_task_export,
         "task import" => cmd_task_import,
         "task list" => cmd_task_list,
+        "task sync-github" => cmd_task_sync_github,
         "task output" => cmd_task_output,
         "task show" => cmd_task_show,
         "task card" => cmd_task_card,
@@ -3494,6 +3683,14 @@ mod tests {
             .to_string()
     }
 
+    /// A5: a task left for someone else names the step they take first. A checkpoint that writes it.
+    fn next_step(root: &Path, next: &str) {
+        let (result, _cell) = run_in(root, || {
+            cmd_checkpoint(&args("checkpoint", &[("message", word("state noted")), ("next", word(next))], &[]))
+        });
+        assert_ok(&result);
+    }
+
     /// Create a task through the command; returns its id.
     fn new_task(root: &Path, values: &[(&str, Value)], title: &str) -> String {
         let (result, cell) = run_in(root, || cmd_task_new(&args("task new", values, &[title])));
@@ -3534,7 +3731,8 @@ mod tests {
         let (result, _cell) = run_in(root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", shown.clone())],
+                // The task names no layer, so the run is cited with the words that show the item (#433).
+                &[("evidence", shown.clone()), ("quote", word("test -d ."))],
                 &["D1"],
             ))
         });
@@ -3902,7 +4100,7 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", word(&format!("looked at it, {evidence_id}")))],
+                &[("evidence", word(&format!("looked at it, {evidence_id}"))), ("quote", word("phone="))],
                 &["D1"],
             ))
         });
@@ -4619,16 +4817,24 @@ mod tests {
         setup_engineer(&mut home, false);
         let root = working_repo(&home, "repo");
         let task = new_task(&root, &[("dod", word("x"))], "Rotate the key");
-        let (result, _cell) = run_in(&root, || {
-            cmd_task_block(&args(
+        let block = || {
+            args(
                 "task block",
                 &[
                     ("reason", word("The vendor console wants a login")),
                     ("need", word("the vendor login")),
                 ],
                 &[],
-            ))
-        });
+            )
+        };
+        // A5: whoever takes it up needs the step they start with; the placeholder is not one.
+        let (result, cell) = run_in(&root, || cmd_task_block(&block()));
+        let said = out_of(&cell);
+        assert_eq!(exit_of(&result), EXIT_NOT_DONE, "{said}");
+        assert!(said.contains("names no next step") && said.contains("--next"), "{said}");
+        assert_eq!(tasks::load(&task).unwrap().state, "active");
+        next_step(&root, "rotate the key in the vendor console once the login arrives");
+        let (result, _cell) = run_in(&root, || cmd_task_block(&block()));
         assert_ok(&result);
         let record = tasks::load(&task).unwrap();
         assert_eq!(record.state, "blocked");
@@ -4659,6 +4865,7 @@ mod tests {
             ],
             "Rotate the leaked key",
         );
+        next_step(&root, "rotate the key once the vault owner answers");
         let block = |values: &[(&str, Value)]| {
             run_in(&root, || {
                 cmd_task_block(&args("task block", values, &[]))
@@ -4729,6 +4936,7 @@ mod tests {
         assert!(shown.contains("why-human: only the release owner can approve the prod key"), "{shown}");
         // A hygiene task (the ladder's lowest class) blocks with the old call, no new flags needed.
         let plain = new_task(&root, &[("dod", word("x")), ("severity", word("hygiene"))], "Tidy docs");
+        next_step(&root, "tidy the docs once the login arrives");
         let (result, _cell) = block(&[
             ("reason", word("The vendor console wants a login")),
             ("need", word("the vendor login")),
@@ -4742,6 +4950,7 @@ mod tests {
         assert!(!raw.contains("\"tried\"") && !raw.contains("\"why_human\""), "{raw}");
         // A task with no severity at all blocks the same way.
         let bare = new_task(&root, &[("dod", word("x"))], "Bump the version");
+        next_step(&root, "bump the version once the login arrives");
         let (result, _cell) = block(&[
             ("reason", word("The vendor console wants a login")),
             ("need", word("the vendor login")),
@@ -4758,6 +4967,7 @@ mod tests {
         setup_engineer(&mut home, false);
         let root = working_repo(&home, "repo");
         let task = new_task(&root, &[("dod", word("x"))], "Rotate the key");
+        next_step(&root, "rotate the key once the route is there");
         let block = |values: &[(&str, Value)]| {
             run_in(&root, || cmd_task_block(&args("task block", values, &[])))
         };
@@ -4816,6 +5026,7 @@ mod tests {
         assert!(error.message.contains("harness task unblock"), "{}", error.message);
         // A block with no --ask stores no ask key: old records keep their shape.
         let bare = new_task(&root, &[("dod", word("x"))], "Bump the version");
+        next_step(&root, "bump the version once the login arrives");
         let (result, _cell) = block(&[
             ("reason", word("The vendor console wants a login")),
             ("need", word("the vendor login")),
@@ -5249,7 +5460,15 @@ mod tests {
         for prose in ["looks good to me", "see payment_client.py", "the owner agreed in M-99"] {
             assert!(attest(word(prose)).is_err(), "{prose}: nothing there can be checked");
         }
-        let result = attest(proof(&root));
+        // The task names no layer, so the run is cited with the words that show the item (#433).
+        let result = run_in(&root, || {
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", proof(&root)), ("quote", word("test -d ."))],
+                &["D1"],
+            ))
+        })
+        .0;
         assert_ok(&result);
         let verdicts = verdict(&root);
         let item = verdicts["results"]
@@ -5259,6 +5478,55 @@ mod tests {
             .find(|item| item["id"] == "D1")
             .unwrap();
         assert_eq!(item["status"], "pass");
+    }
+
+    /// #433: a task that names no layer has not chosen the rung that asks for the least, so
+    /// `harness dod attest` asks it where the run shows the item. The words are asked from `module`
+    /// (P6) up and of a task that names no layer; only a task that says `task` (P5) is not asked.
+    #[test]
+    fn test_attest_asks_an_unlayered_task_for_the_quote_and_a_stated_task_not() {
+        let mut home = Home::new("work-dod-attest-layer-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        for layer in ["", "task", "module", "system", "cross_org", "platform", "company"] {
+            let mut given = vec![("dod", word("The limit holds"))];
+            if !layer.is_empty() {
+                given.push(("layer", word(layer)));
+            }
+            let id = new_task(&root, &given, &format!("Limit at {}", if layer.is_empty() { "no layer" } else { layer }));
+            assert_eq!(tasks::load(&id).unwrap().layer, layer, "the record holds the layer that was asked for");
+            // A second task in the same checkout does not take the focus, so each one is named.
+            let shown = proof(&root);
+            let bare = run_in(&root, || {
+                cmd_dod_attest(&args(
+                    "dod attest",
+                    &[("evidence", shown.clone()), ("task", word(&id))],
+                    &["D1"],
+                ))
+            })
+            .0
+            .map_err(|error| error.message);
+            if layer == "task" {
+                assert!(bare.is_ok(), "{layer}: a task that says it is a task's own is not asked: {bare:?}");
+            } else {
+                let asked = bare.unwrap_err();
+                assert!(asked.contains("--quote") && asked.contains("P6"), "{layer}: {asked}");
+                assert_eq!(tasks::load(&id).unwrap().dod[0].status, "open", "{layer}: nothing was attested");
+            }
+            // The words that are in the run's command are kept with the item.
+            let (result, _cell) = run_in(&root, || {
+                cmd_dod_attest(&args(
+                    "dod attest",
+                    &[("evidence", shown.clone()), ("quote", word("test -d .")), ("task", word(&id))],
+                    &["D1"],
+                ))
+            });
+            assert_ok(&result);
+            let item = tasks::load(&id).unwrap().dod[0].clone();
+            assert_eq!(item.status, "attested", "{layer}");
+            assert!(item.evidence.contains("test -d ."), "{layer}: {}", item.evidence);
+        }
     }
 
     #[test]
@@ -5524,6 +5792,7 @@ mod tests {
             out.contains(&format!("DONE {} @{}", record.named(), &head[..12])),
             "{out}"
         );
+        assert!(!out.contains("harness report"), "{out}");
         let handoff_text = std::fs::read_to_string(handoff::path_for(&record)).unwrap();
         assert!(handoff_text.contains("**Closed**"), "{handoff_text}");
     }
@@ -5558,7 +5827,7 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", shown.clone())],
+                &[("evidence", shown.clone()), ("quote", word("test -d ."))],
                 &["D1"],
             ))
         });
@@ -5833,7 +6102,7 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", shown.clone())],
+                &[("evidence", shown.clone()), ("quote", word("test -d ."))],
                 &["D1"],
             ))
         });
@@ -5906,7 +6175,7 @@ mod tests {
         let (_result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", shown)],
+                &[("evidence", shown), ("quote", word("test -d ."))],
                 &["D1"],
             ))
         });
@@ -6037,6 +6306,37 @@ mod tests {
             .join(" | ");
         assert!(history.contains("taken up again"), "{history}");
         assert_eq!(tasks::get_focus_in(&root), task);
+    }
+
+    #[test]
+    fn test_taking_a_task_up_again_shows_what_the_human_said_holds_first() {
+        let mut home = Home::new("work-task-recall-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let task = new_task(&root, &[("dod", word("x"))], "Export");
+        let project = run_in(&root, cwd_project).0;
+        let say = |text: &str| crate::inbox::add(&project, text, "S1", "prompt").unwrap().unwrap().id;
+        let rule = say("never call the supplier twice");
+        crate::inbox::triage_scoped(&project, &rule, "decision", &task, "Never call the supplier twice", "task", &[]).unwrap();
+        for n in 0..50 {
+            let id = say(&format!("tweak the column order, take {n}"));
+            crate::inbox::triage(&project, &id, "change", &task, "").unwrap();
+        }
+        let other = new_task(&root, &[("dod", word("y"))], "Other");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        run_in(&root, || cmd_task_focus(&args("task focus", &[], &[&other]))).0.unwrap();
+        let (result, cell) = run_in(&root, || cmd_task_focus(&args("task focus", &[], &[&task])));
+        assert_ok(&result);
+        let said = out_of(&cell);
+        let first = said.lines().position(|line| line.contains("What the human said about")).expect(&said);
+        let lines: Vec<&str> = said.lines().skip(first).collect();
+        assert!(lines[0].contains("(51)"), "{said}");
+        assert!(lines[1].contains(&format!("{rule} decision, holds")) && lines[1].contains("Never call the supplier twice"), "{said}");
+        assert!(said.contains("take 49") && !said.contains("take 39"), "{said}");
+        assert!(said.contains("40 older message(s)"), "{said}");
+        let brief = crate::brief::session_brief(&project, "startup").unwrap();
+        assert!(brief.contains("Holds for this task, said by the human") && brief.contains("Never call the supplier twice"), "{brief}");
     }
 
     #[test]
@@ -6679,7 +6979,7 @@ mod tests {
         push_to(&root);
         let shown = proof(&root);
         let (result, _cell) = run_in(&root, || {
-            cmd_dod_attest(&args("dod attest", &[("evidence", shown)], &["D1"]))
+            cmd_dod_attest(&args("dod attest", &[("evidence", shown), ("quote", word("test -d ."))], &["D1"]))
         });
         assert_ok(&result);
         let close = |summary: &str| {
@@ -6748,10 +7048,15 @@ mod tests {
             said.contains("other content than the work stands on now"),
             "{said}"
         );
+        assert!(said.contains("names no next step"), "{said}");
         assert_eq!(tasks::load(&id).unwrap().state, "active", "{said}");
-        // A note on the code as it now stands lets it pause.
+        // A note on the code as it now stands, with the next step, lets it pause.
         let (result, _cell) = run_in(&root, || {
-            cmd_checkpoint(&args("checkpoint", &[("message", word("retry helper written"))], &[]))
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry helper written")), ("next", word("ask the gateway owner for the limits"))],
+                &[],
+            ))
         });
         assert_ok(&result);
         let (result, cell) = run_in(&root, || cmd_task_pause(&pause()));
@@ -6826,7 +7131,7 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_checkpoint(&args(
                 "checkpoint",
-                &[("message", word("retry helper written, budget unknown"))],
+                &[("message", word("retry helper written, budget unknown")), ("next", word("set the retry budget once it is known"))],
                 &[],
             ))
         });

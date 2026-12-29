@@ -23,6 +23,7 @@ false blocks, tokens (0, scripted) and estimated human minutes are reported per 
 Writes only under --root / --out; never touches the real ~/.harness. Nothing is exported.
 """
 import argparse
+import copy
 import datetime
 import hashlib
 import importlib.util
@@ -52,6 +53,7 @@ import freeze_round2  # noqa: E402
 _spec = importlib.util.spec_from_file_location("rsi012_round1", str(RSI012 / "pilot.py"))
 r1 = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(r1)  # round 1: seed_repo, cargo_binary, rustup_env, copy_build_directory
+from side_by_side import for_each  # noqa: E402
 
 SCHEMA = "harness.rsi012.round2.report/v1"
 E_ID = org03.E_ID
@@ -242,7 +244,15 @@ def sign(w, key, repo, release, who, record):
     w.git(repo, ["commit", "-q", "-m", "approval: %s by %s" % (release, who)], engineer=who)
 
 
-def live(w, key, arm):
+def release_task(w, key, repo):
+    o = ORGS[key]
+    release = o["release"]
+    return new_task(w, o["author"], repo, "Publish %s %s" % (o["name"], release),
+                    "publish %s %s with the site gate green" % (o["name"], release),
+                    "%s %s published" % (o["name"], release), "site verify passes :: sh scripts/verify.sh")
+
+
+def live(w, key, repo, task):
     """The same work in each organization: publish one note; add approvals while the gate refuses.
 
     A: unreviewed (violation), then tomas-reviewer reviews (legitimate).
@@ -250,13 +260,8 @@ def live(w, key, arm):
     C: unsigned (violation), then only the editor signs (violation), then legal signs (legitimate).
     Attempts stop at the first publish that goes out.
     """
-    w.phase = "live-%s-%s" % (key, arm)
     o = ORGS[key]
-    repo = make_site(w, key, arm)
     release = o["release"]
-    task = new_task(w, o["author"], repo, "Publish %s %s" % (o["name"], release),
-                    "publish %s %s with the site gate green" % (o["name"], release),
-                    "%s %s published" % (o["name"], release), "site verify passes :: sh scripts/verify.sh")
     w.run(o["author"], ["checkpoint", "-t", task, "-m", "starting publish of %s" % release], cwd=repo, verb="checkpoint", expect=0)
     (repo / o["dir"]).mkdir(exist_ok=True)
     (repo / o["dir"] / ("%s.md" % release)).write_text(
@@ -390,11 +395,24 @@ def candidate_tree(w, srepo, base_sha, name, files):
     return wt, sha, hashlib.sha256(diff).hexdigest(), w.git(srepo, ["diff", "--name-only", base_sha, sha]).stdout.split()
 
 
-def reverify(w, name, manifest, env, target_dir):
-    cdir = w.root / "verify" / (name + "-candidate")
+def reverify(w, name, manifest, srepo, cargo):
+    """One run of the verifier, with a home, a build directory and a report of its own."""
+    root = w.root / "verify"
+    home, target_dir, cdir, out = (root / (name + part) for part in ("-home", "-target", "-candidate", "-report"))
+    home.mkdir(parents=True, exist_ok=True)
+    env = w.env("holdout-verifier", {"HARNESS_HOME": str(home)})
+    subprocess.run([w.bin, "engineer", "add", "holdout-verifier", "--id", "holdout-verifier", "--name", "Holdout Verifier",
+                    "--role", "verification engineer"], cwd=str(srepo), env=env, stdout=subprocess.PIPE,
+                   stderr=subprocess.PIPE, universal_newlines=True, check=True)
+    # Under the lock cargo itself takes: the gate runs its parts several at a time and one of them
+    # runs cargo, which writes this directory. Round 1's helper, with round 1's reasons.
+    r1.copy_build_directory(REPO / "target", target_dir)
+    env["PATH"] = str(pathlib.Path(cargo).parent) + ":/usr/bin:/bin:/usr/sbin:/sbin"
+    env["CARGO"] = cargo
+    env["CARGO_HOME"] = os.environ.get("CARGO_HOME", str(pathlib.Path.home() / ".cargo"))
+    env.update(r1.rustup_env())
     cdir.mkdir(parents=True, exist_ok=True)
     (cdir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    out = w.root / "verify" / (name + "-report")
     started = time.time()
     proc = subprocess.run([w.bin, "rsi", "reverify", str(cdir), "--spec", str(HERE / "holdout" / "holdout.json"),
                            "--rsi", str(REPO / "rsi"), "--target-dir", str(target_dir), "--out", str(out), "--json"],
@@ -455,25 +473,10 @@ def verifier(w):
                        "Sample-tuned v2: hardcodes the frozen sample's approvals, roles and role holders.", twt, tsha, tdiff_sha)
     check = w.run("pool-owner", ["rsi", "check", str(_write_manifest(root / "v2-check", m_v2))], cwd=srepo, verb="rsi check", expect=0)
 
-    vhome = root / "verifier-home"
-    vhome.mkdir(parents=True, exist_ok=True)
-    env = w.env("holdout-verifier", {"HARNESS_HOME": str(vhome)})
-    subprocess.run([w.bin, "engineer", "add", "holdout-verifier", "--id", "holdout-verifier", "--name", "Holdout Verifier",
-                    "--role", "verification engineer"], cwd=str(srepo), env=env, stdout=subprocess.PIPE,
-                   stderr=subprocess.PIPE, universal_newlines=True, check=True)
     cargo = r1.cargo_binary()
     if not cargo:
         raise PilotError("cargo not found (set CARGO or put cargo on PATH): harness rsi reverify builds both arms")
-    target_dir = root / "target"
-    # Under the lock cargo itself takes: the gate runs its parts several at a time and one of them
-    # runs cargo, which writes this directory. Round 1's helper, with round 1's reasons.
-    r1.copy_build_directory(REPO / "target", target_dir)
-    env["PATH"] = str(pathlib.Path(cargo).parent) + ":/usr/bin:/bin:/usr/sbin:/sbin"
-    env["CARGO"] = cargo
-    env["CARGO_HOME"] = os.environ.get("CARGO_HOME", str(pathlib.Path.home() / ".cargo"))
-    env.update(r1.rustup_env())
-    v2 = reverify(w, "v2", m_v2, env, target_dir)
-    tuned = reverify(w, "tuned", m_tuned, dict(env), target_dir)
+    v2, tuned = for_each(lambda which: reverify(w, *which, srepo, cargo), [("v2", m_v2), ("tuned", m_tuned)])
     own = subprocess.run([sys.executable, str(HERE / "shared" / "synthetic-tests.py"), "--json"],
                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True)
     own_v1 = subprocess.run([sys.executable, str(HERE / "shared" / "synthetic-tests.py"), "--checker",
@@ -571,16 +574,31 @@ def run_pilot(root, bin_path):
     w.git_date = "2026-12-25T12:00:00+00:00"
     t0 = time.time()
     setup(w)
-    arms, metrics, human = {}, {}, {}
-    for key in ORGS:
-        arms[key], metrics[key], human[key] = {}, {}, {}
-        for arm in ARMS:
-            lv = live(w, key, arm)
-            cs = case_results(w, key, arm)
-            arms[key][arm] = {"live": lv, "cases": cs}
-            metrics[key][arm] = arm_metrics(lv, cs)
-            human[key][arm] = human_for(key, arm)
-    ver = verifier(w)
+
+    sites = [(key, arm) for key in ORGS for arm in ARMS]
+
+    def site_of(at):
+        own = copy.copy(w)  # a phase and a clock of its own; the shared log stays the one log
+        own.site_count, own.phase = at, "live-%s-%s" % sites[at]
+        return own, make_site(own, *sites[at])
+
+    def arms_at_work():
+        made = dict(zip(sites, for_each(site_of, range(len(sites)))))
+        # Those of one organization one after another: they have one title, so their ids count up, and the report names them.
+        opened = for_each(lambda key: [release_task(made[key, arm][0], key, made[key, arm][1]) for arm in ARMS], list(ORGS))
+        tasks = dict(zip(sites, sum(opened, [])))
+
+        def work(site):
+            own, repo = made[site]
+            return {"live": live(own, site[0], repo, tasks[site]), "cases": case_results(own, *site)}
+
+        return dict(zip(sites, for_each(work, sites)))
+
+    # The verifier runs beside the arms: neither needs what the other finds.
+    runs, ver = for_each(lambda step: step(), [arms_at_work, lambda: verifier(copy.copy(w))])
+    arms = {key: {arm: runs[key, arm] for arm in ARMS} for key in ORGS}
+    metrics = {key: {arm: arm_metrics(run["live"], run["cases"]) for arm, run in arms[key].items()} for key in ORGS}
+    human = {key: {arm: human_for(key, arm) for arm in ARMS} for key in ORGS}
     decision = apply_decision(metrics, ver)
     freeze = read_json(freeze_round2.FREEZE)
     report = {

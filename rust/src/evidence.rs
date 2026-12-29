@@ -193,9 +193,9 @@ impl UnderTest {
             .current_dir(root)
             .env_remove("HARNESS_HUMAN_CHANNEL")
             .env_remove(crate::snapshot::accept::SHOWN)
-            .stdin(std::process::Stdio::null())
+            .stdin(util::null())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
+            .stderr(util::null())
             .spawn()
             .map_err(|error| HarnessError::new(format!("cannot read {key} with `{command}`: {error}")))?;
         let mut stdout = child.stdout.take().expect("stdout is piped");
@@ -753,7 +753,7 @@ fn run_into_log(
         let child_stdout = Stdio::from(write_end.try_clone()?);
         let child_stderr = Stdio::from(write_end.try_clone()?);
         Ok(build_command(command, workdir, extra_env)
-            .stdin(Stdio::null())
+            .stdin(util::null())
             .stdout(child_stdout)
             .stderr(child_stderr)
             .process_group(0) // its own group: a timeout takes the whole tree, never our neighbours
@@ -2215,19 +2215,17 @@ mod tests {
     #[test]
     fn a_command_that_reads_stdin_gets_end_of_file_instead_of_hanging() {
         let (_home, _repo, project) = sandbox("evidence-");
-        let started = Instant::now();
         let meta = run_recorded(
             &project,
             &CommandSpec::Shell("cat; echo after".into()),
             "",
             "",
-            Some(20.0),
+            Some(util::HANGS.as_secs_f64()),
             &[],
             false,
             None,
         )
         .unwrap();
-        assert!(started.elapsed().as_secs_f64() < 10.0);
         assert_eq!(meta.exit_code, 0);
         assert_eq!(log(&meta), "after\n");
     }
@@ -2253,26 +2251,25 @@ mod tests {
     fn a_timeout_kills_the_whole_process_group_and_is_reported() {
         let (home, _repo, project) = sandbox("evidence-timeout-");
         let pid_file = home.dir.path().join("grandchild.pid");
-        let started = Instant::now();
         let line = format!(
-            "sleep 30 & echo $! > '{}'; echo started; wait",
+            "sleep 600 & echo $! > '{}'; echo started; wait",
             pid_file.display()
         );
-        let meta = run_recorded(
-            &project,
-            &CommandSpec::Shell(line),
-            "",
-            "",
-            Some(0.5),
-            &[],
-            false,
-            None,
-        )
-        .unwrap();
-        assert!(started.elapsed().as_secs_f64() < 10.0);
-        assert!(meta.timed_out);
-        assert_eq!(meta.exit_code, 124);
-        assert!(log(&meta).contains("started"));
+        let stopped_after = |seconds: f64| {
+            let started = Instant::now();
+            let command = CommandSpec::Shell(line.clone());
+            let meta = run_recorded(&project, &command, "", "", Some(seconds), &[], false, None).unwrap();
+            assert!(started.elapsed() < util::HANGS, "it waited for the background child");
+            assert!(meta.timed_out);
+            assert_eq!(meta.exit_code, 124);
+            meta
+        };
+        // How far a command gets in its time is the machine's business: the one that is looked at has started.
+        let meta = [0.5, 5.0, 50.0]
+            .into_iter()
+            .map(stopped_after)
+            .find(|meta| log(meta).contains("started"))
+            .expect("it did not start in 50 s");
         assert!(log(&meta).contains("harness: timed out; the process group was terminated"));
         assert!(receipt(&meta).contains(" TIMEOUT "), "{}", receipt(&meta));
         let grandchild: u32 = std::fs::read_to_string(&pid_file)
@@ -2280,7 +2277,7 @@ mod tests {
             .trim()
             .parse()
             .unwrap();
-        let until = Instant::now() + Duration::from_secs(3);
+        let until = Instant::now() + util::HANGS;
         while !process_gone(grandchild) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
         }

@@ -48,6 +48,8 @@ fn the_rsi005_loop_state_machine_tests_hold() {
     let output = Command::new(&python)
         .arg(&script)
         .current_dir(root())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("python3 runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -103,6 +105,8 @@ fn the_shipped_demonstration_artifacts_hold() {
     let output = Command::new(&python)
         .arg(&script)
         .current_dir(root())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("python3 runs");
     let stdout = String::from_utf8_lossy(&output.stdout);

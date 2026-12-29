@@ -13,6 +13,7 @@ fn remote_delivery_requires_a_read_of_the_latest_preview_before_close() {
     let run = |args: &[&str], input: Option<Value>, code: i32| {
         let mut child = Command::new(env!("CARGO_BIN_EXE_harness"))
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", &root)
             .env("HARNESS_HOME", root.join("machine"))

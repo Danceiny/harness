@@ -18,7 +18,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from fixture import Sandbox, count_runs, evidence_of, project_toml  # noqa: E402
+from fixture import HANG_SECONDS, Sandbox, count_runs, evidence_of, project_toml  # noqa: E402
 
 
 def costs_of(box: Sandbox, repo: Path) -> list:
@@ -47,29 +47,29 @@ def main() -> int:
 
         # A changed input and two concurrent checks: one execution, the second joins in flight.
         (repo / "Cargo.lock").write_text("lock-3\n", encoding="utf-8")
-        body = "i=0; while [ ! -f %s ]; do i=$((i+1)); [ $i -gt 600 ] && exit 7; sleep 0.05; done" % release
+        body = "i=0; while [ ! -f %s ]; do i=$((i+1)); [ $i -gt 12000 ] && exit 7; sleep 0.05; done" % release
         (repo / ".harness" / "project.toml").write_text(
             project_toml("h105-measure", "sh -c 'echo run >> %s; %s'" % (counter, body), extra),
             encoding="utf-8",
         )
         box.commit(repo, "gated check")
         producer = box.spawn(["verify"], cwd=repo)
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + HANG_SECONDS
         while time.monotonic() < deadline:
             claims = list((box.home / "engineers").rglob("inflight/*.json"))
             if any(json.loads(p.read_text(encoding="utf-8")).get("pid") for p in claims):
                 break
             time.sleep(0.05)
         waiter = box.spawn(["verify"], cwd=repo)
-        deadline = time.monotonic() + 40
+        deadline = time.monotonic() + HANG_SECONDS
         while time.monotonic() < deadline:
             claims = list((box.home / "engineers").rglob("inflight/*.json"))
             if any(json.loads(p.read_text(encoding="utf-8")).get("waiters") for p in claims):
                 break
             time.sleep(0.05)
         release.write_text("go\n", encoding="utf-8")
-        out_producer, err_producer = producer.communicate(timeout=60)
-        out_waiter, err_waiter = waiter.communicate(timeout=60)
+        out_producer, err_producer = producer.communicate(timeout=HANG_SECONDS)
+        out_waiter, err_waiter = waiter.communicate(timeout=HANG_SECONDS)
         assert producer.returncode == 0, out_producer + err_producer
         assert waiter.returncode == 0, out_waiter + err_waiter
         assert "joined in flight" in out_waiter, out_waiter

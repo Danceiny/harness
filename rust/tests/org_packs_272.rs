@@ -96,6 +96,7 @@ impl World {
             .args(args)
             .current_dir(dir)
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", &self.user)
             .env("HARNESS_HOME", &self.home)

@@ -85,26 +85,37 @@ fn release_notes_start_at_the_previous_version() {
         .take_while(|line| line.is_empty() || line.starts_with("          "))
         .map(|line| format!("{}\n", line.trim_start()))
         .collect();
-    let created = |tag: &str, released: &str| {
-        // A shell function stands in for `gh`: it lists `released` and prints what `create` was given.
-        let stand_in = format!(
-            "gh() {{ if [ \"$1\" = api ]; then printf '%s' '{released}'; else echo \"$@\"; fi; }}\n"
-        );
-        let output = std::process::Command::new("bash")
-            .args(["-ec", &(stand_in + &script)])
+    let run = |tag: &str, released: &str, range: &str| {
+        let dir = harness::util::TempDir::new("release-notes-").unwrap();
+        let stand_in = r#"
+gh() {
+    case "$2" in
+        */generate-notes)
+            echo "$@" >&2
+            echo "https://github.com/owner/repo/compare/$RANGE" ;;
+        create) echo "$@" ;;
+        *) printf '%s' "$RELEASED" ;;
+    esac
+}
+"#;
+        std::process::Command::new("bash")
+            .current_dir(dir.path())
+            .args(["-ec", &(stand_in.to_owned() + &script)])
             .env("TAG", tag)
             .env("GH_REPO", "owner/repo")
+            .env("RELEASED", released)
+            .env("RANGE", range)
             .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        String::from_utf8(output.stdout).unwrap()
+            .unwrap()
     };
-    // Version order, not the order listed or the order of the letters; newer and odd tags are passed by.
-    let notes = created("v0.2.10", "v0.3.0\nv0.2.6\nv0.2.9\nnightly\nv0.2.10\n");
-    assert!(notes.contains("--notes-start-tag v0.2.9 "), "{notes}");
-    let first = created("v0.1.0", "");
-    assert!(
-        first.contains("release create v0.1.0") && !first.contains("--notes-start-tag"),
-        "{first}"
-    );
+    let versions = "v0.3.0\nv0.2.6\nv0.2.9\nnightly\nv0.2.10\n";
+    let good = run("v0.2.10", versions, "v0.2.9...v0.2.10");
+    assert!(good.status.success(), "{good:?}");
+    assert!(String::from_utf8_lossy(&good.stderr).contains("previous_tag_name=v0.2.9 "));
+    assert!(String::from_utf8_lossy(&good.stdout).contains("--notes-file release-notes.md"));
+    let wrong = run("v0.2.10", versions, "v0.2.6...v0.2.10");
+    assert!(!wrong.status.success() && wrong.stdout.is_empty());
+    let first = run("v0.1.0", "", "");
+    assert!(first.status.success());
+    assert!(String::from_utf8_lossy(&first.stdout).contains("--generate-notes"));
 }

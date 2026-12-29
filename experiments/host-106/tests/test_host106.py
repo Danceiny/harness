@@ -25,6 +25,9 @@ LOCAL = router.Platform("darwin", "arm64", "node-26")
 LINUX_X64 = router.Platform("linux", "x86_64", "node-22")
 LINUX_ARM64 = router.Platform("linux", "arm64", "node-22")
 
+# Ends what hangs, and says nothing else: how long a program takes is the machine's business.
+HANG_SECONDS = 600
+
 
 def worker(name: str = "linux-a", platform: router.Platform = LINUX_ARM64, **kwargs) -> router.Worker:
     defaults = dict(rtt_ms=25, queue_ms=60, bandwidth_bytes_per_ms=20_000)
@@ -564,7 +567,7 @@ class WorkloadTest(unittest.TestCase):
     def test_cli_prints_json_and_human_table(self):
         proc = subprocess.run(
             [sys.executable, str(ROOT / "sim.py"), "--json"],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=HANG_SECONDS,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         report = json.loads(proc.stdout)
@@ -572,7 +575,7 @@ class WorkloadTest(unittest.TestCase):
         self.assertEqual(report["summary"]["cases"], len(report["cases"]))
         proc = subprocess.run(
             [sys.executable, str(ROOT / "sim.py")],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, timeout=HANG_SECONDS,
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         self.assertIn("HOST-106 synthetic workload", proc.stdout)

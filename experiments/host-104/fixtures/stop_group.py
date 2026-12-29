@@ -57,7 +57,8 @@ def main() -> int:
         time.sleep(0.05)
     if live_members(pgid):
         signal_group(pgid, signal.SIGKILL)
-        deadline = time.monotonic() + 1.0
+        # Nobody refuses that one. How soon they are gone is the machine's business; harness waits ten minutes.
+        deadline = time.monotonic() + 300.0
         while time.monotonic() < deadline and live_members(pgid):
             time.sleep(0.05)
     return 0 if not live_members(pgid) else 1

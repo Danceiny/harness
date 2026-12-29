@@ -29,7 +29,10 @@ export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
    than that says.
 3. **Every behaviour has a test.** A Rust test builds its own scratch home (`testutil::Home`); the installer's
    tests give it a home, a `HARNESS_HOME` and a bin directory of its own (`tests/installer.sh`). None may touch
-   the real `~/.harness`, the real agent-tool settings or the network.
+   the real `~/.harness`, the real agent-tool settings or the network, nor read the git configuration of whoever
+   runs it: what starts git gets `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`, and `make verify`
+   names every git that went without. A time limit in a test is there to end what hangs. When a slow machine can
+   turn it red, wait for what has to happen instead.
 4. **A test that fails is telling you about the product.** Fix the product; do not weaken the test. When the
    product changed on purpose and a recorded session differs, make what the binary printed the recording
    (`HARNESS_GOLDEN_ACCEPT=<case id>`) and read the diff before you commit it.
@@ -90,7 +93,11 @@ clean and drifted.
   `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`; the same tree passed that
   check on a re-run. That check reads git history (`git show <dated>:<file>`), so it is not a function
   of the tree alone and the switched-out state was enough. Use a worktree of its own:
-  `git worktree add --detach <dir> origin/main`, and `HARNESS_HOME` a temporary directory.
+  `git worktree add --detach <dir> origin/main`, and `HARNESS_HOME` a temporary directory. The
+  first run in a fresh worktree builds before any part starts, and that cost appears in the wall
+  clock and in no part's duration: on 2026-12-29 it was 104s of a 349s run, against 10s of the 263s
+  runs after it. **Time the gate from the second run**, or a change measured against the first will
+  look like a 27% win when it does nothing.
 - `make verify` must pass. CI runs it on Linux for every commit, and on macOS for one at a time: on main only
   the newest commit waits for the macOS runner, so on a day of many merges main can go hours with no
   completed macOS answer. That lag is accepted — Apple Silicon runners are few. Measured on 2026-12-28:

@@ -554,12 +554,12 @@ mod tests {
         command.spawn().expect("spawn the test child")
     }
 
-    /// Waits for what must come in the end. The minute keeps a test from waiting for ever and says nothing about
+    /// Waits for what must come in the end. The limit keeps a test from waiting for ever and says nothing about
     /// the product: a gate starts git before it joins the line, and on a busy machine that alone can take seconds.
     fn until(what: &str, ready: impl Fn() -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + util::HANGS;
         while !ready() {
-            assert!(Instant::now() < deadline, "not within a minute: {what}");
+            assert!(Instant::now() < deadline, "never: {what}");
             std::thread::sleep(Duration::from_millis(20));
         }
     }
@@ -851,7 +851,7 @@ mod tests {
 
         // A dead holder whose gate group is still alive keeps the slot.
         let mut group = Command::new("sleep");
-        group.arg("30").stdin(Std::null()).stdout(Std::null()).stderr(Std::null());
+        group.arg("3600").stdin(Std::null()).stdout(Std::null()).stderr(Std::null());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;

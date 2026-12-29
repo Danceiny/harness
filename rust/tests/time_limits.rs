@@ -3,12 +3,17 @@
 #![cfg(unix)]
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
 const START: &str = "2026-03-02T08:00:00Z";
+
+/// Seconds after which an agent did sit out a wait for the human: the waits asked for here are half an hour and more,
+/// and a busy machine takes its time over a command that does not wait at all.
+const SAT_OUT: u64 = 600;
 
 struct Place {
     root: PathBuf,
@@ -46,6 +51,7 @@ impl Place {
         command
             .current_dir(self.root.join("repo"))
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.root.join("user"))
             .env("TZ", "UTC")
@@ -56,6 +62,7 @@ impl Place {
             // Whoever runs this suite, the commands below are an agent's.
             .env("CLAUDECODE", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .stderr(Stdio::piped())
             .stdout(Stdio::piped());
         command
@@ -108,8 +115,30 @@ impl Place {
         state["requests"].as_object().unwrap().values().cloned().collect()
     }
 
+    /// `dod check`, and how long all of it took.
+    fn timed(&self) -> (String, Duration) {
+        let started = Instant::now();
+        let out = said(&self.run(&["dod", "check"]));
+        (out, started.elapsed())
+    }
+
+    /// What harness recorded for the one run of `sleep 2`, in the words it tells the human. Where programs start
+    /// slowly that is more than two seconds, so the test asks what it was: at least the sleep, at most `within`.
+    fn slept(&self, within: Duration) -> String {
+        let book: Value = serde_json::from_str(&self.found(&|path, _| path.ends_with("dod-costs.json"))).unwrap();
+        let runs = book.as_object().unwrap().values().filter(|entry| entry["command"] == "sleep 2");
+        let took: Vec<f64> = runs.flat_map(|entry| entry["samples"].as_array().unwrap()).map(|took| took.as_f64().unwrap()).collect();
+        assert!(took.len() == 1 && (2.0..=within.as_secs_f64()).contains(&took[0]), "{book}");
+        harness::util::human_delta(chrono::TimeDelta::seconds(took[0] as i64))
+    }
+
     /// The one JSON file of the home that has `key` at its top.
     fn find(&self, key: &str) -> String {
+        self.found(&|_, value| value.get(key).is_some())
+    }
+
+    /// The JSON file of the home that is the one looked for.
+    fn found(&self, wanted: &dyn Fn(&Path, &Value) -> bool) -> String {
         let mut left = vec![self.root.join("home")];
         while let Some(dir) = left.pop() {
             for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -117,13 +146,13 @@ impl Place {
                 if path.is_dir() {
                     left.push(path);
                 } else if let Ok(text) = std::fs::read_to_string(&path) {
-                    if serde_json::from_str::<Value>(&text).is_ok_and(|value| value.get(key).is_some()) {
+                    if serde_json::from_str::<Value>(&text).is_ok_and(|value| wanted(&path, &value)) {
                         return text;
                     }
                 }
             }
         }
-        panic!("no file with {key}");
+        panic!("no such file");
     }
 }
 
@@ -210,9 +239,9 @@ fn a_wait_that_runs_out_is_told_once_and_is_never_a_yes() {
     assert!(place.mail().contains("Not run"), "still refused");
     assert!(!place.tool().contains("The wait for") && !place.at(40).prompt().contains("The wait for"), "once");
     // Asked to wait longer, an agent does not: the budget ran from when the request was filed.
-    let began = std::time::Instant::now();
+    let began = Instant::now();
     let waited = place.run(&["auth", "wait", &id, "--timeout", "30m"]);
-    assert!(waited.status.code() == Some(3) && began.elapsed().as_secs() < 20, "{}", said(&waited));
+    assert!(waited.status.code() == Some(3) && began.elapsed().as_secs() < SAT_OUT, "{}", said(&waited));
     assert!(said(&waited).contains("No answer is not a yes"), "{}", said(&waited));
     assert_eq!(place.requests()[0]["state"], "pending");
     let gone = place.ok(&["auth", "withdraw", &id, "--why", "Left the message as a draft in the repository"]);
@@ -241,9 +270,9 @@ fn nobody_sits_out_a_wait_for_a_human_who_has_been_silent_for_hours() {
     let refused = place.at(3 * 60).mail();
     assert!(refused.contains("last heard 3h ago: do not wait"), "{refused}");
     let id = place.requests()[0]["id"].as_str().unwrap().to_string();
-    let began = std::time::Instant::now();
+    let began = Instant::now();
     assert_eq!(place.run(&["auth", "wait", &id]).status.code(), Some(3));
-    assert!(began.elapsed().as_secs() < 20);
+    assert!(began.elapsed().as_secs() < SAT_OUT);
     assert!(!place.at(4 * 60).tool().contains("The wait for"), "the request keeps its two hours");
 }
 
@@ -254,7 +283,9 @@ const FURTHER: &str = "[[dod.item]]\nid = \"owed\"\ntext = \"Unit tests\"\nrun =
 
 #[test]
 fn further_checks_stop_at_the_limit_and_are_said_to_be_not_run() {
-    let place = Place::new("further", "echo gate >> ../ran", FURTHER);
+    // Ten seconds for the slow one: enough to start it anywhere, and nowhere near enough to finish it.
+    let further = FURTHER.replace("sleep 6", "sleep 600").replace("checks = \"2s\"", "checks = \"10s\"");
+    let place = Place::new("further", "echo gate >> ../ran", &further);
     place.ok(&["task", "new", "Partial refund", "--due", "20m", "--dod", "x"]);
     std::fs::write(place.root.join("repo/a.txt"), "changed").unwrap();
     let out = said(&place.run(&["dod", "check"]));
@@ -262,7 +293,7 @@ fn further_checks_stop_at_the_limit_and_are_said_to_be_not_run() {
     let line = |id: &str| out.lines().find(|line| line.contains(&format!(" {id} "))).unwrap_or_else(|| panic!("{id}: {out}")).to_string();
     assert!(line("owed").contains("PASS"), "{out}");
     assert!(line("a-slow").contains("NOT RUN") && line("b-more").contains("NOT RUN"), "{out}");
-    assert!(out.contains("stopped after 2s") && out.contains("no time is left for it"), "{out}");
+    assert!(out.contains("stopped after 10s") && out.contains("no time is left for it"), "{out}");
     // Time spent stays spent, and more time makes room again.
     place.run(&["dod", "check"]);
     assert_eq!(std::fs::read_to_string(place.root.join("ran")).unwrap(), "gate\nowed\nslow\n");
@@ -284,13 +315,13 @@ fn an_overdue_task_still_owes_the_least_and_nothing_else() {
 #[test]
 fn the_human_hears_that_the_least_checks_take_longer_than_is_left() {
     let mut place = Place::new("late", "sleep 2", "");
-    place.ok(&["task", "new", "Partial refund", "--due", "61s", "--dod", "x"]);
+    place.ok(&["task", "new", "Partial refund", "--due", "3601s", "--dod", "x"]);
     std::fs::write(place.root.join("repo/a.txt"), "changed").unwrap();
-    place.run(&["dod", "check"]);
-    assert!(!place.prompt().contains("Time is short"), "a minute is enough");
+    let usual = place.slept(place.timed().1);
+    assert!(!place.prompt().contains("Time is short"), "an hour is enough");
     std::fs::write(place.root.join("repo/a.txt"), "changed again").unwrap();
-    let told = place.at(1).prompt();
-    assert!(told.contains("Time is short: the least checks this change owes usually take 2s, and 1s is left"), "{told}");
+    let told = place.at(60).prompt();
+    assert!(told.contains(&format!("Time is short: the least checks this change owes usually take {usual}, and 1s is left")), "{told}");
     assert!(told.contains("cut the scope, or move the deadline"), "{told}");
     assert!(!place.prompt().contains("Time is short"), "once for a deadline");
 }
@@ -306,24 +337,25 @@ fn a_gate_in_parts_is_timed_by_the_parts_this_tree_leaves_to_run() {
     }
     place.git(&["add", "-A"]);
     place.git(&["commit", "-q", "-m", "parts"]);
-    place.ok(&["task", "new", "Partial refund", "--due", "61s", "--dod", "x"]);
+    place.ok(&["task", "new", "Partial refund", "--due", "3601s", "--dod", "x"]);
     let repo = place.root.join("repo");
     let write = |dir: &str, text: &str| std::fs::write(repo.join(dir).join("a.txt"), text).unwrap();
-    let ran = |place: &Place| said(&place.run(&["dod", "check"]));
     // The whole gate once; then the slow part on its own, which learns what it takes.
     write("slow", "second");
-    assert!(ran(&place).contains("PASS  verify"));
+    assert!(place.timed().0.contains("PASS  verify"));
     write("slow", "third");
-    assert!(ran(&place).contains("PASS  verify"));
-    assert!(!place.prompt().contains("Time is short"), "a minute is enough");
-    // Only the fast part is left to run: there is time for it, though the whole gate would take 2s.
+    let (out, within) = place.timed();
+    assert!(out.contains("PASS  verify"), "{out}");
+    let usual = place.slept(within);
+    assert!(!place.prompt().contains("Time is short"), "an hour is enough");
+    // Only the fast part is left to run: there is time for it, though the whole gate would take longer.
     write("fast", "second");
-    assert!(!place.at(1).prompt().contains("Time is short"), "the fast part is all that runs");
+    assert!(!place.at(60).prompt().contains("Time is short"), "the fast part is all that runs");
     // Only the slow part is left to run, alone: it takes longer than what is left.
     write("fast", "first");
     write("slow", "fourth");
     let told = place.prompt();
-    assert!(told.contains("Time is short: the least checks this change owes usually take 2s, and 1s is left"), "{told}");
+    assert!(told.contains(&format!("Time is short: the least checks this change owes usually take {usual}, and 1s is left")), "{told}");
 }
 
 #[test]
@@ -358,7 +390,8 @@ fn independent_proofs_overlap_and_keep_each_result_in_input_order() {
     let first = "touch left; while ! test -f right; do sleep 0.05; done; test ! -f too_early; touch finished; echo first; exit 7";
     let second = "touch right; while ! test -f left; do sleep 0.05; done; while ! test -f finished; do sleep 0.05; done; echo second";
     let third = "test -f finished || touch too_early; echo third; exit 9";
-    let out = place.run(&["prove", "--timeout", "0.25", "--jobs", "2", "--check", first, "--check", second, "--check", third]);
+    // The limit ends checks that wait for each other in vain; it is no measure of how fast they start.
+    let out = place.run(&["prove", "--timeout", "10", "--jobs", "2", "--check", first, "--check", second, "--check", third]);
     let text = said(&out);
     assert_eq!(out.status.code(), Some(7), "{text}");
     assert!(!place.root.join("repo/too_early").exists());
@@ -393,7 +426,8 @@ fn proof_batches_validate_before_running_and_default_to_one_job() {
 #[test]
 fn a_proof_timeout_does_not_cancel_the_next_check() {
     let place = Place::new("timeout-proof", "true", "");
-    let out = place.run(&["prove", "--timeout", "0.02", "--check", "sleep 10", "--check", "echo next"]);
+    // Twelve seconds: nowhere near what the first check sleeps, and more than the next one needs to start anywhere.
+    let out = place.run(&["prove", "--timeout", "0.2", "--check", "sleep 600", "--check", "echo next"]);
     let text = said(&out);
     assert_eq!(out.status.code(), Some(124), "{text}");
     assert!(text.contains("TIMEOUT") && text.contains("PASS"), "{text}");

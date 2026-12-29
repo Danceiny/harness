@@ -23,10 +23,12 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 REPO = ROOT.parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.append(str(ROOT.parent))
 
 import pack as orgpack  # noqa: E402
 import pilot as orgpilot  # noqa: E402
 import runners  # noqa: E402
+from side_by_side import side_by_side  # noqa: E402
 
 BINARY = os.environ.get("HARNESS_BIN") or str(REPO / "target" / "debug" / "harness")
 HAS_BINARY = os.path.isfile(BINARY) and os.access(BINARY, os.X_OK)
@@ -539,7 +541,7 @@ def main() -> int:
     total = 0
     failed = 0
     skipped = 0
-    for case in flatten(loader):
+    for case in flatten(side_by_side(loader)):
         if hasattr(case, "__unittest_skip__") and case.__unittest_skip__:
             for _ in range(case.countTestCases()):
                 total += 1

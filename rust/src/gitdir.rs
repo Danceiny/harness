@@ -354,6 +354,7 @@ mod tests {
         for dir in [
             "main/src/deep",
             "main/hollow/.git",
+            "main/.git/hooks", // comes with git's template, and there is none for the tests
             "plain/deep",
             "odd/deep",
             "lost",

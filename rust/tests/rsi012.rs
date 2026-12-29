@@ -316,6 +316,8 @@ fn the_rsi012_tests_hold() {
         .arg(&script)
         .arg("--bin")
         .arg(env!("CARGO_BIN_EXE_harness"))
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("python3 runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -443,6 +445,8 @@ fn the_rsi012_round2_tests_hold() {
         .arg(round2().join("test_round2.py"))
         .arg("--bin")
         .arg(env!("CARGO_BIN_EXE_harness"))
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("python3 runs");
     let stdout = String::from_utf8_lossy(&output.stdout);

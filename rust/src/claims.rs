@@ -1327,7 +1327,7 @@ mod tests {
         // A run that never ended is named as one, not as a failure with a code.
         let hung = evidence::run_recorded(
             &world.project,
-            &CommandSpec::Shell("printf 'still %s' waiting; sleep 5".to_string()),
+            &CommandSpec::Shell("printf 'still %s' waiting; sleep 600".to_string()),
             "",
             &world.task.id,
             Some(0.2),

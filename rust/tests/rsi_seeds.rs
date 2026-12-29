@@ -35,6 +35,7 @@ fn run(dir: &Path, args: &[&str]) -> (i32, String, String) {
         .args(args)
         .current_dir(root())
         .env_clear()
+        .env("HARNESS_PATIENCE", "600")
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", dir.join("user"))
         .env("HARNESS_HOME", dir.join("home"))

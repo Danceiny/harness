@@ -7,6 +7,14 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A hook that runs out of time answers for itself, and a gate that could not finish refuses.** <!-- cli fix hook-timeout -->
+  A tool takes a hook that is late for one that did not answer — Claude Code says that the hook "didn't
+  answer in time, so it didn't check this action", and runs the action. harness keeps its own clock now:
+  the budget is the timeout harness wrote into the tool's own file, every wait for a program or a lock is
+  cut off at it, and a hook that is still at work when the answer is due is answered for by a second
+  thread. A gate refuses what it could not weigh ("Nothing was weighed: no wire, no grant, no approval"),
+  an event that gates nothing passes and says what it did not record, and every timeout is on the journal,
+  where `harness doctor` shows it. ([#518](https://github.com/Danceiny/harness/issues/518))
 
 ## [0.2.18] - 2026-12-29 <!-- refolded 4 -->
 - **Turning off `harness team publish` now always withdraws your progress summary.** <!-- cli fix team-withdrawal-stays -->

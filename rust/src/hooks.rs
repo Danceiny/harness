@@ -39,9 +39,19 @@
 //! directory. The task in hand belongs to the checkout the session is in: sibling
 //! worktrees of one repository each have their own focus, so one worktree's task never
 //! holds another's stop gate.
+//!
+//! Nor does a hook leave its answer to the tool's clock. Every tool gives a hook a timeout and takes
+//! one that is late for one that did not answer — Claude Code says so in its own words, "a hook didn't
+//! answer in time, so it didn't check this action", and runs the action. So a hook keeps its own time
+//! ([`crate::deadline`]): it stops waiting while it still has the time to say what it found, and a
+//! second thread says it for the hook if the hook is still at work when the answer is due. A gate that
+//! ran out of time refuses, and any other event passes and says what it did not record.
 use std::fs;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -189,7 +199,15 @@ struct Run {
     human: String,
     /// The one JSON object the ZCode dialect takes away (a decision, or an ask).
     zc: Option<Value>,
+    /// That this hook ran out of time, and has been recorded as such.
+    late: bool,
+    /// That this hook broke, and said so in place of a verdict.
+    broken: bool,
 }
+
+/// What this invocation turned out to be — the event and the tool — for the thread that answers if the
+/// hook runs out of time before it has read its input.
+static SEEN: Mutex<Option<(String, String)>> = Mutex::new(None);
 
 impl Run {
     fn text(&self, key: &str) -> String {
@@ -253,8 +271,31 @@ pub struct Outcome {
 
 /// Run one hook: read the event from stdin, never raise, return the process exit code.
 pub fn main(event_name: &str, agent_name: &str) -> i32 {
+    // A tool takes a hook that is late for one that did not answer, and goes on as if nothing had been
+    // checked. This one answers for itself: it stops waiting while it still has the time to say what it
+    // found, and a second thread says it for the hook if the hook is still at work when the answer is due.
+    let host = host_timeout(agent_name, event_name);
+    let started = Instant::now();
+    let clock = crate::deadline::start(host);
+    let answering = Arc::new(AtomicBool::new(false));
+    let (event, agent, hard) = (event_name.to_string(), agent_name.to_string(), clock.hard());
+    let claim = answering.clone();
+    // A thread that cannot be started costs the hook its last resort, not its answer.
+    let watcher = std::thread::Builder::new().spawn(move || {
+        std::thread::sleep(hard);
+        if !claim.swap(true, Ordering::SeqCst) {
+            answer_out_of_time(&event, &agent, host, started);
+        }
+    });
     let raw = read_stdin();
     let outcome = main_outcome(event_name, agent_name, &raw);
+    if answering.swap(true, Ordering::SeqCst) {
+        // The other thread has the answer; it ends the process once it is written.
+        if let Ok(watcher) = watcher {
+            let _ = watcher.join();
+        }
+        return outcome.code;
+    }
     if !outcome.stdout.is_empty() {
         let _ = write!(std::io::stdout(), "{}", outcome.stdout);
     }
@@ -262,6 +303,195 @@ pub fn main(event_name: &str, agent_name: &str) -> i32 {
         let _ = write!(std::io::stderr(), "{}", outcome.stderr);
     }
     outcome.code
+}
+
+/// The timeout the tool gives this hook: what harness wrote into the tool's own hooks file, or what
+/// `HARNESS_HOOK_TIMEOUT` says (seconds) where the hook was wired by hand, or the file was edited.
+fn host_timeout(agent: &str, event: &str) -> Duration {
+    let asked = std::env::var("HARNESS_HOOK_TIMEOUT").unwrap_or_default();
+    let seconds = asked
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
+        .unwrap_or_else(|| crate::integrations::hook_timeout(agent, event) as f64);
+    Duration::from_secs_f64(seconds)
+}
+
+/// The answer of a hook that could not finish in time, written by the thread that watches the clock: the
+/// verdict the hook itself gives when it runs out of time, and the record of it. It ends the process.
+fn answer_out_of_time(event: &str, agent: &str, host: Duration, started: Instant) -> ! {
+    let (event, agent) = seen().unwrap_or_else(|| {
+        let agent = if agent.is_empty() || agent == "auto" {
+            detect_agent(&Value::Null)
+        } else {
+            agent.to_string()
+        };
+        // What was asked for, as far as it can be told without the input: an event nobody knows gates nothing.
+        let native = native_event(event);
+        let event = if !native.is_empty() {
+            native
+        } else if EVENTS.contains(&event) {
+            event
+        } else {
+            ""
+        };
+        (event.to_string(), agent)
+    });
+    let mut run = Run {
+        event,
+        agent,
+        payload: Value::Null,
+        cwd: String::new(),
+        session: String::new(),
+        project: None,
+        out: Vec::new(),
+        err: Vec::new(),
+        code: 0,
+        zcode: false,
+        human: String::new(),
+        zc: None,
+        late: false,
+        broken: false,
+    };
+    run.zcode = run.agent == "zcode";
+    out_of_time_spent(&mut run, true, Some((started.elapsed(), host)));
+    let outcome = finish(run);
+    let _ = write!(std::io::stdout(), "{}", outcome.stdout);
+    let _ = write!(std::io::stderr(), "{}", outcome.stderr);
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    std::process::exit(outcome.code);
+}
+
+/// What this invocation turned out to be, once it has read its input.
+fn seen() -> Option<(String, String)> {
+    SEEN.lock().ok().and_then(|seen| seen.clone())
+}
+
+/// Why a gate that ran out of time refuses. It says what was not done, so that nobody reads the refusal
+/// as a verdict on the action.
+const OUT_OF_TIME: &str = "harness ran out of time before it could check this, and what was not checked \
+                            does not pass. Nothing was weighed: no wire, no grant, no approval. Try again; \
+                            if it keeps happening the machine is too busy for the gate, and `harness doctor` \
+                            shows it.";
+
+/// What an event that gates nothing says when it ran out of time.
+const OUT_OF_TIME_NOTE: &str = "This hook ran out of time: what it would have recorded or added here was \
+                                not recorded. `harness doctor` shows it.";
+
+/// What is added to a refusal the hook made before it ran out of time: the refusal stands, and what was
+/// not read is said.
+const OUT_OF_TIME_TOO: &str = "harness ran out of time as well, before it had read everything: what it \
+                               did not read was not checked.";
+
+/// The error the stop gate is given when its own check ran out of time.
+const OUT_OF_TIME_ERROR: &str = "harness ran out of time before it could check whether you may stop";
+
+/// Whether a hook that ran out of time must refuse this event rather than pass.
+///
+/// The tool gate always does: an action nothing weighed does not run. So does the prompt, when a round is
+/// bound — a turn that was not reserved against the round is not dispatched, as when the round cannot be
+/// read. The stop gate is answered by [`when_broken`], with its limits, when the hook itself gets there;
+/// `alone` is the thread that answers when it does not, and there nothing else will speak for it.
+fn gates(event: &str, alone: bool) -> bool {
+    match event {
+        "pre-tool" | "permission-request" => true,
+        "stop" => alone,
+        "prompt" => round_bound(),
+        _ => false,
+    }
+}
+
+/// Whether the session's environment binds it to a round.
+fn round_bound() -> bool {
+    std::env::var("HARNESS_ROUND").is_ok_and(|round| !round.trim().is_empty())
+}
+
+/// What a hook that ran out of time says, and the record it leaves.
+///
+/// A gate that could not finish refuses; any other event passes, and says what was not recorded. Either
+/// way `harness doctor` shows it: a hook that was cut off is not a hook that passed. A refusal the hook
+/// made before it ran out of time stands, with the time it ran out of added to it.
+fn out_of_time(run: &mut Run, alone: bool) {
+    out_of_time_spent(run, alone, crate::deadline::spent());
+}
+
+/// The same, for the thread that answers when the hook could not: it knows the time itself, and the
+/// clock of the thread it answered for is not its own.
+fn out_of_time_spent(run: &mut Run, alone: bool, spent: Option<(Duration, Duration)>) {
+    if run.late {
+        return;
+    }
+    record_out_of_time_spent(run, spent);
+    // A refusal the hook made on what it did read stands: it was made on more than this. It says so, and
+    // that there is more it did not read.
+    if run.code == BLOCK && !run.broken {
+        add_to_refusal(run, OUT_OF_TIME_TOO);
+        return;
+    }
+    if gates(&run.event, alone) {
+        // What the hook said while it was breaking — that a file is broken, that a lock is held — is not
+        // what happened here. What happened is that the time was up.
+        run.out.clear();
+        run.err.clear();
+        run.human.clear();
+        run.zc = None;
+        run.code = 0;
+        let lead = match run.event.as_str() {
+            "stop" => "Do not stop here.",
+            "prompt" => "Not dispatched:",
+            _ => "Not run:",
+        };
+        run.refuse(&format!("{MARK} {lead} {OUT_OF_TIME}"));
+    } else if run.code != BLOCK {
+        run.out.clear();
+        run.say(&format!("{MARK} {OUT_OF_TIME_NOTE}"));
+    }
+}
+
+/// Say more about a refusal that stands, in the dialect it was said in.
+fn add_to_refusal(run: &mut Run, more: &str) {
+    if let Some(told) = run.zc.as_mut() {
+        let at = if told.pointer("/hookSpecificOutput/permissionDecisionReason").is_some() {
+            "/hookSpecificOutput/permissionDecisionReason"
+        } else {
+            "/reason"
+        };
+        if let Some(text) = told.pointer(at).and_then(Value::as_str) {
+            let said = format!("{text} {more}");
+            if let Some(slot) = told.pointer_mut(at) {
+                *slot = Value::String(said);
+            }
+        }
+        return;
+    }
+    if let Some(last) = run.err.last_mut() {
+        *last = format!("{last} {more}");
+    }
+}
+
+/// The record alone, for what ran out of time after the event had been answered: housekeeping that did
+/// not finish costs the hook nothing but its record.
+fn record_out_of_time(run: &mut Run) {
+    record_out_of_time_spent(run, crate::deadline::spent());
+}
+
+/// The record: what ran out of time, how long it had, and how much of it was used.
+fn record_out_of_time_spent(run: &mut Run, spent: Option<(Duration, Duration)>) {
+    if run.late {
+        return;
+    }
+    run.late = true;
+    let (spent, host) = spent.unwrap_or((Duration::ZERO, Duration::ZERO));
+    journal::hook_error(
+        &run.event,
+        &format!(
+            "HarnessTimeout: the hook ran out of time ({:.1}s of the tool's {:.1}s) and answered without finishing",
+            spent.as_secs_f64(),
+            host.as_secs_f64()
+        ),
+    );
 }
 
 fn read_stdin() -> String {
@@ -364,8 +594,13 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         zcode: false,
         human: String::new(),
         zc: None,
+        late: false,
+        broken: false,
     };
     run.zcode = run.agent == "zcode";
+    if let Ok(mut seen) = SEEN.lock() {
+        *seen = Some((run.event.clone(), run.agent.clone()));
+    }
     if !run.session.is_empty() {
         // Later `harness` calls in this session know who they are.
         std::env::set_var("HARNESS_SESSION", &run.session);
@@ -382,6 +617,9 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
     if run.event == "post-model" {
         quiet("usage", || keep_usage(&run));
         meter(&mut run);
+        if crate::deadline::expired() {
+            out_of_time(&mut run, false);
+        }
         return Some(finish(run));
     }
     // A session bound to a round: the turn is reserved before the prompt reaches the model, and a
@@ -403,6 +641,11 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         journal::hook_error(&run.event, &format!("HarnessError: {}", error.message));
         // Fail open — except where that would wave an irreversible action on.
         when_broken(&mut run, &error.message);
+    }
+    // What ran out of time is answered here, before the housekeeping that rides on the event: a journal
+    // line or a notice that did not get written must not turn a finished check into a refusal.
+    if crate::deadline::expired() {
+        out_of_time(&mut run, false);
     }
     if matches!(run.event.as_str(), "stop" | "session-end") {
         meter(&mut run);
@@ -435,6 +678,10 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
                 ));
             }
         }
+    }
+    // Housekeeping that ran out of time is on record too; it is not the event's verdict.
+    if crate::deadline::expired() {
+        record_out_of_time(&mut run);
     }
     Some(finish(run))
 }
@@ -533,6 +780,11 @@ fn dispatch(run: &mut Run) -> Result<()> {
         "post-tool-failure" => post_tool_failure(run),
         "stop" => {
             stop(run)?;
+            // The budget is for the gate: housekeeping that runs out of time afterwards must not turn a
+            // finished check into a refusal. A check that ran out of time is the stop gate's own failure.
+            if run.code != BLOCK && crate::deadline::expired() {
+                return Err(HarnessError::new(OUT_OF_TIME_ERROR));
+            }
             quiet("housekeeping", || turn_over(run));
             Ok(())
         }
@@ -3882,6 +4134,7 @@ fn how_it_ended(payload: &Value) -> (i32, bool, String) {
 fn when_broken(run: &mut Run, error: &str) {
     run.out.clear();
     run.code = 0;
+    run.broken = true;
     let outcome: Result<()> = (|| {
         match run.event.as_str() {
             "pre-tool" => {
@@ -3906,20 +4159,26 @@ fn when_broken(run: &mut Run, error: &str) {
             "stop" if is_adopted(run) && !run.delegated() => {
                 run.err.clear();
                 let mut state = load_session(run);
-                refuse_stop(
-                    run,
-                    &mut state,
-                    None,
-                    vec![format!(
-                        "harness could not check whether you may stop here (HarnessError: {}). If \
-                         you changed a file under .harness/, restore it (`git diff -- .harness`). \
-                         Otherwise say plainly in your reply that the check itself failed; \
-                         `harness doctor` shows the error.",
-                        util::one_line(error, 200)
-                    )],
-                    vec!["broken:HarnessError".to_string()],
-                    "",
-                )?;
+                // Running out of time is not a broken file, and has nothing to repair: it says so itself,
+                // and counts as its own wall so that a machine that stays busy still lets the turn end.
+                let (why, mark) = if error.starts_with(OUT_OF_TIME_ERROR) {
+                    (
+                        format!("{OUT_OF_TIME_ERROR} ({OUT_OF_TIME})"),
+                        "broken:HarnessTimeout".to_string(),
+                    )
+                } else {
+                    (
+                        format!(
+                            "harness could not check whether you may stop here (HarnessError: {}). If \
+                             you changed a file under .harness/, restore it (`git diff -- .harness`). \
+                             Otherwise say plainly in your reply that the check itself failed; \
+                             `harness doctor` shows the error.",
+                            util::one_line(error, 200)
+                        ),
+                        "broken:HarnessError".to_string(),
+                    )
+                };
+                refuse_stop(run, &mut state, None, vec![why], vec![mark], "")?;
             }
             _ => {}
         }
@@ -8177,6 +8436,223 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         assert_eq!(world.hook("stop", server).code, 2);
         let claim = stop("a2", "subagent", "", "All done and deployed.");
         assert_eq!(world.hook("stop", claim).code, 2);
+    }
+
+    // --- running out of time (#518) ----------------------------------------------------------------
+
+    /// A hook invocation with nothing but its event and tool, for what a hook says when it is late.
+    fn bare(event: &str, agent: &str) -> Run {
+        Run {
+            event: event.to_string(),
+            agent: agent.to_string(),
+            payload: Value::Null,
+            cwd: String::new(),
+            session: String::new(),
+            project: None,
+            out: Vec::new(),
+            err: Vec::new(),
+            code: 0,
+            zcode: agent == "zcode",
+            human: String::new(),
+            zc: None,
+            late: false,
+            broken: false,
+        }
+    }
+
+    /// What a hook that ran out of time answers. `alone` is the thread that answers when the hook itself
+    /// could not.
+    fn late(event: &str, agent: &str, alone: bool) -> Outcome {
+        let mut run = bare(event, agent);
+        out_of_time_spent(
+            &mut run,
+            alone,
+            Some((Duration::from_secs(9), Duration::from_secs(15))),
+        );
+        finish(run)
+    }
+
+    fn recorded() -> Vec<String> {
+        journal::hook_errors()
+            .into_iter()
+            .filter_map(|record| record["error"].as_str().map(str::to_string))
+            .collect()
+    }
+
+    #[test]
+    fn a_gate_that_ran_out_of_time_refuses_and_says_that_it_did_not_check() {
+        let _home = Home::new("hooks-late-gate-");
+        for event in ["pre-tool", "permission-request"] {
+            let outcome = late(event, "claude", false);
+            assert_eq!(outcome.code, BLOCK, "{event}");
+            assert!(
+                outcome.stderr.contains("ran out of time"),
+                "{event}: {}",
+                outcome.stderr
+            );
+            assert!(
+                outcome.stderr.contains("Nothing was weighed"),
+                "{event}: {}",
+                outcome.stderr
+            );
+            assert!(outcome.stdout.is_empty(), "{event}: {}", outcome.stdout);
+        }
+        // The thread that answers when the hook itself could not refuses a stop too: nobody else would.
+        let stop = late("stop", "claude", true);
+        assert_eq!(stop.code, BLOCK, "{}", stop.stderr);
+        assert!(stop.stderr.contains("Do not stop here."), "{}", stop.stderr);
+        // Every refusal is on record, with the time it had and the time it used.
+        let errors = recorded();
+        assert_eq!(errors.len(), 3, "{errors:?}");
+        assert!(
+            errors.iter().all(|error| error.starts_with("HarnessTimeout:")
+                && error.contains("9.0s of the tool's 15.0s")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn an_event_that_gates_nothing_passes_and_says_what_it_did_not_record() {
+        let _home = Home::new("hooks-late-plain-");
+        // `stop` is answered by the gate itself, with its limits, so the hook's own answer is only a note.
+        for event in [
+            "session-start",
+            "prompt",
+            "post-tool",
+            "post-tool-failure",
+            "pre-compact",
+            "session-end",
+            "post-model",
+            "stop",
+        ] {
+            let outcome = late(event, "claude", false);
+            assert_eq!(outcome.code, 0, "{event}: {}", outcome.stderr);
+            assert!(outcome.stderr.is_empty(), "{event}: {}", outcome.stderr);
+            assert!(
+                outcome.stdout.contains("ran out of time")
+                    && outcome.stdout.contains("was not recorded"),
+                "{event}: {}",
+                outcome.stdout
+            );
+        }
+    }
+
+    #[test]
+    fn a_prompt_bound_to_a_round_is_not_dispatched_when_it_runs_out_of_time() {
+        let mut home = Home::new("hooks-late-round-");
+        home.set_more("HARNESS_ROUND", "r1");
+        let bound = late("prompt", "claude", false);
+        assert_eq!(bound.code, BLOCK, "{}", bound.stderr);
+        assert!(bound.stderr.contains("Not dispatched:"), "{}", bound.stderr);
+        // Without a round there is no gate on a prompt: it passes, and says what it did not add.
+        home.set_more("HARNESS_ROUND", "");
+        let free = late("prompt", "claude", false);
+        assert_eq!(free.code, 0, "{}", free.stderr);
+        assert!(free.stdout.contains("ran out of time"), "{}", free.stdout);
+    }
+
+    #[test]
+    fn zcode_is_told_in_its_own_dialect() {
+        let _home = Home::new("hooks-late-zcode-");
+        let tool = late("pre-tool", "zcode", false);
+        assert_eq!(tool.code, 0, "{}", tool.stderr);
+        let told: Value = serde_json::from_str(tool.stdout.trim()).expect("one JSON object");
+        assert_eq!(told["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+        assert_eq!(told["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert!(
+            told["hookSpecificOutput"]["permissionDecisionReason"]
+                .as_str()
+                .is_some_and(|reason| reason.contains("ran out of time")),
+            "{told}"
+        );
+        let stop = late("stop", "zcode", true);
+        let told: Value = serde_json::from_str(stop.stdout.trim()).expect("one JSON object");
+        assert_eq!(told["decision"], "block");
+        assert!(
+            told["reason"].as_str().is_some_and(|reason| reason.contains("ran out of time")),
+            "{told}"
+        );
+    }
+
+    #[test]
+    fn a_refusal_made_on_everything_the_hook_read_stands_when_the_time_runs_out_after_it() {
+        let _home = Home::new("hooks-late-verdict-");
+        let mut run = bare("pre-tool", "claude");
+        run.refuse("[harness] Not run: this cannot be undone");
+        out_of_time_spent(&mut run, false, Some((Duration::from_secs(9), Duration::from_secs(15))));
+        let outcome = finish(run);
+        assert_eq!(outcome.code, BLOCK);
+        assert!(outcome.stderr.contains("this cannot be undone"), "{}", outcome.stderr);
+        // What it did not read is said too.
+        assert!(
+            outcome.stderr.contains("ran out of time as well")
+                && outcome.stderr.contains("was not checked"),
+            "{}",
+            outcome.stderr
+        );
+        // It is on record all the same.
+        assert!(recorded().iter().any(|error| error.starts_with("HarnessTimeout:")));
+    }
+
+    #[test]
+    fn what_a_hook_said_while_it_was_breaking_is_not_kept_when_the_time_ran_out() {
+        let _home = Home::new("hooks-late-broken-");
+        let mut run = bare("pre-tool", "claude");
+        when_broken(&mut run, "another harness process holds auth.json.lock");
+        // `when_broken` found nothing to refuse on the built-in wires, and said nothing.
+        assert_eq!(run.code, 0);
+        out_of_time_spent(&mut run, false, Some((Duration::from_secs(9), Duration::from_secs(15))));
+        let outcome = finish(run);
+        assert_eq!(outcome.code, BLOCK, "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("ran out of time"), "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn a_stop_check_that_ran_out_of_time_is_refused_with_the_limits_a_broken_one_has() {
+        let world = world();
+        let mut run = bare("stop", "claude");
+        run.cwd = world.repo().to_string_lossy().into_owned();
+        run.session = "S1".to_string();
+        run.project = Some(project_at(&run.cwd));
+        assert!(is_adopted(&run));
+        when_broken(&mut run, OUT_OF_TIME_ERROR);
+        assert_eq!(run.code, BLOCK, "{:?}", run.err);
+        let said = run.err.join(" ");
+        assert!(said.contains("ran out of time"), "{said}");
+        assert!(!said.contains("restore it"), "{said}");
+    }
+
+    #[test]
+    fn a_tool_call_weighed_against_a_git_that_never_answers_is_refused_not_waved_on() {
+        let mut world = world();
+        // A git that never answers, first on PATH: what a busy machine does to every question.
+        let bin = world.dir.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let shim = bin.join("git");
+        fs::write(&shim, "#!/bin/sh\nsleep 60\n").unwrap();
+        let (code, _, trouble) = util::capture(
+            &util::strings(&["chmod", "+x", &shim.to_string_lossy()]),
+            &bin,
+            util::GIT_TIMEOUT,
+            &[],
+        );
+        assert_eq!(code, 0, "{trouble}");
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        world.home.set_more("PATH", &path);
+        // The tool gives PreToolUse 15 seconds; this one is given one to keep the test short.
+        let _clock = crate::deadline::start(Duration::from_secs(1));
+        let outcome = world.hook(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push origin main"}}),
+        );
+        assert_eq!(outcome.code, BLOCK, "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("ran out of time"), "{}", outcome.stderr);
+        assert!(outcome.stdout.is_empty(), "{}", outcome.stdout);
+        assert!(
+            recorded().iter().any(|error| error.starts_with("HarnessTimeout:")),
+            "{:?}",
+            recorded()
+        );
     }
 }
 

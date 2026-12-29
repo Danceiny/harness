@@ -1924,6 +1924,38 @@ pub const ZCODE_EVENTS: [EventSpec; 5] = [
     },
 ];
 
+/// The events harness wires into `agent`'s hooks file. Everything that is not Codex or ZCode speaks
+/// Claude Code's dialect, and gets Claude Code's table.
+pub fn events_of(agent: &str) -> &'static [EventSpec] {
+    match agent {
+        "codex" => &CODEX_EVENTS,
+        "zcode" => &ZCODE_EVENTS,
+        _ => &CLAUDE_EVENTS,
+    }
+}
+
+/// The timeout, in seconds, that `agent` gives `event` — what a hook has to answer in.
+///
+/// It is the number harness itself wrote into the tool's file, so the hook and the tool agree on it
+/// without either reading the other. An event this tool's table does not wire has no number of its own:
+/// it gets the shortest any tool gives that event, and an event no tool wires gets the shortest in this
+/// tool's table. Better a hook that answers early than one that leaves the decision to a timeout.
+pub fn hook_timeout(agent: &str, event: &str) -> u64 {
+    let ours = events_of(agent);
+    let wired = ours
+        .iter()
+        .find(|spec| spec.event == event)
+        .or_else(|| {
+            let all: [&[EventSpec]; 3] = [&CLAUDE_EVENTS, &CODEX_EVENTS, &ZCODE_EVENTS];
+            all.into_iter()
+                .flatten()
+                .filter(|spec| spec.event == event)
+                .min_by_key(|spec| spec.timeout_s)
+        })
+        .map(|spec| spec.timeout_s);
+    wired.unwrap_or_else(|| ours.iter().map(|spec| spec.timeout_s).min().unwrap_or(10))
+}
+
 /// What harness knows about one tool, for `--list`, `plan` and `harness doctor`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ToolDef {
@@ -6198,6 +6230,55 @@ mod tests {
                 !why.contains("after 0 "),
                 "{budget:?} was reported as no budget at all: {why}"
             );
+        }
+    }
+
+    #[test]
+    fn a_hook_is_told_the_timeout_its_tool_gives_it() {
+        for spec in &CLAUDE_EVENTS {
+            assert_eq!(
+                hook_timeout("claude", spec.event),
+                spec.timeout_s,
+                "{}",
+                spec.event
+            );
+        }
+        for spec in &CODEX_EVENTS {
+            assert_eq!(
+                hook_timeout("codex", spec.event),
+                spec.timeout_s,
+                "{}",
+                spec.event
+            );
+        }
+        for spec in &ZCODE_EVENTS {
+            assert_eq!(
+                hook_timeout("zcode", spec.event),
+                spec.timeout_s,
+                "{}",
+                spec.event
+            );
+        }
+        // A tool that speaks Claude Code's dialect gets Claude Code's numbers.
+        assert_eq!(hook_timeout("grok", "pre-tool"), 15);
+        assert_eq!(hook_timeout("codebuddy", "stop"), 120);
+        // An event this tool's table does not wire: the shortest any tool gives it.
+        assert_eq!(hook_timeout("zcode", "session-end"), 3);
+        assert_eq!(hook_timeout("codex", "pre-compact"), 15);
+        // An event no tool wires: the shortest in this tool's table.
+        assert_eq!(hook_timeout("claude", "permission-request"), 10);
+        assert_eq!(hook_timeout("codex", "permission-request"), 3);
+        assert_eq!(hook_timeout("zcode", "permission-request"), 10);
+        // Whatever the event, the hook answers before the tool stops listening.
+        for agent in ["claude", "codex", "zcode", "grok", "codebuddy"] {
+            for event in crate::hooks::EVENTS {
+                let host = Duration::from_secs(hook_timeout(agent, event));
+                let (soft, hard) = crate::deadline::limits(host);
+                assert!(
+                    soft < hard && hard < host,
+                    "{agent} {event}: {soft:?} {hard:?} of {host:?}"
+                );
+            }
         }
     }
 }

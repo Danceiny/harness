@@ -5,6 +5,13 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **超时的 hook 自己作答，完不成的闸门会拒绝。**
+  工具把迟到的 hook 当作没有作答的 hook——Claude Code 会说那个 hook「没有及时回答，所以这次动作没有被
+  检查」，然后照常执行动作。现在 harness 有自己的钟：预算是 harness 写进工具自己文件里的那个超时，对程序
+  或锁的等待都在它那里被切断，答案到期时仍在干活的 hook 由第二个线程替它作答。闸门拒绝它没能权衡的操作
+  （「没有权衡任何东西：没有绊线、没有授权、没有批准」），不设闸门的事件放行并说明什么没有记下，
+  每次超时都写进日志，`harness doctor` 会显示。
+  （[#518](https://github.com/Danceiny/harness/issues/518)）
 
 ## [0.2.18] - 2026-12-29 <!-- refolded 4 -->
 - **关闭 `harness team publish` 后，进度摘要一定会撤回。**

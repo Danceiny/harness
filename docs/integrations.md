@@ -89,6 +89,12 @@ Hooks **fail open**: malformed input, an unknown event or a crash inside harness
 error goes to the journal and `harness doctor` shows it. In a repository that has not run `harness init`,
 every hook is silent. `HARNESS_HOOKS=off` silences them everywhere.
 
+Hooks also **answer in time**. The timeout in the tool's file is harness's own number: harness stops waiting
+for a program or a lock before that, and a hook that is still at work when the answer is due is answered for
+— a gate refuses what it could not weigh, any other event passes and says what it did not record. The
+timeout goes to the journal, where `harness doctor` shows it. `HARNESS_HOOK_TIMEOUT` (seconds) says what the
+tool gives a hook where the file was written by hand, or edited afterwards.
+
 | Event | What harness does |
 |---|---|
 | session start | Brief: who you are, the time, the task in hand, its clock, open items, relevant memory |

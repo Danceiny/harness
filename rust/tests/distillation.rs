@@ -453,7 +453,9 @@ fn an_independent_counterexample_improves_a_live_rule_only_after_a_fresh_paired_
             "root":format!("{decision}-source"),"coverage":{"expected":["A","B"],
             "observed":["B"],"gap_irrelevant":gap_irrelevant,"valid_until":UNTIL}}),
         );
-        assert_eq!(p.call(fact.clone())["missing"], json!(["A"]));
+        let knowledge = p.call(fact.clone());
+        assert_eq!(knowledge["missing"], json!([digest("A", 40)]));
+        assert_eq!(knowledge["observed"], json!([digest("B", 40)]));
         p.as_role("proposer", &["memory", "propose"]);
         p.reject(fact);
         p.call(json!({"op":"candidate","decision":decision}))

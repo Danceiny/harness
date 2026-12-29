@@ -13,7 +13,8 @@ All notable changes to this project are recorded here. The format follows
 - **Finish a scoped answer without taking an unrelated job.** A direct request can still advance the queue. <!-- cli fix scoped-queue -->
   Keep future observations and planning or acceptance reviews off the automatic work list.
   Task IDs in a handoff no longer count as commit citations. A retry can cite a new local check
-  for the task this message already names in a sibling worktree.
+  for the task this message already names in a sibling worktree. Each pending action can cite
+  its own approval request from that task without treating the request as a grant.
 
 - **Show the remaining queue action in the workbench.** See when to revisit a task, which record owns shared work, <!-- desktop fix queue-action -->
   and when a review is needed before sending work to an agent.

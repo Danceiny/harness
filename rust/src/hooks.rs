@@ -5947,6 +5947,57 @@ mod tests {
     }
 
     #[test]
+    fn a_linked_wait_needs_a_separate_matching_request_per_item() {
+        let mut world = world();
+        let repo = world.repo();
+        let tree = world.dir.path().join("sibling");
+        testutil::git(&repo, &["git", "worktree", "add", "--quiet", "--detach", tree.to_str().unwrap()]);
+        let task = tasks::create(
+            &tree, None, "Review the actions", "", "1h", None, true,
+            &["Review separately"], &[], &[], Some(true),
+        ).unwrap();
+        let project = Project::new(&repo);
+        let source = Project::new(&tree);
+        let request = |p: &Project, key: &str, owner: &str, session: &str| {
+            let (r, _) = auth::file_request(
+                Some(p), "owner-decision", key, key, "", "", "manual", owner, session, "", "", "",
+            ).unwrap();
+            r["id"].as_str().unwrap().to_string()
+        };
+        let merge = request(&source, "merge", &task.id, "");
+        let install = request(&source, "install", &task.id, "");
+        let index = request(&source, "index", &task.id, "");
+        let withdrawn = request(&source, "withdrawn", &task.id, "");
+        auth::withdraw(&withdrawn, "The proposed operation was cancelled").unwrap();
+        let cases = [
+            ("wrong-checkout", request(&project, "other-tree", &task.id, "")),
+            ("wrong-task", request(&source, "other", "T-other", "")),
+            ("wrong-session", request(&source, "another", &task.id, "someone-else")),
+            ("repeated", merge.clone()),
+            ("withdrawn", withdrawn),
+            ("unknown", "R-20000101-ffffff".to_string()),
+            ("claim", index.clone()),
+            ("valid", index),
+        ];
+        for (n, (sid, last)) in cases.iter().enumerate() {
+            world.hook("prompt", json!({"session_id":sid, "prompt":format!("Check the rollout {n}")}));
+            inbox::triage(&project, &format!("M-{}", n+1), "change", &task.id, "").unwrap();
+            let first = world.hook("stop", json!({"session_id":sid,
+                "last_assistant_message":"TODO\n1. Merge the PR\n2. Install it\n3. Start the index"}));
+            assert_eq!(first.code, 2, "{}", first.stderr);
+            let verb = if *sid == "claim" { "已合并" } else { "合并" };
+            let reply = format!("**三项操作需要授权，均为 TODO。**\n\n1. {verb} PR（{merge}）。\n2. 本机安装（{install}）。\n3. 建立索引（{last}）。");
+            let retry = world.hook("stop", json!({"session_id":sid, "stop_hook_active":true,
+                "last_assistant_message":reply}));
+            assert_eq!(retry.code, if *sid == "valid" { 0 } else { 2 }, "{sid}: {}", retry.stderr);
+            if *sid != "claim" && *sid != "valid" {
+                assert!(retry.stderr.contains("建立索引"), "{sid}: {}", retry.stderr);
+                assert!(!retry.stderr.contains("本机安装"), "{sid}: {}", retry.stderr);
+            }
+        }
+    }
+
+    #[test]
     fn a_pending_request_of_this_session_accounts_for_a_todo() {
         let mut world = world();
         let project = Project::new(world.repo());

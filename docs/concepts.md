@@ -559,6 +559,10 @@ When the current message is tied to an active task in another worktree of this r
 use that task ID for the follow-up check in the reporting checkout. The first refusal remembers
 the link. A later run must pass on the reporting version and belong to the same task. This does
 not move focus, close the task or transfer evidence between commits.
+For actions awaiting a decision, cite a distinct request on each line of the TODO list.
+The hook checks the linked task's own worktree and rejects requests from another task or
+session. A pending request records why an action is on hold. It grants no permission
+and cannot support a claim that the action took place.
 
 **No task is no escape hatch.** In an initialized repository, a session with no task in hand (harness
 installed mid-session, or no task created) that stops after claiming an outcome is refused once and pointed

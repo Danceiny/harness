@@ -86,11 +86,19 @@ fn unsettled(
     project: &Project,
     session: &str,
     task: Option<&Task>,
+    linked: Option<&Task>,
     all: &[Task],
     items: Vec<Leftover>,
 ) -> Vec<Leftover> {
     let requests = if items.iter().any(|item| item.text.contains("R-")) {
-        auth::requests_for(Some(project), &[auth::PENDING, "denied"]).unwrap_or_default()
+        // A request records a wait, never permission. Keep the checkout filter, but
+        // look in the bound task's own checkout for work reported from a sibling.
+        let source = linked.map(|task| Project::new(&task.root));
+        auth::requests_for(
+            Some(source.as_ref().unwrap_or(project)),
+            &[auth::PENDING, "denied"],
+        )
+        .unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -98,6 +106,10 @@ fn unsettled(
         .iter()
         .filter(|request| {
             let owner = field(request, "task");
+            if let Some(bound) = linked {
+                let asker = field(request, "session");
+                return owner == bound.id && (asker.is_empty() || asker == session);
+            }
             (!owner.is_empty() && task.is_some_and(|t| t.id == owner))
                 || (!session.is_empty() && field(request, "session") == session)
         })
@@ -131,7 +143,7 @@ fn reporting_task(
     session: &str,
     turn_message: &str,
     spoken: Option<&inbox::Message>,
-) -> Option<String> {
+) -> Option<Task> {
     let m = spoken?;
     if session.is_empty()
         || m.session != session
@@ -155,7 +167,7 @@ fn reporting_task(
     {
         return None;
     }
-    Some(t.id)
+    Some(t)
 }
 
 /// A passing run made since the challenge, on the work this turn is about.
@@ -300,11 +312,13 @@ pub(super) fn challenge(
         *prior = None;
         return None;
     }
-    let linked = if task.is_none() {
-        reporting_task(project, session, turn_message, spoken.as_ref()).unwrap_or_default()
+    let reporting = if task.is_none() {
+        reporting_task(project, session, turn_message, spoken.as_ref())
+            .filter(|t| prior.as_ref().is_none_or(|gap| gap.linked == t.id))
     } else {
-        String::new()
+        None
     };
+    let linked = reporting.as_ref().map_or("", |t| t.id.as_str());
     let all: Vec<Task> = tasks::all_tasks()
         .unwrap_or_default()
         .into_iter()
@@ -315,7 +329,7 @@ pub(super) fn challenge(
     let zh = chinese(message);
     if items.is_empty() {
         let gap = prior.as_ref()?;
-        if proven(project, session, task, &all, gap, &linked, message) || closed(session, &all, gap)
+        if proven(project, session, task, &all, gap, linked, message) || closed(session, &all, gap)
         {
             *prior = None;
             return None;
@@ -325,7 +339,7 @@ pub(super) fn challenge(
             open: gap.count,
         });
     }
-    let open = unsettled(project, session, task, &all, items);
+    let open = unsettled(project, session, task, reporting.as_ref(), &all, items);
     if open.is_empty() {
         *prior = None;
         return None;
@@ -341,7 +355,7 @@ pub(super) fn challenge(
                 .map(|t| t.id.clone())
                 .collect(),
             since,
-            linked: linked.clone(),
+            linked: linked.to_string(),
             task: String::new(),
             count: open.len(),
         }

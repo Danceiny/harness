@@ -1341,7 +1341,11 @@ mod tests {
 
     /// The fixture the recorded cases were made against: a work directory with a fed-in SQL file,
     /// a scratch home, and a git repository with one commit on `main`.
-    fn fixture() -> (TempDir, String, String) {
+    /// The repository is built while the lock is held. Another case puts a `git` that never answers
+    /// first on the process's `PATH` (the one that checks an unanswered git reads as unknown), and
+    /// `git init` run outside the lock can meet it: the fixture then hands back a directory that is
+    /// not a repository, and a case about force-pushing fails about something else.
+    fn fixture() -> (TempDir, String, String, testutil::Env) {
         let dir = TempDir::new("harness-tripwire-").expect("a scratch directory");
         let dir_string = dir.path().to_str().expect("utf-8 path").to_string();
         let home = dir
@@ -1353,14 +1357,14 @@ mod tests {
         std::fs::create_dir_all(&dir.path().join("home")).expect("scratch home");
         std::fs::write(dir.path().join("drop.sql"), "DROP TABLE orders;\n").expect("drop.sql");
         std::fs::write(dir.path().join("select.sql"), "SELECT 1;\n").expect("select.sql");
+        let held = testutil::Env::set(&[("HOME", home.as_str())]);
         testutil::repository(&dir.path().join("repo"));
-        (dir, dir_string, home)
+        (dir, dir_string, home, held)
     }
 
     #[test]
     fn the_python_oracle_agrees_on_every_detector_input() {
-        let (_dir, dir_string, home) = fixture();
-        let _env = testutil::Env::set(&[("HOME", home.as_str())]);
+        let (_dir, dir_string, home, _env) = fixture();
         let text = CASES.replace("@HOME@", &home).replace("@DIR@", &dir_string);
         let cases: Value = serde_json::from_str(&text).expect("the recorded cases");
         for case in cases.as_array().expect("cases array") {
@@ -1517,8 +1521,7 @@ mod tests {
 
     #[test]
     fn pushes_are_judged_by_the_branch_they_touch() {
-        let (_dir, dir_string, home) = fixture();
-        let _env = testutil::Env::set(&[("HOME", home.as_str())]);
+        let (_dir, dir_string, _home, _env) = fixture();
         let context = Context::new(&dir_string, "", Vec::new());
         let segments = |command: &str| parse(command, &dir_string, None);
 
@@ -1566,13 +1569,14 @@ mod tests {
     /// to somebody else's repository as a push to nowhere: both went through without a word.
     #[test]
     fn a_push_git_says_nothing_of_in_time_does_not_go_through_in_silence() {
-        let (dir, dir_string, home) = fixture();
+        let (dir, dir_string, _home, mut env) = fixture();
         let bin = dir.path().join("bin");
         std::fs::create_dir_all(&bin).expect("scratch bin");
         std::fs::write(bin.join("git"), "#!/bin/sh\nexec sleep 600\n").expect("a git that hangs");
         std::fs::set_permissions(bin.join("git"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("chmod");
         let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
-        let env = testutil::Env::set(&[("HOME", home.as_str()), ("HARNESS_NOW", ""), ("PATH", &path)]);
+        env.set_more("HARNESS_NOW", "");
+        env.set_more("PATH", &path);
         let _limits = testutil::in_time_only(&env);
         let context = Context::new(&dir_string, "", Vec::new());
         for command in ["git push --force", "git push --force origin HEAD"] {

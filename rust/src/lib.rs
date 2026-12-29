@@ -139,5 +139,8 @@ mod usage;
 mod waits;
 pub mod util;
 pub mod verif_cache;
+pub mod verify_audit;
+mod verify_plan;
+mod verify_share;
 pub mod worker;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -8,6 +8,12 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **A test repository built outside the serial lock now says so.** Three of the four cases today
+  that were quick and steady alone and red in company had one shape: a case holding the lock
+  changes something process-wide — `PATH` above all — while a case that takes no lock reads it.
+  `testutil::repository` now requires the lock. Every caller already took it, so nothing changed
+  for them; the next one fails at once, in its own words, instead of once in four runs as
+  something else.
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
   from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to

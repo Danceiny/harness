@@ -5,6 +5,7 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- 发布前会核对变更记录的比较范围，确保从上一已发布版本开始，避免重复列出此前的 PR。
 - **被移出的成员无论从哪一头得知都会被拒,测试不再强求其中一种。**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` 最后一步让一台已被移出的机器
   再开一次转发,并要求它退出码为 0。两种结果都是这个测试得名的那条性质:枢纽会拒绝它;而当移出

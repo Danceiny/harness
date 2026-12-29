@@ -987,15 +987,12 @@ fn compare_waiters(a: &Value, b: &Value, now_ms: u64, aging_per_sec: f64) -> std
         })
 }
 
-fn pid_alive(pid: u32) -> bool {
-    if pid == 0 {
-        return false;
-    }
-    #[cfg(target_os = "linux")]
-    if let Some((state, _parent, _started, _name)) = lineage::proc_stat(pid) {
-        return state != "Z" && state != "X";
-    }
-    lineage::alive(pid)
+/// Whether the job of a record in the line is still there to take its turn. Nothing else ends a record of a job
+/// that was killed, and one that looks alive for ever is ahead of every later job for ever.
+fn still_in_line(waiter: &Value) -> bool {
+    let pid = waiter["pid"].as_u64().unwrap_or(0) as u32;
+    let since = waiter["since_ms"].as_i64().and_then(chrono::DateTime::from_timestamp_millis);
+    lineage::is_still(pid, waiter["process_start"].as_str().unwrap_or(""), since)
 }
 
 fn parent_holds(active: &[(usize, String, Option<String>)], parent: &str) -> usize {
@@ -1065,10 +1062,7 @@ fn turn(
     // whoever looks at that slot's lock may drop it.
     let mut waiters: Vec<Value> = queue["waiters"].as_array().cloned().unwrap_or_default();
     let before = waiters.len();
-    waiters.retain(|waiter| {
-        let pid = waiter["pid"].as_u64().unwrap_or(0) as u32;
-        pid != 0 && (pid == me || pid_alive(pid))
-    });
+    waiters.retain(still_in_line);
     if waiters.len() != before {
         dirty = true;
     }
@@ -1085,6 +1079,7 @@ fn turn(
         None => {
             waiters.push(json!({
                 "pid": me,
+                "process_start": lineage::start_of(me).unwrap_or_default(),
                 "priority": meta.priority,
                 "parent": meta.parent,
                 "task": meta.task,
@@ -1275,11 +1270,9 @@ fn queue_snapshot(root: &Path, cfg: &Config) -> Result<(Vec<Value>, Value)> {
     let raw_waiters: Vec<Value> = queue["waiters"].as_array().cloned().unwrap_or_default();
     let mut kept = Vec::new();
     for waiter in raw_waiters {
-        let pid = waiter["pid"].as_u64().unwrap_or(0) as u32;
-        if pid == 0 || !pid_alive(pid) {
-            continue;
+        if still_in_line(&waiter) {
+            kept.push(waiter);
         }
-        kept.push(waiter);
     }
     kept.sort_by(|a, b| compare_waiters(a, b, now, cfg.aging_per_sec));
     let display: Vec<Value> = kept
@@ -1845,6 +1838,8 @@ mod queue_tests {
     use std::{io::Write, os::unix::fs::MetadataExt};
 
     struct Line {
+        /// A job in line is looked up in the process table, and other tests put one of their own in its place.
+        _env: crate::testutil::Env,
         dir: util::TempDir,
         cfg: Config,
     }
@@ -1862,6 +1857,7 @@ mod queue_tests {
     impl Line {
         /// One slot, and who has it.
         fn new(patience: Duration) -> (Line, Holder) {
+            let _env = crate::testutil::Env::none();
             let dir = util::TempDir::new("resource-line-").unwrap();
             let slot = dir.path().join("0");
             directory(&slot).unwrap();
@@ -1880,7 +1876,7 @@ mod queue_tests {
                 },
                 patience,
             };
-            let line = Line { dir, cfg };
+            let line = Line { _env, dir, cfg };
             // A day ahead: nobody here asks the host.
             line.sampled(epoch_ms() + 86_400_000);
             (line, Holder(holder))
@@ -1985,6 +1981,46 @@ mod queue_tests {
         .unwrap();
         other.join().unwrap();
         assert_eq!(line.queue()["waiters"][0]["task"], "other");
+    }
+
+    #[test]
+    fn a_job_that_is_gone_is_ahead_of_nobody_when_another_process_has_its_number() {
+        let (line, holder) = Line::new(Duration::from_secs(3600));
+        drop(holder);
+        let path = queue_path(line.dir.path());
+        let ahead = |more: Value| {
+            let mut job = json!({"pid": std::os::unix::process::parent_id(), "priority": "normal", "slots": 1});
+            job.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            util::write_json(&path, &json!({"holders": {}, "waiters": [job]}), 0o600).unwrap();
+        };
+        // The second is a record of an older harness, from before the process that has the number now.
+        for gone in [
+            json!({"since_ms": epoch_ms() - 60_000, "process_start": "1.000000"}),
+            json!({"since_ms": 1}),
+        ] {
+            ahead(gone.clone());
+            assert_eq!(queue_snapshot(line.dir.path(), &line.cfg).unwrap().0, Vec::<Value>::new(), "{gone}");
+            ahead(gone.clone());
+            let (_, slot, _, _) = line.wait(&mut |_| panic!("it waits for a job that is gone: {gone}")).unwrap();
+            unlock(&slot);
+            assert_eq!(line.queue()["waiters"], json!([]));
+        }
+        // One that is still there keeps its place.
+        let start = lineage::start_of(std::os::unix::process::parent_id()).unwrap();
+        ahead(json!({"since_ms": 1, "process_start": start}));
+        assert_eq!(queue_snapshot(line.dir.path(), &line.cfg).unwrap().0.len(), 1);
+    }
+
+    #[test]
+    fn a_job_in_line_says_when_it_started() {
+        let (line, holder) = Line::new(Duration::from_secs(3600));
+        let mut holder = Some(holder);
+        line.wait(&mut |_| {
+            let start = lineage::start_of(std::process::id()).unwrap();
+            assert_eq!(line.queue()["waiters"][0]["process_start"], json!(start));
+            drop(holder.take());
+        })
+        .unwrap();
     }
 
     #[test]

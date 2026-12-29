@@ -7,8 +7,9 @@
 //! is visible in `harness queue status` and on stderr.
 //!
 //! The state is one JSON file in the engineer home, updated under the same advisory lock
-//! as the other shared records. A holder records its pid and the gate's process group.
-//! A holder whose pid is gone and whose group is gone is an orphan and is reclaimed.
+//! as the other shared records. A holder records its pid and the gate's process group, and
+//! when each started: the system gives a number to another process once the first is gone.
+//! A holder whose process is gone and whose group is gone is an orphan and is reclaimed.
 //! A waiter that stops heartbeating past the TTL is dropped.
 //!
 //! A gate in line looks often and writes seldom. Looking takes no lock: the file is only ever replaced by a
@@ -100,6 +101,44 @@ fn group_alive(group: u32) -> bool {
     asked == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
+/// Whether the process that wrote an entry still runs.
+fn writer_runs(entry: &Value) -> bool {
+    let since = util::parse_iso(field_str(entry, "since")).ok();
+    lineage::is_still(field_u32(entry, "pid"), field_str(entry, "process_start"), since)
+}
+
+/// How long after the slot was taken a group counts for a gate whose start nobody wrote down: longer than a gate takes.
+const UNDATED_GATE: chrono::Duration = chrono::Duration::days(1);
+
+/// Whether anything of the gate of an entry still runs.
+///
+/// A group has the number of its first process, and while anything is left of the group the system gives that number
+/// to no new process. So when a process has it that started at another time, the group of the gate is gone. An entry
+/// that does not say when its gate started is an older harness's: the group with the number may be another program's
+/// by now, and may never end. So it counts for a limited time only.
+fn gate_runs(entry: &Value) -> bool {
+    let (group, start) = (field_u32(entry, "group"), field_str(entry, "group_start"));
+    if !group_alive(group) {
+        return false;
+    }
+    if start.is_empty() {
+        let since = util::parse_iso(field_str(entry, "since"));
+        return since.is_ok_and(|since| util::now() - since < UNDATED_GATE);
+    }
+    lineage::start_of(group).is_none_or(|now| now == start)
+}
+
+/// Whether the slot of an entry is still taken.
+fn holds(entry: &Value) -> bool {
+    writer_runs(entry) || gate_runs(entry)
+}
+
+/// Whether this process wrote an entry. Having its number is not enough: the entry of a holder that is gone stays for
+/// as long as its gate runs, and this process may have been given the number since.
+fn is_mine(entry: &Value) -> bool {
+    field_u32(entry, "pid") == pid() && writer_runs(entry)
+}
+
 fn holders_of(value: &Value) -> Vec<Value> {
     value
         .get("holders")
@@ -128,22 +167,14 @@ fn field_str<'a>(entry: &'a Value, key: &str) -> &'a str {
 fn reclaim(value: &mut Value) {
     let holders: Vec<Value> = holders_of(value)
         .into_iter()
-        .filter(|entry| {
-            let holder = field_u32(entry, "pid");
-            let group = field_u32(entry, "group");
-            (holder != 0 && lineage::alive(holder)) || group_alive(group)
-        })
+        .filter(holds)
         .collect();
     let cutoff = util::now() - chrono::Duration::seconds(WAITER_TTL.as_secs() as i64);
     let waiters: Vec<Value> = waiters_of(value)
         .into_iter()
         .filter(|entry| {
-            let waiter = field_u32(entry, "pid");
-            if waiter == 0 || !lineage::alive(waiter) {
-                return false;
-            }
-            let beat = field_str(entry, "heartbeat");
-            util::parse_iso(beat).is_ok_and(|moment| moment >= cutoff)
+            let beat = util::parse_iso(field_str(entry, "heartbeat"));
+            beat.is_ok_and(|moment| moment >= cutoff) && writer_runs(entry)
         })
         .collect();
     value["holders"] = Value::Array(holders);
@@ -155,27 +186,34 @@ fn blank() -> Value {
     json!({"limit": slot_limit(), "holders": [], "waiters": []})
 }
 
-/// True when this process, or an ancestor named in the environment, already holds the place.
+/// Whether this process itself holds a slot of the place.
+fn held_here(place: &str) -> bool {
+    HELD.with(|held| held.get() > 0) && HELD_PLACE.with(|held| held.borrow().as_str() == place)
+}
+
+/// The process that the environment names as the holder of a slot of the place.
+fn marked_holder(place: &str) -> Option<u32> {
+    let marked = std::env::var(SLOT_PLACE).is_ok_and(|named| named == place);
+    let holder = std::env::var(SLOT_PID).ok().and_then(|text| text.parse::<u32>().ok());
+    holder.filter(|holder| marked && *holder != 0)
+}
+
+/// True when the place has a slot already for what this process does: it took one itself, or the environment names
+/// the holder of the gate that it is part of. That holder may be gone, as its gate keeps the slot while it runs.
 pub fn already_held(root: &Path) -> bool {
     let place = paths::place(root);
-    if HELD.with(|held| held.get() > 0) && HELD_PLACE.with(|held| held.borrow().as_str() == place) {
+    if held_here(&place) {
         return true;
     }
-    let marked = std::env::var(SLOT_PLACE).unwrap_or_default();
-    let holder = std::env::var(SLOT_PID)
-        .ok()
-        .and_then(|text| text.parse::<u32>().ok())
-        .unwrap_or(0);
-    if marked != place || holder == 0 || !lineage::alive(holder) {
+    let Some(holder) = marked_holder(&place) else {
         return false;
-    }
-    let path = state_path(root);
-    let Ok(Some(value)) = util::read_json(&path) else {
+    };
+    let Ok(Some(value)) = util::read_json(&state_path(root)) else {
         return false;
     };
     holders_of(&value)
         .iter()
-        .any(|entry| field_u32(entry, "pid") == holder)
+        .any(|entry| field_u32(entry, "pid") == holder && holds(entry))
 }
 
 /// A held place slot. Dropping it releases the slot, unless this guard only nested inside one
@@ -206,16 +244,15 @@ impl Drop for Guard {
         }
         HELD_PLACE.with(|held| held.borrow_mut().clear());
         let path = state_path(&self.root);
-        let me = pid();
         let _ = util::update_json(&path, blank(), util::DEFAULT_MODE, |value| {
             reclaim(value);
             let holders: Vec<Value> = holders_of(value)
                 .into_iter()
-                .filter(|entry| field_u32(entry, "pid") != me)
+                .filter(|entry| !is_mine(entry))
                 .collect();
             let waiters: Vec<Value> = waiters_of(value)
                 .into_iter()
-                .filter(|entry| field_u32(entry, "pid") != me)
+                .filter(|entry| !is_mine(entry))
                 .collect();
             value["holders"] = Value::Array(holders);
             value["waiters"] = Value::Array(waiters);
@@ -224,16 +261,14 @@ impl Drop for Guard {
     }
 }
 
+/// The holder that a child of this process inherits. The environment may still name one from before, whose slot is
+/// long given back, so it is asked only when this process holds none itself.
 fn holder_pid(root: &Path) -> u32 {
-    if let Ok(text) = std::env::var(SLOT_PID) {
-        if let Ok(holder) = text.parse::<u32>() {
-            if holder != 0 && lineage::alive(holder) && std::env::var(SLOT_PLACE).ok().as_deref() == Some(paths::place(root).as_str())
-            {
-                return holder;
-            }
-        }
+    let place = paths::place(root);
+    if held_here(&place) {
+        return pid();
     }
-    pid()
+    marked_holder(&place).unwrap_or_else(pid)
 }
 
 /// Record the gate's process group on the slot this process holds, so a killed holder
@@ -250,12 +285,13 @@ pub fn note_group(group: u32) {
         .join("places")
         .join(&place)
         .join("gate-slots.json");
-    let me = pid();
+    let start = lineage::start_of(group).unwrap_or_default();
     let _ = util::update_json(&path, blank(), util::DEFAULT_MODE, |value| {
         let mut holders = holders_of(value);
         for entry in &mut holders {
-            if field_u32(entry, "pid") == me {
+            if is_mine(entry) {
                 entry["group"] = json!(group);
+                entry["group_start"] = json!(start);
             }
         }
         value["holders"] = Value::Array(holders);
@@ -274,6 +310,7 @@ impl Entry<'_> {
     fn record(&self) -> Value {
         json!({
             "pid": pid(),
+            "process_start": lineage::start_of(pid()).unwrap_or_default(),
             "pgid": pgid(),
             "checkout": self.checkout,
             "task": self.task,
@@ -284,7 +321,7 @@ impl Entry<'_> {
     }
 }
 
-/// Where one process stands in a queue whose dead entries are already gone.
+/// Where this process stands in a queue whose dead entries are already gone.
 struct Standing {
     held: usize,
     ahead: usize,
@@ -293,14 +330,14 @@ struct Standing {
 }
 
 impl Standing {
-    fn of(value: &Value, who: u32) -> Self {
+    fn of(value: &Value) -> Self {
         let holders = holders_of(value);
         let waiters = waiters_of(value);
-        let mine = waiters.iter().position(|entry| field_u32(entry, "pid") == who);
+        let mine = waiters.iter().position(is_mine);
         Self {
             held: holders.len(),
             ahead: mine.unwrap_or(waiters.len()),
-            holds: holders.iter().any(|entry| field_u32(entry, "pid") == who),
+            holds: holders.iter().any(is_mine),
             queued: mine.is_some(),
         }
     }
@@ -316,7 +353,7 @@ impl Standing {
 fn look(path: &Path) -> Option<Standing> {
     let mut value = util::read_json(path).ok()??;
     reclaim(&mut value);
-    Some(Standing::of(&value, pid()))
+    Some(Standing::of(&value))
 }
 
 /// One turn at the state file, for the process that has its lock: join the line or say it is still there, and
@@ -324,7 +361,7 @@ fn look(path: &Path) -> Option<Standing> {
 fn step(path: &Path, limit: usize, entry: &Entry) -> Result<Standing> {
     let mut value = util::read_json_or(path, blank())?;
     reclaim(&mut value);
-    let mut at = Standing::of(&value, pid());
+    let mut at = Standing::of(&value);
     if !at.holds {
         let mut waiters = waiters_of(&value);
         if at.queued {
@@ -350,7 +387,7 @@ fn step(path: &Path, limit: usize, entry: &Entry) -> Result<Standing> {
 
 /// Take a slot for `root`'s place, waiting in line when the place is at its limit.
 ///
-/// A nested call — the same process, or a child that inherited a live holder's mark — returns
+/// A nested call — the same process, or a part of a gate whose slot is still taken — returns
 /// a guard that does not release the outer slot.
 pub fn admit(root: &Path, label: &str, task: &str) -> Result<Guard> {
     admit_at(&PACE, root, label, task, &mut std::thread::sleep)
@@ -886,6 +923,221 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50));
         let status = status_text(&root).unwrap();
         assert!(!status.contains("still-running"), "{status}");
+    }
+
+    /// A program that has nothing to do with any gate, first of a process group of its own.
+    struct Stranger(std::process::Child);
+
+    impl Stranger {
+        fn new() -> Self {
+            use std::os::unix::process::CommandExt;
+            let mut sleep = Command::new("sleep");
+            sleep.arg("3600").stdin(Std::null()).stdout(Std::null()).stderr(Std::null());
+            Self(sleep.process_group(0).spawn().unwrap())
+        }
+
+        fn pid(&self) -> u32 {
+            self.0.id()
+        }
+
+        fn start(&self) -> String {
+            lineage::start_of(self.pid()).expect("it runs")
+        }
+    }
+
+    impl Drop for Stranger {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// The start of a process that was gone before any of this machine's.
+    const GONE: &str = "1.000000";
+
+    /// The only slot is taken by what `holder` says.
+    fn taken_by(path: &Path, holder: Value) {
+        let state = json!({"limit": 1, "holders": [holder], "waiters": []});
+        util::write_json(path, &state, util::DEFAULT_MODE).unwrap();
+    }
+
+    fn days_ago(days: i64) -> String {
+        util::iso(util::now() - chrono::Duration::days(days))
+    }
+
+    #[test]
+    fn a_slot_is_free_again_when_its_holders_number_belongs_to_another_process() {
+        let (_home, root) = world("place-slot-number-");
+        let path = state_path(&root);
+        let other = Stranger::new();
+        let pid = other.pid();
+        let kept = |holder: Value| {
+            taken_by(&path, holder);
+            status_text(&root).unwrap().contains("1/1 held")
+        };
+        // The process that took the slot, and the clock has been set since.
+        assert!(kept(json!({"pid": pid, "process_start": other.start(), "since": days_ago(2)})));
+        assert!(kept(json!({"pid": pid, "process_start": other.start(), "since": days_ago(-2)})));
+        // An older harness did not say when its process started. This one was there when the slot was taken.
+        assert!(kept(json!({"pid": pid, "since": now_iso()})));
+
+        // Another process, which was given the number later.
+        assert!(!kept(json!({"pid": pid, "process_start": GONE, "since": now_iso()})));
+        assert!(!kept(json!({"pid": pid, "since": days_ago(2)})), "it started after the slot was taken");
+
+        // And a gate that comes takes the slot at once.
+        for holder in [
+            json!({"pid": pid, "process_start": GONE, "since": now_iso()}),
+            json!({"pid": pid, "since": days_ago(2)}),
+        ] {
+            taken_by(&path, holder);
+            let mut nap = |_| panic!("it waits for a gate that is long gone");
+            drop(admit_at(&CALM, &root, "next", "", &mut nap).unwrap());
+        }
+    }
+
+    #[test]
+    fn a_waiter_is_gone_when_its_number_belongs_to_another_process() {
+        let (_home, root) = world("place-slot-line-");
+        let path = state_path(&root);
+        let other = Stranger::new();
+        let waits = |start: &str| {
+            let waiter = json!({"pid": other.pid(), "process_start": start, "since": now_iso(), "heartbeat": now_iso()});
+            let state = json!({"limit": 1, "holders": [], "waiters": [waiter]});
+            util::write_json(&path, &state, util::DEFAULT_MODE).unwrap();
+            status_text(&root).unwrap().contains("1 waiting")
+        };
+        assert!(waits(&other.start()));
+        assert!(!waits(GONE), "the gate behind it would wait until its heartbeat is too old");
+    }
+
+    #[test]
+    fn a_dead_holder_keeps_the_slot_for_its_gate_and_not_for_a_later_group_with_its_number() {
+        use std::os::unix::process::CommandExt;
+        let (_home, root) = world("place-slot-group-");
+        let path = state_path(&root);
+        let kept = |group: u32, start: Option<&str>, since: String| {
+            let mut holder = json!({"pid": 999_999_999, "group": group, "since": since});
+            if let Some(start) = start {
+                holder["group_start"] = json!(start);
+            }
+            taken_by(&path, holder);
+            status_text(&root).unwrap().contains("1/1 held")
+        };
+        let other = Stranger::new();
+        assert!(kept(other.pid(), Some(&other.start()), days_ago(2)), "its gate still runs");
+        assert!(!kept(other.pid(), Some(GONE), now_iso()), "this group is another program's");
+        // An older harness did not say when its gate started, so nobody can tell. No gate takes two days.
+        assert!(kept(other.pid(), None, now_iso()));
+        assert!(!kept(other.pid(), None, days_ago(2)), "a program that never ends would hold the slot for ever");
+
+        // The first process of a gate may end before the rest: nothing has the number now, and the gate runs.
+        let mut first = Command::new("sh");
+        first.args(["-c", "sleep 3600 >/dev/null 2>&1 &"]).process_group(0);
+        let mut first = first.spawn().unwrap();
+        let group = first.id();
+        assert!(first.wait().unwrap().success());
+        let still_kept = kept(group, Some(GONE), days_ago(2));
+        // SAFETY: the group was made above, and its last process is the one that is ended here.
+        unsafe { libc::kill(-(group as libc::pid_t), libc::SIGKILL) };
+        assert!(still_kept, "the rest of the gate still runs");
+    }
+
+    #[test]
+    fn a_holder_writes_down_when_it_and_its_gate_started() {
+        let (_home, root) = world("place-slot-start-");
+        let path = state_path(&root);
+        let gate = Stranger::new();
+        let guard = admit(&root, "gate", "").unwrap();
+        note_group(gate.pid());
+        let holder = holders_of(&util::read_json(&path).unwrap().unwrap()).remove(0);
+        assert_eq!(holder["process_start"], json!(lineage::start_of(pid()).unwrap()));
+        assert_eq!([&holder["group"], &holder["group_start"]], [&json!(gate.pid()), &json!(gate.start())]);
+        drop(guard);
+    }
+
+    #[test]
+    fn the_slot_of_a_holder_that_had_this_process_s_number_is_not_its_own() {
+        let (mut home, root) = world("place-slot-own-");
+        let path = state_path(&root);
+        // That holder is gone, and its gate runs on.
+        let gate = Stranger::new();
+        let other = json!({
+            "pid": pid(),
+            "process_start": GONE,
+            "group": gate.pid(),
+            "group_start": gate.start(),
+            "since": now_iso(),
+        });
+        taken_by(&path, other.clone());
+        let mut looks = 0;
+        let guard = admit_at(&CALM, &root, "own", "", &mut |_| {
+            looks += 1;
+            rewrite(&path, |value| value["holders"] = json!([]));
+        });
+        drop(guard.unwrap());
+        assert_eq!(looks, 1, "it ran on the slot of another gate");
+
+        // With a slot of its own beside that gate, it says what it runs in its own entry and takes only that one away.
+        home.set_more("HARNESS_PLACE_SLOTS", "2");
+        taken_by(&path, other.clone());
+        let guard = admit(&root, "own", "").unwrap();
+        note_group(pid());
+        drop(guard);
+        assert_eq!(holders_of(&util::read_json(&path).unwrap().unwrap()), [other]);
+    }
+
+    #[test]
+    fn a_look_at_the_queue_starts_no_program() {
+        let (mut home, root) = world("place-slot-quiet-");
+        let path = state_path(&root);
+        let other = Stranger::new();
+        let of = |start: &str| {
+            let mut entry = json!({"pid": other.pid(), "process_start": start, "since": now_iso()});
+            entry["group"] = json!(other.pid());
+            entry["group_start"] = json!(start);
+            entry["heartbeat"] = json!(now_iso());
+            entry
+        };
+        let entries = [of(&other.start()), of(GONE), of("")];
+        let state = json!({"limit": 1, "holders": entries, "waiters": entries});
+        util::write_json(&path, &state, util::DEFAULT_MODE).unwrap();
+        // `ps` knows when a process started too, and to start it takes longer than a look may: a gate in line looks
+        // five times a second. A child writes this one: had this process it open for writing, a test that forks beside
+        // it would make it "Text file busy".
+        let write = r#"mkdir bin && printf '#!/bin/sh\n: > "%s/asked"\n' "$PWD" > bin/ps && chmod +x bin/ps"#;
+        let dir = home.dir.path().to_path_buf();
+        assert!(Command::new("sh").args(["-c", write]).current_dir(&dir).status().unwrap().success());
+        let before = std::env::var("PATH").unwrap();
+        home.set_more("PATH", &format!("{}:{before}", dir.join("bin").display()));
+        let (at, asked) = (look(&path).unwrap(), dir.join("asked"));
+        assert_eq!((at.held, at.ahead), (2, 2));
+        assert!(!asked.exists(), "it started `ps`");
+        assert!(Command::new("ps").status().unwrap().success() && asked.exists(), "nobody would have known");
+    }
+
+    #[test]
+    fn the_mark_of_a_holder_counts_while_its_gate_runs() {
+        let (mut home, root) = world("place-slot-mark-");
+        let other = Stranger::new();
+        home.set_more(SLOT_PLACE, &paths::place(&root));
+        home.set_more(SLOT_PID, &other.pid().to_string());
+        // The harness that started the gate was killed, and the gate goes on. What it starts now would wait for the
+        // slot that it has itself.
+        let gate = Stranger::new();
+        let mut holder = json!({"pid": other.pid(), "process_start": GONE, "since": now_iso()});
+        holder["group"] = json!(gate.pid());
+        holder["group_start"] = json!(gate.start());
+        taken_by(&state_path(&root), holder.clone());
+        assert!(already_held(&root), "it waits for itself");
+        // The gate has ended too, and this process has outlived it.
+        holder["group_start"] = json!(GONE);
+        taken_by(&state_path(&root), holder);
+        assert!(!already_held(&root), "it runs beside the gates that have a slot");
+
+        let guard = admit(&root, "own", "").unwrap();
+        let named = guard.child_env().into_iter().find(|(key, _)| key == SLOT_PID).unwrap().1;
+        assert_eq!(named, pid().to_string(), "its children would ask for a slot of their own");
     }
 
     #[test]

@@ -957,6 +957,138 @@ fn a_requirement_page_names_only_code_that_exists() {
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
 }
 
+/// The lines of one source file where the product itself runs `git worktree add`, counted from 1.
+/// A top-level `mod` whose name holds `test`, or that `#[cfg(test)]` marks, does not count: what a
+/// test makes it also removes, and H3 is about what a session leaves on the machine.
+fn worktree_sites(text: &str) -> Vec<usize> {
+    let lines: Vec<&str> = text.lines().collect();
+    let opens = pattern(r"^(pub )?mod ([A-Za-z0-9_]+) \{");
+    let (mut sites, mut in_test) = (Vec::new(), false);
+    for (index, line) in lines.iter().enumerate() {
+        if !in_test {
+            if let Ok(Some(found)) = opens.captures(line) {
+                let named_test = found
+                    .get(2)
+                    .is_some_and(|name| name.as_str().contains("test"));
+                let marked = lines[..index]
+                    .iter()
+                    .rev()
+                    .find(|line| !line.trim().is_empty())
+                    .is_some_and(|line| line.trim() == "#[cfg(test)]");
+                in_test = named_test || marked;
+            }
+        } else if *line == "}" {
+            in_test = false;
+            continue;
+        }
+        if in_test {
+            continue;
+        }
+        let here = line.contains("\"worktree\", \"add\"");
+        let split = line.trim_end().ends_with("\"worktree\",")
+            && lines[index + 1..]
+                .iter()
+                .find(|line| !line.trim().is_empty())
+                .is_some_and(|line| line.trim().starts_with("\"add\""));
+        if here || split {
+            sites.push(index + 1);
+        }
+    }
+    sites
+}
+
+/// Every source file of the product under `rust/src`, as (path from the checkout, text).
+fn product_sources() -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let mut stack = vec![root().join("rust/src")];
+    while let Some(directory) = stack.pop() {
+        for entry in std::fs::read_dir(&directory).expect("rust/src").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().is_some_and(|kind| kind == "rs") {
+                let name = path
+                    .strip_prefix(root())
+                    .expect("under the checkout")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                found.push((name, read(&path)));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+#[test]
+fn the_h3_page_names_every_place_the_product_makes_a_worktree() {
+    let mut sites: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (name, text) in product_sources() {
+        let found = worktree_sites(&text);
+        if !found.is_empty() {
+            sites.insert(name, found);
+        }
+    }
+    let total: usize = sites.values().map(Vec::len).sum();
+    assert_eq!(
+        total, 6,
+        "the places the product makes a worktree changed ({sites:?}): say in \
+         docs/requirements/H3-reclaimed-environments.md, and in the Chinese page, what the new one \
+         makes and when it takes its lease, then correct this count"
+    );
+    let mut problems = Vec::new();
+    for page in [
+        "docs/requirements/H3-reclaimed-environments.md",
+        "docs/requirements/H3-reclaimed-environments.zh-CN.md",
+    ] {
+        let text = read(&root().join(page));
+        for name in sites.keys() {
+            // `evolve/mod.rs` is named with its directory: a page saying `mod.rs` would say nothing.
+            let shown = name
+                .strip_prefix("rust/src/")
+                .expect("under rust/src")
+                .to_string();
+            if !text.contains(&shown) {
+                problems.push(format!(
+                    "{page}: does not name {shown}, which makes a worktree"
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+#[test]
+fn the_worktree_site_reader_skips_tests_and_reads_both_spellings() {
+    let source = "fn one() {\n    util::git(p, &[\"worktree\", \"add\", \"x\"]);\n}\n\
+                  fn two() {\n    util::git(\n        p,\n        &[\n            \"worktree\",\n\
+                  \x20           \"add\",\n        ],\n    );\n}\n";
+    assert_eq!(
+        worktree_sites(source),
+        vec![2, 8],
+        "both spellings are read"
+    );
+    let in_tests = format!("{source}#[cfg(test)]\nmod inner {{\n    fn three() {{\n        util::git(p, &[\"worktree\", \"add\", \"y\"]);\n    }}\n}}\n");
+    assert_eq!(
+        worktree_sites(&in_tests),
+        vec![2, 8],
+        "a site inside a test module is not counted"
+    );
+    let named = format!("{source}mod command_tests {{\n    fn three() {{\n        util::git(p, &[\"worktree\", \"add\", \"y\"]);\n    }}\n}}\n");
+    assert_eq!(
+        worktree_sites(&named),
+        vec![2, 8],
+        "a module whose name says tests is not counted either"
+    );
+    let after =
+        format!("{in_tests}fn four() {{\n    util::git(p, &[\"worktree\", \"add\", \"z\"]);\n}}\n");
+    assert_eq!(
+        worktree_sites(&after).len(),
+        3,
+        "the product code after a test module is counted again"
+    );
+}
+
 #[test]
 fn the_brief_checker_catches_a_page_that_disagrees() {
     let edition = &EDITIONS[0];

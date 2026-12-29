@@ -76,6 +76,13 @@ clean and drifted.
 - Keep material measurements under `## Before / After` in the pull request body. Follow the
   [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and release notes.
   Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
+- **Say what you are about to touch, before you touch it.** Several sessions work this repository at
+  once. Post one line to the others naming the file or test you are starting on, do not wait for an
+  answer, and leave alone whatever someone else has named. On 2026-12-29 two sessions independently
+  found, fixed, gated and opened a pull request for the same two defects hours apart — a bare
+  `TempDir` in `tools.rs` (#591, #597) and git's two spellings of UTC in `evolve/queue.rs` (#598,
+  #601) — and each time one of the two was thrown away after a full gate had been spent on it. A
+  sentence costs nothing; a gate run costs five minutes and a reviewer's attention.
 - **Run the gate in a checkout nothing else will touch.** `make verify` builds and tests the working
   tree it starts in, so switching branches, merging or resolving a conflict in that same checkout
   while it runs makes it report on whatever you did next. On 2026-12-29 a gate started on `main` in

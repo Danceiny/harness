@@ -96,7 +96,7 @@ impl Hub {
         edit(&hub_path(home), change)
     }
 
-    fn roster(&self) -> Result<Roster> {
+    pub(super) fn roster(&self) -> Result<Roster> {
         Roster::open(&self.roster, &self.owner, &self.team)
     }
 }
@@ -160,9 +160,10 @@ pub fn set_service(home: &Path, on: bool) -> Result<()> {
     })
 }
 
-fn issue(home: &Path, hub: &mut Hub, name: &str, seconds: i64) -> Result<Overlay> {
+pub(super) fn issue(home: &Path, hub: &mut Hub, name: &str, seconds: i64) -> Result<Overlay> {
     let mut given = Overlay {
         kind: hub.overlay.kind.clone(),
+        network: hub.overlay.network.clone(),
         endpoint: hub.overlay.endpoint.clone(),
         pin: hub.overlay.pin.clone(),
         ..Overlay::default()
@@ -230,7 +231,13 @@ pub fn start_overlay(home: &Path, hub: &Hub) -> Result<Option<overlay::Running>>
     if hub.overlay.kind != EASYTIER {
         return Ok(None);
     }
-    let config = overlay::server_config(home, &hub.team, &hub.secret, &hub.key, hub.overlay.listen);
+    let config = overlay::server_config(
+        home,
+        migration::namespace(&hub.overlay, &hub.team),
+        &hub.secret,
+        &hub.key,
+        hub.overlay.listen,
+    );
     overlay::start(home, &config, hub.overlay.rpc, &format!("hub-{}", hub.team)).map(Some)
 }
 
@@ -281,10 +288,27 @@ fn answer(home: &Path, mut stream: TcpStream, rate: &Rate) -> Result<()> {
     let hub = Hub::load(home)?;
     let prologue = super::node::prologue(&hub.team);
     let private = unhex(&hub.keys.link);
+    if kind == migration::MOVE {
+        let prologue = node::prologue(migration::namespace(&hub.overlay, &hub.team));
+        let (mut link, theirs) = shake_as(stream, &private, &prologue, None, false, |_| true)?;
+        let request: Request = link.receive_most(WIRE)?;
+        let _guard = migration::CUTOVER
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        let reply = migration::target(home, &hex(&theirs), &request);
+        return link.send_most(&node::reply(reply), WIRE);
+    }
     if kind == super::node::JOIN {
         let (mut link, theirs) = shake_as(stream, &private, &prologue, None, false, |_| true)?;
         let request: Request = link.receive_most(MESSAGE)?;
-        let reply = joining(home, &hex(&theirs), &request);
+        let _guard = migration::CUTOVER.read().unwrap_or_else(|e| e.into_inner());
+        let reply = if migration::retired(home) {
+            Err(failed("this team has moved"))
+        } else if request.op == "claim" && hub_dir(home).join("staged.json").exists() {
+            Err(failed("this service is reserved for migration"))
+        } else {
+            joining(home, &hex(&theirs), &request)
+        };
         return link.send(&super::node::reply(reply));
     }
     if kind != super::node::CALL {
@@ -299,7 +323,22 @@ fn answer(home: &Path, mut stream: TcpStream, rate: &Rate) -> Result<()> {
         .cloned()
         .ok_or_else(|| failed("not on the roster"))?;
     let request: Request = link.receive_most(WIRE)?;
-    let reply = call(home, &member, &request, rate);
+    let reply = if matches!(
+        request.op.as_str(),
+        "migration_snapshot" | "migration_freeze" | "migration_finish"
+    ) {
+        let _guard = migration::CUTOVER
+            .write()
+            .unwrap_or_else(|e| e.into_inner());
+        migration::source(home, &member, &request)
+    } else {
+        let _guard = migration::CUTOVER.read().unwrap_or_else(|e| e.into_inner());
+        if migration::retired(home) {
+            migration::redirect(home, &member, &request.op)
+        } else {
+            call(home, &member, &request, rate)
+        }
+    };
     link.send_most(&super::node::reply(reply), WIRE)
 }
 
@@ -350,11 +389,11 @@ fn joining(home: &Path, link: &str, request: &Request) -> Result<Value> {
     })
 }
 
-fn mailbox(home: &Path, name: &str) -> PathBuf {
+pub(super) fn mailbox(home: &Path, name: &str) -> PathBuf {
     hub_dir(home).join("mail").join(name)
 }
 
-fn waiting(home: &Path, name: &str) -> Vec<(PathBuf, Waiting)> {
+pub(super) fn waiting(home: &Path, name: &str) -> Vec<(PathBuf, Waiting)> {
     let mut found: Vec<(PathBuf, Waiting)> = std::fs::read_dir(mailbox(home, name))
         .into_iter()
         .flatten()
@@ -369,6 +408,10 @@ fn waiting(home: &Path, name: &str) -> Vec<(PathBuf, Waiting)> {
 }
 
 fn sweep(home: &Path) {
+    let _guard = migration::CUTOVER.read().unwrap_or_else(|e| e.into_inner());
+    if migration::retired(home) {
+        return;
+    }
     let Ok(entries) = std::fs::read_dir(hub_dir(home).join("mail")) else {
         return;
     };
@@ -416,6 +459,16 @@ fn call(home: &Path, member: &Member, request: &Request, rate: &Rate) -> Result<
     }
     let body = &request.body;
     match request.op.as_str() {
+        "claim_list" | "claim_publish" | "claim_take" | "claim_verify" | "claim_park"
+        | "claim_reopen" | "claim_result" => {
+            if !matches!(request.op.as_str(), "claim_list" | "claim_verify") {
+                admit(rate, &member.name)?;
+            }
+            // Serialize decisions with roster changes, including removal during the handshake.
+            let _guard = util::locked(&hub_path(home), util::LOCK_TIMEOUT)?;
+            let roster = Hub::load(home)?.roster()?;
+            claims::resolve(home, &roster, member, &request.op, body, now())
+        }
         "invite" if owner => {
             let signed: Signed = serde_json::from_value(body.clone()).map_err(failed)?;
             let asked: Asked = signed.open(&hub.owner, "invite")?;

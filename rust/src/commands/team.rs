@@ -1,4 +1,6 @@
 //! `harness team`: a small team's network ([`crate::team`]). Setting it up and what it shares is the human's.
+mod desktop;
+
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -823,8 +825,26 @@ fn cmd_team_transport(_: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+fn cmd_desktop_team(args: &Args) -> Result<i32> {
+    let mut bytes = Vec::new();
+    std::io::stdin().take(65_537).read_to_end(&mut bytes)?;
+    if bytes.len() > 65_536 {
+        bail!("desktop team request exceeds 64 KiB");
+    }
+    let mut request: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| HarnessError::new("invalid desktop team request"))?;
+    if !request.is_object() {
+        bail!("expected a desktop team operation");
+    }
+    request["foreground"] = Value::Bool(args.flag("foreground"));
+    let result = desktop::run(&paths::home(), &request)?;
+    say(&result.to_string());
+    Ok(EXIT_OK)
+}
+
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
+        "desktop-team" => cmd_desktop_team,
         "team server" => cmd_team_server,
         "team join" => cmd_team_join,
         "team invite" => cmd_team_invite,

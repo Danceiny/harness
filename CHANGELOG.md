@@ -16,7 +16,18 @@ All notable changes to this project are recorded here. The format follows
   reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus`,
   `harness dod check` and a refused stop now say when a task is checked in another checkout than yours
   ([how it works](docs/concepts.md#task)).
+- **`harness brief` no longer reads every file of every leased folder.** <!-- cli fix brief-does-not-size-leases -->
+  It says how many leases have expired, and to know that it added up the size of everything each lease holds.
+  Every session starts with a brief. On a busy Mac one leased checkout of 3,823 files made it 20 seconds instead
+  of half a second. The check of what a task still holds did the same, and so did `harness gc` and `harness
+  doctor` for leases that are not due. A size is added up only where it is shown now.
 
+- **A test repository built outside the serial lock now says so.** Three of the four cases today
+  that were quick and steady alone and red in company had one shape: a case holding the lock
+  changes something process-wide — `PATH` above all — while a case that takes no lock reads it.
+  `testutil::repository` now requires the lock. Every caller already took it, so nothing changed
+  for them; the next one fails at once, in its own words, instead of once in four runs as
+  something else.
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
   from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to

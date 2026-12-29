@@ -7233,12 +7233,16 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         if item_id != "leases" {
             continue;
         }
-        // In the checkout it came from the project may have had another name.
-        let of = task.moves.is_empty().then_some(&project);
-        let _ = leases::forget_gone(of, &task.id);
+        let _ = leases::forget_gone(&project, &task.id);
+        let moved = !task.moves.is_empty();
+        let mut held = if moved {
+            // In the checkout it came from the project may have had another name.
+            leases::all_leases(None, &task.id)?.into_iter().filter(leases::alive).collect()
+        } else {
+            leases::held_for(&project, &task.id)?
+        };
         // What a hook registered goes with its session, not with the task: the worktree the work is in must
         // not have to be removed before the work can be finished.
-        let mut held = leases::held_for(of, &task.id)?;
         held.retain(|lease| !lease.auto);
         results.push(if held.is_empty() {
             result(item_id, text, "generic", "pass", "", "")
@@ -7259,7 +7263,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                         ))
                         .collect::<Vec<_>>()
                         .join(", "),
-                    if of.is_some() { "" } else { " --all" },
+                    if moved { " --all" } else { "" },
                     task.id
                 ),
                 "",

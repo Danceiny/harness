@@ -70,13 +70,26 @@ pub fn path(home: &Path, server: bool) -> PathBuf {
     }
 }
 
+/// A hosted hub and the owner's node must never resolve to the same engineer.
+pub fn hosted_home(member: &Path) -> PathBuf {
+    member
+        .join("desktop-host")
+        .join(machine::ENGINEERS)
+        .join(machine::DEFAULT_NAME)
+}
+
 pub fn render(home: &Path, server: bool, exe: &Path) -> Result<String> {
     let label = label(home);
     let exe = plain(exe)?;
-    let machine_home = plain(&machine::machine_home())?;
+    let hosted = server && home == hosted_home(&crate::paths::home());
+    let machine_home = if hosted {
+        plain(&crate::paths::home().join("desktop-host"))?
+    } else {
+        plain(&machine::machine_home())?
+    };
     let work = plain(&dir(home))?;
     let log = plain(&dir(home).join("service.log"))?;
-    let engineer = engineer()?;
+    let engineer = if hosted { String::new() } else { engineer()? };
     let path_env = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
     if cfg!(target_os = "macos") {
         return Ok(format!(
@@ -212,5 +225,26 @@ pub fn stop(home: &Path, server: bool) {
         );
         let _ = std::fs::remove_file(file);
         let _ = systemctl(server, &["daemon-reload"]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosted_service_uses_a_separate_machine_home_at_login() {
+        let scratch = crate::testutil::Home::new("hosted-service-");
+        let owner = scratch.engineer();
+        let server = hosted_home(&owner);
+        let exe = Path::new("/opt/harness/bin/harness");
+        let registration = render(&server, true, exe).unwrap();
+        let listener = render(&owner, false, exe).unwrap();
+        assert_ne!(label(&server), label(&owner));
+        assert!(registration
+            .lines()
+            .any(|line| line.contains("HARNESS_HOME")
+                && line.contains(&owner.join("desktop-host").to_string_lossy().to_string())));
+        assert!(!listener.contains("desktop-host"));
     }
 }

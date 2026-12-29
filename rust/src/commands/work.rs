@@ -42,6 +42,68 @@ const EXIT_OK: i32 = commands::EXIT_OK;
 const EXIT_ERROR: i32 = commands::EXIT_ERROR;
 const EXIT_NOT_DONE: i32 = commands::EXIT_NOT_DONE;
 
+/// Personal outcomes never select a checkout or change an agent's focused task.
+/// Keep the person's grouping outside the transferable task directory.
+pub(crate) fn desktop_note(input: &Value) -> Result<Value> {
+    let field = |key: &str| input[key].as_str().unwrap_or_default().trim();
+    let project = field("project");
+    let next = field("next");
+    let message = field("message");
+    let title = field("title");
+    let commitment = field("commitment");
+    for (value, max) in [(project, 80), (next, 320), (message, 800), (title, 160), (commitment, 32)] {
+        if value.chars().any(char::is_control) || value.chars().count() > max {
+            bail!("Use one line within the field limit.");
+        }
+    }
+    let capture = field("action") == "capture";
+    let task = if capture {
+        let root = paths::home().join("desktop-notes");
+        std::fs::create_dir_all(&root).map_err(|e| HarnessError::new(e.to_string()))?;
+        tasks::create(&root, Some(&root), title, "", "", None, true, &[], &[], &[], Some(false))?
+    } else {
+        let id = field("task");
+        if !matches!(field("action"), "checkpoint" | "compact") || !id.starts_with("T-") || id.contains(['/', '\\']) {
+            bail!("Expected a task id.");
+        }
+        let task = tasks::load(id)?;
+        if task.id != id || !tasks::OPEN_STATES.contains(&task.state.as_str()) {
+            bail!("Select an open task.");
+        }
+        task
+    };
+    if field("action") == "compact" {
+        let project = Project::new(&task.root);
+        let brief = brief::compact_preview(&project, &task)?;
+        return Ok(serde_json::json!({"task":task.id,"path":handoff::path_for(&task),"brief":brief}));
+    }
+    if !message.is_empty() || !next.is_empty() {
+        let note = if message.is_empty() { &task.title } else { message };
+        handoff::checkpoint_with_next(&task, note, (!next.is_empty()).then_some(next))?;
+    }
+    if capture || input.get("project").is_some() || input.get("personal").is_some() {
+        let file = paths::home().join("desktop-focus").join(format!("{}.json", task.id));
+        let mut focus = util::read_json(&file)?.unwrap_or_else(|| serde_json::json!({}));
+        if input.get("project").is_some() {
+            focus["project"] = Value::String(project.to_owned());
+        }
+        if input.get("commitment").is_some() {
+            focus["commitment"] = Value::String(commitment.to_owned());
+        }
+        if !next.is_empty() {
+            focus["next"] = Value::String(next.to_owned());
+        }
+        if !message.is_empty() {
+            focus["conclusion"] = Value::String(message.to_owned());
+        }
+        if let Some(value) = input["personal"].as_bool().or(capture.then_some(true)) {
+            focus["personal"] = Value::Bool(value);
+        }
+        util::write_json(&file, &focus, util::DEFAULT_MODE)?;
+    }
+    Ok(serde_json::json!({"task":task.id}))
+}
+
 /// The one way a command lines up the three times the clock reads off a task record.
 fn times_of(task: &Task) -> Option<clock::Times<'_>> {
     Some(clock::Times {

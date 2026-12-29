@@ -1940,7 +1940,7 @@ pub fn purge(day_dirs: &[(PathBuf, u64)]) -> Result<u64> {
             .collect();
         let _ = fs::remove_dir_all(day);
         crate::seal::forget(&store, &ids)?;
-        freed += size;
+        freed += size.saturating_sub(util::dir_size(day)); // only what went
         let index = store.join("index.jsonl");
         if index.is_file() {
             let _guard = util::locked(&index, util::LOCK_TIMEOUT)?;

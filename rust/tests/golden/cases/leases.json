@@ -355,6 +355,123 @@
           ]
         }
       ]
+    },
+    {
+      "id": "leases/gc-adds-up-what-it-gives-back",
+      "steps": [
+        {
+          "sh": "mkdir -p $ROOT/tmp/cache/deep && head -c 2048 /dev/zero > $ROOT/tmp/cache/deep/data"
+        },
+        {
+          "argv": [
+            "lease",
+            "add",
+            "path",
+            "$ROOT/tmp/cache"
+          ]
+        },
+        {
+          "argv": [
+            "lease",
+            "add",
+            "path",
+            "$ROOT/tmp/cache/deep"
+          ],
+          "now": "2026-12-18T10:00:01Z"
+        },
+        {
+          "argv": [
+            "lease",
+            "add",
+            "path",
+            "$ROOT/user-home"
+          ],
+          "now": "2026-12-18T10:00:02Z"
+        },
+        {
+          "argv": [
+            "gc",
+            "--release-all",
+            "--dry-run"
+          ],
+          "now": "2026-12-18T10:00:03Z"
+        },
+        {
+          "argv": [
+            "gc",
+            "--release-all"
+          ],
+          "now": "2026-12-18T10:00:03Z"
+        }
+      ]
+    },
+    {
+      "id": "leases/gc-says-what-it-could-not-measure",
+      "steps": [
+        {
+          "argv": [
+            "lease",
+            "add",
+            "other",
+            "database",
+            "--cleanup",
+            "true"
+          ]
+        },
+        {
+          "argv": [
+            "gc",
+            "--release-all",
+            "--dry-run"
+          ],
+          "now": "2026-12-18T10:00:01Z"
+        },
+        {
+          "argv": [
+            "gc",
+            "--release-all"
+          ],
+          "now": "2026-12-18T10:00:01Z"
+        },
+        {
+          "sh": "mkdir -p $ROOT/tmp && head -c 2048 /dev/zero > $ROOT/tmp/data"
+        },
+        {
+          "argv": [
+            "lease",
+            "add",
+            "other",
+            "database",
+            "--cleanup",
+            "true"
+          ],
+          "now": "2026-12-18T10:00:02Z"
+        },
+        {
+          "argv": [
+            "lease",
+            "add",
+            "path",
+            "$ROOT/tmp/data"
+          ],
+          "now": "2026-12-18T10:00:03Z"
+        },
+        {
+          "argv": [
+            "gc",
+            "--release-all",
+            "--dry-run"
+          ],
+          "now": "2026-12-18T10:00:04Z"
+        },
+        {
+          "argv": [
+            "gc",
+            "--release-all"
+          ],
+          "now": "2026-12-18T10:00:04Z"
+        }
+      ]
     }
   ]
 }

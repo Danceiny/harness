@@ -695,5 +695,29 @@ fn a_named_service_is_reached_by_named_members_only() {
     ada.does(&["team", "remove", "@bob"]);
     let state = State::load(&bob.home()).unwrap();
     assert!(node::hub(&state, "fetch", Value::Null).is_err());
-    assert_eq!(fetch(&bob), "");
+    // A removed machine reaches nothing, and which way it learns that is a race this test does not
+    // own: the hub refuses it, and once the removal reaches its own copy of the roster `team use`
+    // refuses before opening a port at all. Either way is the property this test is named for; only
+    // reaching the service is a failure.
+    let local = port();
+    // The human path, as `fetch` uses: `told` would be refused for being an agent's shell, which
+    // says nothing about the roster.
+    let (said, code) = bob.human(&["team", "use", "@ada/web", "--port", &local.to_string()]);
+    if code == Some(0) {
+        until("the forward", || {
+            TcpStream::connect(("127.0.0.1", local)).is_ok()
+        });
+        let mut stream = TcpStream::connect(("127.0.0.1", local)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut text = String::new();
+        let _ = stream.read_to_string(&mut text);
+        assert_eq!(text, "", "a removed member still read the service");
+    } else {
+        assert!(
+            said.contains("no longer on the roster"),
+            "a removed member was refused for some other reason: {said}"
+        );
+    }
 }

@@ -18,6 +18,8 @@ use regex::Regex;
 
 use crate::bail;
 use crate::config::{self, ProjectConfig};
+use crate::gitdir::{self, Repository};
+use crate::layerfs;
 use crate::util::{self, HarnessError, Result};
 
 pub const PROJECT_DIR: &str = ".harness";
@@ -146,6 +148,20 @@ impl Project {
 
     /// ``owner-repo`` from the origin URL, else the directory name — or the name the contract remembers.
     pub fn id(&self) -> String {
+        let given = self.given_id();
+        if !given.is_empty() {
+            return given;
+        }
+        match derived_id(&self.root) {
+            // `derived_id` keeps what it derived in the one cache there is, so asking again costs
+            // no git: there is nothing to keep on the handle as well.
+            Ok(id) => id,
+            Err(_) => id_of("", &self.root), // not kept: git may say it the next time
+        }
+    }
+
+    /// The id somebody gave this project; empty when it goes by its origin.
+    fn given_id(&self) -> String {
         if let Some(id) = &self.id_override {
             if !id.is_empty() {
                 return id.clone();
@@ -159,11 +175,18 @@ impl Project {
             // The file that names the project cannot be read: keep the name it had when it last could.
             configured = crate::contract::remembered_id(self);
         }
-        if configured.is_empty() {
-            derived_id(&self.root)
-        } else {
-            configured
+        configured
+    }
+
+    /// An error when it cannot be told which checkout this is, or what project: whatever is kept for it is
+    /// found by those two names. Whoever writes there asks this first, since [`place`], [`checkout`] and
+    /// [`Project::id`] always answer.
+    pub fn settled(&self) -> Result<()> {
+        settled(&self.root)?;
+        if self.given_id().is_empty() {
+            derived_id(&self.root)?;
         }
+        Ok(())
     }
 
     /// ``path`` as a workspace-relative POSIX string when it is inside the workspace.
@@ -184,18 +207,19 @@ fn derived_ids() -> &'static Mutex<HashMap<PathBuf, String>> {
 /// [`derive_project_id`], asked once a repository for as long as the process lives. Deriving an id
 /// starts a `git config` process, which takes seconds on a large repository, and a command asks for
 /// the same repository's id once an evidence lookup — hundreds of times over the tasks that share one
-/// checkout. A repository's origin does not move while a command runs.
-fn derived_id(root: &Path) -> String {
+/// checkout. A repository's origin does not move while a command runs. An error when git does not say
+/// what it is; that is not kept.
+fn derived_id(root: &Path) -> Result<String> {
     if let Ok(cache) = derived_ids().lock() {
         if let Some(found) = cache.get(root) {
-            return found.clone();
+            return Ok(found.clone());
         }
     }
-    let derived = derive_project_id(root);
+    let derived = id_of(&gitdir::origin(root)?, root);
     if let Ok(mut cache) = derived_ids().lock() {
         cache.insert(root.to_path_buf(), derived.clone());
     }
-    derived
+    Ok(derived)
 }
 
 /// Forget what was derived from the repositories themselves: [`derived_ids`] is the only cache of a
@@ -214,14 +238,17 @@ pub fn forget_derived() {
 
 /// ``owner-repo`` from the origin URL, else the LayerFS project's name, else the directory name.
 pub fn derive_project_id(root: &Path) -> String {
+    id_of(&gitdir::origin(root).unwrap_or_default(), root)
+}
+
+fn id_of(origin: &str, root: &Path) -> String {
     static ORIGIN: OnceLock<Regex> = OnceLock::new();
-    let (code, url, _) = util::git_ask(root, &["config", "--get", "remote.origin.url"]);
-    if code == 0 && !url.is_empty() {
+    if !origin.is_empty() {
         let found = ORIGIN
             .get_or_init(|| {
                 Regex::new(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$").expect("origin url pattern")
             })
-            .captures(&url);
+            .captures(origin);
         if let Some(found) = found {
             return util::slugify(&format!("{}-{}", &found[1], &found[2]), 60);
         }
@@ -245,21 +272,39 @@ pub fn derive_project_id(root: &Path) -> String {
 /// What this engineer remembers about a project (standing grants, the accepted contract) is tied to the
 /// place, so a repository cannot inherit it by copying a file that names another project.
 pub fn place(root: &Path) -> String {
-    static PLACES: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    let key = root.to_string_lossy().into_owned();
-    let places = PLACES.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut places = places
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    places
-        .entry(key)
-        .or_insert_with_key(|key| {
-            let dir = Path::new(key);
-            let anchor =
-                util::git_dirs(dir).map_or_else(|| dir.to_path_buf(), |(common, _)| common);
-            anchor_digest(&anchor, crate::layerfs::place)
-        })
-        .clone()
+    static PLACES: Names = OnceLock::new();
+    named(&PLACES, root, "place", |found| found.common, layerfs::place)
+}
+
+/// An error when it cannot be told which checkout `dir` is in. [`place`] and [`checkout`] answer all the same,
+/// with a name that no checkout has.
+pub fn settled(dir: &Path) -> Result<()> {
+    gitdir::of(dir).map(|_| ())
+}
+
+/// The names given so far. A command asks for the same few again and again.
+type Names = OnceLock<Mutex<HashMap<PathBuf, String>>>;
+
+/// The digest that names `root` after the `part` of its repository, or after its own path outside any.
+fn named(
+    names: &Names,
+    root: &Path,
+    kind: &str,
+    part: fn(Repository) -> PathBuf,
+    layer: fn(&Path) -> Option<String>,
+) -> String {
+    let names = names.get_or_init(Default::default).lock();
+    let mut names = names.unwrap_or_else(|poisoned| poisoned.into_inner());
+    if let Some(name) = names.get(root) {
+        return name.clone();
+    }
+    let Ok(found) = gitdir::of(root) else {
+        // No checkout has this name, so nothing on record passes for this one's; the next call looks again.
+        return util::digest(&format!("unknown {kind}\0{}", root.display()), 8);
+    };
+    let name = anchor_digest(&found.map_or_else(|| root.to_path_buf(), part), layer);
+    names.insert(root.to_path_buf(), name.clone());
+    name
 }
 
 /// The digest that names `anchor`: its LayerFS name when it lies in a Workspace, else its path.
@@ -278,20 +323,14 @@ fn anchor_digest(anchor: &Path, name: fn(&Path) -> Option<String>) -> String {
 /// engineer home and the same [`place`]. A directory outside any repository is its own checkout,
 /// identified by its path. In a LayerFS Workspace the Branch is the checkout, not the path it is mounted at.
 pub fn checkout(root: &Path) -> String {
-    static CHECKOUTS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    let key = root.to_string_lossy().into_owned();
-    let checkouts = CHECKOUTS.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut checkouts = checkouts
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    checkouts
-        .entry(key)
-        .or_insert_with_key(|key| {
-            let dir = Path::new(key);
-            let anchor = util::git_dirs(dir).map_or_else(|| dir.to_path_buf(), |(_, own)| own);
-            anchor_digest(&anchor, crate::layerfs::checkout)
-        })
-        .clone()
+    static CHECKOUTS: Names = OnceLock::new();
+    named(
+        &CHECKOUTS,
+        root,
+        "checkout",
+        |found| found.own,
+        layerfs::checkout,
+    )
 }
 
 /// The worktree whose checkout digest is `id`: the pinned root itself when it matches, else

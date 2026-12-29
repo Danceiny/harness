@@ -178,7 +178,7 @@ impl Project {
 /// ``owner-repo`` from the origin URL, else the LayerFS project's name, else the directory name.
 pub fn derive_project_id(root: &Path) -> String {
     static ORIGIN: OnceLock<Regex> = OnceLock::new();
-    let (code, url, _) = util::git(root, &["config", "--get", "remote.origin.url"]);
+    let (code, url, _) = util::git_ask(root, &["config", "--get", "remote.origin.url"]);
     if code == 0 && !url.is_empty() {
         let found = ORIGIN
             .get_or_init(|| {
@@ -218,27 +218,9 @@ pub fn place(root: &Path) -> String {
         .entry(key)
         .or_insert_with_key(|key| {
             let dir = Path::new(key);
-            let anchor = git_dirs(dir).map_or_else(|| dir.to_path_buf(), |(common, _)| common);
+            let anchor =
+                util::git_dirs(dir).map_or_else(|| dir.to_path_buf(), |(common, _)| common);
             anchor_digest(&anchor, crate::layerfs::place)
-        })
-        .clone()
-}
-
-/// The repository's common directory and this checkout's own, in one question: a hook asks for both, and
-/// starting git is most of what it costs. None outside a repository.
-fn git_dirs(root: &Path) -> Option<(PathBuf, PathBuf)> {
-    type Dirs = Option<(PathBuf, PathBuf)>;
-    static DIRS: OnceLock<Mutex<HashMap<PathBuf, Dirs>>> = OnceLock::new();
-    let dirs = DIRS.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut dirs = dirs.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    dirs.entry(root.to_path_buf())
-        .or_insert_with_key(|root| {
-            let (code, out, _) = util::git(
-                root,
-                &["rev-parse", "--git-common-dir", "--absolute-git-dir"],
-            );
-            let (common, own) = out.split_once('\n').filter(|_| code == 0)?;
-            Some((root.join(common), root.join(own))) // `join` keeps an absolute path as it is
         })
         .clone()
 }
@@ -269,7 +251,7 @@ pub fn checkout(root: &Path) -> String {
         .entry(key)
         .or_insert_with_key(|key| {
             let dir = Path::new(key);
-            let anchor = git_dirs(dir).map_or_else(|| dir.to_path_buf(), |(_, own)| own);
+            let anchor = util::git_dirs(dir).map_or_else(|| dir.to_path_buf(), |(_, own)| own);
             anchor_digest(&anchor, crate::layerfs::checkout)
         })
         .clone()

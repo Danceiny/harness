@@ -258,8 +258,7 @@ fn unseen_in(workspace: &str, mount: &Path, root: &Path, state: &str) -> Result<
     let Some(commit) = text(&status, "commit") else {
         bail!("`layerfs workspace status {workspace}` named no Commit");
     };
-    let (code, top, _) = util::git(root, &["rev-parse", "--show-toplevel"]);
-    let repository = (code == 0).then(|| util::realpath(Path::new(&top)));
+    let repository = util::git_toplevel(root).map(|top| util::realpath(&top));
     let own = (!state.is_empty()).then(|| util::realpath(root).join(state));
     let mut asked = String::new();
     let mut rows = Vec::new();

@@ -500,7 +500,7 @@ echo '{"summary":"available"}'"#,
         assert!(handle(&dir, &call).is_err());
         call["request"] = json!({"op":"team.list","project":"elsewhere"});
         assert!(handle(&dir, &call).is_err());
-        script("exec sleep 5");
+        script("exec sleep 600");
         assert!(exchange(&dir, &program, vec![], Duration::from_millis(50)).is_err());
     }
 }

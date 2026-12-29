@@ -29,7 +29,10 @@ export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
    than that says.
 3. **Every behaviour has a test.** A Rust test builds its own scratch home (`testutil::Home`); the installer's
    tests give it a home, a `HARNESS_HOME` and a bin directory of its own (`tests/installer.sh`). None may touch
-   the real `~/.harness`, the real agent-tool settings or the network.
+   the real `~/.harness`, the real agent-tool settings or the network, nor read the git configuration of whoever
+   runs it: what starts git gets `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`, and `make verify`
+   names every git that went without. A time limit in a test is there to end what hangs. When a slow machine can
+   turn it red, wait for what has to happen instead.
 4. **A test that fails is telling you about the product.** Fix the product; do not weaken the test. When the
    product changed on purpose and a recorded session differs, make what the binary printed the recording
    (`HARNESS_GOLDEN_ACCEPT=<case id>`) and read the diff before you commit it.

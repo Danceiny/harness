@@ -30,6 +30,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 SCHEMA = "harness.eco02.drill/v1"
 CLOCK = "2026-12-22T11:11:00Z"
+# Ends a step that hangs. A busy machine is not one: there a step that works has taken over two minutes.
+HANG_SECONDS = 600
 TOOLS = {
     "gemini": {"harness_id": "gemini-cli", "binary": "gemini", "version": "0.74.1", "title": "Gemini CLI"},
     "opencode": {"harness_id": "opencode", "binary": "opencode", "version": "2.6.5", "title": "OpenCode"},
@@ -107,7 +109,7 @@ def selected_git():
     try:
         path = subprocess.check_output(
             ["/usr/bin/xcrun", "--find", "git"], text=True,
-            stderr=subprocess.DEVNULL, timeout=120,
+            stderr=subprocess.DEVNULL, timeout=HANG_SECONDS,
         ).strip()
     except (OSError, subprocess.SubprocessError):
         return None
@@ -146,12 +148,13 @@ class Rehearsal:
             "PYTHONDONTWRITEBYTECODE": "1",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_TEMPLATE_DIR": "",  # without git's sample hooks: files to write, copy and delete
         }
         if extra:
             env.update({k: v for k, v in extra.items() if v is not None})
         return env
 
-    def raw(self, argv, env, cwd: Path, stdin_text: str | None = None, timeout: int = 120) -> dict:
+    def raw(self, argv, env, cwd: Path, stdin_text: str | None = None, timeout: int = HANG_SECONDS) -> dict:
         started = time.perf_counter()
         proc = subprocess.run(
             argv,
@@ -198,7 +201,8 @@ class Rehearsal:
     def git(self, *args) -> dict:
         return self.raw(
             ["git", *args],
-            {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"},
+            {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+             "GIT_TEMPLATE_DIR": ""},
             self.repo,
         )
 
@@ -216,11 +220,14 @@ class Rehearsal:
             d.mkdir(parents=True, exist_ok=True)
         git = selected_git()
         if git:
+            # Git looks for its parts beside the directory it was started from, so they are linked too. Not a
+            # script that starts it: that is a shell for every git.
             for directory in (self.bin, self.bin_no_adapter):
-                # Symlinks break Git's runtime-relative git-core lookup on macOS.
-                shim = directory / "git"
-                shim.write_text(f'#!/bin/sh\nexec {shlex.quote(git)} "$@"\n')
-                shim.chmod(0o755)
+                (directory / "git").symlink_to(git)
+                for part in ("libexec", "share"):
+                    beside = Path(git).parent.parent / part
+                    if beside.exists() and not (directory.parent / part).exists():
+                        (directory.parent / part).symlink_to(beside)
         adapter = self.bin / "agent-hooks"
         adapter.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(self.adapter))} "$@"\n')
         adapter.chmod(0o755)

@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use harness::util::HANGS;
+
 const HARNESS: &str = env!("CARGO_BIN_EXE_harness");
 
 /// An agent tool as harness sees one: a process that is no shell, above the hooks and the commands. It
@@ -22,6 +24,7 @@ fn agent(dir: &Path, script: &str) -> Output {
         .args(["-c", script])
         .current_dir(dir.join("repo"))
         .env_clear()
+        .env("HARNESS_PATIENCE", "600")
         .env("PATH", std::env::var("PATH").unwrap())
         .env("HOME", dir.join("user"))
         .env("HARNESS_HOME", dir.join("home"))
@@ -75,7 +78,7 @@ fn running(dir: &Path) -> bool {
 }
 
 fn given_back(dir: &Path) -> bool {
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + HANGS;
     while Instant::now() < until {
         if !running(dir) && !dir.join("side").exists() {
             return true;
@@ -87,7 +90,7 @@ fn given_back(dir: &Path) -> bool {
 
 /// The process that gives things back works in the background and may still be writing down what it did.
 fn clear(dir: &Path) {
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + HANGS;
     while let Err(error) = std::fs::remove_dir_all(dir) {
         assert!(Instant::now() < until, "{}: {error}", dir.display());
         std::thread::sleep(Duration::from_millis(50));
@@ -160,7 +163,7 @@ fn what_compose_started_in_a_session_is_given_back_and_what_was_there_before_sta
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(said.contains(&format!("container {}", &new[..12])), "{said}");
     assert!(said.contains("whether the 1 other container(s) of that compose project are this session's"), "{said}");
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + HANGS;
     while !bin.join("removed").exists() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));
     }

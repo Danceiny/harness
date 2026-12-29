@@ -5491,7 +5491,7 @@ mod command_tests {
         let mut sandbox = Sandbox::new("gates-gc-proc-");
         let task = sandbox.new_task("Run a dev server", &["x"]);
         let mut server = std::process::Command::new("sleep")
-            .arg("300")
+            .arg("3600")
             .spawn()
             .expect("spawn the dev server");
         sandbox
@@ -5510,10 +5510,8 @@ mod command_tests {
             )
             .says("holds process");
         sandbox.ok("gc", &["gc", "--task", &task.id]).says("released");
-        for _ in 0..100 {
-            if server.try_wait().unwrap().is_some() {
-                break;
-            }
+        let until = std::time::Instant::now() + util::HANGS;
+        while server.try_wait().unwrap().is_none() && std::time::Instant::now() < until {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
         assert!(

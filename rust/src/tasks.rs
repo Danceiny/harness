@@ -12034,6 +12034,7 @@ mod tests {
         let (_home, root, log) = sandbox_of_parts("tasks-parts-whole-");
         assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
         // Something outside the tree breaks the gate; the tree is the same.
+        std::fs::create_dir_all(root.join(".git/info")).unwrap();
         std::fs::write(root.join(".git/info/exclude"), "whole.red\n").unwrap();
         std::fs::write(root.join("whole.red"), "").unwrap();
         assert_eq!(verified(&root, &log, false), pair("pass", ""));
@@ -12100,7 +12101,7 @@ mod tests {
             &config,
             contents.replace(
                 "echo whole",
-                "if test -f ../stall; then sleep 5; fi; echo whole",
+                "if test -f ../stall; then sleep 600; fi; echo whole",
             ),
         )
         .unwrap();
@@ -13654,7 +13655,7 @@ mod tests {
     }
 
     fn wait_for_file(path: &Path) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + util::HANGS;
         while !path.is_file() {
             if std::time::Instant::now() > deadline {
                 panic!("{} did not appear", path.display());
@@ -13762,7 +13763,8 @@ mod tests {
             return;
         }
 
-        let (_home, root) = sandbox("tasks-focus-lock-");
+        let (home, root) = sandbox("tasks-focus-lock-");
+        let _limits = testutil::in_time_only(home.env());
         let task = new_task(&root, "Focus lock", NewTask::default());
         let other = new_task(
             &root,

@@ -80,6 +80,7 @@ class Seat:
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": str(self.user_home),
             "HARNESS_HOME": str(self.home),
+            "HARNESS_PATIENCE": "600",  # no limit on git or a lock is a claim about this machine
             "LANG": "en_US.UTF-8",
             "TZ": "UTC",
             "GIT_CONFIG_NOSYSTEM": "1",

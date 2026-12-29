@@ -1080,6 +1080,8 @@ fn the_taste_render_tests_hold() {
         .arg(&script)
         .current_dir(root())
         .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("python3 runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -1147,6 +1149,7 @@ fn the_taste_render_replay_runs_end_to_end() {
     cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
     cmd.env("PYTHONDONTWRITEBYTECODE", "1");
     cmd.env("PYTHON", &python);
+    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
     let output = cmd.output().expect("sh runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);

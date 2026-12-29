@@ -38,6 +38,7 @@ mod distillation;
 mod disk_budget;
 pub mod doctor;
 mod github_sync;
+pub mod governance;
 pub mod economics;
 pub mod environments;
 pub mod evolve;

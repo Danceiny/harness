@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { client, error } from './cli.mjs'
 
 const commands = new Set([
-  'board','handoff','evidence','impact','team','accept','continue_task','decide','setup_approvals',
+  'board','handoff','evidence','impact','govern','team','accept','continue_task','decide','setup_approvals',
   'check_merge','orca_chats','orca_read','orca_send'
 ])
 

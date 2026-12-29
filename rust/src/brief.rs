@@ -664,6 +664,7 @@ fn render_default_brief(
             body.push(format!("  Next: {}", step));
         }
         body.push(format!("  {}", crate::asks::line(&task.id, Some(moment))?));
+        body.extend(crate::governance::brief(task, limit));
         for reminder in reminders {
             body.push(format!("  {}", reminder));
         }
@@ -968,6 +969,7 @@ fn render_trimmed_brief(
             must.push(format!("  Next: {}", step));
         }
         must.push(format!("  {}", authorization_line(project, limit)?));
+        optional.extend(crate::governance::brief(task, limit));
         if task.state == "blocked" {
             if let Some(blocked) = &task.blocked {
                 let rec = if blocked.recommend.is_empty() {

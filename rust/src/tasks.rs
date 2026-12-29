@@ -1364,6 +1364,7 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
     let path = task_dir(&task.id).join(TASK_FILE);
     let baseline = task.loaded.clone();
     let merged = {
+        let _activation = crate::governance::activating(task)?;
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
         let disk_record = util::read_json(&path)?;
         if task.state == "done" && baseline.as_ref().is_some_and(|old| old["state"] != "done")
@@ -1393,6 +1394,7 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
     *task = serde_json::from_value(merged.clone())
         .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
     task.loaded = Some(merged);
+    crate::governance::event(&task.id);
     handoff::refresh(task)?;
     crate::plan::refresh_progress(task)?;
     index(task);
@@ -2483,7 +2485,7 @@ pub fn waiting_for(task: &Task, all: &[Task]) -> Vec<String> {
 /// Whether every task `task` needs is done: a waiting fork is not offered by the queue or the board's
 /// next pick until its dependencies are finished.
 pub fn is_ready(task: &Task, all: &[Task]) -> bool {
-    waiting_for(task, all).is_empty()
+    waiting_for(task, all).is_empty() && crate::governance::offered(task, all)
 }
 
 /// Bind a fork to the checkout at `root`: its root, branch, baseline and checkout digest move
@@ -4693,6 +4695,7 @@ pub fn focus(task: &mut Task, reopen: &str) -> Result<()> {
 /// was in hand there is paused, not forgotten. Every other checkout keeps its own focus and its
 /// own task in hand.
 pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
+    crate::governance::admit(&task.id)?;
     paths::settled(root)?;
     paths::settled(Path::new(&task.root))?;
     if task.state == "done" || (matches!(task.state.as_str(), "cancelled" | "integrated") && reopen.is_empty()) {

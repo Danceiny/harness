@@ -1988,6 +1988,15 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![text("name", "the new pack id, lower-case with dashes")],
         );
 
+        entry(
+            &mut all,
+            "govern",
+            "Local tasks and history: overview, enable, pause, tick, watch, scan, review, undo, history-*, retention-*.",
+            false,
+            vec![opt("request", "JSON object, or - for standard input"), flag("json", "compact JSON")],
+            vec![text("action", "use guide for actions and request formats")],
+        );
+
         // --- sessions ---
         let agents = || append("agent", "NAME", "only this tool's (repeatable): claude, codex, qoder, trae, workbuddy, cursor, dsh, zcode, grok, hermes");
         entry(&mut all, "session", "The past sessions of the agent tools on this machine.", true, vec![], vec![]);
@@ -4096,6 +4105,7 @@ Think and delegate
   formal       TLA+/TLC skeleton: init · check
 
 Remember
+  govern       shared task execution and local history: guide · overview · scan · review · undo
   session      the tools' past sessions on this machine: import · list · show · forget
   memory       add · list · show · rm · search · auto · candidates · confirm · drop
   mcp          serve: the brief and memory for a tool that speaks MCP

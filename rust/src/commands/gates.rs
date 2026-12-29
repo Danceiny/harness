@@ -4097,7 +4097,15 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
             message
         ));
     }
-    if !expired.is_empty() {
+    // Governance owns both sides of the same snapshot, even while background work is paused.
+    // Reclaim leases and interrupted writes as usual, without spending a pending approval.
+    if (!expired.is_empty() || !sessions.is_empty()) && crate::governance::enabled() {
+        say(&format!(
+            "KEPT {} expired evidence day(s) and {} old session record(s) for review: harness govern retention-preview",
+            expired.len(), sessions.len()
+        ));
+        sessions.clear();
+    } else if !expired.is_empty() {
         let size: u64 = expired.iter().map(|(_path, bytes)| *bytes).sum();
         let days = config::load_engineer()?.retention.evidence_days;
         if args.flag("dry_run") {
@@ -5823,6 +5831,41 @@ mod command_tests {
             leases::all_leases(None, "").unwrap().len() == 1,
             "gc invented a lease for what it only looked at"
         );
+    }
+
+    #[test]
+    fn gc_leaves_expired_evidence_for_governance_even_when_paused() {
+        let mut sandbox = Sandbox::new("gates-gc-govern-");
+        sandbox.at("2026-01-01T00:00:00Z");
+        sandbox.ok("verify", &["verify"]).says("PASS");
+        sandbox.human("govern", &["enable"]).ends_with("govern enable", EXIT_OK);
+        sandbox.human("govern", &["pause"]).ends_with("govern pause", EXIT_OK);
+        sandbox.at("2027-01-01T00:00:00Z");
+        for option in [&["--dry-run"][..], &["--all"], &[]] {
+            sandbox.ok("gc", option).says("retention-preview");
+            assert_eq!(evidence::expired(Some("demo")).unwrap().len(), 1);
+        }
+    }
+
+    #[test]
+    fn governance_archives_only_private_snapshots_and_restores_their_bytes() {
+        let mut sandbox = Sandbox::new("gates-govern-archive-");
+        sandbox.human("govern", &["enable"]).ends_with("govern enable", EXIT_OK);
+        let host = sandbox.tree.path().join("original.jsonl");
+        let sessions = paths::evidence_dir("demo").join("2001-01-01/sessions");
+        fs::create_dir_all(&sessions).unwrap();
+        let copy = sessions.join("copy.jsonl");
+        let linked = sessions.join("linked.jsonl");
+        let content = b"{}\n".repeat(500);
+        fs::write(&host, &content).unwrap();
+        fs::write(&copy, &content).unwrap();
+        fs::hard_link(&host, &linked).unwrap();
+        sandbox.ok("govern", &["retention-archive", "--json"]).says("archived");
+        assert!(copy.with_extension("jsonl.gz").is_file() && !copy.exists());
+        assert!(linked.is_file());
+        sandbox.ok("govern", &["retention-restore"]).says("restored");
+        assert_eq!(fs::read(copy).unwrap(), content);
+        assert_eq!(fs::read(host).unwrap(), content);
     }
 
     #[test]

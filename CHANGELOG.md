@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Share execution and preserve separate acceptance.** Opt in with `harness govern enable`. <!-- cli feature task-governance -->
+  [Local governance](docs/governance.md) indexes past sessions in batches, records missed requests outside the queue
+  and keeps summaries and reusable methods tied to their sources. Inspect and undo individual decisions.
+  Expired evidence requires a separate, revision-bound decision before deletion.
+
+- **Review local governance in the workbench.** See why tasks were grouped, undo a decision, inspect evidence <!-- desktop feature governance-workbench -->
+  retention or deliberately move a historical request into the queue. Desktop and Orca use the same local records.
 
 ## [0.2.19] - 2026-12-29
 - **A worktree made earlier in the same second as your last message is no longer taken for the session's.** <!-- cli fix worktree-same-second -->

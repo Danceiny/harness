@@ -29,7 +29,7 @@ function install(source: boolean) {
 const replay = demo.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll("'", "'\\''")
 // The tagged CLI predates the structured team command. Install only the CLI
 // into a private prefix so a user's global binary and integrations stay intact.
-const workbenchRevision = '6553f77a946abf75987e2c20dd9cf1d062253c32'
+const workbenchRevision = '3936830aede2856afe397f62a6282ffa6f402dbf'
 export const commands = {
   workbench: shell([
     'cd "$HOME"',

@@ -3002,3 +3002,126 @@ fn codex_reads_too_with_its_tools_and_the_persons_servers_off_and_any_other_runn
         "and nothing was started"
     );
 }
+
+#[test]
+fn governance_shares_execution_not_acceptance_and_keeps_history_off_the_queue() {
+    let mut world = World::new("governance");
+    with_a_person(&world);
+    let words = "Please audit the outstanding statements";
+    let source = world.claude(
+        &format!(".claude/projects/-work-atlas/{CLAUDE}.jsonl"),
+        &world.repo(),
+        words,
+    );
+    let original = fs::read(&source).unwrap();
+    assert_ne!(world.told(&["govern", "enable"]).1, Some(0));
+    let (said, code) = as_person(&mut world, &["govern", "enable"]);
+    assert_eq!(code, Some(0), "{said}");
+    let govern = |action: &str, request: Value| -> Value {
+        let (said, code) = world.told_at(
+            &world.repo(),
+            &["govern", action, "--json", "--request", "-"],
+            &request.to_string(),
+        );
+        assert_eq!(code, Some(0), "{action}: {said}");
+        serde_json::from_str(&said).unwrap_or_else(|_| panic!("{said}"))
+    };
+    let create = |title: &str| -> String {
+        let said = world.run(&[
+            "task",
+            "new",
+            title,
+            "--no-focus",
+            "--dod",
+            title,
+            "--due",
+            "1d",
+        ]);
+        said.split(|c: char| "()\n ".contains(c))
+            .find(|s| s.starts_with("T-demo-"))
+            .unwrap_or_else(|| panic!("{said}"))
+            .to_string()
+    };
+    let a = create("Round invoice amount");
+    let b = create("Round the same amount");
+    let group = json!([a, b]);
+    let batch = govern("tick", json!({}));
+    assert_eq!(batch["history_pending"], 1, "{batch}");
+    let row = govern("history-list", json!({"pending":true}))["sources"][0].clone();
+    let page = govern("history-read", row.clone());
+    let decision = json!({"session":row["session"],"version":row["version"],"receipts":[page["receipt"]],
+        "items":[{"turn":1,"quote":words,"title":"Audit statements","reason":"The original request still stands."}]});
+    govern("history-review", decision.clone());
+    govern("history-review", decision);
+    let overview = govern("overview", json!({}));
+    let item = &overview["history"]["backlog"][0];
+    assert_eq!(
+        overview["history"]["backlog"].as_array().unwrap().len(),
+        1,
+        "{overview}"
+    );
+    assert_eq!(overview["stats"]["tasks"], 2);
+    assert!(!world.run(&["board", "--json"]).contains("Audit statements"));
+    assert_ne!(
+        world
+            .told(&["task", "focus", item["id"].as_str().unwrap()])
+            .1,
+        Some(0)
+    );
+    assert_ne!(
+        world
+            .told(&["govern", "history-promote", "--request", &item.to_string()])
+            .1,
+        Some(0)
+    );
+    let scan = govern("scan", json!({"tasks":group}));
+    let proposal = json!({"kind":"merge","reason":"Single rounding change, independent evidence","tasks":group,"versions":scan["versions"]});
+    let merged = govern("review", proposal.clone());
+    assert_eq!(merged["kind"], "merge", "{merged}");
+    assert_eq!(merged, govern("review", proposal));
+    std::thread::scope(|s| {
+        let first = s.spawn(|| world.told(&["task", "focus", &a]));
+        let second = s.spawn(|| world.told(&["task", "focus", &b]));
+        let (said, status) = first.join().unwrap();
+        assert_eq!(status, Some(0), "{said}");
+        assert_ne!(second.join().unwrap().1, Some(0));
+    });
+    for agent in ["claude", "codex"] {
+        let payload = json!({"session_id":format!("test-{agent}"),"source":"compact","cwd":world.repo(),"hook_event_name":"SessionStart"});
+        let (said, _) = world.told_at(
+            &world.repo(),
+            &["hook", "session-start", "--agent", agent],
+            &payload.to_string(),
+        );
+        assert!(
+            said.contains(merged["id"].as_str().unwrap()),
+            "{agent}: {said}"
+        );
+        assert!(!said.contains("Audit statements"));
+    }
+    let proof = world.run(&["prove", "--task", &b, "--", "true"]);
+    assert!(proof.contains("E-"), "{proof}");
+    world.run(&[
+        "checkpoint",
+        "--task",
+        &b,
+        "-m",
+        "new material under the old id",
+    ]);
+    let handoff = world.home().join("tasks").join(&b).join("HANDOFF.md");
+    let before = fs::read(&handoff).unwrap();
+    govern(
+        "undo",
+        json!({"id":merged["id"],"revision":merged["revision"]}),
+    );
+    assert_eq!(fs::read(&handoff).unwrap(), before);
+    assert_eq!(fs::read(source).unwrap(), original);
+    assert_eq!(
+        govern("overview", json!({}))["operations"][0]["active"],
+        false
+    );
+    // Undo removes only governance's restriction. Switching away from A remains a human choice.
+    world.in_her_own_terminal();
+    let (said, status) = as_person(&mut world, &["task", "focus", &b]);
+    assert_eq!(status, Some(0), "{said}");
+}

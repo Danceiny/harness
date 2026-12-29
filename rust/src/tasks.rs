@@ -7237,7 +7237,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         let moved = !task.moves.is_empty();
         let mut held = if moved {
             // In the checkout it came from the project may have had another name.
-            leases::all_leases(None, &task.id)?.into_iter().filter(leases::alive).collect()
+            let seen = leases::Processes::default();
+            leases::all_leases(None, &task.id)?.into_iter().filter(|lease| leases::alive(lease, &seen)).collect()
         } else {
             leases::held_for(&project, &task.id)?
         };

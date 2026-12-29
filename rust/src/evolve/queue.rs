@@ -471,7 +471,12 @@ fn upstream_in_range(
             let mut lines = record.lines();
             let mut parts = lines.next().unwrap_or("").splitn(2, '\t');
             let sha = parts.next().unwrap_or("").trim().to_string();
+            // `%cI` spells UTC `+00:00` on git 2.43 and `Z` on newer git, and an offset other than
+            // UTC sorts by its digits rather than by its instant -- and these strings are compared
+            // with `>` to find the newest. Read the instant and write it the one way this project
+            // writes instants.
             let when = parts.next().unwrap_or("").trim().to_string();
+            let when = util::parse_iso(&when).map(util::iso).unwrap_or(when);
             if sha.is_empty() {
                 continue;
             }

@@ -5,6 +5,13 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **git 对 UTC 有两种拼法，上游遍历现在读时刻而不是拼法。** `evolve::queue` 向 git 要 `%cI` 并原样留着字符串。
+  git 2.43 写成 `2026-12-20T04:00:00+00:00`，新版 git 写成 `…Z`，于是
+  `evolve::queue::tests::the_upstream_walk_reports_a_merge_that_resolved_a_pin`
+  在一台机器上红、在 CI 上绿——在发现它之前那个提交上，本机 2/2 红，CI 绿。比拼法更糟的是：这些字符串
+  用 `>` 比较来找最新的提交，而偏移量是按数字排而不是按时刻排，于是 `04:00+08:00` 会被读成比
+  `04:00+00:00` 更新，实际却早一小时。现在用 `util::parse_iso` 解析、再用 `util::iso` 写回——
+  本项目写时刻的那一种写法——两件事一并解决。
 - **会驱动 journal 写入的测试现在自己持有 home，不会再去弄红别人。**
   `tools::tests::a_declaration_that_the_machine_lacks…` 建的是裸 `TempDir`，而那会让 `HARNESS_HOME`
   停在它原先指的地方——在 `cargo test` 下就是当时持有 `Home` 的那个并发测试。于是它那条 `tool.declare`

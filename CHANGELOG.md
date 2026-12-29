@@ -7,6 +7,22 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **An experiment that installs harness now moves `HOME` as well as `HARNESS_HOME`, and the
+  installer's own test is held to it.** `HARNESS_HOME` moves the engineer home and nothing else: the
+  agent tools are wired under `HOME`, so an install with `HARNESS_HOME` alone writes the real
+  `~/.claude` — eight hooks, a skill and a `CLAUDE.md` section — and harness then refuses to take
+  itself back out, which is the human's to do. `AGENTS.md` prescribed `HARNESS_HOME` alone, and a
+  session that followed it landed in exactly that and could not undo it.
+- **`tests/release-local.sh` reads only its own stub variables, so the gate's `verify` job passes on a runner.** <!-- test release-local-ignores-the-runner -->
+  The fixture's `source_job` fell back to the ambient `GITHUB_REF`, `GITHUB_REF_TYPE`, `GITHUB_REF_NAME`
+  and `GITHUB_SHA`, which GitHub sets on every job. On a runner the extracted `source` job then ran against
+  the runner's real commit and ref inside a sandbox repository that holds neither: `fatal: Not a valid object
+  name <sha>^{commit}`, and the job's fail-fast never named the workflow file the test waits for. The
+  overrides are now `STUB_REF`, `STUB_REF_TYPE`, `STUB_REF_NAME` and `STUB_SHA`, read from nowhere else.
+  - *This is not claiming* the test was wrong about the product. `release.yml` is untouched; what changed is
+    which environment the fixture lets in.
+  - *This is not claiming* it is the only red on `main`. It is the one that makes `verify (Linux)` exit 1
+    on `main` and on every branch taken from it.
 - **Install Harness Desktop v0.0.1 on Mac.** <!-- desktop feature desktop-release-channel -->
   Apple silicon and Intel disk images include the CLI and ship with SHA-256 checksums. Desktop has its own version.
 - **Use the desktop workbench in Orca.** <!-- desktop feature orca-desk -->

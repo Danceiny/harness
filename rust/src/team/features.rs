@@ -12,6 +12,9 @@ use crate::bail;
 use crate::tasks::{self, Task};
 use crate::util::{self, Result};
 
+#[path = "wakeup.rs"]
+pub mod wakeup;
+
 pub const LONGEST_MESSAGE: usize = 4000;
 const SUMMARY_EVERY: i64 = 600;
 
@@ -77,6 +80,8 @@ pub fn take(home: &Path, state: &State, from: &Member, envelope: &Envelope) -> R
 #[serde(default)]
 struct SentAsk {
     to: String,
+    // A new member reusing this name must not wake the old member's task.
+    sign: String,
     message: String,
     at: i64,
 }
@@ -90,7 +95,7 @@ fn ask_key(task: &str, ask: &str) -> String {
 }
 
 pub fn send_ask(home: &Path, task: &str, ask: &Ask, to: &str) -> Result<()> {
-    let to = member(home, to)?.name;
+    let Member { name: to, sign, .. } = member(home, to)?;
     let body = json!({
         "id": ask.id, "task": task, "what": ask.what, "needed_for": ask.needed_for,
         "why": ask.why, "by": ask.by,
@@ -101,6 +106,7 @@ pub fn send_ask(home: &Path, task: &str, ask: &Ask, to: &str) -> Result<()> {
             ask_key(task, &ask.id),
             SentAsk {
                 to,
+                sign,
                 message,
                 at: now(),
             },
@@ -116,6 +122,8 @@ pub fn ask_delivery(home: &Path, task: &str, ask: &str) -> Option<String> {
 }
 
 pub fn withdraw_ask(home: &Path, task: &str, ask: &str) -> Result<()> {
+    // Local cancellation must not wait for a remote member to come online.
+    let _ = wakeup::withdrawn(home, task, ask);
     let all: BTreeMap<String, SentAsk> = load(&asks_path(home))?;
     let Some(sent) = all.get(&ask_key(task, ask)) else {
         return Ok(());
@@ -202,18 +210,24 @@ fn take_reply(home: &Path, from: &Member, envelope: &Envelope) -> Result<()> {
     let body = &envelope.body;
     let (ask, task) = (id_of(body, "id")?, id_of(body, "task")?);
     let all: BTreeMap<String, SentAsk> = load(&asks_path(home))?;
-    match all.get(&ask_key(&task, &ask)) {
-        Some(sent) if sent.to == from.name => {}
-        _ => bail!("team: a reply from somebody who was not asked"),
-    }
+    let sent = all
+        .get(&ask_key(&task, &ask))
+        .filter(|sent| sent.to == from.name && (sent.sign.is_empty() || sent.sign == from.sign))
+        .ok_or_else(|| failed("a reply from somebody who was not asked"))?;
+    let reply = line(&text_of(body, "what"), 300);
     peer_event(
         home,
         from,
         json!({
             "ev": "reply", "id": ask, "task": task,
-            "what": line(&text_of(body, "what"), 300), "at": iso(envelope.at),
+            "what": reply, "at": iso(envelope.at),
         }),
-    )
+    )?;
+    // Pre-upgrade asks have no pinned peer identity. They remain manual.
+    if !sent.sign.is_empty() {
+        wakeup::received(home, &task, &ask, from, &reply)?;
+    }
+    Ok(())
 }
 
 // --- progress ---------------------------------------------------------------------------------------------

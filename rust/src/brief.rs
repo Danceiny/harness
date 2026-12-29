@@ -887,6 +887,12 @@ fn render_default_brief(
 /// task folds the layer line into the level line, a resumed or compacted session drops the
 /// reminder lines (the method, skills and tool lines are already in the session's history), and a
 /// blocked or stalled task keeps its reason and need in the mandatory block.
+/// Desktop previews an explicit task. Opening a preview must not consume a
+/// reminder, recheck waivers or switch the session's focus.
+pub(crate) fn compact_preview(project: &Project, task: &Task) -> Result<String> {
+    render_trimmed_brief(project, "compact", Some(task), &[])
+}
+
 fn render_trimmed_brief(
     project: &Project,
     source: &str,

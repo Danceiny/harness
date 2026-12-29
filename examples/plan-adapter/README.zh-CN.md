@@ -23,8 +23,8 @@ printf '%s\n' '{"writer-v1":8001,"judge-v1":8002}' > "$dir/servers.json"
 将 `task` 设为完整任务编号。准备脱敏后的 `brief.txt`，最多 64 KiB。先确认模型调用权限，再在任务检出目录下分步执行，出错即停。
 
 ```sh
-draft=$(mktemp)
-"$dir/adapter" draft "$task" writer-v1 < brief.txt > "$draft"
+draft="$dir/$(printf %s "$task" | shasum -a 256 | cut -d' ' -f1).md"
+"$dir/adapter" draft "$task" writer-v1 < brief.txt
 harness prove --task "$task" -- "$dir/adapter" author "$task" writer-v1
 ```
 

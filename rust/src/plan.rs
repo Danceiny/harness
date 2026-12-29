@@ -132,17 +132,32 @@ fn key(plan: &Value, field: &str) -> String {
 }
 
 // Bind decisions and acceptance criteria without copying the conversation.
+fn decisions(messages: &[crate::inbox::Message], id: &str) -> (Vec<Value>, Vec<String>) {
+    let (current, _) = crate::inbox::recall(messages, id, usize::MAX);
+    let mut missing = Vec::new();
+    let mut rows = Vec::new();
+    for m in current
+        .into_iter()
+        .filter(|m| m.kind == "change" || crate::inbox::lasting(m) || m.kind == "decision")
+    {
+        if m.note.trim().is_empty() {
+            missing.push(m.id.clone());
+        }
+        rows.push(json!([m.id, m.kind, m.digest, m.note, m.rules]));
+    }
+    (rows, missing)
+}
+
 fn requirements(task: &Task) -> String {
     let conditions: Vec<_> = task
         .dod
         .iter()
         .map(|d| json!([d.id, d.text, d.check, d.when]))
         .collect();
-    let changes: Vec<_> = crate::inbox::for_task_in(&crate::paths::home(), &task.id)
-        .into_iter()
-        .filter(|m| m.kind == "change" || crate::inbox::lasting(m) || m.kind == "decision")
-        .map(|m| json!([m.id, m.kind, m.digest, m.note, m.rules]))
-        .collect();
+    let (changes, _) = decisions(
+        &crate::inbox::for_task_in(&crate::paths::home(), &task.id),
+        &task.id,
+    );
     json!({"task":task.id,"title":task.title,"goal":task.goal,"criteria":conditions,"decisions":changes}).to_string()
 }
 struct View {
@@ -414,6 +429,17 @@ fn review_plan(task: Task, rev: &str) -> Result<i32> {
         view.report(true, false)?;
         return Ok(if view.state == "reviewed" { 0 } else { 2 });
     }
+    let (_, missing) = decisions(
+        &crate::inbox::for_task_in(&crate::paths::home(), &view.task.id),
+        &view.task.id,
+    );
+    if !missing.is_empty() {
+        say(&format!(
+            "Record a non-sensitive decision summary with --note before review: {}",
+            missing.join(", ")
+        ));
+        return Ok(2);
+    }
     let author = key(index(&view.task), "author_evidence");
     if author.is_empty() {
         say("missing author evidence; save with --author-evidence");
@@ -480,7 +506,7 @@ pub(crate) fn command(args: &Args) -> Result<i32> {
 
 /// Planning and investigation remain possible while implementation is held.
 /// This is a workflow check on recognized host events, not a shell sandbox.
-pub(crate) fn implementation(tool: &str, segments: &[crate::shell::Segment]) -> bool {
+pub(crate) fn implementation(task: &Task, tool: &str, segments: &[crate::shell::Segment]) -> bool {
     if segments.is_empty() {
         return matches!(
             tool.to_ascii_lowercase().as_str(),
@@ -535,10 +561,15 @@ pub(crate) fn implementation(tool: &str, segments: &[crate::shell::Segment]) -> 
                             | "detach"
                     )
                 ),
-                "prove" => !args.windows(3).any(|a| a[0] == "--" && a[2] == "author"),
+                "prove" => !args.iter().position(|a| a == "--").is_some_and(|i| {
+                    let Some((program, rest)) = args[i + 1..].split_first() else {
+                        return false;
+                    };
+                    review::author_tool(task, "author", program, rest)
+                }),
                 _ => true,
             },
-            _ => true,
+            _ => !review::author_tool(task, "draft", &s.program, args),
         }
     })
 }
@@ -649,6 +680,20 @@ mod tests {
     }
 
     #[test]
+    fn closing_an_old_copy_cannot_settle_a_replacement() {
+        let (_home, task) = setup();
+        save(task.clone(), &edit("new"), "one").unwrap();
+        let mut stale = tasks::load(&task.id).unwrap();
+        save(task.clone(), &edit(&util::digest("one", 64)), "two").unwrap();
+        let err = tasks::close(&tasks::task_root(&stale), &mut stale, "outdated", &[]).unwrap_err();
+        assert!(err.message.contains("changed during acceptance"));
+        stale.state = "done".into();
+        let err = tasks::save(&mut stale).unwrap_err();
+        assert!(err.message.contains("changed during acceptance"));
+        assert_eq!(tasks::load(&task.id).unwrap().state, "active");
+    }
+
+    #[test]
     fn a_change_invalidates_checks_but_progress_does_not() {
         let (_home, task) = setup();
         save(task.clone(), &edit("new"), "first").unwrap();
@@ -668,8 +713,27 @@ mod tests {
     }
 
     #[test]
+    fn personal_notes_and_raw_messages_never_enter_the_review_request() {
+        let mut m = crate::inbox::Message::default();
+        m.id = "M-1".into();
+        m.task = "T-a".into();
+        m.kind = "decision".into();
+        m.scope = "personal".into();
+        m.note = "private note".into();
+        m.text = "raw conversation".into();
+        assert_eq!(decisions(&[m.clone()], "T-a"), (vec![], vec![]));
+        m.scope = "task".into();
+        m.note.clear();
+        let (rows, missing) = decisions(&[m], "T-a");
+        assert_eq!(missing, ["M-1"]);
+        assert!(!rows[0].to_string().contains("raw conversation"));
+    }
+
+    #[test]
     fn read_and_repair_remain_available_without_releasing_writes() {
-        let block = |command: &str| implementation("Bash", &crate::auth::read(command, "/tmp"));
+        let task = Task::default();
+        let block =
+            |command: &str| implementation(&task, "Bash", &crate::auth::read(command, "/tmp"));
         for line in [
             "harness plan show --json",
             "harness plan save --base new --stdin < draft.md",
@@ -688,7 +752,7 @@ mod tests {
         ] {
             assert!(block(line), "{line}");
         }
-        assert!(implementation("Edit", &[]));
-        assert!(!implementation("Read", &[]));
+        assert!(implementation(&task, "Edit", &[]));
+        assert!(!implementation(&task, "Read", &[]));
     }
 }

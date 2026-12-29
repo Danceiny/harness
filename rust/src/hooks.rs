@@ -837,7 +837,7 @@ fn session_name(session: &str) -> String {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct StopState {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     plan_question: bool,
     /// Digest of the open items: the same wall again?
     signature: String,
@@ -1709,7 +1709,7 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         None
     };
     if let Some(task) = task.as_ref().filter(|t| crate::plan::registered(t)) {
-        if crate::plan::implementation(&tool, &segments) {
+        if crate::plan::implementation(task, &tool, &segments) {
             if let Some(reason) = crate::plan::problem(task) {
                 run.refuse(&format!("{MARK} {reason}"));
                 return Ok(());

@@ -23,8 +23,8 @@ Use the [plan configuration](../../docs/planning.md) with the **expanded absolut
 Set `task` to the full task ID. Prepare sanitized text in `brief.txt` (up to 64 KiB). Check permission to use the models first. Run these steps from the task checkout, stopping on errors.
 
 ```sh
-draft=$(mktemp)
-"$dir/adapter" draft "$task" writer-v1 < brief.txt > "$draft"
+draft="$dir/$(printf %s "$task" | shasum -a 256 | cut -d' ' -f1).md"
+"$dir/adapter" draft "$task" writer-v1 < brief.txt
 harness prove --task "$task" -- "$dir/adapter" author "$task" writer-v1
 ```
 

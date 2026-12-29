@@ -163,13 +163,16 @@ def execute(args, home, cwd, stdin):
         require(len(encode(result)) < LIMIT)
         if phase == "draft":
             record = encode({"task": task, "completion": reply})
-            with tempfile.NamedTemporaryFile(dir=home, delete=False) as f:
-                try:
-                    f.write(record)
-                    f.flush()
-                    os.replace(f.name, origin)
-                finally:
-                    Path(f.name).unlink(missing_ok=True)
+            # Retain the exact authored bytes for a later save without allowing
+            # arbitrary shell redirection during a held implementation.
+            for path, data in [(origin.with_suffix(".md"), body), (origin, record)]:
+                with tempfile.NamedTemporaryFile(dir=home, delete=False) as f:
+                    try:
+                        f.write(data)
+                        f.flush()
+                        os.replace(f.name, path)
+                    finally:
+                        Path(f.name).unlink(missing_ok=True)
             return body
     else:
         if phase == "read":

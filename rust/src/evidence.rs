@@ -112,6 +112,9 @@ pub struct Evidence {
     pub id: String,
     pub label: String,
     pub task: String,
+    /// The reviewed task plan at launch. Absent for ordinary tasks and drafts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan_key: Option<String>,
     pub command: String,
     pub cwd: String,
     pub started: String,
@@ -314,6 +317,7 @@ impl Default for Evidence {
             id: String::new(),
             label: String::new(),
             task: String::new(),
+            plan_key: None,
             command: String::new(),
             cwd: String::new(),
             started: String::new(),
@@ -526,6 +530,16 @@ fn run_recorded_full(
     after: &mut dyn FnMut(i32) -> Option<crate::testbed::Record>,
     declared: bool,
 ) -> Result<Evidence> {
+    // Capture before launch. A review that lands while this command runs
+    // cannot make the command evidence of the newly reviewed plan.
+    let plan_key = if task_id.starts_with("T-") && !task_id.contains(['/', '\\']) {
+        crate::tasks::load(task_id)
+            .ok()
+            .filter(|task| task.id == task_id)
+            .and_then(|task| task.reviewed_plan_key())
+    } else {
+        None
+    };
     let started = util::now();
     let evidence_id = util::new_id("E")?;
     let directory = day_dir(project, started).join(&evidence_id);
@@ -576,6 +590,7 @@ fn run_recorded_full(
         id: evidence_id,
         label: label.to_string(),
         task: task_id.to_string(),
+        plan_key,
         command: shown,
         cwd: if workdir == project.root {
             ".".to_string()
@@ -2056,6 +2071,33 @@ mod tests {
         assert_eq!(parts[0], "E");
         assert_eq!(parts[1].len(), 8, "the day, so ids sort by it");
         assert_eq!(parts[2].len(), 6);
+    }
+
+    #[test]
+    fn a_review_landing_mid_run_does_not_backdate_its_evidence() {
+        let (home, _, project) = sandbox("plan-at-launch-");
+        let task = "T-mid-run";
+        let dir = crate::tasks::task_dir(task);
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(crate::tasks::TASK_FILE);
+        let update = home.dir.path().join("reviewed.json");
+        let mut record = serde_json::json!({"id":task,"plan":{"rev":"v1"}});
+        util::write_json(&file, &record, util::PRIVATE_MODE).unwrap();
+        record["plan"]["review"] = serde_json::json!({"verdict":"pass"});
+        util::write_json(&update, &record, util::PRIVATE_MODE).unwrap();
+        let replace = CommandSpec::Args(vec![
+            "cp".into(),
+            update.to_string_lossy().into_owned(),
+            file.to_string_lossy().into_owned(),
+        ]);
+        let proof = run_recorded(&project, &replace, "", task, None, &[], false, None).unwrap();
+        assert_eq!(proof.exit_code, 0);
+        assert!(load_intact(&project, &proof.id).unwrap().plan_key.is_none());
+        let after = run_recorded(&project, &replace, "", task, None, &[], false, None).unwrap();
+        assert_eq!(
+            load_intact(&project, &after.id).unwrap().plan_key,
+            Some(util::digest(&record["plan"].to_string(), 64))
+        );
     }
 
     #[test]

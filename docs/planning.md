@@ -13,6 +13,8 @@ enabled = true
 
 An explicit save registers the task even with guidance disabled. **Registration makes independent review a condition of closing that task.** Check the adapter setup first. Turning off guidance leaves registered plans in force. A pre-tool hook can hold recognized implementation actions while the plan needs review. It still allows plan commands and selected read-only checks. This protection depends on the host sending those events.
 
+Record a sanitized summary with `--note` when triaging a decision or change. Missing summaries block review. Personal notes and withdrawn corrections stay out.
+
 ## Read, revise and hand off
 
 Use the same engineer home, checkout and full task ID in both hosts. In Codex or Claude Code, display the Markdown in a native preview or print it in the terminal. Use a table for comparisons and text for a diagram the host cannot render. Native panel binding and real cross-host results require separate client tests.

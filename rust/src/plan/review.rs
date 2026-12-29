@@ -77,6 +77,20 @@ impl Adapter {
     }
 }
 
+/// Permit only the configured author adapter for this task during a revision.
+/// No project executable or arbitrary command wrapped in prove qualifies.
+pub(super) fn author_tool(task: &Task, phase: &str, program: &str, args: &[String]) -> bool {
+    let [action, id, model] = args else {
+        return false;
+    };
+    if action != phase || id != &task.id || !Path::new(program).is_absolute() {
+        return false;
+    }
+    let project = Project::new(crate::tasks::task_root(task));
+    Adapter::for_tier(&project, "plan-author")
+        .is_ok_and(|writer| writer.program == program && writer.model == *model)
+}
+
 fn known(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 256

@@ -47,6 +47,11 @@ fn detect(message: &str) -> Option<Cue> {
             )),
         ].into_iter().map(|(kind, pattern)| (kind, Regex::new(&format!("(?i){pattern}")).expect("handoff cues"))).collect()
     });
+    // A named tool's transition rule describes its workflow. Match only this
+    // occurrence so an actual request later in the sentence still counts.
+    static WORKFLOW: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^[A-Za-z][A-Za-z0-9 ._+-]*需要用户(?:批准|审批)(?:计划|方案)后才(?:能)?进入(?:执行|实施)").unwrap()
+    });
     static QUOTED: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r#"`[^`\n]*`|“[^”\n]*”|「[^」\n]*」|"[^"\n]*""#).unwrap());
     let mut found = None;
@@ -79,7 +84,10 @@ fn detect(message: &str) -> Option<Cue> {
                     // "While waiting for approval, I checked ..." reports a past
                     // action. Ignore only the wait, not a later handoff on the line.
                     if *kind == Cue::Approval
-                        && (sentence[m.end()..].starts_with('时')
+                        && (WORKFLOW
+                            .find(sentence)
+                            .is_some_and(|rule| m.end() <= rule.end())
+                            || sentence[m.end()..].starts_with('时')
                             || sentence[m.end()..].starts_with("期间")
                             || before.ends_with("while")
                             || before.ends_with("was")

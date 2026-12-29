@@ -75,6 +75,7 @@ progress::-webkit-progress-bar { background: var(--line); border-radius: 2px; }
 progress::-webkit-progress-value { background: var(--dim); border-radius: 2px; }
 .plain li { padding: 6px 0; }
 .item { display: grid; grid-template-columns: 20px 1fr auto; gap: 4px 8px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.item > .itemactions,.item > .run-note { grid-column: 2 / -1; min-width: 0; overflow-wrap: anywhere; }
 .item .how { margin-left: 8px; font-size: 13px; color: var(--dim); }
 .item.pass .sign { color: var(--good); }
 .item.fail .sign, .item.fail .how { color: var(--bad); }

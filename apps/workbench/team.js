@@ -156,7 +156,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
   const commitment = iso => ({...optional('commitment',tr('承诺交付时间（选填）','Promised delivery (optional)'),iso?stamp(Date.parse(iso)):'',32),type:'datetime-local'})
   const capture = initial => change('capture',tr('记一件事','Capture'),
     tr('先记下想解决的问题，稍后再决定谁来跟进。','Start with a problem. Decide who takes it on later.'),
-    [value('title',tr('想解决什么？','What needs attention?')),project(initial)],{},r=>openTask(r.task))
+    [value('title',tr('想解决什么？','What needs attention?')),project(initial)],{},r=>openTask(r.task,true))
   function checkpoint(t) {
     return change('checkpoint',tr('记录进展','Update progress'),t.title,[
       optional('message',tr('新进展或决定','Progress or decision'),'',800),
@@ -268,7 +268,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
       !t.closed && line(button('checkpoint',tr('记录进展','Update progress'),checkpoint(t),primary),
         joined && !linked.length && !offline && act('claim_publish',tr('开放认领','Offer for claim'),
           tr('团队服务将登记标题、编号、项目和时间。请核对可公开内容。','Review title, ID, project and dates before sharing.')+' '+t.id,
-          [value('title',tr('团队可见的结果','Public outcome'),t.title),project(t.attention?.project),commitment(t.attention?.commitment || t.deadline),review()],{task:t.id}),
+          [value('title',tr('团队可见的结果','Public outcome'),t.title),project(t.attention?.project),commitment(t.attention?.commitment || t.deadline),review()],{task:t.id},()=>openTask(t.id)),
         joined && peers.length>0 && !linked.length && act('offer',tr('指定交接','Transfer'),
           tr('发送任务包并冻结本机副本。接收方确认后才能继续。','Offer a task bundle and freeze the local copy pending acceptance.')+' '+t.title,
           [value('to',tr('交给','Recipient'),'',32,{options:peers.map(m=>[m.name,'@'+m.name])})],{task:t.id}),

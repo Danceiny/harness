@@ -131,9 +131,6 @@
 .desktop .item .itemactions { justify-content:flex-start; }
 .desktop .item .run { max-width:100%; overflow-wrap:anywhere; }
 .desktop .item .run pre { white-space:pre-wrap; overflow:auto; max-height:18rem; }
-.desktop .item .item-note { margin-top:6px; font-size:12px; }
-.desktop .item .item-note summary { color:var(--dim); padding:0; }
-.desktop .item .item-note p { margin:6px 0 0; }
 .desktop .standard-checks > summary { padding-block:12px; font-size:13px; }
 .desktop .repo-rule { list-style:none; padding:0; border-bottom:1px solid var(--line); }
 .desktop .repo-rule summary { padding:12px 0; font-size:13px; color:var(--text); }
@@ -414,7 +411,7 @@
 .desktop .decision-note p { margin:0; line-height:1.65; }
 .desktop .decision-note strong { color:var(--warn); }
 .desktop .decision-note summary,.desktop .manual-review summary { font-size:12.5px; padding:6px 0; }
-.desktop .item > .manual-review { grid-column:2/-1; }
+.desktop .item > .manual-review,.desktop .item > .run-note { grid-column:2/-1; }
 .desktop .item .manual-review p { margin:0 0 8px; font-size:12.5px; }
 .desktop .item .run-note { margin:8px 0 2px; line-height:1.65; overflow-wrap:anywhere; }
 .desktop .item .run { font-size:13px; line-height:1.6; }

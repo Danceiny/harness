@@ -96,7 +96,7 @@ export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,cloc
       rest.length>0 && el('details',{'data-key':'unchanged',class:'dig-deeper'},
         el('summary',{},tr('已看过，承诺未变','Reviewed, unchanged'),' · ',rest.length),rest.map(link))]
   }
-  function lead(row) {
+  function lead(row,lastNote) {
     const when=commitment(row)
     const project=initiative(row)
     return [
@@ -104,7 +104,7 @@ export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,cloc
         project && button('back-project',project,()=>select('project',project)),
         when && el('span',{class:'dim'},tr('承诺交付 ','Delivery '),clock(when))),
       row.escalation?.why && el('p',{class:'bad'},row.escalation.why),
-      row.attention?.conclusion && el('p',{class:'lead-conclusion'},row.attention.conclusion)
+      row.attention?.conclusion && lastNote?.split(' ').slice(1).join(' ')!==row.attention.conclusion && el('p',{class:'lead-conclusion'},row.attention.conclusion)
     ]
   }
   return {memory,questions,overview,lead,reset:()=>{question=null}}

@@ -192,6 +192,7 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
       ? ({ check: tr('正在运行检查…', 'Running checks…'), done: tr('正在复核并关闭…', 'Checking and closing…') }[running.action] ?? tr('正在保存…', 'Saving…'))
       : task.refreshFailed ? tr('请刷新验收结果后再操作。','Refresh checks before continuing.')
       : task.rereading ? tr('正在更新验收结果…','Refreshing checks…')
+      : !task.acceptance.items.length ? tr('还没有验收项。可先记录进展和下一步。','No checks yet. Record progress and a next step first.')
       : ready ? tr('全部检查已完成，可以关闭任务。', 'Every check is settled. The task can be closed.')
       : info?.handoff?.length && !left.length ? tr('关闭前请先补写交接记录。', 'Update the handoff before closing.')
       : task.acceptance.tree !== 'same' ? tr('先运行检查，确认当前代码的验收结果。', 'Run the checks on the current code first.')

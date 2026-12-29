@@ -208,20 +208,28 @@ async function loadHandoff(id, replace=false) {
 }
 
 // Read again each time it is opened: whether the record still matches its digest can change.
-async function toggleRun(id, root, key) {
+async function readRun(id, root, key) {
+  const runs = state.runs
+  const pending = runs[key] = {reading:true}
+  try {
+    const result = await ask('evidence', id, root)
+    if (runs[key]===pending) runs[key] = result
+  } catch (error) {
+    if (runs[key]===pending) runs[key] = {problem:wrong(error)}
+  }
+}
+
+async function toggleProof(key, refs, root) {
   if (state.shown.delete(key)) return draw()
   const task = visible.find(t=>t.key===selected)
   if (!state.demo && !onPhone && task) review.memory().ask(task,'evidence')
   state.shown.add(key)
-  const runs = state.runs
-  delete runs[key]
+  // One click explains a criterion. Don't start an unbounded number of
+  // subprocesses for long machine-written notes.
+  const first = refs.slice(0,3).map(ref=>readRun(ref.id,root,ref.key))
   draw()
-  try {
-    runs[key] = await ask('evidence', id, root)
-  } catch (error) {
-    runs[key] = { problem: wrong(error) }
-  }
-  draw()
+  await Promise.all(first)
+  if (first.length && state.shown.has(key)) draw()
 }
 
 // --- drawing -------------------------------------------------------------------------------
@@ -370,15 +378,23 @@ function overview() {
   ]
 }
 
-function runBox(id, key, tree, root) {
+function runBox(id, key, tree, root, number) {
   const w = words()
   const run = state.runs[key]
-  if (!run) return el('div', { class:'run dim', role:'status' }, tr('正在读取检查记录…','Reading the run…'))
+  const prefix = tr('记录 '+number,'Run '+number)
+  const load = async()=>{
+    const result = readRun(id,root,key)
+    draw()
+    await result
+    draw()
+  }
+  if (!run) return el('div',{class:'run'},button('read-'+key,tr('查看','Read ')+prefix,load))
+  if (run.reading) return el('div', { class:'run dim', role:'status' }, tr('正在读取检查记录…','Reading the run…'))
   if (run.problem) return el('div', { class:'run', role:'alert' },
-    tr('未能读取这次运行，无法核实结果。','Could not verify this run.'),
+    prefix+' · '+tr('未能读取这次运行，无法核实结果。','Could not verify this run.'),
     button('retry-'+key,tr('重试','Retry'),async()=>{
       await refresh('restore')
-      if (state.shown.delete(key)) toggleRun(id,root,key)
+      if (state.runs[key]===run) await load()
     }),
     el('details',{},el('summary',{},tr('错误详情','Error details')),run.problem))
   const { evidence: made, integrity } = run
@@ -391,7 +407,7 @@ function runBox(id, key, tree, root) {
   const limit = tree==='changed' ? tr('此后代码有变动，需在当前版本重新核对。','Code has changed. Recheck the current version.') :
     tree==='unknown' ? tr('无法核实是否适用于当前版本。','Could not confirm the revision.') : ''
   return el('div', { class:'run' },
-    el('strong',{class:outcome==='passed' ? '' : 'bad'},heading),
+    el('strong',{class:outcome==='passed' ? '' : 'bad'},prefix+' · '+heading),
     txt(' · '+clock(made.started),'dim'),
     outcome!=='altered' && limit && el('p',{},limit),
     integrity.state!=='verified' && outcome!=='altered' && el('p',{class:'bad'},w.integrity[integrity.state] || tr('记录完整性未知','Record integrity unknown')),
@@ -406,41 +422,36 @@ function runBox(id, key, tree, root) {
       el('p',{class:'id'},id)))
 }
 
-function itemRow(item, tree, root, acts, label = item.text) {
+function itemRow(item, tree, root, acts, label = item.text, taskId = state.page) {
   const w = words()
-  const how = verdict(item, tree)
+  const how = verdict(item,tree)
   const ids = evidenceIds(item.evidence)
-  const note = item.evidence && (ids.length !== 1 || item.evidence !== ids[0]) ? item.evidence : ''
-  const entries = ids.map((id,index) => {
-    const key = JSON.stringify([root,state.page,item.id,id])
-    const shown = state.shown.has(key)
-    const action = shown ? w.close : tr('查看运行结果','View run')
-    const number = ids.length>1 ? ' '+(index+1) : ''
-    const caption = action+number
-    return {
-      toggle: button('run-'+item.id+(index ? '-'+index : ''), caption,
-        () => toggleRun(id, root, key), { 'aria-expanded':String(shown), 'aria-label':caption+' · '+label, title:id }),
-      box:shown && runBox(id,key,tree,root),
-    }
-  })
+  const key = JSON.stringify([root,taskId,item.id,ids])
+  const refs = ids.map(id=>({id,key:JSON.stringify([key,id])}))
+  const shown = state.shown.has(key)
+  const note = ids.length===1 && item.evidence===ids[0] ? '' : (item.evidence || '')
+  const explanation = ids.reduce((text,id,i)=>text.replaceAll(id,tr('记录 ','Run ')+(i+1)),note)
   const actions = acts?.buttons || []
   const review = actions.length>0 && how==='stale'
-  const buttons = entries.map(e=>e.toggle)
-  if (!review) buttons.push(...actions)
-  const explanation = ids.reduce((text,id,i)=>text.replaceAll(id,tr('记录 ','Run ')+(i+1)),note || '')
-  return el('li', { class: `item ${how}` },
-    el('span', { class: 'sign', 'aria-hidden': 'true' }, onPhone ? SIGNS[how] : icon(({ pass:'tick',fail:'close',skip:'minus',waived:'minus',stale:'history' })[how] || 'circle',13)),
-    el('div', {},
-      el('span', {title:label!==item.text ? item.text : undefined}, label, el('span', { class: 'how' }, w.verdict[how])),
-      item.status === 'waived' && el('p', { class: 'dim' }, dot(item.why, item.waived_until && w.until(clock(item.waived_until)))),
-      explanation && (entries.some(e=>e.box)
-        ? el('p',{class:'run-note'},explanation)
-        : el('details', { 'data-key':'note-'+item.id, class:'item-note' },
-          el('summary',{},tr('核对说明','Notes')),el('p',{class:'dim'},explanation))),
+  const hasProof = ids.length>0 || Boolean(note) || review
+  const caption = shown ? tr('收起依据','Hide evidence') :
+    ids.length ? tr('查看依据 · '+ids.length+' 次运行','View evidence · '+ids.length+(ids.length===1?' run':' runs')) :
+    note ? tr('查看核对说明','View review note') : tr('人工复核','Manual review')
+  const buttons = [
+    hasProof && button('run-'+item.id,caption,()=>toggleProof(key,refs,root),
+      {'aria-expanded':String(shown),'aria-label':caption+' · '+label}),
+    ...(!review ? actions : []),
+  ].filter(Boolean)
+  return el('li',{class:'item '+how},
+    el('span',{class:'sign','aria-hidden':'true'},onPhone ? SIGNS[how] : icon(({pass:'tick',fail:'close',skip:'minus',waived:'minus',stale:'history'})[how] || 'circle',13)),
+    el('div',{},
+      el('span',{title:label!==item.text ? item.text : undefined},label,el('span',{class:'how'},w.verdict[how])),
+      item.status==='waived' && el('p',{class:'dim'},dot(item.why,item.waived_until && w.until(clock(item.waived_until)))),
       acts?.notes),
     buttons.length>0 && el('div',{class:'itemactions'},buttons),
-    entries.map(e=>e.box),
-    review && el('details',{class:'manual-review','data-key':'manual-'+item.id},
+    shown && explanation && el('p',{class:'run-note'},explanation),
+    shown && refs.map(({id,key},i)=>runBox(id,key,tree,root,i+1)),
+    shown && review && el('details',{class:'manual-review','data-key':'manual-'+item.id},
       el('summary',{},tr('人工复核','Manual review')),
       el('p',{class:'dim'},tr('请核对当前版本。旧记录只说明当时的情况。','Check this version before signing off. Prior runs describe earlier work.')),
       el('div',{class:'itemactions'},actions)))
@@ -964,7 +975,7 @@ function acceptance(task) {
     el('div',{class:'pending'},txt('','spinner'),tr('正在核对工作区…','Checking working tree…'))
   const own = sorted(items.filter(item => item.source !== 'generic' && item.source !== 'project'))
   const generic = items.filter(item => item.source === 'generic' || item.source === 'project')
-  const row = (item,label) => itemRow(item,tree,task.root,accepting?.item(task,item),label)
+  const row = (item,label) => itemRow(item,tree,task.root,accepting?.item(task,item),label,task.id)
   const list = entries => el('ul',{class:'items'},entries.map(item => row(item)))
   const names = {
     verify:tr('项目验证','Project verification'), committed:tr('改动已提交','Committed changes'),
@@ -1073,8 +1084,10 @@ function backToList() {
   draw()
   document.querySelector('.ticket[aria-current]')?.focus()
 }
-function openTask(id) {
+function openTask(id, captured=false) {
+  const fromWorkbench = section==='waiting'
   resetDesk()
+  if (fromWorkbench && captured && board()?.open.some(t=>t.id===id && t.attention?.personal)) section='waiting'
   if (board()?.closed.some(t=>t.id===id)) section='closed'
   if (id) selected = (board()?.closed.some(t=>t.id === id) ? 'closed' : board()?.open.find(t=>t.id === id)?.blocked ? 'blocked' : 'open') + ':' + id
   state.page = null
@@ -1109,7 +1122,7 @@ function inspector(row) {
           try { await navigator.clipboard.writeText(id); say(tr('编号已复制','ID copied')) } catch { say(id) }
         },{class:'copy-id',title:tr('复制编号','Copy ID')})),
       el('h1',{},row.title || row.what),
-      isTask && !state.demo && review.lead(row),
+      isTask && !state.demo && review.lead(row,tab==='notes' ? state.handoffs[row.id]?.checkpoints?.at(-1) : null),
       (isTask || row.kind==='shared') && !state.demo && review.questions(row,state.handoffs[row.id]),
       row.kind==='initiative' ? review.overview(row) : row.kind==='shared' ? collaboration.detail(row) : isTask ? taskBody(row) : requestBody(row))),
     isTask && tab === 'checks' && accepting?.bar(inspected(row)),

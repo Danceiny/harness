@@ -849,7 +849,7 @@
         {
           "step": 7,
           "exit": 0,
-          "out": "DONE Add retry (T-demo-20261218-add-retry) @<HEAD> \u2014 Retries added and proven\nNext by priority: Update the changelog (T-demo-20261218-update-the-changelog) (`harness task focus T-demo-20261218-update-the-changelog`)\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).\n",
+          "out": "DONE Add retry (T-demo-20261218-add-retry) @<HEAD> \u2014 Retries added and proven\nNext by priority: Update the changelog (T-demo-20261218-update-the-changelog) (`harness task focus T-demo-20261218-update-the-changelog`)\n",
           "err": ""
         },
         {
@@ -902,7 +902,7 @@
         {
           "step": 7,
           "exit": 0,
-          "out": "DONE Add retry (T-demo-20261218-add-retry) @<HEAD> \u2014 Retries added and proven\nNext by priority: Update the changelog (T-demo-20261218-update-the-changelog) (`harness task focus T-demo-20261218-update-the-changelog`)\nReport it conclusion-first: `harness report --for lead` (or programmer, architect, quality, business ...).\n",
+          "out": "DONE Add retry (T-demo-20261218-add-retry) @<HEAD> \u2014 Retries added and proven\nNext by priority: Update the changelog (T-demo-20261218-update-the-changelog) (`harness task focus T-demo-20261218-update-the-changelog`)\n",
           "err": ""
         },
         {

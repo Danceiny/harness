@@ -62,6 +62,11 @@ impl Drop for Env {
 
 /// A scratch machine, with `HARNESS_HOME` pointing at it for as long as it lives. Its one engineer is
 /// the one every machine gets first; nothing is written there until a test writes it.
+///
+/// Use this, not a bare `TempDir`, for any test that calls a product path which journals or otherwise
+/// writes under the home. A `TempDir` leaves `HARNESS_HOME` pointing wherever it already pointed, which
+/// under `cargo test` is whichever concurrent test holds a `Home` — so the write lands in a stranger's
+/// machine, dated by the real clock, and reddens *that* test instead of this one.
 pub struct Home {
     pub dir: util::TempDir,
     _env: Env,
@@ -182,4 +187,61 @@ pub fn repository(path: &Path) {
             "init",
         ],
     );
+}
+
+/// A `git` on `PATH` that records each call and then runs the real one, so a test can count the
+/// processes a command starts. Returns the file the calls are written to, one line a call, and holds
+/// the changed `PATH` for as long as `home` lives.
+pub fn counting_git(home: &mut Home) -> std::path::PathBuf {
+    let bin = home.dir.path().join("bin");
+    std::fs::create_dir_all(&bin).expect("a directory for the shim");
+    let log = home.dir.path().join("git-calls.txt");
+    let (_, real, _) = util::capture(
+        &util::strings(&["sh", "-c", "command -v git"]),
+        &bin,
+        util::GIT_TIMEOUT,
+        &[],
+    );
+    let real = real.trim().to_string();
+    assert!(!real.is_empty(), "the tests need a git on PATH");
+    let shim = bin.join("git");
+    std::fs::write(
+        &shim,
+        format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> {log:?}\nexec {real:?} \"$@\"\n",
+            log = log.display().to_string(),
+            real = real,
+        ),
+    )
+    .expect("write the shim");
+    util::capture(
+        &util::strings(&["chmod", "+x", &shim.to_string_lossy()]),
+        &bin,
+        util::GIT_TIMEOUT,
+        &[],
+    );
+    let path = std::env::var("PATH").unwrap_or_default();
+    home.set_more("PATH", &format!("{}:{}", bin.display(), path));
+    log
+}
+
+/// What [`counting_git`] recorded for one repository, in the order the calls were made. Another test
+/// running beside this one may start git of its own, so only the calls naming `repo` are returned.
+pub fn git_calls(log: &Path, repo: &Path) -> Vec<String> {
+    let repo = repo.to_string_lossy().to_string();
+    std::fs::read_to_string(log)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.contains(&repo))
+        .map(str::to_string)
+        .collect()
+}
+
+/// The calls of `git_calls` that ran `subcommand` (`log`, `diff`, `cat-file`, `config`, …).
+pub fn git_calls_of<'a>(calls: &'a [String], subcommand: &str) -> Vec<&'a String> {
+    let needle = format!(" {subcommand} ");
+    calls
+        .iter()
+        .filter(|call| format!("{call} ").contains(&needle))
+        .collect()
 }

@@ -1064,11 +1064,13 @@ conclusion, shaped for who will read it:
 budget, and the few things the reader must not miss are marked — a few, not everything. With the stop hook
 installed, a long final message that buries its conclusion is sent back.
 
-Name the usual reader once, with `audience` under `[report]` in `engineer.toml`, and both checks use that reader's
-length and look for what they need: a lead's report says what is to be decided, or that nothing is. A refusal names the
-reader. One task for somebody else: `harness task edit --for quality`. One message: `For: quality` as its first line.
-Several readers get several files from `harness report --for lead,quality`; checked together, their numbers and open
-items have to agree.
+Set `audience` under `[report]` in `engineer.toml` to choose the usual reader and budget. The default still enforces report style and counts how often style alone would block an ordinary reply. Set `advisory_reply_style = true` under `[report]` to let ordinary replies omit bold emphasis or a default reader section, or introduce the answer with a colon. A factual answer to a lead need not say “no decision needed”. Length, hedging, identifier and evidence checks still apply.
+
+A task reader (`harness task edit --for quality`) or a first line such as `For: quality` still applies that reader's full checks to long replies. Short replies still need meaningful names for IDs. Several readers get several files from `harness report --for lead,quality`. Checked together, their numbers and open items have to agree.
+
+The journal's `turn.reply` counts reviews (`checks`), ordinary replies flagged only for style (`style_only`), and actual report refusals (`blocks`). It records the display widths of the final reply and its repeated prose (`final_width`, `repeated_width`). Missing or null means unmeasured. Each extra exact copy of a prose paragraph of at least 16 characters counts once. Above 64 KiB repetition is unmeasured. These counters store no text and cannot count intermediate messages shown by the host.
+
+Ordinary parked and done notifications skip a repeated status and message already accepted by the same channel (`notify.duplicate`). Failures can retry. Incidents, urgent work and approvals still go through. Acceptance does not imply a human read it. An unavailable receipt or lock can result in another delivery.
 
 ## The journal
 

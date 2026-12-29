@@ -8,6 +8,18 @@
 - **在桌面端验收清单里验收并关闭任务（Refs #552）。**
   可以逐项确认或豁免、运行检查、补交接记录，全部检查通过后关闭任务。
 - **桌面版自动核对关联任务的 GitHub 状态。** 拉取请求合并、议题完成后，结合本地验收结果同步任务状态。
+
+## [0.2.17] - 2026-12-29
+- **会驱动 journal 写入的测试现在自己持有 home，不会再去弄红别人。**
+  `tools::tests::a_declaration_that_the_machine_lacks…` 建的是裸 `TempDir`，而那会让 `HARNESS_HOME`
+  停在它原先指的地方——在 `cargo test` 下就是当时持有 `Home` 的那个并发测试。于是它那条 `tool.declare`
+  写进了 timeline 测试的机器，时间戳还是真实时钟（`HARNESS_NOW` 也不是它自己的）。一条早于窗口一年的
+  记录压掉了开头那行 `no data`，
+  `timeline::tests::records_with_different_zones_stand_in_one_order_with_their_sources`
+  就为一桩与它无关的缺陷判了红。门禁从来看不见：`scripts/rust-test.sh` 切成 113 个进程跑，而这次碰撞
+  需要同一个进程。抓法是在 `journal::log` 里打印写入线程名。双向探过一个 3 秒的组合：修前 3/3 红，
+  修后 5/5 绿。用同一个探针扫过整库：1045 个 home 收到写入，**没有一个被两个测试线程写过**，所以它是
+  唯一的一个。`testutil::Home` 现在在「该选哪个」的那一行说明了裸 `TempDir` 为什么不行。
 - **测试 playbook 写上了「空结果被当成不存在的证据」。** 一夜之间这族问题出现四次：对每行都带时间戳的
   CI 日志跑 `grep -c '^not ok'`（0 命中，而那次失败在第 409 行，由此得出一个险些被采信的错误诊断）；
   退出码取自管道末尾，两次；以及一整套绿测跑在一棵 `git merge` 其实失败了的树上。这一页当时是
@@ -299,6 +311,7 @@
   `rust/tests/build_layout.rs` 分别从根目录、`rust/` 和第三个目录问 cargo，不一致就失败——改动之前，它在第一个目录上就失败。
   此前构建留下的 `rust/target/` 旧树不动：那不是一个测试该去删的东西。
 
+- 任务完成后不再默认推荐报告模板。可开启 `advisory_reply_style`，让普通回答不因缺少加粗、开头以冒号结尾或缺默认报告栏目被要求重写。正式报告和证据核验保持原要求。回合日志统计重复段落，普通暂停与完成通知按渠道去重。[配置与说明](docs/concepts.zh-CN.md)。
 - **`harness gc` 说出它看了什么（Refs #14）。** 它只知道租约、证据和会话，却说「Nothing to reclaim.」——
   一句关于机器的话。一位工程师正是这样读的，于是留下了可 prune 的 git worktree 还以为已经干净。现在它点明
   自己查过的那三样，并说明任何没有租约的东西它都看不见。
@@ -1466,7 +1479,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.16...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14

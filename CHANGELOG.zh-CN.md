@@ -10,7 +10,9 @@
   默认分支不在工程师清单里的仓库上(比如 `trunk` 或 `develop`),只要 git 超过三秒,`git push --force origin
   trunk` 就一声不响地放行。现在它改读 `Context::answer`——那个函数自己的文档就写着超时意味着「什么都不知道」
   ——并在 git 回答之前保护该分支。同样的沉默下,裸的强推本来就会被拦住,点名的那种并不更安全。
-  两个方向都探过:旧读法红、这个读法绿。`unit tests: 2120 of 2120; parts: 120, 0 failed`。
+  两个方向都探过:旧读法红、这个读法绿。本次门禁是 `unit tests: 2121 of 2121; parts: 122, 1 failed`,
+  唯一那项 `verify_audit::tests::a_short_gate_cannot_clear_an_audit_failure` 在不带本改动的同一基线上
+  一样会红。
   - *这不是在声称* `Context::git` 的其余调用方都没问题。其它每一处仍然把超时读成空答案,每一处都是自己的问题;
     这里只改了强推护栏这一个。
   - *这不是在声称*慢 git 从此无害。git 慢的时候护栏会多问几次,而这正是一个不可撤销的动作该倒向的方向,这是代价。

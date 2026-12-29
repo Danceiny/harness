@@ -281,6 +281,8 @@ the one thing that must not be shared.
 **Cost.** Closing, pausing or transferring a task clears every checkout's focus that named it; `task
 focus` in one checkout pauses only what was in hand in that checkout.
 
+The [task plan](planning.md) keeps reviewed Markdown separate from generated acceptance progress. A change to the body or requirements invalidates the review.
+
 ### The checkout is read from files, and a silent git is an error
 
 **Decision.** `gitdir.rs` finds the repository, the checkout and its top from git's own files: `.git`, or the
@@ -544,3 +546,41 @@ Keep mutable outputs isolated. Key reusable results by toolchain, platform, flag
 lock, inputs and relevant environment. Exclude active leases, installed dependencies, offline
 sources, release outputs and evidence from eviction. Unknown paths are report-only. Require
 a dry run with reasons and estimated bytes before enabling a new cleanup adapter.
+
+### Sharing individual checks across checkouts
+
+A checkout keeps its own verdicts. A sibling may borrow individual file checks
+from the same repository. The automatic planner recognizes conjunctions of
+regular-file tests (`test -s` and `test -f`). Unknown syntax keeps the original
+gate. Explicit partitions take precedence. A part that runs the original gate
+makes other commands in that pass redundant. A live check and a check requiring
+declared local artifacts never borrow a pass.
+
+An executor can opt declared, reproducible parts into sharing by setting
+`HARNESS_VERIFY_RUNTIME` to an identity for the toolchain, dependencies and
+environment. Leave it unset when hidden files, the checkout path, services or
+local outputs can affect a result. Declare inputs and mark live checks before
+enabling this. The executor supplies this identity. Harness cannot infer every
+input to a shell script.
+
+For two machines, `HARNESS_VERIFY_STORE` points to an existing absolute,
+project-private shared directory with atomic rename, matching user IDs and
+inter-host file locks. Each host needs the same origin, project and team.
+The receiver checks the signer against its latest local signed team roster
+and checks project, input, runtime and age on every borrowed pass. A receipt
+expires after 24 hours. The store carries digests, not logs. Losing access
+means re-executing checks for which no valid local proof exists.
+
+The first successful ordinary verification can launch a daily audit. Its
+worker checks the tree before and after running, records missing coverage as
+incomplete, and advances the project cache generation on failure. A later
+verification can retry an incomplete audit. A wrapper with its own selector
+needs an exhaustive list of additional checks supplied by the executor in
+`HARNESS_VERIFY_AUDIT_COMMANDS`, a JSON object mapping project IDs to arrays
+of argument vectors. Include only checks approved for unattended execution.
+The shared directory never supplies executable commands. The worker uses
+the current checkout, so a concurrent edit can invalidate the attempt.
+
+A failed audit also holds the affected tree. A short gate alone cannot clear
+it. After fixing the underlying condition, use `harness verify --whole` with
+the original inventory. The hold clears only after that inventory passes.

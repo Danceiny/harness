@@ -14,7 +14,10 @@
     "dod.item[installer]",
     "dod.item[plugin-manifest]",
     "gates.part[code]",
+    "gates.part[corpus]",
     "gates.part[docs]",
+    "gates.part[integration]",
+    "gates.part[planning-tools]",
     "gates.timeout_minutes",
     "owners",
     "project"
@@ -95,7 +98,31 @@
         "reads": [
           "**",
           "!docs/**",
-          "!*.md"
+          "!*.md",
+          "!rust/tests/*.rs",
+          "!rust/tests/support/**",
+          "!rust/tests/golden/cases/*.json",
+          "!rust/tests/golden/expected/*.json",
+          "!rust/tests/golden/README.md",
+          "!.github/workflows/release.yml",
+          "!examples/plan-adapter/**",
+          "!experiments/plan-quality/**"
+        ]
+      }
+    },
+    {
+      "change": "drop",
+      "path": "gates.part[corpus]",
+      "current": {
+        "id": "corpus",
+        "run": "sh scripts/rust-test.sh --corpus",
+        "reads": [
+          "rust/tests/golden/cases/*.json",
+          "rust/tests/golden/expected/*.json",
+          "rust/src/**",
+          "rust/data/**",
+          "rust/Cargo.*",
+          "scripts/rust-test.sh"
         ]
       }
     },
@@ -107,6 +134,38 @@
         "run": "make docs-check",
         "reads": [
           "**"
+        ]
+      }
+    },
+    {
+      "change": "drop",
+      "path": "gates.part[integration]",
+      "current": {
+        "id": "integration",
+        "run": "sh scripts/rust-test.sh --integration",
+        "reads": [
+          "**",
+          "!docs/**",
+          "!*.md",
+          "!rust/tests/golden/cases/*.json",
+          "!rust/tests/golden/expected/*.json",
+          "!rust/tests/golden/README.md",
+          "!.github/workflows/release.yml",
+          "!examples/plan-adapter/**",
+          "!experiments/plan-quality/**"
+        ]
+      }
+    },
+    {
+      "change": "drop",
+      "path": "gates.part[planning-tools]",
+      "current": {
+        "id": "planning-tools",
+        "run": "sh scripts/planning-tools-test.sh",
+        "reads": [
+          "examples/plan-adapter/**",
+          "experiments/plan-quality/**",
+          "scripts/planning-tools-test.sh"
         ]
       }
     },

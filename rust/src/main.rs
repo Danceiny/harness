@@ -11,6 +11,9 @@ fn main() {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_DFL);
     }
+    if let Some(code) = harness::verify_audit::worker() {
+        std::process::exit(code);
+    }
     let argv: Vec<String> = std::env::args().skip(1).collect();
     // Using harness keeps it current: a detached check, at most hourly, that nothing here waits for.
     harness::update::when_due(&argv);

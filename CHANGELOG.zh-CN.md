@@ -10,6 +10,39 @@
   `unpublish`，于是一个在翻转之前读到标志的 `tend` 可以在中间插进一条摘要，对方就永远收不到
   「丢掉这台机器的摘要」。`tend` 现在在同一把锁内重读标志并在锁内入队。**未经演示**：这是从代码
   推出来的，而且它不是 team 测试间歇变红的原因——摘要每 600 秒才到期一次，而那个测试只跑约三秒。
+- **一个护栏用例的 fixture 是在别的用例占着进程级 `PATH` 时建起来的。** `main` 上的 `make verify`
+  四轮红三轮：强推护栏对默认分支不触发，因为 fixture 交回的仓库根本没有 `.git`。有个用例会把一个
+  **永不回答的 `git`** 放在 `PATH` 首位，并持着串行锁；而 `fixture()` 在拿那把锁之前就跑 `git init`，
+  撞上它、等满超时，退出码还被丢弃了。现在 fixture 在锁内建仓库，`testutil::repository` 也不再
+  丢弃 git 的退出码。
+- **那个「刚盖完戳就去读」的 team 测试现在会等戳盖稳,而且它的两处等待都会说出自己看见了什么。**
+  `progress_announcements_and_messages_reach_the_team` 在这个文件的七个测试一起跑时(门禁正是这样跑的)
+  大约三四轮就红一次,单独跑则每次都过。背后是两个各自独立的竞争,这次只解决其中一个。
+  - *陈旧那一步,这次修了。* 让一名成员停下,并不会把它早一刻发布的东西收回:一份仍在途中的摘要会在测试
+    改完 `summaries/cy.json` 之后落进读取方的 home、把 `generated_at` 换回新的,于是下一行读到的摘要根本
+    不陈旧。现在这一步会反复盖戳直到读到一致,断言的性质没变:盖着 2020 的摘要就是陈旧。
+  - *撤回那一步,这次没修。* `team publish off` 之后,读取方本应只剩两个来源;大约八轮里有一轮它一直是三个,
+    而且那第三个不会消失——被撤回成员的 `bob.json` 原封不动地留在那儿,`generated_at` 还是最初那个,整段等待
+    期间都在。那处等待现在会报出它最后读到的内容,而不是只说 `waited for the withdrawal`。在门禁真实的预算下,
+    它要耗十分钟才变红。
+  - *这不是在声称*第一种情况是产品缺陷:把发送方停下之前发布的摘要送达是对的,竞争属于测试本身。第二种看起来
+    像产品缺陷——撤回之后摘要仍在——但我只是报告,没有诊断。
+  - *这不是在声称*这两个竞争是新出现的。用 `origin/main` 上的那份文件、把挂起预算临时降到 25 秒好让挂起自己
+    说出名字,24 轮的结果是 17 绿、4 轮红在陈旧断言、3 轮红在撤回。本分支的门禁:`unit tests: 2093 of 2093; parts: 118, 0 failed`。
+
+- **编码 playbook 加了一行，而它的黄金用例没有重录。** `main` 上的 `make verify` 因此是红的：
+  `report/playbook-show` 录的正是 `harness playbook coding` 的输出，那条关于 `| tail` 的反模式
+  改变了它。那一行是从未提交的工作区被扫进一个不相干的提交、没经过门禁就进的 `main`。
+- **一条 v0.2.18 没有带的条目站在了它已定日期的小节里。** 加它的分支横跨了这次发版，合并把它那条
+  未发布的条目放进了 `## [0.2.18] - 2026-12-29`，读起来就像那个版本发布过它。`main` 上的
+  `make verify` 因此是红的。已挪回 `[Unreleased]`，工作所在的地方。
+- **复杂任务共用一份[计划](docs/planning.zh-CN.md)（[#611](https://github.com/Danceiny/harness/issues/611)）。** 换宿主后可查当前决定与验收项。规则变化后要重新独立复核，单纯更新进度不影响复核结论。项目可按需开启规划提示。
+- **编码 playbook 点名了那个会藏东西的管道。** 它在同一天里让三件各自独立的事出了问题：一次合并的
+  输出被 `| tail -3` 读，于是第二个冲突文件没被看见、标记原样提交；`harness prove` 把
+  `exit 7 | tail` 封成通过，因为管道的退出码是最后一段的
+  （[#472](https://github.com/Danceiny/harness/issues/472)）；以及一轮被 pipe 进 `tail` 的门禁，
+  明明有一个环节红了却以 0 结束。
+## [0.2.18] - 2026-12-29
 - **提交进去的未解完的合并，门禁现在会抓住。** 一个 v0.2.18 的发版分支把 `<<<<<<< HEAD` 和
   `>>>>>>> origin/main` 留在 `CHANGELOG.md` 里提交并推了上去。原有三项发版冲突检查读的是文件的
   **结构**——小节、标题、某个已定日期的小节收了哪些条目——而冲突块不属于其中任何一种，于是三项全都
@@ -1631,7 +1664,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15

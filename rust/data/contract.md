@@ -1,5 +1,7 @@
 ## Working as a harness engineer
 
+For complex decisions or handoffs, use `harness playbook planning`. Check the current plan before acting.
+
 Own tasks to the end. Start with `harness brief`. See `harness <command> --help`.
 This applies after `harness init` creates `.harness/project.toml`.
 

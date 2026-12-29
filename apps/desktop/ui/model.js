@@ -62,7 +62,7 @@ export function matching(records, query) {
   const terms = query.toLowerCase().trim().split(/\s+/)
   if (!terms[0]) return records
   return records.filter(row => {
-    const text = [row.title, row.id, row.root, row.branch, row.project_name, row.what, row.who, row.task, row.priority].join(' ').toLowerCase()
+    const text = [row.title, row.id, row.root, row.workspace, row.branch, row.project_name, row.what, row.who, row.task, row.priority].join(' ').toLowerCase()
     return terms.every(term => text.includes(term))
   })
 }

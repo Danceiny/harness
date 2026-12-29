@@ -1501,8 +1501,8 @@ fn troubles(run: &Run, repairable_only: bool) -> Vec<String> {
     found
 }
 
-/// Why a line that looks like the human's decision is not taken as one, or None.
-fn chat_refusal(run: &Run, raw: &str, text: &str, alone: bool) -> Option<String> {
+/// Offer a chat reply only in a session where the prompt hook could accept it.
+pub(crate) fn chat_unavailable() -> Option<String> {
     let setting = config::load_engineer()
         .map(|config| config.auth.chat_approval)
         .unwrap_or(true);
@@ -1513,7 +1513,7 @@ fn chat_refusal(run: &Run, raw: &str, text: &str, alone: bool) -> Option<String>
                 .to_string(),
         );
     }
-    if run.driven() {
+    if std::env::var("HARNESS_DRIVEN").is_ok_and(|value| value == "1") {
         return Some(
             "This session is driven by a program, so its prompts are not taken as the human's \
              decisions."
@@ -1528,6 +1528,13 @@ fn chat_refusal(run: &Run, raw: &str, text: &str, alone: bool) -> Option<String>
                      not taken as the human's decision. They answer with `harness auth approve <id>` \
                      in a terminal."
             .to_string());
+    }
+    None
+}
+
+fn chat_refusal(raw: &str, text: &str, alone: bool) -> Option<String> {
+    if let Some(reason) = chat_unavailable() {
+        return Some(reason);
     }
     if !alone {
         // The human's words first: long notices would push them out of what is shown.
@@ -1552,9 +1559,18 @@ fn chat_refusal(run: &Run, raw: &str, text: &str, alone: bool) -> Option<String>
 fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String>) -> bool {
     let (decisions, alone) = auth::prompt_decisions(raw, text);
     if decisions.is_empty() {
+        // A copied Markdown example is still a quotation. Explain the syntax without
+        // ever passing the unquoted content to the decision path.
+        if let Some(line) = raw.trim().strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
+            if !line.contains(['\n', '\r', '`']) && auth::chat_decisions(line).1 {
+                notes.push(chat_unavailable().unwrap_or_else(|| {
+                    "No decision recorded. Tell the human to send the line alone as plain text without backticks if they intended to answer.".to_string()
+                }));
+            }
+        }
         return false;
     }
-    match chat_refusal(run, raw, text, alone) {
+    match chat_refusal(raw, text, alone) {
         Some(refusal) => {
             notes.push(refusal);
             false
@@ -1604,14 +1620,8 @@ fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String
                     Ok(outcome) => {
                         if approve {
                             let mut note = format!(
-                                "The human approved {}: you may now do it (once{}) — run the \
-                                 same thing again.",
-                                request_id,
-                                if auth::red(&outcome.request) {
-                                    ", within 30 minutes"
-                                } else {
-                                    ""
-                                }
+                                "The human approved {request_id}. {}",
+                                auth::retry_guidance(&outcome.request)
                             );
                             if let Some(grant) = outcome.grant.as_object() {
                                 note += &format!(
@@ -2151,13 +2161,17 @@ fn refuse_until_answered(
                 "Request {} (scenario {}, scope {}) is waiting for the human; {}.",
                 ident, decision.scenario, decision.scope, told
             ),
-            format!(
-                "They approve by sending `{}` as a message of its own in this chat, or \
-             `harness auth {}` in a terminal. Once approved, run exactly the same thing \
-             again.",
-                auth::answer_for(request),
-                auth::answer_for(request)
-            ),
+            if chat_unavailable().is_some() {
+                format!(
+                    "Chat decisions are unavailable here. The human can run `harness auth {}` in their own terminal. Verify approval before retrying the exact command.",
+                    auth::answer_for(request)
+                )
+            } else {
+                format!(
+                    "Use the current client's registered approval form if available. Otherwise the human can send this line alone in chat without backticks: {}\nVerify approval before retrying the exact command.",
+                    auth::answer_for(request)
+                )
+            },
             format!(
                 "Meanwhile continue with work that does not need it. {}",
                 waiting
@@ -2508,7 +2522,7 @@ fn task_owned_by_session(task: &Task, session: &str) -> bool {
 ///
 /// A focus pointer that went missing must not make an unfinished task look like no task. And a
 /// task focused in another checkout, claimed by another session, or detached from this session is
-/// never in hand here.
+/// never in hand here, but for the one this session itself moved out of this checkout.
 fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
     if !is_adopted(run) {
         return Ok(None);
@@ -2524,9 +2538,12 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
             && task_owned_by_session(task, &run.session)
             && !state.is_detached(&task.id)
     };
+    let moved = || {
+        crate::moves::taken_from(&root, &tasks::normalize_session(&run.session)).filter(|task| !state.is_detached(&task.id))
+    };
     let task = brief::task_in_hand_in(&root);
     if let Some(task) = task {
-        return Ok(belongs(&task).then_some(task));
+        return Ok(if belongs(&task) { Some(task) } else { moved() });
     }
     if !tasks::get_focus_in(&root).is_empty() {
         return Ok(None);
@@ -2535,10 +2552,10 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
         .into_iter()
         .filter(|other| other.state == "active" && belongs(other))
         .collect();
-    if active.len() == 1 {
-        Ok(active.into_iter().next())
-    } else {
-        Ok(None)
+    match active.len() {
+        0 => Ok(moved()),
+        1 => Ok(active.into_iter().next()),
+        _ => Ok(None),
     }
 }
 
@@ -2839,6 +2856,8 @@ fn stop(run: &mut Run) -> Result<()> {
                 util::truncate(&task.title, 60),
                 crate::clock::line(Some(brief::times_of(task)), None)?
             )];
+            // Work held to what others did in another checkout looks just like this.
+            lines.extend(run.project.as_ref().and_then(|project| crate::moves::hint(task, &project.root)));
             for item in open_items.iter().take(8) {
                 if item.id == core::ITEM {
                     lines.push(format!("- {} {} —", item.id, item.text));
@@ -3597,8 +3616,9 @@ fn note_started(run: &Run, state: &SessionState, tool: &str) -> Result<Option<St
     // Where the process table takes a program to read, only a command that can leave something is worth it;
     // the end of the turn finds the rest.
     let look = !cfg!(target_os = "macos") || background || command.contains('&');
-    let mut made = if look { crate::reclaim::note_processes(&owner, background)? } else { Vec::new() };
+    let made = if look { crate::reclaim::note_processes(&owner, background) } else { Ok(Vec::new()) };
     let (more, unknown) = crate::reclaim::note_command(&owner, &segments, output, &state.started)?;
+    let mut made = made?; // only now: what the command names is known without a look at the processes
     made.extend(more);
     let told = crate::reclaim::told(&made, &unknown);
     Ok((!told.is_empty()).then(|| format!("{MARK} {told}")))
@@ -5019,6 +5039,29 @@ mod tests {
             "nothing left to triage, nothing in hand: {}",
             outcome.stderr
         );
+    }
+
+    #[test]
+    fn backticks_prompt_for_plain_text_without_recording_a_decision() {
+        let mut world = world();
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        let request = planned_id();
+        for answer in [format!("approve {request} main"), format!("deny {request}")] {
+            let quoted = world.hook("prompt", json!({"prompt": format!("`{answer}`\n")}));
+            assert!(quoted.stdout.contains("without backticks"), "{}", quoted.stdout);
+            assert_eq!(auth::get_request(&request).unwrap()["state"], auth::PENDING);
+        }
+        for other in ["`hello`".to_string(), format!("Example:\n`deny {request}`")] {
+            let said = world.hook("prompt", json!({"prompt": other}));
+            assert!(!said.stdout.contains("without backticks"));
+        }
+        world.hook("prompt", json!({"prompt": format!("deny {request}")}));
+        assert_eq!(auth::get_request(&request).unwrap()["state"], "denied");
     }
 
     #[test]
@@ -7109,6 +7152,22 @@ mod tests {
         }
         }
         assert!(!first.stderr.contains(&approve), "{}", first.stderr);
+    }
+
+    #[test]
+    fn prefer_the_current_client_and_offer_the_terminal_when_chat_is_disabled() {
+        let mut world = world();
+        let merge = json!({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 123 -R example/example --squash"}});
+        let first = world.hook_as("pre-tool", merge.clone(), "codex", &[]);
+        let id = request_id();
+        assert!(first.stderr.contains("registered approval form"), "{}", first.stderr);
+        assert!(first.stderr.contains(&format!("without backticks: approve {id}")));
+        assert!(!first.stderr.contains("harness auth approve"));
+        fs::write(world.engineer_toml(), "[engineer]\nid = \"ada-test\"\n[auth]\nchat_approval = false\n").unwrap();
+        config::forget();
+        let disabled = world.hook_as("pre-tool", merge, "codex", &[]);
+        assert!(disabled.stderr.contains(&format!("harness auth approve {id}")), "{}", disabled.stderr);
+        assert!(!disabled.stderr.contains("alone in chat"));
     }
 
     #[test]

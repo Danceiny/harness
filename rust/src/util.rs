@@ -539,6 +539,7 @@ pub fn atomic_write(path: &Path, text: &str, mode: u32) -> Result<()> {
         hex(&random_bytes(4)?),
         std::process::id()
     ));
+    let _unbroken = Unbroken::begin();
     let outcome = (|| -> io::Result<()> {
         let mut handle = OpenOptions::new()
             .write(true)
@@ -556,6 +557,56 @@ pub fn atomic_write(path: &Path, text: &str, mode: u32) -> Result<()> {
         return Err(HarnessError::new(format!("{}: {}", path.display(), error)));
     }
     Ok(())
+}
+
+/// While this lives, the signals that ask a process to end wait on this thread: SIGTERM, SIGINT and SIGHUP.
+///
+/// Claude Code sends a hook that is over its time limit SIGTERM, and SIGKILL a second later. Creating and renaming
+/// a file take nearly all the time of a write, so that is where the signal found harness: the new content stayed
+/// behind under its temporary name, and what it held was never recorded. What has begun is finished now, and the
+/// signal takes its course right after. SIGKILL waits for nobody: what it leaves is for `harness gc`.
+///
+/// Start no program while this lives. It would inherit the wait, and nobody could ask it to end.
+pub struct Unbroken {
+    before: libc::sigset_t,
+    /// The mask belongs to this thread, so the value stays on it.
+    _here: std::marker::PhantomData<*const ()>,
+}
+
+impl Unbroken {
+    pub fn begin() -> Self {
+        // SAFETY: both sets are initialised before use, and only this thread's own mask changes.
+        unsafe {
+            let mut ending: libc::sigset_t = std::mem::zeroed();
+            let mut before: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut ending);
+            for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+                libc::sigaddset(&mut ending, signal);
+            }
+            libc::pthread_sigmask(libc::SIG_BLOCK, &ending, &mut before);
+            Self { before, _here: std::marker::PhantomData }
+        }
+    }
+}
+
+impl Drop for Unbroken {
+    fn drop(&mut self) {
+        // SAFETY: puts back the mask `begin` found on this thread.
+        unsafe {
+            libc::pthread_sigmask(libc::SIG_SETMASK, &self.before, std::ptr::null_mut());
+        }
+    }
+}
+
+/// The process that wrote a temporary file of [`atomic_write`], from the file's name; `None` for any other name.
+pub fn writer_of(name: &str) -> Option<u32> {
+    let (rest, pid) = name.strip_prefix('.')?.strip_suffix(".tmp")?.rsplit_once('.')?;
+    let (target, random) = rest.rsplit_once('.')?;
+    let made_here = !target.is_empty()
+        && random.len() == 8
+        && random.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        && !pid.starts_with('0');
+    pid.parse().ok().filter(|_| made_here && pid.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// A JSON file; missing is ``None``, unreadable or malformed is an error that names the file.
@@ -699,8 +750,16 @@ pub fn read_jsonl(path: &Path) -> Vec<Value> {
         .collect()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often this thread added up a folder. It reads every file, so what runs all the time is tested not to.
+    pub static SIZED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Bytes held by the files under ``path``, symbolic links counted by themselves.
 pub fn dir_size(path: &Path) -> u64 {
+    #[cfg(test)]
+    SIZED.set(SIZED.get() + 1);
     fn walk(path: &Path, total: &mut u64) {
         match fs::symlink_metadata(path) {
             Ok(meta) if meta.file_type().is_dir() => {
@@ -1524,8 +1583,21 @@ mod tests {
         parse_iso(text).unwrap()
     }
 
+    /// Runs a command a fixture is built out of, and says so at once when it did not succeed. A
+    /// thrown-away failure hands back a directory that is not a repository, and the case that uses
+    /// it then fails somewhere else entirely, about something else (#638).
     fn run(parts: &[&str], dir: &Path) {
-        capture(&strings(parts), dir, GIT_TIMEOUT, &[]);
+        testutil::serialised("running git in a fixture");
+        let (code, _out, err) = capture(&strings(parts), dir, GIT_TIMEOUT, &[]);
+        assert_eq!(
+            code,
+            0,
+            "the test fixture's `{}` in {} ended {}: {}",
+            parts.join(" "),
+            dir.display(),
+            code,
+            err.trim()
+        );
     }
 
     #[test]
@@ -1607,6 +1679,44 @@ mod tests {
         assert!(glob_match("api/pay.go", "api/**/*.go"));
         assert!(!glob_match("api/service/pay.go", "api/*.go"));
         assert!(glob_match("api/pay.go", "api/p?y.go"));
+    }
+
+    #[test]
+    fn a_temporary_file_names_its_writer_and_nothing_else_does() {
+        assert_eq!(writer_of(".leases.json.6720227d.61925.tmp"), Some(61925));
+        assert_eq!(writer_of(".a.b.0123abcd.1.tmp"), Some(1));
+        for other in [
+            "leases.json.6720227d.61925.tmp",
+            ".leases.json.6720227d.61925.tmp.bak",
+            ".leases.json.6720227D.61925.tmp",
+            ".leases.json.6720227.61925.tmp",
+            ".leases.json.6720227d.+61925.tmp",
+            ".leases.json.6720227d.061925.tmp",
+            ".leases.json.6720227d..tmp",
+            "..6720227d.61925.tmp",
+            ".6720227d.61925.tmp",
+            ".notes.tmp",
+        ] {
+            assert_eq!(writer_of(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn the_signals_that_end_a_process_wait_only_while_something_is_unbroken() {
+        let waiting = || {
+            // SAFETY: only reads this thread's mask, into a set that is initialised.
+            unsafe {
+                let mut mask: libc::sigset_t = std::mem::zeroed();
+                libc::pthread_sigmask(libc::SIG_BLOCK, std::ptr::null(), &mut mask);
+                [libc::SIGTERM, libc::SIGINT, libc::SIGHUP].map(|signal| libc::sigismember(&mask, signal) == 1)
+            }
+        };
+        let before = waiting();
+        let outer = Unbroken::begin();
+        drop(Unbroken::begin());
+        assert_eq!(waiting(), [true; 3], "one inside another ends nothing");
+        drop(outer);
+        assert_eq!(waiting(), before);
     }
 
     #[test]
@@ -1760,6 +1870,9 @@ mod tests {
 
     #[test]
     fn many_files_are_read_through_one_git_as_one_by_one() {
+        // Takes the serial lock: these read `git` off the process-wide `PATH`, which another
+        // case replaces with one that never answers (#638).
+        let _env = Env::none();
         let dir = TempDir::new("util-files-").unwrap();
         run(&["git", "init", "-q"], dir.path());
         let app = dir.path().join("app");
@@ -1800,6 +1913,7 @@ mod tests {
 
     /// A repository with one commit in a scratch directory, by its real path.
     fn repository() -> (TempDir, PathBuf) {
+        testutil::serialised("building a repository");
         let dir = TempDir::new("util-git-").unwrap();
         let place = realpath(dir.path()).join("place");
         testutil::repository(&place);
@@ -1812,6 +1926,9 @@ mod tests {
 
     #[test]
     fn a_git_that_did_not_run_has_not_answered() {
+        // Takes the serial lock: these read `git` off the process-wide `PATH`, which another
+        // case replaces with one that never answers (#638).
+        let _env = Env::none();
         let (_dir, place) = repository();
         let _reading = Reading::begin();
         // There is no directory yet to run it in.
@@ -1884,6 +2001,9 @@ mod tests {
 
     #[test]
     fn git_reads_a_repository() {
+        // Takes the serial lock: these read `git` off the process-wide `PATH`, which another
+        // case replaces with one that never answers (#638).
+        let _env = Env::none();
         let dir = TempDir::new("util-").unwrap();
         run(&["git", "init", "-q"], dir.path());
         run(
@@ -2032,6 +2152,9 @@ mod tests {
 
     #[test]
     fn an_edit_of_the_same_length_in_the_second_of_the_index_is_an_edit() {
+        // Takes the serial lock: these read `git` off the process-wide `PATH`, which another
+        // case replaces with one that never answers (#638).
+        let _env = Env::none();
         let dir = TempDir::new("util-racy-").unwrap();
         run(&["git", "init", "-q"], dir.path());
         let file = dir.path().join("code.txt");

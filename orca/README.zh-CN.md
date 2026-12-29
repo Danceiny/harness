@@ -67,6 +67,16 @@ printf 'Tag this release commit %s\n' "$release"
 
 随后在 main 上启动 `Release` 工作流，传入通过评审的提交的完整 ID（运行 `gh workflow run release.yml --ref main -f commit=<id>`，或选择 Actions → Release → Run workflow）。工作流会为每个平台构建产物，全部就绪后才会生成相同的子提交、打标签并发布。省略 ID 时只试构建。仍可手动推送标签。
 
+当 GitHub-hosted runner 长时间排队或放弃了 macOS 构建，或者通过评审的提交之后 `main` 改过 workflow 文件（此时工作流自己的令牌推标签会被拒绝：`refusing to allow a GitHub App to create or update workflow ... without workflows permission`），改在本机 Mac 和一台 Linux 主机上构建并发布。`scripts/release-local.sh` 执行与 `what is released` 相同的检查，在本机构建两个 macOS 二进制（arm64 原生、x86_64 交叉编译并在 Rosetta 下启动），通过 ssh 在你指定的主机上构建两个 Linux 二进制（只用该主机上的 `/tmp/release-local.*` 目录，结束时删除），逐项校验后按同样格式打包 `harness-<tag>-<target>.tar.gz`、`.sha256` 和 `SHA256SUMS`，生成同样的发布子提交，用你自己的凭据推标签，并用同样的上一版本说明校验创建 release。需要带命令行工具和 Rosetta 的 macOS、`PATH` 上有 Rust 工具链、已登录的 `gh`，以及一台能 ssh 且可 sudo 安装 `musl-tools gcc-aarch64-linux-gnu` 的 Linux 主机。`release.yml` 仍是 CI 路径。
+
+```sh
+sh scripts/release-local.sh <commit> --dry-run    # 只检查：标签、目标、已构建的产物
+sh scripts/release-local.sh <commit> --no-publish # 构建、校验并打包到 dist/；不推标签、不发 release
+sh scripts/release-local.sh <commit> --linux-host <ssh-host>             # 发布
+```
+
+在 main 上派发工作流时，如果提交较早且它的 `.github/workflows` 与当前 `main` 不同，`what is released` 现在会直接失败，并提示用 `main` 的最新完整 ID 重新派发或改用这个脚本。`scripts/release-local.sh` 推送的标签会触发 Release 工作流，工作流发现该 release 已存在就不构建任何东西；脚本也会取消那次运行。
+
 发布后约一小时内，在 [Orca 状态文件](https://github.com/stablyai/orca-community-plugins/blob/main/status.json)中查找 `danceiny/harness`。新版本显示 `listed` 表示用户可以获取。若显示 `rejected`，文件会列出原因，Orca 不会另行通知。
 
 标签和发布产物就绪后，在安装了 Node 24 或更高版本和 rustup 的环境中运行 `cd orca && node smoke.mjs && node smoke.mjs --source`。这些测试使用临时主目录。

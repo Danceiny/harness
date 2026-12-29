@@ -62,7 +62,7 @@ harness resource disk --apply
 
 保留位是**额外容量**：`HARNESS_RESOURCE_SLOTS` 仍表示重型槽位数（同 P0），`HARNESS_RESOURCE_INTERACTIVE_SLOTS`（`HARNESS_RESOURCE_SLOTS` ≥ 2 时默认 1，单槽时 0）在其后追加同样多的交互专用槽位（总数上限 64）。重型准入上限作用于重型槽位：`ok` → `slots`；`elevated` → `slots - 1`（最少 0）；`critical` → 0。单槽时没有可保留的余量，压力不会把它降到 1 以下。交互任务可使用任意空闲槽位（重型或额外），且不计入重型上限。被压力压住的重型等待者，等待达到 `HARNESS_RESOURCE_PRESSURE_HOLD_MS`（默认 5000 ms）且存在空闲重型槽位时仍会被准入，因此等待有界。
 
-重型任务优先级为 `normal`（默认）或 `low`（另有 `interactive`）。准入分数为 `base + 等待秒数 × HARNESS_RESOURCE_AGING_PER_SEC`（默认 10；基数 interactive 300、normal 200、low 100；0 关闭老化）。分数最高且符合条件的等待者先被准入；不符合条件者（压力或父预算）被跳过，不会阻塞其他人。`harness resource status` 的 `waiters` 按准入顺序列出 `priority`、`base_priority`、`effective_priority`、`waited_ms` 与 `waited_s`。进程已消失的等待者（Linux 上僵尸进程也算）会在下次探测或状态查询时被移出队列，绝不阻塞队列。
+重型任务优先级为 `normal`（默认）或 `low`（另有 `interactive`）。准入分数为 `base + 等待秒数 × HARNESS_RESOURCE_AGING_PER_SEC`（默认 10；基数 interactive 300、normal 200、low 100；0 关闭老化）。分数最高且符合条件的等待者先被准入；不符合条件者（压力或父预算）被跳过，不会阻塞其他人。`harness resource status` 的 `waiters` 按准入顺序列出 `priority`、`base_priority`、`effective_priority`、`waited_ms` 与 `waited_s`。进程已消失的等待者会在下次探测或状态查询时被移出队列，绝不阻塞队列。僵尸进程算已消失；pid 已经发给别的进程的也算：认一个等待者，看它的 pid 和启动时间。
 
 ### 父预算
 
@@ -122,7 +122,7 @@ value = "RUSTFLAGS"
 
 同一检出里的两个进程（两个会话、`harness verify`、`harness dod check`、`harness done`）若在同一时刻算出同一个缓存键，不会都去运行命令：
 
-* 第一个**产出者**在 `<engineer home>/projects/<project>/checkouts/<checkout>/inflight/<sealed key>.json` 写入运行中声明（pid、开始时间、超时、标签以及正在等待的 pid）。它照旧取得 `verify` 的 place 槽位后运行命令；通过时在释放声明之前把回执发布到 `dod-cache.json`。
+* 第一个**产出者**在 `<engineer home>/projects/<project>/checkouts/<checkout>/inflight/<sealed key>.json` 写入运行中声明（pid 及该进程的启动时间、声明的开始时间、超时、标签以及正在等待的 pid）。它照旧取得 `verify` 的 place 槽位后运行命令；通过时在释放声明之前把回执发布到 `dod-cache.json`。
 * 第二个进程**加入运行**：等待该声明，回执落地后复用产出者的证据 id，详情为 `joined in flight: E-…`。加入者不占用第二个 place 槽位；若它因同一次门禁的前一个 part 已持有槽位，等待时先释放。
 * 声明对应的进程已退出，或其开始时间早于命令超时加一段宽限，就视为**过期**并可被接管。失败、以非零退出、超时或中途死亡的产出者不会发布回执，等待者于是接管声明、自己运行命令；失败的运行永远不会变成等待者的通过。
 * 等待者最多等待命令超时加宽限，因此不会无限挂起。合并适用于 `harness verify`（整体与各 part）、`harness dod check`、`harness done` 以及门禁的各个 part。

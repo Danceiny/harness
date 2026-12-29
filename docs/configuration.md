@@ -485,7 +485,8 @@ committed or not — from where the branch left the default branch, or, on the d
 point sits on `HEAD` and shows nothing, from where the task began. So an item keeps applying after the work is
 committed and pushed, on a feature branch and on the default branch alike, and a branch that merges the default
 branch to stay current is not held to the upstream files it took in. Without `when`, an item applies to every
-task.
+task. A task made in one checkout and worked on in another is measured there after `harness task move --here`
+(→ [concepts](concepts.md#task)).
 
 `[tools]` is how a team gets one discoverable entry point for its operations — deploys, migrations, log
 queries, test accounts — instead of a wiki page of shell snippets. Every run is recorded as evidence, and

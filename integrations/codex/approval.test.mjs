@@ -115,6 +115,10 @@ test('host callback → real CLI → one retry in an isolated checkout',
       const present=codexPresenter(async ({questions})=>{
         clicks++;
         const response=selection(questions,'call_fixture',0);
+        if (process.argv[3]) {
+          if (!questions[0].title.includes(process.argv[3])) throw Error('missing command');
+          return {callId:'call_fixture',response};
+        }
         if (questions[0].options.join()!=='Deny') throw Error('a red line offers no approving option');
         response[0].answer='publish';
         return {callId:'call_fixture',response};
@@ -135,6 +139,28 @@ test('host callback → real CLI → one retry in an isolated checkout',
     run(binary,request);
     assert.equal(JSON.parse(run(binary,['auth','codex',rid],4)).state,'used');
     assert.ok(!run(binary,request,3).includes(rid));
+
+    // Feed synthetic events to the hook without executing the merge.
+    const command='gh pr merge 123 -R example/example --squash';
+    const hook=['hook','pre-tool','--agent','codex'];
+    const event=JSON.stringify({session_id:'fixture',tool_name:'Bash',tool_input:{command}});
+    const intercept=(status=2)=> {
+      const result=spawnSync(binary,hook,{cwd,env,input:event,encoding:'utf8'});
+      assert.equal(result.status,status,result.stderr+result.stdout);
+      if (status) return result.stderr.match(/R-\d{8}-[0-9a-f]{6}/)[0];
+    };
+    const merge=intercept();
+    const host=spawnSync(process.execPath,['--input-type=module','-e',script,binary,merge,command],
+      {cwd,env:{...env,HARNESS_HUMAN_CHANNEL:'codex'},encoding:'utf8'});
+    assert.equal(host.status,0,host.stderr);
+    const result=JSON.parse(host.stdout);
+    assert.equal(result.clicks,1);
+    assert.equal(result.receipt.once,true);
+    assert.equal(result.receipt.state,'approved');
+    assert.ok(result.receipt.expires);
+    intercept(0);
+    assert.equal(JSON.parse(run(binary,['auth','codex',merge],4)).state,'used');
+    assert.notEqual(intercept(),merge);
   });
 
 test('another channel cannot turn a declined card into a continuation', async () => {

@@ -2,7 +2,7 @@
 // whether it holds. Forms live in a dialog outside the board, so a refresh never takes a draft away.
 import { closable, itemActions, openList, otherBranch, summaryFits, verdict } from './model.js'
 
-export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, context, settled, review }) {
+export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, context, settled, review, refresh }) {
   const modal = el('dialog', { class: 'accept', 'aria-labelledby': 'accept-title' })
   document.body.append(modal)
   const drafts = new Map(), outcomes = new Map(), branches = new Set()
@@ -158,7 +158,7 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
       el('div', { class: 'acceptactions' }, button('accept-enable', tr('开启桌面端操作', 'Enable actions'), async () => {
         try {
           await invoke('setup_approvals')
-          say(tr('请在终端确认一次，回来后点刷新。', 'Confirm in Terminal, then refresh.'))
+          await refresh()
         } catch (error) { say(wrong(error)) }
       }, { class: 'primary' })))
     const off = locked(task)

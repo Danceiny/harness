@@ -443,10 +443,7 @@ pub(crate) fn process_alive(lease: &Lease) -> bool {
 pub(crate) fn alive(lease: &Lease) -> bool {
     match lease.kind.as_str() {
         "process" => process_alive(lease),
-        "path" | "worktree" => {
-            let path = Path::new(&lease.reference);
-            path.exists() || path.is_symlink()
-        }
+        "path" | "worktree" => here(&lease.reference),
         _ => true,
     }
 }

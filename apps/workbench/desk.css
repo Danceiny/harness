@@ -45,9 +45,9 @@
 .identity small.bad::before { background:var(--bad); }
 .desktop #view { display:grid; grid-template-columns:clamp(308px,31vw,445px) minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr); padding:0; margin:0; max-width:none; height:100vh; background:var(--paper); position:relative; overflow:hidden; }
 .desktop #view > :is(.queue,.inspector,.landing,.pair-page) { grid-row:3; min-width:0; }
-.desktop #view > aside,.stale { grid-column:1/-1; grid-row:1; max-height:24vh; overflow:auto; margin:0; border:none; border-radius:0; background:var(--heat); padding:10px 20px; }
+.desktop #view > aside,.desktop #view > .stale { grid-column:1/-1; grid-row:1; max-height:24vh; overflow:auto; margin:0; border:none; border-radius:0; background:var(--heat); padding:10px 20px; }
 .desktop #view > aside nav { margin:0 0 5px; }
-.stale { display:flex; align-items:center; justify-content:space-between; }
+.desktop #view > .stale { display:flex; align-items:center; justify-content:space-between; }
 .queue,.inspector { display:flex; flex-direction:column; min-height:0; }
 .queue { border-right:1px solid var(--line); }
 .qhead,.actions,.tools,.qfoot,.eyebrow,.minor,.tag,.status,.when,.prop,.switcher,.pending,.decision { display:flex; align-items:center; }
@@ -121,10 +121,25 @@
 .ratio > div { display:flex; justify-content:space-between; align-items:center; color:var(--dim); font-size:12px; gap:3px; }
 .ratio strong { font-weight:480; }
 .ratio span { font-variant-numeric:tabular-nums; color:var(--text); }
-.track { margin-top:9px; }
-.track i { flex:1; height:5px; background:var(--line); border-radius:2px; }
-.track .pass { background:#21a47d; }.track .fail { background:#dc6c5e; }.track .waived { background:#e8b463; }
-.desktop .item { padding:13px 0; grid-template-columns:17px minmax(0,1fr) auto; gap:6px 10px; }
+.ratio progress { display:block; width:100%; height:4px; margin-top:8px; appearance:none; border:0; border-radius:4px; background:var(--line); overflow:hidden; }
+.ratio progress::-webkit-progress-bar { background:var(--line); }
+.ratio progress::-webkit-progress-value { background:var(--accent); }
+.ratio progress::-moz-progress-bar { background:var(--accent); }
+.revision-hint { font-size:12px; color:var(--dim); margin:8px 0; }
+.desktop .item { padding:14px 0; grid-template-columns:17px minmax(0,1fr); gap:7px 9px; }
+.desktop .item > .itemactions,.desktop .item > .run { grid-column:2/-1; min-width:0; }
+.desktop .item .itemactions { justify-content:flex-start; }
+.desktop .item .run { max-width:100%; overflow-wrap:anywhere; }
+.desktop .item .run pre { white-space:pre-wrap; overflow:auto; max-height:18rem; }
+.desktop .item .item-note { margin-top:6px; font-size:12px; }
+.desktop .item .item-note summary { color:var(--dim); padding:0; }
+.desktop .item .item-note p { margin:6px 0 0; }
+.desktop .standard-checks > summary { padding-block:12px; font-size:13px; }
+.desktop .repo-rule { list-style:none; padding:0; border-bottom:1px solid var(--line); }
+.desktop .repo-rule summary { padding:12px 0; font-size:13px; color:var(--text); }
+.desktop .repo-rule .items { padding-left:12px; }
+.desktop .item .accept-detail { max-height:10rem; overflow:auto; }
+.desktop .item .run code { overflow-wrap:anywhere; white-space:pre-wrap; }
 .desktop .item .how { font-size:11.5px; white-space:nowrap; }
 .desktop .item button { padding:2px 7px; font-size:12px; color:var(--dim); }
 .desktop .sign { display:grid; place-items:center; width:16px; height:16px; margin-top:2px; border-radius:50%; color:var(--dim); background:var(--soft); }

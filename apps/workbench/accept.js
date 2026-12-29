@@ -18,7 +18,7 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
   }
   const locked = task => {
     const { demo, stale } = context()
-    return Boolean(running) || (!demo && (stale || task.rereading || !task.acceptance.accept?.revision))
+    return Boolean(running) || (!demo && (stale || task.rereading || task.refreshFailed || !task.acceptance.accept?.revision))
   }
 
   // Sandboxed panels cannot use window.confirm. Escape or a workspace switch
@@ -52,6 +52,7 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
         `This folder is on ${branch}, and the task was recorded on ${task.branch}. Continue on ${branch}?`))) return false
       branches.add(seen)
     }
+    if (running || context().stale) return false
     running = { id: task.id, action }
     outcomes.delete(task.id)
     draw()
@@ -59,6 +60,8 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
     try {
       const result = await invoke('accept', { step: { id: task.id, revision: task.acceptance.accept.revision, action, ...extra } })
       ok = result.ok
+      running.saved = ok
+      draw()
       if (!ok && result.text) outcomes.set(task.id, { text: result.text, bad: true })
       else say({
         attest: tr('已确认通过', 'Confirmed'),
@@ -184,8 +187,11 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
     const ready = closable(task)
     const left = openList(task)
     const busy = running?.id === task.id
-    const status = busy
+    const status = busy && running.saved ? tr('已保存，正在更新结果…','Saved, refreshing…')
+      : busy
       ? ({ check: tr('正在运行检查…', 'Running checks…'), done: tr('正在复核并关闭…', 'Checking and closing…') }[running.action] ?? tr('正在保存…', 'Saving…'))
+      : task.refreshFailed ? tr('请刷新验收结果后再操作。','Refresh checks before continuing.')
+      : task.rereading ? tr('正在更新验收结果…','Refreshing checks…')
       : ready ? tr('全部检查已完成，可以关闭任务。', 'Every check is settled. The task can be closed.')
       : info?.handoff?.length && !left.length ? tr('关闭前请先补写交接记录。', 'Update the handoff before closing.')
       : task.acceptance.tree !== 'same' ? tr('先运行检查，确认当前代码的验收结果。', 'Run the checks on the current code first.')
@@ -193,7 +199,7 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
       : tr('还有检查需要实际运行。', 'Some checks still need to run.')
     return el('footer', { class: 'acceptbar' },
       result,
-      el('p', { class: ready ? 'good' : 'dim', role: 'status' }, busy && el('span', { class: 'spinner' }), status),
+      el('p', { class: ready && !off ? 'good' : 'dim', role: 'status' }, (busy || task.rereading) && el('span', { class: 'spinner' }), status),
       el('div', { class: 'acceptactions' },
         button('accept-check', tr('运行检查', 'Run checks'), () => perform(task, 'check'), {
           disabled: off, title: tr('运行这个任务和项目配置的检查命令', 'Runs the checks configured for this task and project') }),
@@ -208,5 +214,5 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
         }), { class: 'primary', disabled: off || !ready })))
   }
 
-  return { item, bar, active: () => modal.open }
+  return { item, bar, active: () => modal.open, busy: () => Boolean(running) }
 }

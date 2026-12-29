@@ -195,3 +195,27 @@ test('a task closes only when every check holds on this tree', async () => {
   assert.ok(summaryFits('连接器可以重新登录'))
   assert.ok(!summaryFits('  done   '))
 })
+
+test('read individual evidence IDs from human notes, with punctuation, paths and multiple runs',async()=>{
+  const {evidenceIds}=await import('./model.js')
+  assert.deepEqual(evidenceIds('E-20260102-abcdef：src/a.rs · E-20260102-abcdef（one）与 E-20260102-1020ab。'),
+    ['E-20260102-abcdef','E-20260102-1020ab'])
+  assert.deepEqual(evidenceIds('see E-20260102-abcdef1, E-../../bad'),[])
+  assert.deepEqual(evidenceIds('E-1'),['E-1'])
+})
+
+test('same repository rule appears once with all paths, failures, skips and evidence intact',async()=>{
+  const {repositoryChecks}=await import('./model.js')
+  const check=(id,status)=>item(status,{source:'generic',id,evidence:'record '+id})
+  const checks=[...Array.from({length:12},(_,i)=>check('untouched@code/'+i,'pass')),
+    check('verify@','fail'), check('verify@client','skip'),check('verify@dir/a@b','pass'),check('rollback','fail')]
+  const sections=repositoryChecks(checks)
+  assert.equal(sections.length,3)
+  assert.equal(sections.find(s=>s.rule==='untouched').rows.length,12)
+  const group=sections.find(s=>s.rule==='verify')
+  assert.equal(group.failed,1)
+  assert.deepEqual(group.rows.map(r=>r.path),['','client','dir/a@b'])
+  assert.equal(group.rows[1].item.status,'skip')
+  assert.equal(group.rows[2].item.evidence,'record verify@dir/a@b')
+  assert.equal(sections.find(s=>s.item)?.item.id,'rollback')
+})

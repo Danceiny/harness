@@ -20,6 +20,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
   let team, claims=[], error='', offline='', reading=false, saving=false, epoch=0
   async function reload(force=false) {
     if (!live() || (!force && (reading || saving))) return
+    const before=JSON.stringify([team,claims,error,offline])
     const seq = ++epoch
     reading = true
     try {
@@ -35,7 +36,12 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
         } catch(e) { if (seq===epoch) offline=wrong(e) }
       }
     } catch(e) { if (seq===epoch) { team=undefined; claims=[]; error=wrong(e) } }
-    finally { if (seq===epoch) { reading=false; draw() } }
+    finally {
+      if (seq===epoch) {
+        reading=false
+        if (force || before!==JSON.stringify([team,claims,error,offline])) draw()
+      }
+    }
   }
 
   // Keep drafts across redraws, discard secrets on close.
@@ -71,6 +77,8 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
           f.type==='datetime-local' && v ? (f.key==='deadline' ? Math.floor(new Date(v).getTime()/1000) : new Date(v).toISOString()) : v
       }
       saving=true
+      apply.textContent=tr('正在提交…','Submitting…')
+      body.setAttribute('aria-busy','true')
       for (const control of body.elements) control.disabled=true
       try {
         const next = await run(data)
@@ -81,6 +89,8 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
         reload(true)
       } finally {
         saving=false
+        apply.textContent=submit
+        body.removeAttribute('aria-busy')
         for (const control of body.elements) control.disabled=false
       }
     })
@@ -104,7 +114,12 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
     if (!team?.enabled && !board()?.channels?.includes('desktop')) await invoke('setup_approvals')
     const result = await call(action,{...data,confirmed:true})
     if (result.issues?.length) say(result.issues.join(' · '))
-    await Promise.all([reload(true),refresh()])
+    // Personal writes do not change the team. Never keep a capture
+    // dialog waiting on a remote claim list.
+    if (action!=='capture' && action!=='checkpoint') reload(true)
+    const apply=modal.querySelector('[data-key="submit-form"]')
+    if (apply) apply.textContent=tr('已保存，更新中…','Saved, refreshing…')
+    await refresh('write')
     return result
   }
   function change(action,label,description,fields=[],fixed={},after) {
@@ -141,15 +156,16 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
           resumeText(t,{...doc,path:r.path},r.brief,tr))
       } catch(e) { say(wrong(e)) }
     }
-    const next=c.next || t.blocked?.need
+    const next=c.next!==t.blocked?.need ? c.next : ''
+    const context=[c.decisions,c.checkpoint || c.current,c.plan].filter(Boolean)
     return el('section',{class:'compact-box'},
       line(el('strong',{},tr('Compact · 接续摘要','Compact · Handoff')),
         !t.closed && button('compact',tr('生成接续简报','Generate brief'),generate)),
       next && el('p',{},el('strong',{},tr('下一步','Next')), '　',next),
-      c.decisions && el('p',{},el('strong',{},tr('决定','Decision')),'　',c.decisions),
-      (c.checkpoint || c.current) && note(c.checkpoint || c.current),
-      !next && !c.checkpoint && !c.current && !c.decisions && note(tr('还没有接续记录。可记录进展和下一步。','Record progress and a next step to resume later.')),
-      c.plan && note(c.plan),
+      context.length>0 && el('details',{'data-key':'compact-context'},
+        el('summary',{},tr('决定与最近进展','Decisions and recent progress')),
+        [...new Set(context)].map(text=>note(text))),
+      !next && !t.blocked?.need && !context.length && note(tr('还没有接续记录。可记录进展和下一步。','Record progress and a next step to resume later.')),
       c.open?.length > 0 && el('details',{'data-key':'compact-open'},
         el('summary',{},tr('仍需验收','Open checks'),' · ',c.open.length),
         c.open.map(i=>el('p',{},i.id,'　',i.text))),

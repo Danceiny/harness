@@ -1,6 +1,11 @@
 #!/bin/sh
 # Every Rust test, in as many processes as the machine has cores, and the formatter beside them.
 #
+# Where security software looks at every file that is made, as on a company's Mac, a test waits for files
+# more than it computes, and the cores stand idle: there two processes run for each core, and two tests at
+# once in each. More of them get no more done: what they wait for is one queue, and at two hundred programs
+# in it a single `git` waited for over a minute.
+#
 # The `fmt` part is `scripts/fmt-check.sh`: a ratchet over `cargo fmt --all --check`, which reads
 # `scripts/fmt-debt.txt` and is red only for a file that is unformatted and not on that list. It
 # needs nothing built, so it costs about 6 s beside parts that run for minutes.
@@ -11,7 +16,8 @@
 # that was listed and did not run fails the run. Every part runs, whatever another part says.
 #
 #   scripts/rust-test.sh             all of it
-#   HARNESS_TEST_JOBS=1 ...          one at a time
+#   HARNESS_TEST_JOBS=1 ...          one at a time; the parts are told the number too, and those that
+#                                    run many cases of their own run more of them at once when it is high
 #   HARNESS_TEST_SHARDS=4 ...        how many processes the unit tests are dealt to
 set -eu
 cd "$(dirname "$0")/../rust"
@@ -47,12 +53,19 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
 fi
 
 cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
-# Under `harness resource run` the budget it was given is the budget.
-jobs=${HARNESS_TEST_JOBS:-${HARNESS_RESOURCE_JOBS:-$cores}}
-shards=${HARNESS_TEST_SHARDS:-$((cores * 2))}
 dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-rust-test.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
 trap 'exit 130' INT TERM
+fit=$cores threads=$cores
+# Asked of the Mac and not measured: fifty empty files took 0.2 s at one moment and 18 s ten minutes later.
+if [ "$(uname -s)" = Darwin ] && systemextensionsctl list 2>/dev/null | awk '
+    /^--- / { files = /endpoint_security/ }
+    files && /\[activated enabled\]/ { found = 1 }
+    END { exit !found }'; then fit=$((cores * 2)) threads=2; fi
+# Under `harness resource run` the budget it was given is the budget.
+jobs=${HARNESS_TEST_JOBS:-${HARNESS_RESOURCE_JOBS:-$fit}}
+export HARNESS_TEST_JOBS="$jobs" RUST_TEST_THREADS="${RUST_TEST_THREADS:-$threads}"
+shards=${HARNESS_TEST_SHARDS:-$((fit * 2))}
 
 # Resolve Apple's launcher once. Repeated developer-tool selection can consume
 # the entire remote lookup deadline before Git runs. Respect custom Git paths.
@@ -60,16 +73,17 @@ if [ "$(uname -s)" = Darwin ] && [ "$(command -v git)" = /usr/bin/git ]; then
     selected=$(/usr/bin/xcrun --find git 2>/dev/null || :)
     case "$selected" in
         /usr/bin/git) ;;
-        /*) if [ -x "$selected" ]; then
-                mkdir "$dir/tools"
-                # A symlink changes Git's runtime prefix and breaks git-submodule.
-                # Pass the actual executable as argv[0] without shadowing Python.
+        /*/bin/git) if [ -x "$selected" ]; then
+                # Git looks for its parts beside the directory it was started from, and git-submodule breaks
+                # without them: they are linked too. Not a script that starts it, because that is a shell
+                # for every git, and a busy Mac takes four times as long over the shell as over git. Git
+                # alone, so that the python3 beside it does not shadow the one the tests use.
+                mkdir -p "$dir/tools/bin"
+                ln -s "$selected" "$dir/tools/bin/git"
+                for part in libexec share; do ln -s "${selected%/bin/git}/$part" "$dir/tools/$part"; done
                 # Child tests may clear everything except PATH.
-                quoted=$(printf '%s' "$selected" | sed "s/'/'\\\\''/g")
-                printf "#!/bin/sh\nexec '%s' \"\$@\"\n" "$quoted" >"$dir/tools/git"
-                chmod +x "$dir/tools/git"
-                export PATH="$dir/tools:$PATH"
-                [ "$(git --exec-path)" = "$("$selected" --exec-path)" ] || exit 1
+                export PATH="$dir/tools/bin:$PATH"
+                [ "$(cd "$(git --exec-path)" && pwd -P)" = "$(cd "$("$selected" --exec-path)" && pwd -P)" ] || exit 1
             fi ;;
     esac
 fi
@@ -88,7 +102,7 @@ awk -v n="$shards" -v dir="$dir" '{ print > (dir "/unit-" (NR % n + 1) ".names")
 {
     # The longest first, so that none of them is left to run alone at the end. Only the order: a name
     # that is gone is skipped, and every other test program follows.
-    slow="rsi012 host_104 host_105 golden host_102 rsi_005 org_x2"
+    slow="rsi012 org_x2 org03 org_x1 host_104 host_102 host_105 golden estimate eco_02 lanes rsi_005 positions judge"
     for name in $slow; do [ ! -e "tests/$name.rs" ] || echo "$name"; done
     for file in tests/*.rs; do
         name=$(basename "$file" .rs)

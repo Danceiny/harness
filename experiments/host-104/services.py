@@ -167,6 +167,7 @@ class Sandbox:
             "TZ": "UTC",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_TEMPLATE_DIR": "",  # without git's sample hooks: files to write, copy and delete
         }
         self._setup_engineer()
         self.checkouts: dict[str, Path] = {}

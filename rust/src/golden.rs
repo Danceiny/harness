@@ -548,6 +548,7 @@ impl World {
         command.env("HARNESS_APPLICATIONS", self.root.join("applications"));
         command.env("GIT_CONFIG_NOSYSTEM", "1");
         command.env("GIT_CONFIG_GLOBAL", "/dev/null");
+        command.env("GIT_TEMPLATE_DIR", ""); // no sample hooks: files to write and delete for each case
         command.env("GIT_TERMINAL_PROMPT", "0");
         command.env("GIT_AUTHOR_NAME", "Test");
         command.env("GIT_AUTHOR_EMAIL", "test@example.invalid");
@@ -639,12 +640,27 @@ impl Template {
             ));
         }
         let result = (|| -> Result<(), String> {
-            git(&base.join("proj"), &["init", "-q", "-b", "main", "."])?;
+            // Without git's templates: every case copies this seat, and would copy their sample hooks too.
+            git(
+                &base.join("proj"),
+                &["init", "-q", "--template=", "-b", "main", "."],
+            )?;
             fs::write(base.join("proj/app.txt"), "hello\n")
                 .map_err(|e| format!("cannot write app.txt: {e}"))?;
             git(&base.join("proj"), &["add", "-A"])?;
             git(&base.join("proj"), &["commit", "-q", "-m", "initial"])?;
-            git(&base, &["init", "-q", "--bare", "-b", "main", "remote.git"])?;
+            git(
+                &base,
+                &[
+                    "init",
+                    "-q",
+                    "--template=",
+                    "--bare",
+                    "-b",
+                    "main",
+                    "remote.git",
+                ],
+            )?;
             git(
                 &base.join("proj"),
                 &[

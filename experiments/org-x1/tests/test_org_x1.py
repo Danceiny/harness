@@ -25,11 +25,13 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 REPO = ROOT.parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.append(str(ROOT.parent))
 
 import fixture_org  # noqa: E402
 import pack as orgpack  # noqa: E402
 import pilot as orgpilot  # noqa: E402
 import sensitive  # noqa: E402
+from side_by_side import side_by_side  # noqa: E402
 
 BINARY = os.environ.get("HARNESS_BIN") or str(REPO / "target" / "debug" / "harness")
 HAS_BINARY = os.path.isfile(BINARY) and os.access(BINARY, os.X_OK)
@@ -409,6 +411,11 @@ class StateTest(unittest.TestCase):
         self.assertLess(orgpack.version_key("1.0.9"), orgpack.version_key("1.0.10"))
         self.assertEqual(orgpack.version_key("1.0.0"), orgpack.version_key("1.0.0"))
 
+    def test_a_slow_case_is_recorded_in_the_same_words(self):
+        printed = "a line of the check " * 20 + "\n\nreplay allow — sh -c 'sh check.sh' (E-20261225-000001) PASS %s @nogit"
+        cut = {orgpack.tail(printed % took).replace(took, "0.1s") for took in ("0.1s", "9.9s", "12.3s", "1800.0s")}
+        self.assertEqual([len(text) for text in cut], [160], cut)
+
 
 class SensitiveTest(unittest.TestCase):
     def test_listed_kinds_are_found_and_the_value_is_not_kept(self):
@@ -650,7 +657,7 @@ def main() -> int:
     total = 0
     failed = 0
     skipped = 0
-    for case in flatten(loader):
+    for case in flatten(side_by_side(loader)):
         if hasattr(case, "__unittest_skip__") and case.__unittest_skip__:
             # a skipped class: still count its methods as skipped
             for _ in range(case.countTestCases()):

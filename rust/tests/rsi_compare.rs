@@ -1371,8 +1371,15 @@ fn a_bare_arm_wires_no_hooks_creates_no_task_and_is_still_judged() {
     let out = dir.join("out");
     let output = Command::new(&binary)
         .args([
-            "rsi", "compare", "--plan", plan_path.to_str().unwrap(), "--bins",
-            bins.to_str().unwrap(), "--out", out.to_str().unwrap(), "--json",
+            "rsi",
+            "compare",
+            "--plan",
+            plan_path.to_str().unwrap(),
+            "--bins",
+            bins.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--json",
         ])
         .current_dir(&dir)
         .env_clear()
@@ -1392,8 +1399,7 @@ fn a_bare_arm_wires_no_hooks_creates_no_task_and_is_still_judged() {
         report_path.is_file(),
         "report.json is written\nstdout: {stdout}\nstderr: {stderr}"
     );
-    let report: Report =
-        serde_json::from_str(&fs::read_to_string(&report_path).unwrap()).unwrap();
+    let report: Report = serde_json::from_str(&fs::read_to_string(&report_path).unwrap()).unwrap();
 
     let control_dir = out.join("runs/control-1");
     let with_dir = out.join("runs/withharness-1");
@@ -1406,7 +1412,10 @@ fn a_bare_arm_wires_no_hooks_creates_no_task_and_is_still_judged() {
     );
     for step in ["setup", "integrate", "task-new"] {
         assert!(
-            !control_dir.join("logs").join(format!("{step}.out")).exists(),
+            !control_dir
+                .join("logs")
+                .join(format!("{step}.out"))
+                .exists(),
             "the control side does not run {step}"
         );
     }

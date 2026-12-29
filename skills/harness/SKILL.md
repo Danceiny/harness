@@ -112,7 +112,7 @@ Guard against bureaucracy and dead rules with `harness retro --hygiene`.
 
 ## Method
 
-`harness playbook` lists one-page playbooks: priority, leadership, business and technical architecture,
-call chains, timeline and root cause, testing, coding, long-term thinking, authorization, expression,
-Definition of Done, token efficiency, the super-agent front desk, time sense, environments. Load the one
-that fits before you start; do not load them all.
+`harness playbook` lists one-page playbooks: priority, leadership, context, business and technical
+architecture, call chains, timeline and root cause, testing, coding, long-term thinking, authorization,
+expression, Definition of Done, token efficiency, the super-agent front desk, time sense, environments.
+Load the one that fits before you start, not all of them.

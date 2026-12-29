@@ -7,6 +7,19 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **When to inform and when to control, written down, with what was measured.** <!-- cli feature inform-or-control -->
+  [A page](docs/context.md) says which steps keep an approval (those that cannot be undone, or reach others at once),
+  which are judged by their result, what to do with the approvals there are, what to tell whoever does the rest, and
+  how to see that it was enough. `harness playbook context` is the one-page form an agent loads. Two experiments on
+  one owner's real decisions settled what went in. A page of project background gained 0.9 points (CTX-01; 90%
+  interval −9.3 to +12.0), the list of what the owner had decided before 5.0 (CTX-02; −12.5 to +22.5; −6.7 with a
+  stronger model). Neither reached the gain set before the run, so harness gets a field for neither. On the 17
+  questions without a precedent the list gained 7.4 (+1.5 to +14.7); that is a hint, not a finding.
+- **Agents are told to ask before they change real data in use, backup or not.** <!-- cli fix data-in-use-asks -->
+  The playbook `authorization` let an agent go on once a restore had been tried. While somebody is using the data it now
+  says to ask first (`data-loss`): they meet the damage before the restore does. Data nobody uses stays as it was. What
+  harness stops by itself has not changed: it [does not see](docs/authorization.md#what-it-does-not-catch) what a script
+  changes.
 - **A task that does not say why is named before the work starts.** <!-- cli feature missing-reason-named -->
   Of 34 tasks opened in [one repository](https://github.com/Danceiny/gotry/pull/735) in eight days, 16 said why.
   `harness brief` now shows the reason of the task in hand: its goal, else what makes it important or urgent, else the

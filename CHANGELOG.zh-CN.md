@@ -52,6 +52,9 @@
   在派发提交与 `origin/main` 的 `.github/workflows` 不同时立即失败（工作流令牌推标签会因缺少 `workflows`
   权限被拒），并给出用 `main` 的 ID 重新派发或改用本脚本两条路；它的 `release` job 调用共享脚本，
   已存在 release 的标签推送不再构建任何东西。
+- **从用户原始提问中学习的单机试点。** <!-- cli feature question-distillation-pilot -->
+  [试点](docs/question-distillation/pilot.zh-CN.md)逐次保留问题和决策现场，以独立案例验证查证方法，
+  分权发布建议，并在撤回时停用依赖版本。采集默认关闭。
 - **从用户提问与反问中蒸馏团队能力的设计方案。** <!-- docs question-distillation -->
   [方案](docs/question-distillation/README.zh-CN.md)涵盖原话与完整决策链的保存、分级授权与撤回、
   知识库、记忆和技能的异步更新，以及离线 RSI 与团队对照评测。列出 14 个验收场景，运行时行为不变。

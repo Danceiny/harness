@@ -199,6 +199,16 @@ const INJECTED_BLOCKS: &[&str] = &["system-reminder", "task-notification"];
 /// two. Such a block ends at that closing tag. A real notice that quotes the same sequence looks no
 /// different, and part of it is then kept: a notice filed is a smaller loss than words dropped.
 pub fn strip_system_reminders(text: &str) -> String {
+    let mut cleaned = String::new();
+    for range in user_ranges(text) {
+        cleaned.push_str(&text[range]);
+    }
+    cleaned.trim().to_string()
+}
+
+/// Original byte coordinates, before joining or trimming. A caller preserving
+/// a source must keep disjoint fragments separate.
+pub(crate) fn user_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
     let tags = injected_tags(text);
     // For each tag, the next closing tag of either kind and the next opening one, at or after it.
     let mut ahead = vec![([None; INJECTED_BLOCKS.len()], None); tags.len() + 1];
@@ -210,7 +220,7 @@ pub fn strip_system_reminders(text: &str) -> String {
             ahead[at].0[tag.kind] = Some(at);
         }
     }
-    let mut cleaned = String::new();
+    let mut ranges = Vec::new();
     let (mut kept_to, mut at) = (0, 0);
     let mut opened = [false; INJECTED_BLOCKS.len()];
     while let Some(tag) = tags.get(at) {
@@ -234,12 +244,16 @@ pub fn strip_system_reminders(text: &str) -> String {
         for inner in tags[at..end].iter().filter(|inner| inner.opens) {
             opened[inner.kind] = true;
         }
-        cleaned.push_str(&text[kept_to..tag.start]);
+        if kept_to < tag.start {
+            ranges.push(kept_to..tag.start);
+        }
         kept_to = tags[end].end;
         at = end + 1;
     }
-    cleaned.push_str(&text[kept_to..]);
-    cleaned.trim().to_string()
+    if kept_to < text.len() {
+        ranges.push(kept_to..text.len());
+    }
+    ranges
 }
 
 /// A tag of [`INJECTED_BLOCKS`] in a text.

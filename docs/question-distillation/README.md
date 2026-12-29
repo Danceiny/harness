@@ -1,6 +1,6 @@
 # Distilling team skills from users’ original questions and challenges
 
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Run the single-host pilot](pilot.md)
 
 **Design proposal.** This document describes the proposed mechanisms and acceptance criteria. Collection, upload and publication each require separate authorization.
 

@@ -64,7 +64,10 @@ try {
           scenario.calls.push(input?.action||command)
           if(scenario.problem) return {ok:false,error:{kind:scenario.problem,text:'Runtime unavailable'}}
           const result=value=>({ok:true,value:structuredClone(value)})
-          if(command==='board') return result({board:{...board,at:new Date().toISOString()}})
+          if(command==='board') {
+            scenario.shown=true
+            return result({board:{...board,at:new Date().toISOString()}})
+          }
           if(command==='orca_chats') return result({chats:[]})
           if(command==='evidence') {
             if(args.root!=='/test' || !/^E-20260101-[ab]{6}$/.test(id)) throw Error('bad evidence request')
@@ -81,6 +84,9 @@ try {
             case 'compact':return result({task:input.task,path:'/test/HANDOFF.md',brief:'Private brief'})
             case 'capture':
               if(!input.confirmed) throw Error('no explicit submit')
+              if(!scenario.shown) throw Error('Refresh the board first.')
+              scenario.shown=false
+              if(input.project.includes('\t')) throw Error('harness: Use one line within the field limit.')
               await new Promise(resolve=>{scenario.release=resolve})
               board.open.push({id:'T-test',title:input.title,state:'active',root:'/test',branch:'main',
                 priority:'P1',created:'2026-12-29T00:00:00Z',attention:{project:input.project,personal:true},
@@ -124,6 +130,14 @@ try {
   await click('submit-form')
   assert.equal(await frame.evaluate(()=>scenario.calls.includes('capture')),false)
   await key('field-title').fill('Inspect the panel')
+  await key('field-project').fill('Harness\tOrca')
+  await click('submit-form')
+  await key('submit-form').filter({hasText:'重试'}).waitFor()
+  await frame.getByText(/项目.*制表符/).waitFor()
+  assert.equal(await key('field-title').inputValue(),'Inspect the panel')
+  assert.equal(await key('field-project').inputValue(),'Harness\tOrca')
+  assert.equal(await frame.evaluate(()=>scenario.board.open.length),0)
+  assert.equal(await frame.evaluate(()=>scenario.shown),true)
   await key('field-project').fill('Harness / Orca')
   await snap('capture')
   // Hold the worker until the UI visibly acknowledges the click.
@@ -173,8 +187,14 @@ try {
   assert.equal(await key('standard').evaluate(n=>n.open),false)
   assert.match(await key('standard').locator('summary').first().textContent(),/2 项未通过/)
   await click('run-D1')
+  await frame.locator('.run strong').filter({hasText:'当时运行成功'}).waitFor()
+  assert.match(await frame.locator('.run').innerText(),/当前版本重新核对/)
+  assert.equal(await frame.locator('.run pre').isVisible(),false)
+  await frame.locator('.run summary').click()
   await frame.locator('.run pre').getByText('E-20260101-aaaaaa').waitFor()
   await click('run-D1-1')
+  await frame.locator('.run strong').nth(1).waitFor()
+  await frame.locator('.run summary').nth(1).click()
   await frame.locator('.run pre').getByText('E-20260101-bbbbbb').waitFor()
   const stable=await frame.evaluate(async()=>{
     const panel=document.querySelector('.paper')
@@ -241,7 +261,8 @@ try {
   await key('field-title').fill('Draft only')
   await snap('blackboard')
   const {calls,prefs}=await frame.evaluate(()=>({calls:scenario.calls,prefs:scenario.prefs}))
-  assert.equal(calls.filter(action=>action==='capture').length,1)
+  assert.equal(calls.filter(action=>action==='capture').length,2)
+  assert.equal(await frame.evaluate(()=>scenario.board.open.filter(t=>t.id==='T-test').length),1)
   assert.equal(calls.filter(action=>action==='compact').length,1)
   assert.equal(calls.filter(action=>action==='accept').length,1)
   assert.equal(calls.includes('announce'),false)

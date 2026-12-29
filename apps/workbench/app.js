@@ -1,7 +1,7 @@
 // The acceptance desk. It draws what the harness CLI answered, and passes on the human's yes or no. Text from a
 // record only ever becomes a text node: a task title is not markup.
 import { icon } from './symbols.js'
-import { evidenceIds, repositoryChecks, matching, pullNumber, selectableBlocks, queue, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
+import { runOutcome, evidenceIds, repositoryChecks, matching, pullNumber, selectableBlocks, queue, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
 import { WORDS } from './words.js'
 
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh'
@@ -94,11 +94,11 @@ function receive(reading, force=false) {
 async function refresh(mode) {
   if (!tauri || panel?.expired) return
   if (readingBoard) {
-    if (mode!=='write') return readingBoard
+    if (mode!=='write' && mode!=='restore') return readingBoard
     await readingBoard
     if (panel?.expired) return
   }
-  const quiet = mode==='poll'
+  const quiet = mode==='poll' || mode==='restore'
   refreshing = !quiet
   slow = false
   const timer = !state.board && setTimeout(() => { slow = true; draw() }, 4000)
@@ -370,21 +370,40 @@ function overview() {
   ]
 }
 
-function runBox(id, key) {
+function runBox(id, key, tree, root) {
   const w = words()
   const run = state.runs[key]
-  if (!run) return el('div', { class: 'run dim' }, '…')
-  if (run.problem) return el('div', { class: 'run bad' }, run.problem)
+  if (!run) return el('div', { class:'run dim', role:'status' }, tr('正在读取检查记录…','Reading the run…'))
+  if (run.problem) return el('div', { class:'run', role:'alert' },
+    tr('未能读取这次运行，无法核实结果。','Could not verify this run.'),
+    button('retry-'+key,tr('重试','Retry'),async()=>{
+      await refresh('restore')
+      if (state.shown.delete(key)) toggleRun(id,root,key)
+    }),
+    el('details',{},el('summary',{},tr('错误详情','Error details')),run.problem))
   const { evidence: made, integrity } = run
-  return el('div', { class: 'run' },
-    el('code', {}, made.command),
-    el('p', { class: 'dim' }, dot(
-      made.timed_out ? w.timedOut : w.exit(made.exit_code), w.took(made.duration_s), clock(made.started),
-      made.head && w.at(made.head.slice(0, 12)), made.dirty && w.dirty)),
-    el('p', { class: integrity.state === 'altered' ? 'bad' : 'dim' }, w.integrity[integrity.state] ?? integrity.state),
-    run.output ? el('pre', { tabindex: '0', 'data-key': `log-${id}` }, run.output) : el('p', { class: 'dim' }, w.noOutput),
-    run.output && !run.output_complete && el('p', { class: 'dim' }, `${w.cut} `, el('code', {}, `harness evidence show ${id} --log`)),
-    el('p', { class: 'id' }, id))
+  const outcome = runOutcome(made,integrity)
+  const heading = {
+    altered:tr('记录已改动，请勿采信','Record changed. Do not rely on it.'),
+    timeout:tr('运行超时','Run timed out'), failed:tr('当时运行失败','Run failed'),
+    passed:tr('当时运行成功','Run succeeded'), unknown:tr('没有明确的运行结果','Run outcome unknown'),
+  }[outcome]
+  const limit = tree==='changed' ? tr('此后代码有变动，需在当前版本重新核对。','Code has changed. Recheck the current version.') :
+    tree==='unknown' ? tr('无法核实是否适用于当前版本。','Could not confirm the revision.') : ''
+  return el('div', { class:'run' },
+    el('strong',{class:outcome==='passed' ? '' : 'bad'},heading),
+    txt(' · '+clock(made.started),'dim'),
+    outcome!=='altered' && limit && el('p',{},limit),
+    integrity.state!=='verified' && outcome!=='altered' && el('p',{class:'bad'},w.integrity[integrity.state] || tr('记录完整性未知','Record integrity unknown')),
+    el('details',{'data-key':'raw-'+key},
+      el('summary',{},tr('命令、版本和日志','Command, revision and log')),
+      el('code',{},made.command),
+      el('p',{class:'dim'},dot(made.timed_out ? w.timedOut : w.exit(made.exit_code), w.took(made.duration_s),
+        made.head && w.at(made.head.slice(0,12)), made.dirty && w.dirty)),
+      integrity.state==='verified' && el('p',{class:'dim'},w.integrity.verified),
+      run.output ? el('pre',{tabindex:'0','data-key':'log-'+key},run.output) : el('p',{class:'dim'},w.noOutput),
+      run.output && !run.output_complete && el('p',{class:'dim'},w.cut,' ',el('code',{},'harness evidence show '+id+' --log')),
+      el('p',{class:'id'},id)))
 }
 
 function itemRow(item, tree, root, acts, label = item.text) {
@@ -395,24 +414,36 @@ function itemRow(item, tree, root, acts, label = item.text) {
   const entries = ids.map((id,index) => {
     const key = JSON.stringify([root,state.page,item.id,id])
     const shown = state.shown.has(key)
-    const label = shown ? w.close : w.evidence
+    const action = shown ? w.close : tr('查看运行结果','View run')
+    const number = ids.length>1 ? ' '+(index+1) : ''
+    const caption = action+number
     return {
-      toggle: button('run-'+item.id+(index ? '-'+index : ''), ids.length>1 ? label+' '+(index+1) : label,
-        () => toggleRun(id, root, key), { 'aria-expanded':String(shown), title:id }),
-      box:shown && runBox(id,key),
+      toggle: button('run-'+item.id+(index ? '-'+index : ''), caption,
+        () => toggleRun(id, root, key), { 'aria-expanded':String(shown), 'aria-label':caption+' · '+label, title:id }),
+      box:shown && runBox(id,key,tree,root),
     }
   })
-  const actions = [...entries.map(e => e.toggle), ...(acts?.buttons ?? [])]
+  const actions = acts?.buttons || []
+  const review = actions.length>0 && how==='stale'
+  const buttons = entries.map(e=>e.toggle)
+  if (!review) buttons.push(...actions)
+  const explanation = ids.reduce((text,id,i)=>text.replaceAll(id,tr('记录 ','Run ')+(i+1)),note || '')
   return el('li', { class: `item ${how}` },
     el('span', { class: 'sign', 'aria-hidden': 'true' }, onPhone ? SIGNS[how] : icon(({ pass:'tick',fail:'close',skip:'minus',waived:'minus',stale:'history' })[how] || 'circle',13)),
     el('div', {},
       el('span', {title:label!==item.text ? item.text : undefined}, label, el('span', { class: 'how' }, w.verdict[how])),
       item.status === 'waived' && el('p', { class: 'dim' }, dot(item.why, item.waived_until && w.until(clock(item.waived_until)))),
-      note && el('details', { 'data-key':'note-'+item.id, class:'item-note' },
-        el('summary',{},tr('核对说明','Notes')),el('p',{class:'dim'},note)),
+      explanation && (entries.some(e=>e.box)
+        ? el('p',{class:'run-note'},explanation)
+        : el('details', { 'data-key':'note-'+item.id, class:'item-note' },
+          el('summary',{},tr('核对说明','Notes')),el('p',{class:'dim'},explanation))),
       acts?.notes),
-    actions.length > 0 && el('div', { class: 'itemactions' }, actions),
-    entries.map(e=>e.box))
+    buttons.length>0 && el('div',{class:'itemactions'},buttons),
+    entries.map(e=>e.box),
+    review && el('details',{class:'manual-review','data-key':'manual-'+item.id},
+      el('summary',{},tr('人工复核','Manual review')),
+      el('p',{class:'dim'},tr('请核对当前版本。旧记录只说明当时的情况。','Check this version before signing off. Prior runs describe earlier work.')),
+      el('div',{class:'itemactions'},actions)))
 }
 
 function handoffBox(id) {
@@ -954,9 +985,10 @@ function acceptance(task) {
   const progress = entries => {
     const total=entries.filter(i=>i.status!=='skip').length
     const passed=entries.filter(i=>verdict(i,tree)==='pass').length
-    return {passed,total}
+    const stale=entries.filter(i=>verdict(i,tree)==='stale').length
+    return {passed,total,stale}
   }
-  const {passed,total} = progress(own.length ? own : generic)
+  const {passed,total,stale} = progress(own.length ? own : generic)
   const standard = progress(generic)
   const failed = generic.filter(i=>verdict(i,tree)==='fail').length
   const groupTitle=generic.some(i=>i.source==='project') ? tr('项目与通用检查','Project and standard checks') : w.standard
@@ -965,10 +997,12 @@ function acceptance(task) {
     got?.problem && el('p',{class:'revision-hint',role:'alert'},tr('更新失败，保留上次记录。','Refresh failed. Showing the last record.'),
       button('retry-check',tr('重试','Retry'),() => loadHandoff(task.id))),
     total > 0 && el('div',{class:'ratio'},
-      el('div',{},el('strong',{},title),txt(passed + ' / ' + total)),
+      el('div',{},el('strong',{},title),txt(stale===total
+        ? tr(total+' 项需复核',total+' to recheck') : passed + ' / ' + total)),
       el('progress',{value:passed,max:total,'aria-label':title})),
     task.state !== 'integrated' && ['changed','unknown'].includes(tree) &&
-      el('p',{class:'revision-hint'},w.standing[tree]()),
+      el('p',{class:'revision-hint'},w.standing[tree](),tree==='changed' &&
+        tr('。先运行检查，再复核需要人工判断的项。','. Run checks, then review manual items.')),
     !items.length && el('p',{class:'dim'},task.state === 'integrated' ? tr('没有本地验收记录','No local checks recorded') : tr('还没有验收项','No checks recorded')),
     own.length > 0 && list(own),
     generic.length>0 && (own.length ? el('details',{'data-key':'standard',class:'standard-checks'},
@@ -992,11 +1026,17 @@ function taskBody(task) {
     !task.closed && task.next_action &&
       !(task.next_action==='human' && blocked?.need) && receipt(task,{status:task.next_action}),
     task.last_attempt && el('details',{'data-key':'last-run'},el('summary',{},tr('上次处理结果','Previous result'),' · ',clock(task.last_attempt.at)),receipt(task,task.last_attempt)),
-    blocked && el('div',{class:'issue'},fields([[w.needs,task.next_action==='approval' ? '' : blocked.need],[w.reason,blocked.reason],[w.recommends,blocked.recommend]])),
+    blocked && el('section',{class:'decision-note'},
+      task.next_action!=='approval' && blocked.need && el('p',{},el('strong',{},w.needs),'　',blocked.need),
+      (blocked.reason || blocked.recommend) && el('details',{'data-key':'block-context',open:!blocked.need},
+        el('summary',{},tr('上次受阻原因与建议','Previous blocker and recommendation')),
+        fields([[w.reason,blocked.reason],[w.recommends,blocked.recommend]]))),
     !state.demo && collaboration?.controls(task,state.handoffs[task.id]),
-    task.goal && el('p',{class:'goal'},task.goal),
-    task.state === 'integrated' ? taskSummary(task) : task.summary && el('p',{class:'goal'},task.summary),
-    el('details',{'data-key':'workspace-details',open:!!state.demo || review.memory().prefer(task)==='evidence'},
+    task.state==='integrated' ? taskSummary(task) :
+      (task.goal || task.summary) && el('details',{'data-key':'task-goal'},
+        el('summary',{},tr('目标与说明','Goal and context')),
+        [...new Set([task.goal,task.summary].filter(Boolean))].map(value=>el('p',{class:'goal'},value))),
+    el('details',{'data-key':'workspace-details',open:!!state.demo},
       el('summary',{},tr('执行环境与优先级','Execution and priority')),
       !state.demo && !state.problem && orca?.controls(task),
       el('div',{class:'properties'},
@@ -1281,6 +1321,13 @@ const collaboration = tauri && !onPhone ? (await import('./team.js')).teamDesk({
 }) : null
 const review = !onPhone ? (await import('./review.js')).reviewDesk({
   el,button,tr,draw,board,openTask,select,clock,storage,
+  showChecks:()=>{
+    tab='checks'
+    draw()
+    const target=document.querySelector('[data-key="tab-checks"]')
+    target?.focus({preventScroll:true})
+    target?.scrollIntoView({block:'start'})
+  },
   inspect:(row,branch)=>{
     if (!row) return collaboration.capture(branch)()
     resetDesk(); raw=true; choose(row.key)

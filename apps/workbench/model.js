@@ -186,3 +186,11 @@ export function repositoryChecks(items) {
   }
   return sections
 }
+
+// A successful command describes one run. It never signs off a criterion.
+export function runOutcome(run,integrity) {
+  if (integrity.state==='altered') return 'altered'
+  if (run.timed_out) return 'timeout'
+  if (!Number.isInteger(run.exit_code)) return 'unknown'
+  return run.exit_code===0 ? 'passed' : 'failed'
+}

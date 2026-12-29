@@ -49,6 +49,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
   modal.addEventListener('close',()=>{if (!modal.open) modal.replaceChildren()})
   function form(heading,description,fields,submit,run) {
     const warning = failure('')
+    let retry=false, correction
     const cancel = button('dismiss-form',tr('取消','Cancel'),()=>modal.close())
     const apply = el('button',{type:'submit',class:'primary','data-key':'submit-form'},submit)
     const controls = fields.map(f=>{
@@ -77,6 +78,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
           f.type==='datetime-local' && v ? (f.key==='deadline' ? Math.floor(new Date(v).getTime()/1000) : new Date(v).toISOString()) : v
       }
       saving=true
+      correction=undefined
       apply.textContent=tr('正在提交…','Submitting…')
       body.setAttribute('aria-busy','true')
       for (const control of body.elements) control.disabled=true
@@ -85,13 +87,32 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
         modal.close()
         if (live() && typeof next==='function') next()
       } catch(e) {
-        warning.textContent=wrong(e)
+        const error=wrong(e)
+        retry=true
+        if (error.includes('Use one line within the field limit')) {
+          correction=controls.find(({input})=>/\p{Cc}/u.test(input.value.trim()))
+          warning.textContent=correction
+            ? tr('「'+correction.f.label+'」含有制表符或换行，请替换为空格后重试。',
+              'Replace tabs or line breaks in '+correction.f.label+' with spaces and retry.')
+            : tr('请把内容缩短到输入框允许的长度，并保持为一行。','Use one line within the field limit.')
+        } else warning.textContent=error.includes('Refresh the board first')
+          ? tr('工作台已变化。草稿已保留，请重试。','The board changed. Your draft is here. Try again.') : error
+        // A rejected write invalidates the worker snapshot too. Polls pause
+        // while a dialog is open, so recover explicitly without replaying it.
+        apply.textContent=tr('正在更新工作台…','Refreshing…')
         reload(true)
+        await refresh('restore')
       } finally {
         saving=false
-        apply.textContent=submit
+        apply.textContent=retry ? tr('重试','Retry') : submit
         body.removeAttribute('aria-busy')
         for (const control of body.elements) control.disabled=false
+        if (modal.open && correction) {
+          const {input}=correction
+          input.focus()
+          const index=input.value.search(/\p{Cc}/u)
+          if (index>=0 && input.type==='text') input.setSelectionRange(index,index+1)
+        }
       }
     })
     modal.replaceChildren(body)
@@ -156,15 +177,15 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
           resumeText(t,{...doc,path:r.path},r.brief,tr))
       } catch(e) { say(wrong(e)) }
     }
-    const next=c.next!==t.blocked?.need ? c.next : ''
+    const next=t.blocked?.need ? '' : c.next
     const context=[c.decisions,c.checkpoint || c.current,c.plan].filter(Boolean)
     return el('section',{class:'compact-box'},
       line(el('strong',{},tr('Compact · 接续摘要','Compact · Handoff')),
         !t.closed && button('compact',tr('生成接续简报','Generate brief'),generate)),
       next && el('p',{},el('strong',{},tr('下一步','Next')), '　',next),
-      context.length>0 && el('details',{'data-key':'compact-context'},
+      (context.length>0 || (t.blocked?.need && c.next)) && el('details',{'data-key':'compact-context'},
         el('summary',{},tr('决定与最近进展','Decisions and recent progress')),
-        [...new Set(context)].map(text=>note(text))),
+        [...new Set([t.blocked?.need && c.next!==t.blocked.need && c.next,...context].filter(Boolean))].map(text=>note(text))),
       !next && !t.blocked?.need && !context.length && note(tr('还没有接续记录。可记录进展和下一步。','Record progress and a next step to resume later.')),
       c.open?.length > 0 && el('details',{'data-key':'compact-open'},
         el('summary',{},tr('仍需验收','Open checks'),' · ',c.open.length),

@@ -219,3 +219,14 @@ test('same repository rule appears once with all paths, failures, skips and evid
   assert.equal(group.rows[2].item.evidence,'record verify@dir/a@b')
   assert.equal(sections.find(s=>s.item)?.item.id,'rollback')
 })
+
+test('a historic run can succeed while the task still requires review',async()=>{
+  const {runOutcome}=await import('./model.js')
+  const ok={state:'verified'}
+  assert.equal(runOutcome({exit_code:0},ok),'passed')
+  assert.equal(runOutcome({exit_code:0},{state:'altered'}),'altered')
+  assert.equal(runOutcome({exit_code:0,timed_out:true},ok),'timeout')
+  assert.equal(runOutcome({exit_code:null},ok),'unknown')
+  assert.equal(runOutcome({exit_code:1},ok),'failed')
+  assert.equal(verdict(item('pass'),'changed'),'stale')
+})

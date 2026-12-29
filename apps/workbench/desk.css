@@ -408,3 +408,20 @@
 .desktop .sheet .next-commitment strong { font-weight:550; color:var(--text); margin-right:8px; }
 .desktop .sheet .dig-deeper { border-top:1px solid var(--line); padding:14px 0 0; margin-top:22px; }
 .desktop .sheet .dig-deeper summary { color:var(--dim); font-size:13px; }
+
+/* The current decision comes before historical notes and command output. */
+.desktop .decision-note { border-left:3px solid var(--warn); padding-left:14px; margin:14px 0; overflow-wrap:anywhere; }
+.desktop .decision-note p { margin:0; line-height:1.65; }
+.desktop .decision-note strong { color:var(--warn); }
+.desktop .decision-note summary,.desktop .manual-review summary { font-size:12.5px; padding:6px 0; }
+.desktop .item > .manual-review { grid-column:2/-1; }
+.desktop .item .manual-review p { margin:0 0 8px; font-size:12.5px; }
+.desktop .item .run-note { margin:8px 0 2px; line-height:1.65; overflow-wrap:anywhere; }
+.desktop .item .run { font-size:13px; line-height:1.6; }
+.desktop .item .run p { margin:6px 0 0; }
+.desktop .item .run summary { padding:6px 0 0; font-size:12px; }
+.desktop .item .itemactions button { padding:4px 10px; color:var(--text); min-height:28px; }
+.desktop .sheet > details > summary { font-size:12.5px; padding:6px 0; }
+.desktop .sheet .compact-box { margin:10px 0; padding:8px 0; }
+.desktop .compact-box details { margin:0; }
+.desktop .compact-box details summary { padding:4px 0; }

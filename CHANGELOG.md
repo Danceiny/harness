@@ -22,6 +22,15 @@ All notable changes to this project are recorded here. The format follows
     45 clean runs are ordinary when roughly one run in 40 fails.
   - *This is not claiming* the other sixteen waits in the file. They still say only what they waited for, and
     converting one costs a reader nothing until it fails, so they are left until one does.
+- **On an Intel Mac, the memory a process holds is no longer undercounted.** <!-- cli fix intel-mac-memory -->
+  With macOS 15 on Intel, the footprint the system reports left out memory that only one process still maps,
+  such as a shell's large variable: 20 MB of it read as under 1 MB. `harness gc` and the notice about a
+  shortage of memory now count it.
+- **The guard for a repository built outside the serial lock only covered one of the two builders.**
+  `util`'s own test fixtures run `git` through a helper of their own, so they bypassed it, and four
+  cases read `git` off the process-wide `PATH` without holding the lock — where another case puts a
+  `git` that never answers. The helper now requires the lock and no longer throws away git's status,
+  and the four cases take it (#638, #645).
 - **A force-push guard that read a silent git as an unprotected branch now protects it.** `is_protected`
   asked git for the remote's default branch through `Context::git`, which turns "git did not answer in
   time" into an empty answer — and an empty answer reads as "not the default branch". So on a repository

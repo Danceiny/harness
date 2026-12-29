@@ -85,7 +85,8 @@ export const pathOf = row => (row.claim?.project || row.attention?.project || ro
   .split('/').map(s=>s.trim()).filter(Boolean)
 export const initiative = row => pathOf(row).join(' / ')
 export const under = (row,path) => !path || initiative(row)===path || initiative(row).startsWith(path+' / ')
-export const due = row => row.claim?.commitment || row.related?.[0]?.claim?.commitment || row.attention?.commitment || row.deadline
+export const commitment = row => row.claim?.commitment || row.related?.[0]?.claim?.commitment || row.attention?.commitment
+export const due = row => commitment(row) || row.deadline
 export const concern = row => row.escalation?.why || row.blocked?.need || row.blocked?.reason ||
   row.progress?.blocked?.need || row.progress?.blocked?.reason || row.steps?.find(s=>s.escalation)?.escalation.why
 export const conclusion = row => concern(row) || row.claim?.result || row.attention?.conclusion || row.summary ||
@@ -146,7 +147,7 @@ export function attentionMemory(storage,engineer) {
 
 // At each depth show one conclusion for a project and its next commitment.
 // Inspection, search and urgent decisions always reach the underlying records.
-export function portfolio(rows,project,memory) {
+export function portfolio(rows,project,memory,order='default') {
   const depth=project ? project.split(' / ').length : 0
   const groups=new Map(), result=[]
   for (const row of rows) {
@@ -164,7 +165,7 @@ export function portfolio(rows,project,memory) {
   for (const g of groups.values()) {
     const risk=g.items.filter(concern)
     const changed=g.items.filter(t=>memory.change(t)!=='same')
-    const dates=g.items.filter(t=>due(t) && !t.closed && t.claim?.status!=='reported').sort((a,b)=>Date.parse(due(a))-Date.parse(due(b)))
+    const dates=g.items.filter(t=>commitment(t) && !t.closed && t.claim?.status!=='reported').sort((a,b)=>Date.parse(due(a))-Date.parse(due(b)))
     g.deadline=due(dates[0]||{})
     g.risk=risk
     g.changed=changed
@@ -172,9 +173,16 @@ export function portfolio(rows,project,memory) {
     const level=t=>layers.indexOf(t.escalation?.layer || t.layer)
     const highest=items=>items.slice().sort((a,b)=>level(b)-level(a))[0]
     g.topic=memory.prefer(g,g.items)
-    g.lead=highest(risk) || (g.topic==='delivery' && dates[0]) || highest(changed) || highest(g.items)
+    // Re-reading stable work must not push a new decision below it.
+    g.lead=highest(risk.filter(t=>memory.change(t)!=='same')) || highest(risk) ||
+      (g.topic==='delivery' && dates[0]) || highest(changed) || highest(g.items)
     g.name=conclusion(g.lead)
     g.items.sort((a,b)=>Number(!!concern(b))-Number(!!concern(a)) || Number(memory.change(a)==='same')-Number(memory.change(b)==='same'))
+  }
+  if (order==='default') {
+    const rank=r=>r.kind==='initiative' ? r.risk.length ? 0 : r.changed.length ? 1 : 2 :
+      concern(r) ? 0 : memory.change(r)==='same' ? 2 : 1
+    result.sort((a,b)=>rank(a)-rank(b))
   }
   return result
 }

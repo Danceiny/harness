@@ -1346,7 +1346,6 @@ mod tests {
             std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut byte).unwrap();
             child
         };
-        // Random, because one repeated character was measured at a fraction of its size on a busy Mac.
         let mut big = script("held=$(head -c 16000000 /dev/urandom | base64); echo; cat; echo \"$held\"");
         let mut small = script("echo; exec cat");
         for (task, child) in [("T-small", &small), ("T-big", &big), ("T-big", &big)] {

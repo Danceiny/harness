@@ -51,6 +51,17 @@ try {
   await click('nav-all')
   await key('enter-initiative').waitFor()
   await snap('overview')
+  assert.equal(await p.locator('.queue .task-filter, .queue .feed h3, .sheet .tag').count(),0)
+  assert.equal(await key('why-evidence').isVisible(),false)
+  assert.equal(await p.locator('.project-brief').count(),1)
+  const view=key('progress-view')
+  for (const category of ['mine','involved','claim','blocked','asks','closed','raw','all']) {
+    await view.selectOption(category)
+    assert.equal(await view.inputValue(),category)
+    if(category==='blocked') assert.equal(await p.locator('.checkrow').count(),1)
+    if(category==='raw') await key('row-open:T-fork').waitFor()
+  }
+  await key('project-questions').locator('summary').click()
   assert.equal(await key('why-evidence').getAttribute('aria-pressed'),'false')
   await click('why-evidence')
   await key('proof-open:T-fork').waitFor()

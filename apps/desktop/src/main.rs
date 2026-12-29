@@ -113,9 +113,26 @@ fn impact(days: u32, usage: bool) -> Result<Value, Problem> {
     harness::impact(&binary()?, days, usage)
 }
 
+#[must_use]
+struct Exclusive {
+    _file: std::fs::File,
+}
+
+#[cfg(unix)]
+impl Drop for Exclusive {
+    fn drop(&mut self) {
+        use std::os::fd::AsRawFd;
+        // A process being spawned by another thread can inherit the open
+        // description until exec. Closing only our descriptor would leave
+        // the next action blocked until that process releases its copy.
+        // SAFETY: this guard owns the live descriptor until drop returns.
+        unsafe { libc::flock(self._file.as_raw_fd(), libc::LOCK_UN) };
+    }
+}
+
 // The Mac app and each Orca panel are separate processes. Never queue a second
 // acceptance or delegation behind the first: an earlier selection may now be stale.
-fn exclusive(home: &std::path::Path, file: &str) -> Result<std::fs::File, Problem> {
+fn exclusive(home: &std::path::Path, file: &str) -> Result<Exclusive, Problem> {
     if !home.is_absolute() {
         return Err(harness::failed("Invalid engineer directory"));
     }
@@ -145,11 +162,11 @@ fn exclusive(home: &std::path::Path, file: &str) -> Result<std::fs::File, Proble
             ));
         }
     }
-    Ok(lock)
+    Ok(Exclusive { _file: lock })
 }
 
 impl Shown {
-    fn hold_action(&self) -> Result<std::fs::File, Problem> {
+    fn hold_action(&self) -> Result<Exclusive, Problem> {
         let home = self.board["engineer"]["home"]
             .as_str()
             .ok_or_else(|| harness::failed("Refresh the board first."))?;

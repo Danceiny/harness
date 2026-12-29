@@ -386,6 +386,9 @@ mod tests {
         std::fs::create_dir_all(&home).unwrap();
         let first = exclusive(&home, "desktop-action.lock").unwrap();
         assert!(exclusive(&home, "desktop-action.lock").is_err());
+        // A concurrent spawn can still hold a duplicate between fork and exec.
+        #[cfg(unix)]
+        let _inherited = first._file.try_clone().unwrap();
         drop(first);
         assert!(exclusive(&home, "desktop-action.lock").is_ok());
         std::fs::remove_file(home.join("desktop-action.lock")).unwrap();

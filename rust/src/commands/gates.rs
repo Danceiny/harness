@@ -6602,7 +6602,7 @@ mod command_tests {
         let mut sandbox = Sandbox::new("gates-no-count-");
         sandbox.policy("[defaults]\nauto_after = 0\n");
         let listing = sandbox.ok("auth policy", &["auth", "policy"]);
-        assert!(listing.lines().any(|line| line.trim_start().starts_with("shared-change ")
+        assert!(listing.out.lines().any(|line| line.trim_start().starts_with("shared-change ")
             && line.contains("auto_after=0, approvals do not accumulate")));
     }
 

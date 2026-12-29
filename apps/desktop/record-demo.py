@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record ui/demo.json: the built-in example, played through the real harness binary.
+"""Record ../workbench/demo.json: the built-in example, played through the real harness binary.
 
     python3 apps/desktop/record-demo.py target/debug/harness
 
@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 BINARY = str(pathlib.Path(sys.argv[1]).resolve())
-OUT = pathlib.Path(__file__).parent / "ui" / "demo.json"
+OUT = pathlib.Path(__file__).parent.parent / "workbench" / "demo.json"
 CHECK = """set -eu
 one=$(printf 'order-1\\n' | sh charge.sh)
 retry=$(printf 'order-1\\norder-1\\n' | sh charge.sh)

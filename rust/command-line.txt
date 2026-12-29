@@ -57,6 +57,7 @@ decision resolve	--note --verdict
 decision show	
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 desktop-team	--foreground
+distill	--tick
 doctor	
 dod	
 dod add	--check --from --on --signer --task --when -t
@@ -114,6 +115,7 @@ formal
 formal check	
 formal init	
 gc	--all --auto --dry-run --release-all --task -a -t
+govern	--json --request
 growth	--days --gaps --layer --out
 handoff	--check --json --path --task -t
 hook	--agent
@@ -132,6 +134,11 @@ init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
+issue	
+issue draft	--task -t
+issue generate	--check
+issue publish	--task -t
+issue review	--report --task -t
 judge	--layer --scene --task -t
 judge take	--from --stop-at --task --why -t
 lane	
@@ -212,6 +219,21 @@ queue
 queue run	--label
 queue status	
 record	--json --period --project
+relation	
+relation access	--member --mode --target
+relation assess	--environment --evidence --goal --id --outcome --step --task --version -t
+relation cancel	--id
+relation list	--all --environment --query --target --version
+relation projects	
+relation record	--component --confidence --detail --environment --evidence --kind --resource --share --target --target-component --task --version -t
+relation reply	--environment --id --result --verdict --version
+relation route	--epoch --file --member --target
+relation scan	--task -t
+relation show	--id
+relation sync	
+relation trace	--environment --resource --task --version -t
+relation waits	--task -t
+relation withdraw	--id
 report	--for --pr --task -t
 resource	
 resource archive	--apply --restore
@@ -239,6 +261,13 @@ secret list	--json
 secret revoke	
 secret run	--commands --for --from --task --use -t
 self	--from --short --withdraw
+session	
+session distill	--all --dry-run --keep --since -a
+session forget	--imported
+session import	--agent --dry-run --json --within
+session keep	--drop --from
+session list	--agent --all --automated --json --limit --project -a
+session show	--digest --json
 setup	--as --bio --focus --force --id --language --name --role
 skill	
 skill accept	--from
@@ -271,7 +300,7 @@ task inquire	--check --context --dod --due --goal --important --no-focus --not-i
 task list	--all --json -a
 task move	--here --why
 task needs	--drop --task -t
-task new	--check --dod --due --expect --for --from --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --signer --urgent --why-important --why-urgent
+task new	--check --dod --due --expect --for --from --from-session --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --signer --urgent --why-important --why-urgent
 task order	--clear --from
 task output	--revision --task -t
 task pause	--from --task --why -t

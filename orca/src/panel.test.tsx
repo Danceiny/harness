@@ -35,3 +35,17 @@ test('demo and live review are separate terminal actions', async () => {
   assert.deepEqual(view.warnings, [])
   await view.unmount()
 })
+
+test('the independent workbench CLI requires its own local install confirmation', async () => {
+  const actions: string[] = []
+  const host = mockHost({
+    results: {'workspace.readContext': {workspaceId:'w',displayName:'example',branch:'main',terminals:[]}},
+    requests: {'harness.run': ({action}) => {actions.push(action);return {terminalId:'t',focused:true,reused:false}}}
+  })
+  const view = await mount(panel,{host})
+  await view.press({text:'Install workbench CLI'})
+  assert.deepEqual(actions,[])
+  await view.press({text:'Confirm'})
+  assert.deepEqual(actions,['workbench'])
+  await view.unmount()
+})

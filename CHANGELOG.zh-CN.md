@@ -11,7 +11,46 @@
   `scripts/release-local-remote.sh` 在一台 Ubuntu 24.04 x86_64 主机上以单并发 cargo 任务构建完成：x86_64 二进制的 version 输出为 "harness 0.2.18"，
   `readelf -h` 对两个二进制报告的 ELF 架构都正确。远端脚本现在会在 `MemAvailable` 低于 4 GB 加每个 cargo 任务 1 GB 时拒绝开始：
   单个 rustc 曾用掉 3.2 GB 并在 swap 已满的主机上被 OOM 杀掉，也在最后一个 crate 完成前于 4.3 GB 的 cgroup 上限里用到 4.33 GB。请用空闲主机构建，不要用生产主机；共享主机上给构建加 cgroup 上限（`MemoryMax`）。
-- **安装 harness 的实验现在要连 `HOME` 一起搬，不只是 `HARNESS_HOME`，安装器自己的测试也被守住了。**
+
+## [0.2.19] - 2026-12-30
+- **项目关系按成员授权同步，由目标项目接单。**
+  关系记录保留版本与环境，检查点补充线索。不同来源可共用一项修复，分别等待和验收。
+
+- **重复任务共用执行入口，保留各自验收。** 用 `harness govern enable` 开启[本地治理](docs/governance.zh-CN.md)。按批清点历史会话，遗漏的请求单独登记。简报和经验可追溯、可撤销。删除过期证据前需另行确认范围。
+
+- **工作台可以查看和撤销整理。** 桌面与 Orca 共用本地记录，可查合并依据、预览证据保留清单，或把一条历史待办转入执行队列。
+
+- **在你最后一条消息的同一秒里、比它更早建的 worktree，不再被算作会话自己建的。**
+  那条消息的时间原先只记到秒，同一秒里稍早建的 worktree 会被当成之后建的，会话结束时被删掉。现在 harness 按文件系统记录时间的精度记下这一刻。
+- **在 Orca 里单独发出的答复现在算数，哪怕 Orca 在它前面附了自己的上下文（Refs [#404](https://github.com/Danceiny/harness/issues/404)）。**
+  #404 的两次修复都把客户端上下文读成「标签完整的块」（`<environment_context>…</environment_context>`）。Orca 用 `[Orca: ` 标出自己的行，
+  把它引用的其它内容——条目标题、PR 标题、记忆笔记、文件——夹在一行 `<` 和一行等宽的 `>` 之间。这些都不是块，于是写在它后面的单独一条
+  `approve R-…` 被拒为「不是单独一条消息」，2026-12-29 负责人对 `R-20261229-12630c` 的答复就没有生效。现在 Orca 的上下文按客户端附加内容读取：
+  它自己的行、挂在这些行下面的块，别的都不算。只认 harness 已知的那几种提示：Orca 也用同样的标记说明消息来自队友，这一行和任何未列出的行都会让答复被拒。块比它引用的文字里最长的一串 `>` 更宽，所以被引用的文字关不掉自己的块，也写不出块外的答复。
+  答复仍须独占最后一行、前面有一个空行，负责人自己多敲一个字仍然不算。Orca 自己的行会被读成「团队规则」（「Check it there before acting, and read a PR's state and checks」），
+  于是答复生效之后归档被卡住、告诉席位的那句提示也丢了；现在 hook 读出的答复按它本来的决定归档，也不再叫席位去找什么团队规则。当天会话记录里的原样消息是一条用例，塞进块里各个位置的伪造答复是另一条。
+- **从过去的会话里提炼出值得记住的。** `harness session distill` 让 scribe 角色的模型读会话摘录，提出教训和记忆；留不留由你用 `harness session keep` 决定。发出去的是你说的话和每轮的结论，从不发原文，看起来像机密的先去掉，并且只在你同意之后发，同意只对那一份文本有效。每条提议必须引用会话原话，否则丢弃。`harness session show <id> --digest` 显示将要发出的内容（→ [过去的会话](docs/sessions.zh-CN.md#提炼出值得记住的)）。
+
+- **过去的会话可以转成任务。** `harness task new "<标题>" --from-session <id>` 用旧会话里没做完的事建任务：交接写明来自哪个会话；没写 `--goal` 时，目标取会话的第一句需求，并去掉看起来像机密的内容。`harness session show` 会给出这条命令，会话属于别的仓库时连 `-C` 一起写好（→ [过去的会话](docs/sessions.zh-CN.md#转成任务)）。
+
+- **装 harness 之前做过的事，也归到 harness 名下。** `harness session import` 找出本机十个 Agent 工具留下的会话（Claude Code、Codex、Qoder、Trae CLI、WorkBuddy、Cursor、dsh、ZCode、Grok Build、Hermes），归到各自的仓库，并链接原文，工具删掉它那份之后仍然在。`harness session list` 查找，`harness session show` 给出接着做的办法，`harness session forget` 删掉。安装脚本会数出有多少并给出命令：不会自动收进来，内容也不会发往任何地方。`harness gc` 现在让会话记录和原文留得一样久，以前 30 天就删；`harness gc --all` 覆盖所有项目。它报告的回收空间不再计入别处还有链接的文件，例如工具还没删掉的原文（→ [过去的会话](docs/sessions.zh-CN.md)）。
+
+- **接着做一个旧会话时，不再把之前就在的工作树和容器算作它的。** 执行 `git worktree add` 或 `docker compose up -d` 之后，harness 会登记这条命令新建的东西，并在会话结束时删除。以前只要晚于会话开始就算这个会话新建的，于是隔了几周再接着做的会话，再执行一次这样的命令，就会把别人在这期间建好的工作树或容器登记到自己名下。现在只有在你最近一条消息之后新建的才算（→ [租约与回收](docs/concepts.zh-CN.md#租约与回收)）。
+
+- **team 测试里有五处等待,放弃时现在会说出自己最后看到了什么。** <!-- test team-waits-say-what-they-saw -->
+  `rust/tests/team.rs` 有三个测试在同一个辅助函数上超时:`a_named_service_is_reached_by_named_members_only`
+  等名册、`asks_and_replies_cross_machines_even_without_the_server` 等回复,以及
+  `progress_announcements_and_messages_reach_the_team` 的几处公告等待。它们只说「等过了<某某>」,
+  而等到有人去读这句话时,它看着的那个沙盒早就没了——**所以那些红一条都用不上**。新增的 `until_seen`
+  会把它最后读到的状态一并报出来。在名册那处用一个不可能满足的条件两个方向都探过:
+  改动前是 `waited for the roster`,改动后是 `waited for the roster. last saw: ""`。
+  `unit tests: 2177 of 2177; parts: 126, 0 failed`。
+  - *这不是在声称*修好了任何东西。这里没有诊断出任何竞争,也没有关掉任何一个;概率还是原来那个。
+    它只让下一次变红值得一读。
+  - *这不是在声称*这一族已经弄清楚了。在这台机器上,改动前整轮文件 40 轮红 1 次,改动后 45 轮一次没红,
+    而按那个概率这两个数都说明不了什么:**大约 40 轮红一次的东西,45 轮全绿是寻常事**。
+  - *这不是在声称*文件里另外十六处等待。它们仍然只说等过了什么;在一处等待真的失败之前,
+    转换它对读者没有任何价值,所以留着,等哪一处失败了再说。- **安装 harness 的实验现在要连 `HOME` 一起搬，不只是 `HARNESS_HOME`，安装器自己的测试也被守住了。**
   `HARNESS_HOME` 只搬工程师主目录：Agent 工具挂在 `HOME` 下面，所以只设 `HARNESS_HOME` 的安装照样会写真实的
   `~/.claude`——八个钩子、一个技能、一段 `CLAUDE.md`——而且 harness 随后会拒绝把自己撤下来，那是人的动作。
   `AGENTS.md` 原本开的药方就是只设 `HARNESS_HOME`，一个会话照做之后正好落进去，并且撤不回来。
@@ -23,8 +62,13 @@
   不再从别处读。
   - *这不是在声称*这个测试对产品的判断有错。`release.yml` 一字未动,变的是夹具放进来哪个环境。
   - *这不是在声称*这是 `main` 上唯一的红。它是让 `verify (Linux)` 在 `main` 以及任何从它拉出的分支上退出 1 的那一个。
+- **Harness Desktop v0.0.1 在 Mac 上可直接安装。** <!-- desktop feature desktop-release-channel -->
+  Apple 芯片和 Intel 各有一份 DMG，内置 CLI，附 SHA-256 校验值。桌面版独立编号。
+- **在 Orca 侧边栏独立使用工作台。** <!-- desktop feature orca-desk -->
+  打开 Harness 即可查看需要你处理的事、展开项目进展、追溯依据和参与团队协作。插件直接调用 CLI。Harness Tools 可单独安装兼容的 CLI，保留全局配置。
 - **`make verify` 的 `fmt` 部分在 `main` 上是红的**，点名 `rust/tests/distribution.rs`——它不在
   `scripts/fmt-debt.txt` 里，却有 44 行格式差异。现在按那个部分自己给出的那条命令格式化好了。
+- 当 Codex 的聊天钩子在当前位置没有启用的信任记录时，审批提示会引导用户到 `/hooks` 审阅。已登记的表单仍可使用。
 - **契约 hold 只告诉人怎么「仅此一次」地批准它。** 那条消息只写了 `approve <ID:R> once`，而聊天
   答复其实也接受 `always`（`auth::MODES`）。契约被改宽会挡住这个检出里的每一个任务，所以它唯一
   宣传的那种答法，恰恰是下次还得再答一遍的那种；现在两种都写出来。
@@ -40,6 +84,9 @@
   在派发提交与 `origin/main` 的 `.github/workflows` 不同时立即失败（工作流令牌推标签会因缺少 `workflows`
   权限被拒），并给出用 `main` 的 ID 重新派发或改用本脚本两条路；它的 `release` job 调用共享脚本，
   已存在 release 的标签推送不再构建任何东西。
+- **从用户原始提问中学习的单机试点。** <!-- cli feature question-distillation-pilot -->
+  [试点](docs/question-distillation/pilot.zh-CN.md)逐次保留问题和决策现场，以独立案例验证查证方法，
+  分权发布建议，并在撤回时停用依赖版本。采集默认关闭。
 - **从用户提问与反问中蒸馏团队能力的设计方案。** <!-- docs question-distillation -->
   [方案](docs/question-distillation/README.zh-CN.md)涵盖原话与完整决策链的保存、分级授权与撤回、
   知识库、记忆和技能的异步更新，以及离线 RSI 与团队对照评测。列出 14 个验收场景，运行时行为不变。
@@ -1769,7 +1816,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.19...HEAD
+[0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16

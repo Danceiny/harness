@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "harness"
-version = "0.2.18"
+version = "0.2.19"
 edition = "2021"
 rust-version = "1.85"
 description = "An engineer that finishes the job: Definition of Done, evidence, authorization, a clock and a handoff for any coding agent."
@@ -43,6 +43,8 @@ snow = { version = "=0.10.0", default-features = false, features = ["default-res
 # Signatures on what members of a team send each other (`team`): a message may wait on a server, so the link
 # alone cannot say who wrote it. Shares the curve arithmetic `snow` already brings.
 ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["std", "fast"] }
+# Reads the transcripts Codex and dsh compress. Later versions need a newer compiler than `rust-version`.
+ruzstd = { version = "=0.8.1", default-features = false, features = ["std"] }
 
 [profile.dev]
 debug = 0

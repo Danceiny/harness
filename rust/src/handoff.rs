@@ -106,6 +106,9 @@ pub fn render_meta(task: &Task) -> String {
                 .join(", ")
         ));
     }
+    if let Some(session) = &task.from_session {
+        lines.push(format!("| From session | {} |", session.line().replace('|', "\\|")));
+    }
     lines.push(format!(
         "| State | {} · {} |",
         task.state,
@@ -420,6 +423,7 @@ pub fn checkpoint_with_next(task: &Task, message: &str, next: Option<&str>) -> R
     // What this note was written on, so a later put-down can tell a note that describes the work
     // from one the work has moved past. Only the digest is kept (A5).
     note_content(task, &content_digest(Path::new(&task.root)));
+    crate::governance::event(&task.id);
     Ok(path)
 }
 

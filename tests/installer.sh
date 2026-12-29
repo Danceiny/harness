@@ -185,6 +185,26 @@ grep -Fq "$rule" "$skill" || fail "upgrading did not refresh the ID rule"
 grep -Fq "$reply" "$skill" || fail "upgrading did not refresh the short reply rule"
 ok "--agents installs and refreshes the shared ID rule"
 
+# What the tools hold from before harness: counted, with the command that brings it in, and left alone.
+D="$(fresh past)"; release "$D/rel"
+past="$D/home/.claude/projects/-work-atlas"
+mkdir -p "$past"
+printf '%s\n' '{"type":"user","cwd":"/work/atlas","timestamp":"2026-12-01T08:00:00Z","message":{"role":"user","content":"Round it once"}}' > "$past/S1.jsonl"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --agents agents ||
+  { cat "$D/install.out"; fail "installing beside past sessions"; }
+grep -q "1 session that people opened, in 1 tool" "$D/install.out" || { cat "$D/install.out"; fail "past sessions are not counted"; }
+grep -q 'bring them under harness: `harness session import`' "$D/install.out" || fail "the command that brings them in is not named"
+[ ! -e "$D/harness/engineers/default/sessions" ] || fail "the installer took sessions in without being asked"
+harness "$D" session import > "$D/import.out" || { cat "$D/import.out"; fail "the command the installer names"; }
+harness "$D" session list | grep -q "Round it once" || fail "an imported session is not listed"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --agents agents || fail "installing again"
+grep -q "Past sessions" "$D/install.out" && fail "sessions harness already has are announced again"
+rm "$past/S1.jsonl"; mkdir "$past/S1.jsonl"; printf 'x' > "$past/S2.jsonl"
+rm -rf "$D/harness/engineers/default/sessions"
+install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --agents agents || fail "files harness cannot read stop an install"
+grep -q "Past sessions" "$D/install.out" && fail "nothing found, and something said"
+ok "past sessions are counted once, brought in by the command named, and never stop an install"
+
 D="$(fresh agents-injection)"; release "$D/rel"
 install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --agents "--remove" && fail "--agents takes an option"
 grep -q "tool names" "$D/install.out" || fail "--agents with an option is not refused for what it is"

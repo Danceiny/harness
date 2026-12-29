@@ -181,7 +181,13 @@ or, for what is not a red line, the native prompt. The last word is the target, 
   `once` or `always` (`批准`, `同意`, `拒绝` and the like work too). "approve R-… and then deploy" is not an
   approval, and you are told so. Context your chat client adds does not make your message longer when the answer is
   the whole first or last line and the rest is whole blocks whose tag has a `_` or `-` in its name, such as
-  `<environment_context>…</environment_context>`; `<context>` and `<pasted_content>` do. With blocks both
+  `<environment_context>…</environment_context>`; `<context>` and `<pasted_content>` do. Orca writes its context in
+  front of your message, and it counts as the client's too: lines that start with `[Orca: `, and the `<<< … >>>`
+  blocks under them, which hold whatever Orca quotes — an item's title, a pull request's, a memory note, a file.
+  Nothing inside such a block is an answer; the answer is the whole last line, with a blank line in front of it.
+  Only the notes harness knows count: a line saying that a teammate wrote the message, and any line it does not
+  know, refuses the answer.
+  With blocks both
   before and after it, notices of the agent tool such as `<system-reminder>` included, an answer is refused: a text
   quoted in a block can look exactly like that. Beside any block, one answer without `--note` is all that counts.
   Answer in your terminal otherwise. If the answer did not count,

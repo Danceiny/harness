@@ -406,6 +406,9 @@ pub fn join(
     // Before taking the claim, a receipt from an earlier run counts only when the caller's own
     // cache view still trusts it (`allow_cached`). While waiting on a live producer, whatever
     // receipt lands on disk is that producer's pass.
+    // A producer can publish and release between the receipt read and
+    // the liveness read. The next claim then sees the pass after waiting.
+    let mut joined = false;
     let take_receipt = |sealed: &str| if allow_cached { receipt(sealed) } else { None };
     loop {
         enum Action {
@@ -438,8 +441,8 @@ pub fn join(
                     return Ok(Joined::Reused {
                         evidence,
                         at,
-                        waited_s: 0.0,
-                        joined: false,
+                        waited_s: if joined { started_waiting.elapsed().as_secs_f64() } else { 0.0 },
+                        joined,
                     });
                 }
                 return Ok(Joined::Producer(ClaimGuard {
@@ -449,6 +452,7 @@ pub fn join(
                 }));
             }
             Action::Wait(producer) => {
+                joined = true;
                 note_waiter(state_dir, sealed, me);
                 let waited = loop {
                     if let Some((evidence, at)) = receipt(sealed) {

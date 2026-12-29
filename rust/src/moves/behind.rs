@@ -546,7 +546,7 @@ mod tests {
 
     #[test]
     fn what_was_made_in_a_checkout_is_named_however_it_was_made() {
-        let mut lab = Lab::new();
+        let lab = Lab::new();
         let main = lab.at.join("main");
         let task = lab.task(&main);
         lab.git("", "clone -q remote.git other");
@@ -563,26 +563,28 @@ mod tests {
         lab.git("main", "switch -q main");
         lab.git("main", "merge -q --no-ff --no-commit side");
         lab.commit("main", "merged-with-more");
-        // Dated before the task began.
-        lab.home
-            .set_more("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z");
-        lab.commit("main", "backdated");
-        lab.home.set_more("GIT_COMMITTER_DATE", "");
         // By a tool that has its own words for the log.
         let tool = lab.git("main", "commit-tree -p HEAD -m by-a-tool HEAD^{tree}");
         lab.git("main", &format!("update-ref -m synced HEAD {tool}"));
         lab.git("main", "push -q");
 
         let feat = lab.worktree("feat", "feat");
-        let named = [
-            "backdated",
-            "by-a-tool",
-            "carried",
-            "merged-with-more",
-            "side",
-        ];
+        let named = ["by-a-tool", "carried", "merged-with-more", "side"];
         let named = named.map(|name| format!("commit {name}")).to_vec();
         assert_eq!(lab.left(&task, &feat), (named, 1));
+    }
+
+    #[test]
+    fn a_commit_dated_before_the_task_is_known_by_where_the_checkout_stood() {
+        let mut lab = Lab::new();
+        let task = lab.task(&lab.at.join("main"));
+        lab.home
+            .set_more("GIT_COMMITTER_DATE", "2001-01-01T00:00:00Z");
+        lab.commit("main", "backdated");
+        lab.home.set_more("GIT_COMMITTER_DATE", "");
+        lab.git("main", "push -q");
+        let feat = lab.worktree("feat", "feat");
+        assert_eq!(lab.left(&task, &feat), (lines(&["commit backdated"]), 0));
     }
 
     #[test]
@@ -724,12 +726,11 @@ mod tests {
             "only the remote has the branch"
         );
 
-        // Merged, with the branch gone everywhere. The old checkout has not heard of it.
+        // Merged, with the branch gone everywhere. Neither checkout has taken that in.
         lab.git("", "clone -q remote.git other");
         lab.git("other", "merge -q --no-ff -m merged origin/feat");
         lab.git("other", "push -q origin main :feat");
         lab.git("feat", "fetch -q --prune");
-        lab.git("feat", "reset -q --hard origin/main");
         assert_eq!(
             lab.left(&task, &feat),
             own(),

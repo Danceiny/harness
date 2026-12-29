@@ -191,8 +191,9 @@ On 2026-12-28, on a busy Mac, `harness lease add` was ended at the moment the ne
 name. With SIGTERM and SIGKILL 1.3 seconds later, which is what Claude Code 2.1.288 sends a hook over its time limit,
 0.2.14 lost or half recorded nine registrations of nine, and the changed version none of eight. With SIGKILL at once, as
 Codex 0.160.0 does it, both left the file seven times (of ten and of eleven); `harness gc` deletes those. With 120
-processes registered, the hook after a command took 15.5 seconds in 0.2.14 and 7.4 in the changed version, and with none
-7.2 and 5.0 (medians of six, turn by turn). It has ten, so on a machine this busy a hook can still run out of time.
+processes registered, the hook after a command run in the background took 15.5 seconds in 0.2.14 and 7.4 in the changed
+version, and with none 7.2 and 5.0 (medians of six, turn by turn). It has ten, so on a machine this busy a hook can still
+run out of time.
 
 On 2026-12-29, in the sandbox of Codex 0.180.0 on macOS 27.4, where no `ps` starts, `harness lease list` of 0.2.17 called
 a running process `gone`. The changed version says `cannot tell whether it runs`, and `gone` only of the two that were.

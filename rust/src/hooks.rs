@@ -394,8 +394,10 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
     } else if run.event == "pre-tool" {
         pre_tool(&mut run) // finds for itself where the action lands
     } else {
-        run.project = Some(adopted(&run));
-        dispatch(&mut run)
+        let project = adopted(&run);
+        let told = settled(&run.cwd, &project);
+        run.project = Some(project);
+        told.and_then(|()| dispatch(&mut run))
     };
     if let Err(error) = result {
         journal::hook_error(&run.event, &format!("HarnessError: {}", error.message));
@@ -802,6 +804,16 @@ fn project_at(directory: &str) -> Project {
         Some(found) => Project::lenient(found.root),
         None => Project::lenient(directory),
     }
+}
+
+/// An error when it cannot be told which checkout `directory` is in, or what `project` is called: what a hook
+/// reads and keeps for them, it finds by those names.
+fn settled(directory: &str, project: &Project) -> Result<()> {
+    paths::settled(Path::new(directory))?;
+    if project.initialized() {
+        project.settled()?;
+    }
+    Ok(())
 }
 
 /// Housekeeping that must not fail the hook it rides on.
@@ -1538,8 +1550,8 @@ fn native_prompt_ok(run: &Run) -> bool {
     clock::presence(project, None, 15).0 == "here"
 }
 
-/// The project an action lands in: the session's own, or one a command steps into.
-fn acting_in(run: &Run, segments: &[Segment], path: &str) -> Project {
+/// Where an action lands: the session's own project, or one a command steps into.
+fn acting_in(run: &Run, segments: &[Segment], path: &str) -> String {
     let mut places = vec![run.cwd.clone()];
     for segment in segments {
         if !segment.remote.is_empty() {
@@ -1568,10 +1580,10 @@ fn acting_in(run: &Run, segments: &[Segment], path: &str) -> Project {
     }
     for place in places.iter().take(6) {
         if paths::find_project(Some(Path::new(place))).is_some() {
-            return project_at(place);
+            return place.clone();
         }
     }
-    project_at(&run.cwd)
+    run.cwd.clone()
 }
 
 /// The native ask the tool shows its human: one object, whatever the dialect.
@@ -1695,7 +1707,9 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     let landing = acting_in(run, &segments, &path);
-    run.project = Some(landing);
+    let project = project_at(&landing);
+    let told = settled(&landing, &project);
+    run.project = Some(project);
     let task = if is_adopted(run) {
         let state = load_session(run);
         session_task(run, &state)?
@@ -1711,6 +1725,21 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         &segments,
         task.as_ref(),
     );
+    // The ordinary case: nothing irreversible, nothing to record unless the project audits.
+    let ordinary = preview.action == auth::ALLOW && preview.grants.is_empty();
+    if let Err(error) = told {
+        if ordinary {
+            return Err(error);
+        }
+        run.refuse(&format!(
+            "{} Not run: {}{} — and harness could not weigh it: {}.",
+            MARK,
+            lead_of(&preview),
+            preview.reason.trim_end_matches(['.', ' ']),
+            error.message
+        ));
+        return Ok(());
+    }
     let audited = run.project.as_ref().is_some_and(crate::audit::on);
     let note = |run: &Run, decision: &auth::Decision| {
         if let Some(project) = run.project.as_ref().filter(|_| audited) {
@@ -1726,8 +1755,6 @@ fn pre_tool(run: &mut Run) -> Result<()> {
             crate::audit::note(project, &passed);
         }
     };
-    // The ordinary case: nothing irreversible, nothing to record unless the project audits.
-    let ordinary = preview.action == auth::ALLOW && preview.grants.is_empty();
     if ordinary {
         note(run, &preview);
         return Ok(());
@@ -2734,7 +2761,14 @@ fn stop(run: &mut Run) -> Result<()> {
         }
     }
 
-    if reasons.is_empty() && cfg.stop.advance_queue && !state.stop.nudged {
+    // A structured question yields to the human. Suppress only the unrelated
+    // queue suggestion, never an outstanding refusal.
+    let asking = message.trim_end().ends_with("\n:::")
+        && message.lines().any(|line| {
+            let line = line.trim();
+            line == ":::question_for_user" || line.starts_with(":::question_for_user{")
+        });
+    if reasons.is_empty() && cfg.stop.advance_queue && !state.stop.nudged && !asking {
         let (runnable, first) = next_in_queue(run, &state, task.as_ref())?;
         if let Some(first) = first {
             if run.zcode && state.stop.refused >= 3 {
@@ -2958,6 +2992,7 @@ fn progress_of(run: &Run, task: Option<&Task>, tools: i64) -> String {
 /// Keep what one model request used, where the tool reports it to a hook and in no file harness reads.
 fn keep_usage(run: &Run) -> Result<()> {
     let project = project_at(&run.cwd);
+    settled(&run.cwd, &project)?;
     match crate::economics::meter::read_codex_post_model(&run.payload) {
         Some(call) if project.initialized() && !run.session.is_empty() => crate::usage::keep_call(&project, &run.session, &call),
         _ => Ok(()),
@@ -3349,7 +3384,9 @@ fn permission_request(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     let landing = acting_in(run, &segments, &path);
-    run.project = Some(landing);
+    let project = project_at(&landing);
+    settled(&landing, &project)?;
+    run.project = Some(project);
     let task = if is_adopted(run) {
         let state = load_session(run);
         session_task(run, &state)?
@@ -4934,6 +4971,23 @@ mod tests {
                 json!({"tool_name":"Write","tool_input":{"file_path":path}}),
             );
             assert_eq!(tasks::load(&id).unwrap().dod.len(), count);
+        }
+    }
+
+    #[test]
+    fn ownership_distinguishes_a_product_rule_from_a_live_wait() {
+        let mut world = world();
+        world.make_task_queued("Other work", &["Checked"]);
+        let question = ":::question_for_user{recommend=1}\n### 如何执行？\n1. 自动\n2. 先审阅\n:::";
+        let rule = "Example Studio 需要用户批准计划后才进入执行";
+        for text in [format!("{rule}，另一款工具允许自动执行。\n{question}"), question.to_string()] {
+            let reply = world.hook("stop", json!({"last_assistant_message":text}));
+            assert_eq!(reply.code, 0, "{}", reply.stderr);
+        }
+        for text in [format!("{rule}，我还在等你批准。\n{question}"), question.to_string()] {
+            let reply = world.hook("stop", json!({"last_assistant_message":text}));
+            assert_eq!(reply.code, 2);
+            assert!(reply.stderr.contains("No matching pending request"), "{}", reply.stderr);
         }
     }
 

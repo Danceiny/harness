@@ -822,9 +822,9 @@ exit 0
 "#;
 
 // These success cases run Stop, git, the project gate and task closure in a debug
-// build. Give them the same headroom as the evaluator on a busy host (#495).
+// build: some hundred programs, and a busy machine takes seconds over each (#495).
 // A separate, intentionally stalled agent below tests the runner's deadline.
-const SCRIPTED_TIMEOUT_S: u64 = 120;
+const SCRIPTED_TIMEOUT_S: u64 = 3600;
 
 fn run_aa(dir: &Path, agent: &str, timeout_s: u64, runs: usize, expected_exit: i32) -> Report {
     let home = dir.join("home");
@@ -896,6 +896,7 @@ fn run_aa(dir: &Path, agent: &str, timeout_s: u64, runs: usize, expected_exit: i
         ])
         .current_dir(dir)
         .env_clear()
+        .env("HARNESS_PATIENCE", "600")
         .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
         .env("HOME", &home)
         .env("HARNESS_HOME", &harness_home)
@@ -1110,6 +1111,7 @@ fn a_closed_task_is_reopened_and_graded_fresh_by_the_evaluator_binary() {
         ])
         .current_dir(&dir)
         .env_clear()
+        .env("HARNESS_PATIENCE", "600")
         .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
         .env("HOME", &home)
         .env("HARNESS_HOME", &harness_home)
@@ -1150,6 +1152,7 @@ fn a_closed_task_is_reopened_and_graded_fresh_by_the_evaluator_binary() {
         ])
         .current_dir(&dir)
         .env_clear()
+        .env("HARNESS_PATIENCE", "600")
         .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
         .env("HOME", &home)
         .env("HARNESS_HOME", &harness_home)
@@ -1212,6 +1215,7 @@ fn the_compare_command_refuses_a_missing_plan_and_a_missing_binary() {
             .args(args)
             .current_dir(&dir)
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", dir.join("home"))
             .env("HARNESS_HOME", dir.join("hh"))
@@ -1383,6 +1387,7 @@ fn a_bare_arm_wires_no_hooks_creates_no_task_and_is_still_judged() {
         ])
         .current_dir(&dir)
         .env_clear()
+        .env("HARNESS_PATIENCE", "600")
         .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
         .env("HOME", &home)
         .env("HARNESS_HOME", &harness_home)

@@ -4,7 +4,7 @@
 //! function here either answers a question about the clock or the file system, or
 //! it is a wrapper an engineer would otherwise write five times.
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
@@ -119,6 +119,36 @@ pub fn try_now() -> Result<Moment> {
     match std::env::var("HARNESS_NOW") {
         Ok(fake) if !fake.is_empty() => parse_iso(&fake),
         _ => Ok(truncate_seconds(Utc::now())),
+    }
+}
+
+/// How long to wait for git, for another program or for a lock. `limit` is for a machine on which they answer in
+/// milliseconds: `HARNESS_PATIENCE` makes every such wait at least so many seconds long. On a clock that `HARNESS_NOW`
+/// pins no time passes, and no unit test is about how fast this machine is: there a limit ends only what hangs.
+/// Who has no time left waits for nothing.
+pub fn patience(limit: Duration) -> Duration {
+    if limit.is_zero() {
+        return limit;
+    }
+    #[cfg(test)]
+    let least = crate::testutil::patience();
+    #[cfg(not(test))]
+    let least = {
+        let asked = |name: &str| std::env::var(name).unwrap_or_default();
+        least_wait(&asked("HARNESS_PATIENCE"), &asked("HARNESS_NOW"))
+    };
+    limit.max(least)
+}
+
+/// What takes longer than this hangs, on any machine.
+pub const HANGS: Duration = Duration::from_secs(600);
+
+/// The shortest wait that these values of `HARNESS_PATIENCE` and `HARNESS_NOW` allow.
+fn least_wait(patience: &str, now: &str) -> Duration {
+    match patience.trim().parse() {
+        Ok(seconds) => Duration::from_secs(seconds),
+        Err(_) if now.is_empty() => Duration::ZERO,
+        Err(_) => HANGS,
     }
 }
 
@@ -386,9 +416,19 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
+/// Random bytes from the kernel itself. `/dev/urandom` is a file to open for each id, and where security software
+/// looks at every file that is opened, it waits in one line with all the others.
 fn random_bytes(count: usize) -> Result<Vec<u8>> {
     let mut bytes = vec![0u8; count];
-    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    // SAFETY: the kernel is told how long the buffer is that it writes to.
+    #[cfg(target_os = "linux")]
+    let given = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), count, 0) } == count as isize;
+    // SAFETY: as above.
+    #[cfg(not(target_os = "linux"))]
+    let given = unsafe { libc::getentropy(bytes.as_mut_ptr().cast(), count) } == 0;
+    if !given {
+        File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    }
     Ok(bytes)
 }
 
@@ -572,6 +612,7 @@ impl Drop for LockGuard {
     }
 }
 
+/// As long as it takes, short of a hang. A caller with a limit of its own has something better to do than wait.
 pub const LOCK_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub fn locked(path: &Path, timeout: Duration) -> Result<LockGuard> {
@@ -594,7 +635,7 @@ pub fn locked_within(path: &Path, timeout: Duration) -> Result<Option<LockGuard>
         .create(true)
         .mode(0o644)
         .open(&lock)?;
-    let deadline = Instant::now() + timeout;
+    let deadline = Instant::now() + if timeout == LOCK_TIMEOUT { patience(timeout) } else { timeout };
     loop {
         // SAFETY: `file` is an open descriptor that outlives the call.
         let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
@@ -766,7 +807,18 @@ pub fn capture_raw(
     extra_env: &[(String, String)],
 ) -> Captured {
     forget_said();
-    capture_reading(argv, cwd, timeout, extra_env, Stdio::null())
+    capture_reading(argv, cwd, timeout, extra_env, null())
+}
+
+/// `/dev/null` as a stream of a child: opened once in the life of this process, and duplicated for each child.
+/// `Stdio::null()` opens it for every stream of every child, and where security software looks at every file that is
+/// opened, that was a sixth of the time a command took.
+pub fn null() -> Stdio {
+    static NULL: OnceLock<Option<File>> = OnceLock::new();
+    NULL.get_or_init(|| OpenOptions::new().read(true).write(true).open("/dev/null").ok())
+        .as_ref()
+        .and_then(|null| null.try_clone().ok())
+        .map_or_else(Stdio::null, Stdio::from)
 }
 
 /// [`capture_raw`] of a command that reads ``stdin``.
@@ -779,6 +831,10 @@ fn capture_reading(
 ) -> Captured {
     let mut command = Command::new(&argv[0]);
     command.args(&argv[1..]).current_dir(cwd).stdin(stdin);
+    // A shell line somebody configured does not speak for the human who started harness.
+    if matches!(argv[0].as_str(), "sh" | "/bin/sh") {
+        command.env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN);
+    }
     for (key, value) in extra_env {
         command.env(key, value);
     }
@@ -998,7 +1054,7 @@ fn git_raw(
     timeout: Duration,
     extra_env: &[(String, String)],
 ) -> Captured {
-    git_reading(root, args, timeout, extra_env, Stdio::null())
+    git_reading(root, args, timeout, extra_env, null())
 }
 
 fn git_reading(
@@ -1014,7 +1070,7 @@ fn git_reading(
     // it fails. Writes take their own locks all the same.
     let mut env = vec![("GIT_OPTIONAL_LOCKS".to_string(), "0".to_string())];
     env.extend_from_slice(extra_env);
-    capture_reading(&argv, root, timeout, &env, stdin)
+    capture_reading(&argv, root, patience(timeout), &env, stdin)
 }
 
 /// Run git in ``root``; returns (exit code, stdout, stderr), never fails on git's own failure.
@@ -1169,78 +1225,10 @@ fn read_through_one(root: &Path, names: &[String]) -> Option<Vec<Captured>> {
     names.iter().map(|_| next()).collect()
 }
 
-/// The top of the working tree ``cwd`` is in. None outside a repository, and in one that has no working tree.
+/// The top of the working tree ``cwd`` is in. None outside a repository, in one that has no working tree, and when
+/// it cannot be told: whoever must know the difference asks [`crate::paths::settled`] first.
 pub fn git_toplevel(cwd: &Path) -> Option<PathBuf> {
-    in_git(cwd).top
-}
-
-/// The common directory of the repository ``cwd`` is in, and this checkout's own git directory. None outside one.
-pub fn git_dirs(cwd: &Path) -> Option<(PathBuf, PathBuf)> {
-    in_git(cwd).dirs
-}
-
-/// Where a directory is in git.
-#[derive(Debug, Clone, Default)]
-struct InGit {
-    top: Option<PathBuf>,
-    dirs: Option<(PathBuf, PathBuf)>,
-}
-
-impl InGit {
-    /// What git answered in `dir` to the question [`in_git`] puts to it.
-    fn read(dir: &Path, code: i32, out: &str) -> Self {
-        let mut answers = out.split("\n--then").map(|answer| answer.trim_start_matches('\n'));
-        let (Some(common), Some(own)) = (answers.next(), answers.next()) else {
-            return Self::default();
-        };
-        Self {
-            // Before 2.25, a git without a working tree gave an empty line and no failure.
-            top: answers.next().filter(|top| code == 0 && !top.is_empty()).map(PathBuf::from),
-            dirs: Some((realpath(&dir.join(common)), realpath(&dir.join(own)))),
-        }
-    }
-}
-
-/// Where ``dir`` is in git, asked once for each directory and all in one question: a command wants to know it up to
-/// ten times.
-///
-/// This process may live long, and be there when a repository is made, removed or put in another's place. So what
-/// git said is said again only while the same repository is found from ``dir``, and an answer that the files do not
-/// bear out is not kept: git refuses to read that repository, its working tree is elsewhere, git did not end in time.
-fn in_git(dir: &Path) -> InGit {
-    static KNOWN: Mutex<BTreeMap<PathBuf, (Option<Nearest>, InGit)>> = Mutex::new(BTreeMap::new());
-    let known = || KNOWN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let dir = realpath(dir);
-    let nearest = nearest_to(&dir);
-    if let Some((_, found)) = known().get(&dir).filter(|(then, _)| *then == nearest) {
-        return found.clone();
-    }
-    // Git says back an option it does not know: `--then` keeps the answers apart, also where a path has a line break.
-    // Without a working tree git gives the two directories, and then fails.
-    let words = ["rev-parse", "--git-common-dir", "--then", "--absolute-git-dir", "--then", "--show-toplevel"];
-    let (code, out, _) = git_raw(&dir, &words, GIT_TIMEOUT, &[]).text();
-    let found = InGit::read(&dir, code, &out);
-    if found.top.as_ref() == nearest.as_ref().map(|nearest| &nearest.dir) {
-        // From the top of the working tree it is the same.
-        for dir in found.top.iter().cloned().chain([dir]) {
-            known().insert(dir, (nearest.clone(), found.clone()));
-        }
-    }
-    found
-}
-
-/// The nearest directory, from one upwards, that git may take for a repository.
-#[derive(Clone, PartialEq)]
-struct Nearest {
-    dir: PathBuf,
-    /// Where its `.git` is a file, what that says: a linked worktree and a submodule name their git directory there.
-    names: Option<Vec<u8>>,
-}
-
-fn nearest_to(dir: &Path) -> Option<Nearest> {
-    // A repository without a working tree has no `.git`, but a `HEAD`.
-    let dir = dir.ancestors().find(|dir| dir.join(".git").exists() || dir.join("HEAD").exists())?;
-    Some(Nearest { dir: dir.to_path_buf(), names: fs::read(dir.join(".git")).ok() })
+    crate::gitdir::of(cwd).ok().flatten()?.top
 }
 
 pub fn git_head(root: &Path) -> String {
@@ -1637,6 +1625,17 @@ mod tests {
     }
 
     #[test]
+    fn a_wait_is_as_long_as_its_limit_unless_somebody_asked_for_more() {
+        assert_eq!(least_wait("", ""), Duration::ZERO);
+        assert_eq!(least_wait("soon", ""), Duration::ZERO);
+        assert_eq!(least_wait("90", "2026-12-17T10:00:00Z"), Duration::from_secs(90));
+        assert_eq!(least_wait("", "2026-12-17T10:00:00Z"), HANGS);
+        assert_eq!(patience(Duration::from_secs(3)), HANGS, "in a unit test");
+        assert_eq!(patience(HANGS * 2), HANGS * 2);
+        assert_eq!(patience(Duration::ZERO), Duration::ZERO);
+    }
+
+    #[test]
     fn a_lock_is_exclusive_and_released() {
         let dir = TempDir::new("util-").unwrap();
         let path = dir.path().join("ledger.json");
@@ -1791,71 +1790,6 @@ mod tests {
     }
 
     #[test]
-    fn where_a_directory_is_in_git_is_asked_once_until_it_is_elsewhere() {
-        let env = Env::none();
-        let dir = TempDir::new("util-where-").unwrap();
-        let place = realpath(dir.path());
-        let (deep, near) = (place.join("a/b"), place.join("a"));
-        fs::create_dir_all(&deep).unwrap();
-        // What harness says of `deep` now, and how often it asked git for that, however often it is asked itself.
-        let look = || {
-            let mut said = (None, None);
-            let asked = testutil::asked_of_git(&env, &place, || {
-                said = (git_toplevel(&deep), git_dirs(&deep));
-                assert_eq!((git_toplevel(&deep), git_dirs(&deep.join(""))), said);
-            });
-            (said.0, said.1, asked.len())
-        };
-        let own = |top: &Path| Some((top.join(".git"), top.join(".git")));
-        assert_eq!(look(), (None, None, 1), "outside any repository");
-        assert_eq!(look(), (None, None, 0));
-        testutil::repository(&place);
-        assert_eq!(look(), (Some(place.clone()), own(&place), 1), "one was made above it");
-        assert_eq!(look().2, 0);
-        assert!(testutil::asked_of_git(&env, &place, || assert_eq!(git_toplevel(&place), Some(place.clone()))).is_empty(), "nor for its top");
-        testutil::repository(&near);
-        assert_eq!(look(), (Some(near.clone()), own(&near), 1), "and one nearer to it");
-        fs::remove_dir_all(near.join(".git")).unwrap();
-        assert_eq!(look(), (Some(place.clone()), own(&place), 1), "which is gone again");
-        // A linked worktree has a file that names its git directory, and another repository's may take its place.
-        fs::remove_dir_all(&near).unwrap();
-        for name in ["one", "two"] {
-            let of = place.join(name);
-            testutil::repository(&of);
-            run(&["git", "worktree", "add", "-q", "--detach", &near.to_string_lossy()], &of);
-            fs::create_dir_all(&deep).unwrap();
-            let dirs = Some((of.join(".git"), of.join(".git/worktrees/a")));
-            assert_eq!(look(), (Some(near.clone()), dirs, 1), "a worktree of {name}");
-            assert_eq!(look().2, 0);
-            fs::remove_dir_all(&near).unwrap();
-        }
-    }
-
-    #[test]
-    fn a_repository_without_a_working_tree_and_one_with_a_strange_name_are_read_right() {
-        let (dir, place) = repository();
-        let bare = realpath(dir.path()).join("bare.git");
-        run(&["git", "init", "-q", "--bare", &bare.to_string_lossy()], dir.path());
-        for inside in [&bare, &place.join(".git")] {
-            assert_eq!((git_toplevel(inside), git_dirs(inside)), (None, Some((inside.clone(), inside.clone()))));
-        }
-        let old = InGit::read(&bare, 0, &format!(".\n--then\n{}\n--then", bare.display()));
-        assert_eq!((old.top, old.dirs), (None, Some((bare.clone(), bare.clone()))), "as git before 2.25 says it");
-        let strange = place.join("two\nlines --then");
-        testutil::repository(&strange);
-        assert_eq!(git_toplevel(&strange), Some(strange.clone()));
-        assert_eq!(git_dirs(&strange), Some((strange.join(".git"), strange.join(".git"))));
-        // Git is told of a working tree somewhere else: the files here do not bear that out.
-        let elsewhere = realpath(dir.path()).join("elsewhere");
-        fs::create_dir(&elsewhere).unwrap();
-        run(&["git", "config", "core.worktree", &elsewhere.to_string_lossy()], &strange);
-        fs::create_dir(strange.join("below")).unwrap();
-        assert_eq!(git_toplevel(&strange.join("below")), Some(elsewhere));
-        run(&["git", "config", "--unset", "core.worktree"], &strange);
-        assert_eq!(git_toplevel(&strange.join("below")), Some(strange));
-    }
-
-    #[test]
     fn a_git_that_did_not_run_has_not_answered() {
         let (_dir, place) = repository();
         let _reading = Reading::begin();
@@ -1995,7 +1929,7 @@ mod tests {
             );
         }
         let (code, _, err) = capture(
-            &strings(&["sleep", "10"]),
+            &strings(&["sleep", "600"]),
             Path::new("."),
             Duration::from_millis(300),
             &[],
@@ -2018,7 +1952,7 @@ mod tests {
         for budget in [Duration::ZERO, Duration::from_millis(1)] {
             let mut naps: Vec<Duration> = Vec::new();
             let mut command = Command::new("sleep");
-            command.args(["10"]).stdin(Stdio::null());
+            command.args(["600"]).stdin(Stdio::null());
             let outcome = run_timed_napping(&mut command, budget, |nap| {
                 naps.push(nap);
                 std::thread::sleep(nap);
@@ -2054,21 +1988,25 @@ mod tests {
         // and then the timeout path joined those very threads, which is where the guarantee went. A
         // grandchild holds the write end of stdout open after the child is killed, so the join waits for
         // the grandchild: a 200 ms budget cost 5 s here, and a grandchild that never ends never returns.
-        let start = Instant::now();
-        let (code, _, err) = capture(
-            &strings(&["sh", "-c", "sleep 5 & exec sleep 30"]),
-            Path::new("."),
-            Duration::from_millis(200),
-            &[],
+        // Read from the grandchild and not from a clock: it holds the pipe for as long as this test has its
+        // scratch directory, and ten minutes at most. If it is there when the call comes back, nobody waited
+        // for it. How long the shell takes to start it is the machine's business: hence more than one budget.
+        let scratch = TempDir::new("grandchild-").unwrap();
+        let here = scratch.path().display();
+        let line = format!(
+            "(n=0; while test -d '{here}' && [ $n -lt 600 ]; do sleep 1; n=$((n + 1)); done) & \
+             echo $! > '{here}/pid'; exec sleep 600"
         );
-        let took = start.elapsed();
-        assert_eq!(code, 127, "{}", err);
-        assert!(err.starts_with("timed out after "), "{}", err);
-        assert!(
-            took < Duration::from_secs(2),
-            "a 200 ms budget cost {:?} because a grandchild still held the pipe",
-            took
-        );
+        let grandchild = [200, 2_000, 20_000, 200_000].into_iter().find_map(|budget| {
+            let (code, _, err) = capture(&strings(&["sh", "-c", &line]), Path::new("."), Duration::from_millis(budget), &[]);
+            assert_eq!(code, 127, "{}", err);
+            assert!(err.starts_with("timed out after "), "{}", err);
+            fs::read_to_string(scratch.path().join("pid")).ok()?.trim().parse::<libc::pid_t>().ok()
+        });
+        let grandchild = grandchild.expect("the shell started nothing in 200 s");
+        // SAFETY: asks whether the process is there, and sends nothing.
+        let holds = unsafe { libc::kill(grandchild, 0) } == 0;
+        assert!(holds, "the call came back only when the grandchild let go of the pipe");
     }
 
     #[test]

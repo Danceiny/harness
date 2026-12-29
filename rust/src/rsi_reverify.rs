@@ -335,8 +335,38 @@ fn record_use(spec: &HoldoutSpec, fold: &Fold) -> Result<String> {
 
 // --- building arms -------------------------------------------------------------------------------
 
-/// Export `sha` from `repo` with `git archive` into `directory` and touch every file so cargo
-/// never reuses a stale binary from another tree. Leased so a crash leaves nothing `gc` misses.
+/// Write the tree `tree` names in `repo` (a commit, or `<commit>:<folder>`) into `directory`: the files
+/// of that commit, with no `.git` and no later commits, dated now. Nothing is fetched.
+///
+/// Git writes them itself, through an index of its own beside the directory. A `git archive` unpacked by
+/// `tar` makes the same files, but a Mac whose security software looks at every file that is made took
+/// 17 minutes over the 3005 files of this repository that way, and git takes one second.
+fn write_tree(repo: &Path, tree: &str, directory: &Path) -> Result<()> {
+    let index = directory.with_extension("index");
+    let written = Command::new(util::git_program())
+        // The candidate could have written to this repository: none of its hooks runs here, and no file
+        // watcher.
+        .args(["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C"])
+        .arg(repo)
+        .arg("--work-tree")
+        .arg(directory)
+        .args(["read-tree", "--reset", "-u", "--no-sparse-checkout", "--no-recurse-submodules", tree])
+        .env("GIT_INDEX_FILE", &index)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|error| HarnessError::new(format!("cannot run git read-tree: {error}")))?;
+    let _ = fs::remove_file(&index);
+    if !written.status.success() {
+        bail!(
+            "git read-tree {tree} into {} failed: {}",
+            directory.display(),
+            util::one_line(&String::from_utf8_lossy(&written.stderr), 200)
+        );
+    }
+    Ok(())
+}
+
+/// Export `sha` from `repo` into `directory`. Leased so a crash leaves nothing `gc` misses.
 fn export_tree(repo: &Path, sha: &str, directory: &Path, tag: &str) -> Result<String> {
     let _ = fs::remove_dir_all(directory);
     fs::create_dir_all(directory)
@@ -350,65 +380,10 @@ fn export_tree(repo: &Path, sha: &str, directory: &Path, tag: &str) -> Result<St
         "",
         &format!("rsi reverify: {tag} tree export"),
     )?;
-    // `git archive` streams a tar of the commit's tree with no `.git` and no later commits; `tar -x`
-    // unpacks it. Nothing is fetched or checked out from a repository the candidate could have written.
-    let archive = Command::new(util::git_program())
-        .args(["-C", &repo.to_string_lossy(), "archive", "--format=tar", sha])
-        .output()
-        .map_err(|error| HarnessError::new(format!("cannot run git archive: {error}")))?;
-    if !archive.status.success() {
+    if let Err(error) = write_tree(repo, sha, directory) {
         let _ = leases::release(&lease.id, None);
-        bail!(
-            "git archive {sha} failed: {}",
-            util::one_line(&String::from_utf8_lossy(&archive.stderr), 200)
-        );
+        return Err(error);
     }
-    let mut child = Command::new("tar")
-        .args(["-x", "-C", &directory.to_string_lossy()])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|error| HarnessError::new(format!("cannot run tar: {error}")))?;
-    // Feed tar from another thread while this one drains its stderr. tar may warn about every entry
-    // (GNU tar does when the commit is dated after the clock): fed from this thread, a full stderr
-    // pipe stops tar reading while the feed waits for tar, and neither moves again.
-    let bytes = archive.stdout;
-    let feeder = child
-        .stdin
-        .take()
-        .map(|mut stdin| std::thread::spawn(move || util::feed(&mut stdin, &bytes)));
-    let output = child
-        .wait_with_output()
-        .map_err(|error| HarnessError::new(format!("tar failed: {error}")))?;
-    let fed = feeder.map(|handle| handle.join());
-    if !output.status.success() {
-        let _ = leases::release(&lease.id, None);
-        bail!(
-            "tar -x into {} failed: {}",
-            directory.display(),
-            util::one_line(&String::from_utf8_lossy(&output.stderr), 200)
-        );
-    }
-    match fed {
-        Some(Ok(Err(error))) => {
-            let _ = leases::release(&lease.id, None);
-            bail!("cannot feed tar: {error}");
-        }
-        Some(Err(_)) => {
-            let _ = leases::release(&lease.id, None);
-            bail!("cannot feed tar: the feeding thread panicked");
-        }
-        _ => {}
-    }
-    // Archive entries carry the commit's mtimes; cargo compares them and would keep an older
-    // binary built from another tree.
-    let _ = Command::new("find")
-        .arg(directory)
-        .args(["-exec", "touch", "{}", "+"])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status();
     Ok(lease.id)
 }
 
@@ -448,7 +423,7 @@ fn main_worktree_of(root: &Path) -> PathBuf {
 }
 
 /// The golden corpus at `sha` in `repo`, as a directory of its own under `out_root`:
-/// `base-golden/` exported with `git archive` from the base commit only — the candidate's own copy
+/// `base-golden/` exported from the base commit only — the candidate's own copy
 /// is never read. A repository whose base commit holds no `rust/tests/golden/cases/` has no
 /// corpus to replay; `Ok(None)` says so, and the caller records that as no corpus run.
 fn export_base_golden(repo: &Path, sha: &str, out_root: &Path) -> Result<Option<PathBuf>> {
@@ -469,40 +444,14 @@ fn export_base_golden(repo: &Path, sha: &str, out_root: &Path) -> Result<Option<
         "",
         "rsi reverify: base golden corpus export",
     )?;
-    let archive = Command::new(util::git_program())
-        .args(["-C", &repo.to_string_lossy(), "archive", "--format=tar", sha, "--", crate::golden::CORPUS_DIR])
-        .output()
-        .map_err(|error| HarnessError::new(format!("cannot run git archive: {error}")))?;
-    if !archive.status.success() {
-        let _ = leases::release(&lease.id, None);
-        bail!(
-            "git archive {sha} {}/ failed: {}",
-            crate::golden::CORPUS_DIR,
-            util::one_line(&String::from_utf8_lossy(&archive.stderr), 200)
-        );
-    }
-    let mut child = Command::new("tar")
-        .args(["-x", "-C", &dir.to_string_lossy()])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .map_err(|error| HarnessError::new(format!("cannot run tar: {error}")))?;
-    let bytes = archive.stdout;
-    let feeder = child.stdin.take().map(|mut stdin| std::thread::spawn(move || util::feed(&mut stdin, &bytes)));
-    let output = child.wait_with_output().map_err(|error| HarnessError::new(format!("tar failed: {error}")))?;
-    if let Some(handle) = feeder {
-        let _ = handle.join();
-    }
-    if !output.status.success() {
-        let _ = leases::release(&lease.id, None);
-        bail!(
-            "tar -x into {} failed: {}",
-            dir.display(),
-            util::one_line(&String::from_utf8_lossy(&output.stderr), 200)
-        );
-    }
     let corpus = dir.join(crate::golden::CORPUS_DIR);
+    let written = fs::create_dir_all(&corpus)
+        .map_err(|error| HarnessError::new(format!("cannot create {}: {error}", corpus.display())))
+        .and_then(|()| write_tree(repo, &format!("{sha}:{}", crate::golden::CORPUS_DIR), &corpus));
+    if let Err(error) = written {
+        let _ = leases::release(&lease.id, None);
+        return Err(error);
+    }
     if !corpus.join("cases").is_dir() {
         let _ = fs::remove_dir_all(&dir);
         let _ = leases::release(&lease.id, None);
@@ -1960,7 +1909,7 @@ pub struct ReverifyOptions {
 ///
 /// Steps: validate the candidate and its diff (`rsi::check_any`), load the verifier spec and
 /// select the fold (rotating after `rotate_after` uses), screen the diff for the three
-/// counterexamples, export the base and candidate trees with `git archive` (no `.git`, no later
+/// counterexamples, export the base and candidate trees (no `.git`, no later
 /// commits), build both harness binaries, run the fold's hidden seeds and checks `repeats` times
 /// on both arms in scratch worlds, decide (accept / reject / insufficient-evidence), write the
 /// verifier report and a proposer-side summary without hidden ids, and record the rotation use.
@@ -3544,36 +3493,27 @@ mod tests {
 
     #[test]
     fn a_tree_whose_commit_is_dated_after_the_clock_is_exported_without_hanging() {
-        // GNU tar warns once per entry when the archive's mtimes are in the future. Fed from the
-        // thread that reads tar's stderr, a few thousand warnings filled the pipe and both waited.
+        // Unpacked by GNU tar, a tree like this one hung: tar warns once per entry when the times are in
+        // the future, and a few thousand warnings filled a pipe that nobody read. Git writes the tree now.
         let _home = Home::new("rsi-rv-future-");
         let tmp = TempDir::new("rsi-rv-future-").unwrap();
         let repo = tmp.path().join("repo");
-        fs::create_dir_all(repo.join("many")).unwrap();
-        for index in 0..2500 {
-            fs::write(repo.join("many").join(format!("file-with-a-long-name-{index:05}.txt")), "x\n").unwrap();
-        }
-        let git = |args: &[&str]| {
-            let status = Command::new("git")
-                .args(args)
-                .current_dir(&repo)
-                .env("GIT_CONFIG_GLOBAL", "/dev/null")
-                .env("GIT_CONFIG_NOSYSTEM", "1")
-                .env("GIT_AUTHOR_NAME", "test")
-                .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
-                .env("GIT_COMMITTER_NAME", "test")
-                .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
-                .env("GIT_AUTHOR_DATE", "2099-01-01T00:00:00+00:00")
-                .env("GIT_COMMITTER_DATE", "2099-01-01T00:00:00+00:00")
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .unwrap();
+        fs::create_dir_all(&repo).unwrap();
+        let git = |args: &[&str], stdin: std::process::Stdio| {
+            let status = Command::new("git").args(args).current_dir(&repo).stdin(stdin).status().unwrap();
             assert!(status.success(), "git {args:?}");
         };
-        git(&["init", "-q", "-b", "main"]);
-        git(&["add", "-A"]);
-        git(&["commit", "-q", "-m", "dated after the clock"]);
+        git(&["init", "-q", "-b", "main"], std::process::Stdio::null());
+        // The commit is written straight into the repository: 2500 files first would only be read again.
+        let mut commit = String::from("commit refs/heads/main\n");
+        commit += "committer test <test@example.invalid> 4070908800 +0000\n"; // 2099
+        commit += "data 21\ndated after the clock\n";
+        for index in 0..2500 {
+            commit += &format!("M 100644 inline many/file-with-a-long-name-{index:05}.txt\ndata 2\nx\n");
+        }
+        let stream = tmp.path().join("commit");
+        fs::write(&stream, commit).unwrap();
+        git(&["fast-import", "--quiet"], fs::File::open(&stream).unwrap().into());
         let target = tmp.path().join("tree");
         let (sender, receiver) = std::sync::mpsc::channel();
         let (from, into) = (repo.clone(), target.clone());
@@ -3581,10 +3521,14 @@ mod tests {
             let _ = sender.send(export_tree(&from, "HEAD", &into, "future").map(|_| ()));
         });
         let exported = receiver
-            .recv_timeout(std::time::Duration::from_secs(120))
-            .expect("export_tree did not finish within two minutes");
+            .recv_timeout(std::time::Duration::from_secs(600))
+            .expect("export_tree hangs");
         exported.unwrap();
-        assert!(target.join("many/file-with-a-long-name-02499.txt").is_file());
+        assert_eq!(files_under(&target).len(), 2500);
+        assert_eq!(
+            fs::read_to_string(target.join("many/file-with-a-long-name-02499.txt")).unwrap(),
+            "x\n"
+        );
     }
 
     /// A scratch verifier side: a repository to key the store on, a candidate binding, and the

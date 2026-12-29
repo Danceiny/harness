@@ -340,6 +340,11 @@ names its workspace root (`Task::root`). A home that still has the old single `t
 that record resolves only for the checkout the task it names belongs to, or for the main checkout when it
 cannot be attributed, and is never trusted by a linked worktree.
 
+Which checkout a directory is in, harness reads from git's own files, so a git that is slow to answer changes
+nothing. Where that cannot be told, a command ends with exit code 1 and
+`cannot tell which checkout … Nothing was done.`: run it again once git answers. In a hook, an ordinary
+action goes on, one that needs approval is refused, and so is a stop.
+
 **A task is put down on the human's word.** The stop gate holds an agent to the task in hand, so pausing it,
 cancelling it or switching to another must not be a way out. Each needs the human — at their own terminal,
 or by the agent naming the message in which they said so:

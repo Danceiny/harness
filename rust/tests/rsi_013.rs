@@ -49,6 +49,7 @@ fn queue(home: &Path, args: &[&str]) -> String {
         .args(args)
         .current_dir(home)
         .env_clear()
+        .env("HARNESS_PATIENCE", "600")
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", home)
         .env("HARNESS_HOME", home.join("state"))

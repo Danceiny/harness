@@ -93,6 +93,8 @@ fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     let out = Command::new("git")
         .args(args)
         .current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .map_err(|err| format!("git {} could not start: {err}", args.join(" ")))?;
     if !out.status.success() {

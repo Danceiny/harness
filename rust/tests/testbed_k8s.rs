@@ -54,6 +54,7 @@ impl World {
             .args(["-c", script])
             .current_dir(self.repo())
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", &self.dir)
             .env("HARNESS_HOME", self.dir.join("home"))

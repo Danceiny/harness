@@ -172,6 +172,8 @@ fn run_channel(
 ) -> std::result::Result<(i32, String), String> {
     let mut child = Command::new("sh");
     child.arg("-c").arg(command);
+    child.env_remove("HARNESS_HUMAN_CHANNEL");
+    child.env_remove(crate::snapshot::accept::SHOWN);
     for (key, value) in vars {
         child.env(key, value);
     }
@@ -197,7 +199,7 @@ fn run_channel(
         }
         text
     });
-    let deadline = Instant::now() + Duration::from_secs(timeout);
+    let deadline = Instant::now() + util::patience(Duration::from_secs(timeout));
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
@@ -487,6 +489,7 @@ mod tests {
         let record = journal::tail(10, &["notify"], "").pop().unwrap();
         assert_eq!(record["channel_error"], "cannot open");
 
+        let _limits = crate::testutil::in_time_only(home.env());
         fs::write(
             &engineer_toml,
             "[notify]\ncommand = \"sleep 30\"\ntimeout_seconds = 1\n",

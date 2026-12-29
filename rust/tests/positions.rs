@@ -20,7 +20,7 @@ impl World {
         std::fs::create_dir_all(dir.join("repo")).unwrap();
         let world = World(dir);
         for args in [&["init", "-q", "-b", "main"][..], &["config", "user.email", "a@example.invalid"], &["config", "user.name", "t"]] {
-            assert!(Command::new("git").args(args).current_dir(world.repo()).status().unwrap().success());
+            assert!(Command::new("git").args(args).current_dir(world.repo()).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success());
         }
         world.run(&["setup", "--name", "ada", "--as", position]);
         world.run(&["init", "--verify", "true", "--id", "demo"]);
@@ -37,10 +37,12 @@ impl World {
             .args(args)
             .current_dir(self.repo())
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.0.join("user"))
             .env("HARNESS_HOME", self.0.join("home"))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("CLAUDECODE", "1")
             .stdin(Stdio::null())
             .output()
@@ -56,7 +58,7 @@ impl World {
 
     fn commit(&self) {
         for args in [&["add", "-A"][..], &["commit", "-q", "--allow-empty", "-m", "x"]] {
-            assert!(Command::new("git").args(args).current_dir(self.repo()).status().unwrap().success());
+            assert!(Command::new("git").args(args).current_dir(self.repo()).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success());
         }
     }
 

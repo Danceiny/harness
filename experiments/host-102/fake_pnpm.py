@@ -585,7 +585,7 @@ def cmd_install(argv, cwd):
         if marker:
             Path(marker).write_text(str(os.getpid()), encoding="utf-8")
         release = os.environ.get("HOST102_RELEASE_FILE", "")
-        deadline = time.time() + 60
+        deadline = time.time() + 1800  # the test lets go long before: this ends a holder nobody waits for
         while time.time() < deadline:
             if release and Path(release).exists():
                 break

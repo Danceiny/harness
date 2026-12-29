@@ -1,0 +1,720 @@
+//! A small team's network through the real binary: a server and members, each in a home of its own.
+#![cfg(unix)]
+use std::fs::File;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::fd::FromRawFd;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+
+use harness::team::{self, features, node, Envelope, State};
+use harness::util::HANGS;
+use serde_json::{json, Value};
+
+struct World(PathBuf);
+
+impl World {
+    fn new(name: &str) -> World {
+        let at = std::env::temp_dir().join(format!("harness-team-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&at);
+        std::fs::create_dir_all(&at).unwrap();
+        World(at)
+    }
+
+    fn machine(&self, name: &str) -> Machine {
+        let at = self.0.join(name);
+        std::fs::create_dir_all(at.join("repo")).unwrap();
+        let machine = Machine { at, listener: None };
+        machine.git(&["init", "-q", "-b", "main"]);
+        machine.run(&["setup", "--name", name]);
+        machine.run(&["init", "--verify", "true", "--id", "demo"]);
+        machine.git(&["add", "-A"]);
+        machine.git(&["commit", "-q", "-m", "x"]);
+        machine
+    }
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+struct Machine {
+    at: PathBuf,
+    listener: Option<Child>,
+}
+
+impl Drop for Machine {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn port() -> u16 {
+    TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+fn until(what: &str, mut done: impl FnMut() -> bool) {
+    let end = Instant::now() + HANGS;
+    while !done() {
+        assert!(Instant::now() < end, "waited for {what}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn invitation(said: &str) -> String {
+    said.split_whitespace()
+        .find(|word| word.starts_with("harness-team:"))
+        .unwrap_or_else(|| panic!("no invitation in {said}"))
+        .to_string()
+}
+
+fn word(said: &str, start: &str) -> String {
+    said.split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .find(|word| word.starts_with(start))
+        .unwrap()
+        .to_string()
+}
+
+impl Machine {
+    fn repo(&self) -> PathBuf {
+        self.at.join("repo")
+    }
+
+    fn home(&self) -> PathBuf {
+        self.at.join("home/engineers/default")
+    }
+
+    fn git(&self, args: &[&str]) {
+        let done = Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .current_dir(self.repo())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()
+            .unwrap();
+        assert!(done.success(), "{args:?}");
+    }
+
+    fn command(&self, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_harness"));
+        command
+            .args(args)
+            .current_dir(self.repo())
+            .env_clear()
+            .env("HARNESS_PATIENCE", "600")
+            .env("PATH", std::env::var("PATH").unwrap())
+            .env("HOME", self.at.join("user"))
+            .env("HARNESS_HOME", self.at.join("home"))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("HARNESS_TEAM_EVERY_MS", "200")
+            .stdin(Stdio::null());
+        command
+    }
+
+    fn told(&self, args: &[&str]) -> (String, Option<i32>) {
+        let out = self.command(args).env("CLAUDECODE", "1").output().unwrap();
+        (
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+            out.status.code(),
+        )
+    }
+
+    fn run(&self, args: &[&str]) -> String {
+        let (said, code) = self.told(args);
+        assert_eq!(code, Some(0), "{args:?}\n{said}");
+        said
+    }
+
+    /// As the human, at a terminal of their own, answering yes.
+    fn human(&self, args: &[&str]) -> (String, Option<i32>) {
+        let (mut master, mut slave) = (0, 0);
+        // SAFETY: both descriptors are written by openpty and owned here.
+        let opened = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(opened, 0);
+        let mut master = unsafe { File::from_raw_fd(master) };
+        let slave = unsafe { File::from_raw_fd(slave) };
+        master.write_all(b"y\n").unwrap();
+        let out = self
+            .command(args)
+            .stdin(Stdio::from(slave))
+            .output()
+            .unwrap();
+        drop(master);
+        (
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+            out.status.code(),
+        )
+    }
+
+    fn does(&self, args: &[&str]) -> String {
+        let (said, code) = self.human(args);
+        assert_eq!(code, Some(0), "{args:?}\n{said}");
+        said
+    }
+
+    fn listen(&mut self) {
+        let port = match State::load(&self.home()) {
+            Ok(state) => state.port,
+            Err(_) => team::hub::Hub::load(&self.home()).unwrap().port,
+        };
+        let log = File::create(self.at.join("listener.log")).unwrap();
+        let child = self
+            .command(&["peer", "serve"])
+            .stdout(log.try_clone().unwrap())
+            .stderr(log)
+            .spawn()
+            .unwrap();
+        self.listener = Some(child);
+        until("the listener", || {
+            TcpStream::connect(("127.0.0.1", port)).is_ok()
+        });
+    }
+
+    fn stop(&mut self) {
+        if let Some(mut child) = self.listener.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+
+    fn sync(&self) -> String {
+        self.run(&["team", "sync"])
+    }
+
+    fn task(&self, title: &str) -> String {
+        word(
+            &self.run(&["task", "new", title, "--check", "ok :: true", "--due", "2h"]),
+            "T-",
+        )
+    }
+
+    fn ask(&self, what: &str) -> String {
+        let said = self.run(&["ask", "add", what, "--who", "bob"]);
+        said.split("Written as draft ")
+            .nth(1)
+            .unwrap()
+            .split(':')
+            .next()
+            .unwrap()
+            .to_string()
+    }
+
+    fn mailbox(&self) -> String {
+        std::fs::read_to_string(self.home().join("inbox/peer.jsonl")).unwrap_or_default()
+    }
+
+    fn name(&self) -> String {
+        State::load(&self.home()).unwrap().name
+    }
+}
+
+fn team_of(world: &World, names: &[&str], followup: Option<&Path>) -> (Machine, Vec<Machine>) {
+    let mut server = world.machine("server");
+    let address = format!("127.0.0.1:{}", port());
+    let mut args = vec![
+        "team",
+        "server",
+        &address,
+        "--direct",
+        "--foreground",
+        "--owner",
+        names[0],
+    ];
+    let followup = followup.map(|p| p.to_string_lossy().into_owned());
+    if let Some(path) = &followup {
+        args.extend(["--followup", path.as_str()]);
+    }
+    let claim = invitation(&server.does(&args));
+    server.listen();
+    let mut owner = world.machine(names[0]);
+    owner.does(&["team", "join", &claim, "--foreground"]);
+    owner.listen();
+    let mut members = vec![owner];
+    for name in &names[1..] {
+        let invite = invitation(&members[0].does(&["team", "invite", name]));
+        let mut member = world.machine(name);
+        member.does(&["team", "join", &invite, "--foreground"]);
+        member.listen();
+        until("the roster", || {
+            State::load(&member.home()).unwrap().joining.is_empty()
+        });
+        members.push(member);
+    }
+    for member in &members {
+        member.sync();
+        let state = State::load(&member.home()).unwrap();
+        assert_eq!(
+            team::roster(&member.home(), &state).unwrap().members.len(),
+            names.len()
+        );
+    }
+    (server, members)
+}
+
+#[test]
+fn an_agent_cannot_set_up_or_change_a_team() {
+    let world = World::new("agent");
+    let machine = world.machine("ada");
+    for args in [
+        &["team", "server", "127.0.0.1:1", "--direct"][..],
+        &["team", "join", "x"],
+        &["team", "invite", "bob"],
+        &["team", "remove", "bob"],
+        &["team", "leave"],
+        &["team", "publish", "on"],
+        &["team", "accept", "x"],
+        &["team", "offer", "web", "--port", "80", "--to", "@bob"],
+    ] {
+        let (said, code) = machine.told(args);
+        assert_eq!(code, Some(4), "{args:?}\n{said}");
+    }
+    assert!(!team::dir(&machine.home()).exists());
+}
+
+#[test]
+fn asks_and_replies_cross_machines_even_without_the_server() {
+    let world = World::new("asks");
+    let (mut server, mut members) = team_of(&world, &["ada", "bob"], None);
+    let bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    let task = ada.task("Ship");
+    let ask = ada.ask("Open the staging firewall");
+    let said = ada.run(&["ask", "send", &ask, "--to", "@bob"]);
+    assert!(said.contains("delivery: received"), "{said}");
+    let brief = bob.run(&["brief"]);
+    assert!(brief.contains("Open the staging firewall"), "{brief}");
+    let local = format!("{ask}.{task}@ada");
+    bob.run(&["ask", "reply", &local, "Opened it"]);
+    until("the reply", || ada.mailbox().contains("Opened it"));
+
+    // The same message again shows once.
+    let state = State::load(&ada.home()).unwrap();
+    let envelope = Envelope::new(
+        &state.team,
+        "ada",
+        "bob",
+        "ask",
+        json!({ "id": "A-9", "task": task, "what": "Twice sent" }),
+    )
+    .unwrap();
+    let signed = envelope.signed(&state.keys).unwrap();
+    node::take(&bob.home(), &signed).unwrap();
+    node::take(&bob.home(), &signed).unwrap();
+    assert_eq!(bob.mailbox().matches("Twice sent").count(), 1);
+
+    // A withdrawal that arrives first keeps the ask away.
+    let early = Envelope::new(
+        &state.team,
+        "ada",
+        "bob",
+        "withdraw",
+        json!({ "id": "A-8", "task": task }),
+    )
+    .unwrap();
+    node::take(&bob.home(), &early.signed(&state.keys).unwrap()).unwrap();
+    let late = Envelope::new(
+        &state.team,
+        "ada",
+        "bob",
+        "ask",
+        json!({ "id": "A-8", "task": task, "what": "Never shown" }),
+    )
+    .unwrap();
+    node::take(&bob.home(), &late.signed(&state.keys).unwrap()).unwrap();
+    assert!(!bob.mailbox().contains("Never shown"));
+
+    // Only the one asked may reply.
+    let forged = Envelope::new(
+        &state.team,
+        "ada",
+        "bob",
+        "reply",
+        json!({ "id": ask, "task": task, "what": "Forged" }),
+    )
+    .unwrap();
+    node::take(&bob.home(), &forged.signed(&state.keys).unwrap()).unwrap();
+    assert!(!bob.mailbox().contains("Forged"));
+
+    // Somebody not on the roster is refused, and so is the link of one's own machines.
+    let mut stranger = state.clone();
+    stranger.keys = team::seal::Keys::new().unwrap();
+    assert!(node::hub(&stranger, "fetch", Value::Null).is_err());
+    let bob_state = State::load(&bob.home()).unwrap();
+    let mut stream = TcpStream::connect(("127.0.0.1", bob_state.port)).unwrap();
+    let kind = b"harness-peer-1 sync";
+    stream
+        .write_all(&(kind.len() as u16).to_be_bytes())
+        .unwrap();
+    stream.write_all(kind).unwrap();
+    stream.set_read_timeout(Some(HANGS)).unwrap();
+    let mut byte = [0u8; 1];
+    assert!(matches!(stream.read(&mut byte), Ok(0) | Err(_)));
+
+    server.stop();
+    let again = ada.ask("Rotate the deploy key");
+    let said = ada.run(&["ask", "send", &again, "--to", "@bob"]);
+    assert!(said.contains("delivery: received"), "{said}");
+    assert!(bob.mailbox().contains("Rotate the deploy key"));
+    ada.run(&["ask", "withdraw", &again, "--why", "we took another route"]);
+    until("the withdrawal", || {
+        !bob.run(&["brief"]).contains("Rotate the deploy key")
+    });
+
+    let mut bob = bob;
+    bob.stop();
+    bob.does(&["team", "leave"]);
+    assert!(!team::dir(&bob.home()).exists());
+}
+
+#[test]
+fn what_waits_for_an_absent_member_is_sealed_on_the_server() {
+    let world = World::new("mailbox");
+    let (server, mut members) = team_of(&world, &["ada", "bob"], None);
+    let mut bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    bob.stop();
+    ada.task("Ship");
+    let ask = ada.ask("Approve the budget line");
+    let said = ada.run(&["ask", "send", &ask, "--to", "@bob"]);
+    assert!(said.contains("waiting on the server"), "{said}");
+    let folder = team::hub::hub_dir(&server.home()).join("mail/bob");
+    let files: Vec<PathBuf> = std::fs::read_dir(&folder)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "json"))
+        .collect();
+    assert_eq!(files.len(), 1);
+    assert!(!std::fs::read_to_string(&files[0])
+        .unwrap()
+        .contains("budget"));
+
+    bob.listen();
+    until("the ask", || {
+        bob.mailbox().contains("Approve the budget line")
+    });
+    until("the receipt", || {
+        ada.run(&["ask", "board"]).contains("delivery: received")
+    });
+
+    bob.stop();
+    let filler = folder.join("filler.bin");
+    File::create(&filler)
+        .unwrap()
+        .set_len(team::MAILBOX)
+        .unwrap();
+    let next = ada.ask("Check the invoice");
+    let said = ada.run(&["ask", "send", &next, "--to", "@bob"]);
+    assert!(said.contains("mailbox on the server is full"), "{said}");
+    assert_eq!(node::outgoing(&ada.home()).len(), 1);
+    std::fs::remove_file(filler).unwrap();
+    bob.listen();
+    until("the kept ask", || {
+        bob.mailbox().contains("Check the invoice")
+    });
+}
+
+#[test]
+fn progress_announcements_and_messages_reach_the_team() {
+    let world = World::new("news");
+    let (_server, mut members) = team_of(&world, &["ada", "bob", "cy"], None);
+    let mut cy = members.pop().unwrap();
+    let bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    for member in [&ada, &bob, &cy] {
+        member.task(&format!("Work of {}", member.name()));
+        member.does(&["team", "publish", "on"]);
+    }
+    let sources = |m: &Machine| -> Vec<Value> {
+        let merged: Value = serde_json::from_str(&m.run(&["team", "progress", "--json"])).unwrap();
+        merged["sources"].as_array().unwrap().clone()
+    };
+    for member in [&ada, &bob, &cy] {
+        until("three summaries", || sources(member).len() == 3);
+    }
+    cy.stop();
+    let path = team::dir(&ada.home()).join("summaries/cy.json");
+    let mut old: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    old["generated_at"] = json!("2020-01-01T00:00:00Z");
+    std::fs::write(&path, old.to_string()).unwrap();
+    assert!(sources(&ada)
+        .iter()
+        .any(|s| s["engineer"]["id"] == "cy" && s["stale"] == true));
+
+    let state = State::load(&bob.home()).unwrap();
+    let mut wrong = old.clone();
+    wrong["engineer"]["id"] = json!("ada");
+    let envelope = Envelope::new(&state.team, "bob", "ada", "summary", wrong).unwrap();
+    let refused = node::take(&ada.home(), &envelope.signed(&state.keys).unwrap()).unwrap_err();
+    assert!(
+        refused.message.contains("another member"),
+        "{}",
+        refused.message
+    );
+
+    bob.does(&["team", "publish", "off"]);
+    until("the withdrawal", || sources(&ada).len() == 2);
+
+    let said = ada.does(&[
+        "team",
+        "announce",
+        "Release freeze",
+        "--text",
+        "Until Friday",
+    ]);
+    let id = said.split_whitespace().nth(1).unwrap().to_string();
+    until("the announcement", || {
+        bob.run(&["brief"]).contains("@ada: Release freeze")
+    });
+    cy.listen();
+    until("the late announcement", || {
+        cy.run(&["team", "announcements"])
+            .contains("Release freeze")
+    });
+    ada.does(&["team", "retract", &id]);
+    until("the retraction", || {
+        cy.run(&["team", "announcements"])
+            .contains("No announcements")
+    });
+
+    let (said, code) = ada.told(&["team", "announce", "Agent news"]);
+    assert_eq!(code, Some(3), "{said}");
+
+    ada.does(&["team", "say", "@bob", "lunch", "tomorrow?"]);
+    ada.does(&["team", "say", "channel", "hello everyone"]);
+    until("the messages", || {
+        features::messages(&bob.home(), "ada").len() == 1
+            && features::messages(&cy.home(), "channel").len() == 1
+    });
+    assert!(features::messages(&cy.home(), "ada").is_empty());
+    let brief = bob.run(&["brief"]);
+    assert!(!brief.contains("lunch") && !brief.contains("hello everyone"));
+    assert_eq!(bob.told(&["team", "messages"]).1, Some(4));
+    bob.does(&["team", "allow", "channel"]);
+    assert!(bob.run(&["team", "messages"]).contains("hello everyone"));
+    let (said, code) = ada.told(&["team", "say", "@bob", "from an agent"]);
+    assert_eq!(code, Some(3), "{said}");
+    assert!(said.contains("team:bob"), "{said}");
+    ada.does(&["auth", "approve", &word(&said, "R-")]);
+    ada.run(&["team", "say", "@bob", "from an agent"]);
+    until("the approved message", || {
+        features::messages(&bob.home(), "ada").len() == 2
+    });
+}
+
+#[test]
+fn a_notice_of_the_exchange_leads_to_a_sync() {
+    let world = World::new("exchange");
+    let (_server, mut members) = team_of(&world, &["ada", "bob"], None);
+    let bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    let between = world.0.join("between.git");
+    ada.git(&[
+        "init",
+        "-q",
+        "--bare",
+        "-b",
+        "main",
+        &between.to_string_lossy(),
+    ]);
+    for member in [&ada, &bob] {
+        let message = json!({"session_id": "s1", "cwd": member.repo(), "prompt": "yes, share it"})
+            .to_string();
+        let mut child = member
+            .command(&["hook", "prompt", "--agent", "claude"])
+            .env("CLAUDECODE", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(message.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap();
+        member.run(&["inbox", "triage", "M-1", "--kind", "other"]);
+        member.run(&[
+            "exchange",
+            "join",
+            &between.to_string_lossy(),
+            "--as",
+            &member.name(),
+            "--from",
+            "M-1",
+        ]);
+    }
+    ada.run(&["exchange", "sync"]);
+    bob.does(&["team", "follow", "on"]);
+    ada.run(&[
+        "memory",
+        "add",
+        "--type",
+        "reference",
+        "--name",
+        "staging",
+        "Staging resets at 02:00 UTC",
+    ]);
+    ada.run(&[
+        "memory", "share", "staging", "--to", "@bob", "--from", "M-1",
+    ]);
+    ada.run(&["exchange", "sync"]);
+    until("the sync", || {
+        bob.run(&["memory", "list", "--all"])
+            .contains("Staging resets at 02:00 UTC")
+    });
+    let mut stack = vec![team::dir(&ada.home())];
+    while let Some(at) = stack.pop() {
+        for entry in std::fs::read_dir(at).unwrap().flatten() {
+            if entry.path().is_dir() {
+                stack.push(entry.path());
+            } else {
+                let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+                assert!(!text.contains("Staging resets"), "{:?}", entry.path());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_task_handed_on_has_one_working_copy() {
+    let world = World::new("transfer");
+    let (_server, mut members) = team_of(&world, &["ada", "bob"], None);
+    let mut bob = members.pop().unwrap();
+    let mut ada = members.pop().unwrap();
+    let task = ada.task("Migrate");
+    let on = |m: &Machine| m.home().join("tasks").join(&task).is_dir();
+    let stage = |m: &Machine, id: &str| {
+        features::transfers(&m.home())
+            .into_iter()
+            .find(|t| t.id == id)
+            .map(|t| t.stage)
+            .unwrap_or_default()
+    };
+    let offer = |ada: &Machine| {
+        let said = ada.run(&["task", "transfer", &task, "--to", "@bob"]);
+        said.split(" as ")
+            .nth(1)
+            .unwrap()
+            .split('.')
+            .next()
+            .unwrap()
+            .to_string()
+    };
+
+    let first = offer(&ada);
+    assert!(!on(&ada));
+    until("the offer", || stage(&bob, &first) == "offered");
+    bob.does(&["team", "refuse", &first]);
+    until("the task back", || on(&ada));
+
+    let second = offer(&ada);
+    until("the offer", || stage(&bob, &second) == "offered");
+    ada.does(&["team", "cancel", &second]);
+    assert!(on(&ada));
+    until("the cancellation", || stage(&bob, &second) == "cancelled");
+
+    let third = offer(&ada);
+    until("the offer", || stage(&bob, &third) == "offered");
+    // The connection breaks: each side goes away in turn.
+    ada.stop();
+    bob.stop();
+    let root = bob.repo().to_string_lossy().into_owned();
+    bob.does(&["team", "accept", &third, "--root", &root]);
+    ada.sync();
+    ada.sync();
+    assert_eq!(stage(&ada, &third), "sent");
+    assert!(!on(&ada) && !on(&bob));
+    let (said, code) = ada.human(&["team", "cancel", &third]);
+    assert_ne!(code, Some(0), "{said}");
+    assert!(said.contains("two copies"), "{said}");
+    bob.sync();
+    assert!(on(&bob) && !on(&ada));
+    ada.sync();
+    assert_eq!(stage(&ada, &third), "done");
+    assert!(ada.run(&["team", "transfers"]).contains("handed to @bob"));
+    assert!(!on(&ada));
+}
+
+#[test]
+fn a_named_service_is_reached_by_named_members_only() {
+    let world = World::new("service");
+    let (_server, mut members) = team_of(&world, &["ada", "bob", "cy"], None);
+    let cy = members.pop().unwrap();
+    let bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    let site = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let at = site.local_addr().unwrap().port().to_string();
+    std::thread::spawn(move || {
+        for mut stream in site.incoming().flatten() {
+            let _ = stream.write_all(b"staging");
+        }
+    });
+    ada.does(&["team", "offer", "web", "--port", &at, "--to", "@bob"]);
+    let fetch = |m: &Machine| -> String {
+        let local = port();
+        m.does(&["team", "use", "@ada/web", "--port", &local.to_string()]);
+        until("the forward", || {
+            TcpStream::connect(("127.0.0.1", local)).is_ok()
+        });
+        let mut stream = TcpStream::connect(("127.0.0.1", local)).unwrap();
+        stream.set_read_timeout(Some(HANGS)).unwrap();
+        let mut text = String::new();
+        let _ = stream.read_to_string(&mut text);
+        text
+    };
+    assert_eq!(fetch(&bob), "staging");
+    assert_eq!(fetch(&cy), "");
+    ada.does(&["team", "remove", "@bob"]);
+    let state = State::load(&bob.home()).unwrap();
+    assert!(node::hub(&state, "fetch", Value::Null).is_err());
+    // A removed machine reaches nothing, and which way it learns that is a race this test does not
+    // own: the hub refuses it, and once the removal reaches its own copy of the roster `team use`
+    // refuses before opening a port at all. Either way is the property this test is named for; only
+    // reaching the service is a failure.
+    let local = port();
+    // The human path, as `fetch` uses: `told` would be refused for being an agent's shell, which
+    // says nothing about the roster.
+    let (said, code) = bob.human(&["team", "use", "@ada/web", "--port", &local.to_string()]);
+    if code == Some(0) {
+        until("the forward", || {
+            TcpStream::connect(("127.0.0.1", local)).is_ok()
+        });
+        let mut stream = TcpStream::connect(("127.0.0.1", local)).unwrap();
+        stream.set_read_timeout(Some(HANGS)).unwrap();
+        let mut text = String::new();
+        let _ = stream.read_to_string(&mut text);
+        assert_eq!(text, "", "a removed member still read the service");
+    } else {
+        assert!(
+            said.contains("no longer on the roster"),
+            "a removed member was refused for some other reason: {said}"
+        );
+    }
+}

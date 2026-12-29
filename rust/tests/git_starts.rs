@@ -79,6 +79,7 @@ impl Place {
         command
             .current_dir(self.0.join("repo"))
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.0.join("user"))
             .env("HARNESS_HOME", self.0.join("home"))
@@ -191,42 +192,43 @@ fn a_command_asks_git_each_question_once() {
         place.git(&["rev-parse", "HEAD"])
     );
     // How each ends, and the most times it may start git. A new question may raise that; an old one asked again
-    // may not. The last word is whether it waits for a verdict on the work, which takes most of the questions.
+    // may not, nor where the directory is in git, which the files say. The last word is whether it waits for a
+    // verdict on the work, which takes most of the questions.
     for (what, (code, asked), ends, most, judges) in [
-        ("brief", place.asked(&["brief"], ""), 0, 20, true),
+        ("brief", place.asked(&["brief"], ""), 0, 19, true),
         (
             "dod check --no-run",
             place.asked(&["dod", "check", "--no-run"], ""),
             2,
-            19,
+            18,
             true,
         ),
         (
             "the hook before git push",
             place.before(&push, "repo"),
             0,
-            16,
+            15,
             true,
         ),
         (
             "the hook before ls",
             place.before("ls -la", "repo"),
             0,
-            1,
+            0,
             false,
         ),
         (
             "the hook before ls, further down",
             place.before("ls -la", "repo/src/trade"),
             0,
-            1,
+            0,
             false,
         ),
         (
             "the hook before git push, without harness",
             place.before("git push origin main", "plain"),
             2,
-            3,
+            2,
             false,
         ),
     ] {
@@ -234,7 +236,7 @@ fn a_command_asks_git_each_question_once() {
         let again: Vec<_> = asked.iter().filter(|(_, times)| **times > 1).collect();
         assert!(again.is_empty(), "{what} asks git again: {again:#?}");
         assert!(
-            (1..=most).contains(&asked.len()),
+            asked.len() <= most,
             "{what} starts git {} times: {asked:#?}",
             asked.len()
         );

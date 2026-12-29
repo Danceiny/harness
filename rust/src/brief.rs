@@ -761,6 +761,7 @@ fn render_default_brief(
     if let Some(line) = withheld_peer_line() {
         tail.push(line);
     }
+    tail.extend(crate::team::features::brief_line(&crate::paths::home()));
     if let Some(task) = task.as_ref() {
         for ask in crate::asks::load(&task.id).unwrap_or_default() {
             if ask.status != crate::asks::ASKED {
@@ -1086,6 +1087,7 @@ fn render_trimmed_brief(
     if let Some(line) = withheld_peer_line() {
         optional.push(line);
     }
+    optional.extend(crate::team::features::brief_line(&crate::paths::home()));
     if let Some(task) = open_task {
         for ask in crate::asks::load(&task.id).unwrap_or_default() {
             if ask.status != crate::asks::ASKED {
@@ -1668,7 +1670,7 @@ pub fn board(project: &Project) -> Result<String> {
 
     let mut closed: Vec<&Task> = everything
         .iter()
-        .filter(|task| (task.state == "done" || task.state == "cancelled") && task.closed.is_some())
+        .filter(|task| matches!(task.state.as_str(), "done" | "cancelled" | "integrated") && task.closed.is_some())
         .collect();
     closed.sort_by(|a, b| b.closed.cmp(&a.closed));
     if !closed.is_empty() {

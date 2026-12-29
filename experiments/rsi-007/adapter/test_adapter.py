@@ -29,6 +29,9 @@ import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from common import HANG_SECONDS  # noqa: E402
+
 EXP = HERE.parent
 REPO_DEFAULT = EXP.parents[1]
 
@@ -45,7 +48,7 @@ def check(name: str, cond: bool, detail: str = "") -> None:
         print(f"not ok - {name}: {detail}")
 
 
-def run(argv: list[str], cwd: Path | None = None, env: dict | None = None, timeout: int = 300):
+def run(argv: list[str], cwd: Path | None = None, env: dict | None = None, timeout: int = 2 * HANG_SECONDS):
     return subprocess.run(argv, cwd=str(cwd) if cwd else None, env=env, capture_output=True, text=True, timeout=timeout)
 
 
@@ -117,7 +120,6 @@ def gear_importable() -> tuple[bool, str]:
 
 
 def test_playbook_round_trip(repo: Path) -> None:
-    sys.path.insert(0, str(HERE))
     import gear_ace_adapter as g
     full = (repo / "rust/data/playbooks/testing.md").read_text(encoding="utf-8")
     body = g.playbook_body(full)
@@ -193,7 +195,7 @@ def run_fixture(repo: Path, harness: str, tmp: Path, *, with_gear: bool) -> tupl
             env["PYTHONPATH"] = gear_py
     else:
         env["RSI007_NO_GEAR"] = "1"
-    done = run(["sh", str(repo / "experiments/rsi-007/fixture/run_fixture.sh"), str(out)], env=env, timeout=300)
+    done = run(["sh", str(repo / "experiments/rsi-007/fixture/run_fixture.sh"), str(out)], env=env)
     return done, out
 
 

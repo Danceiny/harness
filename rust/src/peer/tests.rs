@@ -1,5 +1,6 @@
 //! Two homes and the loopback interface between them: what one holds reaches the other, and nobody else.
 use super::*;
+use crate::testutil::Env;
 use crate::util::Moment;
 
 struct Machine(PathBuf);
@@ -69,9 +70,7 @@ fn paired(a: &Machine, b: &Machine) {
     let home = a.0.clone();
     let code = new_code().unwrap();
     let shown = code.clone();
-    let waiting = std::thread::spawn(move || {
-        pair(&listener, &home, &shown, "laptop", Duration::from_secs(20))
-    });
+    let waiting = std::thread::spawn(move || pair(&listener, &home, &shown, "laptop", util::HANGS));
     // As a human types it.
     let typed = code.to_lowercase().replace('-', " ");
     assert_eq!(join(&b.0, at, &typed, "desk").unwrap().name, "laptop");
@@ -92,15 +91,17 @@ fn sync(from: &Machine, to: &Machine) -> Result<Changed> {
     Ok(changed)
 }
 
-fn pause() {
-    std::thread::sleep(Duration::from_millis(1100));
-}
-
 #[test]
 fn two_paired_machines_converge_and_a_removal_arrives() {
+    // `sync` goes by the clock of this process, and a test beside this one may have set it: `HARNESS_NOW` is
+    // process-wide. So this test holds the lock that such a test holds. The others say what every clock reads,
+    // or do not depend on it.
+    let _clock = Env::none();
+    let at = util::now();
+    let ago = |seconds| at - chrono::Duration::seconds(seconds);
     let (a, b) = (Machine::new("a1"), Machine::new("b1"));
-    a.remember("tabs", "Indent with tabs");
-    b.remember("short", "Answer briefly");
+    a.remembered_at("tabs", "Indent with tabs", ago(10));
+    b.remembered_at("short", "Answer briefly", ago(10));
     memory::peer_lesson(
         &b.0,
         "Count orders, not rows",
@@ -126,9 +127,8 @@ fn two_paired_machines_converge_and_a_removal_arrives() {
     );
 
     // One is away: it removes a record and rewrites another, and catches up later, asked from the other side.
-    pause();
     std::fs::remove_file(a.0.join("memory/short.md")).unwrap();
-    a.remember("tabs", "Indent with four spaces");
+    a.remembered_at("tabs", "Indent with four spaces", ago(3));
     sync(&b, &a).unwrap();
     assert_eq!(
         b.knows(),
@@ -149,16 +149,15 @@ fn two_paired_machines_converge_and_a_removal_arrives() {
 #[test]
 fn of_two_changes_the_later_one_stays() {
     let (a, b) = (Machine::new("a2"), Machine::new("b2"));
-    a.remember("tabs", "first");
-    paired(&a, &b);
-    sync(&a, &b).unwrap();
-    pause();
-    b.remember("tabs", "from the desk");
-    pause();
-    a.remember("tabs", "from the laptop, later");
+    let at = util::now();
+    let ago = |seconds| at - chrono::Duration::seconds(seconds);
+    a.remembered_at("tabs", "first", ago(10));
+    sync_at(&a, &b, ago(9));
+    b.remembered_at("tabs", "from the desk", ago(5));
+    a.remembered_at("tabs", "from the laptop, later", ago(3));
     // The earlier change is synced last, and still loses.
-    records(&a.0).unwrap();
-    sync(&b, &a).unwrap();
+    records_at(&a.0, ago(2).timestamp_millis()).unwrap();
+    sync_at(&b, &a, at);
     assert_eq!(a.knows()[0].1, "from the laptop, later");
     assert_eq!(b.knows(), a.knows());
 }
@@ -195,6 +194,7 @@ fn a_stranger_and_a_wrong_code_get_nothing() {
 #[test]
 fn what_the_other_side_sends_is_checked() {
     let a = Machine::new("a4");
+    let now = util::now().timestamp_millis();
     let note = |name: &str, kind: &str, text: &str| Item {
         key: format!("m:{name}"),
         stamp: Stamp {
@@ -218,13 +218,14 @@ fn what_the_other_side_sends_is_checked() {
         note("fine", "user", &long),
         note("fine", "user", " "),
     ];
-    assert_eq!(apply(&a.0, &bad).unwrap(), Changed::default());
+    assert_eq!(apply_at(&a.0, &bad, now).unwrap(), Changed::default());
     assert!(a.knows().is_empty() && !a.0.join("escape.md").exists());
 
-    assert_eq!(apply(&a.0, &[note("fine", "user", "ok")]).unwrap().taken, 1);
+    let fine = [note("fine", "user", "ok")];
+    assert_eq!(apply_at(&a.0, &fine, now).unwrap().taken, 1);
     let index: BTreeMap<String, Stamp> = load(&a.0.join("peers/index.json")).unwrap();
     assert!(
-        index["m:fine"].at <= util::now().timestamp_millis(),
+        index["m:fine"].at <= now,
         "a clock far ahead does not win for ever"
     );
 }
@@ -268,7 +269,7 @@ fn two_serving_machines_converge_with_nobody_typing_anything() {
             )
         });
     }
-    let end = Instant::now() + Duration::from_secs(15);
+    let end = Instant::now() + util::HANGS;
     while (a.knows().len() < 2 || b.knows().len() < 2) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(100));
     }

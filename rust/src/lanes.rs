@@ -128,7 +128,7 @@ fn alive(lane: &Lane) -> bool {
 fn launching(lane: &Lane) -> bool {
     lane.pid == 0
         && util::parse_iso(&lane.created)
-            .is_ok_and(|made| (util::now() - made).num_seconds().unsigned_abs() < LAUNCH.as_secs())
+            .is_ok_and(|made| (util::now() - made).num_seconds().unsigned_abs() < util::patience(LAUNCH).as_secs())
 }
 
 // --- how it stands --------------------------------------------------------------------------------
@@ -302,7 +302,7 @@ pub fn news(root: &Path) -> Result<Vec<String>> {
 /// The worktree of a closed task is due: what is committed stays on its branch, and a worktree with
 /// anything else in it is kept by the rules for giving back ([`crate::reclaim`]).
 fn settle(lane: &Lane) -> Result<()> {
-    let closed = tasks::load(&lane.task).is_ok_and(|task| matches!(task.state.as_str(), "done" | "cancelled"));
+    let closed = tasks::load(&lane.task).is_ok_and(|task| matches!(task.state.as_str(), "done" | "cancelled" | "integrated"));
     if closed && !alive(lane) && (lane.phase == ENDED && lane.open.is_empty()) {
         leases::end_session(&mark(&lane.task))?;
     }
@@ -328,20 +328,21 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
     {
         bail!("this session is a worker itself: only the front session starts lanes");
     }
-    if matches!(task.state.as_str(), "done" | "cancelled" | "blocked") {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated" | "blocked") {
         bail!("{} is {}: a lane needs a task that can be worked on", task.id, task.state);
     }
     if !task.workspace.is_empty() {
         bail!("{} works on a LayerFS Branch: mount a Branch per task there, lanes are for git worktrees", task.id);
     }
     let front = util::realpath(&project.root);
+    paths::settled(Path::new(&task.root))?;
     if Path::new(&task.root).is_dir() && paths::place(Path::new(&task.root)) != paths::place(&front) {
         bail!("{} belongs to {}, not to this repository", task.id, task.root);
     }
     let top = util::git_toplevel(&front).map(|top| util::realpath(&top)).unwrap_or_else(|| front.clone());
     let below = front.strip_prefix(&top).unwrap_or(Path::new("")).to_string_lossy().into_owned();
     route::resolve(&orders.role)?; // an unknown role is told here, not in a log
-    let _turn = util::locked(&paths::home().join("lane-start"), Duration::from_secs(60))?;
+    let _turn = util::locked(&paths::home().join("lane-start"), util::patience(Duration::from_secs(60)))?;
     let before = of(&task.id)?;
     if let Some(lane) = &before {
         if lane.phase != ENDED && (alive(lane) || launching(lane)) {
@@ -465,6 +466,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
 /// A worktree somebody named for a lane: another one of this repository, on a branch, with nothing in hand.
 fn given(top: &Path, named: &str, below: &str, task: &str) -> Result<PathBuf> {
     let named = util::realpath(&paths::expand_user(named));
+    paths::settled(&named)?;
     let Some(tree) = util::git_toplevel(&named).map(|tree| util::realpath(&tree)) else {
         bail!("{} is not a git worktree", named.display());
     };
@@ -505,7 +507,7 @@ pub fn resume(project: &Project, task: &Task) -> Result<String> {
 /// Forget a lane that is not at work. Its worktree goes, unless it was given or holds anything uncommitted;
 /// the branch stays, and an open task goes back to the checkout the lane was started from.
 pub fn drop_lane(task_id: &str) -> Result<String> {
-    let _turn = util::locked(&paths::home().join("lane-start"), Duration::from_secs(60))?;
+    let _turn = util::locked(&paths::home().join("lane-start"), util::patience(Duration::from_secs(60)))?;
     let Some(lane) = of(task_id)? else {
         bail!("{task_id} has no lane");
     };
@@ -522,7 +524,7 @@ pub fn drop_lane(task_id: &str) -> Result<String> {
             bail!("worktree kept: {who}, {}", lane.worktree);
         }
         // One that says it ended is still leaving, for a moment.
-        let end = Instant::now() + Duration::from_secs(5);
+        let end = Instant::now() + util::patience(Duration::from_secs(5));
         while leftovers(task_id) && Instant::now() < end {
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -562,8 +564,8 @@ pub fn drop_lane(task_id: &str) -> Result<String> {
 /// `<repository>-lanes/<task>`, beside the main checkout: inside it, every search and check would find a
 /// second copy of the project.
 fn place(front: &Path, task: &str) -> PathBuf {
-    let common = util::git(front, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).1;
-    let main = Path::new(common.trim()).parent().unwrap_or(front).to_path_buf();
+    let common = crate::gitdir::of(front).ok().flatten().map(|found| found.common);
+    let main = common.as_deref().and_then(Path::parent).unwrap_or(front).to_path_buf();
     let name = main.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     main.with_file_name(format!("{name}-lanes")).join(task)
 }
@@ -625,7 +627,7 @@ const FRONT_ONLY: [&str; 9] = [
 
 /// Wait until the lane's own process has written itself down.
 fn reported(task: &str) -> bool {
-    let until = Instant::now() + LAUNCH;
+    let until = Instant::now() + util::patience(LAUNCH);
     while Instant::now() < until {
         // One that is over already has started too: its process takes its number back.
         if of(task).ok().flatten().is_some_and(|lane| lane.pid != 0 || lane.phase == ENDED) {
@@ -658,7 +660,7 @@ impl Orca {
 
     fn call(&self, args: &[&str]) -> std::result::Result<(), String> {
         let argv = [&[self.program], args].concat();
-        let (code, out, err) = util::capture(&util::strings(&argv), Path::new("/"), Duration::from_secs(60), &[]);
+        let (code, out, err) = util::capture(&util::strings(&argv), Path::new("/"), util::patience(Duration::from_secs(60)), &[]);
         let said = if err.trim().is_empty() { out } else { err };
         (code == 0).then_some(()).ok_or_else(|| util::one_line(&said, 160))
     }
@@ -794,7 +796,7 @@ fn work(lane: &Lane, say: &mut dyn FnMut(&str)) -> Result<String> {
     }
     let project = Project::new(lane.root());
     let mut task = tasks::load(&lane.task)?;
-    if matches!(task.state.as_str(), "done" | "cancelled" | "blocked") {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated" | "blocked") {
         return Ok(format!("task is {}", task.state));
     }
     tasks::focus_in(&project.root, &mut task, "")?;

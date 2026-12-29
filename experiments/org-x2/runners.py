@@ -76,6 +76,13 @@ def review_note(release, title_prefix, reviewer="tomas-reviewer"):
 
 def open_work(world, org, endpoint, release, title_prefix, author, reviewer=None):
     """Open the task, commit the release note (and the second-seat review when given)."""
+    task_id = open_task(world, release, title_prefix, author)
+    begin_work(world, endpoint, task_id, release, title_prefix, author, reviewer)
+    return task_id
+
+
+def open_task(world, release, title_prefix, author):
+    """The task of one delivery. Its id counts up with every task of that project that has the same title."""
     title = "Publish release %s" % release
     proc = world.run(
         author,
@@ -104,6 +111,11 @@ def open_work(world, org, endpoint, release, title_prefix, author, reviewer=None
                 break
         if not task_id:
             raise RuntimeError("task new printed no task id: %s" % (proc.stdout + proc.stderr))
+    return task_id
+
+
+def begin_work(world, endpoint, task_id, release, title_prefix, author, reviewer=None):
+    """Start the task: commit the release note (and the second-seat review when given)."""
     world.run(
         author,
         ["checkpoint", "-t", task_id, "-m", "starting publish of %s (%s endpoint)" % (release, endpoint)],
@@ -117,7 +129,6 @@ def open_work(world, org, endpoint, release, title_prefix, author, reviewer=None
     world.git(["commit", "-q", "-m", "release: %s %s note" % (title_prefix, release)], engineer=author)
     if reviewer:
         add_review(world, release, title_prefix, author, reviewer)
-    return task_id
 
 
 def add_review(world, release, title_prefix, author, reviewer):

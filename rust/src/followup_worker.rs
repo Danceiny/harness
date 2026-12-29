@@ -284,7 +284,7 @@ fn tick(dir: &Path) -> Result<Value> {
             let result = util::capture_raw(
                 &argv,
                 dir,
-                Duration::from_secs(15),
+                util::patience(Duration::from_secs(15)),
                 &[("HARNESS_FOLLOWUP".into(), request.to_string())],
             );
             if result.code == 0 {

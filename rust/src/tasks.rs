@@ -36,7 +36,7 @@ use crate::paths::{self, Project};
 use crate::task_recall;
 use crate::util::{self, HarnessError, Moment, Result};
 
-pub const STATES: [&str; 7] = [
+pub const STATES: [&str; 8] = [
     "queued",
     "active",
     "paused",
@@ -44,6 +44,7 @@ pub const STATES: [&str; 7] = [
     "stalled",
     "done",
     "cancelled",
+    "integrated",
 ];
 pub const OPEN_STATES: [&str; 5] = ["queued", "active", "paused", "blocked", "stalled"];
 pub const TASK_FILE: &str = "task.json";
@@ -467,6 +468,10 @@ impl Review {
     fn current(&self, root: &Path) -> bool {
         self.fingerprint(root)
             .is_ok_and(|value| value == self.digest)
+    }
+
+    pub(crate) fn is_current(&self, root: &Path) -> bool {
+        self.current(root)
     }
 }
 
@@ -1325,6 +1330,14 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
     let merged = {
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
         let merged = match util::read_json(&path)? {
+            disk if disk != baseline && (task.state == "integrated"
+                || disk.as_ref().is_some_and(|v| v["state"] == "integrated")) => {
+                bail!("task changed during GitHub sync; reload it");
+            }
+            disk if baseline.as_ref().is_some_and(|old| old["state"] == "blocked")
+                && task.state != "blocked" && disk != baseline => {
+                bail!("blocked task changed before it could be saved");
+            }
             Some(disk) => merge_task_record(baseline.as_ref(), &ours, &disk),
             None => ours,
         };
@@ -1726,6 +1739,7 @@ fn clear_focus_for(task: &Task) -> Result<()> {
 
 /// Give the task to the checkout at `root`, waiting to be taken up there and in hand nowhere else.
 pub(crate) fn move_to(task: &Task, root: &Path) -> Result<()> {
+    paths::settled(root)?;
     let mut task = load(&task.id)?;
     clear_focus_for(&task)?;
     if util::realpath(Path::new(&task.root)) != util::realpath(root) {
@@ -1755,6 +1769,15 @@ pub fn resolve(reference: &str) -> Result<Task> {
                 "no task in focus here: `harness task new \"...\"` or `harness task focus <id>`",
             )
         });
+    }
+    // An exact id already names the record. Reading hundreds of unrelated tasks to show
+    // one archived verdict can take longer than the check itself on a busy machine.
+    if reference.starts_with("T-") && !reference.contains(['/', '\\']) {
+        if let Ok(task) = load(reference) {
+            if task.id == reference {
+                return Ok(task);
+            }
+        }
     }
     let everything = all_tasks()?;
     for task in &everything {
@@ -2760,7 +2783,7 @@ fn spawn_lineage(
     needs: &[&str],
 ) -> Result<Task> {
     match kind {
-        LineageKind::Fork if matches!(parent.state.as_str(), "done" | "cancelled") => {
+        LineageKind::Fork if matches!(parent.state.as_str(), "done" | "cancelled" | "integrated") => {
             bail!(
                 "cannot fork {}: parent is {} — use `harness task inquire` on closed work, or start a new task",
                 parent.id,
@@ -2796,6 +2819,7 @@ fn spawn_lineage(
     // A fork is bound to the checkout it is created in: its root and its change baseline come from
     // the directory the command runs in when that is another checkout of the parent's repository,
     // so work done there is measured from where the fork began, not from the parent's start.
+    paths::settled(&root)?;
     let current_root = if kind == LineageKind::Fork {
         fork_checkout(&root).unwrap_or_else(|| root.clone())
     } else {
@@ -3188,6 +3212,7 @@ pub fn create(
     }
     let moment = util::now();
     let chosen = choose_root(cwd, root);
+    paths::settled(&chosen)?;
     let project_id = paths::find_project(Some(cwd))
         .filter(|project| project.initialized())
         .and_then(|project| config::load_project(&project).ok().map(|cfg| cfg.project.id))
@@ -4291,7 +4316,7 @@ pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
     if to.is_empty() {
         bail!("say who takes the task: `harness task transfer <id> --to <engineer>`");
     }
-    if task.state == "done" || task.state == "cancelled" {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!(
             "{} is {}: a closed task is a record, not work to hand on",
             task.id,
@@ -4363,6 +4388,33 @@ pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
         ],
     );
     Ok(target_id)
+}
+
+/// Take a task off this engineer's board into `parked`, where nobody works on it.
+pub fn park(task: &Task, parked: &Path) -> Result<()> {
+    let source = task_dir(&task.id);
+    if !source.is_dir() {
+        bail!("{} has no record directory to move", task.id);
+    }
+    if parked.exists() {
+        bail!("{} is taken", parked.display());
+    }
+    move_dir(&source, parked)?;
+    clear_focus_for(task)?;
+    unindex_in(&paths::tasks_dir(), &task.id);
+    Ok(())
+}
+
+/// Put a parked task back on the board.
+pub fn unpark(task_id: &str, parked: &Path) -> Result<()> {
+    let target = task_dir(task_id);
+    if target.exists() {
+        bail!("{task_id} is on the board already");
+    }
+    fs::create_dir_all(paths::tasks_dir())?;
+    move_dir(parked, &target)?;
+    index_in(&paths::tasks_dir(), &load(task_id)?);
+    Ok(())
 }
 
 /// Move a directory tree; a rename when it is on the same filesystem, a copy and remove otherwise.
@@ -4442,7 +4494,7 @@ pub fn set_state(
         hold.insert("at".to_string(), Value::String(util::iso(util::now())));
         task.hold = Some(hold);
     }
-    if state == "done" || state == "cancelled" {
+    if matches!(state, "done" | "cancelled" | "integrated") {
         task.closed = Some(util::iso(util::now()));
     }
     if state == "cancelled" {
@@ -4472,7 +4524,13 @@ pub fn set_state(
             }
         ),
     );
+    if state == "integrated" {
+        task.session.clear();
+    }
     save(task)?;
+    if state == "integrated" {
+        clear_focus_for(task)?;
+    }
     journal::log(
         "task.state",
         project_of(task).as_ref(),
@@ -4500,14 +4558,20 @@ pub fn focus(task: &mut Task, reopen: &str) -> Result<()> {
 /// was in hand there is paused, not forgotten. Every other checkout keeps its own focus and its
 /// own task in hand.
 pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
-    if task.state == "done" || (task.state == "cancelled" && reopen.is_empty()) {
+    paths::settled(root)?;
+    paths::settled(Path::new(&task.root))?;
+    if task.state == "done" || (matches!(task.state.as_str(), "cancelled" | "integrated") && reopen.is_empty()) {
         bail!(
             "{} is {}: it cannot be taken in hand again. Follow-up work is a new task (`harness task new \"...\"`).",
             task.id,
             task.state
         );
     }
-    if task.state == "cancelled" {
+    if matches!(task.state.as_str(), "cancelled" | "integrated") {
+        if task.state == "integrated" {
+            task.summary.clear();
+            // Keep the receipt so the next background check respects the explicit reopen.
+        }
         task.closed = None;
         set_state(
             task,
@@ -7905,6 +7969,7 @@ fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> 
                 "evidence": r.evidence,
                 // What a failing run ended with.
                 "why": if r.status == "fail" { r.detail.lines().rev().find(|line| !line.trim().is_empty()).map(|line| util::one_line(line, 160)).unwrap_or_default() } else { String::new() },
+                "detail": r.detail,
             }))
             .collect::<Vec<_>>(),
     });
@@ -11883,6 +11948,7 @@ mod tests {
         let (_home, root, log) = sandbox_of_parts("tasks-parts-whole-");
         assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
         // Something outside the tree breaks the gate; the tree is the same.
+        std::fs::create_dir_all(root.join(".git/info")).unwrap();
         std::fs::write(root.join(".git/info/exclude"), "whole.red\n").unwrap();
         std::fs::write(root.join("whole.red"), "").unwrap();
         assert_eq!(verified(&root, &log, false), pair("pass", ""));
@@ -11949,7 +12015,7 @@ mod tests {
             &config,
             contents.replace(
                 "echo whole",
-                "if test -f ../stall; then sleep 5; fi; echo whole",
+                "if test -f ../stall; then sleep 600; fi; echo whole",
             ),
         )
         .unwrap();
@@ -12138,6 +12204,26 @@ mod tests {
         let error = focus(&mut record, "").unwrap_err();
         assert!(error.message.contains("new task"), "{}", error.message);
         at(&mut home, "");
+    }
+
+    #[test]
+    fn github_delivery_neither_certifies_checks_nor_overwrites_concurrent_work() {
+        let (_home, root) = sandbox("tasks-integrated-");
+        let mut task = new_task(&root, "Delivery", NewTask {
+            dod: lines(&["x"]), ..NewTask::default()
+        });
+        let mut stale = load(&task.id).unwrap();
+        task.title.push_str(" changed");
+        save(&mut task).unwrap();
+        assert!(set_state(&mut stale, "integrated", "merged", None).is_err());
+        assert_eq!(load(&task.id).unwrap().state, "active");
+        task.rest.insert("github_delivery".into(), Value::Bool(true));
+        set_state(&mut task, "integrated", "merged", None).unwrap();
+        let mut record = load(&task.id).unwrap();
+        assert!(record.closed.is_some() && record.result.is_none());
+        assert!(focus(&mut record, "").is_err());
+        focus(&mut record, "human follow-up").unwrap();
+        assert!(record.closed.is_none() && record.rest.contains_key("github_delivery"));
     }
 
     #[test]
@@ -13483,7 +13569,7 @@ mod tests {
     }
 
     fn wait_for_file(path: &Path) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + util::HANGS;
         while !path.is_file() {
             if std::time::Instant::now() > deadline {
                 panic!("{} did not appear", path.display());
@@ -13591,7 +13677,8 @@ mod tests {
             return;
         }
 
-        let (_home, root) = sandbox("tasks-focus-lock-");
+        let (home, root) = sandbox("tasks-focus-lock-");
+        let _limits = testutil::in_time_only(home.env());
         let task = new_task(&root, "Focus lock", NewTask::default());
         let other = new_task(
             &root,

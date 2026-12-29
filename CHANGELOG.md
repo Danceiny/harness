@@ -18,8 +18,127 @@ All notable changes to this project are recorded here. The format follows
   with a blank line in front of it, and a word of the human's own beside it still refuses. Orca's own lines read
   as a project rule ("Check it there before acting, and read a PR's state and checks"), which held back the filing
   of an answer after it had been decided and lost the note saying so; an answer the hook read is now filed as the
-  decision it is. The message of that day,
-  as the session transcript holds it, is one test; forged answers quoted in every position of a block are another.
+  decision it is, and the agent is not sent looking for a rule. The message of that day, as the session transcript
+  holds it, is one test; forged answers quoted in every position of a block are another.
+- **The golden normalizer wrote the checkout's parent as `<REPO>`, so the gate's result depended on
+  where the checkout sat on disk.** `support::repo_dir` took two steps up from `CARGO_MANIFEST_DIR`,
+  which is `<checkout>/rust`, so one step was the checkout and the second was the directory holding
+  it. From `/home/user/harness` that is `/home/user`, which never appears in a case's output and cost
+  nothing. From a checkout at `/tmp/<name>` it is `/tmp`, and the leases cases name literal paths
+  under `$ROOT/tmp`: `<ROOT>/tmp/wt` normalized to `<ROOT><REPO>/wt` and five of the eighteen failed,
+  on `main`. Found by a session that put its gate worktree there, on the advice added here yesterday
+  to give the gate a worktree of its own. Probed both ways: at `/home/user/harness` 13 of 13 before
+  and after, at `/tmp/g1` 13 of 18 before and 13 of 13 after.
+  - *This is not claiming* that `<REPO>` was unused before. It was bound to a directory no case
+    names, so nothing noticed until a checkout's parent was a directory a case does name.
+- **The first gate run in a fresh worktree is a build, and timing against it invents a win.** The
+  rule added here to run the gate in a worktree of its own creates the trap: that first run builds
+  before any part starts, a cost the wall clock carries and no part's duration shows. Measured on
+  2026-12-29 on four cores: 349s with 104s of it build, then 263s, 256s and 261s with 10s. A
+  reordering of the gate's parts measured against that first run looked like 93s, 27%; measured
+  against the second it does nothing, because the gate already packs at 96% of a perfect split. The
+  reordering was not opened as a pull request. `CONTRIBUTING.md` now says to time from the second run.
+- Release notes now check the comparison against the preceding published version before publication. This prevents earlier pull requests from appearing again.
+- **A removed member is refused whichever way it learns, and the test no longer demands one of them.**
+  `tests/team.rs::a_named_service_is_reached_by_named_members_only` ended by asking a removed machine
+  to open the forward again and requiring exit 0 from it. Both outcomes are the property the test is
+  named for: the hub refuses the machine, and once the removal reaches the machine's own copy of the
+  roster `team use` refuses before opening a port at all, with `team: this machine is no longer on the
+  roster`. Which one happens is a race the test does not own, so it was green in CI and red, 3 of 3,
+  on a container where the removal lands first. The last step now accepts either and still fails if a
+  removed member reads the service. `unit tests: 2053 of 2053; parts: 115, 0 failed`.
+  - *This is not claiming* that the product changed: nothing in `rust/src` is touched, and the refusal
+    in `team::live_roster` is the behaviour the test is named for. Nor is it established why CI turned
+    red at `921d56b9` when the same test passed at `3d53135d` with the same test code; on the machine
+    here it fails at both, so the timing that decides it is not the merge.
+- **The team network plan records a run on three real machines (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
+  [docs/team-network-plan.md](docs/team-network-plan.md#phases) says what crossed between machines on separate networks
+  and which checks have still not been run.
+- **Two sessions fixed the same two defects, hours apart, each after a full gate.** A bare `TempDir`
+  in `tools.rs` was found and fixed twice (#591, #597), and git's two spellings of UTC in
+  `evolve/queue.rs` twice (#598, #601); one of each pair was thrown away. `CONTRIBUTING.md` now asks
+  a session to name the file or test it is starting on, without waiting for an answer, and to leave
+  alone what another session has named.
+- **A gate run in a checkout its session keeps using is testing whatever that session did next.**
+  `make verify` was started on `main` in the working copy the session went on switching branches and
+  merging in, and came back red on
+  `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`; the same tree passed that
+  check on a re-run. The check reads git history (`git show <dated>:<file>`), so it was never a
+  function of the tree alone. `CONTRIBUTING.md` now says to run the gate in a worktree of its own.
+  The red was not main's, and no finding was drawn from that run.
+- **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
+  `harness team server` and `harness team join` set up an EasyTier overlay network with a signed roster. Members send
+  asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and
+  through a sealed offline mailbox otherwise. Shared follow-up facts and named services go over the same network.
+  See [docs/team-network.md](docs/team-network.md).
+- **A different test still reddens that set, and it is not this one.** After the home fix above, the
+  three-second combination that reproduced the timeline failure went red 2 of 6 rounds on
+  `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it`, a test the
+  home survey does not cover because nothing about it writes a journal. Two whole-library runs in one
+  process, 2024 of 2024 each, did not show it. *This is not claiming* a cause, a frequency or that it
+  is concurrency at all: it is written down so the next single-process run is not read as proof that
+  one process is now deterministic.
+- **Accept and close a task from the desktop checklist (Refs #552).** <!-- desktop feature accept-and-close -->
+  Confirm or waive items, run the checks, update the handoff and close the task once every check holds.
+- **Desktop checks GitHub before closing linked tasks.** A merged pull request and completed issue can now be reconciled with local acceptance. <!-- desktop fix sync-closed-tasks -->
+
+- **git spells UTC two ways, and the upstream walk now reads the instant instead of the spelling.**
+  `evolve::queue` asks git for `%cI` and kept the string. git 2.43 writes `2026-12-20T04:00:00+00:00`
+  where newer git writes `…Z`, so
+  `evolve::queue::tests::the_upstream_walk_reports_a_merge_that_resolved_a_pin` failed on one machine
+  and passed in CI -- red 2 of 2 here on the commit before it was noticed, green there. Worse than the
+  spelling: these strings are compared with `>` to find the newest commit, and an offset sorts by its
+  digits rather than by its instant, so `04:00+08:00` reads as newer than `04:00+00:00` while being an
+  hour older. The timestamp is now parsed with `util::parse_iso` and written back with `util::iso`,
+  the one way this project writes an instant, which settles both.
+
+- **A git that does not answer no longer turns your checkout into another one.** On an overloaded machine `git` can run out of its
+  time limit. harness then took the directory for one outside any repository, said nothing and exited with 0: `harness lease add`
+  booked a lease without its task, `harness done` accepted a loosened `.harness/project.toml`, and a request for approval was filed
+  a second time. The checkout is now read from git's own files, and the hook before `ls` starts no `git` at all. Where neither the
+  files nor `git` can tell, a command ends with exit code 1 and `cannot tell which checkout … Nothing was done.`
+- **`make verify` gets through on a Mac whose security software looks at every file.**
+  On a 14-core company Mac, at a load of 35 to 77 from other work, the gate did not get to its end: after thirty minutes
+  79 of 133 parts were green and six were red. The cores stood idle meanwhile. Whatever makes, opens, renames or deletes
+  a file there, or starts a program, waits for the scanner, and fourteen processes of fourteen tests each queued up to
+  196 programs for it. Measured there: 14 programs at a time get 2.4 a second started, 42 get 6.0, 168 get 7.1, and each
+  of those waits 22 s instead of 6. So on a Mac with such software `scripts/rust-test.sh` runs two processes for each
+  core and two tests at once in each. Everywhere else it runs as it did. The tests also make fewer files: scratch
+  repositories go without sample hooks and upkeep, and `host_102`, `host_104`, `host_105`, `org_x1` and `org_x2` run
+  their suite once instead of once for each test. At a load of 32 to 78 all 164 parts now run in 23 minutes; the one
+  that was red was the formatter, over four files of this change, formatted since. *This is not a claim* that it always
+  fits into thirty minutes there: in an hour in which one operation on a small file took 66 ms at the median, it took
+  42.
+- **A time limit in a test ends what hangs, and says nothing about the product any more.** <!-- cli feature patience -->
+  `eco_02` gave a rehearsal 300 s that takes 137 s on its own, `judge` waited for a fact that harness leaves out when
+  git needs more than half a second, and `lanes` gave 180 s to lanes that were still going forward: on a busy machine
+  they were red with nothing wrong. Harness has such limits of its own for git, for a lock that another harness process
+  holds and for most other programs it starts, and goes on without the answer. `HARNESS_PATIENCE=<seconds>` is the least
+  that it waits for each of them. The gate sets it to ten minutes, and so does a clock that `HARNESS_NOW` pins, on which
+  no time passes.
+  The limits in the tests themselves now end only what hangs, and a test about a limit keeps it and says so. The tests
+  that changed were run with a git, or another program they wait for, made slow on purpose: red before, green now.
+- **No test reads the git configuration of whoever runs it, and the gate names the one that does.**
+  Where `core.hooksPath` pointed to a program that scans each commit, one commit in a scratch repository took 5.9 s
+  instead of 1.6 s; `submodule.recurse` turned a suite red that is green elsewhere. 33 of 97 test files kept their git
+  from it. Now all do, and `make verify` gives each part a configuration that has git write down who reads it: that
+  part is red, with the command and what started it. *This is not a claim* about a test that clears the environment and
+  brings a home directory of its own: the gate does not see its git, which finds only the system-wide file there.
+- **A push that git is too slow to explain no longer goes through in silence.** <!-- cli fix slow-git-push -->
+  The guard asks git which branch a bare `git push --force` goes to, and gives it three seconds. A git that took longer
+  read as a push of no branch, so on main the push went through without a word. No answer in time is now an answer of
+  its own: the branch is taken for a protected one, and of a push to another remote the guard says that it cannot tell
+  whose repository it goes to.
+- **`harness rsi reverify` has git write the two trees it compares.** <!-- cli fix reverify-trees -->
+  It unpacked a `git archive` with `tar` and then touched every file. The Mac above took 17 minutes over the 3005 files
+  of this repository that way; git itself, through an index of its own beside the directory, takes one second.
+- **A command opens fewer files.** <!-- cli fix fewer-file-opens -->
+  `/dev/null` was opened for each stream of each program harness starts, and `/dev/urandom` for each id. Nine everyday
+  commands now make 443 file operations together instead of 560.
+- **An org pack has two minutes to arrive, as a mirror and the exchange have.** <!-- cli fix org-pack-time -->
+  It had thirty seconds, and a slow machine was told that the pack could not be fetched.
+
+## [0.2.17] - 2026-12-29
 - **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**
   `tools::tests::a_declaration_that_the_machine_lacks…` made a bare `TempDir`, which leaves
   `HARNESS_HOME` pointing wherever it already pointed. Under `cargo test` that is whichever concurrent
@@ -2647,7 +2766,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.16...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14

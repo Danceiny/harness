@@ -23,7 +23,7 @@ use crate::util::{self, HarnessError, Result};
 
 /// Where `peer serve` listens, for connections and for the question who is there.
 pub const PORT: u16 = 47391;
-const LINKED: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
+pub(crate) const LINKED: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
 const PAIRING: &str = "Noise_XXpsk0_25519_ChaChaPoly_BLAKE2s";
 const WAIT: Duration = Duration::from_secs(20);
 /// One Noise message, and all of them together.
@@ -128,17 +128,17 @@ fn save<T: Serialize>(path: &Path, value: &T) -> Result<()> {
     util::atomic_write(path, &text, util::PRIVATE_MODE)
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn unhex(text: &str) -> Vec<u8> {
+pub(crate) fn unhex(text: &str) -> Vec<u8> {
     (0..text.len() / 2)
         .filter_map(|i| u8::from_str_radix(text.get(2 * i..2 * i + 2)?, 16).ok())
         .collect()
 }
 
-fn keypair() -> Result<snow::Keypair> {
+pub(crate) fn keypair() -> Result<snow::Keypair> {
     Builder::new(LINKED.parse().map_err(failed)?)
         .generate_keypair()
         .map_err(failed)
@@ -520,7 +520,7 @@ fn drop_record(home: &Path, ours: Option<&Item>) -> Result<bool> {
 
 // --- the link ---------------------------------------------------------------------------------------------
 
-fn send_frame(stream: &mut TcpStream, bytes: &[u8]) -> Result<()> {
+pub(crate) fn send_frame(stream: &mut TcpStream, bytes: &[u8]) -> Result<()> {
     let length = u16::try_from(bytes.len()).map_err(failed)?;
     stream
         .write_all(&length.to_be_bytes())
@@ -528,7 +528,7 @@ fn send_frame(stream: &mut TcpStream, bytes: &[u8]) -> Result<()> {
         .map_err(failed)
 }
 
-fn read_frame(stream: &mut TcpStream) -> Result<Vec<u8>> {
+pub(crate) fn read_frame(stream: &mut TcpStream) -> Result<Vec<u8>> {
     let mut length = [0u8; 2];
     stream.read_exact(&mut length).map_err(failed)?;
     let mut bytes = vec![0u8; usize::from(u16::from_be_bytes(length))];
@@ -536,15 +536,19 @@ fn read_frame(stream: &mut TcpStream) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
-struct Link {
-    stream: TcpStream,
-    noise: TransportState,
+pub(crate) struct Link {
+    pub(crate) stream: TcpStream,
+    pub(crate) noise: TransportState,
 }
 
 impl Link {
-    fn send<T: Serialize>(&mut self, value: &T) -> Result<()> {
+    pub(crate) fn send<T: Serialize>(&mut self, value: &T) -> Result<()> {
+        self.send_most(value, MOST)
+    }
+
+    pub(crate) fn send_most<T: Serialize>(&mut self, value: &T, most: usize) -> Result<()> {
         let body = serde_json::to_vec(value).map_err(failed)?;
-        if body.len() > MOST {
+        if body.len() > most {
             bail!("peer: more to send than one sync carries");
         }
         let mut buffer = vec![0u8; FRAME];
@@ -570,11 +574,15 @@ impl Link {
         Ok(buffer)
     }
 
-    fn receive<T: DeserializeOwned>(&mut self) -> Result<T> {
+    pub(crate) fn receive<T: DeserializeOwned>(&mut self) -> Result<T> {
+        self.receive_most(MOST)
+    }
+
+    pub(crate) fn receive_most<T: DeserializeOwned>(&mut self, most: usize) -> Result<T> {
         let size = self.piece()?;
         let size =
             u32::from_be_bytes(size.try_into().map_err(|_| failed("not a length"))?) as usize;
-        if size > MOST {
+        if size > most {
             bail!("peer: more than one sync carries");
         }
         let mut body = Vec::new();
@@ -589,29 +597,44 @@ impl Link {
     }
 }
 
-fn patient(stream: &TcpStream) -> Result<()> {
+pub(crate) fn patient(stream: &TcpStream) -> Result<()> {
+    let wait = util::patience(WAIT);
     stream.set_nonblocking(false).map_err(failed)?;
-    stream.set_read_timeout(Some(WAIT)).map_err(failed)?;
-    stream.set_write_timeout(Some(WAIT)).map_err(failed)
+    stream.set_read_timeout(Some(wait)).map_err(failed)?;
+    stream.set_write_timeout(Some(wait)).map_err(failed)
 }
 
 /// The three messages of the handshake, from either end. `known` says whether the other side's key may go on: it
 /// is asked before anything of ours that it could not already see is sent.
 fn shake(
-    mut stream: TcpStream,
+    stream: TcpStream,
     home: &Path,
     code: Option<&str>,
     initiator: bool,
     known: impl Fn(&[u8]) -> bool,
 ) -> Result<(Link, Vec<u8>)> {
     let me = identity(home)?;
-    let private = unhex(&me.private);
+    shake_as(stream, &unhex(&me.private), &[], code, initiator, known)
+}
+
+/// [`shake`] with the key given, and bound to `prologue`: two circles that name different ones cannot be
+/// mistaken for each other.
+pub(crate) fn shake_as(
+    mut stream: TcpStream,
+    private: &[u8],
+    prologue: &[u8],
+    code: Option<&str>,
+    initiator: bool,
+    known: impl Fn(&[u8]) -> bool,
+) -> Result<(Link, Vec<u8>)> {
     let psk: [u8; 32] = code
         .map(|code| Sha256::digest(format!("harness-pair\u{0}{code}")).into())
         .unwrap_or_default();
     let pattern = if code.is_some() { PAIRING } else { LINKED };
     let mut builder = Builder::new(pattern.parse().map_err(failed)?)
-        .local_private_key(&private)
+        .local_private_key(private)
+        .map_err(failed)?
+        .prologue(prologue)
         .map_err(failed)?;
     if code.is_some() {
         builder = builder.psk(0, &psk).map_err(failed)?;

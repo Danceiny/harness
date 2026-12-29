@@ -29,7 +29,10 @@ export HARNESS_HOME="$(mktemp -d)" && ./install.sh --in-place --no-integrate
    than that says.
 3. **Every behaviour has a test.** A Rust test builds its own scratch home (`testutil::Home`); the installer's
    tests give it a home, a `HARNESS_HOME` and a bin directory of its own (`tests/installer.sh`). None may touch
-   the real `~/.harness`, the real agent-tool settings or the network.
+   the real `~/.harness`, the real agent-tool settings or the network, nor read the git configuration of whoever
+   runs it: what starts git gets `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1`, and `make verify`
+   names every git that went without. A time limit in a test is there to end what hangs. When a slow machine can
+   turn it red, wait for what has to happen instead.
 4. **A test that fails is telling you about the product.** Fix the product; do not weaken the test. When the
    product changed on purpose and a recorded session differs, make what the binary printed the recording
    (`HARNESS_GOLDEN_ACCEPT=<case id>`) and read the diff before you commit it.
@@ -76,6 +79,25 @@ clean and drifted.
 - Keep material measurements under `## Before / After` in the pull request body. Follow the
   [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and release notes.
   Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
+- **Say what you are about to touch, before you touch it.** Several sessions work this repository at
+  once. Post one line to the others naming the file or test you are starting on, do not wait for an
+  answer, and leave alone whatever someone else has named. On 2026-12-29 two sessions independently
+  found, fixed, gated and opened a pull request for the same two defects hours apart — a bare
+  `TempDir` in `tools.rs` (#591, #597) and git's two spellings of UTC in `evolve/queue.rs` (#598,
+  #601) — and each time one of the two was thrown away after a full gate had been spent on it. A
+  sentence costs nothing; a gate run costs five minutes and a reviewer's attention.
+- **Run the gate in a checkout nothing else will touch.** `make verify` builds and tests the working
+  tree it starts in, so switching branches, merging or resolving a conflict in that same checkout
+  while it runs makes it report on whatever you did next. On 2026-12-29 a gate started on `main` in
+  the working copy its session kept using came back red on
+  `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`; the same tree passed that
+  check on a re-run. That check reads git history (`git show <dated>:<file>`), so it is not a function
+  of the tree alone and the switched-out state was enough. Use a worktree of its own:
+  `git worktree add --detach <dir> origin/main`, and `HARNESS_HOME` a temporary directory. The
+  first run in a fresh worktree builds before any part starts, and that cost appears in the wall
+  clock and in no part's duration: on 2026-12-29 it was 104s of a 349s run, against 10s of the 263s
+  runs after it. **Time the gate from the second run**, or a change measured against the first will
+  look like a 27% win when it does nothing.
 - `make verify` must pass. CI runs it on Linux for every commit, and on macOS for one at a time: on main only
   the newest commit waits for the macOS runner, so on a day of many merges main can go hours with no
   completed macOS answer. That lag is accepted — Apple Silicon runners are few. Measured on 2026-12-28:
@@ -111,12 +133,18 @@ clean and drifted.
   first had merged by API, one second earlier, and recorded it as the owner's own act. The webhook marks
   `actor` untrusted for the same reason.
 - Add a line under `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md`.
+- Keep the version for small fixes. Each patch increment needs at least **10 distinct features or bug fixes**
+  since that product's previous version change. Count the CLI and desktop separately. Count each outcome
+  once across commits, tests, docs and translations. Reviewers check that the outcomes are distinct.
+  At the end of the first line of the English changelog bullet, put a stable, unique key such as
+  `<!-- desktop fix sync-closed-tasks -->` or `<!-- cli feature task-search -->`. Keep the key when
+  moving the entry. After committing a version change, run `python3 scripts/check-patch.py HEAD`.
 - A release commit moves the entries under `[Unreleased]` to a dated section for its version, in both files,
   and updates the comparison links at the bottom.
 - Work can land between that release commit and the tag: a release by hand tags a commit of main once every
   build is there. Those entries belong to the version being tagged, because the tag contains them. Fold them
   into the dated section and set its date when the tag is taken, not when the release commit was written.
-  Nothing reads the changelog at tag time, so this one is held by whoever tags.
+  The person tagging checks that the release notes match the tagged tree.
 - If a release lands on `main` while your branch is open, merging it conflicts in both files. Take main's
   `[Unreleased]` list and put your own line back on top of it: keeping both sides of the conflict copies the
   released entries back under `[Unreleased]`, where they are a second time. Check where your own line ended

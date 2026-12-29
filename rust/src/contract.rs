@@ -1258,6 +1258,7 @@ const REASON: &str = "what done means here is the human's to loosen; until they 
 ///
 /// Returns `{"state": "ok" | "pending" | "refused" | "broken", "changes": [...], "request": id, "problem": str}`.
 pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
+    project.settled()?;
     let mut verdict = Map::new();
     put(&mut verdict, "state", Value::String("ok".into()));
     put(&mut verdict, "changes", Value::Array(Vec::new()));

@@ -322,6 +322,8 @@ fn spawn(program: &Path, args: &[String]) -> std::io::Result<std::process::Child
     loop {
         let started = Command::new(program)
             .args(args)
+            .env_remove("HARNESS_HUMAN_CHANNEL")
+            .env_remove(crate::snapshot::accept::SHOWN)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -945,10 +947,10 @@ mod tests {
     #[test]
     fn a_provider_that_takes_longer_than_its_timeout_is_stopped_and_named() {
         let dir = scratch();
-        let manifest = provider(dir.path(), "#!/bin/sh\nexec sleep 30\n", 1);
+        let manifest = provider(dir.path(), "#!/bin/sh\nexec sleep 600\n", 1);
         let started = Instant::now();
         let error = call(&manifest, Op::Identify, Request::default()).expect_err("it times out");
-        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        assert!(started.elapsed() < util::HANGS, "it waited for the provider: {:?}", started.elapsed());
         assert_eq!(error.message, "provider stub, identify: no answer within 1s");
     }
 

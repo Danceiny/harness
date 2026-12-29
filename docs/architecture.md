@@ -3,7 +3,7 @@
 [简体中文](architecture.zh-CN.md)
 
 harness is a command-line program and a set of plain files. There is no database, and no daemon or network
-service unless the human starts one: `harness peer serve` ([your own machines](concepts.md#your-own-machines)). An installed release looks for a newer one while it is used, in a process that ends when it has
+service unless the human starts one: `harness peer serve` ([your own machines](concepts.md#your-own-machines), [team network](team-network.md)). An installed release looks for a newer one while it is used, in a process that ends when it has
 (→ [updates](updates.md)). This page explains how the parts fit and why they are built this way.
 
 See [host resources](host-resources.md) for optional, machine-local admission and scratch ownership;
@@ -127,7 +127,7 @@ cross-machine views are only as fresh as the last `git push`.
 
 **Decision.** harness is one Rust binary, built for macOS and Linux (arm64 and x86_64) and downloaded by
 `install.sh`, which checks its checksum. It needs nothing on the machine it runs on. The crates it depends on
-are few and ordinary (serde, regex, clap, toml, chrono, and snow for the encrypted link between paired machines); each is a choice, said in the pull request that adds
+are few and ordinary (serde, regex, clap, toml, chrono, snow for the encrypted link between machines, and ed25519-dalek for signatures between team members); each is a choice, said in the pull request that adds
 it.
 
 **Why.** "One command to install, works for years" does not survive a dependency tree, and it does not survive
@@ -136,10 +136,11 @@ compiled binary starts in about 4 ms where the Python kernel took 77–132 ms.
 
 The other cost of a hook is git: on a busy machine, starting it takes far longer than what it then does. So the hook
 before a tool call, the brief and a verdict ask git each question once, and `rust/tests/git_starts.rs` holds how often
-each starts it. Where a directory is in git (the top, the common directory, the checkout's own git directory) is one
-question, and its answer stands for as long as the same repository is found from there: a run that lasts sees one that is
-made, removed or replaced. `HEAD`, the index and the files change, so what git says of them is kept only while the work
-writes to no repository — for a verdict, until its checks may run — and is dropped as soon as harness runs another command.
+each starts it. Where a directory is in git (the top, the common directory, the checkout's own git directory) is read
+from git's files [without starting it](#the-checkout-is-read-from-files-and-a-silent-git-is-an-error), so a run that
+lasts sees a repository that is made, removed or replaced. `HEAD`, the index and the files change, so what git says of
+them is kept only while the work writes to no repository — for a verdict, until its checks may run — and is dropped as
+soon as harness runs another command.
 
 On a Mac `/usr/bin/git` is Apple's forwarder: it looks up the developer tools in use and starts the git in there, a second
 program start each time. harness starts that git itself, the one `xcrun --find git` names. A git that comes before
@@ -279,6 +280,24 @@ the one thing that must not be shared.
 
 **Cost.** Closing, pausing or transferring a task clears every checkout's focus that named it; `task
 focus` in one checkout pauses only what was in hand in that checkout.
+
+### The checkout is read from files, and a silent git is an error
+
+**Decision.** `gitdir.rs` finds the repository, the checkout and its top from git's own files: `.git`, or the
+`gitdir:` line in it, and `commondir`. It asks a `git` process only where somebody's settings decide:
+`GIT_DIR` and its kin, `core.worktree`, `core.bare`, `safe.directory`, a bare repository. When neither can
+tell, `paths::settled` is an error. Every command asks it before it does anything, and so do the hooks and the
+MCP server. The project's id, where it comes from `origin`, is held to the same.
+
+**Why.** The digest that names a checkout was made from what `git rev-parse` said, and a `git` that ran out of
+time counted as "outside any repository". On an overloaded machine `harness lease add` then booked a lease
+without its task, and `harness done` closed a task under a loosened contract, because under the wrong name
+nobody had accepted another. Both exited with 0. Reading the files also takes the last start of `git` out of the
+hooks around an ordinary action.
+
+**Cost.** The rules of git's own search are repeated here, some 300 lines that a test holds to what `git` says
+over twenty-two layouts. Where the checkout cannot be told, a command does nothing at all, not even what needs
+no checkout.
 
 ### DoD state belongs to a checkout and is merged under a lock
 

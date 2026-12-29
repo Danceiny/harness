@@ -775,7 +775,8 @@ command comes out of an agent's shell.
 | `HARNESS_UPDATE=off` | No automatic [updates](updates.md) |
 | `HARNESS_PROJECT` | Treat this directory as the project, instead of discovering it from the working directory |
 | `HARNESS_HUMAN_CHANNEL` | Set by a chat bridge that relays the human's decisions; counts only when the name is listed in `[auth] channels` |
-| `HARNESS_NOW` | Pin the clock (ISO 8601) — for tests and replays |
+| `HARNESS_NOW` | Pin the clock (ISO 8601) — for tests and replays. No time passes on it: a page that leaves out what git is slow to tell waits for git instead, ten minutes for each question |
+| `HARNESS_PATIENCE` | The least number of seconds harness waits for git, for a lock that another harness process holds, and for most other programs it starts, such as `ps` or your notify command — for tests, and for a machine that is so busy that `git` takes seconds to start. Without it each of these has a limit of its own, from half a second to a minute, and harness goes on without the answer |
 | `HARNESS_HOUSEKEEPING` | `off`: hooks give nothing back and do not look at disk or load — for tests and replays |
 | `HARNESS_APPLICATIONS` | Where app bundles are looked for (default `/Applications`) — a seat points it at an empty directory |
 | `HARNESS_BIN` | Where the agent plugin's launcher (`bin/harness`) finds the binary, when it is neither where `install.sh` puts it nor on `PATH` |

@@ -78,6 +78,9 @@ fn default_protected() -> Vec<String> {
         .collect()
 }
 
+/// How long a detector waits for one answer of git: a hook asks for several, and has 15 seconds in all.
+const GIT_ANSWERS: Duration = Duration::from_secs(3);
+
 /// What a detector may know beyond the command: where it runs, and what this engineer protects.
 pub struct Context<'a> {
     /// The directory the session runs in, for commands that do not say.
@@ -92,7 +95,7 @@ pub struct Context<'a> {
     pub local: Vec<String>,
     /// What a detector could not read off this machine: let through, and said out loud afterwards.
     pub unread: RefCell<Vec<String>>,
-    git_cache: RefCell<HashMap<(String, Vec<String>), String>>,
+    git_cache: RefCell<HashMap<(String, Vec<String>), Option<String>>>,
 }
 
 impl Default for Context<'_> {
@@ -165,6 +168,12 @@ impl<'a> Context<'a> {
 
     /// `git` run in `directory`, its standard output stripped; empty on any failure. Cached per context.
     pub fn git(&self, directory: &str, args: &[&str]) -> String {
+        self.answer(directory, args).unwrap_or_default()
+    }
+
+    /// [`Self::git`], and `None` where git did not answer in time: then nothing is known, which is not the
+    /// same as an empty answer.
+    pub fn answer(&self, directory: &str, args: &[&str]) -> Option<String> {
         let key = (
             directory.to_string(),
             args.iter().map(|arg| arg.to_string()).collect::<Vec<_>>(),
@@ -173,11 +182,11 @@ impl<'a> Context<'a> {
             return found.clone();
         }
         let at = util::realpath(Path::new(if directory.is_empty() { "." } else { directory }));
-        let captured = util::git_ask_within(&at, args, Duration::from_secs(3));
+        let captured = util::git_ask_within(&at, args, GIT_ANSWERS);
         let value = if captured.code == 0 {
-            String::from_utf8_lossy(&captured.out).trim().to_string()
+            Some(String::from_utf8_lossy(&captured.out).trim().to_string())
         } else {
-            String::new()
+            (!captured.err.starts_with(b"timed out")).then(String::new)
         };
         self.git_cache.borrow_mut().insert(key, value.clone());
         value
@@ -397,7 +406,10 @@ pub(crate) fn pushed(segment: &Segment, context: &Context) -> Vec<Pushed> {
         if !segment.remote.is_empty() || directory.is_empty() || elsewhere {
             return "?".to_string(); // another machine, or a directory the line does not name: assume the worst
         }
-        context.git(&directory, &["symbolic-ref", "--short", "-q", "HEAD"])
+        // A git that takes too long says nothing either: the worst again, or a slow machine would let it through.
+        context
+            .answer(&directory, &["symbolic-ref", "--short", "-q", "HEAD"])
+            .unwrap_or_else(|| "?".to_string())
     };
 
     let remote = positional
@@ -1548,6 +1560,29 @@ mod tests {
         let hit =
             git_force_push(line.last().unwrap(), &context).expect("a bare push somewhere else");
         assert_eq!(hit.target, "current-branch");
+    }
+
+    /// Where git took over three seconds, a bare `git push --force` on main read as a push of no branch, and one
+    /// to somebody else's repository as a push to nowhere: both went through without a word.
+    #[test]
+    fn a_push_git_says_nothing_of_in_time_does_not_go_through_in_silence() {
+        let (dir, dir_string, home) = fixture();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).expect("scratch bin");
+        std::fs::write(bin.join("git"), "#!/bin/sh\nexec sleep 600\n").expect("a git that hangs");
+        std::fs::set_permissions(bin.join("git"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("chmod");
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+        let env = testutil::Env::set(&[("HOME", home.as_str()), ("HARNESS_NOW", ""), ("PATH", &path)]);
+        let _limits = testutil::in_time_only(&env);
+        let context = Context::new(&dir_string, "", Vec::new());
+        for command in ["git push --force", "git push --force origin HEAD"] {
+            let hit = git_force_push(parse(command, &format!("{dir_string}/repo"), None).last().unwrap(), &context)
+                .unwrap_or_else(|| panic!("{command} went through"));
+            assert_eq!(hit.target, "current-branch", "{command}");
+        }
+        let tags = parse("git push upstream --tags", &format!("{dir_string}/repo"), None);
+        assert!(environments::foreign_push(tags.last().unwrap(), &context).is_none());
+        assert_eq!(context.unread.take(), ["whose repository this pushes to: git push upstream --tags"]);
     }
 
     #[test]

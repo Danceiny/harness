@@ -549,9 +549,17 @@ fn has_cjk(text: &str) -> bool {
     text.chars().any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
 }
 
+/// Only the reported classification, never another cue in the same sentence.
+pub(crate) fn reported_wait(before: &str) -> bool {
+    static PREFIX: OnceLock<Regex> = OnceLock::new();
+    PREFIX
+        .get_or_init(|| Regex::new(r"误(?:判|认)为(?:助手|模型|代理|我)?(?:正在|在)?$").unwrap())
+        .is_match(before.trim_end())
+}
+
 fn is_bullet(line: &str) -> bool {
     let trimmed = line.trim_start();
-    trimmed.starts_with(['-', '*', '+', '•'])
+    (trimmed.starts_with(['-', '*', '+', '•']) && !trimmed.starts_with("**"))
         || trimmed
             .chars()
             .take_while(char::is_ascii_digit)
@@ -690,7 +698,12 @@ pub fn leftovers(message: &str) -> Vec<Leftover> {
             in_section = false;
             continue;
         }
-        if bullet && words.is_match(line) && !ticked(bare(line)) {
+        if bullet
+            && !ticked(bare(line))
+            && words.find_iter(line).any(|m| {
+                m.as_str() != "等待" || !reported_wait(&line[..m.start()])
+            })
+        {
             out.extend(line.split(['；', ';']).filter_map(|part| as_item(part, UNLABELED)));
         }
     }
@@ -1314,7 +1327,7 @@ mod tests {
         // A run that never ended is named as one, not as a failure with a code.
         let hung = evidence::run_recorded(
             &world.project,
-            &CommandSpec::Shell("printf 'still %s' waiting; sleep 5".to_string()),
+            &CommandSpec::Shell("printf 'still %s' waiting; sleep 600".to_string()),
             "",
             &world.task.id,
             Some(0.2),

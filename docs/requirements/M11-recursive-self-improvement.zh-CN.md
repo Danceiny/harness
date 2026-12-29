@@ -32,7 +32,7 @@
   必须至少有一个检查应当保持安静的 `--quiet` 提交，或用 `--no-quiet "<原因>"` 说明为什么没有；这个原因会随保留一起记入 journal。
   `harness evolve revert` 记住对应的证据，同一信号不会再提一次。
 - **修改 harness 源码**要以候选的形式提交。`harness rsi reverify` 构建新旧两个程序，在隐藏用例上对跑，结论是接受、拒绝或证据不足。
-  它还会从基线提交导出 `rust/tests/golden/` 语料（用 `git archive` 从 `source.base_sha` 导出，绝不读候选的副本），
+  它还会从基线提交导出 `rust/tests/golden/` 语料（从 `source.base_sha` 写出，绝不读候选的副本），
   对候选二进制（或用 `--candidate-bin` 指定的外部程序）回放每个用例。候选在 `source.expected_changes`（用例 id 或 glob）里
   声明预期会变的用例：变了却没声明、声明了却没变，都判拒绝并列出用例 id；有用例没跑到，结论是证据不足；
   全部对上，判定仍由测量决定。候选不能改 `rust/tests/**`，所以改不了语料。

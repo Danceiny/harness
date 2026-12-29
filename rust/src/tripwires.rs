@@ -1353,7 +1353,11 @@ mod tests {
         std::fs::create_dir_all(&dir.path().join("home")).expect("scratch home");
         std::fs::write(dir.path().join("drop.sql"), "DROP TABLE orders;\n").expect("drop.sql");
         std::fs::write(dir.path().join("select.sql"), "SELECT 1;\n").expect("select.sql");
-        testutil::repository(&dir.path().join("repo"));
+        // Another test may have a stand-in for git on PATH, and the repository would stay unmade.
+        let _env = testutil::Env::none();
+        let repo = dir.path().join("repo");
+        testutil::repository(&repo);
+        assert!(repo.join(".git/HEAD").is_file(), "the repository was made");
         (dir, dir_string, home)
     }
 

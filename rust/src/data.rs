@@ -35,6 +35,10 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         include_str!("../data/playbooks/comments.md"),
     ),
     (
+        "context.md",
+        include_str!("../data/playbooks/context.md"),
+    ),
+    (
         "definition-of-done.md",
         include_str!("../data/playbooks/definition-of-done.md"),
     ),

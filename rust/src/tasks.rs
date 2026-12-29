@@ -1887,7 +1887,7 @@ pub fn why_text(task: &Task, moment: Option<DateTime<Utc>>) -> String {
     if task.important {
         if !task.why_important.is_empty() {
             parts.push(format!("important: {}", task.why_important));
-        } else if task.severity_evidence.is_empty() {
+        } else if task.severity_evidence.is_empty() && purpose(task).is_empty() && reason_of_whole(task).is_empty() {
             missing.push("important");
         }
     }
@@ -1895,6 +1895,42 @@ pub fn why_text(task: &Task, moment: Option<DateTime<Utc>>) -> String {
         parts.push(format!("no reason given for {}", missing.join(" or ")));
     }
     parts.join("; ")
+}
+
+/// Why the task exists, in the words of whoever set it: its goal, else what makes it important or
+/// urgent, else why the whole exists that it is part of. Empty when nothing is written beyond the title,
+/// which is then all that whoever takes it up has to choose by.
+pub fn reason(task: &Task) -> String {
+    let own = own_reason(task);
+    if own.is_empty() { reason_of_whole(task) } else { own.to_string() }
+}
+
+/// The goal, unless it is the title once more, as `harness intake` writes a short order.
+pub fn purpose(task: &Task) -> &str {
+    if util::one_line(&task.goal, usize::MAX) == task.title.trim() { "" } else { task.goal.trim() }
+}
+
+/// What the task itself says about why it exists.
+pub fn own_reason(task: &Task) -> &str {
+    let said = [purpose(task), &task.why_important, &task.why_urgent, &task.severity_evidence];
+    said.into_iter().map(str::trim).find(|text| !text.is_empty()).unwrap_or("")
+}
+
+/// The reason of the nearest task above that has one. It comes first and the title after it, so that a
+/// line cut short loses the title. A later question about a finished task is no part of that task.
+fn reason_of_whole(task: &Task) -> String {
+    let above_of = |task: &Task| task.parent.clone().filter(|_| task.lineage_kind.as_deref() != Some("inquiry"));
+    let mut seen = vec![task.id.clone()];
+    let mut above = above_of(task);
+    while let Some(whole) = above.filter(|id| !seen.contains(id)).and_then(|id| load(&id).ok()) {
+        let why = own_reason(&whole);
+        if !why.is_empty() {
+            return format!("{why} (part of {})", whole.title);
+        }
+        above = above_of(&whole);
+        seen.push(whole.id);
+    }
+    String::new()
 }
 
 /// Check a stated harm: `now`, `possible`, or empty (`none`). Harm that is under way is a fact, so it
@@ -8585,6 +8621,56 @@ mod tests {
         let text = std::fs::read_to_string(handoff::path_for(&inquiry)).unwrap();
         assert!(text.contains("Payment retry shipped"));
         assert!(text.contains("Gateway timeout is 800ms"));
+    }
+
+    #[test]
+    fn a_part_without_a_reason_of_its_own_is_for_what_the_whole_is_for() {
+        let (_home, root) = sandbox("tasks-reason-");
+        let mut whole = new_task(&root, "Add retry to the payment client", NewTask::default());
+        whole.goal = String::new();
+        let part = |whole: &mut Task, goal: &str| {
+            fork(whole, &format!("Spike hedging{goal}"), goal, "", None, true, &[], &[], Some(false)).unwrap()
+        };
+        save(&mut whole).unwrap();
+        assert_eq!(reason(&whole), "", "nobody said, and the title is not a reason");
+        let mut child = part(&mut whole, "");
+        let grandchild = part(&mut child, "");
+        assert_eq!(reason(&child), "", "what it is part of is no reason either");
+        assert_eq!(why_text(&child, None), "no reason given for important");
+        whole.parent = Some(grandchild.id.clone());
+        save(&mut whole).unwrap();
+        assert_eq!(reason(&grandchild), "", "a circle of parts ends");
+        whole.parent = None;
+        // Wherever the reason of the whole stands, and however far up.
+        whole.why_important = "nobody pays twice".to_string();
+        save(&mut whole).unwrap();
+        for part in [&child, &grandchild] {
+            assert_eq!(reason(part), "nobody pays twice (part of Add retry to the payment client)");
+            assert_eq!(why_text(part, None), "", "nothing is asked for twice");
+        }
+        child.why_urgent = "the demo is at six".to_string();
+        assert_eq!(reason(&child), "the demo is at six", "its own reason comes first");
+        assert_eq!(reason(&part(&mut whole, " try one library in isolation")), "try one library in isolation");
+        // What somebody asks about it afterwards has reasons of its own, and so has what comes out of that.
+        whole.state = "done".to_string();
+        save(&mut whole).unwrap();
+        let ask = inquire(&mut whole, "Why was the old client kept?", "", "", None, true, &[], &[], Some(false), &[]);
+        let mut question = ask.unwrap();
+        assert_eq!(reason(&question), "");
+        assert_eq!(reason(&part(&mut question, "")), "");
+    }
+
+    #[test]
+    fn a_goal_is_a_reason_unless_it_only_repeats_the_title() {
+        let (_home, root) = sandbox("tasks-goal-");
+        let mut task = new_task(&root, "Export the bookings", NewTask::default());
+        for (goal, said) in [("", ""), (" Export  the\nbookings ", ""), ("the auditors come on Monday", "the auditors come on Monday")] {
+            task.goal = goal.to_string();
+            assert_eq!(reason(&task), said);
+            assert_eq!(why_text(&task, None).contains("no reason given for important"), said.is_empty(), "{goal:?}");
+        }
+        task.urgent = Some(true);
+        assert_eq!(why_text(&task, None), "no reason given for urgent", "a goal does not say what cannot wait");
     }
 
     #[test]

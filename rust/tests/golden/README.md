@@ -76,7 +76,8 @@ The clock is pinned with `HARNESS_NOW=2026-12-18T10:00:00Z`; a step advances it 
 The lease cases hold process `1`: a pid every machine has, and one harness refuses to signal. A
 made-up pid is alive or gone by luck, and the recording then says what one machine happened to have
 — a Linux runner recorded nine cases one way and, minutes later, had no such process to replay
-against.
+against. The path harness has to keep there is the scratch user's home, `$ROOT/user-home`. On Linux
+the whole seat is below `/tmp`, where harness may delete anything but such a root.
 
 ## Normalization
 

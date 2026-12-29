@@ -86,6 +86,12 @@ clean and drifted.
   `TempDir` in `tools.rs` (#591, #597) and git's two spellings of UTC in `evolve/queue.rs` (#598,
   #601) — and each time one of the two was thrown away after a full gate had been spent on it. A
   sentence costs nothing; a gate run costs five minutes and a reviewer's attention.
+  - **Name the pull request too, once there is one, and leave another session's named pull request
+    to its author.** Naming the file stops two sessions editing it; it does not stop one of them
+    merging the other's work mid-flight. On 2026-12-29 a session had named `rust/tests/team.rs` and
+    was running the gate on its own pull request for it when another merged that pull request,
+    spending the first session's remaining six minutes on a question already settled. Say which
+    pull request you are driving; let its author push it over the line.
 - **Run the gate in a checkout nothing else will touch.** `make verify` builds and tests the working
   tree it starts in, so switching branches, merging or resolving a conflict in that same checkout
   while it runs makes it report on whatever you did next. On 2026-12-29 a gate started on `main` in

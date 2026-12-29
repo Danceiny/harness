@@ -338,7 +338,8 @@ passes; an answered or withdrawn ask never reminds. A task with no ask and no bl
 its own focus (`tasks/focus-<checkout>` in the engineer home, a short digest of the checkout's git
 directory). A task focused in one worktree is not in hand in another, so the stop gate, the brief, the clock
 and `harness done` / `dod check` / `checkpoint` in one worktree never resolve a task taken up in a sibling
-worktree; the `in_hand` fallback and the stop gate's queue offer only tasks rooted in the checkout they run
+worktree (a session that moved its task there is still held by it, see below); the `in_hand` fallback and the
+stop gate's queue offer only tasks rooted in the checkout they run
 in. The sessions, evidence, memory and tasks remain the engineer's, shared across checkouts; a task record
 names its workspace root (`Task::root`). A home that still has the old single `tasks/focus` keeps working:
 that record resolves only for the checkout the task it names belongs to, or for the main checkout when it
@@ -348,6 +349,52 @@ Which checkout a directory is in, harness reads from git's own files, so a git t
 nothing. Where that cannot be told, a command ends with exit code 1 and
 `cannot tell which checkout … Nothing was done.`: run it again once git answers. In a hook, an ordinary
 action goes on, one that needs approval is refused, and so is a stop.
+
+**A task can go to the checkout its work is in.** A task is checked in the checkout it was made in. Often that
+is the main one, and the work is then done in a worktree. What others merge into the main checkout, and what
+they leave uncommitted there, is then held against the task, and it cannot close. In the worktree, run:
+
+```sh
+harness task move --here
+```
+
+From then on the task is checked there, and only what its branch changed counts. Its state stays as it is; one
+in hand is in hand in that checkout and in no other. The session that moved it cannot stop in the old checkout
+either while the task is open. `harness task focus`, `harness dod check` and a refused stop say when a task is
+checked in another checkout than the one you are in.
+
+Moving a task is no way around a check:
+
+- **Only to another checkout of the same repository.** A clone is a repository of its own.
+- **harness reads from the history where the work starts.** That is the commit where the branch left the default
+  branch, also when the branch has been merged since. No option takes a commit. `base` in the project's settings
+  counts only when it names a branch and, where the repository has a remote, one the remote has. On the default
+  branch itself the work starts where the task began.
+- **What the task was measured from stays on its record**, whole (`moves` in `task.json`): directory, branch,
+  start, and the baseline of every repository below it.
+- **What no longer counts is named, and takes a reason**: `--why "<whose it is, or where it was merged>"`. That is:
+  - files nobody committed in the old checkout;
+  - commits made in either of the two since the task began, merged or not, as long as some branch has them;
+  - commits of the old checkout that the default branch does not have;
+  - what git cannot tell: when its log of a checkout does not go back to where the task began, or when another
+    branch is the default one now.
+
+  A commit you brought over with a cherry-pick or a rebase counts here and is not named. What others landed is only
+  counted: commits that the default branch has and that git's log of the checkout says came in, with a pull for
+  example. harness cannot tell when one of those was made for this task in a third checkout, or is the squash of a
+  branch that is deleted.
+- **What is still open goes with it**: the task's requests that nobody has answered, its leases, and what its session
+  was told in the old checkout and has not triaged.
+- **It shows.** The handoff, `harness dod check` (also with `--json`, and of a closed task), `harness task show`,
+  `harness done` and the message you get when the task closes say where it came from, where its work starts now, how
+  many files count and did before, what was left behind, and why. They also name a repository below the root that the
+  new checkout does not have: it is not checked any more.
+- **The gate runs in the new checkout even when nothing differs there**, if anything had changed in the old one.
+
+Run it again in the same checkout when the branch has taken in the default branch, or when the next branch starts
+there: the work is then measured from the new point, under the same rules. A closed task does not move, nor one in
+a [lane](#lanes-several-tasks-in-the-background), nor does a task in hand move into a checkout that has another one in
+hand. In a LayerFS Workspace `harness task focus` moves the task.
 
 **A task is put down on the human's word.** The stop gate holds an agent to the task in hand, so pausing it,
 cancelling it or switching to another must not be a way out. Each needs the human — at their own terminal,

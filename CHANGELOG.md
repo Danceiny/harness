@@ -22,6 +22,21 @@ All notable changes to this project are recorded here. The format follows
     45 clean runs are ordinary when roughly one run in 40 fails.
   - *This is not claiming* the other sixteen waits in the file. They still say only what they waited for, and
     converting one costs a reader nothing until it fails, so they are left until one does.
+- **Releases build and publish from a Mac and one Linux host, without waiting for GitHub-hosted runners.** <!-- cli feature release-local -->
+  `scripts/release-local.sh <commit>` runs the checks of the workflow's `what is released` job (full id,
+  on `main`, `v<Cargo version>` untagged, `check-patch.py`, the distribution test), builds both macOS
+  binaries on the Mac (arm64 natively; x86_64 cross-compiled with the `x86_64-apple-darwin` rust-std in
+  a temporary sysroot and started under Rosetta; `lipo` and `codesign --verify --strict` checked) and both
+  musl Linux binaries over ssh on the host named by `--linux-host` or `$RELEASE_LINUX_HOST` (in a
+  `/tmp/release-local.*` directory removed on exit), packs the same archives, `.sha256` files and
+  `SHA256SUMS` as `release.yml`, and unless `--no-publish` or `--dry-run`, makes the same release commit
+  with `scripts/release-tag.sh`, pushes the tag with the maintainer's credentials, and creates the
+  release with `scripts/release-publish.sh`, the previous-version notes logic shared with the workflow.
+  A verified archive in the work directory is reused. `release.yml`'s `what is released` now fails at
+  once when `.github/workflows` differs between the dispatched commit and `origin/main` (the workflow
+  token's tag push would be refused without `workflows` permission) and names `main`'s id and this
+  script as the two ways forward; its `release` job calls the shared scripts, and a tag push whose
+  release already exists builds nothing.
 - **The memory test now has the shell say how much it ended up holding.** <!-- test memory-test-says-what-the-shell-holds -->
   `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` was red on the macOS runner of the
   merge of #644: the shell that is meant to hold about 21 MB was measured at 1,101,824 bytes, with
@@ -98,6 +113,16 @@ All notable changes to this project are recorded here. The format follows
   as "the process is gone", and the lease of one that still ran could be dropped. SIGKILL still leaves the file, and
   Codex sends it at once: `harness gc` deletes such files when their process is gone and they are over an hour old.
   `harness gc --auto` does not (→ [concepts](docs/concepts.md#leases-and-reclamation)).
+- **A started task can go to the checkout its work is in.** <!-- cli feature task-move-checkout -->
+  A task made in the main checkout and worked on in a worktree was held to everything others merged meanwhile and
+  left uncommitted there: more than two thousand files in one case, and it could not close. `harness task move --here`,
+  run in the worktree, has it checked there, from the commit where its branch left the default branch. It is no way
+  around a check. It goes only to a checkout of the same repository and takes no commit from anybody. What the task was
+  measured from stays on its record. Files and commits that may be its own and no longer count are named, and take a
+  reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus`,
+  `harness dod check` and a refused stop now say when a task is checked in another checkout than yours
+  ([how it works](docs/concepts.md#task)).
+
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
   from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to

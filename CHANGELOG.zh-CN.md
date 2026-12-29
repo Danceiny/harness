@@ -19,6 +19,18 @@
     而按那个概率这两个数都说明不了什么:**大约 40 轮红一次的东西,45 轮全绿是寻常事**。
   - *这不是在声称*文件里另外十六处等待。它们仍然只说等过了什么;在一处等待真的失败之前,
     转换它对读者没有任何价值,所以留着,等哪一处失败了再说。
+- **发版可以在本机 Mac 和一台 Linux 主机上构建并发布，不再等 GitHub-hosted runner。** <!-- cli feature release-local -->
+  `scripts/release-local.sh <commit>` 执行工作流 `what is released` 的检查（完整 ID、在 `main` 上、
+  `v<Cargo 版本>` 尚未打标签、`check-patch.py`、分发测试），在本机构建两个 macOS 二进制（arm64 原生；
+  x86_64 用临时 sysroot 里的 `x86_64-apple-darwin` rust-std 交叉编译并在 Rosetta 下启动；检查 `lipo`
+  和 `codesign --verify --strict`），通过 ssh 在 `--linux-host` 或 `$RELEASE_LINUX_HOST` 指定的主机上构建两个
+  musl Linux 二进制（只用 `/tmp/release-local.*` 目录，结束时删除），按 `release.yml` 相同的格式打包
+  归档、`.sha256` 和 `SHA256SUMS`；除非指定 `--no-publish` 或 `--dry-run`，还会用 `scripts/release-tag.sh`
+  生成同样的发布子提交，用维护者自己的凭据推标签，并用与工作流共用的 `scripts/release-publish.sh`
+  （上一版本说明逻辑）创建 release。工作目录里已校验的归档会被复用。`release.yml` 的 `what is released`
+  在派发提交与 `origin/main` 的 `.github/workflows` 不同时立即失败（工作流令牌推标签会因缺少 `workflows`
+  权限被拒），并给出用 `main` 的 ID 重新派发或改用本脚本两条路；它的 `release` job 调用共享脚本，
+  已存在 release 的标签推送不再构建任何东西。
 - **内存测试现在让那个 shell 自己说出它最终持有了多少。** <!-- test memory-test-says-what-the-shell-holds -->
   `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` 在 #644 合并提交的 macOS 机器上红了:
   那个本该持有约 21 MB 的 shell 被测成 1,101,824 字节,而且 `unmeasured: false`,失败信息里只有这个读数。
@@ -76,6 +88,12 @@
   SIGTERM、SIGINT 和 SIGHUP 会等到改名完成；登记或归还租约时，还会等到 journal 记下这一条。`ps` 没有回答时（例如 macOS 上，Codex 运行命令的沙箱里启动不了它），
   harness 说明不能确定，并保留租约；以前这会当成进程已经不在，可能删掉仍在运行的进程的租约。SIGKILL 仍会留下文件，而 Codex 直接发 SIGKILL：写入进程已经不在、文件超过一小时的，由 `harness gc` 删除，
   `harness gc --auto` 不删（→ [概念](docs/concepts.zh-CN.md#租约与回收)）。
+- **已经开始的任务可以换到干活的检出。** 任务建在主检出、活在工作树里干时，别人在此期间合进来的、在主检出里没提交的，原来都算到它头上：
+  一个真实例子算进了两千多个文件，任务关不掉。现在在工作树里运行 `harness task move --here`，任务就在那里检查，从它的分支离开默认分支的
+  那个提交算起。它不能用来绕过检查：只能换到同一个仓库的检出，不接受任何人填的提交；原来从哪里算起，整份留在任务记录里；可能属于它自己、
+  却不再计入的文件和提交会被点名，并且要写理由（`--why`）。交接、`harness dod check` 和 `harness done` 都会显示换过。你所在的检出不是任务
+  检查的地方时，`harness task focus`、`harness dod check` 和停止被拒时的提示现在都会说明（[怎么用](docs/concepts.zh-CN.md#任务)）。
+
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **审计的 hold 没法靠重查解除。** `held(recheck)` 用日期、进程和 `util::now().timestamp_micros()`
   拼出新一次审计的 id——可 `util::now` 在 harness 里一律截到整秒，于是同一秒内的两次重查带着同一个

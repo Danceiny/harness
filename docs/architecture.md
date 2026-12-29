@@ -283,6 +283,33 @@ focus` in one checkout pauses only what was in hand in that checkout.
 
 The [task plan](planning.md) keeps reviewed Markdown separate from generated acceptance progress. A change to the body or requirements invalidates the review.
 
+### A task goes to another checkout when somebody says so
+
+**Decision.** `harness task move --here` (`moves.rs`) gives a started task to the checkout it runs in. It takes no
+commit: the work starts at the merge base with the default branch; for a branch that was merged, at the merge base
+with the side it was merged into. The old measure stays whole in `moves`. What no longer counts is named and takes
+`--why` (`moves/behind.rs`). A repository the task had changed is not reported as untouched after the move
+(`Baseline::begun`).
+
+**Why.** A task's directory and start were fixed when it was made. One made in the main checkout and worked on in a
+worktree answered for everything others merged meanwhile: more than two thousand files in one case, and five items
+that nobody could turn green. Three smaller changes were weighed:
+
+- *A reminder at `task new`.* It does not help a task that has begun, and most tasks are made in the right place.
+- *Move at the first commit in a worktree.* It changes what is checked without anybody asking, and the task of a
+  session that commits in several worktrees would go back and forth.
+- *Move on `task focus`, as a fork does.* A fork starts at `HEAD`. Work committed before the focus would count for
+  nobody.
+
+So it is a command, and the places where the symptom shows point to it.
+
+**Cost.** Git does not say whose a commit is. That is read from the log of `HEAD` that every checkout keeps: a commit
+counts as somebody else's only where the log says, in git's own words, that it came in. Everything else is named: also
+what a tool writes there in its own words, and all of it where the log was cut short. So a reason is asked for too
+often rather than too seldom, and a person reads it when the task closes. Whoever writes into git's own files can still
+mislead it. A task that moves to the default branch itself starts where it began, so what others merged since counts
+there again.
+
 ### The checkout is read from files, and a silent git is an error
 
 **Decision.** `gitdir.rs` finds the repository, the checkout and its top from git's own files: `.git`, or the

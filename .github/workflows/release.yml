@@ -30,12 +30,15 @@ jobs:
       commit: ${{ steps.source.outputs.commit }}
       tag: ${{ steps.source.outputs.tag }}
       publish: ${{ steps.source.outputs.publish }}
+      skip: ${{ steps.source.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - id: source
         env:
           COMMIT: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           fail() { echo "::error::$1"; exit 1; }
           commit="${COMMIT:-$GITHUB_SHA}"
@@ -43,22 +46,37 @@ jobs:
           git cat-file -e "$commit^{commit}" || fail "no such commit"
           tag="v$(git show "$commit:rust/Cargo.toml" | sed -n 's/^version = "\(.*\)"$/\1/p')"
           publish=false
+          skip=false
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             [ -z "$COMMIT" ] || fail "start it from main to release a commit"
             [ "$tag" = "$GITHUB_REF_NAME" ] || fail "tag $GITHUB_REF_NAME, but rust/Cargo.toml says $tag"
-            publish=true
+            # A tag pushed by scripts/release-local.sh arrives with its release already created:
+            # build nothing and publish nothing.
+            if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+              skip=true
+            else
+              publish=true
+            fi
           elif [ -n "$COMMIT" ]; then
             [ "$GITHUB_REF" = refs/heads/main ] || fail "start it from main to release a commit"
             git merge-base --is-ancestor "$commit" origin/main || fail "$commit is not on main"
             [ -z "$(git ls-remote --tags origin "refs/tags/$tag")" ] || fail "$tag exists"
+            # The tag is pushed below with the workflow's own token, a GitHub App without the
+            # `workflows` permission: when the commit's tree changes a workflow file against main,
+            # GitHub refuses that push and the build would run for nothing. Say so now.
+            changed="$(git diff --name-only "$commit" origin/main -- .github/workflows)"
+            if [ -n "$changed" ]; then
+              fail ".github/workflows differs between $commit and origin/main ($(printf '%s' "$changed" | tr '\n' ' ')): pushing tag $tag with the workflow token would be refused (refusing to allow a GitHub App to create or update workflow without workflows permission). Dispatch again with origin/main's full id $(git rev-parse origin/main), or run: sh scripts/release-local.sh $commit"
+            fi
             publish=true
           fi
           if [ "$publish" = true ]; then python3 scripts/check-patch.py "$commit" cli; fi
-          printf 'commit=%s\ntag=%s\npublish=%s\n' "$commit" "$tag" "$publish" | tee -a "$GITHUB_OUTPUT"
+          printf 'commit=%s\ntag=%s\npublish=%s\nskip=%s\n' "$commit" "$tag" "$publish" "$skip" | tee -a "$GITHUB_OUTPUT"
 
   build:
     name: build ${{ matrix.target }}
     needs: source
+    if: needs.source.outputs.skip != 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     strategy:
@@ -144,6 +162,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      # The shared tag/notes logic lives in scripts/ on main, so it is there for every commit the
+      # workflow releases, including ones older than when the scripts landed (a tag push checks
+      # out the tag, not main).
+      - uses: actions/checkout@v4
+        with: { ref: main, sparse-checkout: scripts }
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -164,37 +187,13 @@ jobs:
           git clone -q "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "$RUNNER_TEMP/source"
           cd "$RUNNER_TEMP/source"
           git checkout -q "$COMMIT"
-          tree="$(sh scripts/orca-release-tree.sh "$COMMIT")"
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          release="$(git commit-tree "$tree" -p "$COMMIT" -m "Package Harness ${TAG#v} without experiments and the Android app")"
+          release="$(sh "$GITHUB_WORKSPACE/scripts/release-tag.sh" "$COMMIT")"
           git push origin "$release:refs/tags/$TAG"
-      # No checkout, so nothing that needs a git repository: `--verify-tag` would look for the tag
-      # locally and fail, and the repository has to be named.
       - name: The release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.source.outputs.tag }}
-        # Left to itself, GitHub picks where the notes start from the tags in the tagged commit's history.
-        # The tag made above sits beside main, so no later release has it there, and the notes started
-        # at v0.2.6 again and again. Name the start: the highest published version below this one.
-        run: |
-          released="$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" \
-            --jq '.[] | select(.draft or .prerelease | not) | .tag_name')"
-          previous="$(printf '%s\n' "$released" "$TAG" | grep -Ex 'v[0-9]+\.[0-9]+\.[0-9]+' | sort -Vu |
-            awk -v tag="$TAG" '$0 == tag { print last; exit } { last = $0 }')"
-          # Check the generated range before publishing. An implicit fallback can repeat months of PRs.
-          if [ -n "$previous" ]; then
-            gh api "repos/$GH_REPO/releases/generate-notes" -f tag_name="$TAG" \
-              -f previous_tag_name="$previous" --jq .body > release-notes.md
-            awk -v url="https://github.com/$GH_REPO/compare/$previous...$TAG" '$NF == url { found=1 } END { exit !found }' release-notes.md || {
-              echo "Expected release notes for $previous...$TAG" >&2
-              exit 1
-            }
-            set -- --notes-file release-notes.md
-          else
-            set -- --generate-notes
-          fi
-          gh release create "$TAG" --title "harness $TAG" "$@" \
-            dist/harness-*.tar.gz dist/SHA256SUMS
+        run: sh scripts/release-publish.sh

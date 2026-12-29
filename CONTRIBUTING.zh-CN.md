@@ -66,6 +66,9 @@ Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt
   `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`；同一棵树重跑该检查是绿的。
   那个检查会读 git 历史（`git show <dated>:<file>`），本就不是树的纯函数，被换掉的状态就足以让它翻面。
   用它自己的 worktree：`git worktree add --detach <dir> origin/main`，`HARNESS_HOME` 用临时目录。
+  新 worktree 的第一次运行会在任何 part 开始前先构建，这笔开销只出现在 wall clock 上、不出现在任何
+  part 的时长里：2026-12-29 实测，它是 349 秒那次里的 104 秒，而之后几次 263 秒的只有 10 秒。
+  **计时要从第二次运行开始**，否则拿第一次当基线，一个什么都没做的改动会显得赢了 27%。
 - `make verify` 必须通过。CI 在 Linux 上对每个提交都跑；macOS 上一次只跑一个：main 上只有最新的那个提交
   在等 macOS 机器，所以合并频繁的日子里，main 可能几个小时都没有一个完成的 macOS 结果。**这个滞后是接受的**——
   Apple Silicon 机器稀少，2026-12-28 实测：main 上最近 100 次完成的 CI run 里，46 次 `cancelled`、29 次失败、25 次通过。由此有两条：`cancelled` 的

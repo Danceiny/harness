@@ -2506,7 +2506,9 @@ fn report_facts(
     let mut stats = Vec::new();
     for piece in crate::own_change::pieces(&project.root, task).iter().filter(|piece| !piece.from.is_empty()) {
         let reference = format!("{}...{}", piece.from, piece.to.as_deref().unwrap_or("HEAD"));
-        let (code, stat, _err) = util::git(&project.root, &["diff", "--shortstat", &reference]);
+        let paths = piece.paths();
+        let words = ["diff", "--shortstat", &reference, "--"].into_iter().chain(paths.iter().map(String::as_str));
+        let (code, stat, _err) = util::git(&project.root, &words.collect::<Vec<_>>());
         if code == 0 && !stat.trim().is_empty() {
             stats.push(stat.trim().to_string());
         }

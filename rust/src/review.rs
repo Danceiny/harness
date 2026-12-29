@@ -106,11 +106,12 @@ struct File {
     linked: bool,
 }
 
-/// The files between a commit and another, or the working tree without one.
-fn files(root: &Path, base: &str, tip: Option<&str>) -> Option<Vec<File>> {
+/// The files between a commit and another, or the working tree without one. All of them, or those at `paths`.
+fn files(root: &Path, base: &str, tip: Option<&str>, paths: &[String]) -> Option<Vec<File>> {
     let mut words = vec!["diff", "--raw", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", base];
     words.extend(tip);
     words.push("--");
+    words.extend(paths.iter().map(String::as_str));
     git(root, &words).map(|text| parsed(&text))
 }
 
@@ -406,7 +407,7 @@ pub fn of_range(cwd: &Path, asked: &str) -> Result<String> {
     if base == tip.commit {
         return Ok(format!("{name} holds nothing that {from} does not have. For what was merged already, name both ends: `harness review <base>..<tip>`"));
     }
-    let Some(files) = files(&root, &base, Some(&tip.commit)) else {
+    let Some(files) = files(&root, &base, Some(&tip.commit), &[]) else {
         bail!("git could not compare {} with {}: it failed, or took more than a minute", short(&base), short(&tip.commit));
     };
     let mut unseen = vec!["what was pushed since the last `git fetch`".to_string()];
@@ -506,8 +507,9 @@ pub fn of_task(task: &Task) -> Result<String> {
         let repo = root.join(&within);
         let mut held = Vec::new();
         let pieces: Vec<Piece> = own_change::pieces(&repo, task).into_iter().filter(|piece| !piece.from.is_empty()).collect();
-        for Piece { from, to } in &pieces {
-            let Some(more) = files(&repo, from, to.as_deref()) else { continue };
+        for piece in &pieces {
+            let Piece { from, to, .. } = piece;
+            let Some(more) = files(&repo, from, to.as_deref(), &piece.paths()) else { continue };
             join(&mut held, more);
             let commits = subjects(&repo, from, to.as_deref().unwrap_or("HEAD")).unwrap_or_default().0;
             said.extend(commits.into_iter().map(|subject| format!("commit: {subject}")));
@@ -546,9 +548,11 @@ pub fn of_task(task: &Task) -> Result<String> {
     let layer = tasks::layer_code(&task.layer);
     let head = format!("{}{}: {}", task.id, if layer.is_empty() { String::new() } else { format!(" ({layer})") }, plain(&task.title, 160));
     let session = tasks::current_session();
-    let diffs = own_change::pieces(&root, task).into_iter().filter(|piece| !piece.from.is_empty()).map(|Piece { from, to }| {
+    let diffs = own_change::pieces(&root, task).into_iter().filter(|piece| !piece.from.is_empty()).map(|Piece { from, to, only }| {
         let to = to.map(|to| format!(" {}", short(&to))).unwrap_or_default();
-        format!("`git -C {} diff {}{to}`", crate::shell::quote(&task.root), short(&from))
+        let only: String = only.iter().map(|path| format!(" {}", plain(&crate::shell::quote(path), 400))).collect();
+        let only = if only.is_empty() { only } else { format!(" --{only}") };
+        format!("`git -C {} diff {}{to}{only}`", crate::shell::quote(&task.root), short(&from))
     });
     let diffs = diffs.collect::<Vec<_>>().join(", ");
     let mut tail = if diffs.is_empty() { String::new() } else { format!("Read it: {diffs}, and the new files. ") };

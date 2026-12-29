@@ -337,22 +337,13 @@ fn counterpart(task: &Task, cwd: &Path) -> Result<PathBuf> {
     }
     let from = Path::new(&task.root);
     paths::settled(from)?;
-    let (place, within) = match util::git_toplevel(from) {
-        Some(old) => {
-            let within = util::realpath(from);
-            let within = within.strip_prefix(util::realpath(&old));
-            (
-                paths::place(from),
-                within.map(Path::to_path_buf).unwrap_or_default(),
-            )
-        }
-        // That checkout is gone. The record still says which repository it was one of.
-        None => {
-            let known = task.baselines.iter().find(|known| known.path.is_empty());
-            let place = known.map(|known| known.place.clone()).unwrap_or_default();
-            (place, PathBuf::new())
-        }
-    };
+    let place = place_of(task);
+    let within = util::git_toplevel(from).and_then(|old| {
+        let within = util::realpath(from);
+        let within = within.strip_prefix(util::realpath(&old));
+        within.map(Path::to_path_buf).ok()
+    });
+    let within = within.unwrap_or_default();
     if place.is_empty() {
         bail!(
             "{} works in {}, which is no git checkout: there is no other checkout of it to move to",
@@ -378,6 +369,17 @@ fn counterpart(task: &Task, cwd: &Path) -> Result<PathBuf> {
         );
     }
     Ok(root)
+}
+
+/// The repository the task works in, as [`paths::place`] names it. When the checkout is gone, the record still
+/// says which one it was of.
+fn place_of(task: &Task) -> String {
+    let root = Path::new(&task.root);
+    if util::git_toplevel(root).is_some() {
+        return paths::place(root);
+    }
+    let known = task.baselines.iter().find(|known| known.path.is_empty());
+    known.map(|known| known.place.clone()).unwrap_or_default()
 }
 
 /// `path` below `root`; `root` itself, and no slash after it, when there is none.
@@ -652,7 +654,7 @@ fn behind(task: &Task, root: &Path, now: &Measure) -> Behind {
         } else if util::realpath(&repo) != util::realpath(&here) {
             out.left.extend(files_left(&repo, &here, &old.path));
         }
-        commits_left(&mut out, old, &repo, &here, start(&old.path));
+        commits_left(&mut out, task, old, &repo, &here, start(&old.path));
     }
     for path in tasks::repo_paths(from) {
         // With no start on record, all of it counted.
@@ -705,74 +707,87 @@ fn within(path: &str, file: &str) -> String {
 }
 
 /// The commits since `old` that do not count from `start` in `here`, the place of `repo` in the new checkout.
-fn commits_left(out: &mut Behind, old: &Baseline, repo: &Path, here: &Path, start: Option<&str>) {
+fn commits_left(
+    out: &mut Behind,
+    task: &Task,
+    old: &Baseline,
+    repo: &Path,
+    here: &Path,
+    start: Option<&str>,
+) {
     if old.head.is_empty() {
         return;
     }
-    // Where the old checkout stands, and the branch the task was on: that still says what was done when the
-    // checkout is gone, or went on to another branch.
-    let stands = util::git_toplevel(repo).is_some();
-    let at = if stands { repo } else { here };
-    let mut tips = vec![branch_ref(at, &format!("refs/heads/{}", old.branch)).unwrap_or_default()];
-    if stands {
-        tips.push(util::git_head(repo));
-    }
-    let tips: Vec<&str> = tips
-        .iter()
-        .map(String::as_str)
-        .filter(|tip| !tip.is_empty())
-        .collect();
-    let since = format!("^{}", old.head);
-    let work = |at: &Path, tips: &[&str], but: &[&str]| match tips {
-        [] => Some(Vec::new()),
-        tips => commits(at, &[&["--no-merges"], tips, but].concat()),
+    // A checkout that is gone leaves the branch the task was on.
+    let (at, tip) = if util::git_toplevel(repo).is_some() {
+        (repo, util::git_head(repo))
+    } else {
+        let branch = branch_ref(here, &format!("refs/heads/{}", old.branch));
+        (here, branch.unwrap_or_default())
     };
-    let Some(counted) = work(at, &tips, &[&since]) else {
+    let since = format!("^{}", old.head);
+    let work = |at: &Path, tip: &str, but: &[&str]| match tip {
+        "" => Some(Vec::new()),
+        tip => commits(at, &[&["--no-merges", tip], but].concat()),
+    };
+    let Some(counted) = work(at, &tip, &[&since]) else {
         let (at, since) = (at.display(), short(&old.head));
         out.left.push(format!(
             "what was committed in {at} since {since}, which git cannot tell"
         ));
         return;
     };
-    let still = start.and_then(|start| work(here, &["HEAD"], &[&format!("^{start}")]));
+    let still = start.and_then(|start| work(here, "HEAD", &[&format!("^{start}")]));
     let still: BTreeSet<String> = still.into_iter().flatten().collect();
     // What came to be here meanwhile, seen in the old checkout or not.
-    let came = work(here, &["HEAD"], &[&since]).unwrap_or_default();
+    let came = work(here, "HEAD", &[&since]).unwrap_or_default();
     // What nobody else has: it is on no default branch.
     let shared = trunk(at).map(|trunk| format!("^{trunk}"));
-    let open = shared.and_then(|shared| work(at, &tips, &[&since, &shared]));
-    let mut own: BTreeSet<&String> = BTreeSet::new();
-    let open = open.unwrap_or_else(|| counted.clone());
-    // What was made in one of the two checkouts, and merged from there since. Without a log to tell, all of it.
-    let there = made_in(at).unwrap_or_else(|| counted.clone());
-    let meanwhile = made_in(here).unwrap_or_else(|| came.clone());
-    own.extend(open.iter().chain(&there).chain(&meanwhile));
+    let open = |at: &Path, tip: &str| work(at, tip, &[&since, shared.as_ref()?]);
+
+    let own = open(at, &tip).unwrap_or_else(|| counted.clone());
+    let mut own: BTreeSet<String> = own.into_iter().collect();
+    let mut seen = vec![(at, counted.clone()), (here, came.clone())];
+    let began = util::parse_iso(&task.created).map_or(0, |at| at.timestamp());
+    for (repo, all) in [(at, &counted), (here, &came)] {
+        // What was made in one of the two since the task began, merged or not. Without a log to tell, all of it.
+        let Some(made) = made_in(repo, began) else {
+            own.extend(all.iter().cloned());
+            continue;
+        };
+        // It may be on a branch that was left since. Squashed, the default branch has the change and not the
+        // commit, and nothing else says whose that was. What an amend or a rebase replaced is on no branch.
+        let aside = open(repo, "--branches").into_iter().flatten();
+        let aside = aside.filter(|commit| made.contains(commit));
+        seen.push((repo, aside.collect()));
+        own.extend(made);
+    }
+
     let gone = |commit: &&String| !still.contains(*commit);
-    let (mine, others): (Vec<&String>, Vec<&String>) = counted
-        .iter()
-        .filter(gone)
-        .partition(|commit| own.contains(commit));
-    out.others += others.len();
-    let known: BTreeSet<&String> = counted.iter().collect();
-    let new = came.iter().filter(gone);
-    let new = new.filter(|commit| own.contains(commit) && !known.contains(commit));
-    let mut lines = subjects(at, &mine);
-    lines.extend(subjects(here, &new.collect::<Vec<_>>()));
-    out.left
-        .extend(lines.into_iter().map(|line| match old.path.as_str() {
-            "" => format!("commit {line}"),
-            path => format!("commit {line} in {path}"),
-        }));
+    let others = counted.iter().filter(gone);
+    out.others += others.filter(|commit| !own.contains(*commit)).count();
+    let mut named: BTreeSet<&String> = BTreeSet::new();
+    for (repo, commits) in &seen {
+        let mine = commits.iter().filter(gone);
+        let mine = mine.filter(|commit| own.contains(*commit) && named.insert(*commit));
+        let lines = subjects(repo, &mine.collect::<Vec<_>>());
+        out.left
+            .extend(lines.into_iter().map(|line| match old.path.as_str() {
+                "" => format!("commit {line}"),
+                path => format!("commit {line} in {path}"),
+            }));
+    }
 }
 
-/// The commits that came to be in this very checkout, as its own log of HEAD tells them from those a pull,
-/// a merge or a checkout brought. None when there is no such log.
-fn made_in(repo: &Path) -> Option<Vec<String>> {
+/// The commits that came to be in this very checkout since `began`, as its own log of HEAD tells them from those
+/// a pull, a merge or a checkout brought. None when there is no such log.
+fn made_in(repo: &Path, began: i64) -> Option<BTreeSet<String>> {
     let words = [
         "reflog",
         "show",
         "--no-show-signature",
-        "--format=%H %gs",
+        "--date=unix",
+        "--format=%H %gd %gs",
         "HEAD",
         "--",
     ];
@@ -793,9 +808,17 @@ fn made_in(repo: &Path) -> Option<Vec<String>> {
             || remakes.iter().any(|step| what.ends_with(step))
     };
     (code == 0 && !out.is_empty()).then(|| {
-        let lines = out.lines().filter_map(|line| line.split_once(' '));
-        let made = lines.filter(|(_, how)| made(how));
-        made.map(|(commit, _)| commit.to_string()).collect()
+        let lines = out.lines().filter_map(|line| {
+            let mut words = line.splitn(3, ' ');
+            Some((words.next()?, words.next()?, words.next()?))
+        });
+        // `HEAD@{<seconds>}`
+        let when = |entry: &str| {
+            let inside = entry.split_once('{').map_or("", |(_, inside)| inside);
+            inside.trim_end_matches('}').parse().unwrap_or(i64::MAX)
+        };
+        let made = lines.filter(|(_, entry, how)| made(how) && when(entry) >= began);
+        made.map(|(commit, _, _)| commit.to_string()).collect()
     })
 }
 
@@ -827,11 +850,10 @@ fn ask(task: &Task, behind: &Behind) -> String {
         lines.push(format!("  (+{} more)", behind.left.len() - lines.len()));
     }
     format!(
-        "not moved: this counted as the change of {} in {}, and would not here:\n{}\nBring over what still has \
+        "not moved: this may be the work of {}, and would not be checked here:\n{}\nBring over what still has \
          to be checked: commit it, then merge or cherry-pick it here. For the rest say why it need not be, \
          for the record: `harness task move {} --here --why \"<whose it is, or where it was merged>\"`",
         task.named(),
-        task.root,
         lines.join("\n"),
         task.id
     )
@@ -865,18 +887,24 @@ pub fn meant(cwd: &Path) -> Result<Task> {
     }
 }
 
-/// The tasks being worked on in the other checkouts of the repository `cwd` is in.
+/// The tasks being worked on in the other checkouts of the repository `cwd` is in: this session's first, then
+/// the last touched.
 fn nearby(cwd: &Path) -> Vec<Task> {
     if util::git_toplevel(cwd).is_none() {
         return Vec::new();
     }
     let every = tasks::all_tasks().unwrap_or_default();
     let active = every.into_iter().filter(|task| task.state == "active");
-    active.filter(|task| is_elsewhere(task, cwd)).collect()
+    let mut near: Vec<Task> = active.filter(|task| is_elsewhere(task, cwd)).collect();
+    let session = tasks::current_session();
+    let own = |task: &Task| !session.is_empty() && task.session == session;
+    near.sort_by(|one, other| (own(other), &other.updated).cmp(&(own(one), &one.updated)));
+    near
 }
 
+/// A few of them, a line each. A repository can have dozens in its worktrees, most of them long left.
 fn listed(tasks: &[Task]) -> String {
-    let lines = tasks.iter().map(|task| {
+    let lines = tasks.iter().take(SHOWN).map(|task| {
         format!(
             "  {} in {} ({})",
             task.named(),
@@ -884,7 +912,9 @@ fn listed(tasks: &[Task]) -> String {
             branch(&task.branch)
         )
     });
-    lines.collect::<Vec<_>>().join("\n")
+    let more = tasks.len().saturating_sub(SHOWN);
+    let more = (more > 0).then(|| format!("  (+{more} more: `harness task list`)"));
+    lines.chain(more).collect::<Vec<_>>().join("\n")
 }
 
 /// Whether the task is checked in another checkout of the repository `cwd` is in, and could be here. A lane
@@ -892,9 +922,8 @@ fn listed(tasks: &[Task]) -> String {
 fn is_elsewhere(task: &Task, cwd: &Path) -> bool {
     let root = Path::new(&task.root);
     task.workspace.is_empty()
-        && util::git_toplevel(root).is_some()
-        && paths::place(root) == paths::place(cwd)
-        && paths::checkout(root) != paths::checkout(cwd)
+        && place_of(task) == paths::place(cwd)
+        && (!root.is_dir() || paths::checkout(root) != paths::checkout(cwd))
         && lanes::of(&task.id).is_ok_and(|lane| lane.is_none())
 }
 
@@ -902,10 +931,16 @@ fn is_elsewhere(task: &Task, cwd: &Path) -> bool {
 pub fn hint(task: &Task, cwd: &Path) -> Option<String> {
     let open = tasks::OPEN_STATES.contains(&task.state.as_str());
     (open && is_elsewhere(task, cwd)).then(|| {
+        let stands = Path::new(&task.root).is_dir();
         format!(
-            "It is checked in {} ({}), not in this checkout. Is the work here? `harness task move {} --here`",
+            "It is checked in {} ({}), {}. Is the work here? `harness task move {} --here`",
             task.root,
             branch(&task.branch),
+            if stands {
+                "not in this checkout"
+            } else {
+                "which is gone"
+            },
             task.id
         )
     })
@@ -1137,6 +1172,12 @@ mod tests {
             lab.left(&task, &feat),
             (lines(&["commit made-here", "commit made-there"]), 1)
         );
+        // Made before the task began, they are no more its own than what others landed.
+        let later = Task {
+            created: util::iso(util::now() + chrono::TimeDelta::hours(1)),
+            ..task.clone()
+        };
+        assert_eq!(lab.left(&later, &feat), (Vec::new(), 3));
 
         // Files nobody committed: not what the new checkout holds just so, nor another checkout.
         fs::write(main.join("draft"), "one").unwrap();
@@ -1158,27 +1199,57 @@ mod tests {
             "theirs (not committed)",
         ];
         assert_eq!((left, others), (lines(&named), 1));
+
+        // With no log to tell who made what, what others landed is named as well.
+        for log in ["logs/HEAD", "worktrees/feat/logs/HEAD"] {
+            fs::remove_file(main.join(".git").join(log)).unwrap();
+        }
+        let (left, others) = lab.left(&task, &feat);
+        assert!(left.contains(&"commit theirs".to_string()), "{left:?}");
+        assert_eq!(others, 0);
+    }
+
+    #[test]
+    fn a_checkout_in_a_directory_of_the_old_one_is_not_left_behind() {
+        let lab = Lab::new();
+        let inside = lab.worktree("main/inside", "inside");
+        let task = lab.task(&lab.at.join("main"));
+        assert_eq!(task.baselines.len(), 2, "it was there when the task began");
+        lab.commit("main/inside", "own");
+        fs::write(inside.join("draft"), "half").unwrap();
+        assert_eq!(lab.left(&task, &inside), (Vec::new(), 0));
     }
 
     #[test]
     fn a_branch_that_was_left_still_names_what_was_done_on_it() {
         let lab = Lab::new();
+        let main = lab.at.join("main");
         let feat = lab.worktree("feat", "feat");
-        let task = lab.task(&feat);
-        lab.commit("feat", "own");
-        // Squashed, the default branch has the change and not the commit.
-        lab.git("main", "merge -q --squash feat");
-        lab.git("main", "commit -q -m squashed");
-        lab.git("main", "push -q");
+        let (there, here) = (lab.task(&main), lab.task(&feat));
+        lab.commit("feat", "draft");
+        lab.git("feat", "commit -q --amend -m own");
+        // Squashed elsewhere, the default branch has the change and not the commit.
+        lab.git("", "clone -q remote.git other");
+        lab.commit("other", "squashed");
+        lab.git("other", "push -q");
+        lab.git("main", "pull -q");
         lab.git("feat", "switch -q --no-track -c next origin/main");
-        assert_eq!(lab.left(&task, &feat), (lines(&["commit own"]), 1));
+        for task in [&there, &here] {
+            assert_eq!(lab.left(task, &feat), (lines(&["commit own"]), 1));
+        }
+        // What was there before the task began was never its own.
+        let later = Task {
+            created: util::iso(util::now() + chrono::TimeDelta::hours(1)),
+            ..there.clone()
+        };
+        assert_eq!(lab.left(&later, &feat), (Vec::new(), 1));
         // Nor does it help to call another branch the default one: what was made here is still named.
         lab.git("feat", "switch -q feat");
         lab.git("feat", "push -q origin feat:decoy");
         fs::create_dir_all(feat.join(".harness")).unwrap();
         let settings = "[project]\nid = \"demo\"\nbase = \"decoy\"\n";
         fs::write(feat.join(".harness/project.toml"), settings).unwrap();
-        assert_eq!(lab.left(&task, &feat), (lines(&["commit own"]), 0));
+        assert_eq!(lab.left(&here, &feat), (lines(&["commit own"]), 0));
     }
 
     #[test]
@@ -1190,6 +1261,8 @@ mod tests {
         lab.commit("main/.trees/old", "b");
         lab.git("main", "worktree remove --force .trees/old");
         let new = lab.worktree("new", "new");
+        let told = hint(&task, &new).unwrap();
+        assert!(told.contains("which is gone. Is the work here?"), "{told}");
         let said = here(&task, &new, "").err().unwrap().message;
         for part in ["old is gone", " b\n", "--why"] {
             assert!(said.contains(part), "{part:?}: {said}");
@@ -1204,6 +1277,24 @@ mod tests {
             moved.baselines[0].begun,
             "nobody can say it did nothing there"
         );
+        assert_eq!(hint(&moved, &new), None);
+    }
+
+    #[test]
+    fn of_many_tasks_in_other_checkouts_a_few_are_shown_the_last_touched_first() {
+        let lab = Lab::new();
+        let feat = lab.worktree("feat", "feat");
+        let main = lab.at.join("main");
+        for _ in 0..SHOWN + 2 {
+            let mut task = lab.task(&main);
+            tasks::set_state(&mut task, "active", "", None).unwrap();
+        }
+        let near = nearby(&feat);
+        assert_eq!(near.len(), SHOWN + 2);
+        assert!(near.is_sorted_by(|one, next| one.updated >= next.updated));
+        let shown = listed(&near);
+        assert_eq!(shown.lines().count(), SHOWN + 1, "{shown}");
+        assert!(shown.ends_with("(+2 more: `harness task list`)"), "{shown}");
     }
 
     #[test]

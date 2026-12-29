@@ -6670,6 +6670,21 @@ fn unanswered(project: &Project, task: &Task) -> Result<Vec<Value>> {
     Ok(found)
 }
 
+/// Messages nobody has triaged that hold this task: those said in its checkout, and what its session was told in
+/// the checkouts it was in before it moved. A tool often keeps the session in the first of them.
+fn unheard(project: &Project, task: &Task, session: &str) -> Vec<inbox::Message> {
+    let mut found = inbox::untriaged(project, session_non_empty(session));
+    let own = normalize_session(if session.is_empty() { &task.session } else { session });
+    let mut from: Vec<&str> = task.moves.iter().map(|one| one.was.root.as_str()).collect();
+    from.sort_unstable();
+    from.dedup();
+    for root in from.into_iter().filter(|root| *root != task.root && !own.is_empty()) {
+        let there = inbox::untriaged(&Project::new(Path::new(root)), None);
+        found.extend(there.into_iter().filter(|message| normalize_session(&message.session) == own));
+    }
+    found
+}
+
 /// The files of `repo` nobody committed, harness's own aside. None when git could not look.
 pub(crate) fn uncommitted(repo: &Path) -> Option<Vec<String>> {
     let entries = util::git_status(repo)?;
@@ -6810,7 +6825,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             }
             "inbox" => {
                 // A session answers for the messages it was sent; what another session left shows in the brief.
-                let waiting = inbox::untriaged(&project, session_non_empty(&session));
+                let waiting = unheard(&project, task, &session);
                 results.push(if waiting.is_empty() {
                     result(item_id, text, "generic", "pass", "", "")
                 } else {

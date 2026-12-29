@@ -167,16 +167,21 @@ impl World {
         }
     }
 
-    fn stop(&self, session: &str, cwd: &str) -> Output {
+    /// What the agent tool tells harness: the session stops, or the human said `prompt`.
+    fn hook(&self, event: &str, session: &str, cwd: &str, prompt: &str) -> Output {
         let mut command = self.command(env!("CARGO_BIN_EXE_harness"), cwd);
-        command.args(["hook", "stop", "--agent", "claude"]);
+        command.args(["hook", event, "--agent", "claude"]);
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut child = command.stderr(Stdio::piped()).spawn().unwrap();
-        let event = json!({"session_id": session, "cwd": self.at(cwd), "hook_event_name": "Stop"});
+        let told = json!({"session_id": session, "cwd": self.at(cwd), "prompt": prompt});
         let mut input = child.stdin.take().unwrap();
-        input.write_all(event.to_string().as_bytes()).unwrap();
+        input.write_all(told.to_string().as_bytes()).unwrap();
         drop(input);
         child.wait_with_output().unwrap()
+    }
+
+    fn stop(&self, session: &str, cwd: &str) -> Output {
+        self.hook("stop", session, cwd, "")
     }
 }
 
@@ -392,6 +397,39 @@ fn the_move_shows_wherever_the_task_is_looked_at_and_when_it_closes() {
     );
     assert!(closed.contains("DONE"), "{closed}");
     shows("done", &closed);
+
+    // What it was closed on is not changed afterwards.
+    let record = world.record(&task);
+    let said = world.refused("repo", &["task", "move", &task, "--here"]);
+    assert!(said.contains("only open work can move"), "{said}");
+    assert_eq!(world.record(&task), record);
+}
+
+/// Taken up in the worktree and not moved, a task is still checked where it was made. Whoever looks is told.
+#[test]
+fn a_task_checked_in_another_checkout_says_so_where_somebody_looks_at_it() {
+    let world = World::new("told", "true");
+    let task = world.task();
+    world.worktree("feat");
+    let away = format!("It is checked in {} (main)", world.at("repo").display());
+    let way = format!("`harness task move {task} --here`");
+    let looks = [
+        &["dod", "check", "-t", &task][..],
+        &["task", "focus", &task],
+        &["dod", "check"],
+    ];
+    for args in looks {
+        let (_, said) = world.harness("s1", "feat", args);
+        assert!(
+            said.contains(&away) && said.contains(&way),
+            "{args:?}: {said}"
+        );
+    }
+    world.ok("feat", &["task", "move", "--here"]);
+    for args in looks {
+        let (_, said) = world.harness("s1", "feat", args);
+        assert!(!said.contains("It is checked in"), "{args:?}: {said}");
+    }
 }
 
 /// A worktree with nothing in it is no way to be rid of what is red: what stays behind has to be answered for,
@@ -446,20 +484,44 @@ fn the_session_that_moved_its_task_is_still_held_by_it_where_it_stops() {
     }
     let other = world.stop("s2", "repo");
     assert_eq!(other.status.code(), Some(0), "{}", self::said(&other));
+    let lost = world.refused("repo", &["dod", "check"]);
+    let there = world.at("feat").to_string_lossy().into_owned();
+    assert!(lost.contains("no task in focus here"), "{lost}");
+    assert!(lost.contains(&there), "{lost}");
+
+    // Whoever moves it has it in hand from then on.
+    let (code, said) = world.harness("s2", "repo", &["task", "move", &task, "--here"]);
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(world.stop("s2", "repo").status.code(), Some(2));
+    assert_eq!(world.stop("s1", "repo").status.code(), Some(0));
 }
 
-/// What the human was asked in the old checkout is still not answered.
+/// What the human was asked in the old checkout is still not answered, and what the human said there still not
+/// taken in.
 #[test]
-fn a_question_the_human_has_not_answered_moves_with_the_task() {
+fn what_nobody_has_answered_moves_with_the_task() {
     let world = World::new("asked", "true");
     world.task();
     let asked = ["auth", "request", "money", "--what", "Buy a bigger machine"];
     let (code, said) = world.harness("s1", "repo", &asked);
     assert_eq!(code, 3, "{said}");
-    assert_eq!(world.verdicts("repo")("approvals"), "fail");
+    world.hook("prompt", "s1", "repo", "Log every retry too");
+    world.hook("prompt", "s2", "repo", "Something for somebody else");
+    let before = world.verdicts("repo");
+    assert_eq!(before("approvals"), "fail");
+    assert_eq!(before("inbox"), "fail");
     world.worktree("feat");
     world.ok("feat", &["task", "move", "--here"]);
-    assert_eq!(world.verdicts("feat")("approvals"), "fail");
+    let after = world.verdicts("feat");
+    assert_eq!(after("approvals"), "fail");
+    assert_eq!(after("inbox"), "fail");
+    let triage = ["inbox", "triage", "M-1", "--kind", "question"];
+    world.ok("feat", &triage);
+    assert_eq!(
+        world.verdicts("feat")("inbox"),
+        "pass",
+        "the other is not its own"
+    );
 }
 
 /// The pull request is merged before anybody thinks of moving the task: its change is still its own, and

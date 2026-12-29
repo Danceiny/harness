@@ -302,9 +302,10 @@ that nobody could turn green. Three smaller changes were weighed:
 
 So it is a command, and the places where the symptom shows point to it.
 
-**Cost.** Git does not say whose a commit is. What may be the task's own is named and takes a reason, and a person
-reads it when the task closes. What others landed is only counted. A task that moves to the default branch itself
-starts where it began, so what others merged since counts there again.
+**Cost.** Git does not say whose a commit is. Which ones were made in a checkout is read from that checkout's own
+log of `HEAD`. What may be the task's own is named and takes a reason, and a person reads it when the task closes.
+What others landed is only counted. A task that moves to the default branch itself starts where it began, so what
+others merged since counts there again.
 
 ### The checkout is read from files, and a silent git is an error
 

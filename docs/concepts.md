@@ -373,9 +373,12 @@ Moving a task is no way around a check:
 - **What the task was measured from stays on its record**, whole (`moves` in `task.json`): directory, branch,
   start, and the baseline of every repository below it.
 - **What no longer counts is named, and takes a reason**: `--why "<whose it is, or where it was merged>"`. That is
-  files nobody committed in the old checkout, commits made in either of the two, and commits on no default branch.
-  Commits that others landed on the default branch are only counted. If one of them was made for this task in a
-  third checkout, harness cannot tell.
+  files nobody committed in the old checkout, commits made in either of the two since the task began, also those on
+  a branch that was squashed and left, and commits on no default branch. Commits that others landed on the default
+  branch are only counted. harness cannot tell when one of them was made for this task in a third checkout, or is
+  the squash of a branch that is deleted.
+- **What nobody has answered goes with it**: the requests the task made in the old checkout, and what its session was
+  told there and has not triaged.
 - **It shows.** The handoff, `harness dod check` (also with `--json`), `harness task show`, `harness done` and the
   message you get when the task closes say where it came from, where its work starts now, how many files count and
   did before, what was left behind, and why.

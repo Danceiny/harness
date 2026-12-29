@@ -7,6 +7,17 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The Linux half of `scripts/release-local.sh` can build under a base directory other than `/tmp`, and its Linux builds were verified for real on a host with 2 GB of RAM free.** <!-- cli feature release-local-remote-dir -->
+  `--linux-dir <dir>` (or `RELEASE_LOCAL_REMOTE_DIR`, default `/tmp`) is where the host creates its
+  `release-local.XXXXXX` work directory, for hosts whose infection scans flag executables run from
+  `/tmp` or whose `/tmp` is not writable; the base is created if missing and left in place, only the
+  `release-local.*` directory under it is removed on exit, and paths with spaces are quoted. Both
+  musl binaries (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) were built by
+  `scripts/release-local-remote.sh` on an Ubuntu 24.04 x86_64 host with one cargo job: the x86_64
+  binary's version output was "harness 0.2.18" and `readelf -h` reports the right ELF machine for both. The remote
+  script now refuses to start when `MemAvailable` is below 2.5 GB plus 1 GB per cargo job: one rustc
+  reached 3.2 GB and was OOM-killed on a host whose swap was full. Build on a spare host, not a
+  production one.
 - **An experiment that installs harness now moves `HOME` as well as `HARNESS_HOME`, and the
   installer's own test is held to it.** `HARNESS_HOME` moves the engineer home and nothing else: the
   agent tools are wired under `HOME`, so an install with `HARNESS_HOME` alone writes the real

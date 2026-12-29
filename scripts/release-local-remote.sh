@@ -24,6 +24,21 @@ done
 # own homes under <dir> only when the host's toolchain is not used.
 mkdir -p "$dir/home"
 
+# A release build of the harness crate peaks at about 3.2 GB for one rustc process (measured with
+# one cargo job on Ubuntu 24.04). On a host with other services, a shortfall does not slow the
+# build down: the kernel OOM-killer takes rustc or, worse, somebody else's process, and swap can
+# be exhausted already. Refuse to start unless the memory is there. The requirement is roughly
+# 2.5 GB + 1 GB per cargo job; RELEASE_LOCAL_MIN_MEMORY_MB overrides it, and a test can point
+# RELEASE_LOCAL_MEMINFO at a file instead of /proc/meminfo.
+need_mb="${RELEASE_LOCAL_MIN_MEMORY_MB:-$((2560 + 1024 * jobs))}"
+meminfo="${RELEASE_LOCAL_MEMINFO:-/proc/meminfo}"
+if [ -r "$meminfo" ]; then
+  avail_mb="$(awk '/^MemAvailable:/ { printf "%d", $2 / 1024 }' "$meminfo" 2>/dev/null || true)"
+  if [ -n "$avail_mb" ] && [ "$avail_mb" -lt "$need_mb" ]; then
+    die "only ${avail_mb} MB of memory is available on $(uname -n) (MemAvailable), and $jobs cargo job(s) need about ${need_mb} MB: one rustc of the harness crate alone reached 3.2 GB. Nothing was built; free memory, use a larger host, or lower RELEASE_LOCAL_MIN_MEMORY_MB at your own risk"
+  fi
+fi
+
 machine_of() {
   if command -v readelf >/dev/null 2>&1; then
     readelf -h "$1" | sed -n 's/^ *Machine: *//p'

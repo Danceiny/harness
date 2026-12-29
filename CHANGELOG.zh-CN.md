@@ -5,6 +5,12 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`scripts/release-local.sh` 的 Linux 部分可以不用 `/tmp` 做基目录，并且它的 Linux 构建在一台只剩约 2 GB 内存的主机上真实验证过。** <!-- cli feature release-local-remote-dir -->
+  `--linux-dir <dir>`（或 `RELEASE_LOCAL_REMOTE_DIR`，默认 `/tmp`）指定主机上 `release-local.XXXXXX` 工作目录建在哪里，适合感染扫描会把 `/tmp` 里的可执行文件当成感染、或 `/tmp` 不可写的主机；基目录不存在时会创建并保留，结束时只删除它下面的
+  `release-local.*` 目录，带空格的路径会被正确引用。两个 musl 二进制（`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-musl`）已由
+  `scripts/release-local-remote.sh` 在一台 Ubuntu 24.04 x86_64 主机上以单并发 cargo 任务构建完成：x86_64 二进制的 version 输出为 "harness 0.2.18"，
+  `readelf -h` 对两个二进制报告的 ELF 架构都正确。远端脚本现在会在 `MemAvailable` 低于 2.5 GB 加每个 cargo 任务 1 GB 时拒绝开始：
+  单个 rustc 曾用掉 3.2 GB 并在 swap 已满的主机上被 OOM 杀掉。请用空闲主机构建，不要用生产主机。
 - **安装 harness 的实验现在要连 `HOME` 一起搬，不只是 `HARNESS_HOME`，安装器自己的测试也被守住了。**
   `HARNESS_HOME` 只搬工程师主目录：Agent 工具挂在 `HOME` 下面，所以只设 `HARNESS_HOME` 的安装照样会写真实的
   `~/.claude`——八个钩子、一个技能、一段 `CLAUDE.md`——而且 harness 随后会拒绝把自己撤下来，那是人的动作。

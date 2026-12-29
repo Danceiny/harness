@@ -1,6 +1,6 @@
 # 从用户原始提问与反问中蒸馏团队能力
 
-[English](README.md)
+[English](README.md) · [运行单机试点](pilot.zh-CN.md)
 
 **设计提案。** 本文描述拟议机制及验收条件。采集、上传和发布均需另行授权。
 

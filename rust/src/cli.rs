@@ -634,6 +634,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "whoami", "Who this engineer is.", false, vec![], vec![]);
         entry(&mut all, "version", "Print the version.", false, vec![], vec![]);
 
+        entry(&mut all, "distill", "Handle one authorized question archive request from stdin, or drain the local outbox.", false, vec![flag("tick", "Retry pending events under the current grant.")], vec![]);
         entry(&mut all, "followup", "Answer from versioned evidence and deliver updates.", true, vec![], vec![]);
         entry(&mut all, "followup request", "Read one JSON request from stdin.", false, vec![], vec![]);
         entry(&mut all, "followup serve", "Handle one authenticated team request.", false, vec![], vec![]);
@@ -3962,6 +3963,7 @@ Start
 
 Work
   brief        where things stand: task, clock, open items, what waits for the human
+  distill      archive approved originals and validate advisory skills · --tick retries delivery
   followup     expand a previous answer or verify a new observation: request · stream · tick · serve
   task         new · fork · inquire · relate · watch · suggest-context · writeback · move · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)

@@ -35,6 +35,7 @@ pub mod deadline;
 pub mod debt;
 pub mod decisions;
 mod delivery;
+mod distillation;
 mod disk_budget;
 pub mod doctor;
 mod github_sync;

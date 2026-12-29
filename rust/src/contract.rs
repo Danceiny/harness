@@ -1437,6 +1437,13 @@ pub fn describe(verdict: &Value) -> String {
         );
     }
     if state == "pending" {
+        if std::env::var_os("CODEX_THREAD_ID").is_some() {
+            if let Some(warning) = crate::integrations::codex_prompt_warning() {
+                return format!(
+                    "the file weakens the accepted contract ({changes}) and the human has not said yes: request {request} — revert the change or use present_request if available. {warning}"
+                );
+            }
+        }
         return format!(
             "the file weakens the accepted contract ({}) and the human has not said yes: request {} — \
              revert the change or present it in the current client. Use present_request if \

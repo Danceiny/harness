@@ -12,8 +12,39 @@
   （「没有权衡任何东西：没有绊线、没有授权、没有批准」），不设闸门的事件放行并说明什么没有记下，
   每次超时都写进日志，`harness doctor` 会显示。
   （[#518](https://github.com/Danceiny/harness/issues/518)）
+- **team 测试里有五处等待,放弃时现在会说出自己最后看到了什么。** <!-- test team-waits-say-what-they-saw -->
+  `rust/tests/team.rs` 有三个测试在同一个辅助函数上超时:`a_named_service_is_reached_by_named_members_only`
+  等名册、`asks_and_replies_cross_machines_even_without_the_server` 等回复,以及
+  `progress_announcements_and_messages_reach_the_team` 的几处公告等待。它们只说「等过了<某某>」,
+  而等到有人去读这句话时,它看着的那个沙盒早就没了——**所以那些红一条都用不上**。新增的 `until_seen`
+  会把它最后读到的状态一并报出来。在名册那处用一个不可能满足的条件两个方向都探过:
+  改动前是 `waited for the roster`,改动后是 `waited for the roster. last saw: ""`。
+  `unit tests: 2177 of 2177; parts: 126, 0 failed`。
+  - *这不是在声称*修好了任何东西。这里没有诊断出任何竞争,也没有关掉任何一个;概率还是原来那个。
+    它只让下一次变红值得一读。
+  - *这不是在声称*这一族已经弄清楚了。在这台机器上,改动前整轮文件 40 轮红 1 次,改动后 45 轮一次没红,
+    而按那个概率这两个数都说明不了什么:**大约 40 轮红一次的东西,45 轮全绿是寻常事**。
+  - *这不是在声称*文件里另外十六处等待。它们仍然只说等过了什么;在一处等待真的失败之前,
+    转换它对读者没有任何价值,所以留着,等哪一处失败了再说。
+- **安装 harness 的实验现在要连 `HOME` 一起搬，不只是 `HARNESS_HOME`，安装器自己的测试也被守住了。**
+  `HARNESS_HOME` 只搬工程师主目录：Agent 工具挂在 `HOME` 下面，所以只设 `HARNESS_HOME` 的安装照样会写真实的
+  `~/.claude`——八个钩子、一个技能、一段 `CLAUDE.md`——而且 harness 随后会拒绝把自己撤下来，那是人的动作。
+  `AGENTS.md` 原本开的药方就是只设 `HARNESS_HOME`，一个会话照做之后正好落进去，并且撤不回来。
+- **`tests/release-local.sh` 只读它自己的桩变量,门禁的 `verify` 作业因此能在 runner 上通过。** <!-- test release-local-ignores-the-runner -->
+  夹具里的 `source_job` 会回退到环境里的 `GITHUB_REF`、`GITHUB_REF_TYPE`、`GITHUB_REF_NAME` 和 `GITHUB_SHA`,
+  而 GitHub 在每个作业上都会设这四个。于是在 runner 上,抽出来的 `source` 作业拿着 runner 真实的提交和 ref,
+  跑在一个两者都没有的沙箱仓库里:`fatal: Not a valid object name <sha>^{commit}`,作业的快速失败也就没能点出
+  测试等着的那个工作流文件。现在的覆盖名是 `STUB_REF`、`STUB_REF_TYPE`、`STUB_REF_NAME`、`STUB_SHA`,
+  不再从别处读。
+  - *这不是在声称*这个测试对产品的判断有错。`release.yml` 一字未动,变的是夹具放进来哪个环境。
+  - *这不是在声称*这是 `main` 上唯一的红。它是让 `verify (Linux)` 在 `main` 以及任何从它拉出的分支上退出 1 的那一个。
+- **Harness Desktop v0.0.1 在 Mac 上可直接安装。** <!-- desktop feature desktop-release-channel -->
+  Apple 芯片和 Intel 各有一份 DMG，内置 CLI，附 SHA-256 校验值。桌面版独立编号。
+- **在 Orca 侧边栏独立使用工作台。** <!-- desktop feature orca-desk -->
+  打开 Harness 即可查看需要你处理的事、展开项目进展、追溯依据和参与团队协作。插件直接调用 CLI。Harness Tools 可单独安装兼容的 CLI，保留全局配置。
 - **`make verify` 的 `fmt` 部分在 `main` 上是红的**，点名 `rust/tests/distribution.rs`——它不在
   `scripts/fmt-debt.txt` 里，却有 44 行格式差异。现在按那个部分自己给出的那条命令格式化好了。
+- 当 Codex 的聊天钩子在当前位置没有启用的信任记录时，审批提示会引导用户到 `/hooks` 审阅。已登记的表单仍可使用。
 - **契约 hold 只告诉人怎么「仅此一次」地批准它。** 那条消息只写了 `approve <ID:R> once`，而聊天
   答复其实也接受 `always`（`auth::MODES`）。契约被改宽会挡住这个检出里的每一个任务，所以它唯一
   宣传的那种答法，恰恰是下次还得再答一遍的那种；现在两种都写出来。
@@ -29,6 +60,9 @@
   在派发提交与 `origin/main` 的 `.github/workflows` 不同时立即失败（工作流令牌推标签会因缺少 `workflows`
   权限被拒），并给出用 `main` 的 ID 重新派发或改用本脚本两条路；它的 `release` job 调用共享脚本，
   已存在 release 的标签推送不再构建任何东西。
+- **从用户原始提问中学习的单机试点。** <!-- cli feature question-distillation-pilot -->
+  [试点](docs/question-distillation/pilot.zh-CN.md)逐次保留问题和决策现场，以独立案例验证查证方法，
+  分权发布建议，并在撤回时停用依赖版本。采集默认关闭。
 - **从用户提问与反问中蒸馏团队能力的设计方案。** <!-- docs question-distillation -->
   [方案](docs/question-distillation/README.zh-CN.md)涵盖原话与完整决策链的保存、分级授权与撤回、
   知识库、记忆和技能的异步更新，以及离线 RSI 与团队对照评测。列出 14 个验收场景，运行时行为不变。

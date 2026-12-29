@@ -4,9 +4,27 @@
 
 ![让 AI 智能体组成工程团队。三只机械臂共同组装一个橙色立方体。](assets/cover.jpg)
 
+## 在侧边栏打开工作台
+
+Orca 插件独立运行，只需本机 Harness CLI。Mac 和 Linux 都可以使用。安装插件后，打开本机工作区，在侧边栏选 **Harness**。
+
+1. 如果缺少 CLI 或现有版本没有团队命令，选 **Harness Tools → Install workbench CLI**。确认后会用 Git 和 Rust 从固定的源码版本构建，只安装到 `~/.local/share/harness/orca/bin`，保留全局 CLI 和 Agent 配置。回到 **Harness** 点刷新。
+2. 先看个人待办，或点「记一件事」。从「进展」展开项目、交付和依据，用 Compact 接续工作。「团队」可以认领事项和发布黑板公告。手机配对与常驻手机服务只在原生应用中提供。
+3. 插件沿用 CLI 的身份和权限。首次写入时按提示登记本机操作通道。CLI 把本机图形客户端的通道叫作 `desktop`。仅在信任同一系统账户下的本机程序时登记。
+
+插件的受信任 Node 工作进程直接调用 Orca 主机的 CLI。语言和阅读偏好保存在插件存储区。切换工作区前请保存草稿。切换到 SSH 工作区不会将本机工作台复制到远端。**Harness Tools** 的终端操作会在所选工作区执行，安装工作台 CLI 时请确认选中的是本机。
+
+从当前源码安装时，在仓库根目录运行以下命令，按提示检查权限后确认。
+
+```sh
+stage=$(mktemp -d)
+sh orca/package.sh "$stage/harness"
+orca plugin install "$stage/harness"
+```
+
 ## 点两次，只扣一次款吗？
 
-打开 **Harness → Run the double-charge demo**，确认临时运行。如果安装的版本没有这个按钮，在装有 Git 的 macOS 或 Linux 上，从仓库根目录执行以下命令。
+打开 **Harness Tools → Run the double-charge demo**，确认临时运行。如果安装的版本没有这个按钮，在装有 Git 的 macOS 或 Linux 上，从仓库根目录执行以下命令。
 
 ```sh
 sh orca/handoff.sh --try
@@ -32,20 +50,22 @@ sh orca/handoff.sh --try
 2. 在同一工作副本中切换智能体，沿用同一个工程师主目录。选择 **Review handoff & evidence**，问它：“哪条结论被推翻了？给出证据 ID 和一个还没测的场景。”对照终端核实回答。
 3. 修复后，请第二个智能体重新运行原来的检查。把回归测试保留在仓库中，数数自己一共重复了几次目标。
 
-这就是[团队原则](../docs/principles.zh-CN.md)在评审中的应用。面板只会打开终端，无法读取输出或批准发布。
+这就是[团队原则](../docs/principles.zh-CN.md)在评审中的应用。本练习使用 Harness Tools 打开终端。
 
 ## 安装与启动
 
-1. 在 Orca 1.4.248 或更高版本的 Community Plugins 中安装 Danceiny 发布的 **Harness**。如果使用本地工作副本，在仓库根目录运行 `orca plugin install .`。检查受信任的工作进程、工作区和终端权限。在支持的环境中，工作进程通过工作区写权限将焦点切换到新终端。
-2. 在配有 POSIX shell 的可信 macOS 或 Linux 工作区中打开 **Harness**。选择 **Install full release**（需要 curl、tar 和 SHA-256 工具）或 **Build from source**（需要 Git 和 Rust 1.85 及以上版本）。两者均使用插件的发布标签。确认前先核对目标主机，使用 SSH 时也一样。如果已安装，选择 **Check installation**。
+1. 在 Orca 1.4.248 或更高版本的 Community Plugins 中安装 Danceiny 发布的 **Harness**。如果使用本地工作副本，请按上文的步骤打包安装。检查受信任的工作进程、工作区和终端权限。在支持的环境中，工作进程通过工作区写权限将焦点切换到新终端。
+2. 在配有 POSIX shell 的可信 macOS 或 Linux 工作区中打开 **Harness Tools**。选择 **Install full release**（需要 curl、tar 和 SHA-256 工具）或 **Build from source**（需要 Git 和 Rust 1.85 及以上版本）。两者均使用插件的发布标签。确认前先核对目标主机，使用 SSH 时也一样。如果已安装，选择 **Check installation**。
 3. 在新开的 Harness 终端查看实际结果。如果终端留在后台，打开对应标签页。重复请求安装会回到同一标签页。安装失败时先关闭它再重试。安装程序会安装命令、创建工程师，并为当前系统用户跨项目接入检测到的智能体工具。把 `~/.local/bin` 加入 PATH，重启智能体，用 `/hooks` 检查 Codex 钩子。
 4. 在每个工作区根目录选择一次 **Initialize project**，检查生成的文件。**Open full CLI** 展示全部命令。**Resume work** 在新终端运行 `harness brief --resume`，显示当前任务、上一次检查及其证据 ID、最新交接记录和下一步。在检查点中写入“Next: …”或“下一步…”可留下具体行动。旧版 CLI 会显示交接记录并提醒更新。
 
 在临时工作副本中试试[第一幕](../README.zh-CN.md#第一幕)。切换智能体，看看能否直接接着做，无需重述目标。如果上下文缺失或安装有问题，请在 GitHub 上提 issue，勿附私人日志。插件不收集遥测数据。
 
-工作进程在新终端中执行固定命令，不读取输出。移除插件后，CLI 和项目历史都会保留。要移除默认安装及智能体集成，请亲自在目标主机的终端中执行 `sh "$HOME/.local/share/harness/install.sh" --uninstall`。
+Harness Tools 在新终端中执行固定命令，不读取输出。移除插件后，CLI 和项目历史都会保留。要移除默认安装及智能体集成，请亲自在目标主机的终端中执行 `sh "$HOME/.local/share/harness/install.sh" --uninstall`。
 
 ## 从仓库根目录发布
+
+用 `node --test orca/standalone.test.mjs` 验证独立插件包。测试在临时账户中从空工作台开始，记录任务和检查点，重启后读取 Compact 和交接。
 
 统一使用一个标签，版本号须与 Cargo 包、两个插件清单和 `orca/src/version.ts` 一致。install.sh 改动后，更新 `orca/src/commands.ts` 中的安装程序摘要。将 rust/data/skill 下的技能以普通文件的形式同步到 skills/harness。分发测试会检查这些条件。不要将实验生成的二进制文件提交到 Git。
 

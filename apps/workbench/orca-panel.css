@@ -1,0 +1,45 @@
+/* Orca changes its theme independently of the OS. */
+html.light { color-scheme:light; }
+html.dark { color-scheme:dark; }
+.desktop {
+  --ground:var(--orca-background,#f6f7f7);
+  --paper:var(--orca-card,white);
+  --card:var(--paper);
+  --text:var(--orca-card-foreground,var(--orca-foreground,#202525));
+  --dim:var(--orca-muted-foreground,#707978);
+  --muted:var(--dim);
+  --line:var(--orca-border,#e6e9e8);
+  --soft:var(--orca-muted,#f1f4f3);
+  --hover:var(--orca-accent,#ebefed);
+  --accent:var(--orca-primary,#08785c);
+  --tint:color-mix(in srgb,var(--accent) 10%,var(--paper));
+  --edge:color-mix(in srgb,var(--accent) 25%,var(--paper));
+  --bad:var(--orca-destructive,#bd4338);
+  --heat:color-mix(in srgb,var(--warn) 12%,var(--paper));
+  --blush:color-mix(in srgb,var(--bad) 12%,var(--paper));
+  font-family:var(--orca-font-sans,system-ui,sans-serif);
+  background:var(--ground);
+  color:var(--text);
+}
+.dark .desktop { --warn:#f3b465; --blue:#9bafff; }
+.light .desktop { --warn:#ac600d; --blue:#506cc4; }
+.desktop button.primary, .desktop .yes:not(:disabled), .desktop .decision button:last-child:not(:disabled) {
+  color:var(--orca-primary-foreground,var(--paper));
+}
+.desktop.switched { grid-template-columns:minmax(0,1fr); }
+.desktop.switched #bar { display:none; }
+.desktop .landing section { min-width:0; overflow-wrap:anywhere; }
+.desktop .landing pre { white-space:pre-wrap; }
+@media (max-width:460px) {
+  .desktop .qhead { padding:0 10px; gap:6px; min-height:48px; }
+  .desktop .lookup { margin:0 10px 10px; }
+  .desktop .feed { padding-inline:6px; }
+  .desktop .qfoot { padding:0 10px; }
+  .desktop .actions { min-height:48px; }
+  .desktop .sheet { padding:16px 14px 32px; }
+  .desktop .sheet h1 { font-size:19px; }
+  .desktop .impact-head, .desktop .decision, .desktop .batchactions { flex-wrap:wrap; }
+  .desktop .team-dialog { padding:16px; }
+  .desktop .team-dialog label { grid-template-columns:minmax(0,1fr); }
+  .desktop .team-dialog :is(input,select,textarea) { min-width:0; }
+}

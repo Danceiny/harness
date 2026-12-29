@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "AskUserQuestion|AskQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "harness hook post-tool --agent claude",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

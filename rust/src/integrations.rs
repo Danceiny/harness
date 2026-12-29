@@ -2184,6 +2184,14 @@ pub fn codex_home() -> PathBuf {
     }
 }
 
+/// A missing trust record disables the advice, never the human's ability to
+/// decide in another registered client. Codex alone validates the digest.
+pub(crate) fn codex_prompt_warning() -> Option<&'static str> {
+    codex_untrusted_gates().contains(&"UserPromptSubmit").then_some(
+        "Before replying in Codex chat, review the Harness UserPromptSubmit entry in /hooks. Its current position has no enabled trust record. Check the receipt before retrying.",
+    )
+}
+
 /// Whether an installed Codex gate lacks an enabled trust record.
 pub fn codex_hooks_untrusted() -> bool {
     !codex_untrusted_gates().is_empty()

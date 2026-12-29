@@ -53,6 +53,18 @@ All notable changes to this project are recorded here. The format follows
   of half a second. The check of what a task still holds did the same, and so did `harness gc` and `harness
   doctor` for leases that are not due. A size is added up only where it is shown now.
 
+- **A gate that has died no longer holds its place slot because another program was given its pid.** <!-- cli fix slot-of-a-reused-pid -->
+  The slots knew a holder by its number alone. On one machine a gate that was gone for two days still held one of two
+  slots: the number had gone to a desktop program, and every other gate of that repository shared what was left. A
+  holder now writes down when it and its gate started, and one with the number and another start is somebody else.
+  What an older harness wrote needs no repair by hand: a process that started after the slot was taken did not take it,
+  and a process group with the number of its gate counts for one day after that. The line for `harness resource run`
+  had the same fault, and worse: a job that was killed while it waited could stand ahead of every later job on the
+  machine for as long as another program had its number. So had the claim on a check that is running, up to its
+  timeout. Where the system does not say when a process started, the number still decides. A gate that runs on after
+  its harness was killed keeps its slot, as before. New is that a harness which such a gate starts runs under that
+  slot. It used to wait for the slot that its own gate held, or to take a second one.
+
 - **A test repository built outside the serial lock now says so.** Three of the four cases today
   that were quick and steady alone and red in company had one shape: a case holding the lock
   changes something process-wide — `PATH` above all — while a case that takes no lock reads it.

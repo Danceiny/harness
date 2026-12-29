@@ -334,9 +334,17 @@ prints that it is waiting. The queue is per place, not machine-wide. `HARNESS_PL
 scheduler. That lock waited even when the machine could run two gates. A place slot is capacity admission:
 it keeps a third heavy gate from piling on, and it does not serialize verify for correctness.
 
-**Cost.** A gate past the limit waits. A holder records its pid and the gate's process group. If the holder
-dies and the group is gone, the next status or admission reclaims the slot. A waiter that stops heartbeating
-past the TTL is dropped.
+**Cost.** A gate past the limit waits. A holder records its pid and the gate's process group, and when each
+started. If the holder dies and the group is gone, the next status or admission reclaims the slot. A waiter that
+stops heartbeating past the TTL is dropped.
+
+The start is there because the system gives a number to another process once the first is gone. When a holder was
+known by its pid alone, a gate that had died still held one of two slots two days later: a desktop program had been
+given its pid. An entry without a start, from an older harness, is held against the time at which the slot was taken:
+a process that started later is not its holder. The group of its gate may have started at any time after that, so a
+later group with the same number looks no different, and such a group counts for one day. The start is read from the
+process table, never by starting `ps`, because a waiter looks five times a second. Where the table does not say it,
+the number decides.
 
 A waiter looks at the queue five times a second without the lock, and takes the lock only to join, to take a slot
 and for a heartbeat every 20 seconds. When every look was a write under the lock, three waiters kept it taken 85%

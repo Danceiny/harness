@@ -4904,6 +4904,9 @@ mod tests {
                 .expect("the recorded results"),
         )
         .unwrap();
+        // The lock first: the repository is built with the `PATH` of the process, and the working directory is
+        // process-wide too, and is put back before the lock is let go.
+        let mut home = Home::new("gates-golden-home-");
         let base = TempDir::new("gates-golden-").unwrap();
         let repo = base.path().join("proj");
         testutil::repository(&repo);
@@ -4914,8 +4917,6 @@ mod tests {
             .current_dir(&repo)
             .status();
         assert!(added.expect("git runs").success());
-        // The lock first: the working directory is process-wide too, and is put back before it is let go.
-        let mut home = Home::new("gates-golden-home-");
         let _cwd = CwdGuard(std::env::current_dir().unwrap());
         std::env::set_current_dir(&repo).unwrap();
         home.set_more("HARNESS_NOW", BASE_TIME);

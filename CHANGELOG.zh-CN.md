@@ -5,6 +5,20 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **team 测试里有五处等待,放弃时现在会说出自己最后看到了什么。** <!-- test team-waits-say-what-they-saw -->
+  `rust/tests/team.rs` 有三个测试在同一个辅助函数上超时:`a_named_service_is_reached_by_named_members_only`
+  等名册、`asks_and_replies_cross_machines_even_without_the_server` 等回复,以及
+  `progress_announcements_and_messages_reach_the_team` 的几处公告等待。它们只说「等过了<某某>」,
+  而等到有人去读这句话时,它看着的那个沙盒早就没了——**所以那些红一条都用不上**。新增的 `until_seen`
+  会把它最后读到的状态一并报出来。在名册那处用一个不可能满足的条件两个方向都探过:
+  改动前是 `waited for the roster`,改动后是 `waited for the roster. last saw: ""`。
+  `unit tests: 2177 of 2177; parts: 126, 0 failed`。
+  - *这不是在声称*修好了任何东西。这里没有诊断出任何竞争,也没有关掉任何一个;概率还是原来那个。
+    它只让下一次变红值得一读。
+  - *这不是在声称*这一族已经弄清楚了。在这台机器上,改动前整轮文件 40 轮红 1 次,改动后 45 轮一次没红,
+    而按那个概率这两个数都说明不了什么:**大约 40 轮红一次的东西,45 轮全绿是寻常事**。
+  - *这不是在声称*文件里另外十六处等待。它们仍然只说等过了什么;在一处等待真的失败之前,
+    转换它对读者没有任何价值,所以留着,等哪一处失败了再说。
 - **安装 harness 的实验现在要连 `HOME` 一起搬，不只是 `HARNESS_HOME`，安装器自己的测试也被守住了。**
   `HARNESS_HOME` 只搬工程师主目录：Agent 工具挂在 `HOME` 下面，所以只设 `HARNESS_HOME` 的安装照样会写真实的
   `~/.claude`——八个钩子、一个技能、一段 `CLAUDE.md`——而且 harness 随后会拒绝把自己撤下来，那是人的动作。

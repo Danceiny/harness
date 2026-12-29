@@ -68,6 +68,27 @@ fn until(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
+/// [`until`], saying what it last saw when it gives up. A wait that only says it waited leaves nothing to
+/// diagnose: by the time anyone reads the failure the state it was watching is gone with the sandbox.
+fn until_seen<T: std::fmt::Debug>(
+    what: &str,
+    mut look: impl FnMut() -> T,
+    done: impl Fn(&T) -> bool,
+) {
+    let end = Instant::now() + HANGS;
+    loop {
+        let seen = look();
+        if done(&seen) {
+            return;
+        }
+        assert!(
+            Instant::now() < end,
+            "waited for {what}. last saw: {seen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn invitation(said: &str) -> String {
     said.split_whitespace()
         .find(|word| word.starts_with("harness-team:"))
@@ -260,9 +281,11 @@ fn team_of(world: &World, names: &[&str], followup: Option<&Path>) -> (Machine, 
         let mut member = world.machine(name);
         member.does(&["team", "join", &invite, "--foreground"]);
         member.listen();
-        until("the roster", || {
-            State::load(&member.home()).unwrap().joining.is_empty()
-        });
+        until_seen(
+            "the roster",
+            || State::load(&member.home()).unwrap().joining,
+            |joining| joining.is_empty(),
+        );
         members.push(member);
     }
     for member in &members {
@@ -310,7 +333,11 @@ fn asks_and_replies_cross_machines_even_without_the_server() {
     assert!(brief.contains("Open the staging firewall"), "{brief}");
     let local = format!("{ask}.{task}@ada");
     bob.run(&["ask", "reply", &local, "Opened it"]);
-    until("the reply", || ada.mailbox().contains("Opened it"));
+    until_seen(
+        "the reply",
+        || ada.mailbox(),
+        |mail| mail.contains("Opened it"),
+    );
 
     // The same message again shows once.
     let state = State::load(&ada.home()).unwrap();
@@ -518,19 +545,23 @@ fn progress_announcements_and_messages_reach_the_team() {
         "Until Friday",
     ]);
     let id = said.split_whitespace().nth(1).unwrap().to_string();
-    until("the announcement", || {
-        bob.run(&["brief"]).contains("@ada: Release freeze")
-    });
+    until_seen(
+        "the announcement",
+        || bob.run(&["brief"]),
+        |brief| brief.contains("@ada: Release freeze"),
+    );
     cy.listen();
-    until("the late announcement", || {
-        cy.run(&["team", "announcements"])
-            .contains("Release freeze")
-    });
+    until_seen(
+        "the late announcement",
+        || cy.run(&["team", "announcements"]),
+        |said| said.contains("Release freeze"),
+    );
     ada.does(&["team", "retract", &id]);
-    until("the retraction", || {
-        cy.run(&["team", "announcements"])
-            .contains("No announcements")
-    });
+    until_seen(
+        "the retraction",
+        || cy.run(&["team", "announcements"]),
+        |said| said.contains("No announcements"),
+    );
 
     let (said, code) = ada.told(&["team", "announce", "Agent news"]);
     assert_eq!(code, Some(3), "{said}");

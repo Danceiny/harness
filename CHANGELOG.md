@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->
+  Checkpoints pick up leads. Two sources can share one repair and track their waiting steps separately.
+
 - **Finish a scoped answer without taking an unrelated job.** A direct request can still advance the queue. <!-- cli fix scoped-queue -->
   Keep future observations and planning or acceptance reviews off the automatic work list.
   Task IDs in a handoff no longer count as commit citations.

@@ -2777,6 +2777,13 @@ fn stop(run: &mut Run) -> Result<()> {
         }
         let results = tasks::evaluate(&root, task, false)?;
         let open_items = tasks::gaps(&results);
+        if !choice {
+            if let Some(gaps) = quiet("relations", || {
+                crate::relations::impact::problems(&Project::new(root.clone()), task)
+            }) {
+                reasons.extend(gaps);
+            }
+        }
         if !open_items.is_empty() && !choice {
             marks.extend(open_items.iter().map(|item| item.id.clone()));
             let mut lines = vec![format!(

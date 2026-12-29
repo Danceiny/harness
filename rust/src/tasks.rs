@@ -3310,6 +3310,54 @@ pub fn create(
     origin: &[&str],
     focus: Option<bool>,
 ) -> Result<Task> {
+    create_inner(cwd, root, title, goal, due, urgent, important, dod, checks, origin, focus, None)
+}
+
+/// Create queued work on behalf of a project's designated receiver. The caller has
+/// reserved this id on disk under the dispatch lock, before writing a task. Replaying
+/// must find the original task even if the task index or receipt was never written.
+pub(crate) fn create_reserved(
+    root: &Path,
+    task_id: &str,
+    dispatch: &str,
+    title: &str,
+    goal: &str,
+) -> Result<Task> {
+    if !crate::bundle::valid_task_id(task_id) || !task_id.starts_with("T-relation-") {
+        bail!("invalid reserved task id");
+    }
+    let marker = format!("relation-dispatch:{dispatch}");
+    if task_dir(task_id).join(TASK_FILE).try_exists()? {
+        let existing = load(task_id)?;
+        if existing.id != task_id || !existing.origin.contains(&marker)
+            || Path::new(&existing.root) != root
+        {
+            bail!("reserved task id belongs to different work");
+        }
+        handoff::refresh(&existing)?;
+        index(&existing);
+        return Ok(existing);
+    }
+    create_inner(root, Some(root), title, goal, "", None, true,
+        &["Verify the requested behavior in the specified environment and version."],
+        &[], &[&marker], Some(false), Some(task_id))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create_inner(
+    cwd: &Path,
+    root: Option<&Path>,
+    title: &str,
+    goal: &str,
+    due: &str,
+    urgent: Option<bool>,
+    important: bool,
+    dod: &[&str],
+    checks: &[&str],
+    origin: &[&str],
+    focus: Option<bool>,
+    reserved: Option<&str>,
+) -> Result<Task> {
     let expected = crate::expected::infer(&format!("{title}\n{goal}\n{}", dod.join("\n")));
     let title = util::one_line(title, 160);
     if title.is_empty() {
@@ -3333,6 +3381,9 @@ pub fn create(
     while task_dir(&task_id).exists() {
         task_id = format!("{}-{}", base, suffix);
         suffix += 1;
+    }
+    if let Some(reserved) = reserved {
+        task_id = reserved.to_owned();
     }
     let current = focused_in(&chosen);
     let take_focus = focus.unwrap_or_else(|| {

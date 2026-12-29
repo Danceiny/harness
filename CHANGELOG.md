@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **On an Intel Mac, the memory a process holds is no longer undercounted.** <!-- cli fix intel-mac-memory -->
+  With macOS 15 on Intel, the footprint the system reports left out memory that only one process still maps,
+  such as a shell's large variable: 20 MB of it read as under 1 MB. `harness gc` and the notice about a
+  shortage of memory now count it.
 - **The guard for a repository built outside the serial lock only covered one of the two builders.**
   `util`'s own test fixtures run `git` through a helper of their own, so they bypassed it, and four
   cases read `git` off the process-wide `PATH` without holding the lock — where another case puts a

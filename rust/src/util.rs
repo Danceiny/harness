@@ -743,8 +743,16 @@ pub fn read_jsonl(path: &Path) -> Vec<Value> {
         .collect()
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How often this thread added up a folder. It reads every file, so what runs all the time is tested not to.
+    pub static SIZED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Bytes held by the files under ``path``, symbolic links counted by themselves.
 pub fn dir_size(path: &Path) -> u64 {
+    #[cfg(test)]
+    SIZED.set(SIZED.get() + 1);
     fn walk(path: &Path, total: &mut u64) {
         match fs::symlink_metadata(path) {
             Ok(meta) if meta.file_type().is_dir() => {

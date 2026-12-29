@@ -7,7 +7,6 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-
 - **A write that has begun is finished when an agent tool ends a hook, and the leases held no longer make hooks late (H3).**
   One home had 22 files under temporary names such as `.leases.json.6720227d.61925.tmp`, nearly all of them complete: the
   write was cut off before the file got its name, so the change in it was not made. Ten were lease books, each with one
@@ -19,6 +18,18 @@ All notable changes to this project are recorded here. The format follows
   as "the process is gone", and the lease of one that still ran could be dropped. SIGKILL still leaves the file, and
   Codex sends it at once: `harness gc` deletes such files when their process is gone and they are over an hour old.
   `harness gc --auto` does not (→ [concepts](docs/concepts.md#leases-and-reclamation)).
+- **`harness brief` no longer reads every file of every leased folder.** <!-- cli fix brief-does-not-size-leases -->
+  It says how many leases have expired, and to know that it added up the size of everything each lease holds.
+  Every session starts with a brief. On a busy Mac one leased checkout of 3,823 files made it 20 seconds instead
+  of half a second. The check of what a task still holds did the same, and so did `harness gc` and `harness
+  doctor` for leases that are not due. A size is added up only where it is shown now.
+
+- **A test repository built outside the serial lock now says so.** Three of the four cases today
+  that were quick and steady alone and red in company had one shape: a case holding the lock
+  changes something process-wide — `PATH` above all — while a case that takes no lock reads it.
+  `testutil::repository` now requires the lock. Every caller already took it, so nothing changed
+  for them; the next one fails at once, in its own words, instead of once in four runs as
+  something else.
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
   from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to

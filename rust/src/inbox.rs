@@ -452,6 +452,13 @@ pub fn triage_scoped(
     Ok(message)
 }
 
+/// One pass for the desktop. Keep prompt text on the engineer's machine.
+pub(crate) fn recent_questions() -> impl Iterator<Item = Message> {
+    replay(&inbox_path()).into_iter().rev().take(256).filter(|m|
+        !m.task.is_empty() && matches!(m.source.as_str(), "prompt" | "manual")
+        && m.text.len() <= 600 && m.text.contains(['?', '？']))
+}
+
 /// When the human last said something that asks for work on each task, by task id.
 pub fn last_heard() -> std::collections::HashMap<String, String> {
     let mut heard = std::collections::HashMap::new();

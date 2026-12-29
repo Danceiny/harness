@@ -539,6 +539,15 @@ pub(crate) fn expired(lease: &Lease) -> bool {
     util::parse_iso(&lease.expires).map_or(true, |expires| expires <= util::now())
 }
 
+/// What the lease names is still there. Its size is not asked for: that reads every file of a folder.
+fn alive(lease: &Lease, seen: &Processes) -> bool {
+    match lease.kind.as_str() {
+        "process" => !matches!(seen.runs(lease), Ok(false)), // what nobody can tell is not taken for gone
+        "path" | "worktree" => here(&lease.reference),
+        _ => true,
+    }
+}
+
 /// What the lease holds right now: is it still there, how big, is it due.
 pub fn describe(lease: &Lease) -> LeaseInfo {
     look(lease, started_at)
@@ -569,7 +578,7 @@ fn look(lease: &Lease, started: impl FnOnce(u32) -> Result<String>) -> LeaseInfo
         }
         "path" | "worktree" => {
             let path = Path::new(&lease.reference);
-            info.alive = path.exists() || path.is_symlink();
+            info.alive = here(&lease.reference);
             if info.alive {
                 let size = util::dir_size(path);
                 info.size = Some(size);
@@ -612,12 +621,11 @@ pub type Due = (Lease, LeaseInfo, String);
 pub fn due(project: Option<&Project>, task: &str, everything: bool, seen: &Processes) -> Result<Vec<Due>> {
     let mut out = Vec::new();
     for lease in all_leases(project, task)? {
-        let info = look(&lease, |pid| seen.started(pid));
         let reason = if everything || !task.is_empty() {
             "released on request".to_string()
-        } else if !info.alive {
+        } else if !alive(&lease, seen) {
             "already gone".to_string()
-        } else if info.expired {
+        } else if expired(&lease) {
             let expires = util::parse_iso(&lease.expires)?;
             format!("expired {} ago", util::human_delta(util::now() - expires))
         } else if task_closed(&lease) {
@@ -626,6 +634,7 @@ pub fn due(project: Option<&Project>, task: &str, everything: bool, seen: &Proce
             crate::reclaim::over(&lease, seen).unwrap_or_default()
         };
         if !reason.is_empty() {
+            let info = look(&lease, |pid| seen.started(pid));
             out.push((lease, info, reason));
         }
     }
@@ -1134,16 +1143,20 @@ fn release_napping(
 
 /// Leases a task still holds (things that exist, not records of things already gone).
 pub fn held_for(project: &Project, task_id: &str) -> Result<Vec<Lease>> {
-    let held = describe_all(all_leases(Some(project), task_id)?);
-    Ok(held.into_iter().filter(|(_, info)| info.alive).map(|(lease, _)| lease).collect())
+    let seen = Processes::default();
+    Ok(all_leases(Some(project), task_id)?
+        .into_iter()
+        .filter(|lease| alive(lease, &seen))
+        .collect())
 }
 
 /// Drop the records of leases whose thing no longer exists.
 pub fn forget_gone(project: &Project, task_id: &str) -> Result<()> {
-    let stale: Vec<String> = describe_all(all_leases(Some(project), task_id)?)
+    let seen = Processes::default();
+    let stale: Vec<String> = all_leases(Some(project), task_id)?
         .into_iter()
-        .filter(|(_, info)| !info.alive)
-        .map(|(lease, _)| lease.id)
+        .filter(|lease| !alive(lease, &seen))
+        .map(|lease| lease.id)
         .collect();
     if stale.is_empty() {
         return Ok(());
@@ -1598,6 +1611,31 @@ mod tests {
         forget_gone(&project, "T-1").unwrap();
         assert_eq!(listed(&project), vec![kept.id.clone()]);
         assert!(!listed(&project).contains(&lost.id));
+    }
+
+    #[test]
+    fn only_a_lease_to_give_back_has_what_it_holds_added_up() {
+        let (_home, repo, project) = sandbox("leases-");
+        make_task(&repo, "T-1", "active");
+        at("2026-01-01T00:00:00Z");
+        for (folder, ttl) in [("old", "1h"), ("new", "5h")] {
+            tree(&repo, folder, 10);
+            add(Some(&project), "path", folder, ttl, "T-1", "", "").unwrap();
+        }
+        at("2026-01-01T02:00:00Z");
+        let sized = util::SIZED.get();
+        assert_eq!(held_for(&project, "T-1").unwrap().len(), 2);
+        forget_gone(&project, "T-1").unwrap();
+        assert_eq!(util::SIZED.get(), sized, "whether something is still there does not take its size");
+        let due = due(Some(&project), "", false).unwrap();
+        assert_eq!(
+            due.iter()
+                .map(|(_lease, info, reason)| (info.size, reason.as_str()))
+                .collect::<Vec<_>>(),
+            [(Some(10), "expired 1h ago")]
+        );
+        assert_eq!(util::SIZED.get(), sized + 1, "the one that is not due is left alone");
+        at("");
     }
 
     // --- giving paths back ---------------------------------------------------------------------

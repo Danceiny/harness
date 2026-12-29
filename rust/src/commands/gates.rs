@@ -853,6 +853,33 @@ fn as_shown(args: &Args) -> Result<Option<Value>> {
     Ok(Some(request))
 }
 
+/// Desktop may request this system prompt but cannot answer it. No caller-supplied
+/// script, button labels, channel name, or stdin response participates in enrollment.
+pub fn enable_desktop_channel() -> Result<()> {
+    if crate::commands::is_agent() || !auth::agent_origin().is_empty() {
+        return Err(HarnessError::refused("only the person using this Mac can enable Desktop"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let reply = ChildCommand::new("/usr/bin/osascript")
+            .args(["-e", r#"button returned of (display dialog "允许 Harness Desktop 代表你提交审批、验收和团队操作？同一用户下的本地程序也可能使用此通道。此操作不会批准任何待办。\n\nAllow Desktop to relay your approvals, acceptance and team actions? Other programs running as you may also use this channel. No pending action will be approved." with title "Harness Desktop" buttons {"取消 / Cancel", "允许 / Allow"} default button 1 cancel button 1 with icon caution giving up after 45)"#])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|error| HarnessError::new(error.to_string()))?;
+        if !reply.status.success() || reply.stdout != "允许 / Allow\n".as_bytes() {
+            return Err(HarnessError::refused("Desktop authorization cancelled"));
+        }
+        let mut names = config::load_engineer()?.auth.channels;
+        if !names.iter().any(|name| name == "desktop") {
+            names.push("desktop".to_string());
+            config::set_value(&paths::engineer_config(), "auth", "channels", &json!(names))?;
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    Err(HarnessError::refused("native enrollment currently requires macOS"))
+}
+
 /// Who may pass on the human's answers. Only their own terminal says so: a channel cannot vouch for
 /// another one.
 pub fn cmd_auth_channel(args: &Args) -> Result<i32> {

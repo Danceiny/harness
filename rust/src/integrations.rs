@@ -6180,7 +6180,7 @@ mod tests {
     /// of time from one that failed.
     #[test]
     fn a_cut_off_child_is_told_how_long_its_budget_really_was() {
-        let sleeper = util::strings(&["sleep", "10"]);
+        let sleeper = util::strings(&["sleep", "600"]);
         let why = run_with_stdin(&sleeper, b"", Duration::from_millis(300)).unwrap_err();
         assert_eq!(why, "timed out after 300ms");
 

@@ -12015,7 +12015,7 @@ mod tests {
             &config,
             contents.replace(
                 "echo whole",
-                "if test -f ../stall; then sleep 5; fi; echo whole",
+                "if test -f ../stall; then sleep 600; fi; echo whole",
             ),
         )
         .unwrap();

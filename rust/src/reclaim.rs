@@ -1180,7 +1180,7 @@ mod tests {
         let tree = world.worktree("stood");
         world.command("git worktree add -b stood ../stood");
         leases::end_session("S1").unwrap();
-        let mut someone = std::process::Command::new("sleep").arg("60").current_dir(&tree).spawn().unwrap();
+        let mut someone = std::process::Command::new("sleep").arg("3600").current_dir(&tree).spawn().unwrap();
         let lines = world.run().join("\n");
         someone.kill().unwrap();
         someone.wait().unwrap();
@@ -1243,14 +1243,21 @@ mod tests {
     fn a_process_left_behind_is_registered_and_stopped_when_its_session_ends() {
         let world = world("reclaim-process-");
         let start = |session: &str, before: &str| -> u32 {
-            let line = format!("{before} sleep 60 >/dev/null 2>&1 & echo $!");
+            let line = format!("{before} sleep 3600 >/dev/null 2>&1 & echo $!");
             let env = vec![("HARNESS_SESSION".to_string(), session.to_string())];
             let (_, out, _) =
                 util::capture(&util::strings(&["sh", "-c", &line]), &std::env::temp_dir(), util::GIT_TIMEOUT, &env);
             out.trim().parse().unwrap()
         };
         let (mine, other, daemon) = (start("S1", "nohup"), start("S2", "nohup"), start("S1", "setsid"));
-        std::thread::sleep(Duration::from_millis(300)); // until each is the program it was started for
+        // Each is a shell until it has become the program it was started for.
+        let until = std::time::Instant::now() + util::HANGS;
+        for pid in [mine, other, daemon] {
+            let name = || std::fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+            while name().trim() != "sleep" && std::time::Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
         let made = note_processes(&world.owner("S1"), false).unwrap();
         let pids: Vec<&str> = made.iter().map(|lease| lease.reference.as_str()).collect();
         assert_eq!(pids, [mine.to_string()], "not the other session's, not the daemon");

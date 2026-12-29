@@ -1929,7 +1929,7 @@ mod tests {
             );
         }
         let (code, _, err) = capture(
-            &strings(&["sleep", "10"]),
+            &strings(&["sleep", "600"]),
             Path::new("."),
             Duration::from_millis(300),
             &[],
@@ -1952,7 +1952,7 @@ mod tests {
         for budget in [Duration::ZERO, Duration::from_millis(1)] {
             let mut naps: Vec<Duration> = Vec::new();
             let mut command = Command::new("sleep");
-            command.args(["10"]).stdin(Stdio::null());
+            command.args(["600"]).stdin(Stdio::null());
             let outcome = run_timed_napping(&mut command, budget, |nap| {
                 naps.push(nap);
                 std::thread::sleep(nap);

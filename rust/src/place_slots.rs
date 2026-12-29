@@ -851,7 +851,7 @@ mod tests {
 
         // A dead holder whose gate group is still alive keeps the slot.
         let mut group = Command::new("sleep");
-        group.arg("30").stdin(Std::null()).stdout(Std::null()).stderr(Std::null());
+        group.arg("3600").stdin(Std::null()).stdout(Std::null()).stderr(Std::null());
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;

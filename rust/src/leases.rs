@@ -1020,14 +1020,16 @@ mod tests {
     }
 
     /// A process the agent's shell started and left running (not a child of this test).
+    /// It outlives the test on any machine: `ps` is asked some hundred times, and where each took 11 s the minute that
+    /// this once slept was over before harness came to stop it.
     struct Sleeper(u32);
 
     impl Sleeper {
         fn start() -> Self {
             let (code, out, _) = util::capture(
-                &util::strings(&["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"]),
+                &util::strings(&["sh", "-c", "sleep 3600 >/dev/null 2>&1 & echo $!"]),
                 &std::env::temp_dir(),
-                util::GIT_TIMEOUT,
+                util::HANGS,
                 &[],
             );
             assert_eq!(code, 0, "could not start a background sleeper: {}", out);
@@ -1045,10 +1047,10 @@ mod tests {
             let (code, out, _) = util::capture(
                 &util::strings(&["ps", "-o", "command=", "-p", &self.0.to_string()]),
                 &std::env::temp_dir(),
-                util::GIT_TIMEOUT,
+                util::HANGS,
                 &[],
             );
-            if code == 0 && out.contains("sleep 60") {
+            if code == 0 && out.contains("sleep 3600") {
                 // SAFETY: terminating the sleeper this test started.
                 unsafe {
                     libc::kill(self.0 as libc::pid_t, libc::SIGKILL);
@@ -1647,11 +1649,11 @@ mod tests {
             &util::strings(&[
                 "sh",
                 "-c",
-                "sh -c 'sleep 60 & echo $!; wait' >\"$0\" 2>&1 & echo $!; sleep 1; cat \"$0\"",
+                "sh -c 'sleep 3600 & echo $!; wait' >\"$0\" 2>&1 & echo $!; until test -s \"$0\"; do sleep 0.1; done; cat \"$0\"",
                 project.root.join("child.pid").to_str().unwrap(),
             ]),
             &std::env::temp_dir(),
-            util::GIT_TIMEOUT,
+            util::HANGS,
             &[],
         );
         let pids: Vec<u32> = out.lines().map(|line| line.parse().unwrap()).collect();

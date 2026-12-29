@@ -7,7 +7,6 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-<<<<<<< HEAD
 - **A lease whose cleanup command fails is given back once there is nothing left to give.** `harness
   lease add --cleanup …` runs that command on release and, until now, nothing else: if the command
   failed the lease stayed held until it expired, even for a directory that was already gone. A gate
@@ -21,7 +20,11 @@ All notable changes to this project are recorded here. The format follows
     is not a question the filesystem settles, and neither kind is touched. Nor does harness delete
     what the cleanup command was meant to deal with: while the path is there, a failed command still
     holds the lease.
-=======
+- **Naming the file you are touching does not stop someone merging your pull request while you gate
+  it.** A session had named `rust/tests/team.rs` and was running the gate on its own pull request for
+  it when another merged that pull request, spending the first session's remaining six minutes on a
+  question already settled. The convention added yesterday now asks for the pull request's number
+  alongside the file, and leaves another session's named pull request to its author.
 - **The golden normalizer wrote the checkout's parent as `<REPO>`, so the gate's result depended on
   where the checkout sat on disk.** `support::repo_dir` took two steps up from `CARGO_MANIFEST_DIR`,
   which is `<checkout>/rust`, so one step was the checkout and the second was the directory holding
@@ -41,7 +44,6 @@ All notable changes to this project are recorded here. The format follows
   against the second it does nothing, because the gate already packs at 96% of a perfect split. The
   reordering was not opened as a pull request. `CONTRIBUTING.md` now says to time from the second run.
 - Release notes now check the comparison against the preceding published version before publication. This prevents earlier pull requests from appearing again.
->>>>>>> origin/main
 - **A removed member is refused whichever way it learns, and the test no longer demands one of them.**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` ended by asking a removed machine
   to open the forward again and requiring exit 0 from it. Both outcomes are the property the test is

@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **门禁跑在会话还在使用的检出里，测的是那个会话之后做的事。** `make verify` 在会话随后不断切分支、
+  合并的那个工作副本里对 `main` 启动，报红在
+  `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`；同一棵树重跑该检查是绿的。
+  那个检查读 git 历史（`git show <dated>:<file>`），本就不是树的纯函数。`CONTRIBUTING.md` 现在写明
+  门禁要跑在自己的 worktree 里。那个红不是 main 的，也没有从那次运行里得出任何结论。
 - **小团队的各台机器可以通过一张网络协作（Refs [#549](https://github.com/Danceiny/harness/issues/549)）。**
   `harness team server` 和 `harness team join` 搭起带签名名单的 EasyTier 覆盖网络。成员之间可以互发请示、进展汇总、
   公告、消息并移交任务，能直连时直连，否则经过加密的离线邮箱。共享追问依据和指定的服务也走这张网络。

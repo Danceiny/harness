@@ -76,6 +76,14 @@ clean and drifted.
 - Keep material measurements under `## Before / After` in the pull request body. Follow the
   [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and release notes.
   Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
+- **Run the gate in a checkout nothing else will touch.** `make verify` builds and tests the working
+  tree it starts in, so switching branches, merging or resolving a conflict in that same checkout
+  while it runs makes it report on whatever you did next. On 2026-12-29 a gate started on `main` in
+  the working copy its session kept using came back red on
+  `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`; the same tree passed that
+  check on a re-run. That check reads git history (`git show <dated>:<file>`), so it is not a function
+  of the tree alone and the switched-out state was enough. Use a worktree of its own:
+  `git worktree add --detach <dir> origin/main`, and `HARNESS_HOME` a temporary directory.
 - `make verify` must pass. CI runs it on Linux for every commit, and on macOS for one at a time: on main only
   the newest commit waits for the macOS runner, so on a day of many merges main can go hours with no
   completed macOS answer. That lag is accepted — Apple Silicon runners are few. Measured on 2026-12-28:

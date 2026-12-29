@@ -580,3 +580,7 @@ needs an exhaustive list of additional checks supplied by the executor in
 of argument vectors. Include only checks approved for unattended execution.
 The shared directory never supplies executable commands. The worker uses
 the current checkout, so a concurrent edit can invalidate the attempt.
+
+A failed audit also holds the affected tree. A short gate alone cannot clear
+it. After fixing the underlying condition, use `harness verify --whole` with
+the original inventory. The hold clears only after that inventory passes.

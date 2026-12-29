@@ -23,15 +23,61 @@ pub fn epoch(store: &Path) -> Option<String> {
     }
 }
 
-fn revoke(store: &Path, day: &str, tree: &str) -> Result<()> {
+fn revoke(store: &Path, day: &str, tree: &str, inventory: &str) -> Result<()> {
     let path = store.join("audit-generation.json");
     util::update_json(&path, json!({"generation":0}), 0o600, |state| {
         let Some(next) = state["generation"].as_u64().and_then(|n| n.checked_add(1)) else {
             bail!("invalid verification generation")
         };
-        *state = json!({"generation":next,"day":day,"tree":tree});
+        state["generation"] = json!(next);
+        state["day"] = json!(day);
+        state["tree"] = json!(tree);
+        state["blocked"][tree] = json!(inventory);
         Ok(())
     })
+}
+
+// A simple generation bump is insufficient: a short gate that just missed
+// a failure cannot clear it by repeating the same short check.
+fn blocked(store: &Path, tree: &str) -> Result<Option<String>> {
+    let Some(state) = util::read_json(&store.join("audit-generation.json"))? else {
+        return Ok(None);
+    };
+    if state["generation"].as_u64().is_none()
+        || (state.get("blocked").is_some() && !state["blocked"].is_object())
+    {
+        bail!("unreadable audit generation")
+    }
+    match state["blocked"].get(tree) {
+        None => Ok(None),
+        Some(value) if value.is_string() => Ok(value.as_str().map(String::from)),
+        _ => bail!("unreadable audit hold"),
+    }
+}
+
+pub fn held(project: &Project, tree: &str, command: &str, recheck: bool) -> Result<bool> {
+    if tree.is_empty() {
+        return Ok(false);
+    }
+    let store = crate::verify_share::store(project);
+    let Some(expected) = blocked(&store, tree)? else {
+        return Ok(false);
+    };
+    if recheck {
+        let commands = [command.to_string()];
+        let checks = inventory(project, &commands)?;
+        if expected != util::digest(&format!("{checks:?}"), 64) {
+            bail!("restore the original audit inventory before rechecking")
+        }
+        let id = format!(
+            "{}-recheck-{}-{}",
+            day(),
+            std::process::id(),
+            util::now().timestamp_micros()
+        );
+        audit(project, &store, &commands, tree, &id)?;
+    }
+    Ok(blocked(&store, tree)?.is_some())
 }
 
 fn day() -> String {
@@ -236,6 +282,10 @@ fn audit(
     let mut record = json!({"day":day, "tree":tree, "outcome":"incomplete","checks":[]});
     util::write_json(&report, &record, 0o600)?;
     let checks = inventory(project, commands)?;
+    let inventory_id = util::digest(&format!("{checks:?}"), 64);
+    if blocked(store, tree)?.is_some_and(|expected| expected != inventory_id) {
+        bail!("audit inventory no longer matches failed checks")
+    }
     let config = project.config()?;
     let slot = place_slots::admit(&project.root, "daily verification audit", "")?;
     let mut env = slot.child_env();
@@ -273,7 +323,7 @@ fn audit(
             Ok(meta) => {
                 if meta.exit_code != 0 || meta.pipeline {
                     if !failed {
-                        revoke(store, day, tree)?;
+                        revoke(store, day, tree, &inventory_id)?;
                     }
                     failed = true;
                 }
@@ -292,7 +342,21 @@ fn audit(
         bail!("audit evidence incomplete")
     }
     record["outcome"] = json!(if failed { "fail" } else { "pass" });
-    util::write_json(&report, &record, 0o600)
+    util::write_json(&report, &record, 0o600)?;
+    if !failed && blocked(store, tree)?.is_some() {
+        util::update_json(
+            &store.join("audit-generation.json"),
+            json!({}),
+            0o600,
+            |state| {
+                if let Some(map) = state["blocked"].as_object_mut() {
+                    map.remove(tree);
+                }
+                Ok(())
+            },
+        )?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -356,6 +420,25 @@ mod tests {
         assert_eq!(epoch(&store).unwrap(), "1");
         audit(&project, &store, &commands, &tree, "2026-12-02").unwrap();
         assert_eq!(epoch(&store).unwrap(), "2");
+    }
+
+    #[test]
+    fn a_short_gate_cannot_clear_an_audit_failure() {
+        let (mut home, project, tree) = sandbox();
+        home.set_more("HARNESS_VERIFY_STORE", "");
+        let store = crate::verify_share::store(&project);
+        let marker = home.dir.path().join("external-ready");
+        let original = json!({"demo":[["test","-f",marker]]}).to_string();
+        home.set_more(INVENTORY, &original);
+        audit(&project, &store, &["true".into()], &tree, "2026-12-01").unwrap();
+        assert!(held(&project, &tree, "true", false).unwrap());
+        home.set_more(INVENTORY, r#"{"demo":[["true"]]}"#);
+        assert!(held(&project, &tree, "true", true).is_err());
+        home.set_more(INVENTORY, &original);
+        assert!(held(&project, &tree, "true", true).unwrap());
+        std::fs::write(marker, "available").unwrap();
+        assert!(!held(&project, &tree, "true", true).unwrap());
+        assert!(!held(&project, &tree, "true", false).unwrap());
     }
 
     #[test]

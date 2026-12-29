@@ -5414,6 +5414,10 @@ impl<'a> Evaluation<'a> {
         minutes: f64,
         risk: Option<&crate::risk::Verdict>,
     ) -> Result<ItemResult> {
+        if crate::verify_audit::held(project, &self.content, command, self.whole && self.run)? {
+            return Ok(result(item_id, "The project's verification passes on this tree", "generic",
+                "fail", "daily audit failed for this tree; fix the failure and recheck with harness verify --whole", ""));
+        }
         let known = self.command_key(command);
         self.distrust(project, &known);
         let low = risk.filter(|risk| risk.level == crate::risk::Level::Low);

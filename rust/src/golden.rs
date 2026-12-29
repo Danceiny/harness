@@ -841,8 +841,10 @@ fn run_step(
             let mut command = world.command("/bin/sh", now);
             command.arg("-c").arg(script);
             apply_env(&mut command, step, &substitute);
-            command.stdin(Stdio::null());
-            command.stdout(Stdio::null()).stderr(Stdio::null());
+            command.stdin(crate::util::null());
+            command
+                .stdout(crate::util::null())
+                .stderr(crate::util::null());
             command.output().map_err(|e| format!("spawn: {}", e))?;
             return Ok(None);
         }
@@ -892,7 +894,7 @@ fn run_step(
             // stdin: a corpus command that reads stdin would otherwise block on an inherited pipe
             // and hang the whole run. The same rule is held by
             // `a_command_that_reads_stdin_gets_end_of_file_instead_of_hanging` in `evidence`.
-            command.stdin(Stdio::null());
+            command.stdin(crate::util::null());
             command.stdout(Stdio::piped());
             command.stderr(Stdio::piped());
             let output = command.output().map_err(|e| format!("spawn: {}", e))?;

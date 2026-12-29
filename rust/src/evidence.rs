@@ -190,9 +190,9 @@ impl UnderTest {
             .current_dir(root)
             .env_remove("HARNESS_HUMAN_CHANNEL")
             .env_remove(crate::snapshot::accept::SHOWN)
-            .stdin(std::process::Stdio::null())
+            .stdin(util::null())
             .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::null())
+            .stderr(util::null())
             .spawn()
             .map_err(|error| HarnessError::new(format!("cannot read {key} with `{command}`: {error}")))?;
         let mut stdout = child.stdout.take().expect("stdout is piped");
@@ -738,7 +738,7 @@ fn run_into_log(
         let child_stdout = Stdio::from(write_end.try_clone()?);
         let child_stderr = Stdio::from(write_end.try_clone()?);
         Ok(build_command(command, workdir, extra_env)
-            .stdin(Stdio::null())
+            .stdin(util::null())
             .stdout(child_stdout)
             .stderr(child_stderr)
             .process_group(0) // its own group: a timeout takes the whole tree, never our neighbours

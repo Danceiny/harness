@@ -386,9 +386,19 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
+/// Random bytes from the kernel itself. `/dev/urandom` is a file to open for each id, and where security software
+/// looks at every file that is opened, it waits in one line with all the others.
 fn random_bytes(count: usize) -> Result<Vec<u8>> {
     let mut bytes = vec![0u8; count];
-    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    // SAFETY: the kernel is told how long the buffer is that it writes to.
+    #[cfg(target_os = "linux")]
+    let given = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), count, 0) } == count as isize;
+    // SAFETY: as above.
+    #[cfg(not(target_os = "linux"))]
+    let given = unsafe { libc::getentropy(bytes.as_mut_ptr().cast(), count) } == 0;
+    if !given {
+        File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    }
     Ok(bytes)
 }
 
@@ -766,7 +776,18 @@ pub fn capture_raw(
     extra_env: &[(String, String)],
 ) -> Captured {
     forget_said();
-    capture_reading(argv, cwd, timeout, extra_env, Stdio::null())
+    capture_reading(argv, cwd, timeout, extra_env, null())
+}
+
+/// `/dev/null` as a stream of a child: opened once in the life of this process, and duplicated for each child.
+/// `Stdio::null()` opens it for every stream of every child, and where security software looks at every file that is
+/// opened, that was a sixth of the time a command took.
+pub fn null() -> Stdio {
+    static NULL: OnceLock<Option<File>> = OnceLock::new();
+    NULL.get_or_init(|| OpenOptions::new().read(true).write(true).open("/dev/null").ok())
+        .as_ref()
+        .and_then(|null| null.try_clone().ok())
+        .map_or_else(Stdio::null, Stdio::from)
 }
 
 /// [`capture_raw`] of a command that reads ``stdin``.
@@ -1002,7 +1023,7 @@ fn git_raw(
     timeout: Duration,
     extra_env: &[(String, String)],
 ) -> Captured {
-    git_reading(root, args, timeout, extra_env, Stdio::null())
+    git_reading(root, args, timeout, extra_env, null())
 }
 
 fn git_reading(

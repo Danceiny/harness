@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.19] - 2026-12-29
 - **A worktree made earlier in the same second as your last message is no longer taken for the session's.** <!-- cli fix worktree-same-second -->
   The time of that message was kept to the second, so a worktree made just before it, in that same second, read as
   made after it and was removed when the session ended. harness now keeps that moment as precisely as the file
@@ -3088,7 +3090,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.19...HEAD
+[0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16

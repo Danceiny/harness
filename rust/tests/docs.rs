@@ -447,6 +447,8 @@ fn both_editions_change_together() {
     }
     let diff = Command::new("git")
         .current_dir(root())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .args([
             "diff",
             "--name-only",

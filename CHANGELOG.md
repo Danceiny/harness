@@ -7,6 +7,14 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The testing playbook names the empty result read as proof of absence.** Four times in one night a
+  probe that could not have matched was read as nothing to find: `grep -c '^not ok'` against a CI log
+  whose every line carries a timestamp (0 hits, while the failure sat at line 409, which produced a
+  wrong diagnosis that was nearly acted on); an exit code taken from the end of a pipe, twice; and a
+  suite of green tests run against a tree where the merge had silently failed. The page was at 5999 of
+  its 6000-character budget, so the line was paid for: the evidence sentence in the opening section no
+  longer repeats what steps 5 and 7 spell out, and step 6 no longer repeats the mocking anti-pattern
+  listed below it. Both cuts restate nothing the page loses. 5999 → 5976.
 - **The guidance says that `actor` and `merged_by` name a credential, not a person.** A session that
   calls the GitHub API with the repository owner's credentials is recorded as the owner, so those
   fields cannot tell a human who clicked from an agent that called, and the webhook marks `actor`

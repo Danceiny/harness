@@ -5,7 +5,7 @@ load_when: planning, writing or reviewing tests, choosing how to verify a change
 ---
 # The Testing Ladder
 
-Pick the lowest test level that can fail for the right reason, then add the smallest real end-to-end path when the change is user-facing or high-risk. A test is evidence only if you saw it fail without the change and it passed under `harness prove` (or the project gate, `harness verify`) on the final tree.
+Pick the lowest test level that can fail for the right reason, then add the smallest real end-to-end path when the change is user-facing or high-risk. A test is evidence only if you saw it fail without the change and passed on the final tree under the gate.
 
 ## Method
 1. **Write the claim** to prove in one sentence ("a cancellation inside the free window refunds the full amount"). Produces: claim.
@@ -22,7 +22,7 @@ Pick the lowest test level that can fail for the right reason, then add the smal
    - Limits: 0, 1, max, max + 1, empty, a page larger than the cap.
    - Bad input and permissions: missing fields, wrong types, unicode, another tenant's ID.
 5. **Run a negative probe**: revert the fix or break the behavior (for new behavior, run the test before implementing), run it with `harness prove --label red-before -- <command>`, and confirm it fails for the expected reason; then restore and run the same command again. A task that fixes a defect owes this pair (`reproduced`). Produces: red-before evidence id.
-6. **Keep tests deterministic**: fixed clock, seeded randomness, unique temp dirs and ports, no shared remote state, no dependence on test order; fake only the external boundary, never the unit under test. Run tests that touch concurrency or time 10 times; one failure is a bug. Produces: stable tests.
+6. **Keep tests deterministic**: fixed clock, seeded randomness, unique temp dirs and ports, no shared remote state, no dependence on test order. Run tests that touch concurrency or time 10 times; one failure is a bug. Produces: stable tests.
    - When one does fail, read the shape before the cause: a rate (3 in 100) is a race, but every time, or only under your own launcher, is your harness — a detached launcher whose ancestry ends at init, or parallel copies of a part that writes one fixed path in the checkout, costs more to clear than a real race costs to find. Keep the whole log, not a tail.
 7. **Run on the final tree**: after the last edit, run the suite with `harness prove --label <name> -- <command>` and the project gate with `harness verify`, and bind them to the DoD, preferably as a check that `harness done` re-runs (`harness dod add "<item>" --check "<command>"`), otherwise `harness dod attest <id> --evidence "<evidence id>"`. Produces: evidence ids at the final SHA. If the gate is slow, propose `[[gates.part]]` in `.harness/project.toml`: `harness verify` then runs only the parts whose files changed. The human accepts it.
 8. **On red, fix the cause**: correct the code, or correct a wrong expectation and write down why it was wrong. Never loosen an assertion, add a retry, skip a test, raise a threshold or mute an alert to get green. Produces: a green run, or an honest red reported as TODO.
@@ -44,6 +44,7 @@ Pick the lowest test level that can fail for the right reason, then add the smal
 - End-to-end tests for every branch → push branches down to unit tests; keep one end-to-end per critical flow.
 - A unit test offered as proof of a query or serialization change → an integration or API test.
 - "Green" from an earlier run or another SHA → re-run with `harness verify` or `harness prove` on the final tree. Two branches that pass alone have not tested the tree that merges them, above all where both edit a file git merged with no conflict.
+- An empty result read as proof of absence → make the command report what it searched.
 - Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red.
 - Muting a noisy alert → fix its cause or retune it with a stated reason; a removed alert is a blind spot.
 - Tests sharing a fixed temp path, port or database → isolate per test.

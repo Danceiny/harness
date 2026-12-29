@@ -5,6 +5,12 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`rust/tests/distribution.rs` 已格式化,门禁的 `fmt` 部分在 `main` 上重新通过。** <!-- test release-test-formatted -->
+  这个文件随 #662 进来时没有格式化,也不在 `scripts/fmt-debt.txt` 里,于是 `make verify` 在 `main` 以及
+  任何从它拉出的分支上都红着:`fmt: 1 file(s) are not formatted`。按该部分自己给的做法单独跑
+  `rustfmt rust/tests/distribution.rs`,**没有**用 `cargo fmt --all`。
+  - *这不是在声称*关于这个文件所测内容的任何事。变的是断行位置,以及 rustfmt 把一次调用拆开时补上的尾随逗号:
+    把两个版本里的空白和逗号全部去掉,它们是同一段文本。
 - **发版可以在本机 Mac 和一台 Linux 主机上构建并发布，不再等 GitHub-hosted runner。** <!-- cli feature release-local -->
   `scripts/release-local.sh <commit>` 执行工作流 `what is released` 的检查（完整 ID、在 `main` 上、
   `v<Cargo 版本>` 尚未打标签、`check-patch.py`、分发测试），在本机构建两个 macOS 二进制（arm64 原生；

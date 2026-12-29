@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`rust/tests/distribution.rs` is formatted, so the gate's `fmt` part passes on `main` again.** <!-- test release-test-formatted -->
+  The file arrived unformatted with #662 and is not in `scripts/fmt-debt.txt`, so `make verify` was red on
+  `main` and on every branch taken from it: `fmt: 1 file(s) are not formatted`. Formatted on its own with
+  `rustfmt rust/tests/distribution.rs`, as the part's own message says, and not with `cargo fmt --all`.
+  - *This is not claiming* anything about what the file tests. What changed is where the lines break, and the
+    trailing commas rustfmt writes when it breaks a call apart: strip every space and comma from both versions
+    and they are the same text.
 - **Releases build and publish from a Mac and one Linux host, without waiting for GitHub-hosted runners.** <!-- cli feature release-local -->
   `scripts/release-local.sh <commit>` runs the checks of the workflow's `what is released` job (full id,
   on `main`, `v<Cargo version>` untagged, `check-patch.py`, the distribution test), builds both macOS

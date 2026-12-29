@@ -78,6 +78,7 @@ mod lifecycle;
 mod position;
 mod linters;
 mod loosened;
+pub mod moves;
 pub mod lineage;
 pub mod liveness;
 pub mod machine;

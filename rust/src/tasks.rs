@@ -123,6 +123,10 @@ pub struct Task {
     pub workspace: String,
     /// Where every git repository under the root stood when the task began.
     pub baselines: Vec<Baseline>,
+    /// Every time the task was given to another checkout, with what it was measured from until then
+    /// ([`crate::moves`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<crate::moves::Move>,
     /// The checkout a fork is bound to, as [`paths::checkout`] names it: the checkout it was created
     /// in, and the one it moves to when it is taken up in another worktree of the same repository.
     /// Empty for tasks that are not forks, so other records stay byte for byte as they were.
@@ -405,6 +409,7 @@ impl Default for Task {
             root: String::new(),
             workspace: String::new(),
             baselines: Vec::new(),
+            moves: Vec::new(),
             checkout: String::new(),
             cancel_reason: String::new(),
             parent: None,
@@ -988,6 +993,10 @@ pub struct Baseline {
     /// `git rev-parse HEAD^{tree}` — the committed tree the work is measured from.
     pub tree: String,
     pub branch: String,
+    /// The task had changed this repository in the checkout it came from: it is not untouched, however
+    /// it looks here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub begun: bool,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -1000,6 +1009,7 @@ impl Default for Baseline {
             head: String::new(),
             tree: String::new(),
             branch: String::new(),
+            begun: false,
             rest: Map::new(),
         }
     }
@@ -1417,6 +1427,9 @@ pub fn index_in(tasks_dir: &Path, task: &Task) {
     if !task.severity.is_empty() {
         entry["severity"] = json!(task.severity);
     }
+    if !task.moves.is_empty() {
+        entry["moved_from"] = json!(crate::moves::origins(task));
+    }
     let _ = util::update_json(&path, json!({}), util::DEFAULT_MODE, move |value| {
         if let Some(book) = value.as_object_mut() {
             book.insert(id, entry);
@@ -1708,10 +1721,20 @@ pub fn task_root(task: &Task) -> PathBuf {
     }
 }
 
+/// Whether any checkout has `task` in hand.
+pub(crate) fn in_hand(task: &Task) -> bool {
+    let records = fs::read_dir(paths::tasks_dir()).into_iter().flatten().flatten();
+    let named = records.map(|entry| entry.path()).filter(|path| {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        name == "focus" || (name.starts_with("focus-") && !name.ends_with(".lock"))
+    });
+    named.into_iter().any(|path| read_focus_text(&path).as_deref() == Some(task.id.as_str()))
+}
+
 /// Take `task` out of the focus of every checkout record that names it — the task's own
 /// checkout, the one this process is in, and any other — and out of the old single record. A
 /// focus that names another task is left exactly as it is.
-fn clear_focus_for(task: &Task) -> Result<()> {
+pub(crate) fn clear_focus_for(task: &Task) -> Result<()> {
     if let Ok(entries) = fs::read_dir(paths::tasks_dir()) {
         let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
         paths.sort();
@@ -1765,9 +1788,12 @@ pub(crate) fn move_to(task: &Task, root: &Path) -> Result<()> {
 pub fn resolve(reference: &str) -> Result<Task> {
     if reference.is_empty() {
         return focused().ok_or_else(|| {
-            HarnessError::new(
-                "no task in focus here: `harness task new \"...\"` or `harness task focus <id>`",
-            )
+            let none = "no task in focus here: `harness task new \"...\"` or `harness task focus <id>`";
+            // Made in the main checkout, looked for in the worktree the work is in.
+            match crate::moves::hint_without(&cwd_root()) {
+                Some(hint) => HarnessError::new(format!("{none}. {hint}")),
+                None => HarnessError::new(none),
+            }
         });
     }
     // An exact id already names the record. Reading hundreds of unrelated tasks to show
@@ -2938,6 +2964,7 @@ fn spawn_lineage(
         } else {
             parent.baselines.clone()
         },
+        moves: Vec::new(),
         checkout: if kind == LineageKind::Fork {
             paths::checkout(&current_root)
         } else {
@@ -3312,6 +3339,7 @@ pub fn create(
         root: chosen.to_string_lossy().into_owned(),
         workspace: workspace_of(&chosen),
         baselines: baselines(&chosen),
+        moves: Vec::new(),
         checkout: String::new(),
         cancel_reason: String::new(),
         parent: None,
@@ -4864,6 +4892,7 @@ fn baseline_record(repo: &Path, relative: &str) -> Baseline {
         head: util::git_head(repo),
         tree: if code == 0 { tree } else { String::new() },
         branch: util::git_branch(repo),
+        begun: false,
         rest: Map::new(),
     }
 }
@@ -5141,7 +5170,7 @@ impl<'a> Evaluation<'a> {
                 .unwrap_or_default();
             let content_id = util::git_content_id(&path, &exclude);
             // Left its baseline: the tree changed (committed or not), or its HEAD moved.
-            let moved = content_id != record.tree || util::git_head(&path) != record.head;
+            let moved = record.begun || content_id != record.tree || util::git_head(&path) != record.head;
             let repo_inputs = inputs_of(&path);
             repos.push(RepoState {
                 rel: record.path.clone(),
@@ -6580,20 +6609,22 @@ pub fn changed_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
     Ok(Evaluation::new(root, task, false)?.changed())
 }
 
-fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
-    let entries = match util::git_status(repo) {
-        None => {
-            return result(
-                id,
-                text,
-                "generic",
-                "fail",
-                "cannot read git status (run `git status`)",
-                "",
-            )
-        }
-        Some(entries) => entries,
-    };
+/// Requests without an answer that hold this task: those of its checkout, and its own from the checkouts it
+/// was in before it moved.
+fn unanswered(project: &Project, task: &Task) -> Result<Vec<Value>> {
+    let mut found = auth::unanswered_for(Some(project))?;
+    if !task.moves.is_empty() {
+        let known: HashSet<String> = found.iter().map(|request| request["id"].to_string()).collect();
+        let mut own = auth::unanswered(Some(project))?;
+        own.retain(|request| request["task"] == task.id && !known.contains(&request["id"].to_string()));
+        found.extend(own);
+    }
+    Ok(found)
+}
+
+/// The files of `repo` nobody committed, harness's own aside. None when git could not look.
+pub(crate) fn uncommitted(repo: &Path) -> Option<Vec<String>> {
+    let entries = util::git_status(repo)?;
     let state_dir = format!(
         "{}/",
         Project::new(repo)
@@ -6609,6 +6640,13 @@ fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
         }
         stray.push(entry.path);
     }
+    Some(stray)
+}
+
+fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
+    let Some(stray) = uncommitted(repo) else {
+        return result(id, text, "generic", "fail", "cannot read git status (run `git status`)", "");
+    };
     if stray.is_empty() {
         return result(id, text, "generic", "pass", "", "");
     }
@@ -6742,7 +6780,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     )
                 });
             }
-            "approvals" => match auth::unanswered_for(Some(&project)) {
+            "approvals" => match unanswered(&project, task) {
                 Err(error) => results.push(result(
                     item_id,
                     text,
@@ -8975,6 +9013,7 @@ mod tests {
                 head: util::git_head(&root),
                 tree: util::git(&root, &["rev-parse", "HEAD^{tree}"]).1,
                 branch: "main".to_string(),
+                begun: false,
                 rest: Map::new(),
             }]
         );

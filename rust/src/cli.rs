@@ -918,6 +918,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task move",
+            "Give a task to the checkout its work is in: a worktree of the same repository, measured from where its branch left the default branch.",
+            false,
+            vec![
+                flag("here", "to the checkout this command runs in"),
+                opt("why", "why what is left behind in the old checkout need not count, for the record").with_value_name("REASON"),
+            ],
+            vec![text_opt("task", "a task id, or part of one; default: the one in hand")],
+        );
+        entry(
+            &mut all,
             "task transfer",
             "Hand a task to another engineer on this machine: the record moves to their home. To @name in the team, it is offered and frozen here until they answer.",
             false,
@@ -3934,7 +3945,7 @@ Start
 Work
   brief        where things stand: task, clock, open items, what waits for the human
   followup     expand a previous answer or verify a new observation: request · stream · tick · serve
-  task         new · fork · inquire · relate · watch · suggest-context · writeback · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
+  task         new · fork · inquire · relate · watch · suggest-context · writeback · move · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   dod          the Definition of Done: list · add · rm · waive · attest · check
   checkpoint   note progress in the task's handoff

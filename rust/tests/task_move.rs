@@ -1,0 +1,543 @@
+//! A task made in the main checkout and worked on in a linked worktree, through the real binary: moved there
+//! it counts its own change and nobody else's, and moving it is no way past a check.
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
+
+use serde_json::{json, Value};
+
+const TESTS: &str = "def test_a():\n    assert 1 == 1\n\ndef test_b():\n    assert 2 == 2\n";
+
+struct World(PathBuf);
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+impl World {
+    /// The main checkout of a repository with a remote, an engineer, and `verify` as its gate.
+    fn new(name: &str, verify: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("harness-move-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("repo/tests")).unwrap();
+        let world = World(dir.canonicalize().unwrap());
+        let remote = world.at("remote.git").to_string_lossy().into_owned();
+        world.git("", &["init", "-q", "--bare", "-b", "main", &remote]);
+        world.git("repo", &["init", "-q", "-b", "main"]);
+        world.git("repo", &["remote", "add", "origin", &remote]);
+        fs::write(world.at("repo/tests/test_app.py"), TESTS).unwrap();
+        world.ok("repo", &["setup", "--name", "ada"]);
+        world.ok("repo", &["init", "--verify", verify, "--id", "demo"]);
+        world.commit("repo", "start");
+        world.git("repo", &["push", "-q", "-u", "origin", "main"]);
+        world
+    }
+
+    fn at(&self, path: &str) -> PathBuf {
+        self.0.join(path)
+    }
+
+    fn command(&self, program: &str, cwd: &str) -> Command {
+        let mut command = Command::new(program);
+        command
+            .current_dir(self.at(cwd))
+            .env_clear()
+            .env("HARNESS_PATIENCE", "600")
+            .env("PATH", std::env::var("PATH").unwrap())
+            .env("HOME", self.at("user"))
+            .env("HARNESS_HOME", self.at("home"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        for who in ["AUTHOR", "COMMITTER"] {
+            command.env(format!("GIT_{who}_NAME"), "t");
+            command.env(format!("GIT_{who}_EMAIL"), "t@example.invalid");
+        }
+        command.stdin(Stdio::null());
+        command
+    }
+
+    fn git(&self, cwd: &str, args: &[&str]) -> String {
+        let out = self.command("git", cwd).args(args).output().unwrap();
+        let text = said(&out);
+        assert!(out.status.success(), "git {args:?} in {cwd}: {text}");
+        text.trim().to_string()
+    }
+
+    fn write(&self, path: &str, text: &str) {
+        let path = self.at(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn commit(&self, cwd: &str, subject: &str) -> String {
+        self.git(cwd, &["add", "-A"]);
+        self.git(cwd, &["commit", "-q", "-m", subject]);
+        self.head(cwd)
+    }
+
+    fn head(&self, cwd: &str) -> String {
+        self.git(cwd, &["rev-parse", "HEAD"])
+    }
+
+    /// A linked worktree on a branch of its own, cut from the default branch as it was last fetched.
+    fn worktree(&self, name: &str) {
+        let path = self.at(name).to_string_lossy().into_owned();
+        let args = ["worktree", "add", "-q", "--no-track", "-b", name, &path];
+        self.git("repo", &[&args[..], &["origin/main"]].concat());
+    }
+
+    /// Somebody else lands on the default branch: a test taken out and `files` files. The main checkout is
+    /// brought up to date, as people do.
+    fn others_land(&self, files: usize) {
+        if !self.at("other").exists() {
+            self.git("", &["clone", "-q", "remote.git", "other"]);
+        }
+        self.git("other", &["pull", "-q"]);
+        for number in 0..files {
+            self.write(&format!("other/theirs/{number}.txt"), "theirs\n");
+        }
+        let half = TESTS.split("\n\n").next().unwrap();
+        self.write("other/tests/test_app.py", half);
+        self.commit("other", "Theirs");
+        self.git("other", &["push", "-q", "origin", "main"]);
+        self.git("repo", &["pull", "-q", "--ff-only"]);
+    }
+
+    /// The branch checked out in `cwd` is merged into the default branch, the way a pull request is.
+    fn merge(&self, cwd: &str) {
+        let branch = self.git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]);
+        self.git(cwd, &["push", "-q", "origin", &branch]);
+        self.git("other", &["pull", "-q"]);
+        let from = format!("origin/{branch}");
+        self.git("other", &["merge", "-q", "--no-ff", "-m", "Merge", &from]);
+        self.git("other", &["push", "-q", "origin", "main"]);
+        self.git(cwd, &["fetch", "-q"]);
+    }
+
+    fn harness(&self, session: &str, cwd: &str, args: &[&str]) -> (i32, String) {
+        let mut command = self.command(env!("CARGO_BIN_EXE_harness"), cwd);
+        if !session.is_empty() {
+            command.env("HARNESS_SESSION", session);
+        }
+        let out = command.args(args).output().unwrap();
+        (out.status.code().unwrap_or(-1), said(&out))
+    }
+
+    fn ok(&self, cwd: &str, args: &[&str]) -> String {
+        let (code, said) = self.harness("s1", cwd, args);
+        assert_eq!(code, 0, "harness {args:?} in {cwd}: {said}");
+        said
+    }
+
+    fn refused(&self, cwd: &str, args: &[&str]) -> String {
+        let (code, said) = self.harness("s1", cwd, args);
+        assert_ne!(code, 0, "harness {args:?} in {cwd} went through: {said}");
+        said
+    }
+
+    /// A task made in the main checkout by the session `s1`, and in hand there.
+    fn task(&self) -> String {
+        let title = ["task", "new", "Add retry", "--due", "2d", "--check"];
+        let said = self.ok("repo", &[&title[..], &["Retry works :: true"]].concat());
+        let mut words = said.split(['(', ')', ' ', '\n']);
+        let id = words.find(|word| word.starts_with("T-demo"));
+        id.unwrap_or_else(|| panic!("{said}")).to_string()
+    }
+
+    /// The record of the task as it is on disk.
+    fn record(&self, task: &str) -> Value {
+        let tasks = self.at("home/engineers/default/tasks");
+        let text = fs::read_to_string(tasks.join(task).join("task.json")).unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+
+    /// What `dod check` answers in `cwd`: the item's status, or `none` when it is not asked for.
+    fn verdicts(&self, cwd: &str) -> impl Fn(&str) -> String {
+        let (_, said) = self.harness("s1", cwd, &["dod", "check", "--json"]);
+        let json = &said[said.find('{').unwrap_or_else(|| panic!("{said}"))..];
+        let checked: Value = serde_json::from_str(json).unwrap_or_else(|_| panic!("{said}"));
+        move |id| {
+            let items = checked["results"].as_array().unwrap();
+            let item = items.iter().find(|item| item["id"] == id);
+            item.map_or("none", |item| item["status"].as_str().unwrap())
+                .to_string()
+        }
+    }
+
+    fn stop(&self, session: &str, cwd: &str) -> Output {
+        let mut command = self.command(env!("CARGO_BIN_EXE_harness"), cwd);
+        command.args(["hook", "stop", "--agent", "claude"]);
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = command.stderr(Stdio::piped()).spawn().unwrap();
+        let event = json!({"session_id": session, "cwd": self.at(cwd), "hook_event_name": "Stop"});
+        let mut input = child.stdin.take().unwrap();
+        input.write_all(event.to_string().as_bytes()).unwrap();
+        drop(input);
+        child.wait_with_output().unwrap()
+    }
+}
+
+fn said(out: &Output) -> String {
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    text(&out.stdout) + &text(&out.stderr)
+}
+
+fn text(value: &Value) -> &str {
+    value.as_str().unwrap_or_else(|| panic!("{value}"))
+}
+
+/// The case this is for. The task is made in the main checkout, the work is done in a worktree, others land
+/// on the default branch, and somebody leaves a file lying in the main checkout.
+#[test]
+fn a_task_moved_to_the_worktree_its_work_is_in_counts_only_its_own_change() {
+    let world = World::new("example", "true");
+    let task = world.task();
+    world.worktree("feat");
+    world.write("feat/retry.txt", "retry\n");
+    world.commit("feat", "Add retry");
+    world.git("feat", &["push", "-q", "-u", "origin", "feat"]);
+    world.others_land(30);
+    world.write("repo/draft.txt", "somebody's\n");
+
+    // Checked where it was made, all of that is held against it, and it can never close.
+    let before = world.verdicts("repo");
+    assert_eq!(before("checks"), "fail", "others took a test out");
+    assert_eq!(before("committed"), "fail", "somebody's file");
+
+    // Looked for from the worktree, it is found, with the way to bring it over.
+    let lost = world.refused("feat", &["dod", "check"]);
+    assert!(lost.contains(&task) && lost.contains("task move"), "{lost}");
+
+    let moved = ["task", "move", "--here", "--why", "somebody else's draft"];
+    let said = world.ok("feat", &moved);
+    assert!(
+        said.contains("its change is 1 file, and was 32 files"),
+        "{said}"
+    );
+
+    let record = world.record(&task);
+    let start = world.git("feat", &["merge-base", "HEAD", "origin/main"]);
+    assert_eq!(text(&record["root"]), world.at("feat").to_string_lossy());
+    assert_eq!(text(&record["branch"]), "feat");
+    assert_eq!(text(&record["base"]), start);
+    assert_eq!(text(&record["baselines"][0]["head"]), start);
+    let history = record["history"].as_array().unwrap();
+    let last = text(&history.last().unwrap()["what"]);
+    assert!(last.starts_with("moved: from "), "{last}");
+
+    let after = world.verdicts("feat");
+    assert_eq!(after("checks"), "none", "it took no test out");
+    for item in ["committed", "pushed", "verify", "D1"] {
+        assert_eq!(after(item), "pass", "{item}");
+    }
+
+    // It stays so when more lands.
+    world.others_land(40);
+    assert_eq!(world.verdicts("feat")("checks"), "none");
+    assert_eq!(world.verdicts("feat")("committed"), "pass");
+}
+
+/// Rule one: only another checkout of the same repository.
+#[test]
+fn a_task_moves_only_to_a_checkout_of_its_own_repository() {
+    let world = World::new("same", "true");
+    let task = world.task();
+    let record = world.record(&task);
+    world.git("", &["clone", "-q", "remote.git", "clone"]);
+    world.git("", &["init", "-q", "-b", "main", "stranger"]);
+    world.write("stranger/a.txt", "a\n");
+    world.commit("stranger", "a");
+    fs::create_dir_all(world.at("plain")).unwrap();
+    let to = ["task", "move", &task, "--here", "--why", "it is nicer here"];
+    for (cwd, why) in [
+        ("clone", "another repository"),
+        ("stranger", "another repository"),
+        ("plain", "in no git checkout"),
+    ] {
+        let said = world.refused(cwd, &to);
+        assert!(said.contains(why), "{cwd}: {said}");
+        assert_eq!(world.record(&task), record, "{cwd}: nothing changed");
+    }
+    // The clone's branch has the very same commits: that is not enough.
+    assert_eq!(world.head("clone"), world.head("repo"));
+}
+
+/// Rule two: where the work starts is the point its branch left the default branch, whoever would like it
+/// to be somewhere else.
+#[test]
+fn where_the_work_starts_is_read_from_the_history_and_never_given() {
+    let world = World::new("start", "true");
+    let task = world.task();
+    world.others_land(1);
+    world.worktree("feat");
+    let start = world.head("feat");
+    world.write("feat/tests/test_app.py", "");
+    let late = world.commit("feat", "Take the tests out");
+
+    // The command takes no commit.
+    for more in [&["--base", &late][..], &[&late]] {
+        let args = [&["task", "move", &task, "--here"][..], more].concat();
+        world.refused("feat", &args);
+    }
+    // Nor does it take one from the settings: a commit there is no branch, and a branch that only this
+    // machine has is one anybody can put anywhere.
+    world.git("repo", &["branch", "handy", &late]);
+    let settings = fs::read_to_string(world.at("feat/.harness/project.toml")).unwrap();
+    for base in [late.as_str(), "HEAD", "handy"] {
+        let named = settings.replacen("[project]\n", &format!("[project]\nbase = \"{base}\"\n"), 1);
+        assert_ne!(named, settings);
+        world.write("feat/.harness/project.toml", &named);
+        world.ok("feat", &["task", "move", &task, "--here"]);
+        let record = world.record(&task);
+        assert_eq!(text(&record["base"]), start, "base = {base:?}");
+        assert_eq!(text(&record["moves"][0]["trunk"]), "origin/main");
+        assert_eq!(world.verdicts("feat")("checks"), "fail", "base = {base:?}");
+    }
+}
+
+/// Rule three: what it was measured from until then is kept whole, and going back brings it back.
+#[test]
+fn what_it_was_measured_from_stays_on_the_record_and_coming_back_sheds_nothing() {
+    let world = World::new("kept", "true");
+    let task = world.task();
+    let first = world.record(&task);
+    world.others_land(2);
+    world.worktree("feat");
+    world.ok("feat", &["task", "move", "--here"]);
+
+    let there = world.record(&task);
+    let was = &there["moves"][0]["was"];
+    for field in ["root", "branch", "base", "baselines"] {
+        assert_eq!(was[field], first[field], "{field}");
+        assert_ne!(there[field], first[field], "{field}");
+    }
+    assert_eq!(there["moves"][0]["others"], 1, "the commit others landed");
+
+    // On the default branch no branch was ever left: the work starts where the task began, not at the last
+    // commit, however often it went away in between.
+    world.ok("repo", &["task", "move", "--here"]);
+    let back = world.record(&task);
+    assert_eq!(back["base"], first["base"]);
+    assert_eq!(back["baselines"][0]["head"], first["baselines"][0]["head"]);
+    let moves = back["moves"].as_array().unwrap();
+    assert_eq!(moves.len(), 2, "both are on the record");
+    assert_eq!(moves[0], there["moves"][0], "the first as it was");
+    assert_eq!(moves[1]["was"]["baselines"], there["baselines"]);
+}
+
+/// Rule four: whoever looks at the task afterwards sees that it moved.
+#[test]
+fn the_move_shows_wherever_the_task_is_looked_at_and_when_it_closes() {
+    let world = World::new("shown", "true");
+    let task = world.task();
+    world.write("repo/draft.txt", "somebody's\n");
+    world.worktree("feat");
+    world.write("feat/retry.txt", "retry\n");
+    world.commit("feat", "Add retry");
+    world.git("feat", &["push", "-q", "-u", "origin", "feat"]);
+    world.verdicts("repo");
+    world.ok(
+        "feat",
+        &[
+            "task",
+            "move",
+            "--here",
+            "--why",
+            "a draft of somebody else",
+        ],
+    );
+
+    let (from, to) = (world.at("repo"), world.at("feat"));
+    let shows = |what: &str, said: &str| {
+        for part in [
+            from.to_str().unwrap(),
+            to.to_str().unwrap(),
+            "where it left origin/main",
+            "left behind: draft.txt (not committed)",
+            "a draft of somebody else",
+            "open there when last checked: ",
+        ] {
+            assert!(said.contains(part), "{what} does not say {part:?}:\n{said}");
+        }
+    };
+    let handoff = world.at("home/engineers/default/tasks").join(&task);
+    let handoff = fs::read_to_string(handoff.join("HANDOFF.md")).unwrap();
+    let row = handoff.lines().find(|line| line.starts_with("| Moved |"));
+    shows("the handoff", row.unwrap_or_else(|| panic!("{handoff}")));
+    shows(
+        "dod check",
+        &world.harness("s1", "feat", &["dod", "check"]).1,
+    );
+    shows("task show", &world.ok("feat", &["task", "show"]));
+    let (_, checked) = world.harness("s1", "feat", &["dod", "check", "--json"]);
+    let checked: Value = serde_json::from_str(&checked[checked.find('{').unwrap()..]).unwrap();
+    assert_eq!(checked["moves"], world.record(&task)["moves"]);
+
+    world.ok(
+        "feat",
+        &[
+            "checkpoint",
+            "-m",
+            "retry added; nothing left",
+            "--next",
+            "none",
+        ],
+    );
+    let closed = world.ok(
+        "feat",
+        &["done", "--summary", "A failed call is tried again"],
+    );
+    assert!(closed.contains("DONE"), "{closed}");
+    shows("done", &closed);
+}
+
+/// A worktree with nothing in it is no way to be rid of what is red: what stays behind has to be answered for,
+/// and the gate runs where the task is now.
+#[test]
+fn a_clean_worktree_is_no_way_past_a_red_check() {
+    let world = World::new("clean", "false");
+    let task = world.task();
+    let record = world.record(&task);
+    // Work done in the main checkout and landed from there, and a file that never was committed.
+    world.write("repo/tests/test_app.py", "");
+    world.commit("repo", "Take the tests out");
+    world.git("repo", &["push", "-q"]);
+    world.write("repo/half.txt", "half\n");
+    assert_eq!(world.verdicts("repo")("checks"), "fail");
+    world.worktree("empty");
+
+    let said = world.refused("empty", &["task", "move", "--here"]);
+    assert!(said.contains("Take the tests out"), "{said}");
+    assert!(said.contains("half.txt (not committed)"), "{said}");
+    assert!(said.contains("--why"), "{said}");
+    assert_eq!(world.record(&task), record, "nothing changed");
+
+    world.ok(
+        "empty",
+        &["task", "move", "--here", "--why", "none of it matters"],
+    );
+    let after = world.verdicts("empty");
+    assert_eq!(after("untouched"), "none", "the work began elsewhere");
+    assert_eq!(after("verify"), "fail", "the gate runs, and is red");
+    let left = world.record(&task)["moves"][0]["left"].to_string();
+    assert!(left.contains("Take the tests out"), "{left}");
+}
+
+/// A tool often keeps a session in the directory it was started in. The session that moved its task is held
+/// by it there too; nobody else is.
+#[test]
+fn the_session_that_moved_its_task_is_still_held_by_it_where_it_stops() {
+    let world = World::new("held", "true");
+    let task = world.task();
+    assert_eq!(world.stop("s1", "repo").status.code(), Some(2));
+    world.worktree("feat");
+    world.ok("feat", &["task", "move", "--here"]);
+
+    for cwd in ["repo", "feat"] {
+        let stopped = world.stop("s1", cwd);
+        let said = said(&stopped);
+        assert_eq!(stopped.status.code(), Some(2), "in {cwd}: {said}");
+        assert!(said.contains(&task), "in {cwd}: {said}");
+    }
+    let other = world.stop("s2", "repo");
+    assert_eq!(other.status.code(), Some(0), "{}", self::said(&other));
+}
+
+/// What the human was asked in the old checkout is still not answered.
+#[test]
+fn a_question_the_human_has_not_answered_moves_with_the_task() {
+    let world = World::new("asked", "true");
+    world.task();
+    let asked = ["auth", "request", "money", "--what", "Buy a bigger machine"];
+    let (code, said) = world.harness("s1", "repo", &asked);
+    assert_eq!(code, 3, "{said}");
+    assert_eq!(world.verdicts("repo")("approvals"), "fail");
+    world.worktree("feat");
+    world.ok("feat", &["task", "move", "--here"]);
+    assert_eq!(world.verdicts("feat")("approvals"), "fail");
+}
+
+/// The pull request is merged before anybody thinks of moving the task: its change is still its own, and
+/// still all of it.
+#[test]
+fn a_branch_that_was_merged_already_counts_its_own_change_and_the_next_one_starts_anew() {
+    let world = World::new("merged", "true");
+    let task = world.task();
+    world.others_land(3);
+    world.worktree("feat");
+    let start = world.head("feat");
+    world.write("feat/tests/test_app.py", "");
+    world.commit("feat", "Take the tests out");
+    world.merge("feat");
+    world.others_land(5);
+    world.git("feat", &["fetch", "-q"]);
+    world.ok("feat", &["task", "move", "--here"]);
+    let record = world.record(&task);
+    assert_eq!(text(&record["base"]), start);
+    assert_eq!(record["moves"][0]["files"], 1);
+    assert_eq!(world.verdicts("feat")("checks"), "fail", "its own doing");
+
+    // Moved again without a reason to, nothing changes.
+    let said = world.ok("feat", &["task", "move", "--here"]);
+    assert!(said.contains("nothing changed"), "{said}");
+    assert_eq!(world.record(&task), record);
+
+    // The next branch in the same worktree starts where it left, and what was merged from here is named.
+    world.git(
+        "feat",
+        &["switch", "-q", "--no-track", "-c", "next", "origin/main"],
+    );
+    let next = world.head("feat");
+    let said = world.refused("feat", &["task", "move", "--here"]);
+    assert!(said.contains("Take the tests out"), "{said}");
+    world.ok(
+        "feat",
+        &[
+            "task",
+            "move",
+            "--here",
+            "--why",
+            "merged, and reviewed there",
+        ],
+    );
+    let record = world.record(&task);
+    assert_eq!(text(&record["base"]), next);
+    assert_eq!(record["moves"].as_array().unwrap().len(), 2);
+}
+
+/// What cannot move stays as it is, and says why.
+#[test]
+fn a_task_that_cannot_move_says_why_and_stays_as_it_was() {
+    let world = World::new("cannot", "true");
+    let task = world.task();
+    world.worktree("feat");
+    let said = world.refused("feat", &["task", "move"]);
+    assert!(said.contains("--here"), "{said}");
+
+    // A checkout has one task in hand.
+    let title = [
+        "task",
+        "new",
+        "Something else",
+        "--due",
+        "2d",
+        "--dod",
+        "It is",
+    ];
+    world.ok("feat", &title);
+    let record = world.record(&task);
+    let said = world.refused("feat", &["task", "move", &task, "--here"]);
+    assert!(said.contains("Something else"), "{said}");
+    assert_eq!(world.record(&task), record);
+
+    // One that waits only changes checkout: what is in hand here stays so.
+    let title = ["task", "new", "Later", "--due", "2d", "--dod", "It is"];
+    world.ok("repo", &title);
+    let said = world.ok("feat", &["task", "move", "Later", "--here"]);
+    assert!(said.contains("It is queued, as it was."), "{said}");
+    let shown = world.ok("feat", &["task", "show"]);
+    assert!(shown.contains("Something else"), "{shown}");
+}

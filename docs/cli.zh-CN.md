@@ -86,6 +86,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness task order` | 把人自己定的顺序放上看板：依次写任务 id；`--from M-n` 写明是哪条消息（Agent 必须写），`--clear` 取消 |
 | `harness task depth` | 单个任务按 `light`、`full` 或 `deep` 验证，不受项目风险等级限制；`auto` 恢复。少验需要人的消息：`--from M-n` |
 | `harness task escalate` | 记录根因位于该任务层级之上（`--layer <above> --why "<the root cause>"`）；在任务提升到该层级或向该层 owner 发送请示之前不能关闭 |
+| `harness task move` | 把已经开始的任务换到干活的检出：在同一仓库的另一棵工作树里运行 `harness task move --here`。从哪里算起由 harness 从历史里读；`--why` 写明留下的东西为什么不用计入 → [每个检出一个手头任务](concepts.zh-CN.md#任务) |
 | `harness task transfer` | 把未关闭任务移交给本机另一位工程师：记录移到对方主目录，owner 改变 |
 | `harness task export` | 把一个任务写成可移植任务包（`harness.task.bundle/v1` JSON）：记录、交接、请示及其引用的证据记录，每个文件绑定 SHA-256（`--out FILE`，默认 stdout）。`--with-forks` 还会带上该任务未完成的分叉，各自带交接、请示和证据（已关闭的分叉不带）。先列出将带走的每个文件及大小；发现常见敏感内容时拒绝导出并指出位置，绝不回显内容；人可用 `--allow-sensitive S-…` 逐项放行（记入任务包）。默认**不**带原始日志，需要 `--with-logs`：每条记录仍带命令、退出码、提交以及日志的 SHA-256 与大小。不携带租约、授权、焦点指针、其他任务、记忆、收件箱、日志、产物或工程师身份/策略 |
 | `harness task import` | 把任务包导入本工程师主目录（`--to <engineer>` 给本机另一位工程师，`--root PATH` 指定本地检出）：校验 schema、任务 id 和每条证据摘要，把 `root` 重指向本地检出，放置任务包携带的分叉并打印下一个就绪的块，拒绝用不同内容覆盖已存在的任务 id（父任务或分叉）或证据。任务包未携带原始日志的记录写为「原文未附带」，不算已核对：`harness evidence show` 会显示 `raw output not carried` |

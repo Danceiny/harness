@@ -2262,9 +2262,13 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
             && task_owned_by_session(task, &run.session)
             && !state.is_detached(&task.id)
     };
+    // A task the session moved to another checkout is still its own to finish, wherever it stops.
+    let moved = || {
+        crate::moves::taken_from(&root, &tasks::normalize_session(&run.session)).filter(|task| !state.is_detached(&task.id))
+    };
     let task = brief::task_in_hand_in(&root);
     if let Some(task) = task {
-        return Ok(belongs(&task).then_some(task));
+        return Ok(if belongs(&task) { Some(task) } else { moved() });
     }
     if !tasks::get_focus_in(&root).is_empty() {
         return Ok(None);
@@ -2273,10 +2277,10 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
         .into_iter()
         .filter(|other| other.state == "active" && belongs(other))
         .collect();
-    if active.len() == 1 {
-        Ok(active.into_iter().next())
-    } else {
-        Ok(None)
+    match active.len() {
+        0 => Ok(moved()),
+        1 => Ok(active.into_iter().next()),
+        _ => Ok(None),
     }
 }
 

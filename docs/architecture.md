@@ -281,6 +281,29 @@ the one thing that must not be shared.
 **Cost.** Closing, pausing or transferring a task clears every checkout's focus that named it; `task
 focus` in one checkout pauses only what was in hand in that checkout.
 
+### A task goes to another checkout when somebody says so
+
+**Decision.** `harness task move --here` (`moves.rs`) gives a started task to the checkout it runs in. It takes no
+commit: the work starts at the merge base with the default branch; for a branch that was merged, at the merge base
+with the side it was merged into. The old measure stays whole in `moves`. What no longer counts is named and takes
+`--why`. A repository the task had changed is not reported as untouched after the move (`Baseline::begun`).
+
+**Why.** A task's directory and start were fixed when it was made. One made in the main checkout and worked on in a
+worktree answered for everything others merged meanwhile: more than two thousand files in one case, and five items
+that nobody could turn green. Three smaller changes were weighed:
+
+- *A reminder at `task new`.* It does not help a task that has begun, and most tasks are made in the right place.
+- *Move at the first commit in a worktree.* It changes what is checked without anybody asking, and the task of a
+  session that commits in several worktrees would go back and forth.
+- *Move on `task focus`, as a fork does.* A fork starts at `HEAD`. Work committed before the focus would count for
+  nobody.
+
+So it is a command, and the places where the symptom shows point to it.
+
+**Cost.** Git does not say whose a commit is. What may be the task's own is named and takes a reason, and a person
+reads it when the task closes. What others landed is only counted. A task that moves to the default branch itself
+starts where it began, so what others merged since counts there again.
+
 ### The checkout is read from files, and a silent git is an error
 
 **Decision.** `gitdir.rs` finds the repository, the checkout and its top from git's own files: `.git`, or the

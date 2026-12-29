@@ -1311,6 +1311,44 @@ pub fn cmd_task_writeback(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// Give a task to the checkout this command runs in ([`crate::moves`]).
+pub fn cmd_task_move(args: &Args) -> Result<i32> {
+    if !args.flag("here") {
+        bail!("say where: `harness task move --here`, run in the checkout the work is in");
+    }
+    let cwd = std::env::current_dir()?;
+    let named = args.first("");
+    let task = if named.is_empty() {
+        crate::moves::meant(&cwd)?
+    } else {
+        tasks::resolve(&named)?
+    };
+    let done = crate::moves::here(&task, &cwd, args.opt("why"))?;
+    let task = done.task;
+    if !done.moved {
+        say(&format!(
+            "{} is in this checkout already, counted from {}: nothing changed",
+            task.named(),
+            util::truncate(&task.base, 12)
+        ));
+        return Ok(EXIT_OK);
+    }
+    let session = tasks::current_session();
+    if done.held && !session.is_empty() {
+        let _ = crate::hooks::attach_session(&cwd_project(), &session, &task.id);
+    }
+    say(&format!("Moved {}", task.named()));
+    for part in task.moves.last().map(crate::moves::Move::parts).unwrap_or_default() {
+        say(&format!("  {part}"));
+    }
+    say(&format!(
+        "{} Look at it again here: `harness dod check{}`",
+        if done.held { "It is in hand here now, and nowhere else.".to_string() } else { format!("It is {}, as it was.", task.state) },
+        if done.held { String::new() } else { format!(" -t {}", task.id) }
+    ));
+    Ok(EXIT_OK)
+}
+
 /// Hand a task to another engineer on this machine: the record moves, the owner changes, and the
 /// move is on the history. The receiving engineer's board has it from then on.
 pub fn cmd_task_transfer(args: &Args) -> Result<i32> {
@@ -1663,6 +1701,9 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     if !task.checkout.is_empty() {
         say(&format!("Checkout: {} ({})", task.checkout, task.root));
     }
+    for one in &task.moves {
+        say(&format!("Moved: {}", one.line()));
+    }
     if !task.needs.is_empty() {
         let all = tasks::all_tasks().unwrap_or_default();
         let waiting = tasks::waiting_for(&task, &all);
@@ -1861,6 +1902,9 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
         "Read the handoff first: {}",
         project.relative(&handoff::path_for(&task))
     ));
+    if let Some(hint) = crate::moves::hint(&task, &root) {
+        say(&hint);
+    }
     // Coming back to a task brings back what the human said about it, however long ago (A8).
     for line in crate::inbox::recall_lines(&crate::inbox::messages(&project), &task.id, 10) {
         say(&line);
@@ -2296,6 +2340,12 @@ fn print_dod(task: &Task, results: &[tasks::ItemResult]) -> Result<()> {
         task.named(),
         tasks::summarize(results)
     ));
+    // What was checked is another checkout than it began in: that is said before any verdict.
+    for one in &task.moves {
+        for (index, part) in one.parts().iter().enumerate() {
+            say(&format!("  {} {part}", if index == 0 { "moved:" } else { "      " }));
+        }
+    }
     let width = results
         .iter()
         .map(|result| result.id.chars().count())
@@ -2815,7 +2865,7 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
         ],
     );
     if args.flag("json") {
-        let payload = util::object(vec![
+        let mut fields = vec![
             ("task", Value::String(task.id.clone())),
             ("done", Value::Bool(open_items.is_empty())),
             (
@@ -2823,10 +2873,18 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
                 serde_json::to_value(&results)
                     .map_err(|error| HarnessError::new(error.to_string()))?,
             ),
-        ]);
-        say(&auth::python_json(&payload, false, false, Some(2)));
+        ];
+        if !task.moves.is_empty() {
+            let moves = serde_json::to_value(&task.moves);
+            fields.push(("moves", moves.map_err(|error| HarnessError::new(error.to_string()))?));
+        }
+        say(&auth::python_json(&util::object(fields), false, false, Some(2)));
     } else {
         print_dod(&task, &results)?;
+        if let Some(hint) = crate::moves::hint(&task, &project.root) {
+            say("");
+            say(&hint);
+        }
         if !open_items.is_empty() {
             say("");
             say(&format!(
@@ -2976,6 +3034,9 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             gone.id, gone.text, gone.why
         ));
     }
+    for one in &task.moves {
+        say(&format!("  moved: {}", one.line()));
+    }
     match try_openviking(&project, &task, &results, &notes) {
         Ok(true) => say("  case record sent to OpenViking"),
         Ok(false) => {}
@@ -3027,6 +3088,9 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             "Removed from the acceptance: {}",
             removed.join("; ")
         ));
+    }
+    for one in &task.moves {
+        body.push(format!("Moved to another checkout: {}", one.line()));
     }
     let _ = notify::status(
         "done",
@@ -3468,6 +3532,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task suggest-context" => cmd_task_suggest_context,
         "task inquire" => cmd_task_inquire,
         "task writeback" => cmd_task_writeback,
+        "task move" => cmd_task_move,
         "task transfer" => cmd_task_transfer,
         "task export" => cmd_task_export,
         "task import" => cmd_task_import,

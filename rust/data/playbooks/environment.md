@@ -38,4 +38,5 @@ Run operations through the organization's one CLI so they are discoverable, auth
 - `rm -rf` on directories that "look stale" → only your leased resources; report the rest.
 - A dev server left running after the task → lease its pid at start; `harness gc` at close.
 - Verifying on a shared environment that another session is changing → isolate (own worktree, ports, data) or record the interference.
+- Working in a worktree while the task is checked in the checkout it was made in, others' changes included → `harness task move --here` in the worktree.
 - Rediscovering the same environment quirk every session → `harness memory add` it once.

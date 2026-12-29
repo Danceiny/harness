@@ -5,6 +5,10 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **小团队的各台机器可以通过一张网络协作（Refs [#549](https://github.com/Danceiny/harness/issues/549)）。**
+  `harness team server` 和 `harness team join` 搭起带签名名单的 EasyTier 覆盖网络。成员之间可以互发请示、进展汇总、
+  公告、消息并移交任务，能直连时直连，否则经过加密的离线邮箱。共享追问依据和指定的服务也走这张网络。
+  见 [docs/team-network.zh-CN.md](docs/team-network.zh-CN.md)。
 - **一整段语句上方的小标题不再被当作复述删掉，误报也可以一次性答复（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `harness comments scan` 在本仓库自己的 1,115 个源文件上给出 3 条命中，其中 2 条是错的——`# build flags` 写在一次调用上方，
   唯一对上的词在 `"--build-flag"` 里；`// export refusals` 写在 `let approval_refusal = &report["approval_refusal"];` 上方——

@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
+  `harness team server` and `harness team join` set up an EasyTier overlay network with a signed roster. Members send
+  asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and
+  through a sealed offline mailbox otherwise. Shared follow-up facts and named services go over the same network.
+  See [docs/team-network.md](docs/team-network.md).
 - **A heading over a block of statements is no longer deleted as a restatement, and a false alarm can be answered once (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `harness comments scan` made 3 findings on this repository's own 1,115 source files and 2 of them were wrong — `# build flags`
   above a call whose only matching words were inside `"--build-flag"`, and `// export refusals` above

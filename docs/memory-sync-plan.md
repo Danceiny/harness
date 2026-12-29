@@ -74,8 +74,8 @@ connection, `mdns-sd` for discovery. Each adds to the size of the one binary.
 
 **What was built differs.** A human types a one-time code instead of comparing one. Finding is a broadcast question
 of harness's own, not multicast DNS. Instead of signed hash-chained logs, two machines of one person swap their records
-and the later change wins; the encrypted link says who is speaking. Signed logs are left to phase 4, where the other
-side is somebody else. `snow` is the one library added. How to use it:
+and the later change wins; the encrypted link says who is speaking. Signed messages are left to the
+[team network plan](team-network-plan.md), where the other side is somebody else. `snow` is the one library added. How to use it:
 [your own machines](concepts.md#your-own-machines).
 
 ## Why not a blockchain
@@ -101,7 +101,7 @@ Each is its own pull request or a few, and is done only when its check has been 
 | 1 | Candidates from corrections and from failed-then-passed checks | A correction made in Claude Code is in the next Codex session's brief, and the human typed no command after switching it on (built; tested through the hooks, no live session) |
 | 2 | The MCP server | Three named tools without hooks read and add in a live session (built and tested with a client library; no live tool yet) |
 | 3 | Pairing and sync between my devices | Two real machines on one network converge after one was offline; a withdrawal arrives; an unpaired machine gets nothing (built and tested between two homes on one machine; no two real machines yet) |
-| 4 | Sharing to teammates over the same link | What `harness memory shared` and `harness lesson shared` report is the same as through git |
+| 4 | Sharing to teammates by itself: git stays the long-term store, and the [team network plan](team-network-plan.md#announcements) announces changes so that members sync | What one member shares reaches a teammate without that teammate running `harness exchange sync`, and `harness memory shared` and `harness lesson shared` report it (built; tested between two homes on one machine) |
 
 ## Decisions for the owner
 

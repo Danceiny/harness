@@ -120,6 +120,7 @@ pub mod snapshot;
 pub mod summary;
 pub mod task_recall;
 pub mod tasks;
+pub mod team;
 pub mod testbed;
 pub mod toml_edit;
 pub mod toolgen;

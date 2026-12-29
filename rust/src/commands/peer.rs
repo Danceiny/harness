@@ -87,7 +87,11 @@ fn cmd_peer_join(args: &Args) -> Result<i32> {
     }
 }
 
-fn cmd_peer_serve(_: &Args) -> Result<i32> {
+fn cmd_peer_serve(args: &Args) -> Result<i32> {
+    let home = paths::home();
+    if crate::team::State::joined(&home) || crate::team::hub::Hub::exists(&home) {
+        return crate::commands::team::serve(&home, args.flag("own"));
+    }
     humans_terminal("Opening this machine to your others")?;
     say(&format!(
         "Listening on port {} and syncing with your paired machines. Stop with Ctrl-C.",
@@ -95,6 +99,17 @@ fn cmd_peer_serve(_: &Args) -> Result<i32> {
     ));
     peer::serve(&paths::home(), &this_machine(), EVERY, say)?;
     Ok(EXIT_OK)
+}
+
+/// Keep one's own machines the same beside the team listener.
+pub(crate) fn serve_own() -> Result<()> {
+    humans_terminal("Opening this machine to your others")?;
+    std::thread::spawn(|| {
+        if let Err(error) = peer::serve(&paths::home(), &this_machine(), EVERY, say) {
+            say(&error.message);
+        }
+    });
+    Ok(())
 }
 
 fn cmd_peer_sync(args: &Args) -> Result<i32> {

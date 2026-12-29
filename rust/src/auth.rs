@@ -1705,7 +1705,7 @@ const AUTHORITY_FILES: [&str; 8] = [
     "phones.json",
     "exchange.json",
 ];
-const AUTHORITY_DIRS: [&str; 5] = ["journal", "evidence", "contracts", "audit", "peers"];
+const AUTHORITY_DIRS: [&str; 6] = ["journal", "evidence", "contracts", "audit", "peers", "team"];
 const HUMAN_VERBS: [(&str, &str); 9] = [
     ("auth", "approve"),
     ("auth", "channel"),
@@ -2142,6 +2142,9 @@ fn human_only(segment: &Segment) -> Option<String> {
     }
     if first == "peer" && matches!(second, "pair" | "join" | "serve" | "remove") {
         return Some("Which machines share what you know, and opening a port for them, is the human's to do.".to_string());
+    }
+    if first == "team" && crate::team::HUMAN_VERBS.contains(&second) {
+        return Some("Who is in the team, and what this machine shares with it, is the human's to decide.".to_string());
     }
     if first == "memory" && second == "auto" && verbs.len() > 2 {
         return Some(ONLY_HUMAN.to_string());

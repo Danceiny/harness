@@ -16,7 +16,7 @@ use std::{
 };
 
 type Reply = Result<Value, String>;
-fn dir(p: &Project) -> Result<PathBuf, String> {
+pub(crate) fn dir(p: &Project) -> Result<PathBuf, String> {
     crate::machine::current().map_err(|e| e.to_string())?;
     let id = p.id();
     if id.is_empty() || id == "." || id == ".." || id.contains('/') {

@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`make verify`'s `fmt` part was red on `main`**, naming `rust/tests/distribution.rs`, which is not
+  in `scripts/fmt-debt.txt` and had 44 lines of differences. It is formatted now, with the one
+  command the part's own message prescribes.
 - **A contract hold told the human only how to approve it once.** The message named
   `approve <ID:R> once` and nothing else, although the chat answer takes `always` too
   (`auth::MODES`). A weakened contract stops every task in the checkout, so the one answer it

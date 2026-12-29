@@ -20,6 +20,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
   let team, claims=[], error='', offline='', reading=false, saving=false, epoch=0
   async function reload(force=false) {
     if (!live() || (!force && (reading || saving))) return
+    const before=JSON.stringify([team,claims,error,offline])
     const seq = ++epoch
     reading = true
     try {
@@ -35,7 +36,12 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
         } catch(e) { if (seq===epoch) offline=wrong(e) }
       }
     } catch(e) { if (seq===epoch) { team=undefined; claims=[]; error=wrong(e) } }
-    finally { if (seq===epoch) { reading=false; draw() } }
+    finally {
+      if (seq===epoch) {
+        reading=false
+        if (force || before!==JSON.stringify([team,claims,error,offline])) draw()
+      }
+    }
   }
 
   // Keep drafts across redraws, discard secrets on close.
@@ -43,6 +49,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
   modal.addEventListener('close',()=>{if (!modal.open) modal.replaceChildren()})
   function form(heading,description,fields,submit,run) {
     const warning = failure('')
+    let retry=false, correction
     const cancel = button('dismiss-form',tr('取消','Cancel'),()=>modal.close())
     const apply = el('button',{type:'submit',class:'primary','data-key':'submit-form'},submit)
     const controls = fields.map(f=>{
@@ -71,17 +78,41 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
           f.type==='datetime-local' && v ? (f.key==='deadline' ? Math.floor(new Date(v).getTime()/1000) : new Date(v).toISOString()) : v
       }
       saving=true
+      correction=undefined
+      apply.textContent=tr('正在提交…','Submitting…')
+      body.setAttribute('aria-busy','true')
       for (const control of body.elements) control.disabled=true
       try {
         const next = await run(data)
         modal.close()
         if (live() && typeof next==='function') next()
       } catch(e) {
-        warning.textContent=wrong(e)
+        const error=wrong(e)
+        retry=true
+        if (error.includes('Use one line within the field limit')) {
+          correction=controls.find(({input})=>/\p{Cc}/u.test(input.value.trim()))
+          warning.textContent=correction
+            ? tr('「'+correction.f.label+'」含有制表符或换行，请替换为空格后重试。',
+              'Replace tabs or line breaks in '+correction.f.label+' with spaces and retry.')
+            : tr('请把内容缩短到输入框允许的长度，并保持为一行。','Use one line within the field limit.')
+        } else warning.textContent=error.includes('Refresh the board first')
+          ? tr('工作台已变化。草稿已保留，请重试。','The board changed. Your draft is here. Try again.') : error
+        // A rejected write invalidates the worker snapshot too. Polls pause
+        // while a dialog is open, so recover explicitly without replaying it.
+        apply.textContent=tr('正在更新工作台…','Refreshing…')
         reload(true)
+        await refresh('restore')
       } finally {
         saving=false
+        apply.textContent=retry ? tr('重试','Retry') : submit
+        body.removeAttribute('aria-busy')
         for (const control of body.elements) control.disabled=false
+        if (modal.open && correction) {
+          const {input}=correction
+          input.focus()
+          const index=input.value.search(/\p{Cc}/u)
+          if (index>=0 && input.type==='text') input.setSelectionRange(index,index+1)
+        }
       }
     })
     modal.replaceChildren(body)
@@ -104,7 +135,12 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
     if (!team?.enabled && !board()?.channels?.includes('desktop')) await invoke('setup_approvals')
     const result = await call(action,{...data,confirmed:true})
     if (result.issues?.length) say(result.issues.join(' · '))
-    await Promise.all([reload(true),refresh()])
+    // Personal writes do not change the team. Never keep a capture
+    // dialog waiting on a remote claim list.
+    if (action!=='capture' && action!=='checkpoint') reload(true)
+    const apply=modal.querySelector('[data-key="submit-form"]')
+    if (apply) apply.textContent=tr('已保存，更新中…','Saved, refreshing…')
+    await refresh('write')
     return result
   }
   function change(action,label,description,fields=[],fixed={},after) {
@@ -120,7 +156,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
   const commitment = iso => ({...optional('commitment',tr('承诺交付时间（选填）','Promised delivery (optional)'),iso?stamp(Date.parse(iso)):'',32),type:'datetime-local'})
   const capture = initial => change('capture',tr('记一件事','Capture'),
     tr('先记下想解决的问题，稍后再决定谁来跟进。','Start with a problem. Decide who takes it on later.'),
-    [value('title',tr('想解决什么？','What needs attention?')),project(initial)],{},r=>openTask(r.task))
+    [value('title',tr('想解决什么？','What needs attention?')),project(initial)],{},r=>openTask(r.task,true))
   function checkpoint(t) {
     return change('checkpoint',tr('记录进展','Update progress'),t.title,[
       optional('message',tr('新进展或决定','Progress or decision'),'',800),
@@ -141,15 +177,16 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
           resumeText(t,{...doc,path:r.path},r.brief,tr))
       } catch(e) { say(wrong(e)) }
     }
-    const next=c.next || t.blocked?.need
+    const next=t.blocked?.need ? '' : c.next
+    const context=[c.decisions,c.checkpoint || c.current,c.plan].filter(Boolean)
     return el('section',{class:'compact-box'},
       line(el('strong',{},tr('Compact · 接续摘要','Compact · Handoff')),
         !t.closed && button('compact',tr('生成接续简报','Generate brief'),generate)),
       next && el('p',{},el('strong',{},tr('下一步','Next')), '　',next),
-      c.decisions && el('p',{},el('strong',{},tr('决定','Decision')),'　',c.decisions),
-      (c.checkpoint || c.current) && note(c.checkpoint || c.current),
-      !next && !c.checkpoint && !c.current && !c.decisions && note(tr('还没有接续记录。可记录进展和下一步。','Record progress and a next step to resume later.')),
-      c.plan && note(c.plan),
+      (context.length>0 || (t.blocked?.need && c.next)) && el('details',{'data-key':'compact-context'},
+        el('summary',{},tr('决定与最近进展','Decisions and recent progress')),
+        [...new Set([t.blocked?.need && c.next!==t.blocked.need && c.next,...context].filter(Boolean))].map(text=>note(text))),
+      !next && !t.blocked?.need && !context.length && note(tr('还没有接续记录。可记录进展和下一步。','Record progress and a next step to resume later.')),
       c.open?.length > 0 && el('details',{'data-key':'compact-open'},
         el('summary',{},tr('仍需验收','Open checks'),' · ',c.open.length),
         c.open.map(i=>el('p',{},i.id,'　',i.text))),
@@ -231,7 +268,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
       !t.closed && line(button('checkpoint',tr('记录进展','Update progress'),checkpoint(t),primary),
         joined && !linked.length && !offline && act('claim_publish',tr('开放认领','Offer for claim'),
           tr('团队服务将登记标题、编号、项目和时间。请核对可公开内容。','Review title, ID, project and dates before sharing.')+' '+t.id,
-          [value('title',tr('团队可见的结果','Public outcome'),t.title),project(t.attention?.project),commitment(t.attention?.commitment || t.deadline),review()],{task:t.id}),
+          [value('title',tr('团队可见的结果','Public outcome'),t.title),project(t.attention?.project),commitment(t.attention?.commitment || t.deadline),review()],{task:t.id},()=>openTask(t.id)),
         joined && peers.length>0 && !linked.length && act('offer',tr('指定交接','Transfer'),
           tr('发送任务包并冻结本机副本。接收方确认后才能继续。','Offer a task bundle and freeze the local copy pending acceptance.')+' '+t.title,
           [value('to',tr('交给','Recipient'),'',32,{options:peers.map(m=>[m.name,'@'+m.name])})],{task:t.id}),

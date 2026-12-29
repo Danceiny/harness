@@ -2253,7 +2253,7 @@ pub fn cmd_tools(args: &Args) -> Result<i32> {
 }
 
 /// Whether `harness x` can put its question to a person in this terminal.
-fn asks_at_the_keyboard() -> bool {
+pub(crate) fn asks_at_the_keyboard() -> bool {
     auth::human_channel() == "tty"
         && std::env::var("HARNESS_DELEGATED")
             .unwrap_or_default()
@@ -2290,7 +2290,7 @@ pub(crate) fn authorized_quietly(project: &Project, requests: &[[String; 5]], fo
 }
 
 pub(crate) fn ask_for_operation(
-    project: &Project,
+    project: Option<&Project>,
     scenario: &str,
     scope: &str,
     what: &str,
@@ -2299,7 +2299,7 @@ pub(crate) fn ask_for_operation(
     focus: &str,
 ) -> Result<Option<i32>> {
     let (request, status) = file_request(
-        Some(project),
+        project,
         scenario,
         scope,
         what,
@@ -2354,7 +2354,7 @@ pub(crate) fn ask_for_operation(
                     Some(&shown),
                 )?);
                 file_request(
-                    Some(project),
+                    project,
                     &text_of(&request, "scenario"),
                     &text_of(&request, "scope"),
                     &text_of(&request, "what"),
@@ -2446,7 +2446,7 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
             }
         }
         for (Approval { scenario, scope }, rule) in &requires {
-            if let Some(code) = ask_for_operation(&project, scenario, scope, &what, &command, rule, &focus)? {
+            if let Some(code) = ask_for_operation(Some(&project), scenario, scope, &what, &command, rule, &focus)? {
                 return Ok(code);
             }
         }
@@ -3785,34 +3785,6 @@ pub fn cmd_lease_release(args: &Args) -> Result<i32> {
     Ok(if ok { EXIT_OK } else { EXIT_ERROR })
 }
 
-/// The session records of this project that nothing has touched for a month. The Python kept them
-/// under `<repo>/.harness/local/sessions`; session state lives in the engineer's home now.
-fn stale_sessions(project: &Project) -> Vec<PathBuf> {
-    let directory = paths::home().join("sessions").join(project.id());
-    let Ok(entries) = std::fs::read_dir(&directory) else {
-        return Vec::new();
-    };
-    let cutoff = util::now()
-        - chrono::TimeDelta::try_days(30).unwrap_or_else(|| {
-            chrono::TimeDelta::try_seconds(30 * 86400).expect("thirty days is a valid delta")
-        });
-    entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "json")
-        })
-        .filter(|path| {
-            path.metadata()
-                .ok()
-                .and_then(|meta| meta.modified().ok())
-                .map(|modified| modified < cutoff.into())
-                .unwrap_or(false)
-        })
-        .collect()
-}
-
 /// The files harness was killed over before it could give them their name ([`util::atomic_write`]), with their sizes.
 ///
 /// Nobody runs under the number in the name any more, and nothing has touched the file for an hour: no write takes
@@ -4064,9 +4036,14 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     } else {
         Vec::new()
     };
-    let sessions = match project.as_ref() {
-        Some(project) if task.is_empty() => stale_sessions(project),
-        _ => Vec::new(),
+    let stale = |going: &[PathBuf]| {
+        crate::sessions::stale(project.as_ref().map(|project| project.id()).as_deref(), going)
+    };
+    let mut sessions = if task.is_empty() {
+        let going: Vec<PathBuf> = expired.iter().map(|(day, _)| day.clone()).collect();
+        stale(&going)?
+    } else {
+        Vec::new()
     };
     // The survey is about the checkout gc stands in, which `--all` widens the leases of but does
     // not move. `--task` narrows what is reclaimed, not what the repository holds.
@@ -4140,19 +4117,22 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
             ));
         }
     }
+    if !sessions.is_empty() && !args.flag("dry_run") {
+        // To let go of all that takes its time, and somebody may have gone on with a session meanwhile.
+        let still = stale(&[])?;
+        sessions.retain(|path| still.contains(path));
+    }
     if !sessions.is_empty() {
         let size = || sessions.iter().map(|path| util::dir_size(path)).sum::<u64>();
         let before = size();
         if args.flag("dry_run") {
             freed.disk += before;
             say(&format!(
-                "would delete {} session record(s) older than 30 days",
+                "would delete {} session record(s) with no transcript left, untouched for 30 days",
                 sessions.len()
             ));
         } else {
-            for path in &sessions {
-                let _ = std::fs::remove_file(path);
-            }
+            crate::sessions::sweep(&sessions)?;
             freed.disk += before.saturating_sub(size());
             say(&format!("deleted {} old session record(s)", sessions.len()));
         }

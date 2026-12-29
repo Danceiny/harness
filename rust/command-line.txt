@@ -240,6 +240,13 @@ secret list	--json
 secret revoke	
 secret run	--commands --for --from --task --use -t
 self	--from --short --withdraw
+session	
+session distill	--all --dry-run --keep --since -a
+session forget	--imported
+session import	--agent --dry-run --json --within
+session keep	--drop --from
+session list	--agent --all --automated --json --limit --project -a
+session show	--digest --json
 setup	--as --bio --focus --force --id --language --name --role
 skill	
 skill accept	--from
@@ -272,7 +279,7 @@ task inquire	--check --context --dod --due --goal --important --no-focus --not-i
 task list	--all --json -a
 task move	--here --why
 task needs	--drop --task -t
-task new	--check --dod --due --expect --for --from --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --signer --urgent --why-important --why-urgent
+task new	--check --dod --due --expect --for --from --from-session --goal --harm --important --layer --no-focus --not-important --not-urgent --severity --severity-evidence --signer --urgent --why-important --why-urgent
 task order	--clear --from
 task output	--revision --task -t
 task pause	--from --task --why -t

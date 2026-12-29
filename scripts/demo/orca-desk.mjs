@@ -28,6 +28,11 @@ try {
     const board={engineer:{name:'Test',id:'test'},requests:[],asks:[],channels:['desktop'],open:[],closed:[]}
     const scenario=window.scenario={context:null,problem:'missing',calls:[],prefs:{},connected:false}
     scenario.board = board
+    const schedule = window.setInterval
+    window.setInterval = (fn,ms,...args) => {
+      if (ms===30000) { scenario.poll=fn; return 1 }
+      return schedule(fn,ms,...args)
+    }
     let push
     window.orca={
       locale:'zh-CN',
@@ -59,18 +64,30 @@ try {
           scenario.calls.push(input?.action||command)
           if(scenario.problem) return {ok:false,error:{kind:scenario.problem,text:'Runtime unavailable'}}
           const result=value=>({ok:true,value:structuredClone(value)})
-          if(command==='board') return result({board:{...board,at:new Date().toISOString()}})
+          if(command==='board') {
+            scenario.shown=true
+            return result({board:{...board,at:new Date().toISOString()}})
+          }
           if(command==='orca_chats') return result({chats:[]})
+          if(command==='evidence') {
+            if(args.root!=='/test' || !/^E-20260101-[ab]{6}$/.test(id)) throw Error('bad evidence request')
+            return result({evidence:{command:'check',duration_s:2,started:'2026-01-01T00:00:00Z',exit_code:0},
+              output:id,output_complete:true,integrity:{state:'verified'}})
+          }
           if(command==='handoff') return result({task:id,path:'/test/HANDOFF.md',text:'Receipt',checkpoints:[],
             compact:{next:'Verify the new panel',checkpoint:'Receipt',open:[]},
-            acceptance:{tree:'unknown',items:[],accept:{branch:'test-branch',revision:'test-revision'}}})
-          if(command==='accept' && args.step.action==='check') return result({ok:true})
+            acceptance:{tree:'changed',items:scenario.items||[],accept:{branch:'test-branch',revision:'test-revision'}}})
+          if(command==='accept' && args.step.action==='check') return result({ok:false,text:''})
           if(command==='team') switch(input.action) {
             case 'snapshot':return result(team)
             case 'claim_list':return result({claims:[]})
             case 'compact':return result({task:input.task,path:'/test/HANDOFF.md',brief:'Private brief'})
             case 'capture':
               if(!input.confirmed) throw Error('no explicit submit')
+              if(!scenario.shown) throw Error('Refresh the board first.')
+              scenario.shown=false
+              if(input.project.includes('\t')) throw Error('harness: Use one line within the field limit.')
+              await new Promise(resolve=>{scenario.release=resolve})
               board.open.push({id:'T-test',title:input.title,state:'active',root:'/test',branch:'main',
                 priority:'P1',created:'2026-12-29T00:00:00Z',attention:{project:input.project,personal:true},
                 acceptance:{tree:'deferred',items:[]}})
@@ -113,11 +130,32 @@ try {
   await click('submit-form')
   assert.equal(await frame.evaluate(()=>scenario.calls.includes('capture')),false)
   await key('field-title').fill('Inspect the panel')
+  await key('field-project').fill('Harness\tOrca')
+  await click('submit-form')
+  await key('submit-form').filter({hasText:'重试'}).waitFor()
+  await frame.getByText(/项目.*制表符/).waitFor()
+  assert.equal(await key('field-title').inputValue(),'Inspect the panel')
+  assert.equal(await key('field-project').inputValue(),'Harness\tOrca')
+  assert.equal(await frame.evaluate(()=>scenario.board.open.length),0)
+  assert.equal(await frame.evaluate(()=>scenario.shown),true)
   await key('field-project').fill('Harness / Orca')
   await snap('capture')
-  await click('submit-form')
+  // Hold the worker until the UI visibly acknowledges the click.
+  const feedback = await frame.evaluate(()=>{
+    const submit=document.querySelector('[data-key="submit-form"]')
+    const start=performance.now()
+    submit.click()
+    submit.click()
+    return {disabled:submit.disabled,text:submit.textContent,ms:performance.now()-start}
+  })
+  assert.equal(feedback.disabled,true)
+  assert.match(feedback.text,/正在提交/)
+  console.log('Submit feedback in the click handler (ms)',feedback.ms)
+  await frame.waitForFunction(()=>!!scenario.release)
+  await frame.evaluate(()=>scenario.release())
   await frame.getByText(/还没有验收项|Invalid input/).first().waitFor()
   assert.doesNotMatch(await frame.locator('body').innerText(), /Invalid input/)
+  assert.match(await frame.locator('.qhead').textContent(),/工作台/)
   await click('tab-notes')
   await key('handoff').waitFor()
   assert.match(await key('handoff').textContent(), /Receipt/)
@@ -133,7 +171,62 @@ try {
   await click('branch-cancel')
   assert.equal(await frame.evaluate(()=>scenario.calls.includes('accept')),false)
   await click('accept-check')
+  await frame.evaluate(()=>{
+    const check=(id,source,status='pass',evidence='')=>({id,source,status,text:'Verify '+id,evidence})
+    scenario.items=[
+      check('D1','task','pass','E-20260101-aaaaaa：path/a and E-20260101-bbbbbb (path/b)'),
+      ...[2,3,4].map(i=>check('D'+i,'task')),
+      check('project','project','fail'),
+      ...Array.from({length:12},(_,i)=>check('untouched@sub'+i,'generic')),
+      ...Array.from({length:4},(_,i)=>check('verify@'+(i?'dir'+i:''),'generic',i?'pass':'fail')),
+      ...Array.from({length:19},(_,i)=>check('general'+i,'generic'))
+    ]
+  })
   await click('branch-continue')
+  await key('run-D1').waitFor()
+  assert.equal(await frame.locator('.ratio progress').getAttribute('max'),'4')
+  assert.equal(await key('standard').evaluate(n=>n.open),false)
+  assert.match(await key('standard').locator('summary').first().textContent(),/2 项未通过/)
+  await click('run-D1')
+  await frame.locator('.run strong').first().filter({hasText:'当时运行成功'}).waitFor()
+  assert.match(await frame.locator('.run').first().innerText(),/当前版本重新核对/)
+  assert.equal(await frame.locator('.run pre').first().isVisible(),false)
+  await frame.locator('.run summary').first().click()
+  await frame.locator('.run pre').getByText('E-20260101-aaaaaa').waitFor()
+  assert.equal(await frame.evaluate(()=>scenario.calls.filter(c=>c==='evidence').length),2)
+  await frame.locator('.run strong').nth(1).waitFor()
+  await frame.locator('.run summary').nth(1).click()
+  await frame.locator('.run pre').getByText('E-20260101-bbbbbb').waitFor()
+  const stable=await frame.evaluate(async()=>{
+    const panel=document.querySelector('.paper')
+    const count=()=>scenario.calls.filter(c=>c==='handoff').length
+    const before=count()
+    const top=panel.scrollTop
+    scenario.poll()
+    await new Promise(r=>setTimeout(r,100))
+    const row=document.querySelector('.items .item')
+    const log=row.querySelector('.run')
+    return {samePanel:panel.isConnected,handOffs:count()-before,
+      scroll:panel.scrollTop-top,layout:getComputedStyle(row).display,
+      below:log.getBoundingClientRect().top>=row.querySelector('.itemactions').getBoundingClientRect().bottom}
+  })
+  assert.deepEqual(stable,{samePanel:true,handOffs:0,scroll:0,layout:'grid',below:true})
+  await snap('expanded-evidence')
+  // A different task really did change. The user's scroll position and
+  // the two open logs must survive that update as well.
+  const beforeUpdate = await frame.locator('.paper').evaluate(n=>n.scrollTop)
+  await frame.evaluate(()=>{
+    scenario.board.open.push({...scenario.board.open[0],id:'T-second',title:'Other item'})
+    scenario.poll()
+  })
+  await key('row-open:T-second').waitFor({state:'attached'})
+  assert.equal(await frame.locator('.paper').evaluate(n=>n.scrollTop),beforeUpdate)
+  assert.equal(await frame.locator('.run pre').count(),2)
+  await key('standard').locator('summary').first().click()
+  await key('repos-untouched').locator('summary').click()
+  assert.equal(await key('repos-untouched').locator('.item').count(),12)
+  assert.match(await key('repos-verify').textContent(),/主仓库/)
+  await snap('grouped-checks')
   await key('compact').waitFor()
   await click('back')
   await click('menu')
@@ -169,7 +262,8 @@ try {
   await key('field-title').fill('Draft only')
   await snap('blackboard')
   const {calls,prefs}=await frame.evaluate(()=>({calls:scenario.calls,prefs:scenario.prefs}))
-  assert.equal(calls.filter(action=>action==='capture').length,1)
+  assert.equal(calls.filter(action=>action==='capture').length,2)
+  assert.equal(await frame.evaluate(()=>scenario.board.open.filter(t=>t.id==='T-test').length),1)
   assert.equal(calls.filter(action=>action==='compact').length,1)
   assert.equal(calls.filter(action=>action==='accept').length,1)
   assert.equal(calls.includes('announce'),false)

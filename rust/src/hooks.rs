@@ -835,8 +835,7 @@ fn quiet<T>(event: &str, function: impl FnOnce() -> Result<T>) -> Option<T> {
 /// needs is written into a repository now, so it lives in the home, one directory
 /// per project the engineer works in.
 fn session_file(project: &Project, session: &str) -> PathBuf {
-    paths::home()
-        .join("sessions")
+    paths::sessions_dir()
         .join(project.id())
         .join(format!("{}.json", session_name(session)))
 }
@@ -1107,7 +1106,20 @@ fn save_session(run: &Run, state: &mut SessionState) -> Result<()> {
     let Some(project) = run.project.as_ref() else {
         return Ok(());
     };
+    // One that came here from another directory never says that it starts, and its tool would stay unknown.
+    if state.agent.is_empty() {
+        state.agent = run.agent.clone();
+    }
     write_session_state(project, &run.session, state)
+}
+
+/// Where the tool writes the session down, when it says so. One that does not takes nothing back: an import may
+/// have found it.
+fn note_transcript(run: &Run, state: &mut SessionState) {
+    let told = run.text("transcript_path");
+    if !told.is_empty() {
+        state.transcript = told;
+    }
 }
 
 // --- events ----------------------------------------------------------------------------------
@@ -1130,7 +1142,7 @@ fn session_start(run: &mut Run) -> Result<()> {
             if state.started.is_empty() {
                 state.started = util::iso(util::now());
             }
-            state.transcript = run.text("transcript_path");
+            note_transcript(run, &mut state);
             state.model = run.text("model");
             state.source = run.text("source");
             state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
@@ -1164,7 +1176,7 @@ fn session_start(run: &mut Run) -> Result<()> {
     if state.started.is_empty() {
         state.started = util::iso(util::now());
     }
-    state.transcript = run.text("transcript_path");
+    note_transcript(run, &mut state);
     state.model = run.text("model");
     state.source = run.text("source");
     state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
@@ -3305,10 +3317,8 @@ fn session_end(run: &mut Run) -> Result<()> {
             crate::leases::end_session(&session_name(&run.session))
         });
     }
-    let mut transcript = run.text("transcript_path");
-    if transcript.is_empty() {
-        transcript = state.transcript.clone();
-    }
+    note_transcript(run, &mut state);
+    let transcript = state.transcript.clone();
     let mut kept = String::new();
     let mut not_kept = String::new();
     if !transcript.is_empty() {
@@ -3329,17 +3339,23 @@ fn session_end(run: &mut Run) -> Result<()> {
             Ok(path) => kept = path,
             Err(why) => not_kept = why,
         }
-        state.kept_subagents.clear();
+        let mut subagents = Vec::new();
         for file in crate::usage::subagent_files(Path::new(&transcript)) {
             let agent = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             let name = format!("{}-{agent}", session_name(if run.session.is_empty() { "session" } else { &run.session }));
             if let Ok(path) = evidence::keep_file(run.project.as_ref().expect("the project is found"), &file, &name)? {
-                state.kept_subagents.push(path);
+                subagents.push(path);
             }
+        }
+        if !subagents.is_empty() {
+            state.kept_subagents = subagents;
         }
     }
     state.ended = util::iso(util::now());
-    state.kept = kept.clone();
+    // Where the tool's own are gone by now, what was kept before stands.
+    if !kept.is_empty() {
+        state.kept = kept.clone();
+    }
     save_session(run, &mut state)?;
     if std::env::var("HARNESS_MIGRATE_TRANSCRIPTS").as_deref() == Ok("1") {
         if let Some(project) = run.project.as_ref() {
@@ -3356,6 +3372,26 @@ fn session_end(run: &mut Run) -> Result<()> {
     }
     journal::log("session.end", run.project.as_ref(), fields);
     Ok(())
+}
+
+/// Since when a thing that is new can be this session's work: since the human last spoke in it, in whichever
+/// repository, and since it started in this one. Not since it began alone: one taken up again after weeks would lay
+/// claim to all that was made in between, and what a session is said to have made is removed when it ends. None when
+/// that is not known: in a repository it came to from another one, and for a past session (`imported`) in which nobody
+/// has spoken since.
+fn at_work_since(session: &str, state: &SessionState) -> Option<util::Moment> {
+    if state.started.is_empty() {
+        return None;
+    }
+    let spoke = |record: PathBuf| {
+        let record = util::read_json(&record).ok().flatten()?;
+        util::parse_iso(record["stop"]["prompted"].as_str()?).ok()
+    };
+    let records = crate::sessions::records_named(session);
+    let spoken = records.into_iter().filter_map(spoke).max();
+    // Of a past session this is when it began, weeks ago.
+    let started = util::parse_iso(&state.started).ok();
+    spoken.max(started.filter(|_| !state.rest.contains_key("imported")))
 }
 
 /// Register what the command that just returned left running. What to tell the agent, if anything.
@@ -3380,7 +3416,8 @@ fn note_started(run: &Run, state: &SessionState, tool: &str) -> Result<Option<St
     // the end of the turn finds the rest.
     let look = !cfg!(target_os = "macos") || background || command.contains('&');
     let made = if look { crate::reclaim::note_processes(&owner, background) } else { Ok(Vec::new()) };
-    let (more, unknown) = crate::reclaim::note_command(&owner, &segments, output, &state.started)?;
+    let since = || at_work_since(&session, state);
+    let (more, unknown) = crate::reclaim::note_command(&owner, &segments, output, since)?;
     let mut made = made?; // only now: what the command names is known without a look at the processes
     made.extend(more);
     let told = crate::reclaim::told(&made, &unknown);

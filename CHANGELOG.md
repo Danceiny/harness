@@ -20,6 +20,32 @@ All notable changes to this project are recorded here. The format follows
   of an answer after it had been decided and lost the note saying so; an answer the hook read is now filed as the
   decision it is, and the agent is not sent looking for a rule. The message of that day, as the session transcript
   holds it, is one test; forged answers quoted in every position of a block are another.
+- **What past sessions are worth remembering.** `harness session distill` has the scribe's model read digests of them <!-- cli feature session-distill -->
+  and propose lessons and memories; `harness session keep` is where you decide. It sends what you said and how each
+  turn ended, never the transcript, without what looks like a secret, and only after your yes, which is for that very
+  text. A proposal has to quote its session, or it is dropped. `harness session show <id> --digest` prints what would
+  go out (→ [past sessions](docs/sessions.md#what-they-are-worth-remembering)).
+
+- **A past session becomes a task.** `harness task new "<title>" --from-session <id>` starts one from work an old <!-- cli feature task-from-session -->
+  session left behind: the handoff names the session, and without `--goal` its first request is the goal, with what
+  looks like a secret taken out. `harness session show` prints the command, `-C` included when the session belongs to
+  another repository (→ [past sessions](docs/sessions.md#making-a-task-of-one)).
+
+- **What you did before harness, under harness.** `harness session import` finds the sessions that ten agent tools <!-- cli feature session-import -->
+  keep on this machine (Claude Code, Codex, Qoder, Trae CLI, WorkBuddy, Cursor, dsh, ZCode, Grok Build, Hermes),
+  places each with its repository and links its transcript, which is then still there when the tool has deleted its
+  own. `harness session list` finds one, `harness session show` says how to go on with it, `harness session forget`
+  drops it. The installer counts them and names the command: nothing comes in by itself, and nothing is sent.
+  `harness gc` now keeps a session's record as long as its transcript, where it used to delete it after 30 days, and
+  `harness gc --all` covers every project. The space it says it gave back no longer counts a file that another link
+  still holds, such as a transcript its tool has not deleted (→ [past sessions](docs/sessions.md)).
+
+- **A session taken up again no longer lays claim to older worktrees and containers.** After a `git worktree add` or a <!-- cli fix worktrees-made-before-the-last-message -->
+  `docker compose up -d` harness registers what the command made and removes it when the session ends. It took all that
+  was made since the session began for the session's own, so one taken up again after weeks could claim a worktree or a
+  container somebody made in between, when it ran such a command once more. Now only what was made after your last
+  message in the session counts (→ [leases and reclamation](docs/concepts.md#leases-and-reclamation)).
+
 - **Five waits in the team test now say what they last saw when they give up.** <!-- test team-waits-say-what-they-saw -->
   Three tests in `rust/tests/team.rs` time out at the same helper — `a_named_service_is_reached_by_named_members_only`
   waiting for the roster, `asks_and_replies_cross_machines_even_without_the_server` waiting for the reply, and

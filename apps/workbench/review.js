@@ -2,7 +2,7 @@ import { attentionMemory, initiative, pathOf, due, commitment, concern, conclusi
 
 // An explicit drill-down is a question. Rendering, scrolling, refresh and
 // automatic selection must never train the view or acknowledge decisions.
-export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,clock,storage}) {
+export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,clock,storage,showChecks}) {
   let engineer,history,question
   function memory() {
     const current=JSON.stringify([board()?.engineer.id,board()?.engineer.home])
@@ -29,8 +29,12 @@ export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,cloc
     if (topic==='outcome') return row.goal || row.progress?.goal || row.attention?.conclusion || claim?.result || row.summary || row.title
     if (row.progress?.evidence?.length) return row.progress.evidence.slice(0,3).join(' · ')
     const proof=(doc?.acceptance?.items || []).filter(i=>i.evidence)
-    if (proof.length) return [doc.acceptance.tree==='same'?tr('当前版本','Current revision'):tr('历史依据，需复核','Recorded, recheck revision'),
-      ' · ',proof.slice(0,3).map(i=>i.evidence).join(' · ')]
+    if (proof.length) {
+      const past=doc.acceptance.tree!=='same' && doc.acceptance.tree!=='recorded'
+      return [past ? tr('旧记录仅供参考。请核对当前版本。','Earlier records only. Check this version.') :
+        tr('按验收项查看说明和运行结果。','See the notes and runs for each check.'),
+        button('view-checks',tr('查看验收项','See checks'),showChecks)]
+    }
     return doc?.compact?.references || claim?.result || row.progress?.source?.generated_at ||
       (row.claim?tr('等待结果','Awaiting result'):tr('打开验收清单核对','Inspect checks'))
   }
@@ -92,7 +96,7 @@ export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,cloc
       rest.length>0 && el('details',{'data-key':'unchanged',class:'dig-deeper'},
         el('summary',{},tr('已看过，承诺未变','Reviewed, unchanged'),' · ',rest.length),rest.map(link))]
   }
-  function lead(row) {
+  function lead(row,lastNote) {
     const when=commitment(row)
     const project=initiative(row)
     return [
@@ -100,7 +104,7 @@ export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,cloc
         project && button('back-project',project,()=>select('project',project)),
         when && el('span',{class:'dim'},tr('承诺交付 ','Delivery '),clock(when))),
       row.escalation?.why && el('p',{class:'bad'},row.escalation.why),
-      row.attention?.conclusion && el('p',{class:'lead-conclusion'},row.attention.conclusion)
+      row.attention?.conclusion && lastNote?.split(' ').slice(1).join(' ')!==row.attention.conclusion && el('p',{class:'lead-conclusion'},row.attention.conclusion)
     ]
   }
   return {memory,questions,overview,lead,reset:()=>{question=null}}

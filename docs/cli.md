@@ -78,7 +78,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task rollout` | What ships and what is not ready, on one page → [engineering basics](fundamentals.md#going-out) |
 | `harness task watch` | Leave a task that comes due when a release should be looked at |
 | `harness clock` | How much time is left, and what that changes |
-| `harness task new` | Start a task: `--due`, `--dod`, `--signer "<who>"` for who signs the `--dod` items off, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--for <audience>` for who reads its reports, `--layer <task\|module\|system\|cross_org\|platform\|company>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact) |
+| `harness task new` | Start a task: `--due`, `--dod`, `--signer "<who>"` for who signs the `--dod` items off, `--check "TEXT :: COMMAND"`, `--urgent`, `--important`, `--from M-n`, `--for <audience>` for who reads its reports, `--layer <task\|module\|system\|cross_org\|platform\|company>`, `--severity <class>` with `--severity-evidence "<fact>"` (a class above the ladder's lowest needs the fact). `--from-session` makes it of a [past session](sessions.md#making-a-task-of-one). |
 | `harness task list` | List tasks by priority |
 | `harness task show` | Show a task |
 | `harness task card` | The requirement on one page: scope, acceptance, decisions, open questions, changes, and what nobody has said yet |
@@ -231,6 +231,12 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 
 | Command | What it does |
 |---|---|
+| `harness session import` | Bring the past sessions of the agent tools on this machine under harness: `--dry-run` says what is there, `--agent` names a tool (repeatable). Safe to repeat → [past sessions](sessions.md) |
+| `harness session list` | This repository's sessions, latest first: `--all`, `--project`, `--agent`, `--limit`; `--automated` adds the ones programs opened |
+| `harness session show` | One session: where it worked, where its transcript is, how to go on with it. `--digest` prints what a model would get of it |
+| `harness session distill` | Have the scribe's model read digests of past sessions and propose what to remember; asks before anything is sent. `--dry-run` sends nothing, `--since` (30d), `--all` for every project, `--keep` remembers without asking again → [what is sent](sessions.md#what-they-are-worth-remembering) |
+| `harness session keep` | What was proposed: list it, keep `K-n` or `all`, `--drop` to turn down; *human*, or `--from M-n` |
+| `harness session forget` | Drop what harness has of a session, never the tool's own file (`--imported`: every session an import added and nobody went on with since); *human* |
 | `harness memory add` | Remember a fact, a preference, a piece of feedback or a pointer |
 | `harness memory auto` | Whether harness writes candidates down by itself (the human switches it) |
 | `harness memory candidates` | What it wrote down and nobody confirmed |
@@ -323,7 +329,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lease add` | Register a process, a path, a container or a worktree a task started; `--env <name>` records the environment it serves (a port or profile name in one environment is not the same as in another) |
 | `harness lease list` | What is held |
 | `harness lease release` | Give one back now |
-| `harness gc` | Give back expired leases, leases of closed tasks, and evidence past retention, delete the files of [writes that were cut off](concepts.md#leases-and-reclamation), say [how much disk, memory and processor](concepts.md#leases-and-reclamation) that was, and name (never touch) the checkout's git worktrees no lease covers; `--dry-run`. `--auto` is what the hooks run: only what is due without anybody asking, and it names nothing |
+| `harness gc` | Give back expired leases, leases of closed tasks, and evidence past retention with the session records whose transcript goes, delete the files of [writes that were cut off](concepts.md#leases-and-reclamation), say [how much disk, memory and processor](concepts.md#leases-and-reclamation) that was, and name (never touch) the checkout's git worktrees no lease covers; `--dry-run`, and `--all` for every project instead of this one. `--auto` is what the hooks run: only what is due without anybody asking, and it names nothing |
 | `harness resource status` | Host capacity, pressure, active command owners, priority and wait queue as JSON |
 | `harness resource run` | Run a foreground command in a shared slot: `--priority interactive\|normal\|low`, `--interactive`, `--parent <id>`, `--task <id>`, `--adaptive`; see [host resources](host-resources.md#operating-p1-2-pressure-priority-and-parent-budget) |
 | `harness resource disk` | Measure managed scratch and optional paths in KiB; only `--apply` removes idle managed scratch |

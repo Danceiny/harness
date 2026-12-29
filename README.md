@@ -310,7 +310,8 @@ curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | 
 
 This downloads and checksum-verifies the binary for your platform (Apple Silicon or Intel Mac,
 x86_64 or arm64 Linux), links `~/.local/bin/harness`, creates an engineer home, wires detected agent
-tools, and runs `harness doctor`.
+tools, and runs `harness doctor`. It also counts the past sessions your agent tools still hold:
+`harness session import` brings them in, to find and resume (→ [past sessions](docs/sessions.md)).
 
 **Try a handoff in two sessions.** In your repository, run `harness init`, restart your agent app and open a new session.
 

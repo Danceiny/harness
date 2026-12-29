@@ -72,7 +72,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness task rollout` | 用一页说明这次发什么、还缺什么 → [工程基本功](fundamentals.zh-CN.md#上线之前) |
 | `harness task watch` | 留下一个任务，到期提醒查看上线效果 |
 | `harness clock` | 还剩多少时间，以及这改变什么 |
-| `harness task new` | 开一个任务：`--due`、`--dod`、`--signer "<谁>"`（由谁签收 `--dod` 项）、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--for <audience>`（谁读它的报告）、`--layer <task\|module\|system\|cross_org\|platform\|company>`、`--severity <class>` 与 `--severity-evidence "<事实>"`（高于阶梯最低级的等级必须给出事实） |
+| `harness task new` | 开一个任务：`--due`、`--dod`、`--signer "<谁>"`（由谁签收 `--dod` 项）、`--check "TEXT :: COMMAND"`、`--urgent`、`--important`、`--from M-n`、`--for <audience>`（谁读它的报告）、`--layer <task\|module\|system\|cross_org\|platform\|company>`、`--severity <class>` 与 `--severity-evidence "<事实>"`（高于阶梯最低级的等级必须给出事实）。`--from-session` 用[过去的会话](sessions.zh-CN.md#转成任务)建任务。 |
 | `harness task list` | 按优先级列出任务 |
 | `harness task show` | 显示一个任务 |
 | `harness task card` | 一页需求卡：范围、验收项、决定、未决疑问、变更，以及还没人说清的内容 |
@@ -225,6 +225,12 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
+| `harness session import` | 把本机各个 Agent 工具里过去的会话收到 harness 名下：`--dry-run` 只看有什么，`--agent` 指定工具（可重复）。可以重复运行 → [过去的会话](sessions.zh-CN.md) |
+| `harness session list` | 本仓库的会话，最近的在前：`--all`、`--project`、`--agent`、`--limit`；`--automated` 加上程序打开的 |
+| `harness session show` | 一个会话：在哪里工作、原文在哪、怎么接着做。`--digest` 显示模型会看到的内容 |
+| `harness session distill` | 让 scribe 角色的模型读过去会话的摘录，提出值得记住的内容；发送前先问。`--dry-run` 什么都不发，`--since`（30d），`--all` 读所有项目，`--keep` 直接记住、不再问 → [发出去什么](sessions.zh-CN.md#提炼出值得记住的) |
+| `harness session keep` | 模型的提议：列出来，留下 `K-n` 或 `all`，`--drop` 不要；由*人*决定，或带 `--from M-n` |
+| `harness session forget` | 删掉 harness 这边的一个会话，工具自己的文件不动（`--imported`：导入时加进来、之后没有接着做过的全部）；由*人*决定 |
 | `harness memory add` | 记住一条事实、偏好、反馈或线索 |
 | `harness memory auto` | harness 是否自己记下候选（由人类开关） |
 | `harness memory candidates` | 记下了、还没确认的内容 |
@@ -317,7 +323,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness lease add` | 登记任务启动的进程、路径、容器或工作树；`--env <name>` 记录它服务的环境（同一端口或 profile 名在不同环境里不是同一个东西） |
 | `harness lease list` | 当前持有什么 |
 | `harness lease release` | 立即归还一个 |
-| `harness gc` | 归还过期租约、已关闭任务的租约以及超过保留期的证据，删除[写到一半被终止](concepts.zh-CN.md#租约与回收)留下的文件，说明[归还了多少磁盘、内存和处理器](concepts.zh-CN.md#租约与回收)，并点名（但不碰）本检出里没有租约覆盖的 git 工作树；`--dry-run`。`--auto` 是 hook 运行的方式：只处理无需请求就已到期的，且不点名任何东西 |
+| `harness gc` | 归还过期租约、已关闭任务的租约以及超过保留期的证据和原文随之删除的会话记录，删除[写到一半被终止](concepts.zh-CN.md#租约与回收)留下的文件，说明[归还了多少磁盘、内存和处理器](concepts.zh-CN.md#租约与回收)，并点名（但不碰）本检出里没有租约覆盖的 git 工作树；`--dry-run`；`--all` 处理所有项目，不加只处理本项目。`--auto` 是 hook 运行的方式：只处理无需请求就已到期的，且不点名任何东西 |
 | `harness resource status` | 以 JSON 显示主机容量、压力、活跃命令持有者、优先级与等待队列 |
 | `harness resource run` | 在共享槽位中运行前台命令：`--priority interactive\|normal\|low`、`--interactive`、`--parent <id>`、`--task <id>`、`--adaptive`；见[主机资源管理](host-resources.zh-CN.md#使用-p1-2压力优先级与父预算) |
 | `harness resource disk` | 统计托管临时目录和可选路径（KiB）；只有 `--apply` 会删除闲置的托管临时目录 |

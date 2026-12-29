@@ -103,12 +103,12 @@ harness lane start <task> ...   # the same in the background
 
 Answer first. Lead with bad news. Add only what helps the reader understand or act. Use plain words.
 Name things first, then add useful IDs in parentheses. Explain IDs. Never guess.
-For formal reports, `harness report --for <audience>` gives a template and `harness report lint <file>` checks a draft.
+Formal reports: `harness report --for <audience>` gives a template, `harness report lint <file>` checks a draft.
 
 ## Memory, learning and Day-1 hygiene
 
 Check facts first. With permission, save personal preferences or pointers via `harness memory add`
-(`harness memory search` recalls them). Record mistakes with `harness lesson add`; repeats use `--same L-n`:
+(recall: `harness memory search`; past sessions: `harness session list`). Mistakes: `harness lesson add`; repeats: `--same L-n`:
 write the rule where the work starts if it was out of sight, else `harness lesson promote L-n --check "<command>"`.
 Guard against bureaucracy and dead rules with `harness retro --hygiene`.
 
@@ -117,4 +117,4 @@ Guard against bureaucracy and dead rules with `harness retro --hygiene`.
 `harness playbook` lists one-page playbooks: priority, leadership, context, business and technical
 architecture, call chains, timeline and root cause, testing, coding, long-term thinking, authorization,
 expression, Definition of Done, token efficiency, the super-agent front desk, time sense, environments.
-Load the one that fits before you start, not all of them.
+Load the one that fits before you start, not all.

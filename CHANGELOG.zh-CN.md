@@ -34,6 +34,11 @@
   `04:00+00:00` 更新，实际却早一小时。现在用 `util::parse_iso` 解析、再用 `util::iso` 写回——
   本项目写时刻的那一种写法——两件事一并解决。
 
+- **git 没有回答时，harness 不再把当前检出认成另一个。** 机器负载过高时，`git` 会超过时限。harness 原来就把目录当成不在任何仓库里，
+  什么也不说，退出码还是 0：`harness lease add` 登记的租约没有任务，`harness done` 接受了放宽后的 `.harness/project.toml`，同一个
+  审批请求被提交两次。现在检出直接从 git 自己的文件里读出来，`ls` 之前的 hook 一次 `git` 也不启动。文件和 `git` 都说不出来时，
+  命令以退出码 1 结束，并说明 `cannot tell which checkout … Nothing was done.`
+
 ## [0.2.17] - 2026-12-29
 - **会驱动 journal 写入的测试现在自己持有 home，不会再去弄红别人。**
   `tools::tests::a_declaration_that_the_machine_lacks…` 建的是裸 `TempDir`，而那会让 `HARNESS_HOME`

@@ -68,6 +68,14 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
     exit 0
 fi
 
+# Only the repository gate may reuse a prior unit-test pass. A direct
+# invocation always runs the full suite unless this mode is explicit.
+case ${1:-} in
+    --integration) scope=integration ;;
+    '') scope=all ;;
+    *) echo "unknown test selection: $1" >&2; exit 2 ;;
+esac
+
 cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-rust-test.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
@@ -124,7 +132,9 @@ awk -v n="$shards" -v dir="$dir" '{ print > (dir "/unit-" (NR % n + 1) ".names")
         name=$(basename "$file" .rs)
         case " $slow " in *" $name "*) ;; *) echo "$name" ;; esac
     done
-    for file in "$dir"/unit-*.names; do basename "$file" .names; done
+    if [ "$scope" = all ]; then
+        for file in "$dir"/unit-*.names; do basename "$file" .names; done
+    fi
     echo fmt
     echo rest
 } >"$dir/parts"
@@ -137,6 +147,12 @@ while read -r name; do
     printf '\n==== %s ====\n' "$name"
     cat "$dir/$name.log" 2>/dev/null || echo "it did not run"
 done <"$dir/parts"
+
+if [ "$scope" = integration ]; then
+    printf 'integration targets, formatter and other workspace packages: %s failed\n' "$failed"
+    [ "$failed" = 0 ]
+    exit
+fi
 
 # Passed, failed and ignored, over the shards. A test that runs the test binary again prints a result
 # line of its own; the last one is the shard's.

@@ -21,6 +21,14 @@ reads = ["**"]
 [[gates.part]]
 id = "code"
 run = "make verify"
+reads = ["**", "!docs/**", "!*.md", "!rust/tests/*.rs"]
+
+# A top-level integration target is not compiled into the library unit tests.
+# Keep fixtures, nested helpers, and golden data in the unit inputs. Run all
+# integration targets together: some inspect other tests' source at runtime.
+[[gates.part]]
+id = "integration"
+run = "sh scripts/rust-test.sh --integration"
 reads = ["**", "!docs/**", "!*.md"]
 
 # Extra Definition-of-Done items for every task in this repository.

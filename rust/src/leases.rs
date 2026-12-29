@@ -8,7 +8,6 @@
 //!
 //! The rule that keeps this safe on a shared machine: harness only ever reclaims
 //! what *this engineer* leased. It never goes looking for things to delete.
-use std::cell::LazyCell;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -18,6 +17,7 @@ use serde_json::{Map, Value};
 use crate::bail;
 use crate::config;
 use crate::evidence::{self, CommandSpec};
+use crate::footprint;
 use crate::journal;
 use crate::lineage;
 use crate::paths::{self, Project};
@@ -577,23 +577,17 @@ fn may_delete(lease: &Lease, path: &Path) -> String {
     "it is outside the workspace, the harness home and the temp directories".to_string()
 }
 
-/// What runs this command, and what ended the look at it. On macOS each step up is a `ps`.
-type Above = LazyCell<(Vec<(u32, String, String)>, lineage::Stop)>;
-
-fn above() -> Above {
-    LazyCell::new(|| lineage::walk(None, lineage::describe))
-}
-
 /// Why harness signals this process under no identity, root's included; None when it may.
 fn never_signalled(pid: u32) -> Option<String> {
-    spared(pid, &above())
+    spared(pid, || lineage::walk(None, lineage::describe))
 }
 
-fn spared(pid: u32, above: &Above) -> Option<String> {
+/// `above` finds what runs this command, and says what ended the look at it.
+fn spared(pid: u32, above: impl FnOnce() -> (Vec<(u32, String, String)>, lineage::Stop)) -> Option<String> {
     if pid <= 1 {
         return Some(format!("not allowed to signal pid {pid}"));
     }
-    let (above, stop) = &**above;
+    let (above, stop) = above();
     if pid == std::process::id() || above.iter().any(|one| one.0 == pid) {
         return Some(format!("pid {pid} runs this command; left alone"));
     }
@@ -904,15 +898,19 @@ pub(crate) fn denied(pid: u32) -> bool {
 
 /// Why [`release`] would keep each of these, as far as that shows without trying; None for one it would give
 /// back. What a cleanup command does shows only when it runs.
+///
+/// It is asked before every dry run, so it must not take seconds on a busy machine: what runs this command is read
+/// from the system, where a release on macOS starts `ps` twice for each step up, and several worktrees are looked
+/// at side by side, because each look starts git two or three times.
 pub fn refusals(due: &[Due]) -> Vec<Option<String>> {
-    let above = above();
+    let above = || lineage::walk(None, |pid| Some((footprint::parent(pid)?, String::new(), String::new())));
     let refusal = |(lease, info, _): &Due| {
         let path = Path::new(&lease.reference);
         match lease.kind.as_str() {
             _ if !lease.cleanup.is_empty() || !info.alive => None,
             "process" => {
                 let pid = lease.reference.parse().unwrap_or(0);
-                spared(pid, &above).or_else(|| denied(pid).then(|| format!("not allowed to signal pid {pid}")))
+                spared(pid, above).or_else(|| denied(pid).then(|| format!("not allowed to signal pid {pid}")))
             }
             "path" => path_stays(lease, path),
             "worktree" => worktree_stays(path),
@@ -920,7 +918,14 @@ pub fn refusals(due: &[Due]) -> Vec<Option<String>> {
             _ => Some(NOTHING_TO_RUN.to_string()),
         }
     };
-    due.iter().map(refusal).collect()
+    let mut out = Vec::new();
+    for some in due.chunks(8) {
+        std::thread::scope(|scope| {
+            let asked: Vec<_> = some.iter().map(|one| scope.spawn(move || refusal(one))).collect();
+            out.extend(asked.into_iter().map(|one| one.join().expect("a look at a lease does not panic")));
+        });
+    }
+    out
 }
 
 /// Give one lease back. Returns (released?, what happened, bytes freed on the disk).
@@ -1613,6 +1618,32 @@ mod tests {
             assert_eq!(ok, why.is_none(), "{} {}: {message}", lease.kind, lease.reference);
             assert!(ok || why.as_ref() == Some(&message), "{why:?} before, then {message}");
         }
+    }
+
+    /// A busy machine takes a tenth of a second and more to start one `ps`, and a step up took two.
+    #[test]
+    fn what_would_be_refused_is_known_without_starting_ps() {
+        let (home, _repo, _project) = sandbox("leases-refusals-ps-");
+        let sleeper = Sleeper::start();
+        // SAFETY: asks for this process's parent.
+        let parent = unsafe { libc::getppid() } as u32;
+        let lease = |pid: u32| {
+            let lease = Lease { kind: "process".into(), reference: pid.to_string(), ..Lease::default() };
+            (lease, LeaseInfo { alive: true, ..LeaseInfo::default() }, String::new())
+        };
+        let due = [lease(sleeper.pid()), lease(parent), lease(1)];
+        let saved_path = std::env::var_os("PATH");
+        std::env::set_var("PATH", home.dir.path());
+        let refused = refusals(&due);
+        match saved_path {
+            Some(path) => std::env::set_var("PATH", path),
+            None => std::env::remove_var("PATH"),
+        }
+        let kept = |why: String| Some(why);
+        assert_eq!(
+            refused,
+            [None, kept(format!("pid {parent} runs this command; left alone")), kept("not allowed to signal pid 1".into())]
+        );
     }
 
     /// Only asked, never signalled.

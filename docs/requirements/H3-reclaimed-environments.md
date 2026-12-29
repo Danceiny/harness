@@ -186,7 +186,9 @@ On 2026-12-29, on macOS 27.4 with 14 cores at load 36, `harness gc` stopped proc
 that wrote 1,200 MB and three forks that read it and wrote 150 MB each, 1,650 MB in all, came back as `1.6 GB of
 memory`; their RSS adds up to 4.7 GB. Three busy loops came back as 2.9 to 3.0 cores; by the processor time `ps` showed
 for the three seconds before, they were 2.8 to 2.9. Measuring added 0.49 s to a `gc` that needed 8 to 29 s to stop a
-family of 21 processes, and 0.44 s of that is the wait between the two looks. The golden cases had found a sum for a
+family of 21 processes, and 0.44 s of that is the wait between the two looks. `--dry-run` was as quick as before for
+that family (medians 0.96 s and 1.15 s, 18 runs each in turn). With six worktrees it took half a second more (0.83 s and
+0.28 s, 38 runs each), because it now looks which of them hold uncommitted work. The golden cases had found a sum for a
 process that was kept: everything runs below process 1, and something else had ended just then. Now a process that may
 not be stopped counts for nothing. On Linux only the tests were run, by the hosted checks, no staged scene.
 

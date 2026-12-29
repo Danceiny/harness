@@ -281,6 +281,11 @@ impl Reading {
     }
 }
 
+/// The process that started this one, or has taken it over since.
+pub fn parent(pid: u32) -> Option<u32> {
+    system::seen(pid).map(|one| one.parent)
+}
+
 /// How much of the memory of this machine is in use, in percent.
 pub fn machine() -> Option<f64> {
     system::machine()

@@ -3946,7 +3946,8 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     if let Some(project) = project.as_ref().filter(|_| !args.flag("dry_run")) {
         audit::trim(project);
     }
-    // Cores take two looks at the processes. Finding out what is due takes time, and that goes between the two.
+    // Cores take two looks at the processes. Finding out what is due, and what would be refused, takes time, and
+    // that goes between the two.
     let processes = leases::all_leases(project.as_ref(), &task)?.iter().any(|lease| lease.kind == "process");
     let meter = processes.then(Meter::begin);
     let due = leases::due(project.as_ref(), &task, args.flag("release_all"))?;
@@ -3983,11 +3984,12 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     }
     let running: Vec<u32> = due.iter().filter_map(running_pid).collect();
+    let refused = if args.flag("dry_run") { leases::refusals(&due) } else { Vec::new() };
     let used = meter.filter(|_| !running.is_empty()).map(|meter| meter.read(&running));
     let mut freed = Tally::default();
     let mut failures = 0;
     if args.flag("dry_run") {
-        freed += would_release(&due, used.as_ref());
+        freed += would_release(&due, refused, used.as_ref());
     }
     for one in due.iter().filter(|_| !args.flag("dry_run")) {
         let lease = &one.0;
@@ -4072,13 +4074,13 @@ fn running_pid((lease, info, _): &Due) -> Option<u32> {
     (lease.kind == "process" && info.alive).then(|| lease.reference.parse().ok()).flatten()
 }
 
-/// The dry run: a line for each lease that is due, and what would be given back. The release refuses some; its
-/// own checks are made here too, or the sum would hold what stays.
-fn would_release(due: &[Due], used: Option<&Reading>) -> Tally {
+/// The dry run: a line for each lease that is due, and what would be given back. What the release would refuse
+/// is not in the sum.
+fn would_release(due: &[Due], refused: Vec<Option<String>>, used: Option<&Reading>) -> Tally {
     let mut pids = BTreeSet::new();
     let mut paths = BTreeMap::new();
     let mut out = Tally::default();
-    for (one, stays) in due.iter().zip(leases::refusals(due)) {
+    for (one, stays) in due.iter().zip(refused) {
         let (lease, info, reason) = one;
         if let Some(why) = stays {
             say(&format!("would keep {} {} {}: {}", lease.id, lease.kind, lease.reference, why));

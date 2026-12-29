@@ -715,7 +715,8 @@ when = ["mine*"]
         assert_eq!(world.files(), ["mine-1", "mine-2"]);
     }
 
-    /// The branch is put on the default branch, once after its squash and once before it.
+    /// The branch is put on the default branch: once after its squash, when the checkout has pulled that before,
+    /// and once before it.
     #[test]
     fn a_squashed_branch_that_starts_afresh_still_counts() {
         let world = World::new("own-squash-reset-");
@@ -723,6 +724,10 @@ when = ["mine*"]
         git(&world.here, "commit -q --amend -m again");
         world.squash("feat");
         commit(&world.main, "theirs-1");
+        let start = &world.task.base;
+        git(&world.here, &format!("switch -q -c pulled {start}"));
+        git(&world.here, "merge -q --ff-only main");
+        git(&world.here, "switch -q feat");
         git(&world.here, "reset -q --hard main");
         commit(&world.here, "mine-2");
         git(&world.here, "branch kept");

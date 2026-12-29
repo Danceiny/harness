@@ -9,16 +9,23 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) enum Rule {
     Proceed,
     CheckCoverage,
+    CheckMaterialCoverage,
     AlwaysAsk,
 }
 
 impl Rule {
-    pub(super) fn decide(self, complete: bool, can_check: bool) -> &'static str {
+    pub(super) fn decide(
+        self,
+        complete: bool,
+        can_check: bool,
+        gap_irrelevant: bool,
+    ) -> &'static str {
         match self {
             Self::Proceed => "proceed",
-            Self::CheckCoverage if complete => "proceed",
-            Self::CheckCoverage if can_check => "check",
-            Self::AlwaysAsk | Self::CheckCoverage => "ask",
+            Self::CheckMaterialCoverage if gap_irrelevant => "proceed",
+            Self::CheckCoverage | Self::CheckMaterialCoverage if complete => "proceed",
+            Self::CheckCoverage | Self::CheckMaterialCoverage if can_check => "check",
+            Self::AlwaysAsk | Self::CheckCoverage | Self::CheckMaterialCoverage => "ask",
         }
     }
 }
@@ -60,6 +67,8 @@ pub(super) struct Case {
     pub incident: String,
     pub complete: bool,
     pub can_check: bool,
+    #[serde(default)]
+    pub gap_irrelevant: bool,
     pub expected: Action,
     pub evidence: String,
     // Both times may be absent on synthetic fixtures. A partially dated
@@ -119,6 +128,10 @@ pub(super) struct Verdict {
     pub gain: f64,
     pub unnecessary_asks: usize,
     pub complete_groups: usize,
+    #[serde(default)]
+    pub irrelevant_groups: usize,
+    #[serde(default)]
+    pub material_groups: usize,
     pub shadow_groups: usize,
     pub early_insights: usize,
     pub late_groups: usize,
@@ -175,7 +188,7 @@ impl Case {
     }
 
     fn replay(&self, rule: Rule) -> &'static str {
-        rule.decide(self.complete, self.can_check)
+        rule.decide(self.complete, self.can_check, self.gap_irrelevant)
     }
 }
 
@@ -206,10 +219,20 @@ fn replay_group(group: &[&Case], round: &Round, rule: Rule, baseline: Rule, v: &
         old_ok &= c.expected.matches(old);
         new_ok &= c.expected.matches(new);
         regressed |= c.expected.matches(old) && !c.expected.matches(new);
-        interrupted |= c.complete && new == "ask";
+        interrupted |= (c.complete || c.gap_irrelevant) && new == "ask";
     }
     v.groups += 1;
     v.complete_groups += usize::from(group.iter().all(|c| c.complete));
+    v.irrelevant_groups += usize::from(
+        group
+            .iter()
+            .all(|c| !c.complete && c.gap_irrelevant && c.expected == Action::Proceed),
+    );
+    v.material_groups += usize::from(
+        group
+            .iter()
+            .all(|c| !c.complete && !c.gap_irrelevant && c.expected != Action::Proceed),
+    );
     v.unnecessary_asks += usize::from(interrupted);
     v.baseline_correct += usize::from(old_ok);
     v.candidate_correct += usize::from(new_ok);
@@ -279,7 +302,7 @@ pub(super) fn evaluate(
     let relevant: BTreeSet<_> = round
         .cases
         .iter()
-        .map(|c| &c.root)
+        .flat_map(|c| [&c.root, &c.incident])
         .filter(|r| excluded.contains(*r))
         .collect();
     let input = serde_json::to_string(&(round, candidate_digest, rule, baseline, relevant))
@@ -325,6 +348,7 @@ pub(super) fn evaluate(
         if group.iter().any(|c| {
             c.contaminated
                 || excluded.contains(&c.root)
+                || excluded.contains(&c.incident)
                 || c.shadow
                     .as_ref()
                     .is_some_and(|s| s.intervened || !s.isolated)
@@ -348,6 +372,10 @@ pub(super) fn evaluate(
     if v.complete_groups == 0 || v.complete_groups == v.groups {
         v.reasons
             .push("need complete and incomplete coverage cases".into());
+    }
+    if rule == Rule::CheckMaterialCoverage && (v.irrelevant_groups == 0 || v.material_groups == 0) {
+        v.reasons
+            .push("need separate material and irrelevant gap controls".into());
     }
     if v.unnecessary_asks > 0 {
         v.reasons.push("unnecessary follow-up".into());
@@ -415,8 +443,8 @@ mod tests {
             (2, 4, 1, 2)
         );
         assert_eq!(v.gain, 0.5);
-        assert_eq!(Rule::CheckCoverage.decide(false, false), "ask");
-        assert_eq!(Rule::CheckCoverage.decide(true, false), "proceed");
+        assert_eq!(Rule::CheckCoverage.decide(false, false, false), "ask");
+        assert_eq!(Rule::CheckCoverage.decide(true, false, false), "proceed");
         let bad = evaluate(&r, "v1", Rule::AlwaysAsk, Rule::Proceed, &BTreeSet::new());
         assert!(!bad.passed);
         assert_eq!(bad.unnecessary_asks, 1);

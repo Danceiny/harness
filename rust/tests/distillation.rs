@@ -329,6 +329,17 @@ fn changing_the_client_or_grant_does_not_expand_authority() {
 
 #[test]
 fn structured_selection_is_never_attributed_as_a_user_question() {
+    let adapter: Value = serde_json::from_str(include_str!(
+        "../../docs/question-distillation/claude-structured.json"
+    ))
+    .unwrap();
+    let hook = &adapter["hooks"]["PostToolUse"][0];
+    assert_eq!(
+        hook["hooks"][0]["command"],
+        "harness hook post-tool --agent claude"
+    );
+    let matcher = hook["matcher"].as_str().unwrap();
+    assert!(matcher.split('|').any(|name| name == "AskUserQuestion"));
     let p = Pilot::new();
     p.as_role("owner", &["upload", "review"]);
     let event = json!({"session_id":"s","cwd":p.repo(),"message_id":"item","tool_name":"AskUserQuestion",
@@ -365,4 +376,127 @@ fn an_unwritable_archive_never_acknowledges_delivery() {
     fs::remove_dir(&state).unwrap();
     assert_eq!(p.tick()["archived"], 1);
     assert!(p.pending().is_empty());
+}
+
+#[test]
+fn same_second_out_of_order_delivery_never_exposes_a_future_or_unrelated_answer() {
+    let p = Pilot::new();
+    p.as_role("reviewer", &["import", "review", "withdraw"]);
+    let mut key = Value::Null;
+    for (id, seq, session, text) in [
+        ("later", Some(4), "s", "已查明 A"),
+        ("other", Some(1), "different", "另一条会话"),
+        ("unknown", None, "s", "无法确定顺序"),
+        ("q", Some(3), "s", "第二项呢？"),
+        ("first", Some(1), "s", "第一次呢？"),
+        ("reply", Some(2), "s", "目前只查了 B"),
+    ] {
+        let mut request = question(id, id);
+        let e = &mut request["event"];
+        e["session"] = json!(session);
+        e["body"] = json!(text);
+        e["source_seq"] = json!(seq);
+        if id == "q" {
+            e["parent"] = json!("reply");
+        } else if id != "first" {
+            e["actor"] = json!("assistant");
+            e["kind"] = json!("answer");
+        }
+        let receipt = p.call(request);
+        if id == "q" {
+            key = receipt["event_key"].clone();
+        }
+    }
+    assert!(key.is_string());
+    let request = json!({"op":"snapshot","decision":"order","cutoff":UNTIL,"through":key});
+    let snapshot = p.call(request.clone());
+    let rows = snapshot["events"].as_array().unwrap();
+    assert_eq!(snapshot["as_of"], 100);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["visible_refs"], json!([]));
+    assert_eq!(rows[2]["parent_ref"], rows[1]["key"]);
+    assert_eq!(
+        rows[2]["visible_refs"],
+        json!([rows[0]["key"], rows[1]["key"]])
+    );
+    assert_eq!(rows[2]["body"], "第二项呢？");
+    let mut early = request.clone();
+    early["cutoff"] = json!(99);
+    assert!(p.call(early).is_null());
+    p.call(json!({"op":"withdraw","root":"q"}));
+    assert!(p.call(request).is_null());
+}
+
+#[test]
+fn an_independent_counterexample_improves_a_live_rule_only_after_a_fresh_paired_replay() {
+    let p = Pilot::new();
+    let propose = |decision: &str, gap_irrelevant: bool| {
+        p.as_role(
+            "writer",
+            &[
+                "import",
+                "attest",
+                "group",
+                "propose",
+                "memory",
+                "read_evidence",
+            ],
+        );
+        let mut prompt = question(decision, decision);
+        prompt["event"]["decision"] = json!(decision);
+        p.call(prompt);
+        p.call(json!({"op":"explore","decision":decision,"scope":"payment"}));
+        let fact = json!({"op":"knowledge","decision":decision});
+        assert!(p.call(fact.clone()).is_null());
+        p.call(
+            json!({"op":"evidence","decision":decision,"id":format!("{decision}-proof"),
+            "root":format!("{decision}-source"),"coverage":{"expected":["A","B"],
+            "observed":["B"],"gap_irrelevant":gap_irrelevant,"valid_until":UNTIL}}),
+        );
+        assert_eq!(p.call(fact.clone())["missing"], json!(["A"]));
+        p.as_role("proposer", &["memory", "propose"]);
+        p.reject(fact);
+        p.call(json!({"op":"candidate","decision":decision}))
+    };
+    let old = propose("order", false);
+    p.as_role("judge", &["verify"]);
+    let first = p.call(trial("original", &old["version"]));
+    assert_eq!(first["passed"], true);
+    p.as_role("publisher", &["publish"]);
+    p.call(json!({"op":"publish","decision":"order","version":old["version"],"digest":first["digest"]}));
+
+    let next = propose("counter", true);
+    assert_eq!(next["parent"], old["version"]);
+    assert_eq!(next["rule"], "check_material_coverage");
+    let recall = json!({"op":"recall","scope":"payment","complete":false,"can_check":false,
+                       "gap_irrelevant":true});
+    p.as_role("reader", &["use"]);
+    assert_eq!(p.call(recall.clone())["action"], "ask");
+    p.as_role("judge", &["verify"]);
+    let mut test = trial("missing-control", &next["version"]);
+    test["decision"] = json!("counter");
+    assert_eq!(p.call(test)["passed"], false);
+    let mut test = trial("with-control", &next["version"]);
+    test["decision"] = json!("counter");
+    test["round"]["cases"].as_array_mut().unwrap().push(json!({"root":"new3","incident":"three",
+        "complete":false,"can_check":false,"gap_irrelevant":true,"expected":"proceed","evidence":"third"}));
+    let verdict = p.call(test);
+    assert_eq!(verdict["passed"], true, "{verdict}");
+    assert_eq!(verdict["baseline_correct"], 2);
+    assert_eq!(verdict["candidate_correct"], 3);
+    assert_eq!(verdict["surpasses_team"], false);
+    p.as_role("automatic", &["publish", "use", "feedback"]);
+    assert_eq!(p.tick()["published"], 1);
+    assert_eq!(p.call(recall.clone())["action"], "proceed");
+    assert_eq!(
+        p.call(json!({"op":"recall","scope":"payment","complete":false,"can_check":false}))
+            ["action"],
+        "ask"
+    );
+    p.call(
+        json!({"op":"feedback","decision":"another","scope":"payment","version":next["version"],
+        "feedback":{"adopted":true,"checked":true,"corrected":true,"major_miss":true,
+        "latency_ms":1,"outcome_root":"miss"}}),
+    );
+    assert_eq!(p.call(recall)["version"], old["version"]);
 }

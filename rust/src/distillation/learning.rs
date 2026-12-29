@@ -12,6 +12,10 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) struct Coverage {
     pub(super) expected: Vec<String>,
     pub(super) observed: Vec<String>,
+    /// An independent verifier attests that resolving this missing item
+    /// would not change the decision. Omission is conservative.
+    #[serde(default)]
+    pub(super) gap_irrelevant: bool,
     pub(super) valid_until: i64,
 }
 
@@ -64,6 +68,8 @@ struct Observation {
     root: String,
     expected: BTreeSet<String>,
     observed: BTreeSet<String>,
+    #[serde(default)]
+    gap_irrelevant: bool,
     valid_until: i64,
     available_at: i64,
 }
@@ -129,7 +135,11 @@ fn checked_set(ids: Vec<String>) -> Result<BTreeSet<String>, String> {
 impl Task {
     fn fact_version(&self, now: i64) -> Option<String> {
         match self.finding(now) {
-            Finding::Supported { record, .. } => Some(key((&record.expected, &record.observed))),
+            Finding::Supported { record, .. } => Some(key((
+                &record.expected,
+                &record.observed,
+                record.gap_irrelevant,
+            ))),
             _ => None,
         }
     }
@@ -152,7 +162,10 @@ impl Task {
             return Finding::Unknown;
         };
         if available.iter().any(|(_, record)| {
-            record.expected != largest.expected || !record.observed.is_subset(&largest.observed)
+            record.expected != largest.expected
+                || !record.observed.is_subset(&largest.observed)
+                || (record.observed == largest.observed
+                    && record.gap_irrelevant != largest.gap_irrelevant)
         }) {
             return Finding::Conflict;
         }
@@ -257,7 +270,11 @@ impl Library {
         self.check_input(scope, decision, root, event)?;
         let expected = checked_set(evidence.expected)?;
         let observed = checked_set(evidence.observed)?;
-        if evidence.valid_until <= now || expected.is_empty() || !observed.is_subset(&expected) {
+        if evidence.valid_until <= now
+            || expected.is_empty()
+            || !observed.is_subset(&expected)
+            || (evidence.gap_irrelevant && expected == observed)
+        {
             return Err("expired or inconsistent coverage evidence".into());
         }
         let task_id = key((scope, decision));
@@ -267,6 +284,7 @@ impl Library {
             root: root.into(),
             expected,
             observed,
+            gap_irrelevant: evidence.gap_irrelevant,
             valid_until: evidence.valid_until,
             available_at: previous.map_or(now, |old| old.available_at),
         };
@@ -311,6 +329,27 @@ impl Library {
         json!({"questions": questions, "status": status, "version": version})
     }
 
+    /// Return only the supported version, scoped to this decision. A
+    /// question and a conflicting pair of receipts both yield no fact.
+    pub(super) fn knowledge(&self, scope: &str, decision: &str, now: i64) -> Option<Value> {
+        let task = self.tasks.get(&key((scope, decision)))?;
+        let Finding::Supported {
+            version,
+            record,
+            valid_until,
+            ..
+        } = task.finding(now)
+        else {
+            return None;
+        };
+        let missing: Vec<_> = record.expected.difference(&record.observed).collect();
+        Some(
+            json!({"version":version, "scope":scope, "decision":decision,
+                    "observed":record.observed, "missing":missing, "valid_until":valid_until,
+                    "gap_irrelevant":record.gap_irrelevant}),
+        )
+    }
+
     pub(super) fn candidate(&self, scope: &str, decision: &str, now: i64) -> Option<Candidate> {
         let id = key((scope, decision));
         let task = self.tasks.get(&id)?;
@@ -319,6 +358,7 @@ impl Library {
         }
         let Finding::Supported {
             version: fact,
+            record,
             mut roots,
             valid_until,
             ..
@@ -332,7 +372,13 @@ impl Library {
         }
         let parent = self.active(scope, now).map(|active| active.version);
         let generation = self.heads.get(scope).map_or(0, |head| head.generation);
-        let rule = Rule::CheckCoverage;
+        // A verified counterexample changes the proposed behavior. The
+        // parent keeps serving until the new branch wins a separate replay.
+        let rule = if record.gap_irrelevant {
+            Rule::CheckMaterialCoverage
+        } else {
+            Rule::CheckCoverage
+        };
         let version = key((
             "coverage-advice-v1",
             id,
@@ -367,7 +413,10 @@ impl Library {
                     &release.evaluation,
                     &release.evaluation_roots,
                 ))
-            || candidate.rule != Rule::CheckCoverage
+            || !matches!(
+                candidate.rule,
+                Rule::CheckCoverage | Rule::CheckMaterialCoverage
+            )
             || candidate.version != version
             || now >= candidate.valid_until
             || candidate.roots.iter().any(|r| self.withdrawn.contains(r))
@@ -441,11 +490,12 @@ impl Library {
         scope: &str,
         complete: bool,
         can_check: bool,
+        gap_irrelevant: bool,
         now: i64,
     ) -> Option<Value> {
         let candidate = self.active(scope, now)?;
         Some(
-            json!({"version": candidate.version, "action": candidate.rule.decide(complete, can_check)}),
+            json!({"version": candidate.version, "action": candidate.rule.decide(complete, can_check, gap_irrelevant)}),
         )
     }
 

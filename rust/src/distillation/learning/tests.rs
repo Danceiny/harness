@@ -8,6 +8,7 @@ fn evidence(items: &[&str], until: i64) -> Coverage {
     Coverage {
         expected: ITEMS.map(str::to_string).to_vec(),
         observed: items.iter().map(|item| item.to_string()).collect(),
+        gap_irrelevant: false,
         valid_until: until,
     }
 }
@@ -60,7 +61,7 @@ fn a07_repeated_challenges_do_not_establish_a_fact_and_counterevidence_suspends_
     lib.evidence(SCOPE, TASK, "counter", "e2", evidence(&ITEMS[..1], 10), 2)
         .unwrap();
     assert_eq!(lib.memory(SCOPE, TASK, 2)["status"], "conflict");
-    assert!(lib.recall(SCOPE, false, true, 2).is_none());
+    assert!(lib.recall(SCOPE, false, true, false, 2).is_none());
     assert!(lib.candidate(SCOPE, TASK, 2).is_none());
 }
 
@@ -83,7 +84,7 @@ fn a08_complete_evidence_replaces_partial_coverage_only_in_the_original_decision
     assert_eq!(lib.memory(SCOPE, TASK, 10)["status"], "pending");
     let draft = lib.candidate(SCOPE, TASK, 2).unwrap();
     assert_eq!(draft.roots, ["ledger", "q"]);
-    assert!(lib.recall(SCOPE, false, true, 2).is_none());
+    assert!(lib.recall(SCOPE, false, true, false, 2).is_none());
     lib.publish(SCOPE, TASK, &draft.version, "round", &["case".into()], 2)
         .unwrap();
     for (complete, can_check, action) in [
@@ -92,12 +93,12 @@ fn a08_complete_evidence_replaces_partial_coverage_only_in_the_original_decision
         (false, false, "ask"),
     ] {
         assert_eq!(
-            lib.recall(SCOPE, complete, can_check, 2).unwrap(),
+            lib.recall(SCOPE, complete, can_check, false, 2).unwrap(),
             json!({"version":draft.version,"action":action})
         );
     }
-    assert!(lib.recall("other", false, false, 2).is_none());
-    assert!(lib.recall(SCOPE, false, false, 10).is_none());
+    assert!(lib.recall("other", false, false, false, 2).is_none());
+    assert!(lib.recall(SCOPE, false, false, false, 10).is_none());
     assert!(!serde_json::to_string(&lib)
         .unwrap()
         .contains("private-item"));
@@ -224,7 +225,7 @@ fn a12_rebuild_depends_only_on_independent_sources_and_new_cases() {
     .unwrap();
     assert_eq!(lib.active(SCOPE, 3).unwrap().version, new.version);
     assert_eq!(lib.revoke("fresh2"), 1);
-    assert!(lib.recall(SCOPE, false, true, 3).is_none());
+    assert!(lib.recall(SCOPE, false, true, false, 3).is_none());
 }
 
 #[test]
@@ -244,7 +245,7 @@ fn a14_major_miss_with_an_expired_fallback_disables_recall_and_keeps_the_reason(
         lib.feedback(SCOPE, "real", &version, feedback.clone(), 5)
             .unwrap();
     }
-    assert!(lib.recall(SCOPE, false, true, 5).is_none());
+    assert!(lib.recall(SCOPE, false, true, false, 5).is_none());
     assert_eq!(lib.uses.len(), 1);
     assert!(matches!(
         lib.releases[&version].retired,

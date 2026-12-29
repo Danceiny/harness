@@ -69,3 +69,18 @@ Read the version with `candidate`. A verifier submits that version, the decision
 ```
 
 The assistant should recommend checking the missing records. With complete evidence it should proceed. It should ask only if it cannot verify a material gap itself. Question detection uses inspectable language cues. Open-domain semantic learning, automated extractor changes, live shadow sampling and organizing expert comparisons remain on the [roadmap](rollout.md).
+
+## Check individual questions and a second improvement
+
+Run these commands at the repository root with the debug binary built. The first invocation of the [test driver](../../tests/distillation-live.py) checks exact byte ranges against synthetic labels. It reports counts and 95% Wilson intervals by language, length, punctuation and channel. These regression fixtures cannot establish team performance. The second invocation requires Claude Code and sandbox-exec on macOS. It starts the actual client in a temporary home with scripted responses over loopback. It checks two turns for wording, order, authorship and both historical snapshots.
+
+```sh
+python3 tests/distillation-live.py --quality
+python3 tests/distillation-live.py
+```
+
+An authorized Claude Code pilot can add the [supplemental hook](claude-structured.json) to the project hook settings for structured answers. Preserve other entries and avoid duplicate subscriptions. The default installation leaves this channel off. The same hook also invokes standard inbox handling. A combined answer alone cannot establish authorship of free text.
+
+- Pass a user event key in the optional `through` field of `snapshot`. Only currently authorized material visible at that event is returned. Within a second, ordering uses a sequence from the same source or local observation times. Ambiguous peers stay out of earlier evidence. An inaccessible, withdrawn or future anchor yields null.
+- `knowledge` requires `memory`, `read_evidence` and access to the relevant origins. Supply a `decision` to get the current fact version, observed and missing items, scope and expiry. A question alone, conflicting receipts or expired evidence yield null.
+- For a second iteration, supply an independently verified counterexample in another decision in the same scope. Set `gap_irrelevant` in `coverage` when the missing item cannot change the decision. This proposes a rule that proceeds under that condition. Evaluation cases, shadow seals and recall also take this feature as known at decision time. It defaults to false. A fresh replay must contain independent controls for complete evidence, a material gap and an irrelevant gap. The parent keeps serving if any control is absent. A major miss triggers recovery. An expired predecessor stays disabled.

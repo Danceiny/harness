@@ -135,6 +135,9 @@ pub(crate) fn capture(
         } else {
             util::digest(&json!([scope, task]).to_string(), 40)
         };
+        let observed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
         let mut event = Event {
             host: host.into(),
             source_scope: scope.clone(),
@@ -151,7 +154,9 @@ pub(crate) fn capture(
             decision,
             root,
             policy_rev: c.revision.clone(),
-            observed_at: store::now(),
+            observed_at: observed.as_secs() as i64,
+            observed_nanos: Some(observed.subsec_nanos()),
+            source_seq: payload.get("source_seq").and_then(Value::as_u64),
             session: session.into(),
             task: task.clone(),
             turn: field(payload, "turn_id").into(),

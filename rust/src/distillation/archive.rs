@@ -37,6 +37,8 @@ pub(super) struct Event {
     pub occurred_at: Option<i64>,
     pub available_at: Option<i64>,
     pub source_seq: Option<u64>,
+    /// Subsecond local observation only. Never manufacture a host sequence.
+    pub observed_nanos: Option<u32>,
     /// Byte offset in the source, present only for authorized fragments.
     pub source_start: Option<usize>,
 }
@@ -131,6 +133,30 @@ struct Entry {
 }
 
 impl Entry {
+    // A delayed uploader sees receipt order, not conversation order. If
+    // the host supplies no ordering within a second, omit ambiguous peers.
+    fn known_before(&self, question: &Self) -> bool {
+        let (a, b) = (&self.event, &question.event);
+        if !self.same_context(question) {
+            // Verifier evidence is scoped explicitly to the decision.
+            return a.kind == "evidence"
+                && a.actor == "verifier"
+                && a.decision == b.decision
+                && a.visible_at() < b.visible_at();
+        }
+        if a.visible_at() != b.visible_at() {
+            return a.visible_at() < b.visible_at();
+        }
+        if let (Some(x), Some(y)) = (a.source_seq, b.source_seq) {
+            return x < y;
+        }
+        a.source_seq.is_none()
+            && b.source_seq.is_none()
+            && a.visible_at() == a.observed_at
+            && b.visible_at() == b.observed_at
+            && matches!((a.observed_nanos, b.observed_nanos), (Some(x), Some(y)) if x < y)
+    }
+
     fn same_context(&self, other: &Self) -> bool {
         let (a, b) = (&self.event, &other.event);
         a.task == b.task
@@ -194,6 +220,9 @@ impl Archive {
         .any(|v| v.trim().is_empty())
         {
             return Err("incomplete event identity".into());
+        }
+        if event.observed_nanos.is_some_and(|n| n >= 1_000_000_000) {
+            return Err("invalid observation time".into());
         }
         let source = event.source();
         if self.blocked(&event.root) || self.retired.contains(&source) {
@@ -294,15 +323,30 @@ impl Archive {
 
     #[cfg(test)]
     fn snapshot(&self, decision: &str, cutoff: i64) -> Value {
-        self.snapshot_filtered(decision, cutoff, |_| true)
+        self.snapshot_filtered(decision, cutoff, None, |_| true)
     }
 
     pub(super) fn snapshot_filtered(
         &self,
         decision: &str,
         cutoff: i64,
+        through: Option<&str>,
         allowed: impl Fn(&Event) -> bool,
     ) -> Value {
+        let anchor = through
+            .and_then(|key| self.entries.get(key))
+            .filter(|entry| {
+                let e = &entry.event;
+                e.decision == decision
+                    && e.visible_at() <= cutoff
+                    && e.actor == "user"
+                    && !self.blocked(&e.root)
+                    && allowed(e)
+            });
+        if through.is_some() && anchor.is_none() {
+            return Value::Null;
+        }
+        let cutoff = anchor.map_or(cutoff, |q| q.event.visible_at());
         let mut gaps = BTreeSet::new();
         if self
             .missing
@@ -318,6 +362,11 @@ impl Archive {
             if e.decision != decision || e.visible_at() > cutoff {
                 continue;
             }
+            if let Some(q) = anchor {
+                if entry.receipt.event_key != q.receipt.event_key && !entry.known_before(q) {
+                    continue;
+                }
+            }
             let visible = !self.blocked(&e.root) && e.kind != "gap" && allowed(e);
             scope.push((entry, visible));
             if visible {
@@ -326,7 +375,16 @@ impl Archive {
                 gaps.insert("missing");
             }
         }
-        items.sort_by_key(|entry| (entry.event.visible_at(), entry.sequence));
+        items.sort_by_key(|entry| {
+            let e = &entry.event;
+            (
+                e.visible_at(),
+                e.source_seq,
+                e.observed_nanos,
+                e.source_start,
+                entry.sequence,
+            )
+        });
         let mut stable = BTreeSet::new();
         let mut events = Vec::new();
         for (i, item) in items.iter().enumerate() {
@@ -344,6 +402,7 @@ impl Archive {
                 }
                 let mut found = scope.iter().filter(|(p, _)| {
                     item.same_context(p)
+                        && (item.questions.is_empty() || p.known_before(item))
                         && (p.event.message_id == target || p.receipt.event_key == target)
                 });
                 match (found.next(), found.next()) {
@@ -378,7 +437,7 @@ impl Archive {
             if !item.questions.is_empty() {
                 row["visible_refs"] = json!(items[..i]
                     .iter()
-                    .filter(|p| p.event.task == e.task)
+                    .filter(|p| p.known_before(item))
                     .map(|p| &p.receipt.event_key)
                     .collect::<Vec<_>>());
             }
@@ -533,7 +592,7 @@ mod tests {
         q.item_no = Some(17);
         q.relation = "private-relation".into();
         archive.receive(q, 2).unwrap();
-        let limited = archive.snapshot_filtered("order", 2, |e| e.actor == "user");
+        let limited = archive.snapshot_filtered("order", 2, None, |e| e.actor == "user");
         assert_eq!(limited["exact_messages"], 1);
         assert_eq!(limited["gaps"], json!(["missing"]));
         assert_eq!(limited["events"][0]["visible_refs"], json!([]));

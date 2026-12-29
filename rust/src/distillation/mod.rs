@@ -45,6 +45,8 @@ struct Seal {
     root: String,
     complete: bool,
     can_check: bool,
+    #[serde(default)]
+    gap_irrelevant: bool,
     action: String,
     at: i64,
 }
@@ -78,6 +80,7 @@ enum Request {
     Snapshot {
         decision: String,
         cutoff: i64,
+        through: Option<String>,
     },
     Explore {
         decision: String,
@@ -92,6 +95,9 @@ enum Request {
     Memory {
         decision: String,
     },
+    Knowledge {
+        decision: String,
+    },
     Candidate {
         decision: String,
     },
@@ -101,6 +107,8 @@ enum Request {
         root: String,
         complete: bool,
         can_check: bool,
+        #[serde(default)]
+        gap_irrelevant: bool,
     },
     Evaluate {
         decision: String,
@@ -116,6 +124,8 @@ enum Request {
         scope: String,
         complete: bool,
         can_check: bool,
+        #[serde(default)]
+        gap_irrelevant: bool,
     },
     Feedback {
         scope: String,
@@ -225,6 +235,15 @@ impl State {
         if !found {
             return Err("unknown decision".into());
         }
+        // The incident identifier is the exploration decision. Aliases
+        // discovered after publication invalidate the whole affected replay.
+        for review in self.reviews.values() {
+            for case in &review.round.cases {
+                if case.incident == decision {
+                    self.library.contaminate(&case.root);
+                }
+            }
+        }
         self.groups.insert(
             decision,
             Group {
@@ -239,6 +258,7 @@ impl State {
     fn excluded(&self) -> BTreeSet<String> {
         let mut roots = self.library.roots();
         roots.extend(self.denied.iter().cloned());
+        roots.extend(self.groups.keys().cloned());
         roots.extend(
             self.archive
                 .events()
@@ -339,14 +359,21 @@ impl State {
                     .collect();
                 Ok(json!({"decisions":visible}))
             }
-            Snapshot { decision, cutoff } => {
+            Snapshot {
+                decision,
+                cutoff,
+                through,
+            } => {
                 grant.require("review")?;
-                Ok(self
-                    .archive
-                    .snapshot_filtered(&decision, cutoff.min(now), |e| {
+                Ok(self.archive.snapshot_filtered(
+                    &decision,
+                    cutoff.min(now),
+                    through.as_deref(),
+                    |e| {
                         grant.allows(&e.root)
                             && (e.kind != "evidence" || grant.roles.contains("read_evidence"))
-                    }))
+                    },
+                ))
             }
             Explore { decision, scope } => self.explore(decision, scope, c, grant),
             Evidence {
@@ -403,6 +430,19 @@ impl State {
                 }
                 Ok(self.library.memory(scope, &decision, now))
             }
+            Knowledge { decision } => {
+                grant.require("memory")?;
+                grant.require("read_evidence")?;
+                let scope = self.scope(&decision)?;
+                if self
+                    .archive
+                    .events()
+                    .any(|e| e.decision == decision && !grant.allows(&e.root))
+                {
+                    return Err("knowledge unavailable".into());
+                }
+                Ok(json!(self.library.knowledge(scope, &decision, now)))
+            }
             Candidate { decision } => {
                 grant.require("propose")?;
                 let draft = self
@@ -416,6 +456,7 @@ impl State {
                 root,
                 complete,
                 can_check,
+                gap_irrelevant,
             } => {
                 grant.require("shadow")?;
                 check_root(grant, &root)?;
@@ -440,7 +481,11 @@ impl State {
                         root,
                         complete,
                         can_check,
-                        action: draft.rule.decide(complete, can_check).into(),
+                        gap_irrelevant,
+                        action: draft
+                            .rule
+                            .decide(complete, can_check, gap_irrelevant)
+                            .into(),
                         at: now,
                     },
                 );
@@ -470,6 +515,7 @@ impl State {
                         let seal = self.seals.get(&key).ok_or("no independent shadow seal")?;
                         if seal.complete != case.complete
                             || seal.can_check != case.can_check
+                            || seal.gap_irrelevant != case.gap_irrelevant
                             || shadow.team_at > now
                             || shadow.candidate_digest != version
                         {
@@ -484,7 +530,11 @@ impl State {
                 let answer = json!({"digest":verdict.digest,"passed":verdict.passed,"surpasses_team":verdict.surpasses_team,
                     "reasons":verdict.reasons,"groups":verdict.groups,"excluded_groups":verdict.excluded_groups,
                     "attempts":verdict.attempts,"gain":verdict.gain,"shadow_groups":verdict.shadow_groups,
-                    "expert_groups":verdict.expert_groups});
+                    "expert_groups":verdict.expert_groups, "paired_runs":verdict.paired_runs,
+                    "baseline_correct":verdict.baseline_correct, "candidate_correct":verdict.candidate_correct,
+                    "unscorable_groups":verdict.unscorable_groups,"unnecessary_asks":verdict.unnecessary_asks,
+                    "early_insights":verdict.early_insights, "late_groups":verdict.late_groups,
+                    "expert_wins":verdict.expert_wins,"expert_losses":verdict.expert_losses});
                 self.reviews.insert(
                     round.id.clone(),
                     Review {
@@ -542,9 +592,16 @@ impl State {
                 scope,
                 complete,
                 can_check,
+                gap_irrelevant,
             } => {
                 grant.require("use")?;
-                Ok(json!(self.library.recall(&scope, complete, can_check, now)))
+                Ok(json!(self.library.recall(
+                    &scope,
+                    complete,
+                    can_check,
+                    gap_irrelevant,
+                    now
+                )))
             }
             Feedback {
                 scope,

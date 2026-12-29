@@ -172,3 +172,22 @@ test('enrollment cannot be supplied as a team payload or report success after re
     assert.deepEqual(calls[1].options.input,{action:'enable'})
   } else assert.equal(calls.length,1)
 })
+
+test('a saved confirmation returns before expensive verification, while the detail waits for fresh verdicts',async()=>{
+  let finish
+  const delayed = new Promise(resolve=>{finish=resolve})
+  const detail = {schema:'harness.handoff/v1',acceptance:{accept:{revision:'next'}}}
+  const {dispatch,calls}=fixture(reply(board()),reply('saved'),delayed,reply(board()),reply({}),reply(detail))
+  await dispatch('board')
+  const step={id:'T-a',revision:'seen',action:'attest',item:'D1',text:'proof'}
+  assert.equal((await dispatch('accept',{step})).ok,true)
+  await dispatch('board')
+  await assert.rejects(dispatch('accept',{step}),fail)
+  const result = dispatch('handoff',{id:'T-a'})
+  assert.equal(calls.length,4)
+  finish(reply(detail))
+  assert.deepEqual(await result,detail)
+  assert.equal(calls[4].options.shown,'next')
+  assert.ok(calls[4].argv.includes('--no-run'))
+  assert.equal(calls.filter(c=>c.argv.includes('attest')).length,1)
+})

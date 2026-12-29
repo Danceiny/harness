@@ -968,7 +968,7 @@ pub fn for_brief_lessons(project_id: &str, limit: usize) -> Vec<String> {
         .take(limit)
         .map(|lesson| {
             let seen = if lesson.count > 1 {
-                format!(" — seen {} times: write its rule where the work starts; if it was there, make it a check", lesson.count)
+                format!(" — seen {} times: write its rule where the work starts; if it comes back after that, make it a check", lesson.count)
             } else {
                 String::new()
             };
@@ -1650,7 +1650,7 @@ Prefer small pull requests.\n";
         let lines = for_brief_lessons("alpha", 3);
         assert_eq!(
             lines[0],
-            "happened twice — seen 2 times: write its rule where the work starts; if it was there, make it a check (L-2)".to_string()
+            "happened twice — seen 2 times: write its rule where the work starts; if it comes back after that, make it a check (L-2)".to_string()
         );
         assert_eq!(lines[1], "once only (L-1)".to_string());
     }

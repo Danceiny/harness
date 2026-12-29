@@ -59,10 +59,6 @@ pub struct Project {
     /// registry (`--project <id>` or the current project). `None` reads it from the contract.
     id_override: Option<String>,
     loaded: OnceCell<std::result::Result<Loaded, HarnessError>>,
-    /// The id derived from the repository itself, for a project whose contract names none. Deriving it
-    /// starts a `git config` process, and `id()` is asked many times a command — once for every
-    /// evidence lookup — so the answer is kept for the life of the handle.
-    derived: OnceCell<String>,
 }
 
 struct Loaded {
@@ -77,7 +73,6 @@ impl Project {
             lenient: false,
             id_override: None,
             loaded: OnceCell::new(),
-            derived: OnceCell::new(),
         }
     }
 
@@ -165,7 +160,7 @@ impl Project {
             configured = crate::contract::remembered_id(self);
         }
         if configured.is_empty() {
-            self.derived.get_or_init(|| derived_id(&self.root)).clone()
+            derived_id(&self.root)
         } else {
             configured
         }
@@ -203,8 +198,14 @@ fn derived_id(root: &Path) -> String {
     derived
 }
 
-/// Forget what was derived from the repositories themselves. A test that moves a repository's origin
-/// calls [`crate::config::forget`], which calls this.
+/// Forget what was derived from the repositories themselves: [`derived_ids`] is the only cache of a
+/// derived id, so this clears every one, including those a live [`Project`] handle will read next.
+/// [`crate::config::forget`] calls it, which is how a test that moves a repository's origin is
+/// answered freshly. It is deliberately NOT wired to [`crate::util::forget_said`], the hook that
+/// drops what git said after a command may have written to a repository: an origin URL is not
+/// written by the work a command does, and dropping it on every write would pay the `git config`
+/// this cache exists to avoid. A product path that does move an origin must call
+/// [`crate::config::forget`] itself.
 pub fn forget_derived() {
     if let Ok(mut cache) = derived_ids().lock() {
         cache.clear();
@@ -559,6 +560,11 @@ mod tests {
         );
         let log = crate::testutil::counting_git(&mut home);
         fs::write(&log, "").unwrap();
+        // What is counted is a process-wide cache, so start from a known state. `Home` holds the
+        // serial lock, which keeps other cases that take one out of the way; a case that takes none
+        // and reaches `config::forget` would clear the cache under this one and cost a second
+        // `git config` — the message below says so, rather than leaving a reader to guess.
+        forget_derived();
         // A command asks for the id once an evidence lookup, and a command makes many — through a
         // fresh handle each time, one a task that shares the checkout. The id behind them is derived
         // from the repository once, not once an ask and not once a handle.
@@ -572,7 +578,8 @@ mod tests {
         assert_eq!(
             config.len(),
             1,
-            "ten reads of the id cost {} git config processes: {config:#?}",
+            "ten reads of the id cost {} git config processes (the cache is process-wide: more than \
+             one means it was cleared mid-test, none means the shim was not reached): {config:#?}",
             config.len()
         );
     }

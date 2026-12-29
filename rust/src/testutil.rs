@@ -68,8 +68,10 @@ impl Drop for Env {
 /// under `cargo test` is whichever concurrent test holds a `Home` — so the write lands in a stranger's
 /// machine, dated by the real clock, and reddens *that* test instead of this one.
 pub struct Home {
-    pub dir: util::TempDir,
+    /// Declared before `dir`: fields drop in declaration order, and the `PATH` this guard restores
+    /// may point into `dir` (see [`counting_git`]). Restore it, then remove the directory.
     _env: Env,
+    pub dir: util::TempDir,
 }
 
 impl Home {
@@ -192,6 +194,11 @@ pub fn repository(path: &Path) {
 /// A `git` on `PATH` that records each call and then runs the real one, so a test can count the
 /// processes a command starts. Returns the file the calls are written to, one line a call, and holds
 /// the changed `PATH` for as long as `home` lives.
+///
+/// `PATH` is the process's, so while this lives every git started anywhere in the process goes
+/// through the shim and is written to the log. [`git_calls`] filters by repository, so a count stays
+/// that test's own; what the shim costs other cases is one `sh` and one `exec` a git call. `Home`
+/// holds the serial lock, which keeps cases that take one from overlapping.
 pub fn counting_git(home: &mut Home) -> std::path::PathBuf {
     let bin = home.dir.path().join("bin");
     std::fs::create_dir_all(&bin).expect("a directory for the shim");
@@ -214,11 +221,18 @@ pub fn counting_git(home: &mut Home) -> std::path::PathBuf {
         ),
     )
     .expect("write the shim");
-    util::capture(
+    let (code, _, trouble) = util::capture(
         &util::strings(&["chmod", "+x", &shim.to_string_lossy()]),
         &bin,
         util::GIT_TIMEOUT,
         &[],
+    );
+    assert_eq!(
+        code,
+        0,
+        "the shim at {} could not be made executable, so every git in this process would fail: {}",
+        shim.display(),
+        trouble.trim()
     );
     let path = std::env::var("PATH").unwrap_or_default();
     home.set_more("PATH", &format!("{}:{}", bin.display(), path));

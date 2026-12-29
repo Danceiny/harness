@@ -241,10 +241,12 @@ secret revoke
 secret run	--commands --for --from --task --use -t
 self	--from --short --withdraw
 session	
+session distill	--all --dry-run --keep --since -a
 session forget	--imported
 session import	--agent --dry-run --json --within
+session keep	--drop --from
 session list	--agent --all --automated --json --limit --project -a
-session show	--json
+session show	--digest --json
 setup	--as --bio --focus --force --id --language --name --role
 skill	
 skill accept	--from

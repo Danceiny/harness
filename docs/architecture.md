@@ -532,6 +532,18 @@ reader, held to made-up files by the tests and to real ones by hand
 ([which](sessions.md#what-was-verified-for-each-tool)). One crate came with it, `ruzstd`: Codex and dsh compress
 their files, and a decoder is not something to write here.
 
+### A model proposes what to remember, a person decides
+
+**Decision.** `harness session distill` writes what a model proposes to `distilled.jsonl`, and `harness session keep`
+makes lessons and memories of what the person wants. Each proposal quotes the session it comes from, and harness
+looks the quote up in the text it sent.
+
+**Why.** Lessons and memories are read at the start of the sessions after, so a wrong one costs again each time, and
+old sessions hold web pages and other people's words. Looking up a quote takes no judgement.
+
+**Cost.** One more file of state, and a step for the person (`--keep` skips it). The quote shows that the words were
+said, not that the conclusion is right.
+
 ### One portable hook dialect
 
 **Decision.** Context on stdout, refusal as exit 2 with stderr, and nothing tool-specific except Claude

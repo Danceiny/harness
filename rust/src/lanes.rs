@@ -612,8 +612,9 @@ fn launch(lane: &Lane) -> Result<()> {
     Ok(())
 }
 
-/// What a front session has in its environment that is not true of its lanes.
-const FRONT_ONLY: [&str; 9] = [
+/// What a front session has in its environment that is not true of its lanes, nor of any client it starts that
+/// is not to be part of it.
+pub(crate) const FRONT_ONLY: [&str; 9] = [
     "HARNESS_SESSION",
     "HARNESS_PROJECT",
     "HARNESS_ENV",

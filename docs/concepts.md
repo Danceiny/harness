@@ -35,6 +35,7 @@ belongs to *who is working* rather than *what is being worked on*:
 | `projects/<project>/checkouts/<checkout>/` | DoD cache, last verdicts and detected gate, per checkout |
 | `memory/*.md` | Long memory, one fact per file |
 | `lessons.jsonl` | Mistakes written down, and how often each came back |
+| `distilled.jsonl` | What a model proposed to remember from past sessions, until you decide (→ [past sessions](sessions.md#what-they-are-worth-remembering)) |
 | `playbooks/*.md` | The engineer's own playbooks, one page each |
 | `exchange.json`, `exchange/` | The repository shared with other machines, what is passed on through it and taken in; and its checkout |
 | `evidence/<project>/<day>/` | Every recorded verification: command, output, exit code, commit |

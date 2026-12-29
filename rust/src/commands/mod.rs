@@ -5,6 +5,7 @@
 //! is the gate in front of every decision that is the human's: the library decides nothing about
 //! who is calling, so the command must ask first.
 pub mod archive;
+pub mod distill;
 pub mod documents;
 pub mod evolve;
 pub mod gates;
@@ -53,6 +54,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         .or_else(|| memory::dispatch(name, args))
         .or_else(|| packs::dispatch(name, args))
         .or_else(|| session::dispatch(name, args))
+        .or_else(|| distill::dispatch(name, args))
         .or_else(|| loopx::dispatch(name, args))
         .or_else(|| documents::dispatch(name, args))
         .or_else(|| poteto::dispatch(name, args))
@@ -242,8 +244,9 @@ pub(crate) served: Vec<(Vec<String>, String)>,
 #[cfg(test)]
 pub(crate) fn scan() -> Vec<Scanned> {
     use fancy_regex::Regex;
-    let sources: [(&str, &str); 19] = [
+    let sources: [(&str, &str); 20] = [
         ("archive.rs", include_str!("archive.rs")),
+        ("distill.rs", include_str!("distill.rs")),
         ("documents.rs", include_str!("documents.rs")),
         ("evolve.rs", include_str!("evolve.rs")),
         ("gates.rs", include_str!("gates.rs")),

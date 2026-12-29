@@ -12,8 +12,8 @@ harness session list                 # this repository's, latest first (--all: e
 harness session show 3f2a91c0        # where it worked, its transcript, how to go on with it
 ```
 
-The installer counts them, for ten seconds at most, and names the command. Nothing comes in until you run it, and
-nothing is sent anywhere.
+The installer counts them, for ten seconds at most, and names the command. Nothing comes in until you run it, and an
+import sends nothing anywhere.
 
 ## What an import does
 
@@ -74,9 +74,54 @@ harness task new "Round once" --from-session 3f2a91c0 --dod "one rounding, at th
 
 `harness session show` prints this command ready to run. The handoff names the session, so whoever picks the task up
 can read where it came from. Without `--goal` the goal is the session's first request, on one line and
-without what looks like a secret: a key, a password, an e-mail address, a payment card, a mobile or identity number
-of mainland China. That is a net, not a proof: read the goal before you commit the record. A session of another
-repository is refused, with the command that works from here.
+[without what looks like a secret](#what-they-are-worth-remembering). That is a net, not a proof: read the goal
+before you commit the record. A session of another repository is refused, with the command that works from here.
+
+## What they are worth remembering
+
+A model can read what past sessions came to and propose what to remember. You decide what is kept:
+
+```sh
+harness session distill --dry-run    # which sessions, how much, which model; sends nothing
+harness session distill              # asks you, then has them read
+harness session keep                 # what was proposed, with the words each one rests on
+harness session keep K-1 K-3         # remember these (--drop: turn them down)
+```
+
+Without ids it reads this repository's sessions of the last 30 days (`--since`, or `--all` for every project):
+the ones a person opened, that are at rest, and that went on since they were last read.
+
+**What is sent, and where:**
+
+- **A digest, not the transcript**: what you said, and how the agent ended each turn. No tool output and no files. A
+  long session is cut to 16 KB. `harness session show <id> --digest` prints exactly what would go out.
+- **Not what others wrote in your name**: what your tool marks as pasted, as selected in the editor or as added by
+  itself stays out. A paste it does not mark goes out like what you typed.
+- **Without what looks like a secret**: keys, passwords, cookies, the addresses of chat bots, e-mail addresses,
+  payment cards, and the mobile and identity numbers of mainland China are taken out first. Names, postal addresses
+  and the numbers of other countries are not. It is a net, not a proof: a password in the middle of a sentence can
+  pass, and so can one that only the heading above it gives away (`passwords:`, and under it `admin: …`).
+- **To the model of the `scribe` role**, by way of Claude Code or Codex, at the provider your own settings give. The
+  client is started without tools, hooks or MCP servers and leaves no session behind. Another runner is refused.
+  Codex still names one tool to the model, for asking you a question, and adds your own `~/.codex/AGENTS.md`.
+- **Only after a yes.** In a terminal you are asked. When an agent runs it, the request waits for you and names the
+  sessions. The yes is for that command and that text: when a session went on in between, you are asked again.
+
+**What comes back** is a proposal, and nothing uses it until you keep it. No session is shown it before that, unlike the
+[candidates](concepts.md#memory-and-lessons) harness writes down by itself:
+
+- **It quotes the session it comes from.** One whose quote is not in the digest is dropped and counted, and what it
+  says about you or how you want work done has to quote you, not the agent. One session gives three at most.
+- **What you keep** becomes a lesson or a memory; a memory names the session it comes from. An agent needs the
+  message in which you said so (`--from M-n`), and one from before the proposal does not count. What you turn down
+  does not come back.
+- **A rule for everyone who works on the project** is not kept as yours alone: commit it to the repository.
+
+`harness session distill --keep` remembers what is proposed without asking again. Old sessions hold web pages and
+other people's words, and memories are read at the start of the sessions after, so look first unless you are sure.
+
+`harness distill`, without `session`, is something else: the [pilot that learns from questions](question-distillation/pilot.md),
+which is off until an operator sets it up.
 
 ## Forgetting one
 
@@ -87,7 +132,8 @@ harness session forget --imported    # every session an import added and nobody 
 
 This is yours to run; an agent is refused. The tools' own files stay, so the next import brings the session back
 while its tool still has it. When harness keeps something the tool no longer has, be it the transcript of a subagent,
-that may be the last copy, and you are asked in the terminal first.
+that may be the last copy, and you are asked in the terminal first. Proposals drawn from the session go with it. What
+you kept of them is yours, and stays.
 
 ## What was verified for each tool
 
@@ -117,6 +163,10 @@ separate script that shares no code with harness. Every tool also has a made-up 
   SQLite puts the index it needs to read that (`-shm`) there too.
 - **Sessions a tool marked as deleted** (ZCode) are left out.
 - **Not read:** every other tool. When harness finds one it knows, the import names it.
+
+Distilling was run with the real clients, Claude Code 2.1.288 to 2.1.358 and Codex 0.180.0, against a stand-in for their
+providers: nothing went out before the yes, and then one request. No hook and no MCP server was started, and the only
+tool in it was the one Codex keeps. How good the proposals of a real model are has not been tried.
 
 The tools may change how they write. What harness can no longer read shows in the import's count, with the reason.
 

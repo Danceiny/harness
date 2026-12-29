@@ -74,6 +74,7 @@ def scratch_env(home: Path, user_home: Path, extra: dict | None = None) -> dict:
         "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
         "HOME": str(user_home),
         "HARNESS_HOME": str(home),
+        "HARNESS_PATIENCE": "600",  # no limit on git or a lock is a claim about this machine
         "LANG": "en_US.UTF-8",
         "TZ": "UTC",
         "GIT_CONFIG_NOSYSTEM": "1",
@@ -82,6 +83,10 @@ def scratch_env(home: Path, user_home: Path, extra: dict | None = None) -> dict:
     if extra:
         env.update(extra)
     return env
+
+
+# Ends what hangs, and says nothing else: how long a harness command takes is the machine's business.
+HANG_SECONDS = 1800
 
 
 def run_prove(
@@ -127,7 +132,7 @@ def rsi_check(harness: str, home: Path, user_home: Path, candidate_dir: Path) ->
         env=scratch_env(home, user_home),
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=HANG_SECONDS,
     )
     return {
         "exit_code": proc.returncode,

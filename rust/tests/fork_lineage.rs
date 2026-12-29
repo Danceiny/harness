@@ -32,6 +32,8 @@ impl World {
             assert!(Command::new("git")
                 .args(args)
                 .current_dir(world.repo())
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
                 .status()
                 .unwrap()
                 .success());
@@ -52,6 +54,7 @@ impl World {
             .args(args)
             .current_dir(cwd)
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.0.join("user"))
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -104,6 +107,8 @@ impl World {
             assert!(Command::new("git")
                 .args(args)
                 .current_dir(self.repo())
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
                 .status()
                 .unwrap()
                 .success());
@@ -367,6 +372,8 @@ fn a_fork_taken_up_in_a_sibling_worktree_is_checked_in_that_checkout() {
             "sibling",
         ])
         .current_dir(world.repo())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .status()
         .unwrap();
     assert!(status.success());

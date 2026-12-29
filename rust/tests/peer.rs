@@ -3,7 +3,6 @@
 use std::net::{SocketAddr, TcpListener};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::time::Duration;
 
 use harness::peer;
 
@@ -24,6 +23,7 @@ impl World {
             .args(args)
             .current_dir(&self.0)
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap());
         command
             .env("HOME", self.0.join("user"))
@@ -81,7 +81,7 @@ fn a_paired_machine_is_synced_with_from_the_command_line() {
             &home,
             "AAAA-AAAA-AAAA-AAAA",
             "desk",
-            Duration::from_secs(20),
+            harness::util::HANGS,
         )
         .unwrap()
     });

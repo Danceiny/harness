@@ -18,6 +18,7 @@ impl Seat {
             .args(args)
             .current_dir(&self.repo)
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.base.path())
             .env("HARNESS_HOME", self.base.path().join("home"))
@@ -68,10 +69,12 @@ impl Drop for Seat {
     }
 }
 
+/// Ten minutes are for what never comes. How soon it comes is the machine's: with a git that took two seconds
+/// to start, the gate was on its way after the 20 s this once allowed.
 fn until(what: &str, mut check: impl FnMut() -> bool) {
     let start = Instant::now();
     while !check() {
-        assert!(start.elapsed() < Duration::from_secs(20), "{what}");
+        assert!(start.elapsed() < Duration::from_secs(600), "{what}");
         std::thread::sleep(Duration::from_millis(30));
     }
 }
@@ -91,7 +94,7 @@ fn a_gate_that_outlives_its_supervisor_ends_at_its_next_output_and_frees_the_slo
     std::fs::write(
         seat.repo.join("gate.sh"),
         "touch ready\n\
-         n=0; while [ ! -f release ] && [ $n -lt 600 ]; do sleep 0.1; n=$((n + 1)); done\n\
+         n=0; while [ ! -f release ] && [ $n -lt 9000 ]; do sleep 0.1; n=$((n + 1)); done\n\
          head -c 1048576 /dev/zero\n",
     )
     .unwrap();

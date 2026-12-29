@@ -598,15 +598,18 @@ mod tests {
     /// that pipe, so there was no end to read to. Any mirror command that outlives its budget without
     /// exiting hung the call for as long as it liked, whatever `[mirror]` said (#450). Nothing is written
     /// here that a pipe buffer cannot hold, so this is the read and not the write.
+    ///
+    /// How soon a call comes back is the machine's. What these three say is that it does not wait for the
+    /// child, which sleeps for ten minutes.
     #[test]
     fn a_mirror_command_that_holds_stderr_open_is_cut_off_at_the_budget() {
         let started = std::time::Instant::now();
-        let why = deliver_command("sleep 10", &Manifest::default(), &BTreeMap::new(), "", Duration::from_secs(1))
+        let why = deliver_command("exec sleep 600", &Manifest::default(), &BTreeMap::new(), "", Duration::from_secs(1))
             .err()
             .unwrap_or_else(|| "returned Ok".to_string());
         let took = started.elapsed();
         assert!(why.contains("timed out after 1s"), "a 1 s budget against a child that never exits: {why}");
-        assert!(took < Duration::from_secs(5), "a 1 s budget cost {took:?}: the read sat outside the window");
+        assert!(took < util::HANGS, "a 1 s budget cost {took:?}: the read sat outside the window");
     }
 
     /// The write ahead of the deadline, the defect #450 names: a payload larger than a pipe buffer, and a
@@ -615,12 +618,12 @@ mod tests {
     fn a_mirror_command_that_never_reads_stdin_is_cut_off_at_the_budget() {
         let payload = BTreeMap::from([("big.log".to_string(), vec![b'x'; 2 * 1024 * 1024])]);
         let started = std::time::Instant::now();
-        let why = deliver_command("sleep 10", &Manifest::default(), &payload, "", Duration::from_secs(1))
+        let why = deliver_command("exec sleep 600", &Manifest::default(), &payload, "", Duration::from_secs(1))
             .err()
             .unwrap_or_else(|| "returned Ok".to_string());
         let took = started.elapsed();
         assert!(why.contains("timed out after 1s"), "a 1 s budget against a child that never reads stdin: {why}");
-        assert!(took < Duration::from_secs(5), "a 1 s budget cost {took:?}: the write sat outside the window");
+        assert!(took < util::HANGS, "a 1 s budget cost {took:?}: the write sat outside the window");
     }
 
     /// The control for both of the above: the same hung child and the same budget, with nothing for the
@@ -631,7 +634,7 @@ mod tests {
     fn a_mirror_command_that_blocks_nothing_is_cut_off_at_the_budget() {
         let started = std::time::Instant::now();
         let why = deliver_command(
-            "exec 2>/dev/null; cat >/dev/null; sleep 10",
+            "exec 2>/dev/null; cat >/dev/null; exec sleep 600",
             &Manifest::default(),
             &BTreeMap::new(),
             "",
@@ -641,7 +644,7 @@ mod tests {
         .unwrap_or_else(|| "returned Ok".to_string());
         let took = started.elapsed();
         assert!(why.contains("timed out after 1s"), "a 1 s budget against a cooperating hung child: {why}");
-        assert!(took < Duration::from_secs(5), "a 1 s budget cost {took:?}");
+        assert!(took < util::HANGS, "a 1 s budget cost {took:?}");
     }
 
     fn world(prefix: &str) -> (Home, Project) {

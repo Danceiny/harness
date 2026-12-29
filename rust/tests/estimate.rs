@@ -11,12 +11,14 @@ impl World {
             .args(args)
             .current_dir(self.0.join("repo"))
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.0.join("user"))
             .env("HARNESS_HOME", self.0.join("home"))
             .env("HARNESS_ENGINEER", engineer)
             .env("HARNESS_NOW", at)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
             .unwrap();
         (format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)), out.status.code())
@@ -41,7 +43,7 @@ fn dates_that_ran_over_are_shown_to_their_engineer_and_said_in_one_line_at_the_n
     let repo = world.0.join("repo");
     std::fs::create_dir_all(&repo).unwrap();
     for args in [&["init", "-q", "-b", "main"][..], &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "x"]] {
-        assert!(Command::new("git").args(args).current_dir(&repo).status().unwrap().success());
+        assert!(Command::new("git").args(args).current_dir(&repo).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success());
     }
     let morning = "2026-03-01T08:00:00Z";
     assert_eq!(world.told(morning, "", &["setup", "--name", "ada"]).1, Some(0));

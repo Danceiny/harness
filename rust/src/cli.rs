@@ -4105,6 +4105,7 @@ Think and delegate
   formal       TLA+/TLC skeleton: init · check
 
 Remember
+  govern       shared task execution and local history: guide · overview · scan · review · undo
   session      the tools' past sessions on this machine: import · list · show · forget
   memory       add · list · show · rm · search · auto · candidates · confirm · drop
   mcp          serve: the brief and memory for a tool that speaks MCP

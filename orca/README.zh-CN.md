@@ -20,7 +20,7 @@ Orca 插件独立运行，只需本机 Harness CLI。Mac 和 Linux 都可以使�
 
 「历史待办」来自过往会话。核对请求原文和来源后，选择「转入任务」。确认后，任务进入原项目的队列，不会自动派工。
 
-此视图需要支持 `harness govern overview --json` 的 CLI。若工作台固定安装的版本尚未提供该命令，可从同一份源码运行 `cargo install --locked --path rust --bin harness --root "$HOME/.local/share/harness/orca"`，然后刷新。
+此视图需要支持 `harness govern overview --json` 的 CLI。使用旧版时，选择 **Harness Tools → Install workbench CLI** 并刷新。
 
 ### 从源码安装
 

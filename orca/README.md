@@ -20,7 +20,7 @@ Open **Task governance** to enable local indexing and scan a batch across projec
 
 Backlog entries come from past sessions. Check the quoted request and source before choosing **Create task**. Confirmation queues the task in its original project without assigning it to an agent.
 
-This view requires a CLI with `harness govern overview --json`. If the pinned workbench CLI predates it, build the CLI from this same checkout with `cargo install --locked --path rust --bin harness --root "$HOME/.local/share/harness/orca"`, then refresh.
+This view requires a CLI with `harness govern overview --json`. For older installations choose **Harness Tools → Install workbench CLI** and refresh.
 
 ### Install from source
 

@@ -24,7 +24,7 @@ export function governDesk({el,button,tr,draw,wrong,refresh,board,openTask,clock
     offset = 0
   }
 
-  async function reload(change) {
+  async function reload(change, refreshBoard = false) {
     if (!live() || (change && (stale() || change !== pending))) return
     if (busy) return draw()
     const seq = ++epoch
@@ -47,7 +47,7 @@ export function governDesk({el,button,tr,draw,wrong,refresh,board,openTask,clock
         await refresh('write')
         if (seq !== epoch || !live()) return
       }
-      if (!change && stale()) await refresh()
+      if (!change && (refreshBoard || stale())) await refresh()
       if (seq !== epoch || !live()) return
       const value = await invoke({action:'overview'})
       if (seq !== epoch || !live()) return
@@ -142,7 +142,7 @@ export function governDesk({el,button,tr,draw,wrong,refresh,board,openTask,clock
 
   function page() {
     const head = el('header',{class:'impact-head'},menu(),el('h1',{},tr('任务治理','Task governance')),
-      button('govern-refresh',tr('刷新','Refresh'),()=>reload(),{disabled:busy}))
+      button('govern-refresh',tr('刷新','Refresh'),()=>reload(null,true),{disabled:busy}))
     const wrap = (...content) => el('section',{class:'impact-page governance','data-row':JSON.stringify([tab,project,offset]),'aria-busy':String(busy)},
       el('div',{class:'impact-inner'},head,
         alert(issue),receipt && el('p',{role:'status'},receipt),

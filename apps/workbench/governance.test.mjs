@@ -139,3 +139,10 @@ test('confirming a busy tick does not report a successful scan or silently retry
   assert.match(text(),/batch is already running/)
   assert.deepEqual(calls,[{action:'overview'},{action:'tick',confirmed:true},'refresh',{action:'overview'}])
 })
+
+test('manual refresh picks up tasks created outside the workbench before reading their relationships',async()=>{
+  const {desk,calls,click}=fixture()
+  await desk.reload()
+  await click('govern-refresh')
+  assert.deepEqual(calls,[{action:'overview'},'refresh',{action:'overview'}])
+})

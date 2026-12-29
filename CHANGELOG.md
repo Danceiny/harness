@@ -7,6 +7,17 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The golden normalizer wrote the checkout's parent as `<REPO>`, so the gate's result depended on
+  where the checkout sat on disk.** `support::repo_dir` took two steps up from `CARGO_MANIFEST_DIR`,
+  which is `<checkout>/rust`, so one step was the checkout and the second was the directory holding
+  it. From `/home/user/harness` that is `/home/user`, which never appears in a case's output and cost
+  nothing. From a checkout at `/tmp/<name>` it is `/tmp`, and the leases cases name literal paths
+  under `$ROOT/tmp`: `<ROOT>/tmp/wt` normalized to `<ROOT><REPO>/wt` and five of the eighteen failed,
+  on `main`. Found by a session that put its gate worktree there, on the advice added here yesterday
+  to give the gate a worktree of its own. Probed both ways: at `/home/user/harness` 13 of 13 before
+  and after, at `/tmp/g1` 13 of 18 before and 13 of 13 after.
+  - *This is not claiming* that `<REPO>` was unused before. It was bound to a directory no case
+    names, so nothing noticed until a checkout's parent was a directory a case does name.
 - **The first gate run in a fresh worktree is a build, and timing against it invents a win.** The
   rule added here to run the gate in a worktree of its own creates the trap: that first run builds
   before any part starts, a cost the wall clock carries and no part's duration shows. Measured on

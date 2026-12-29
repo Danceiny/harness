@@ -5,6 +5,46 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **两个会话相隔数小时修了同样的两个缺陷，各自都花掉一整轮门禁。** `tools.rs` 里的裸 `TempDir` 被修了
+  两次（#591、#597），git 对 UTC 的两种拼法也被修了两次（#598、#601）；每一对里都有一个被丢弃。
+  `CONTRIBUTING.md` 现在要求会话点名自己要开始动的文件或测试、不必等回复，并且不碰别人点过名的。
+- **门禁跑在会话还在使用的检出里，测的是那个会话之后做的事。** `make verify` 在会话随后不断切分支、
+  合并的那个工作副本里对 `main` 启动，报红在
+  `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`；同一棵树重跑该检查是绿的。
+  那个检查读 git 历史（`git show <dated>:<file>`），本就不是树的纯函数。`CONTRIBUTING.md` 现在写明
+  门禁要跑在自己的 worktree 里。那个红不是 main 的，也没有从那次运行里得出任何结论。
+- **小团队的各台机器可以通过一张网络协作（Refs [#549](https://github.com/Danceiny/harness/issues/549)）。**
+  `harness team server` 和 `harness team join` 搭起带签名名单的 EasyTier 覆盖网络。成员之间可以互发请示、进展汇总、
+  公告、消息并移交任务，能直连时直连，否则经过加密的离线邮箱。共享追问依据和指定的服务也走这张网络。
+  见 [docs/team-network.zh-CN.md](docs/team-network.zh-CN.md)。
+- **同一组里还有另一个测试会红,而且不是上面那个。** 上面那条 home 修复之后,那个三秒复现组合仍有
+  2 轮(共 6 轮)红在 `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it`
+  上;它不在 home 普查的范围里,因为它根本不写 journal。整库单进程跑了两轮、每轮 2024 个全过,没有出现它。
+  *这不是在声称*原因、频率,也不是在声称它属于并发问题:写下来只是为了让下一次单进程全绿不被读成
+  「单进程从此确定」。
+- **在桌面端验收清单里验收并关闭任务（Refs #552）。**
+  可以逐项确认或豁免、运行检查、补交接记录，全部检查通过后关闭任务。
+- **桌面版自动核对关联任务的 GitHub 状态。** 拉取请求合并、议题完成后，结合本地验收结果同步任务状态。
+
+- **git 对 UTC 有两种拼法，上游遍历现在读时刻而不是拼法。** `evolve::queue` 向 git 要 `%cI` 并原样留着字符串。
+  git 2.43 写成 `2026-12-20T04:00:00+00:00`，新版 git 写成 `…Z`，于是
+  `evolve::queue::tests::the_upstream_walk_reports_a_merge_that_resolved_a_pin`
+  在一台机器上红、在 CI 上绿——在发现它之前那个提交上，本机 2/2 红，CI 绿。比拼法更糟的是：这些字符串
+  用 `>` 比较来找最新的提交，而偏移量是按数字排而不是按时刻排，于是 `04:00+08:00` 会被读成比
+  `04:00+00:00` 更新，实际却早一小时。现在用 `util::parse_iso` 解析、再用 `util::iso` 写回——
+  本项目写时刻的那一种写法——两件事一并解决。
+
+## [0.2.17] - 2026-12-29
+- **会驱动 journal 写入的测试现在自己持有 home，不会再去弄红别人。**
+  `tools::tests::a_declaration_that_the_machine_lacks…` 建的是裸 `TempDir`，而那会让 `HARNESS_HOME`
+  停在它原先指的地方——在 `cargo test` 下就是当时持有 `Home` 的那个并发测试。于是它那条 `tool.declare`
+  写进了 timeline 测试的机器，时间戳还是真实时钟（`HARNESS_NOW` 也不是它自己的）。一条早于窗口一年的
+  记录压掉了开头那行 `no data`，
+  `timeline::tests::records_with_different_zones_stand_in_one_order_with_their_sources`
+  就为一桩与它无关的缺陷判了红。门禁从来看不见：`scripts/rust-test.sh` 切成 113 个进程跑，而这次碰撞
+  需要同一个进程。抓法是在 `journal::log` 里打印写入线程名。双向探过一个 3 秒的组合：修前 3/3 红，
+  修后 5/5 绿。用同一个探针扫过整库：1045 个 home 收到写入，**没有一个被两个测试线程写过**，所以它是
+  唯一的一个。`testutil::Home` 现在在「该选哪个」的那一行说明了裸 `TempDir` 为什么不行。
 - **测试 playbook 写上了「空结果被当成不存在的证据」。** 一夜之间这族问题出现四次：对每行都带时间戳的
   CI 日志跑 `grep -c '^not ok'`（0 命中，而那次失败在第 409 行，由此得出一个险些被采信的错误诊断）；
   退出码取自管道末尾，两次；以及一整套绿测跑在一棵 `git merge` 其实失败了的树上。这一页当时是
@@ -1464,7 +1504,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.16...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14

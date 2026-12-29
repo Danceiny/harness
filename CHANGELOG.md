@@ -7,6 +7,57 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Two sessions fixed the same two defects, hours apart, each after a full gate.** A bare `TempDir`
+  in `tools.rs` was found and fixed twice (#591, #597), and git's two spellings of UTC in
+  `evolve/queue.rs` twice (#598, #601); one of each pair was thrown away. `CONTRIBUTING.md` now asks
+  a session to name the file or test it is starting on, without waiting for an answer, and to leave
+  alone what another session has named.
+- **A gate run in a checkout its session keeps using is testing whatever that session did next.**
+  `make verify` was started on `main` in the working copy the session went on switching branches and
+  merging in, and came back red on
+  `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`; the same tree passed that
+  check on a re-run. The check reads git history (`git show <dated>:<file>`), so it was never a
+  function of the tree alone. `CONTRIBUTING.md` now says to run the gate in a worktree of its own.
+  The red was not main's, and no finding was drawn from that run.
+- **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
+  `harness team server` and `harness team join` set up an EasyTier overlay network with a signed roster. Members send
+  asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and
+  through a sealed offline mailbox otherwise. Shared follow-up facts and named services go over the same network.
+  See [docs/team-network.md](docs/team-network.md).
+- **A different test still reddens that set, and it is not this one.** After the home fix above, the
+  three-second combination that reproduced the timeline failure went red 2 of 6 rounds on
+  `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it`, a test the
+  home survey does not cover because nothing about it writes a journal. Two whole-library runs in one
+  process, 2024 of 2024 each, did not show it. *This is not claiming* a cause, a frequency or that it
+  is concurrency at all: it is written down so the next single-process run is not read as proof that
+  one process is now deterministic.
+- **Accept and close a task from the desktop checklist (Refs #552).** <!-- desktop feature accept-and-close -->
+  Confirm or waive items, run the checks, update the handoff and close the task once every check holds.
+- **Desktop checks GitHub before closing linked tasks.** A merged pull request and completed issue can now be reconciled with local acceptance. <!-- desktop fix sync-closed-tasks -->
+
+- **git spells UTC two ways, and the upstream walk now reads the instant instead of the spelling.**
+  `evolve::queue` asks git for `%cI` and kept the string. git 2.43 writes `2026-12-20T04:00:00+00:00`
+  where newer git writes `…Z`, so
+  `evolve::queue::tests::the_upstream_walk_reports_a_merge_that_resolved_a_pin` failed on one machine
+  and passed in CI -- red 2 of 2 here on the commit before it was noticed, green there. Worse than the
+  spelling: these strings are compared with `>` to find the newest commit, and an offset sorts by its
+  digits rather than by its instant, so `04:00+08:00` reads as newer than `04:00+00:00` while being an
+  hour older. The timestamp is now parsed with `util::parse_iso` and written back with `util::iso`,
+  the one way this project writes an instant, which settles both.
+
+## [0.2.17] - 2026-12-29
+- **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**
+  `tools::tests::a_declaration_that_the_machine_lacks…` made a bare `TempDir`, which leaves
+  `HARNESS_HOME` pointing wherever it already pointed. Under `cargo test` that is whichever concurrent
+  test holds a `Home`, so its `tool.declare` record landed in the timeline test's machine, dated by the
+  real clock because `HARNESS_NOW` was not its own either. One record a year before that test's window
+  suppressed the leading `no data` row, and
+  `timeline::tests::records_with_different_zones_stand_in_one_order_with_their_sources` went red for a
+  defect it had no part in. The gate never saw it: `scripts/rust-test.sh` shards into 113 processes, and
+  the collision needs one. Caught by naming the writing thread from inside `journal::log`. Probed both
+  ways on a 3-second combination: red 3 of 3 before, green 5 of 5 after. A survey of the whole library
+  with the same instrument found 1045 homes written and **none written by two test threads**, so this
+  was the only one. `testutil::Home` now says at the point of choosing it why a `TempDir` will not do.
 - **The testing playbook names the empty result read as proof of absence.** Four times in one night a
   probe that could not have matched was read as nothing to find: `grep -c '^not ok'` against a CI log
   whose every line carries a timestamp (0 hits, while the failure sat at line 409, which produced a
@@ -2622,7 +2673,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.16...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14

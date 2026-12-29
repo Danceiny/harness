@@ -1183,6 +1183,7 @@ name = "harness-desktop"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
+ "libc",
  "qrcode",
  "rcgen",
  "rustls",

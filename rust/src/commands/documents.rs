@@ -165,6 +165,9 @@ pub fn cmd_exchange_sync(_args: &Args) -> Result<i32> {
     for line in exchange::sync()? {
         say(&line);
     }
+    if crate::team::State::joined(&crate::paths::home()) {
+        crate::commands::team::nudge();
+    }
     Ok(EXIT_OK)
 }
 

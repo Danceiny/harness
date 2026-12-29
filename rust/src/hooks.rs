@@ -2738,7 +2738,14 @@ fn stop(run: &mut Run) -> Result<()> {
         }
     }
 
-    if reasons.is_empty() && cfg.stop.advance_queue && !state.stop.nudged {
+    // A structured question yields to the human. Suppress only the unrelated
+    // queue suggestion, never an outstanding refusal.
+    let asking = message.trim_end().ends_with("\n:::")
+        && message.lines().any(|line| {
+            let line = line.trim();
+            line == ":::question_for_user" || line.starts_with(":::question_for_user{")
+        });
+    if reasons.is_empty() && cfg.stop.advance_queue && !state.stop.nudged && !asking {
         let (runnable, first) = next_in_queue(run, &state, task.as_ref())?;
         if let Some(first) = first {
             if run.zcode && state.stop.refused >= 3 {
@@ -4876,6 +4883,23 @@ mod tests {
                 json!({"tool_name":"Write","tool_input":{"file_path":path}}),
             );
             assert_eq!(tasks::load(&id).unwrap().dod.len(), count);
+        }
+    }
+
+    #[test]
+    fn ownership_distinguishes_a_product_rule_from_a_live_wait() {
+        let mut world = world();
+        world.make_task_queued("Other work", &["Checked"]);
+        let question = ":::question_for_user{recommend=1}\n### 如何执行？\n1. 自动\n2. 先审阅\n:::";
+        let rule = "Example Studio 需要用户批准计划后才进入执行";
+        for text in [format!("{rule}，另一款工具允许自动执行。\n{question}"), question.to_string()] {
+            let reply = world.hook("stop", json!({"last_assistant_message":text}));
+            assert_eq!(reply.code, 0, "{}", reply.stderr);
+        }
+        for text in [format!("{rule}，我还在等你批准。\n{question}"), question.to_string()] {
+            let reply = world.hook("stop", json!({"last_assistant_message":text}));
+            assert_eq!(reply.code, 2);
+            assert!(reply.stderr.contains("No matching pending request"), "{}", reply.stderr);
         }
     }
 

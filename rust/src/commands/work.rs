@@ -580,7 +580,18 @@ pub fn cmd_board(args: &Args) -> Result<i32> {
         if args.flag("team") {
             bail!("--json is this engineer's snapshot; --team has none. Run it once per engineer, with HARNESS_HOME set.");
         }
-        say(&auth::python_json(&snapshot::board()?, false, false, Some(2)));
+        if let Ok(view) = std::env::var("HARNESS_DESKTOP_VIEW") {
+            if matches!(view.as_str(), "impact7" | "impact30" | "usage7" | "usage30") {
+                let days = if view.ends_with('7') { 7 } else { 30 };
+                say(&snapshot::impact::report(days, view.starts_with("usage"))?.to_string());
+                return Ok(EXIT_OK);
+            }
+        }
+        if std::env::var("HARNESS_DESKTOP_VIEW").as_deref() == Ok("overview") {
+            say(&snapshot::board_view(true)?.to_string());
+        } else {
+            say(&auth::python_json(&snapshot::board()?, false, false, Some(2)));
+        }
         return Ok(EXIT_OK);
     }
     let project = cwd_project();
@@ -691,6 +702,12 @@ pub fn cmd_summary_merge(args: &Args) -> Result<i32> {
 /// Python's Namespace had one), else the task in hand.
 fn task_for(args: &Args) -> Result<Task> {
     tasks::resolve(args.opt("task"))
+}
+
+fn cmd_task_sync_github(args: &Args) -> Result<i32> {
+    let result = crate::github_sync::sync(args.opt("task"))?;
+    say(&result.to_string());
+    Ok(EXIT_OK)
 }
 
 pub fn cmd_task_new(args: &Args) -> Result<i32> {
@@ -1294,6 +1311,9 @@ pub fn cmd_task_writeback(args: &Args) -> Result<i32> {
 pub fn cmd_task_transfer(args: &Args) -> Result<i32> {
     let mut task = tasks::resolve(&args.first(""))?;
     let to = args.opt("to").to_string();
+    if to.trim().starts_with('@') {
+        return crate::commands::team::transfer(&task, to.trim());
+    }
     let owner = tasks::transfer(&mut task, &to)?;
     say(&format!(
         "Transferred {} to {} ({}) — owner now {}",
@@ -1488,7 +1508,7 @@ pub fn cmd_task_import(args: &Args) -> Result<i32> {
         say(&format!("  {}", missing.line()));
     }
     say(&format!("  handoff: {}", imported.handoff.display()));
-    if imported.task.state == "done" || imported.task.state == "cancelled" {
+    if matches!(imported.task.state.as_str(), "done" | "cancelled" | "integrated") {
         say("  closed task: the record is here; `harness task show <id>` reads it.");
     } else {
         say(&format!(
@@ -1787,7 +1807,7 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
     let root = tasks::cwd_root();
     let current = tasks::focused_in(&root);
     let mut reopen = String::new();
-    if task.state == "cancelled" {
+    if matches!(task.state.as_str(), "cancelled" | "integrated") {
         // Whoever cancelled it, bringing it back is the human's word: what they cancelled stays
         // cancelled unless they say otherwise, and what was cancelled on a misreading of them they
         // can take back.
@@ -1795,7 +1815,7 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
             &project,
             &task,
             args,
-            &format!("Taking up {} again after it was cancelled", task.id),
+            &format!("Taking up {} again after it was {}", task.id, task.state),
             false,
         )?;
         reopen = if !word_str(&word, "from").is_empty() {
@@ -1925,7 +1945,7 @@ fn handoff_put_down_refusal(task: &Task, what: &str, left: bool) -> Option<i32> 
 pub fn cmd_task_pause(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut task = task_for(args)?;
-    if task.state == "done" || task.state == "cancelled" {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("{} is already {}", task.id, task.state);
     }
     let why = args.opt("why").to_string();
@@ -2042,7 +2062,7 @@ pub fn cmd_task_unblock(args: &Args) -> Result<i32> {
 pub fn cmd_task_cancel(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut task = tasks::resolve(&args.first(""))?;
-    if task.state == "done" || task.state == "cancelled" {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("{} is already {}", task.id, task.state);
     }
     let why = args.opt("why").to_string();
@@ -2466,6 +2486,7 @@ pub fn cmd_dod_rm(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
+    snapshot::accept::guard(&task, args.opt("task"))?;
     if args.first("").eq_ignore_ascii_case(crate::risk::ITEM) {
         if ["until", "compensate", "because"].iter().any(|key| !args.opt(key).is_empty()) {
             bail!("a waiver of the high-risk checks holds for the change as it stands: it takes --why only");
@@ -2618,6 +2639,7 @@ pub fn cmd_review(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
+    snapshot::accept::guard(&task, args.opt("task"))?;
     let (id, given) = (args.first(""), args.opt("evidence"));
     let project = cwd_project();
     let human = !commands::is_agent() && !auth::human_channel().is_empty();
@@ -2747,6 +2769,8 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
                 }
             ));
         }
+    } else if task.state == "integrated" {
+        say(&task.summary);
     } else {
         say(&format!("{} was cancelled, not done.", task.named()));
     }
@@ -2754,11 +2778,12 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
 }
 
 pub fn cmd_dod_check(args: &Args) -> Result<i32> {
-    let project = cwd_project();
     let mut task = task_for(args)?;
-    if task.state == "done" || task.state == "cancelled" {
+    snapshot::accept::guard(&task, args.opt("task"))?;
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         return closed_verdict(args, &task);
     }
+    let project = cwd_project();
     let root = PathBuf::from(&task.root);
     // An expired waiver re-opens its item and leaves one follow-up task (idempotent).
     let _ = tasks::record_expired_waivers(&mut task);
@@ -2817,11 +2842,12 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_done(args: &Args) -> Result<i32> {
-    let project = cwd_project();
     let mut task = task_for(args)?;
-    if task.state == "done" || task.state == "cancelled" {
+    snapshot::accept::guard(&task, args.opt("task"))?;
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("{} is already {}", task.id, task.state);
     }
+    let project = cwd_project();
     let mut files = crate::delivery::links(Path::new(&task.root), args.opt("summary"));
     files.extend(crate::expected::files(&task));
     files.sort();
@@ -3078,6 +3104,7 @@ fn try_openviking(
 pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let task = task_for(args)?;
+    snapshot::accept::guard(&task, args.opt("task"))?;
     // `--next ""` is not "no next step": it is a line asked for and not given.
     let next = args.given("next");
     if next.is_some_and(|step| step.trim().is_empty()) {
@@ -3098,12 +3125,22 @@ pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
 
 pub fn cmd_handoff(args: &Args) -> Result<i32> {
     let project = cwd_project();
-    let task = task_for(args)?;
+    let detail = args.flag("json") && std::env::var("HARNESS_DESKTOP_VIEW").as_deref() == Ok("detail");
+    let id = args.opt("task");
+    let task = if detail && id.starts_with("T-") && !id.contains(['/', '\\']) {
+        tasks::load(id)?
+    } else {
+        task_for(args)?
+    };
     if args.flag("json") {
         if args.flag("check") || args.flag("path") {
             bail!("--json prints the handoff as last written; use it without --check and --path.");
         }
-        say(&auth::python_json(&snapshot::handoff(&task)?, false, false, Some(2)));
+        let mut document = snapshot::handoff(&task)?;
+        if detail && task.closed.is_none() {
+            document["acceptance"] = snapshot::accept::describe(&task, crate::util::now());
+        }
+        say(&auth::python_json(&document, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
     let path = handoff::refresh(&task)?;
@@ -3429,6 +3466,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task export" => cmd_task_export,
         "task import" => cmd_task_import,
         "task list" => cmd_task_list,
+        "task sync-github" => cmd_task_sync_github,
         "task output" => cmd_task_output,
         "task show" => cmd_task_show,
         "task card" => cmd_task_card,

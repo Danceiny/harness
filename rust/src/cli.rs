@@ -919,7 +919,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "task transfer",
-            "Hand a task to another engineer on this machine: the record moves to their home.",
+            "Hand a task to another engineer on this machine: the record moves to their home. To @name in the team, it is offered and frozen here until they answer.",
             false,
             vec![required("to", "the engineer who takes it").with_value_name("ENGINEER")],
             vec![text("task", "task id or a unique part of it")],
@@ -947,6 +947,14 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("root", "local checkout the task works on (default: the repository of the current directory)").with_value_name("PATH"),
             ],
             vec![text("bundle", "path of the bundle file written by `harness task export`")],
+        );
+        entry(
+            &mut all,
+            "task sync-github",
+            "Record GitHub delivery of attested Issue / PR tasks without certifying local checks.",
+            false,
+            vec![task_opt()],
+            vec![],
         );
         entry(
             &mut all,
@@ -2050,10 +2058,39 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "peer", "Your own machines on the local network.", true, vec![], vec![]);
         entry(&mut all, "peer pair", "Show a one-time code for another machine of yours; the human's to run.", false, vec![], vec![]);
         entry(&mut all, "peer join", "Pair with the machine that shows this code; the human's to run.", false, vec![opt("at", "its address, when it is not found by itself").with_value_name("HOST[:PORT]")], vec![text("code", "")]);
-        entry(&mut all, "peer serve", "Listen, and keep memory and lessons the same as on your paired machines; the human's to run.", false, vec![], vec![]);
+        entry(&mut all, "peer serve", "Listen, and keep memory and lessons the same as on your paired machines; in a team, run the team listener; the human's to run.", false, vec![flag("own", "in a team, also listen for your own machines on port 47391")], vec![]);
         entry(&mut all, "peer sync", "Sync once with your paired machines.", false, vec![opt("at", "one machine's address").with_value_name("HOST[:PORT]")], vec![]);
         entry(&mut all, "peer list", "The paired machines, and when each last synced.", false, vec![], vec![]);
         entry(&mut all, "peer remove", "Stop syncing with a machine; the human's to run.", false, vec![], vec![text("id", "")]);
+
+
+        entry(&mut all, "team", "A small team's network between separate machines.", true, vec![], vec![]);
+        entry(&mut all, "team server", "Set up the team's server on this machine; the human's to run.", false, vec![opt("owner", "the owner's name in the team").with_value_name("NAME"), opt("org", "the owner's organization"), opt("followup", "the project directory whose follow-up service runs here").with_value_name("PATH"), flag("direct", "machines that already reach each other on this host; no overlay network"), flag("foreground", "register no service; run `harness peer serve` yourself")], vec![text("address", "the server's public host[:port]")]);
+        entry(&mut all, "team join", "Join a team with an invitation, or repair this machine's setup; the human's to run.", false, vec![opt("port", "the local port of the team link; default 47392"), flag("foreground", "register no service; run `harness peer serve` yourself")], vec![text_opt("invitation", "from `harness team invite`")]);
+        entry(&mut all, "team invite", "Make a one-time invitation for a new member; the owner's to run.", false, vec![opt("org", "the member's organization")], vec![text("name", "")]);
+        entry(&mut all, "team remove", "Take a member out of the team; the owner's to run.", false, vec![], vec![text("name", "")]);
+        entry(&mut all, "team leave", "Leave the team and remove what setup created; the human's to run.", false, vec![], vec![]);
+        entry(&mut all, "team status", "Who is in the team and how each is reached.", false, vec![], vec![]);
+        entry(&mut all, "team sync", "Send what waits and fetch what arrived.", false, vec![], vec![]);
+        entry(&mut all, "team listen", "Switch the team listener on or off; the human's to run.", false, vec![flag("foreground", "register no service; run `harness peer serve` yourself")], vec![text("switch", "on or off").with_choices(&["on", "off"])]);
+        entry(&mut all, "team publish", "Send your progress summary to the team, or withdraw it; the human's to run.", false, vec![], vec![text("switch", "on or off").with_choices(&["on", "off"])]);
+        entry(&mut all, "team progress", "The team's progress summaries, merged.", false, vec![opt("stale_after", "treat a summary older than this as not latest; default 24h").with_long("stale-after").with_value_name("WHEN"), flag("json", "print JSON")], vec![]);
+        entry(&mut all, "team announce", "Tell the whole team something that holds for a while.", false, vec![opt("text", "the announcement's text"), opt("for", "how long it holds; default 1d").with_value_name("DURATION")], vec![text("title", "")]);
+        entry(&mut all, "team announcements", "The announcements that hold now.", false, vec![], vec![]);
+        entry(&mut all, "team retract", "Withdraw an announcement of yours.", false, vec![], vec![text("id", "")]);
+        entry(&mut all, "team follow", "Sync from the exchange repository when a member pushed something new; the human's to run.", false, vec![], vec![text("switch", "on or off").with_choices(&["on", "off"])]);
+        entry(&mut all, "team transfers", "Tasks handed on over the team network.", false, vec![], vec![]);
+        entry(&mut all, "team accept", "Take on a task a member offered; the human's to run.", false, vec![opt("root", "the local checkout the task works on").with_value_name("PATH")], vec![text("id", "")]);
+        entry(&mut all, "team refuse", "Refuse a task a member offered; the human's to run.", false, vec![], vec![text("id", "")]);
+        entry(&mut all, "team cancel", "Take back a task you offered; the human's to run.", false, vec![flag("force", "even after the bundle was sent; two copies may result")], vec![text("id", "")]);
+        entry(&mut all, "team say", "Write to one member or to the team channel.", false, vec![], vec![text("to", "@name or channel"), words_required("text", "")]);
+        entry(&mut all, "team messages", "Messages of the team channel, or with one member.", false, vec![], vec![text_opt("with", "@name or channel")]);
+        entry(&mut all, "team allow", "Let agents read messages of one member or the channel; the human's to run.", false, vec![flag("off", "stop allowing it")], vec![text("with", "@name or channel")]);
+        entry(&mut all, "team offer", "Open a local service to named members; the human's to run.", false, vec![required("port", "its port on 127.0.0.1"), required("to", "members, separated by commas")], vec![text("name", "")]);
+        entry(&mut all, "team unoffer", "Close a service you offered or use; the human's to run.", false, vec![], vec![text("name", "")]);
+        entry(&mut all, "team use", "Reach another member's service on a local port; the human's to run.", false, vec![opt("port", "the local port")], vec![text("service", "@member/name")]);
+        entry(&mut all, "team followup", "Reach this project's shared follow-up facts through the team server; the human's to run.", false, vec![opt("project_name", "the project's name in the server's policy").with_long("as")], vec![]);
+        entry(&mut all, "team transport", "Carry one follow-up request to the team server.", false, vec![], vec![]);
 
         entry(&mut all, "mcp", "For an agent tool that speaks MCP.", true, vec![], vec![]);
         entry(&mut all, "mcp serve", "Serve the brief, memory search and candidate notes over MCP on stdin and stdout.", false, vec![], vec![]);
@@ -2822,7 +2859,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("where", "where it was sent, when --channel other").with_value_name("WHERE"),
                 opt(
                     "to",
-                    "the engineer who takes it, when --channel engineer",
+                    "the engineer who takes it, when --channel engineer; @name in the team",
                 )
                 .with_value_name("ENGINEER"),
                 opt("note", ""),
@@ -3958,6 +3995,7 @@ Remember
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
   exchange     pass knowledge on to other machines: join · sync · list · leave
   peer         your own machines on the local network: pair · join · serve · sync · list · remove
+  team         a small team's network: server · join · invite · status · progress · announce · say
   takeover     take on a system or directory: how it runs, whom to ask, what nobody wrote down
   growth       for you alone: a draft of what you did, and what the record does not show
   estimate     for you alone: how the dates you gave compare with what happened

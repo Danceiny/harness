@@ -322,6 +322,8 @@ fn spawn(program: &Path, args: &[String]) -> std::io::Result<std::process::Child
     loop {
         let started = Command::new(program)
             .args(args)
+            .env_remove("HARNESS_HUMAN_CHANNEL")
+            .env_remove(crate::snapshot::accept::SHOWN)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

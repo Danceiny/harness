@@ -17,6 +17,7 @@ pub mod poteto;
 pub mod project;
 pub mod route;
 pub mod secret;
+pub mod team;
 pub mod testbed;
 pub(crate) mod resource;
 pub mod work;
@@ -52,6 +53,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         .or_else(|| archive::dispatch(name, args))
         .or_else(|| mcp::dispatch(name, args))
         .or_else(|| peer::dispatch(name, args))
+        .or_else(|| team::dispatch(name, args))
 }
 
 /// Exit codes, as the Python's were.
@@ -234,7 +236,7 @@ pub(crate) served: Vec<(Vec<String>, String)>,
 #[cfg(test)]
 pub(crate) fn scan() -> Vec<Scanned> {
     use fancy_regex::Regex;
-    let sources: [(&str, &str); 17] = [
+    let sources: [(&str, &str); 18] = [
         ("archive.rs", include_str!("archive.rs")),
         ("documents.rs", include_str!("documents.rs")),
         ("evolve.rs", include_str!("evolve.rs")),
@@ -249,6 +251,7 @@ pub(crate) fn scan() -> Vec<Scanned> {
         ("resource.rs", include_str!("resource.rs")),
         ("route.rs", include_str!("route.rs")),
         ("secret.rs", include_str!("secret.rs")),
+        ("team.rs", include_str!("team.rs")),
         ("testbed.rs", include_str!("testbed.rs")),
         ("work.rs", include_str!("work.rs")),
         ("worker.rs", include_str!("worker.rs")),

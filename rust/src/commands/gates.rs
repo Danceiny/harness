@@ -4229,12 +4229,20 @@ fn say_sent_ask(task: &str, sent: &asks::Ask) {
     if !record.note.is_empty() {
         say(&format!("  note: {}", record.note));
     }
+    if record.channel == "engineer" && record.reference.starts_with('@') {
+        crate::commands::team::nudge();
+        if let Some(state) = crate::team::features::ask_delivery(&crate::paths::home(), task, &sent.id) {
+            say(&format!("  delivery: {state}"));
+        }
+    }
 }
 
 pub fn cmd_ask_send(args: &Args) -> Result<i32> {
     let task = task_ref(args)?.id;
     let id = args.first("");
-    let channel = if args.opt("channel").is_empty() {
+    let channel = if args.opt("to").trim().starts_with('@') {
+        "engineer"
+    } else if args.opt("channel").is_empty() {
         "notify"
     } else {
         args.opt("channel")
@@ -4306,6 +4314,9 @@ pub fn cmd_ask_reply(args: &Args) -> Result<i32> {
     let id = args.first("");
     let what = args.positionals.get(1).cloned().unwrap_or_default();
     let from = asks::reply(&id, &what)?;
+    if from.starts_with('@') {
+        crate::commands::team::nudge();
+    }
     say(&format!("Replied to {} (asked by {})", id, from));
     Ok(EXIT_OK)
 }
@@ -4338,6 +4349,9 @@ pub fn cmd_ask_withdraw(args: &Args) -> Result<i32> {
         .get("withdrawn_why")
         .and_then(Value::as_str)
         .unwrap_or_default();
+    if gone.sent.as_ref().is_some_and(|sent| sent.reference.starts_with('@')) {
+        crate::commands::team::nudge();
+    }
     say(&format!("Withdrawn {} — {}", id, why));
     Ok(EXIT_OK)
 }
@@ -4353,6 +4367,11 @@ pub fn cmd_ask_board(args: &Args) -> Result<i32> {
         say(&format!("{} ({}) [{}]", task.title, task.id, task.state));
         for line in asks::render(&task.id, ask).lines().skip(1) {
             say(line);
+        }
+        if ask.sent.as_ref().is_some_and(|sent| sent.channel == "engineer" && sent.reference.starts_with('@')) {
+            if let Some(state) = crate::team::features::ask_delivery(&crate::paths::home(), &task.id, &ask.id) {
+                say(&format!("  delivery: {state}"));
+            }
         }
         say("");
     }

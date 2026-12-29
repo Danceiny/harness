@@ -2,7 +2,7 @@
 
 [English](architecture.md)
 
-harness 是一个命令行程序和一组普通文件。没有数据库；除非人类自己启动 `harness peer serve`（[你自己的几台机器](concepts.zh-CN.md#你自己的几台机器)），也没有常驻服务和网络服务。安装好的发布版在使用期间会查找新版本，用的是一个查完就结束的进程（→ [自动升级](updates.zh-CN.md)）。本页解释各部分如何衔接，以及为什么这样构建。
+harness 是一个命令行程序和一组普通文件。没有数据库；除非人类自己启动 `harness peer serve`（[你自己的几台机器](concepts.zh-CN.md#你自己的几台机器)、[团队网络](team-network.zh-CN.md)），也没有常驻服务和网络服务。安装好的发布版在使用期间会查找新版本，用的是一个查完就结束的进程（→ [自动升级](updates.zh-CN.md)）。本页解释各部分如何衔接，以及为什么这样构建。
 
 跨工作区的并发限制与临时目录归属见[主机资源管理](host-resources.zh-CN.md)；重型命令按压力、优先级与父预算调度（P1-2）。
 
@@ -112,7 +112,7 @@ agent stops    ─► hook stop          ─► Definition of Done · untriaged 
 
 ### 一个二进制，没有解释器
 
-**决定。** harness 是一个 Rust 二进制，为 macOS 和 Linux（arm64 与 x86_64）构建，由 `install.sh` 下载并校验和。它在运行的机器上不需要任何东西。它依赖的 crate 很少且普通（serde、regex、clap、toml、chrono，以及配对机器间加密连接用的 snow）；每个都是明确的选择，并在添加它的拉取请求里说明。
+**决定。** harness 是一个 Rust 二进制，为 macOS 和 Linux（arm64 与 x86_64）构建，由 `install.sh` 下载并校验和。它在运行的机器上不需要任何东西。它依赖的 crate 很少且普通（serde、regex、clap、toml、chrono，机器间加密连接用的 snow，以及团队成员间签名用的 ed25519-dalek）；每个都是明确的选择，并在添加它的拉取请求里说明。
 
 **为什么。** 「一条命令安装，多年可用」经不起依赖树的折腾，也经不起一个必须存在的解释器。它还让 hook 启动很快：每个工具调用都会触发 hook，编译后的二进制约 4 ms 启动，而 Python 内核要 77–132 ms。
 

@@ -56,9 +56,12 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
     })
     const body = el('form',{},el('h2',{id:'team-title'},heading),description && note(description),
       controls.map(({input,f})=>el('label',{class:f.type==='checkbox'?'team-check':''},f.label,input)),warning,line(cancel,apply))
-    body.addEventListener('submit',async event=>{
+    // The Orca frame can run scripts but cannot submit forms. Handle the
+    // submit button (including implicit Enter) before native submission.
+    body.addEventListener('submit',event=>event.preventDefault())
+    apply.addEventListener('click',async event=>{
       event.preventDefault()
-      if (saving || !live()) return
+      if (saving || !live() || !body.reportValidity()) return
       warning.textContent=''
       const data={}
       for (const {input,f} of controls) {
@@ -72,7 +75,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
       try {
         const next = await run(data)
         modal.close()
-        if (typeof next==='function') next()
+        if (live() && typeof next==='function') next()
       } catch(e) {
         warning.textContent=wrong(e)
         reload(true)

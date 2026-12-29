@@ -6,6 +6,7 @@ const message = atom('Pick a trusted workspace. Results open in a new terminal.'
 const pending = atom<{action: Action, workspaceId: string} | null>(null)
 const busy = atom(false)
 const labels = {
+  workbench: 'Install workbench CLI',
   demo: 'Run the double-charge demo',
   review: 'Review handoff & evidence',
   release: 'Install full release · ' + revision,
@@ -25,11 +26,13 @@ async function run(action: Action) {
     const workspaceId = ctx.workspaceId
     const confirmed = read(pending)
     set(pending, null)
-    if (['release','source','init','demo'].includes(action)) {
+    if (['workbench','release','source','init','demo'].includes(action)) {
       if (confirmed?.action !== action || confirmed.workspaceId !== workspaceId) {
         set(pending, {action, workspaceId})
         set(message, ctx.displayName + ' · ' + (action === 'demo'
           ? 'Run a temporary test here? If Harness is missing, download and verify v0.2.3. No agent settings change.'
+          : action === 'workbench'
+          ? 'Build the plugin CLI on this host? Choose a local workspace. This needs Git and Rust 1.85+ and keeps your global CLI and agent settings.'
           : action === 'init'
           ? 'Write project configuration and agent instructions here?'
           : 'Install on this workspace host, create your engineer and update detected agent settings for this OS user?'))
@@ -61,6 +64,9 @@ export default function Panel() {
       <Button disabled={read(busy)} onPress={() => run(confirm.action)}>Confirm</Button>
       <Button disabled={read(busy)} variant="ghost" onPress={() => {set(pending,null); set(message,'Cancelled.')}}>Cancel</Button>
     </Stack> : <Stack gap="sm">
+      <Heading>Workbench</Heading>
+      <Text muted>Use a local workspace. Requires Git and Rust 1.85+.</Text>
+      {button('workbench')}
       <Heading>Set up this workspace</Heading>
       <Text muted>Install once per host, then initialize each project once.</Text>
       {button('release')}{button('init')}{button('doctor')}

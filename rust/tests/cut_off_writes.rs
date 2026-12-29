@@ -44,6 +44,8 @@ impl World {
         let git = Command::new("git")
             .args(["init", "-q"])
             .arg(world.0.join("repo"))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .status();
         assert!(git.unwrap().success());
         world

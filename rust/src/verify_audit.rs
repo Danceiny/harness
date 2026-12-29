@@ -69,11 +69,18 @@ pub fn held(project: &Project, tree: &str, command: &str, recheck: bool) -> Resu
         if expected != util::digest(&format!("{checks:?}"), 64) {
             bail!("restore the original audit inventory before rechecking")
         }
+        // The count is what makes this one its own. `util::now` is truncated to whole seconds
+        // everywhere in harness, and `HARNESS_NOW` can pin it outright, so two rechecks a second
+        // apart -- or every recheck of a pinned run -- would otherwise carry the same id, and the
+        // second would find the first's report concluded and do nothing, leaving the hold that the
+        // inventory now passes (#640).
+        static RECHECKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let id = format!(
-            "{}-recheck-{}-{}",
+            "{}-recheck-{}-{}-{}",
             day(),
             std::process::id(),
-            util::now().timestamp_micros()
+            util::now().timestamp_micros(),
+            RECHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );
         audit(project, &store, &commands, tree, &id)?;
     }
@@ -439,6 +446,31 @@ mod tests {
         std::fs::write(marker, "available").unwrap();
         assert!(!held(&project, &tree, "true", true).unwrap());
         assert!(!held(&project, &tree, "true", false).unwrap());
+    }
+
+    #[test]
+    fn a_recheck_is_not_taken_for_the_one_before_it_on_a_pinned_clock() {
+        let (mut home, project, tree) = sandbox();
+        home.set_more("HARNESS_VERIFY_STORE", "");
+        // Pinned, so every recheck of this run reads the same instant. The id has to tell them
+        // apart on its own (#640); the case above only catches this when two rechecks happen to
+        // straddle a second boundary, which on this machine was 1 run in 25.
+        home.set_more("HARNESS_NOW", "2026-12-01T00:00:00Z");
+        let store = crate::verify_share::store(&project);
+        let marker = home.dir.path().join("external-ready");
+        let inventory = json!({"demo":[["test","-f",&marker]]}).to_string();
+        home.set_more(INVENTORY, &inventory);
+        audit(&project, &store, &["true".into()], &tree, "2026-12-01").unwrap();
+        assert!(held(&project, &tree, "true", false).unwrap());
+        assert!(
+            held(&project, &tree, "true", true).unwrap(),
+            "the check still fails"
+        );
+        std::fs::write(&marker, "available").unwrap();
+        assert!(
+            !held(&project, &tree, "true", true).unwrap(),
+            "the recheck was taken for the one before it, so the hold could not be lifted"
+        );
     }
 
     #[test]

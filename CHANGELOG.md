@@ -19,7 +19,13 @@ All notable changes to this project are recorded here. The format follows
   as "the process is gone", and the lease of one that still ran could be dropped. SIGKILL still leaves the file, and
   Codex sends it at once: `harness gc` deletes such files when their process is gone and they are over an hour old.
   `harness gc --auto` does not (→ [concepts](docs/concepts.md#leases-and-reclamation)).
-## [0.2.18] - 2026-12-29 <!-- refolded 4 -->
+## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
+- **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
+  from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to
+  whole seconds everywhere in harness, so two rechecks in the same second carried the same id, the
+  second was taken for the first and ran no check, and the hold stayed. With `HARNESS_NOW` pinned,
+  only the first recheck of a run ever ran. A count now tells them apart
+  ([#640](https://github.com/Danceiny/harness/issues/640)).
 - **Turning off `harness team publish` now always withdraws your progress summary.** <!-- cli fix team-withdrawal-stays -->
   A summary the team listener was preparing could replace the withdrawal in the outbox, and a summary
   delivered late could bring it back. Preparing and withdrawing now take turns, and each receiver keeps the latest.

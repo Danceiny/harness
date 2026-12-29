@@ -13,7 +13,12 @@
   SIGTERM、SIGINT 和 SIGHUP 会等到改名完成；登记或归还租约时，还会等到 journal 记下这一条。`ps` 没有回答时（例如 macOS 上，Codex 运行命令的沙箱里启动不了它），
   harness 说明不能确定，并保留租约；以前这会当成进程已经不在，可能删掉仍在运行的进程的租约。SIGKILL 仍会留下文件，而 Codex 直接发 SIGKILL：写入进程已经不在、文件超过一小时的，由 `harness gc` 删除，
   `harness gc --auto` 不删（→ [概念](docs/concepts.zh-CN.md#租约与回收)）。
-## [0.2.18] - 2026-12-29 <!-- refolded 4 -->
+## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
+- **审计的 hold 没法靠重查解除。** `held(recheck)` 用日期、进程和 `util::now().timestamp_micros()`
+  拼出新一次审计的 id——可 `util::now` 在 harness 里一律截到整秒，于是同一秒内的两次重查带着同一个
+  id，第二次被当成第一次、一条检查都没跑，hold 就留在那里。`HARNESS_NOW` 钉住时钟时，一轮里只有
+  第一次重查真的跑过。现在用一个计数把它们区分开
+  （[#640](https://github.com/Danceiny/harness/issues/640)）。
 - **关闭 `harness team publish` 后，进度摘要一定会撤回。**
   团队监听正在准备的摘要，原先可能顶掉发件箱里的撤回；晚到的摘要也可能让它重新出现。
   现在准备和撤回依次进行，接收方只保留最新的一条。

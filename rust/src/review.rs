@@ -481,14 +481,14 @@ pub fn of_task(task: &Task) -> Result<String> {
     let project = Project::lenient(&root);
     let config = project.config()?;
     let results = tasks::evaluate(&root, task, false)?;
-    let changed = tasks::changed_files(&root, task)?;
+    let changed = tasks::own_files(&root, task)?;
     let (mut found, mut hot, mut said, mut unseen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     if changed.is_none() {
         unseen.push("which files changed: git could not tell where the change began".to_string());
     }
     for within in tasks::repo_paths(&root) {
         let repo = root.join(&within);
-        let base = tasks::change_base(&repo, task);
+        let base = tasks::own_base(&repo, task);
         let Some(mut held) = (!base.is_empty()).then(|| files(&repo, &base, None)).flatten() else { continue };
         hot.extend(worn(&repo, &base, &held));
         said.extend(subjects(&repo, &base, "HEAD").unwrap_or_default().0.into_iter().map(|subject| format!("commit: {subject}")));
@@ -504,7 +504,7 @@ pub fn of_task(task: &Task) -> Result<String> {
     let new = changed.unwrap_or_default().into_iter().filter(|path| !known.contains(path));
     found.extend(new.map(|path| File { path, status: '?', ..File::default() }));
     if found.is_empty() {
-        return Ok(format!("{} has changed no file yet: there is nothing to review.", task.id));
+        return Ok(format!("{} has no change of its own yet: there is nothing to review.", task.id));
     }
 
     let mut page = Page::from_paths(found, &root, &config.core.path, &config.owners, loosened::tests_changed(&root, task));
@@ -522,7 +522,7 @@ pub fn of_task(task: &Task) -> Result<String> {
     let layer = tasks::layer_code(&task.layer);
     let head = format!("{}{}: {}", task.id, if layer.is_empty() { String::new() } else { format!(" ({layer})") }, plain(&task.title, 160));
     let session = tasks::current_session();
-    let began = tasks::change_base(&root, task);
+    let began = tasks::own_base(&root, task);
     let mut tail = if began.is_empty() { String::new() } else { format!("Read it: `git -C {} diff {}`, and the new files. ", crate::shell::quote(&task.root), util::truncate(&began, 13).trim_end_matches('…')) };
     tail.push_str("How to read it and write a finding: `harness playbook review`\n\nSigning: ");
     tail.push_str(&match results.iter().find(|item| item.id == "reviewed") {

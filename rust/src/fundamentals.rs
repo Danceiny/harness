@@ -307,21 +307,21 @@ fn is_code(path: &str) -> bool {
         .is_match(path)
 }
 
-/// The changed files a reviewer reads, as they stand: a later edit of one is read again.
-fn digest(task: &Task, changed: &[String]) -> String {
-    let mut seen = String::new();
-    for path in changed.iter().filter(|path| !is_prose(path) && !crate::loosened::is_test(path)) {
-        let held = std::fs::read(std::path::Path::new(&task.root).join(path)).unwrap_or_default();
-        seen.push_str(&format!("{}\0{}\0", path, crate::util::digest(&String::from_utf8_lossy(&held), 32)));
-    }
-    crate::util::digest(&seen, 16)
+/// What a reviewer reads, bound: the lines this task's own change adds and removes, file by file.
+/// What the default branch brings into the checkout afterwards is not in it, and a file that was
+/// not committed yet reads the same once it is (#407).
+fn digest(task: &Task) -> String {
+    let text = crate::tasks::own_change(std::path::Path::new(&task.root), task).ok().flatten().unwrap_or_default();
+    crate::util::digest(&text, 16)
 }
 
 /// Record that somebody other than the author read the change. `human`: this process is the human.
 pub fn review(task: &mut Task, project: &crate::paths::Project, evidence: &str, given: &str, human: bool) -> crate::util::Result<()> {
     let root = std::path::PathBuf::from(&task.root);
-    let changed = crate::tasks::changed_files(&root, task)?.unwrap_or_default();
-    let digest = digest(task, &changed);
+    if crate::tasks::own_files(&root, task)?.is_some_and(|files| files.is_empty()) {
+        crate::bail!("this task has no change of its own here: there is nothing for somebody else to read");
+    }
+    let digest = digest(task);
     if given != digest {
         crate::bail!("missing or stale --review digest: `harness dod check` shows what to read and its digest");
     }
@@ -488,7 +488,7 @@ fn failed_then_passed(task: &Task) -> Option<String> {
 }
 
 /// Why this basic is asked of this task, or None when it is not.
-fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core: &[String], position: Option<&Position>, release: Option<&String>, risky: Option<&String>) -> Option<String> {
+fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core: &[String], position: Option<&Position>, release: Option<&String>) -> Option<String> {
     if matches!(known.id, "timeline" | "aftermath") {
         return is_incident(task).then(|| "this is an incident".to_string());
     }
@@ -496,7 +496,7 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
     // Prose alone is decided on and agreed; it is not run, so there is nothing to roll back or watch.
     if let Some(paths) = changed {
         let runs = paths.iter().any(|path| !is_prose(path));
-        if paths.is_empty() || (!runs && matches!(known.id, "scope" | "rollout" | "rollback" | "observed" | "adoption" | "tested" | "reviewed" | "accepted" | "versions")) {
+        if paths.is_empty() || (!runs && matches!(known.id, "scope" | "rollout" | "rollback" | "observed" | "adoption" | "tested" | "accepted" | "versions")) {
             return None;
         }
     }
@@ -524,8 +524,6 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
                 return Some(why);
             }
         }
-        "reviewed" if !weights.is_empty() => return Some(weights[0].1.clone()),
-        "reviewed" if risky.is_some() => return risky.cloned(),
         "decided" => {
             if let Some(why) = heavy(&[Weight::Data, Weight::Contract]) {
                 return Some(why);
@@ -547,14 +545,88 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
     None
 }
 
+/// The verdict on the one basic that asks for somebody else: what this task wrote itself, and
+/// whether somebody other than its author read it.
+///
+/// The change it is about is the task's own (#407): what this checkout holds that the default
+/// branch does not, and what the task has not committed yet. A checkout that only took in the
+/// default branch's work has nothing of the task's own for anybody to read, and the item says so
+/// instead of holding the task open on code it never wrote.
+fn reviewed(task: &Task, changed: &Option<Vec<String>>, own: &Option<Vec<String>>, core: &[String], position: Option<&Position>) -> Option<ItemResult> {
+    let known = FUNDAMENTALS.iter().find(|known| known.id == "reviewed")?;
+    let item = |status: &str, detail: String| ItemResult {
+        id: known.id.to_string(),
+        text: known.text.to_string(),
+        source: "generic".to_string(),
+        status: status.to_string(),
+        detail,
+        ..Default::default()
+    };
+    // Nothing changed in this checkout at all: the item is not asked of it.
+    if changed.as_ref().is_some_and(|paths| paths.is_empty()) {
+        return None;
+    }
+    // Nothing of this task's own. What the checkout holds came from elsewhere.
+    if own.as_ref().is_some_and(|paths| paths.is_empty()) {
+        let holds = match crate::tasks::own_upstream(std::path::Path::new(&task.root)) {
+            Some(reference) => format!("no commit that `{reference}` does not have"),
+            None => "nothing since it began".to_string(),
+        };
+        return Some(item(
+            "skip",
+            format!(
+                "nothing of this task's own to read: this checkout holds {holds}, and its tree is clean. \
+                 What is in it came from elsewhere, so there is nothing here for somebody else to read"
+            ),
+        ));
+    }
+    let files = own.clone().unwrap_or_default();
+    // Prose alone is not read by anybody.
+    if own.is_some() && files.iter().all(|path| is_prose(path)) {
+        return None;
+    }
+    let weights: Vec<(Weight, String)> = files.iter().filter_map(|path| weight(path, core)).collect();
+    let why = match (weights.first(), own.as_ref().and_then(|paths| risky(task, paths))) {
+        (Some((_, why)), _) => why.clone(),
+        (None, Some(why)) => why,
+        (None, None) => {
+            let from = asked_from(position, known.id, known.from);
+            if from.is_empty() || layer_rank(&task.layer)? < layer_rank(from)? {
+                return None;
+            }
+            format!("asked from {} up", layer_code(from))
+        }
+    };
+    let digest = digest(task);
+    Some(match task.change_review.as_ref().filter(|seen| seen.digest == digest) {
+        Some(seen) => item("pass", format!("read: {}", crate::util::one_line(&seen.evidence, 140))),
+        None => item(
+            "fail",
+            format!(
+                "{}{}. A separate agent session reads the diff (`harness review -t {}` puts the facts on one page), or the human says yes in the chat (name the message, M-…) or in their own terminal. \
+                 Each finding becomes an item, `harness dod add \"<finding>\" -t {}`; when none is open: `harness dod attest reviewed -t {} --review {} --evidence \"<what was read and looked for, or M-…>\"",
+                why,
+                if task.change_review.is_some() { ", and it changed after it was read" } else { "" },
+                task.id,
+                task.id,
+                task.id,
+                digest
+            ),
+        ),
+    })
+}
+
 /// The basics this task owes, each with its verdict.
-pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core: &[String], position: Option<&Position>) -> Vec<ItemResult> {
+pub fn results(task: &Task, changed: &Option<Vec<String>>, own: &Option<Vec<String>>, others: &[Task], core: &[String], position: Option<&Position>) -> Vec<ItemResult> {
     let mut found = Vec::new();
     let release = changed.as_ref().and_then(|changed| release(task, changed));
-    let risky = changed.as_ref().and_then(|changed| risky(task, changed));
     for known in &FUNDAMENTALS {
+        if known.id == "reviewed" {
+            found.extend(reviewed(task, changed, own, core, position));
+            continue;
+        }
         let unowned = if known.id == "debt" && changed.iter().flatten().any(|path| is_code(path)) { unowned(task) } else { Vec::new() };
-        let why = if unowned.is_empty() { because(known, task, changed, core, position, release.as_ref(), risky.as_ref()) } else { Some(unowned.join("; ")) };
+        let why = if unowned.is_empty() { because(known, task, changed, core, position, release.as_ref()) } else { Some(unowned.join("; ")) };
         let split = if known.id == "parts" { crate::breakdown::verdict(task, others) } else { None };
         let Some(why) = why.or_else(|| split.as_ref().map(|_| String::new())) else { continue };
         let written = !known.section.is_empty() && handoff::section_excerpt(task, known.section).is_some();
@@ -575,18 +647,6 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
                 "left for later with no open task that owns it: {}. Finish it, or `harness task debt \"<what>\" --cost \"<what it costs meanwhile>\" --in 30d` and put the task's id in the comment",
                 crate::util::one_line(&why, 400)
             )),
-            "reviewed" => {
-                let changed = changed.clone().unwrap_or_default();
-                let digest = digest(task, &changed);
-                match task.change_review.as_ref().filter(|seen| seen.digest == digest) {
-                    Some(seen) => (true, format!("read: {}", crate::util::one_line(&seen.evidence, 140))),
-                    None => (false, format!(
-                        "{}{}. A separate agent session reads the diff (`harness review -t {}` puts the facts on one page), or the human says yes in the chat (name the message, M-…) or in their own terminal. \
-                         Each finding becomes an item, `harness dod add \"<finding>\" -t {}`; when none is open: `harness dod attest reviewed -t {} --review {} --evidence \"<what was read and looked for, or M-…>\"`",
-                        why, if task.change_review.is_some() { ", and it changed after it was read" } else { "" }, task.id, task.id, task.id, digest
-                    )),
-                }
-            }
             "tested" if !written => {
                 let data = changed.iter().flatten().any(|path| matches!(weight(path, core), Some((Weight::Data, _))));
                 let run = data.then(|| integration_run(task)).flatten();
@@ -679,8 +739,8 @@ mod tests {
     use crate::testutil::Home;
 
     fn owed(task: &Task, changed: &[&str]) -> Vec<(String, String)> {
-        let changed = Some(changed.iter().map(|path| path.to_string()).collect());
-        results(task, &changed, &tasks::all_tasks().unwrap(), &["src/trade/**".to_string()], None)
+        let changed: Option<Vec<String>> = Some(changed.iter().map(|path| path.to_string()).collect());
+        results(task, &changed, &changed, &tasks::all_tasks().unwrap(), &["src/trade/**".to_string()], None)
             .into_iter()
             .map(|item| (item.id, item.status))
             .collect()
@@ -802,7 +862,7 @@ mod tests {
         let task = titled("Speed up the order list");
         let detail = || {
             let changed = Some(vec!["src/list.py".to_string()]);
-            let found = results(&task, &changed, &[], &[], None).into_iter().find(|item| item.id == "measured").unwrap();
+            let found = results(&task, &changed, &changed, &[], &[], None).into_iter().find(|item| item.id == "measured").unwrap();
             (found.status, found.detail)
         };
         let project = crate::paths::Project::new(&repo);
@@ -946,6 +1006,133 @@ mod tests {
         tasks::prove(&project, &crate::evidence::CommandSpec::Shell("test -d .".into()), "integration", &task.id, None, &[]).unwrap();
         assert_eq!(verdict(&task, "tested").0, "pass");
     }
+
+    /// A git that says what it did.
+    fn git(dir: &std::path::Path, args: &[&str]) -> String {
+        let (code, out, err) = crate::util::git(dir, args);
+        assert_eq!(code, 0, "git {:?} in {}: {}", args, dir.display(), err.trim());
+        out
+    }
+
+    /// A checkout with a remote behind it, and a second clone of the same remote: the shape of a
+    /// task that keeps itself current with the default branch.
+    fn with_origin(home: &Home, name: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+        let seed = home.dir.path().join(format!("{name}-seed"));
+        let origin = home.dir.path().join(format!("{name}-origin.git"));
+        let mine = home.dir.path().join(format!("{name}-mine"));
+        let theirs = home.dir.path().join(format!("{name}-theirs"));
+        std::fs::create_dir_all(&seed).unwrap();
+        git(&seed, &["init", "-q", "-b", "main"]);
+        put(&seed, &[("README.md", "the project\n"), ("src/auth.rs", "fn auth() {\n    check();\n}\n")]);
+        git(&seed, &["add", "-A"]);
+        git(&seed, &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "first"]);
+        git(&seed, &["clone", "-q", "--bare", ".", origin.to_str().unwrap()]);
+        git(&seed, &["clone", "-q", origin.to_str().unwrap(), mine.to_str().unwrap()]);
+        git(&seed, &["clone", "-q", origin.to_str().unwrap(), theirs.to_str().unwrap()]);
+        (mine, theirs)
+    }
+
+    fn commit(dir: &std::path::Path, message: &str) {
+        git(dir, &["add", "-A"]);
+        git(dir, &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-qm", message]);
+    }
+
+    /// The default branch moves on, and this checkout takes it in: what the gate asks for each
+    /// time main moves.
+    fn current(mine: &std::path::Path, theirs: &std::path::Path, files: &[(&str, &str)]) {
+        put(theirs, files);
+        commit(theirs, "theirs");
+        git(theirs, &["push", "-q", "origin", "main"]);
+        git(mine, &["fetch", "-q", "origin"]);
+        git(mine, &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "merge", "-q", "--no-edit", "origin/main"]);
+    }
+
+    /// #407: the `reviewed` item is about the change the task wrote itself. A checkout that only
+    /// took in the default branch's work has nothing of the task's own for anybody to read, and
+    /// the item says so instead of holding the task open.
+    #[test]
+    fn a_task_that_wrote_nothing_is_not_held_by_the_reviewed_item() {
+        let home = Home::new("basics-own-");
+        let (mine, theirs) = with_origin(&home, "basics-own");
+        let mut task = tasks::create(&mine, Some(&mine), "Measure the thing", "", "", None, true, &["x"], &[], &[], Some(false)).unwrap();
+        current(&mine, &theirs, &[("src/ledger.rs", "fn ledger() {}\n")]);
+        assert_eq!(git(&mine, &["rev-list", "--count", "origin/main..HEAD"]).trim(), "0", "the task's own range is empty");
+        assert!(git(&mine, &["status", "--porcelain"]).trim().is_empty(), "the tree is clean");
+
+        let changed = tasks::changed_files(&mine, &task).unwrap();
+        let own = tasks::own_files(&mine, &task).unwrap();
+        assert!(changed.as_ref().is_some_and(|files| files.contains(&"src/ledger.rs".to_string())), "the checkout holds the default branch's work: {changed:?}");
+        assert!(own.as_ref().is_some_and(|files| files.is_empty()), "none of it is this task's own: {own:?}");
+
+        let found = results(&task, &changed, &own, &[], &[], None);
+        let reviewed = found.iter().find(|item| item.id == "reviewed").expect("the item is answered");
+        assert_eq!(reviewed.status, "skip", "{}", reviewed.detail);
+        assert!(reviewed.detail.contains("nothing of this task's own to read"), "{}", reviewed.detail);
+        // There is nothing to attest either: the item does not ask for a review that did not happen.
+        let project = crate::paths::Project::new(&mine);
+        let refused = review(&mut task, &project, "I read it", "0000", false).unwrap_err().to_string();
+        assert!(refused.contains("no change of its own"), "{refused}");
+    }
+
+    /// The item keeps its teeth: a task that changed a path that handles money or access is asked
+    /// for somebody else's reading, and what is read is its own change.
+    #[test]
+    fn a_task_that_changed_a_sensitive_path_is_still_asked_for_a_review() {
+        let home = Home::new("basics-own-auth-");
+        let (mine, theirs) = with_origin(&home, "basics-own-auth");
+        let task = tasks::create(&mine, Some(&mine), "Touch the money path", "", "", None, true, &["x"], &[], &[], Some(false)).unwrap();
+        put(&mine, &[("src/auth.rs", "fn auth() {\n    check();\n}\n\nfn session() {}\n")]);
+        commit(&mine, "mine");
+        let changed = tasks::changed_files(&mine, &task).unwrap();
+        let own = tasks::own_files(&mine, &task).unwrap();
+        assert!(own.as_ref().is_some_and(|files| files.contains(&"src/auth.rs".to_string())), "{own:?}");
+        let found = results(&task, &changed, &own, &[], &[], None);
+        let reviewed = found.iter().find(|item| item.id == "reviewed").expect("the item is asked");
+        assert_eq!(reviewed.status, "fail", "{}", reviewed.detail);
+        assert!(reviewed.detail.contains("handles money or access"), "{}", reviewed.detail);
+        // The digest names what is to be read.
+        let digest = |task: &Task| {
+            let changed = tasks::changed_files(&mine, task).unwrap();
+            let own = tasks::own_files(&mine, task).unwrap();
+            let found = results(task, &changed, &own, &[], &[], None);
+            let reviewed = found.into_iter().find(|item| item.id == "reviewed").expect("asked");
+            (reviewed.status, reviewed.detail)
+        };
+        let (status, detail) = digest(&task);
+        assert_eq!(status, "fail", "{detail}");
+        assert!(detail.contains("--review "), "{detail}");
+    }
+
+    /// The default branch moving does not change the verdict: what is read is this task's change,
+    /// not what the checkout happens to hold (#407).
+    #[test]
+    fn the_default_branch_moving_does_not_change_the_verdict() {
+        let home = Home::new("basics-own-move-");
+        let (mine, theirs) = with_origin(&home, "basics-own-move");
+        let task = tasks::create(&mine, Some(&mine), "Touch the money path", "", "", None, true, &["x"], &[], &[], Some(false)).unwrap();
+        put(&mine, &[("src/auth.rs", "fn auth() {\n    check();\n}\n\nfn session() {}\n")]);
+        commit(&mine, "mine");
+        let digest = |task: &Task| {
+            let changed = tasks::changed_files(&mine, task).unwrap();
+            let own = tasks::own_files(&mine, task).unwrap();
+            let found = results(task, &changed, &own, &[], &[], None);
+            let reviewed = found.into_iter().find(|item| item.id == "reviewed").expect("asked");
+            (reviewed.status, reviewed.detail)
+        };
+        let (status, detail) = digest(&task);
+        assert_eq!(status, "fail", "{detail}");
+        let before = detail.split("--review ").nth(1).unwrap().split(' ').next().unwrap().to_string();
+
+        // Somebody else moves the default branch on, touching the same file, and this checkout
+        // takes it in.
+        current(&mine, &theirs, &[("src/auth.rs", "fn auth() {\n    check();\n    log();\n}\n")]);
+
+        let (status, detail) = digest(&task);
+        assert_eq!(status, "fail", "{detail}");
+        let after = detail.split("--review ").nth(1).unwrap().split(' ').next().unwrap().to_string();
+        assert_eq!(before, after, "the default branch moved: the change to read did not");
+    }
+
 
     #[test]
     fn a_basic_is_met_by_what_is_written_or_by_a_task_that_answers() {

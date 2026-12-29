@@ -4960,6 +4960,32 @@ pub fn change_base(repo: &Path, task: &Task) -> String {
     }
 }
 
+/// The default branch as it is outside this checkout: the copy a remote holds of it, when there is
+/// one to hold. None when every name of a default branch here is this checkout's own.
+pub fn own_upstream(repo: &Path) -> Option<String> {
+    let configured = Project::new(repo)
+        .config()
+        .map(|config| config.project.base.clone())
+        .unwrap_or_default();
+    util::git_default_branches(repo, &configured)
+        .into_iter()
+        .find(|reference| util::is_remote_tracking(repo, reference) && util::git_merge_base(repo, reference).is_some())
+}
+
+/// The commit this task's own change is measured from in `repo`.
+///
+/// An upstream default branch is what tells the work a task wrote from the work that merely passed
+/// through its checkout (#407). Where this checkout has left that branch, the point it left it is
+/// where the task's own commits begin, whatever the branch takes in afterwards; where it holds
+/// nothing that branch does not have, its own range is empty and there is nothing here that is the
+/// task's to have read. With no upstream to tell, the change is read as every other item reads it,
+/// from [`change_base`] (#443).
+pub fn own_base(repo: &Path, task: &Task) -> String {
+    own_upstream(repo)
+        .and_then(|reference| util::git_merge_base(repo, &reference))
+        .unwrap_or_else(|| change_base(repo, task))
+}
+
 // --- Definition of Done -----------------------------------------------------------------------------------
 
 /// One verdict: `[id, text, source, status, detail, evidence]`, the shape `task.json`'s close stores.
@@ -5273,6 +5299,31 @@ impl<'a> Evaluation<'a> {
         let mut files = Vec::new();
         for repo in &self.repos {
             let base = change_base(&repo.path, self.task);
+            let Some(changed) = util::git_changed_files(&repo.path, &base) else {
+                return None;
+            };
+            for file in changed {
+                files.push(if repo.rel.is_empty() {
+                    file
+                } else {
+                    format!("{}/{}", repo.rel, file)
+                });
+            }
+        }
+        files.sort();
+        files.dedup();
+        Some(files)
+    }
+
+    /// The files this task's own change touches, over all its repositories: what it wrote that the
+    /// default branch does not hold, and what it has not committed yet (#407).
+    fn own(&self) -> Option<Vec<String>> {
+        if self.repos.is_empty() {
+            return None;
+        }
+        let mut files = Vec::new();
+        for repo in &self.repos {
+            let base = own_base(&repo.path, self.task);
             let Some(changed) = util::git_changed_files(&repo.path, &base) else {
                 return None;
             };
@@ -6710,6 +6761,115 @@ pub fn changed_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
     Ok(Evaluation::new(root, task, false)?.changed())
 }
 
+/// The files this task's own change touches, over all its repositories; None when that cannot be
+/// told. What the checkout holds that the default branch does not, and what is not committed yet.
+pub fn own_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
+    Ok(Evaluation::new(root, task, false)?.own())
+}
+
+/// One file's change in a diff: its path, and the lines the change adds and removes.
+fn sections(text: &str) -> Vec<(String, String)> {
+    let mut found = Vec::new();
+    let (mut path, mut lines) = (String::new(), String::new());
+    let mut in_file = false;
+    for line in text.lines() {
+        if line.starts_with("diff --git ") {
+            if in_file {
+                found.push((std::mem::take(&mut path), std::mem::take(&mut lines)));
+            }
+            in_file = true;
+            continue;
+        }
+        if !in_file {
+            continue;
+        }
+        // `a/path`, `b/path` or `/dev/null`: the file the lines below belong to.
+        if let Some(rest) = line.strip_prefix("--- ").or_else(|| line.strip_prefix("+++ ")) {
+            let rest = rest.strip_prefix("a/").or_else(|| rest.strip_prefix("b/")).unwrap_or(rest);
+            if rest != "/dev/null" {
+                path = rest.to_string();
+            }
+            continue;
+        }
+        lines.push_str(line);
+        lines.push('\n');
+    }
+    if in_file {
+        found.push((path, lines));
+    }
+    found
+}
+
+/// What a diff says of a file git does not hold yet: every line of it is one the change adds.
+fn added(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.split_inclusive('\n') {
+        if line.is_empty() {
+            continue;
+        }
+        out.push('+');
+        out.push_str(line.strip_suffix('\n').unwrap_or(line));
+        out.push('\n');
+        if !line.ends_with('\n') {
+            out.push_str("\\ No newline at end of file\n");
+        }
+    }
+    out
+}
+
+/// The change this task's own work makes, as text: for each file it touches, the lines it adds and
+/// removes. What the default branch brings in afterwards is not in it — what is reviewed is this
+/// task's change, not what the checkout happens to hold (#407) — and the same change reads the
+/// same before and after it is committed. None when git cannot say what changed here.
+pub fn own_change(root: &Path, task: &Task) -> Result<Option<String>> {
+    let evaluation = Evaluation::new(root, task, false)?;
+    if evaluation.repos.is_empty() {
+        return Ok(None);
+    }
+    let read = |path: &str| !crate::fundamentals::is_prose(path) && !crate::loosened::is_test(path);
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    for repo in &evaluation.repos {
+        let base = own_base(&repo.path, task);
+        if base.is_empty() {
+            return Ok(None);
+        }
+        let prefix = |path: &str| {
+            if repo.rel.is_empty() {
+                path.to_string()
+            } else {
+                format!("{}/{}", repo.rel, path)
+            }
+        };
+        // What this task's own commits did, and what it has not committed yet.
+        for text in [
+            util::git_diff_lines(&repo.path, &[&format!("{base}...HEAD")]),
+            util::git_diff_lines(&repo.path, &["HEAD"]),
+        ] {
+            let Some(text) = text else { return Ok(None) };
+            for (path, lines) in sections(&text) {
+                if read(&path) {
+                    out.entry(prefix(&path)).or_default().push_str(&lines);
+                }
+            }
+        }
+        // A file git does not hold yet: what it adds is all of it, as the diff of a new file says.
+        let Some(entries) = util::git_status(&repo.path) else { return Ok(None) };
+        for entry in entries {
+            if entry.code.starts_with('?') && read(&entry.path) {
+                let held = std::fs::read(repo.path.join(&entry.path)).unwrap_or_default();
+                out.entry(prefix(&entry.path)).or_default().push_str(&added(&String::from_utf8_lossy(&held)));
+            }
+        }
+    }
+    let mut text = String::new();
+    for (path, lines) in out {
+        text.push_str(&path);
+        text.push('\u{0}');
+        text.push_str(&lines);
+    }
+    Ok(Some(text))
+}
+
 fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
     let entries = match util::git_status(repo) {
         None => {
@@ -7021,8 +7181,9 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
 
     // The basics this layer, this change or this incident asks for.
     let changed = ev.changed();
+    let own = ev.own();
     let others = all_tasks().unwrap_or_default();
-    results.extend(crate::fundamentals::results(task, &changed, &others, &cfg.core.path, crate::position::current()));
+    results.extend(crate::fundamentals::results(task, &changed, &own, &others, &cfg.core.path, crate::position::current()));
     // From here on a check may wait for its turn, run, and write to any of the repositories.
     let _reading = (!run).then_some(reading);
 

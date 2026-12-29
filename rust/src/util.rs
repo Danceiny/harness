@@ -1353,6 +1353,66 @@ pub fn git_default_branches(root: &Path, configured: &str) -> Vec<String> {
     candidates
 }
 
+/// The commit `HEAD` and a reference share: where this checkout and that branch parted. None when
+/// git cannot say.
+pub fn git_merge_base(root: &Path, reference: &str) -> Option<String> {
+    let (code, out, _) = git_ask(root, &["merge-base", "HEAD", reference]);
+    (code == 0 && !out.trim().is_empty()).then(|| out.trim().to_string())
+}
+
+/// Whether a name is a branch under a remote (`refs/remotes/…`): one that came from outside this
+/// checkout, and so can hold work this checkout did not write.
+pub fn is_remote_tracking(root: &Path, reference: &str) -> bool {
+    let (code, out, _) = git_ask(root, &["rev-parse", "--symbolic-full-name", reference]);
+    code == 0 && out.trim().starts_with("refs/remotes/")
+}
+
+/// The lines a diff adds and removes, with the lines that move left out: a hunk's line numbers and
+/// a file's blob ids change when the branch takes somebody else's work in, and the change does not.
+///
+/// The file names are kept — they say which change this is — and everything else that is not a
+/// line of the change is dropped: the modes, the index line, the hunk headers. What is left reads
+/// the same before and after the change is committed, and the same after the default branch moves.
+pub fn git_diff_lines(root: &Path, args: &[&str]) -> Option<String> {
+    let mut words = vec![
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--no-color",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--binary",
+        "--diff-algorithm=myers",
+        "--unified=0",
+        "--src-prefix=a/",
+        "--dst-prefix=b/",
+    ];
+    words.extend_from_slice(args);
+    let captured = git_ask_raw(root, &words);
+    if captured.code != 0 {
+        return None;
+    }
+    let mut out = String::new();
+    for line in String::from_utf8_lossy(&captured.out).lines() {
+        if line.starts_with("@@")
+            || line.starts_with("index ")
+            || line.starts_with("new file mode")
+            || line.starts_with("deleted file mode")
+            || line.starts_with("old mode")
+            || line.starts_with("new mode")
+            || line.starts_with("similarity index")
+            || line.starts_with("rename from")
+            || line.starts_with("rename to")
+        {
+            continue;
+        }
+        out.push_str(line);
+        out.push('\n');
+    }
+    Some(out)
+}
+
 /// Paths that differ from ``base`` including uncommitted and untracked ones.
 pub fn git_changed_files(root: &Path, base: &str) -> Option<Vec<String>> {
     if base.is_empty() {

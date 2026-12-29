@@ -7,6 +7,25 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The team test that read a summary it had just stamped now waits for the stamp to stick, and both of
+  its waits say what they saw.** `progress_announcements_and_messages_reach_the_team` is red about once in
+  three or four rounds when the file's seven tests run together, which is how the gate runs them; alone it
+  passes every time. There are two separate races behind that, and this change settles one of them.
+  - *The stale step, fixed here.* Stopping a member does not unsend what it published a moment earlier: a
+    summary still in flight lands in the reader's home after the test edits `summaries/cy.json`, restores a
+    fresh `generated_at`, and the next line reads a summary that is not stale. The step now writes the
+    stamp until the read agrees. What is asserted is unchanged: a summary stamped 2020 is reported stale.
+  - *The withdrawal step, not fixed here.* After `team publish off`, the reader is expected to be left with
+    two sources. In about one round in eight it keeps three, and the third does not go away: the withdrawn
+    member's `bob.json` was still there, with its original `generated_at`, for the whole wait. That wait now
+    reports what it last read instead of only `waited for the withdrawal`. On the gate's real budget it
+    costs ten minutes before it goes red.
+  - *This is not claiming* a product defect in the first case: delivering a summary published before the
+    sender stopped is correct, and the race belonged to the test. The second case looks like one — a
+    withdrawal that leaves the summary in place — but it is reported, not diagnosed.
+  - *This is not claiming* that either race is new. On the file as `origin/main` has it, with the hang
+    budget cut to 25 seconds so a hang names itself, 24 rounds gave 17 green, 4 red on the stale assertion
+    and 3 red on the withdrawal. The gate on this branch: `unit tests: 2093 of 2093; parts: 118, 0 failed`.
 
 - **The golden case for the coding playbook was not re-recorded when a line was added to it.**
   `make verify` was red on `main`: `report/playbook-show` records what `harness playbook coding`

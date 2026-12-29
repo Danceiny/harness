@@ -240,3 +240,41 @@ fn membership_does_not_authorize_facts_outside_the_granted_scope() {
     configure(&b, PROJECT, "ada", "off").unwrap();
     assert!(visible(&b).unwrap().is_empty());
 }
+
+#[test]
+fn independent_reports_of_one_source_line_survive_both_delivery_orders() {
+    let h = Home::new("relation-independent");
+    let (a, b, c) = peers(&h);
+    for (p, n) in [(&a, "ada"), (&c, "cy")] {
+        configure(p, PROJECT, "bob", "share").unwrap();
+        configure(&b, PROJECT, n, "view").unwrap();
+    }
+    let report = |name: &str, confidence: &str| Fact {
+        id: format!("L-{name}"),
+        confidence: confidence.into(),
+        origin: "same-path".into(),
+        detail: name.into(),
+        ..fact()
+    };
+    snapshots(&a, &[report("a", "inferred")]);
+    snapshots(&c, &[report("c", "confirmed")]);
+    for source in [&c, &a] {
+        assert_eq!(deliver(source, &b), 1);
+    }
+    let view = || crate::relations::visible(&b, &crate::relations::load(&b).unwrap()).unwrap();
+    assert_eq!(view().len(), 2);
+    assert!(view()
+        .iter()
+        .any(|r| r.owner == "cy" && r.confidence == "confirmed"));
+    snapshots(&a, &[]);
+    assert_eq!(deliver(&a, &b), 1);
+    assert_eq!(view().len(), 1);
+    assert_eq!(view()[0].owner, "cy");
+    snapshots(&a, &[report("a", "inferred")]);
+    snapshots(&c, &[report("c2", "confirmed")]);
+    for source in [&a, &c] {
+        assert_eq!(deliver(source, &b), 1);
+    }
+    assert_eq!(view().len(), 2);
+    assert!(view().iter().any(|r| r.id == "L-c2"));
+}

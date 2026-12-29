@@ -90,7 +90,7 @@ pub(super) fn export(home: &Path, project: &str, to: &str, epoch: u64) -> Result
     Ok(json!({"project":project,"epoch":epoch,"file":dest,"to":peer.name,"frozen":true}))
 }
 
-fn unpack(home: &Path, project: &str, epoch: u64, records: Records, book: &mut Book) -> Result<()> {
+fn unpack(project: &str, epoch: u64, records: Records, book: &mut Book) -> Result<()> {
     if book.jobs.iter().any(|j| j.target.project == project)
         || book
             .incoming
@@ -108,7 +108,9 @@ fn unpack(home: &Path, project: &str, epoch: u64, records: Records, book: &mut B
             || book
                 .jobs
                 .iter()
-                .any(|j| j.target == job.target || j.task == job.task)
+                // A target can recur after a terminal round. Preserve the
+                // source's reservation order, but never duplicate a task id.
+                .any(|j| j.task == job.task || j.dispatch == job.dispatch)
         {
             bail!("relations: conflicting work reservation in receiver archive");
         }
@@ -131,10 +133,14 @@ fn unpack(home: &Path, project: &str, epoch: u64, records: Records, book: &mut B
             || req.target.project != project
             || req.epoch.checked_add(1) != Some(epoch)
             || book.incoming.iter().any(|o| o.request.id == req.id)
-            || work_peer(home, project, &order.from)?.sign != order.sign
+            || order.sign.is_empty()
+            || team::check_name(&order.from)? != order.from
         {
-            bail!("relations: unverifiable order or no current requester grant");
+            bail!("relations: unverifiable order");
         }
+        // The old receiver signed the historical mapping. On use,
+        // authorized_requester checks the successor's own key or a live
+        // grant, keeping orders from departed members inaccessible.
         req.epoch = epoch;
         book.incoming.push(order);
     }
@@ -180,7 +186,7 @@ pub(super) fn import(
             }
             let bytes = seal::open(&me.keys.link, &transfer.sealed, team::BUNDLE)?;
             let records: Records = serde_json::from_slice(&bytes).map_err(team::failed)?;
-            unpack(home, project, epoch, records, book)?;
+            unpack(project, epoch, records, book)?;
             Some(util::realpath(&p.root))
         } else {
             // Other requesters only consume the signed redirect.

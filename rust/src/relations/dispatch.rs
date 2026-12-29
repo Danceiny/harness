@@ -1,7 +1,7 @@
 //! One receiving node per project. Transport receipts and business replies are
 //! different: the latter release only the local step that asked the question.
 mod migration;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -59,6 +59,8 @@ struct Request {
 
 #[derive(Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct Answer {
+    #[serde(default)]
+    dispatch: String,
     verdict: String,
     result: String,
     revision: u64,
@@ -82,6 +84,8 @@ struct Wait {
     #[serde(default)]
     revision: String,
     cancelled: bool,
+    #[serde(default)]
+    withdrawn: bool,
     answer: Answer,
 }
 
@@ -277,7 +281,18 @@ impl Book {
             target: target(project, data)?,
         };
         for wait in &mut self.outgoing {
-            if wait.cancelled || wait.task != task || wait.step != step || wait.fact != fact {
+            if wait.task != task || wait.step != step {
+                continue;
+            }
+            if wait.cancelled {
+                // An explicit withdrawal cannot count as a successful answer.
+                // A replacement request can take over the same obligation.
+                if wait.withdrawn && (wait.fact == fact || wait.request.target == request.target) {
+                    wait.withdrawn = false;
+                }
+                continue;
+            }
+            if wait.fact != fact {
                 continue;
             }
             // A confirmed repair supersedes a question about the same observation,
@@ -313,6 +328,7 @@ impl Book {
             fact,
             revision,
             cancelled: false,
+            withdrawn: false,
             answer: Answer::default(),
         };
         self.outgoing.push(wait.clone());
@@ -341,8 +357,44 @@ impl Book {
             None
         } else {
             let target = &request.target;
-            let job = if let Some(job) = self.jobs.iter().find(|j| j.target == *target) {
-                job.clone()
+            // Replays already returned the original order above. A fresh request
+            // may share only the most recent, still-open round of this target.
+            let latest = self.jobs.iter().rev().find(|j| j.target == *target);
+            let reusable = if let Some(job) = latest {
+                if tasks::task_dir(&job.task)
+                    .join(tasks::TASK_FILE)
+                    .try_exists()?
+                {
+                    let task = tasks::load(&job.task)?;
+                    if task.id != job.task
+                        || Path::new(&task.root) != root
+                        || !task
+                            .origin
+                            .contains(&format!("relation-dispatch:{}", job.dispatch))
+                    {
+                        bail!("relations: reserved task belongs to different work");
+                    }
+                    match task.state.as_str() {
+                        "done" | "cancelled" | "integrated" => None,
+                        state if tasks::OPEN_STATES.contains(&state) => Some(job.clone()),
+                        _ => bail!("relations: unknown state of reserved task"),
+                    }
+                } else if self
+                    .incoming
+                    .iter()
+                    .any(|o| o.task.as_ref() == Some(&job.task))
+                {
+                    bail!("relations: restore the previously accepted task before dispatching");
+                } else {
+                    // A reservation written immediately before a crash, not yet
+                    // acknowledged or materialized, must retain its original id.
+                    Some(job.clone())
+                }
+            } else {
+                None
+            };
+            let job = if let Some(job) = reusable {
+                job
             } else {
                 let dispatch = util::random_hex(12)?;
                 let job = Job {
@@ -366,12 +418,22 @@ impl Book {
             tasks::create_reserved(root, &job.task, &job.dispatch, &title, &goal)?;
             Some(job.task)
         };
+        let answer = if let Some(id) = task.as_deref() {
+            Answer {
+                dispatch: id.strip_prefix("T-relation-").unwrap_or_default().into(),
+                verdict: "accepted".into(),
+                revision: 1,
+                result: "Repair reserved".into(),
+            }
+        } else {
+            Answer::default()
+        };
         let row = Order {
             request,
             from: from.into(),
             sign: sign.into(),
             task,
-            answer: Answer::default(),
+            answer,
         };
         self.incoming.push(row.clone());
         Ok(row)
@@ -403,6 +465,7 @@ fn validate_answer(request: &Request, data: &Value) -> Result<Answer> {
     let result = field(data, "result", 480)?;
     team::screened(&json!({"result":result}))?;
     Ok(Answer {
+        dispatch: String::new(),
         verdict,
         result,
         revision: 0,
@@ -412,7 +475,7 @@ fn validate_answer(request: &Request, data: &Value) -> Result<Answer> {
 fn reply_payload(order: &Order) -> Value {
     let req = &order.request;
     json!({"action":"answer","id":req.id,"version":req.target.version,"environment":req.target.environment,
-        "epoch":req.epoch.to_string(),"revision":order.answer.revision,"verdict":order.answer.verdict,"result":order.answer.result})
+        "epoch":req.epoch.to_string(),"dispatch":order.answer.dispatch,"revision":order.answer.revision,"verdict":order.answer.verdict,"result":order.answer.result})
 }
 
 fn authorized_requester(home: &Path, route: &Route, order: &Order) -> bool {
@@ -533,7 +596,32 @@ pub(crate) fn receive(home: &Path, from: &str, project: &str, body: &Value) -> R
                 if wait.cancelled || wait.answer.resolved() || revision <= wait.answer.revision {
                     return Ok(None);
                 }
-                let mut answer = validate_answer(&wait.request, body)?;
+                let mut answer = if text_of(body, "verdict") == "accepted" {
+                    if wait.request.kind == "check"
+                        || revision != 1
+                        || wait.request.target.version != text_of(body, "version")
+                        || wait.request.target.environment != text_of(body, "environment")
+                    {
+                        bail!("relations: unexpected work receipt");
+                    }
+                    Answer {
+                        verdict: "accepted".into(),
+                        result: "Repair reserved".into(),
+                        ..Answer::default()
+                    }
+                } else {
+                    validate_answer(&wait.request, body)?
+                };
+                if wait.request.kind != "check" {
+                    let dispatch = field(body, "dispatch", 24)?;
+                    if dispatch.len() != 24
+                        || !dispatch.bytes().all(|b| b.is_ascii_hexdigit())
+                        || (!wait.answer.dispatch.is_empty() && dispatch != wait.answer.dispatch)
+                    {
+                        bail!("relations: mismatched work reservation");
+                    }
+                    answer.dispatch = dispatch;
+                }
                 answer.revision = revision;
                 wait.answer = answer;
                 Ok(None)
@@ -576,6 +664,7 @@ fn answer(home: &Path, data: &Value) -> Result<Value> {
                 bail!("relations: the receiving task must pass its own acceptance before reporting a fix");
             }
         }
+        answer.dispatch.clone_from(&row.answer.dispatch);
         answer.revision = row.answer.revision;
         if answer == row.answer {
             return Ok(row.clone());
@@ -624,10 +713,11 @@ fn show(home: &Path, task: &str) -> Result<Value> {
             }
         }
     } else {
+        let stale = stale(home, &book, task);
         for w in book.outgoing.iter().filter(|w| w.task == task) {
             let allowed = authorized(home, &book, w);
             items.push(json!({"id":w.request.id,"step":w.step,"request":w.request,"cancelled":w.cancelled,
-                "answer":allowed.then_some(&w.answer),"resumed":!w.cancelled && resumed(home,&book,w)}));
+                "answer":allowed.then_some(&w.answer),"stale":stale.contains(&w.request.id),"resumed":resumed(home,&book,w,&stale)}));
         }
     }
     Ok(json!(items))
@@ -680,7 +770,10 @@ pub(crate) fn command(action: &str, input: &Value) -> Result<Value> {
                     .ok_or_else(|| HarnessError::new("relations: unknown local request"))?;
                 // A withdrawal invalidates a pending reply, never cancels another
                 // project's work, and never attributes success to this step.
-                wait.cancelled = true;
+                if !wait.cancelled {
+                    wait.cancelled = true;
+                    wait.withdrawn = true;
+                }
                 Ok(json!({"id":id,"cancelled":true}))
             })
         }
@@ -729,22 +822,64 @@ fn authorized(home: &Path, book: &Book, w: &Wait) -> bool {
         .is_ok_and(|route| route.epoch == w.request.epoch && current(home, route, project).is_ok())
 }
 
-fn resumed(home: &Path, book: &Book, wait: &Wait) -> bool {
-    book.outgoing
+// One snapshot per task, including when the user reads an old reply from
+// another checkout. Neither travel time nor an earlier answer proves freshness.
+fn stale(home: &Path, book: &Book, task: &str) -> BTreeSet<String> {
+    let mut checked = book
+        .outgoing
         .iter()
-        .filter(|w| w.task == wait.task && w.step == wait.step && !w.cancelled)
-        .all(|w| w.answer.resolved() && authorized(home, book, w))
+        .filter(|w| w.task == task && !w.cancelled && !w.fact.is_empty())
+        .peekable();
+    if checked.peek().is_none() {
+        return BTreeSet::new();
+    }
+    let revision = tasks::load(task).ok().and_then(|t| {
+        let p = paths::Project::new(PathBuf::from(t.root));
+        super::impact::revision(&p).ok()
+    });
+    let facts: BTreeSet<_> = super::load(home)
+        .and_then(|s| super::visible(home, &s))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|f| f.id)
+        .collect();
+    checked
+        .filter(|w| revision.as_ref() != Some(&w.revision) || !facts.contains(&w.fact))
+        .map(|w| w.request.id.clone())
+        .collect()
+}
+
+fn resumed(home: &Path, book: &Book, wait: &Wait, stale: &BTreeSet<String>) -> bool {
+    !wait.cancelled
+        && book
+            .outgoing
+            .iter()
+            .filter(|w| w.task == wait.task && w.step == wait.step)
+            .all(|w| {
+                if w.cancelled {
+                    !w.withdrawn
+                } else {
+                    w.answer.resolved()
+                        && !stale.contains(&w.request.id)
+                        && authorized(home, book, w)
+                }
+            })
 }
 
 /// A local work item remains independent of its siblings. Absence of a matching,
 /// current answer is not clearance for the dependent operation.
 pub(crate) fn pending(home: &Path, task: &str) -> Result<Vec<String>> {
     let book: Book = team::load(&file(home))?;
+    let stale = stale(home, &book, task);
     Ok(book
         .outgoing
         .iter()
         .filter(|w| {
-            w.task == task && !w.cancelled && (!w.answer.resolved() || !authorized(home, &book, w))
+            w.task == task
+                && !w.cancelled
+                && (stale.contains(&w.request.id)
+                    || !w.answer.resolved()
+                    || !authorized(home, &book, w))
         })
         .map(|w| {
             format!(
@@ -753,7 +888,9 @@ pub(crate) fn pending(home: &Path, task: &str) -> Result<Vec<String>> {
                 w.request.id,
                 w.request.target.version,
                 w.request.target.environment,
-                if w.answer.verdict == "affected" {
+                if stale.contains(&w.request.id) {
+                    "observation or revision changed; reassess or cancel the obsolete request"
+                } else if w.answer.verdict == "affected" {
                     "confirmed impact needs a repair"
                 } else {
                     "awaiting a current reply"
@@ -767,13 +904,14 @@ pub(crate) fn summary(home: &Path, task: &str) -> String {
     let Ok(book) = team::load::<Book>(&file(home)) else {
         return String::new();
     };
+    let stale = stale(home, &book, task);
     let steps: Vec<_> = book
         .outgoing
         .iter()
         .filter(|w| w.task == task && !w.cancelled)
         .take(5)
         .map(|w| {
-            let ready = resumed(home, &book, w);
+            let ready = resumed(home, &book, w, &stale);
             format!(
                 "{} ({}) {}",
                 w.step,

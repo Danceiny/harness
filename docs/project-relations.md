@@ -46,7 +46,7 @@ harness relation assess --id L-example --outcome check --version 2 --environment
 harness relation waits --task T-example
 ```
 
-Use actual observation and task IDs from the output. A question creates no repair task. The receiver lists requests with `harness relation waits`, then uses `harness relation reply --help` to return a scoped answer. `unknown` and `affected` keep the step waiting. A matching `clear` or a repair's `fixed` response releases that dependency for local verification. A withdrawn request cannot release a step.
+Use actual observation and task IDs from the output. A question creates no repair task. The receiver lists requests with `harness relation waits`, then uses `harness relation reply --id REQUEST --verdict clear --version 2 --environment test --result "parser verified"` after checking compatibility. `unknown` and `affected` keep the step waiting. A matching `clear` or a repair's `fixed` response releases that dependency for local verification. A withdrawn request cannot release a step.
 
 For a direct conclusion, bind an actual check to the current task, observation, revision printed by trace, version, environment and outcome. For example, substitute the real identifiers and the project's compatibility test below. The test must establish the stated outcome, including for a test that reproduces a failure.
 

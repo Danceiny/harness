@@ -44,7 +44,7 @@ impl Fact {
         (v.is_empty() || self.version == v) && (e.is_empty() || self.environment == e)
     }
     // Compare fields in the hot scan loop without repeatedly serializing and
-    // hashing the entire history. Keep these fields aligned with key().
+    // hashing the entire history.
     fn same_source(&self, other: &Self) -> bool {
         self.origin == other.origin
             && self.subject == other.subject
@@ -57,33 +57,12 @@ impl Fact {
             && self.environment == other.environment
             && (self.kind != "other" || self.detail == other.detail)
     }
-    fn key(&self) -> String {
-        util::digest(
-            &json!([
-                self.subject,
-                self.component,
-                self.kind,
-                self.object,
-                self.target_component,
-                self.resource,
-                self.version,
-                self.environment,
-                self.origin,
-                if self.kind == "other" {
-                    &self.detail
-                } else {
-                    ""
-                }
-            ])
-            .to_string(),
-            32,
-        )
-    }
     fn projection(&self) -> Fact {
         Fact {
             evidence: String::new(),
             task: String::new(),
             owner: String::new(),
+            origin: self.id.clone(),
             ..self.clone()
         }
     }
@@ -183,13 +162,11 @@ impl Store {
                 old.status = "superseded".into();
             }
         }
-        let key = f.key();
         f.status = "active".into();
         f.observed = util::iso(util::now());
-        f.id = format!(
-            "L-{}",
-            util::digest(&format!("{}:{}:{}", key, self.facts.len(), f.observed), 20)
-        );
+        // Separate authors can cite the same line at the same instant. The
+        // stable locator is independent of the private evidence, even on the wire.
+        f.id = format!("L-{}", util::random_hex(12)?);
         self.facts.push(f.clone());
         Ok((f, true))
     }
@@ -210,9 +187,8 @@ pub(crate) fn visible(home: &Path, store: &Store) -> Result<Vec<Fact>> {
         .cloned()
         .collect();
     facts.extend(team::relations::visible(home)?);
-    let mut seen = BTreeSet::new();
     let mut ids = BTreeSet::new();
-    facts.retain(|f| !f.id.is_empty() && ids.insert(f.id.clone()) && seen.insert(f.key()));
+    facts.retain(|f| !f.id.is_empty() && ids.insert(f.id.clone()));
     Ok(facts)
 }
 pub(crate) fn record(project: &Project, mut f: Fact) -> Result<Fact> {

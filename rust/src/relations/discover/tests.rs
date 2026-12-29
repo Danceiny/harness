@@ -53,33 +53,36 @@ fn origins_keep_the_host_and_namespace_but_never_the_login_or_query() {
     }
 }
 
-#[test]
-fn one_identity_across_worktrees_and_clones_but_not_namesakes() {
-    let home = Home::new("relations-origins-");
-    let a = project(&home, "one", "git@host.example:acme/orders.git");
-    let b = project(&home, "two", "https://host.example/acme/orders");
-    let c = project(&home, "three", "https://elsewhere.example/acme/orders");
-    for p in [&a, &b, &c] {
-        crate::projects::register("orders", "Orders", &p.root).unwrap();
+mod checkout_tests {
+    use super::*;
+    #[test]
+    fn one_identity_across_worktrees_and_clones_but_not_namesakes() {
+        let home = Home::new("relations-origins-");
+        let a = project(&home, "one", "git@host.example:acme/orders.git");
+        let b = project(&home, "two", "https://host.example/acme/orders");
+        let c = project(&home, "three", "https://elsewhere.example/acme/orders");
+        for p in [&a, &b, &c] {
+            crate::projects::register("orders", "Orders", &p.root).unwrap();
+        }
+        assert_eq!(known().len(), 2);
+        assert_eq!(identity(&a), identity(&b));
+        assert_ne!(identity(&a), identity(&c));
+        let child = home.dir.path().join("linked");
+        git(
+            &a.root,
+            &[
+                "worktree",
+                "add",
+                "--detach",
+                child.to_str().unwrap(),
+                "HEAD",
+            ],
+        );
+        assert_eq!(identity(&Project::new(&child)), identity(&a));
+        assert_ne!(paths::checkout(&a.root), paths::checkout(&child));
+        let local = project(&home, "offline", "");
+        assert!(identity(&local).starts_with("local:"));
     }
-    assert_eq!(known().len(), 2);
-    assert_eq!(identity(&a), identity(&b));
-    assert_ne!(identity(&a), identity(&c));
-    let child = home.dir.path().join("linked");
-    git(
-        &a.root,
-        &[
-            "worktree",
-            "add",
-            "--detach",
-            child.to_str().unwrap(),
-            "HEAD",
-        ],
-    );
-    assert_eq!(identity(&Project::new(&child)), identity(&a));
-    assert_ne!(paths::checkout(&a.root), paths::checkout(&child));
-    let local = project(&home, "offline", "");
-    assert!(identity(&local).starts_with("local:"));
 }
 
 #[test]

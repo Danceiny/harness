@@ -246,7 +246,7 @@ pub(crate) served: Vec<(Vec<String>, String)>,
 #[cfg(test)]
 pub(crate) fn scan() -> Vec<Scanned> {
     use fancy_regex::Regex;
-    let sources: [(&str, &str); 20] = [
+    let sources: [(&str, &str); 21] = [
         ("archive.rs", include_str!("archive.rs")),
         ("distill.rs", include_str!("distill.rs")),
         ("documents.rs", include_str!("documents.rs")),
@@ -259,6 +259,7 @@ pub(crate) fn scan() -> Vec<Scanned> {
         ("peer.rs", include_str!("peer.rs")),
         ("poteto.rs", include_str!("poteto.rs")),
         ("project.rs", include_str!("project.rs")),
+        ("relations.rs", include_str!("relations.rs")),
         ("resource.rs", include_str!("resource.rs")),
         ("route.rs", include_str!("route.rs")),
         ("secret.rs", include_str!("secret.rs")),

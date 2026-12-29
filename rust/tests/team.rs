@@ -943,6 +943,7 @@ fn relations_flow_only_to_the_authorized_peer_and_resume_one_waiting_step() {
     // Import is a separate path. Two scoped checks confirm the field was
     // removed. Repeat one request and retain both sources' acceptance.
     let mut repair_ids = vec![];
+    let mut sources = vec![];
     for label in ["Validate order import", "Acceptance of imported orders"] {
         let source = back.task(label);
         let revision = format!("revision={}", trace["revision"].as_str().unwrap());
@@ -978,6 +979,7 @@ fn relations_flow_only_to_the_authorized_peer_and_resume_one_waiting_step() {
         let queued = repair["request"]["id"].as_str().unwrap();
         assert_eq!(json_out(&back, &submit)["request"]["id"], queued);
         repair_ids.push(queued.to_owned());
+        sources.push(source.clone());
         assert_eq!(
             json_out(&back, &["relation", "waits", "-t", &source])[0]["resumed"],
             false
@@ -1000,6 +1002,17 @@ fn relations_flow_only_to_the_authorized_peer_and_resume_one_waiting_step() {
     assert_eq!(work.len(), 2);
     assert!(work[0].starts_with("T-relation-"));
     assert_eq!(work[0], work[1]);
+    for source in &sources {
+        until_seen(
+            "same reservation returned to both sources",
+            || json_out(&back, &["relation", "waits", "-t", source]),
+            |rows| {
+                rows[0]["answer"]["verdict"] == "accepted"
+                    && rows[0]["resumed"] == false
+                    && rows[0]["answer"]["dispatch"] == work[0].trim_start_matches("T-relation-")
+            },
+        );
+    }
     assert!(!orders.to_string().contains("private/front/parser"));
     front.run(&["relation", "withdraw", "--id", id]);
     front.run(&["relation", "sync"]);
@@ -1008,4 +1021,7 @@ fn relations_flow_only_to_the_authorized_peer_and_resume_one_waiting_step() {
         || back.told(&["relation", "show", "--id", id]),
         |(_, code)| *code != Some(0),
     );
+    let expired = json_out(&back, &waits);
+    assert_eq!(expired[0]["stale"], true);
+    assert_eq!(expired[0]["resumed"], false);
 }

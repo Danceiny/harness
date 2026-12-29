@@ -8,11 +8,19 @@ use crate::{
 use serde_json::{json, Value};
 
 pub(super) fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
-    let action = name.strip_prefix("relation ")?;
-    Some(run(action, args).and_then(|v| {
-        say(&serde_json::to_string_pretty(&v).expect("JSON value"));
-        Ok(EXIT_OK)
-    }))
+    match name {
+        "relation projects" | "relation scan" | "relation list" | "relation show"
+        | "relation record" | "relation withdraw" | "relation trace" | "relation assess"
+        | "relation access" | "relation route" | "relation sync" | "relation reply"
+        | "relation waits" | "relation cancel" => Some(cmd_relation(name, args)),
+        _ => None,
+    }
+}
+
+fn cmd_relation(name: &str, args: &Args) -> Result<i32> {
+    let output = run(name.trim_start_matches("relation "), args)?;
+    say(&serde_json::to_string_pretty(&output).expect("JSON value"));
+    Ok(EXIT_OK)
 }
 
 fn run(action: &str, args: &Args) -> Result<Value> {

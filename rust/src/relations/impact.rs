@@ -14,7 +14,7 @@ pub(crate) struct Assessment {
     environment: String,
 }
 
-fn revision(project: &Project) -> Result<String> {
+pub(super) fn revision(project: &Project) -> Result<String> {
     let (code, patch, _) = util::git_ask(
         &project.root,
         &[

@@ -55,9 +55,10 @@ fn request(kind: &str, id: &str, step: &str) -> Wait {
         task: "T-source".into(),
         step: step.into(),
         evidence: "private-raw-source".into(),
-        fact: "F-1".into(),
+        fact: String::new(),
         revision: "r1".into(),
         cancelled: false,
+        withdrawn: false,
         answer: Answer::default(),
         request: Request {
             id: id.into(),
@@ -170,6 +171,10 @@ fn a_handoff_seals_one_project_and_preserves_orders_and_task_ids() {
     let w = request("contract", "afe1afe1afe1afe1afe1afe1", "remove");
     submit(&a, &w);
     assert_eq!(deliver(&a, &front), 1);
+    let local = request("check", "abcdefabcdefabcdefabcdef", "also-local");
+    submit(&b, &local);
+    assert_eq!(deliver(&b, &front), 1);
+    configure(&b, TARGET, "ada", "off").unwrap();
     let prior: Book = team::load(&file(&front)).unwrap();
     let original = &prior.jobs[0].task;
     let task = tasks::task_dir(original);
@@ -199,6 +204,13 @@ fn a_handoff_seals_one_project_and_preserves_orders_and_task_ids() {
     std::fs::create_dir_all(paths::tasks_dir()).unwrap();
     std::fs::rename(task, tasks::task_dir(original)).unwrap();
     command("route", &active).unwrap();
+    // The successor can answer its own inquiry. The other requester
+    // is hidden until a fresh grant authorizes collaboration.
+    assert_eq!(show(&b, "").unwrap().as_array().unwrap().len(), 1);
+    assert!(command("reply", &reply(&w.request.id, "unknown")).is_err());
+    command("reply", &reply(&local.request.id, "clear")).unwrap();
+    assert!(pending(&b, &local.task).unwrap().is_empty());
+    configure(&b, TARGET, "ada", "work").unwrap();
     migration::import(&a, TARGET, "front", 2, &path).unwrap();
     team::edit(&file(&a), |book: &mut Book| {
         book.configure(&a, TARGET, &active)
@@ -207,7 +219,7 @@ fn a_handoff_seals_one_project_and_preserves_orders_and_task_ids() {
     assert_eq!(retry(&a, true).unwrap()["queued"], 1);
     assert_eq!(deliver(&a, &b), 1);
     let after: Book = team::load(&file(&b)).unwrap();
-    assert_eq!(after.incoming.len(), 1);
+    assert_eq!(after.incoming.len(), 2);
     assert_eq!(after.incoming[0].request.id, w.request.id);
     assert_eq!(after.incoming[0].task.as_ref(), Some(original));
     assert_eq!(tasks::all_tasks().unwrap().len(), 1);
@@ -282,8 +294,22 @@ fn unassigned_work_waits_and_local_receiver_uses_the_same_reservations() {
         Ok(())
     })
     .unwrap();
+    let p = paths::Project::new(root.clone());
+    let rev = super::super::impact::revision(&p).unwrap();
+    let fact = super::super::edit(&front, |s| {
+        s.add(super::super::Fact {
+            subject: TARGET.into(),
+            object: "git:example.test/acme/back".into(),
+            kind: "api".into(),
+            confidence: "observed".into(),
+            evidence: "parser".into(),
+            ..Default::default()
+        })
+    })
+    .unwrap()
+    .0;
     let mut data = json!({"project":TARGET,"task":task.id,"kind":"check","version":"v3","environment":"uat",
-        "resource":"cancelFee","goal":"is the field required?","step":"remove","fact":"F-1","revision":"rev1","component":"orders"});
+        "resource":"cancelFee","goal":"is the field required?","step":"remove","fact":fact.id,"revision":rev,"component":"orders"});
     let first = command("request", &data).unwrap();
     assert_eq!(first["routed"], false);
     assert_eq!(pending(&front, &task.id).unwrap().len(), 1);
@@ -293,7 +319,24 @@ fn unassigned_work_waits_and_local_receiver_uses_the_same_reservations() {
     let id = first["id"].as_str().unwrap();
     command("reply", &reply(id, "clear")).unwrap();
     assert!(pending(&front, &task.id).unwrap().is_empty());
-    data["revision"] = json!("rev2");
+    testutil::git(
+        &root,
+        &[
+            "git",
+            "-c",
+            "user.email=a@example.org",
+            "-c",
+            "user.name=Fixture",
+            "commit",
+            "--allow-empty",
+            "-qm",
+            "new revision",
+        ],
+    );
+    assert_eq!(show(&front, &task.id).unwrap()[0]["resumed"], false);
+    assert!(!summary(&front, &task.id).contains("can resume"));
+    assert_eq!(pending(&front, &task.id).unwrap().len(), 1);
+    data["revision"] = json!(super::super::impact::revision(&p).unwrap());
     let second = command("request", &data).unwrap();
     assert_ne!(second["id"], id);
     assert_eq!(pending(&front, &task.id).unwrap().len(), 1);
@@ -310,4 +353,110 @@ fn unassigned_work_waits_and_local_receiver_uses_the_same_reservations() {
     let b: Book = team::load(&file(&front)).unwrap();
     assert_eq!(b.jobs.len(), 2);
     assert!(team::node::outgoing(&front).is_empty());
+}
+
+#[test]
+fn recurring_demand_starts_new_rounds_but_replays_and_handoff_keep_original_ids() {
+    let (_h, front, _a, b) = setup();
+    configure(&b, TARGET, "ada", "work").unwrap();
+    let path = file(&front);
+    let mut book: Book = team::load(&path).unwrap();
+    let root = book.route(TARGET).unwrap().root.clone().unwrap();
+    let sign = work_peer(&front, TARGET, "ada").unwrap().sign;
+    let mut rounds = vec![];
+    for state in ["done", "cancelled", "integrated", "queued"] {
+        let mut req = request("contract", "ignored", "fee").request;
+        req.id = util::random_hex(12).unwrap();
+        let order = book
+            .accept(&path, &root, "ada", &sign, req.clone())
+            .unwrap();
+        let id = order.task.unwrap();
+        assert!(!rounds.iter().any(|(_, earlier)| earlier == &id));
+        let mut current = tasks::load(&id).unwrap();
+        tasks::set_state(&mut current, state, "regression fixture", None).unwrap();
+        rounds.push((req, id));
+    }
+    for (req, expected) in &rounds {
+        let replay = book
+            .accept(&path, &root, "ada", &sign, req.clone())
+            .unwrap();
+        assert_eq!(replay.task.as_ref(), Some(expected));
+    }
+    let duplicate = request("runtime", "abcdabcdabcdabcdabcdabcd", "test").request;
+    let reused = book.accept(&path, &root, "ada", &sign, duplicate).unwrap();
+    assert_eq!(reused.task.as_ref(), Some(&rounds[3].1));
+    assert_eq!(book.jobs.len(), 4);
+    assert_eq!(tasks::all_tasks().unwrap().len(), 4);
+    team::save(&path, &book).unwrap();
+    command("route", &route("freeze")).unwrap();
+    let archive = migration::export(&front, TARGET, "bob", 2).unwrap();
+    migration::import(
+        &b,
+        TARGET,
+        "front",
+        2,
+        Path::new(archive["file"].as_str().unwrap()),
+    )
+    .unwrap();
+    let moved: Book = team::load(&file(&b)).unwrap();
+    assert_eq!(moved.jobs.len(), 4);
+    for ((request, task), job) in rounds.iter().zip(&moved.jobs) {
+        assert_eq!(job.task, *task);
+        let order = moved
+            .incoming
+            .iter()
+            .find(|o| o.request.id == request.id)
+            .unwrap();
+        assert_eq!(order.task.as_ref(), Some(task));
+    }
+}
+
+#[test]
+fn simultaneous_senders_compete_for_one_reservation() {
+    let (_h, front, ada, bob) = setup();
+    let one = request("contract", "dadaaaaaaaaaaaaaaaaaaaaa", "remove");
+    let two = request("runtime", "dbbbbbbbbbbbbbbbbbbbbbbb", "accept");
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|scope| {
+        for (source, wait, name) in [(&ada, &one, "ada"), (&bob, &two, "bob")] {
+            let barrier = &barrier;
+            let front = &front;
+            let project = TARGET;
+            let id = wait.request.id.clone();
+            let body = json!({"action":"request","id":id,"epoch":"1","kind":wait.request.kind,"target":wait.request.target});
+            assert!(work_peer(source, project, "front").is_ok());
+            scope.spawn(move || {
+                barrier.wait();
+                receive(front, name, project, &body).unwrap();
+            });
+        }
+    });
+    let book: Book = team::load(&file(&front)).unwrap();
+    assert_eq!(book.jobs.len(), 1);
+    assert_eq!(book.incoming.len(), 2);
+    assert_eq!(tasks::all_tasks().unwrap().len(), 1);
+    assert_eq!(
+        book.incoming[0].answer.dispatch,
+        book.incoming[1].answer.dispatch
+    );
+}
+
+#[test]
+fn explicit_withdrawal_is_not_a_reply_for_a_sibling_on_the_same_step() {
+    let (_h, front, ada, _bob) = setup();
+    let first = request("check", "eaeaeaeaeaeaeaeaeaeaeaea", "remove");
+    let second = request("check", "fbfbfbfbfbfbfbfbfbfbfbfb", "remove");
+    submit(&ada, &first);
+    submit(&ada, &second);
+    assert_eq!(deliver(&ada, &front), 2);
+    command("reply", &reply(&first.request.id, "clear")).unwrap();
+    assert_eq!(deliver(&front, &ada), 1);
+    team::edit(&file(&ada), |book: &mut Book| {
+        book.outgoing[1].cancelled = true;
+        book.outgoing[1].withdrawn = true;
+        Ok(())
+    })
+    .unwrap();
+    assert!(!summary(&ada, "T-source").contains("can resume"));
+    assert_eq!(show(&ada, "T-source").unwrap()[0]["resumed"], false);
 }

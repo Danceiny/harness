@@ -48,7 +48,7 @@ harness relation assess --id L-example --outcome check --version 2 --environment
 harness relation waits --task T-example
 ```
 
-示例中的观察号、任务号需要替换为实际输出。协查本身不创建修复任务。接收方用 `harness relation waits` 查看请求，用 `harness relation reply --help` 查看按范围答复的方式。`unknown` 和 `affected` 保持等待。匹配的 `clear` 或修复后的 `fixed` 解除对应依赖，发起方仍要验收。撤回的请求不会唤醒步骤。
+示例中的观察号、任务号需要替换为实际输出。协查本身不创建修复任务。接收方用 `harness relation waits` 查看请求，核实兼容后可用 `harness relation reply --id REQUEST --verdict clear --version 2 --environment test --result "解析通过"` 按范围答复。`unknown` 和 `affected` 保持等待。匹配的 `clear` 或修复后的 `fixed` 解除对应依赖，发起方仍要验收。撤回的请求不会唤醒步骤。
 
 直接作出结论时，应把真实检查绑定到当前任务、观察、追查输出的修订、版本、环境和结论。将下面的示例命令换成项目实际的兼容性检查。复现故障时，检查应当断言故障确实发生。
 

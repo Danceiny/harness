@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A tripwire fixture was built while another case owned the process's `PATH`.** `make verify` was
+  red on `main`, in 3 of 4 full runs: the force-push tripwire did not fire for the default branch,
+  because the repository the fixture handed back had no `.git`. One case puts a `git` that never
+  answers first on `PATH`, holding the serial lock; `fixture()` ran `git init` before taking that
+  lock, met that `git`, waited out the timeout, and the status was thrown away. The fixture now
+  builds the repository under the lock, and `testutil::repository` no longer discards git's status.
 - **The team test that read a summary it had just stamped now waits for the stamp to stick, and both of
   its waits say what they saw.** `progress_announcements_and_messages_reach_the_team` is red about once in
   three or four rounds when the file's seven tests run together, which is how the gate runs them; alone it

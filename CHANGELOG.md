@@ -13,7 +13,7 @@ All notable changes to this project are recorded here. The format follows
   roster it was named for. The playbook's anti-patterns now carry `A refusal counted as the expected one →
   assert the reason it gives, not that it failed`, beside its twin about an empty result read as proof of
   absence. The page stays inside its 6000-byte budget, shown both ways: the longer wording I first wrote put
-  it at 6058 and `docs` went to 36 passed, 1 failed; at 5998 it is 37 passed, 0 failed.
+  it at 6058 and `docs` went to 36 passed, 1 failed; at 5998 it is 37 passed, 0 failed. The gate: `unit tests: 2061 of 2061; parts: 117, 0 failed`.
   - *This is not claiming* that a line was added for free. The page was at 5998 of 6000, so one line had to
     go, and it is quoted verbatim in the pull request: `Weakening an assertion, adding a retry or a skip to
     pass → fix the cause or report red`, whose rule is stated twice more on the same page, in step 8 and in

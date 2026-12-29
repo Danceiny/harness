@@ -1440,8 +1440,8 @@ pub fn describe(verdict: &Value) -> String {
         return format!(
             "the file weakens the accepted contract ({}) and the human has not said yes: request {} — \
              revert the change or present it in the current client. Use present_request if \
-             available. With chat approval enabled, the human can send `approve {request} once` or \
-             `deny {request}` alone. Read the receipt before retrying",
+             available. With chat approval enabled, the human can send `approve {request} once`, \
+             `approve {request} always` or `deny {request}` alone. Read the receipt before retrying",
             changes, request
         );
     }
@@ -2222,8 +2222,8 @@ mod tests {
             "the file weakens the accepted contract (verification gate `a` -> `b`) and the human has \
              not said yes: request R-20261218-abcdef — revert the change or present it in the current \
              client. Use present_request if available. With chat approval enabled, the human can \
-             send `approve R-20261218-abcdef once` or `deny R-20261218-abcdef` alone. Read the receipt \
-             before retrying"
+             send `approve R-20261218-abcdef once`, `approve R-20261218-abcdef always` or `deny \
+             R-20261218-abcdef` alone. Read the receipt before retrying"
         );
         put(&mut verdict, "state", Value::String("refused".into()));
         assert!(describe(&Value::Object(verdict.clone())).starts_with(

@@ -5,6 +5,9 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **契约 hold 只告诉人怎么「仅此一次」地批准它。** 那条消息只写了 `approve <ID:R> once`，而聊天
+  答复其实也接受 `always`（`auth::MODES`）。契约被改宽会挡住这个检出里的每一个任务，所以它唯一
+  宣传的那种答法，恰恰是下次还得再答一遍的那种；现在两种都写出来。
 - **发版可以在本机 Mac 和一台 Linux 主机上构建并发布，不再等 GitHub-hosted runner。** <!-- cli feature release-local -->
   `scripts/release-local.sh <commit>` 执行工作流 `what is released` 的检查（完整 ID、在 `main` 上、
   `v<Cargo 版本>` 尚未打标签、`check-patch.py`、分发测试），在本机构建两个 macOS 二进制（arm64 原生；

@@ -8,6 +8,16 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **An entry the v0.2.18 release did not carry stood inside its dated section.** The branch that
+  added it was open across the release, and the merge put its unreleased entry into
+  `## [0.2.18] - 2026-12-29`, where it read as something that version shipped. `make verify` was red
+  on `main` for it. Moved back to `[Unreleased]`, where the work is.
+- **Keep one [plan](docs/planning.md) per complex task ([#611](https://github.com/Danceiny/harness/issues/611)).** A new host sees the current decisions and checks. A changed rule retires the review. Progress alone preserves it. Project guidance is opt-in.
+- **The coding playbook names the pipe that hides what matters.** In one day it cost three separate
+  things: a merge whose output was read through `| tail -3`, so a second conflicted file went unseen
+  and its markers were committed; `harness prove` sealing `exit 7 | tail` as a pass, because a
+  pipeline exits with its last stage's status ([#472](https://github.com/Danceiny/harness/issues/472));
+  and a gate run piped to `tail` that ended 0 while a part had failed.
 ## [0.2.18] - 2026-12-29
 - **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
   carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The
@@ -111,7 +121,6 @@ All notable changes to this project are recorded here. The format follows
     in `team::live_roster` is the behaviour the test is named for. Nor is it established why CI turned
     red at `921d56b9` when the same test passed at `3d53135d` with the same test code; on the machine
     here it fails at both, so the timing that decides it is not the merge.
-- **Keep one [plan](docs/planning.md) per complex task ([#611](https://github.com/Danceiny/harness/issues/611)).** A new host sees the current decisions and checks. A changed rule retires the review. Progress alone preserves it. Project guidance is opt-in.
 - **The team network plan records a run on three real machines (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
   [docs/team-network-plan.md](docs/team-network-plan.md#phases) says what crossed between machines on separate networks
   and which checks have still not been run.

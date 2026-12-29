@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Keep one [plan](docs/planning.md) per complex task ([#611](https://github.com/Danceiny/harness/issues/611)).** A new host sees the current decisions and checks. A changed rule retires the review. Progress alone preserves it. Project guidance is opt-in.
 - **Two sessions fixed the same two defects, hours apart, each after a full gate.** A bare `TempDir`
   in `tools.rs` was found and fixed twice (#591, #597), and git's two spellings of UTC in
   `evolve/queue.rs` twice (#598, #601); one of each pair was thrown away. `CONTRIBUTING.md` now asks

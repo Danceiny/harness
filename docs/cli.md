@@ -73,6 +73,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task debt` | Leave something for later as a task with a date and a cost; it closes when a commit took its marker out of the code. Without a text: what is left here → [engineering basics](fundamentals.md#something-left-for-later) |
 | `harness task improve` | Leave what will be done differently as a task with a date → [engineering basics](fundamentals.md#looking-back) |
 | `harness task needs` | Say that a task waits until another is done; on a fork it orders sibling forks and refuses a cycle; `--drop` takes it back |
+| `harness plan show`, `harness plan save`, `harness plan review`, `harness plan check` | [Read, revise and independently review one Markdown plan](planning.md) |
 | `harness task plan` | A split task: who carries what, what decides the date, what is at risk, which parts are waiting and for whom; `--all` shows what needs you over all open tasks → [engineering basics](fundamentals.md#splitting-work) |
 | `harness task rollout` | What ships and what is not ready, on one page → [engineering basics](fundamentals.md#going-out) |
 | `harness task watch` | Leave a task that comes due when a release should be looked at |

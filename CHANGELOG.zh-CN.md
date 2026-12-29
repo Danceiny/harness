@@ -5,6 +5,7 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **复杂任务共用一份[计划](docs/planning.zh-CN.md)（[#611](https://github.com/Danceiny/harness/issues/611)）。** 换宿主后可查当前决定与验收项。规则变化后要重新独立复核，单纯更新进度不影响复核结论。项目可按需开启规划提示。
 - **两个会话相隔数小时修了同样的两个缺陷，各自都花掉一整轮门禁。** `tools.rs` 里的裸 `TempDir` 被修了
   两次（#591、#597），git 对 UTC 的两种拼法也被修了两次（#598、#601）；每一对里都有一个被丢弃。
   `CONTRIBUTING.md` 现在要求会话点名自己要开始动的文件或测试、不必等回复，并且不碰别人点过名的。

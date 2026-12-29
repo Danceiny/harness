@@ -1,0 +1,77 @@
+# 换会话仍用同一份计划
+
+[English](planning.md)
+
+当一项决定会改变接手者的动作时，值得写正式计划。改错字通常直接给结果。改重试规则时，写清退出条件，再用“等待重试时收到回执”检验方案。用户只要求规划时，执行另行决定。
+
+在 `.harness/project.toml` 中启用按需规划提示。
+
+```toml
+[planning]
+enabled = true
+```
+
+即使未开启提示，显式保存也会为该任务登记计划。**登记后，关闭该任务必须通过独立复核。** 保存前先检查适配器配置。关闭提示不会解除既有计划的复核要求。复核未通过时，工具调用前的钩子可以拦下能识别的实施动作，保留计划命令和部分只读检查。此保护依赖宿主上报相应事件。
+
+## 读取、修改与接手
+
+两端使用同一工程师主目录、同一检出和完整任务编号。在 Codex 或 Claude Code 中用原生预览打开 Markdown，或在终端查看正文。相近条件用表格比较，无法渲染的图用文字表达等价判断。原生面板绑定和跨宿主实际体验需另行实测。
+
+```sh
+harness plan show --task "$task" --json
+harness plan save --task "$task" --base new --stdin --reason "重试时机会改变下一步动作" < draft.md
+harness plan show --task "$task"
+```
+
+首次读取不会建文件。把 `markdown` 字段放入临时编辑区，保留任务目录里的只读原件 `PLAN.md`。末尾的验收区随任务状态更新，不改变方案版本。提交的 UTF-8 Markdown 正文须非空，最多 64 KiB，不含自动验收区和 NUL 字符。
+
+使用开始编辑时读到的 `rev` 和 `requirements`。已登记的计划发生实质变更后，保存会重开已签认的验收项。按下文配置适配器后，记录与正文逐字节一致的真实起草记录，包括末尾换行。将返回的证据编号赋给 `author`。配置和命令里的示例路径及模型名需一并替换。
+
+```sh
+harness prove --task "$task" -- /opt/plan-adapter author "$task" writer-v1
+harness plan save --task "$task" --base "$rev" --requirements "$requirements" --author-evidence "$author" --stdin < draft.md
+harness plan show --task "$task" --json
+```
+
+用**新版**的 `rev` 发起复核。只有显式复核命令会调用复核模型。已有匹配的裁决时沿用原结论。
+
+```sh
+harness plan review --task "$task" --rev "$rev"
+harness plan check --task "$task" --json
+```
+
+| 结果 | 接手动作 |
+|---|---|
+| `absent` 或 `reviewed` | 检查均返回 0。预期有计划时须确认是 `reviewed`。实际验收和授权仍需单独核对。 |
+| `draft`、`revise`、`stale`、`invalid` | 检查返回 2。查看 `next`、复核意见和未验收项。更新受影响的决定、图和测试，提供当前起草证据并重新复核。导入任务包时不会沿用原机器的起草及复核回执。 |
+| 保存冲突 | 返回 2，另存修改提案。与最新正文比较，合并后重新提交。只有文件和索引不一致时，才在比对 `.PLAN.previous`、现有文件和提案后使用 `--recover`。 |
+| 读取或适配器出错 | 保留草稿，核对错误和运行记录。复核调用退出码为 75 或超时 120 秒时重试一次。 |
+
+## 可信适配器协议
+
+在仓库外安装可信的可执行文件。在 [engineer.toml](configuration.zh-CN.md#engineertoml) 中指定两个不同的实际模型编号。每个运行器只填一个可执行文件绝对路径，不带其他参数，文件不能允许用户组或其他用户写入。下列名称仅作示例。适配器由使用方提供，发送资料或产生费用前需核对权限。
+
+```toml
+[tiers.plan-author]
+agent = "adapter"
+model = "writer-v1"
+
+[tiers.plan-review]
+agent = "adapter"
+model = "judge-v1"
+
+[runners.adapter]
+command = ["/opt/plan-adapter"]
+```
+
+适配器负责核实提供方记录与会话隔离。成功时全部输出只能是一个不超过 64 KiB 的 JSON 对象，含实际模型 `model`、会话 `session` 和提供方运行编号 `run`。三个阶段的会话与运行编号均须互不相同。
+
+| 可执行文件后的参数 | 请求与额外返回字段 |
+|---|---|
+| `author TASK MODEL` | 按任务找到实际起草输出，返回原始正文字节的 `markdown_sha256` 和一道检验关键决定的具体问题 `question`。 |
+| `read TASK MODEL SHA256` | 核对私有工作目录内 `request.json` 的摘要。仅根据所给草稿回答问题，返回 `answer`。 |
+| `check TASK MODEL SHA256` | 第二份请求补充需求和首次回答。返回非空的 `checked` 数组，每项含 `scenario` 和 `basis`。裁决 `verdict` 为 `pass` 时 `findings` 为空数组，为 `revise` 时逐项给出 `location`、`counterexample`、`expected`、`severity`、`recheck`。 |
+
+第二份请求可能包含任务目标、验收标准和决定摘要。复核前先移除敏感材料。两次复核都须返回 `fresh: true`、`read_only: true` 和 `request_sha256`。每次新开会话，禁用工具和原对话。本地检查针对当前方案和需求回放封存记录。实际调用与隔离情况由适配器证明。
+
+参见[本地适配器示例](../examples/plan-adapter/README.zh-CN.md)和[配对评测方法](../experiments/plan-quality/README.zh-CN.md)。

@@ -7,7 +7,18 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-
+- **A force-push guard that read a silent git as an unprotected branch now protects it.** `is_protected`
+  asked git for the remote's default branch through `Context::git`, which turns "git did not answer in
+  time" into an empty answer — and an empty answer reads as "not the default branch". So on a repository
+  whose default branch the engineer does not list, `trunk` or `develop`, a named `git push --force origin
+  trunk` went through without a word whenever git took more than three seconds. The guard now reads
+  `Context::answer`, whose own documentation says a timeout means nothing is known, and protects the branch
+  until git answers. A bare force push was already stopped under the same silence; a named one is no safer.
+  Probed both ways: red with the old reading, green with this one. `unit tests: 2120 of 2120; parts: 120, 0 failed`.
+  - *This is not claiming* the rest of `Context::git` is sound. Every other caller still reads a timeout as
+    an empty answer, and each is its own question; only the force-push guard is changed here.
+  - *This is not claiming* that a slow git is now harmless. The guard asks more often while git is slow,
+    which is the direction an irreversible action should fail in, and that is the trade.
 ## [0.2.18] - 2026-12-29 <!-- refolded 4 -->
 - **Turning off `harness team publish` now always withdraws your progress summary.** <!-- cli fix team-withdrawal-stays -->
   A summary the team listener was preparing could replace the withdrawal in the outbox, and a summary

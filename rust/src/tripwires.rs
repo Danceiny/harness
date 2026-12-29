@@ -204,10 +204,16 @@ impl<'a> Context<'a> {
         if directory.is_empty() {
             return false;
         }
-        let default = self.git(
+        // Where git does not answer in time, the remote's default branch is not known, and `git`
+        // would report that as an empty answer — which reads as "not the default branch" and waves
+        // an irreversible push through. A guard that knows nothing protects: a bare force push is
+        // already stopped under the same silence, and a named one is no safer.
+        let Some(default) = self.answer(
             directory,
             &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"],
-        );
+        ) else {
+            return true;
+        };
         !default.is_empty() && default.splitn(2, '/').last() == Some(branch)
     }
 }
@@ -1587,6 +1593,41 @@ mod tests {
         let tags = parse("git push upstream --tags", &format!("{dir_string}/repo"), None);
         assert!(environments::foreign_push(tags.last().unwrap(), &context).is_none());
         assert_eq!(context.unread.take(), ["whose repository this pushes to: git push upstream --tags"]);
+    }
+
+    /// Where git says nothing in time, the remote's default branch is not known. A named force push to a
+    /// branch the engineer does not list — a repository whose default is `trunk`, say — read as a push to
+    /// an unprotected branch and went through without a word.
+    #[test]
+    fn a_named_push_is_protected_while_git_says_nothing_of_the_default_branch() {
+        let (dir, dir_string, home) = fixture();
+        let bin = dir.path().join("bin");
+        std::fs::create_dir_all(&bin).expect("scratch bin");
+        std::fs::write(bin.join("git"), "#!/bin/sh\nexec sleep 600\n").expect("a git that hangs");
+        std::fs::set_permissions(
+            bin.join("git"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .expect("chmod");
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+        let env = testutil::Env::set(&[("HOME", home.as_str()), ("HARNESS_NOW", ""), ("PATH", &path)]);
+        let _limits = testutil::in_time_only(&env);
+        // `trunk` is on no list of this engineer's, so only the remote's default branch could protect it,
+        // and that is what git is not answering.
+        let context = Context::new(&dir_string, "", vec!["main".to_string()]);
+        let repo = format!("{dir_string}/repo");
+        assert!(
+            context.is_protected("trunk", &repo),
+            "a branch that git says nothing about is protected until it does"
+        );
+        let hit = git_force_push(
+            parse("git push --force origin trunk", &repo, None)
+                .last()
+                .unwrap(),
+            &context,
+        )
+        .expect("a named force push while git says nothing");
+        assert_eq!(hit.target, "trunk");
     }
 
     #[test]

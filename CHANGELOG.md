@@ -29,6 +29,10 @@ All notable changes to this project are recorded here. The format follows
   token's tag push would be refused without `workflows` permission) and names `main`'s id and this
   script as the two ways forward; its `release` job calls the shared scripts, and a tag push whose
   release already exists builds nothing.
+- **Design for learning from user questions.** <!-- docs question-distillation -->
+  The [proposal](docs/question-distillation/README.md) covers verbatim questions and their decision
+  chains, access and withdrawal, asynchronous updates to knowledge, memory and skills, and offline
+  evaluation against the team. It includes 14 acceptance scenarios. Runtime behavior is unchanged.
 - **The memory test now has the shell say how much it ended up holding.** <!-- test memory-test-says-what-the-shell-holds -->
   `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` was red on the macOS runner of the
   merge of #644: the shell that is meant to hold about 21 MB was measured at 1,101,824 bytes, with

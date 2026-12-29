@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **守则写明 `actor`、`merged_by` 记的是凭据而不是人。** 云会话用仓库所有者的凭据调 GitHub API，
+  GitHub 就记成所有者，于是这些字段分不出「人类点击」和「agent 调用」——相关 webhook 把 `actor`
+  标为不可信正是此故。2026-12-28 两个会话相隔几小时各栽一次：后一个读到的 `merged_by`，来自前一个
+  一秒前用 API 完成的合并。第一次更正只留在某个会话的笔记里，所以第二个会话照样重蹈——因此这次
+  把它写在仓库带得走的地方。
 - **H3 页写明产品在哪里创建工作树、又在什么时候给它上租约，并有测试看住这份清单（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   `harness gc` 现在会点名当前 checkout 里没有租约覆盖的工作树，这立刻引出页面当时答不上来的问题:harness 自己创建的
   工作树，哪些是登记过的?按 `rust/src` 里测试模块以外的代码数，一共六处，其中的临时树都有租约——但有两处是在

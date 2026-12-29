@@ -75,6 +75,12 @@ Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt
 - main 上要读**作业**，不要读 run。被挤掉的 macOS 作业会让整个 run 的结论变成 `cancelled`，哪怕五个
   Linux 作业全绿：2026-12-28 有四个 main 提交就是这样——run 读作 `cancelled`，Linux 五项全部 success。
   **main 上 run 的结论不携带任何信息，作业才携带。**
+- **`actor`、`merged_by` 这类账号字段，记的是凭据，不是人。** 云会话用仓库所有者的凭据调 GitHub API，
+  GitHub 就把它记成所有者，所以这些字段**在结构上分不出「人类点了按钮」和「agent 调了接口」**。
+  不要把它当成某个人做过决定的证据，也不要凭 `merged_by` 写下「所有者合的」。要查就查是什么动作造成的：
+  你自己那次调用的返回值、时间戳、它产生的提交。2026-12-28 一天之内栽了两次，两个会话相隔几小时——
+  后一个读到一个 PR 的 `merged_by: Danceiny`，而它是前一个在一秒之前用 API 合的，却被记成了所有者本人的动作。
+  相关 webhook 把 `actor` 标为不可信，正是同一个道理。
 - 在 `CHANGELOG.md` 和 `CHANGELOG.zh-CN.md` 的 `[Unreleased]` 下各加一行。
 - 发版提交把两个文件里 `[Unreleased]` 的条目移到该版本带日期的小节，并更新文末的比较链接。
 - 发版提交和打标签之间还会有工作合进来：手工发版是等每个构建都到齐了，再给 main 的某个提交打标签。

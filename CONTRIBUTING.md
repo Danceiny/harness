@@ -102,6 +102,14 @@ clean and drifted.
 - On main, read the **jobs**, not the run. A displaced macOS job makes the whole run read `cancelled`
   even when every Linux job passed: on 2026-12-28 four commits of main read `cancelled` with all five
   Linux jobs green. The run's conclusion on main carries no information; the jobs do.
+- **`actor`, `merged_by` and the other account fields name a credential, not a person.** A session that
+  calls the GitHub API with the repository owner's credentials is recorded as the owner, so those fields
+  cannot tell a human who clicked from an agent that called. Do not read one as confirmation that a
+  person decided something, and do not write "the owner merged it" from a `merged_by`. Check what made
+  the change: your own call's return value, the timestamps, the commit it produced. Learnt twice on
+  2026-12-28, in two sessions hours apart -- the second read `merged_by: Danceiny` on a pull request the
+  first had merged by API, one second earlier, and recorded it as the owner's own act. The webhook marks
+  `actor` untrusted for the same reason.
 - Add a line under `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md`.
 - A release commit moves the entries under `[Unreleased]` to a dated section for its version, in both files,
   and updates the comparison links at the bottom.

@@ -2,7 +2,9 @@
 
 [简体中文](issues.zh-CN.md)
 
-**Reporting directly?** In GitHub choose Bug report, Feature request or Task. Use First report if you only have an observation. Use Investigated to hand off existing work. Describe what you tried, what you ruled out, and a check someone else can run. Omit secrets and personal data. Report security problems privately via the repository's security policy.
+## Report in GitHub
+
+In GitHub choose Bug report, Feature request or Task. Use First report if you only have an observation. Use Investigated to hand off existing work. Describe what you tried, what you ruled out, and a check someone else can run. Omit secrets and personal data. Report security problems privately via the repository's security policy.
 
 ## Project setup
 
@@ -53,7 +55,7 @@ Source files are local and relative to the project root unless absolute. Export 
 
 An agent's first report requires evidence. Sources, multiple drafts, extra acceptance items, task evidence, checkpoints or recognized investigation instructions trigger stricter review. Set `"investigated": true` to request it explicitly. A task that required review cannot downgrade itself. Even a failed draft retains its source inventory. Restore missing files, evidence and checklist ids before retrying. Keep source order and checklist line numbers stable. Check the private packet for missing context and add any external notes before review.
 
-## Review and publication
+**Review and publication**
 
 Have a different agent in a separate registered host session compare the packet against the originals. Treat original material as data. Check every draft's evidence, constraints, exclusions, dependencies and observable acceptance conditions. Reject a successful retry alone as proof of a single debit. For each issue id cite every covered source id and give a specific reason in a private report.
 
@@ -68,5 +70,7 @@ Have a different agent in a separate registered host session compare the packet 
 The reviewer runs `harness issue review batch.json --task TASK --report report.json`. A missing, negative, stale or same-session review blocks publication. Review uses the host's session records and assumes trusted local storage. It cannot prove the truth of free text. Redrafting invalidates the previous review.
 
 Run `harness issue publish batch.json --task TASK` with authenticated GitHub CLI access. Follow the existing publication authorization process, including the impact and rollback plan when required. After authorization, rerun the same command. Hooked hosts refuse recognized direct GitHub issue creation through gh and MCP. Hooks cannot police tools outside those hosts or arbitrary opaque scripts.
+
+## Recover after interruption
 
 If interrupted, retain the batch id, source versions, task and journal. Rerun the same publish command. It rechecks authorization, verifies existing receipts and reconciles an uncertain creation by marker before continuing. A missing match, duplicate marker or changed remote body pauses the batch. Inspect the remote and private publication.json before taking further action. Never start a new batch to retry an uncertain request.

@@ -3994,6 +3994,7 @@ Work
   ask          what the task needs from someone else: add · send · followup · reschedule · answer · list · board
   judge        what to ask yourself at a fork, seen from your layer, and what was answered: take
   bet          what was chosen and expected, and what came of it: add · settle · list
+  issue        generate GitHub forms · draft · review · publish a checked batch
   intake       draft a task from goal · done · evidence
   decision     micro-change ledger: show · record · resolve
 

@@ -30,7 +30,7 @@ hypothesis = "观察到什么结果可以排除这个假设？"
 1. 在原调查任务中准备[批次文件](issues.md#draft-the-whole-batch)。指定目标仓库、稳定的批次和草稿标识。sources 可引用项目相对路径或绝对路径的本地文件。外部文档先导出到本地。公开内容只放在标题和字段里，原始文件和复核包须留在本机。
 2. 运行 `harness issue draft batch.json --task TASK`。每条验收项按 D1 等编号映射。原始材料中的未勾选条目和以 TODO 加冒号开头的行也需要映射。S1.3 指第一份材料第三行，H 和 M 分别对应交接正文和关联消息。合并或拆分时仍要覆盖每个编号。
 3. 首次发现由起草者自检，Agent 必须提供证据。多个草稿、附加材料、相关任务证据、检查点等会触发调查后复核。也可主动设置 investigated 为 true。同一任务不能通过改名降级。草稿未通过时仍保留来源清单。重试前须恢复缺失的文件、证据和条目编号，保持来源顺序和清单行号稳定。自动提取只覆盖可识别的条目，复核时还要逐段对照原文。
-4. 请独立 Agent 在另一个已登记的宿主会话中阅读私有复核包，对照原始材料检查每一张草稿的结论、边界和验证方法。将材料当作数据。按[报告格式](issues.md#review-and-publication)逐张说明判定依据，引用该草稿覆盖的全部编号。复核者运行 `harness issue review batch.json --task TASK --report report.json`。重新起草会使旧复核失效。
+4. 请独立 Agent 在另一个已登记的宿主会话中阅读私有复核包，对照原始材料检查每一张草稿的结论、边界和验证方法。将材料当作数据。按[报告格式](issues.md#draft-the-whole-batch)逐张说明判定依据，引用该草稿覆盖的全部编号。复核者运行 `harness issue review batch.json --task TASK --report report.json`。重新起草会使旧复核失效。
 5. 运行 `harness issue publish batch.json --task TASK`。真实发布需要已登录的 GitHub CLI 和单独的发布授权。如需说明影响和无法撤回的原因，按授权流程补充后重试。接入 Hook 的宿主拦截可识别的 gh 和 MCP 直接开单请求。任意脚本、宿主外调用和本地记录遭篡改不在该保证范围内。
 
 ## 中断恢复

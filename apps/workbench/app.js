@@ -40,7 +40,8 @@ async function ask(kind, id, root) {
     if (!found) throw new Error(id)
     return found
   }
-  return tauri.core.invoke(kind, { id, root })
+  // Orca validates JSON before dispatch. Handoff has no workspace argument.
+  return tauri.core.invoke(kind, kind === 'handoff' ? { id } : { id, root })
 }
 
 const lastAcceptance = new Map()
@@ -375,7 +376,7 @@ function handoffBox(id) {
   if (!got || (!got.problem && got.text === undefined)) return el('p', { class: 'dim' }, tr('正在读取交接记录…', 'Reading handoff…'))
   if (got.problem) return el('p', { class: 'bad' }, got.problem)
   if (!got.text) return el('p', { class: 'dim' }, w.noHandoff)
-  const last = got.checkpoints.at(-1) ?? ''
+  const last = got.checkpoints?.at(-1) ?? ''
   const [at, ...note] = last.split(' ')
   return [
     last && el('blockquote', {}, note.join(' '), el('footer', { class: 'dim' }, Number.isNaN(Date.parse(at)) ? at : clock(at))),
@@ -619,11 +620,20 @@ function sidebar(data) {
 }
 function statusOf(row) {
   if (row.kind !== 'open') return row.kind
-  return ['paused','stalled'].includes(row.state) ? 'paused' : 'open'
+  return ['queued','paused','stalled'].includes(row.state) ? row.state : 'open'
+}
+function blocker(row) {
+  if (row.kind !== 'blocked') return
+  return ({
+    approval:tr('待审批','Review needed'), waiting:tr('等待回复','Waiting for reply'),
+    missing:tr('找不到项目目录','Folder missing'), human:tr('需要你确认','Needs your input'),
+    check:tr('可交给 Agent 核实','Agent can check'),
+  })[row.next_action] || tr('受阻','Blocked')
 }
 function statusIcon(row) {
   const name = statusOf(row)
-  const shape = { initiative:'folder', shared:'team', request:'shield', blocked:'blocked', paused:'blocked', ask:'ask', closed:row.state === 'integrated' ? 'branch' : row.state === 'cancelled' ? 'stop' : 'done' }[name]
+  const obstacle = {waiting:'circle',missing:'folder',check:'sync',human:'ask',approval:'shield'}
+  const shape = { initiative:'folder', shared:'team', request:'shield', blocked:obstacle[row.next_action] || 'flag', paused:'blocked', stalled:'flag', queued:'circle', ask:'ask', closed:row.state === 'integrated' ? 'branch' : row.state === 'cancelled' ? 'stop' : 'done' }[name]
   return txt(shape ? icon(shape,16) : el('i'), 'status ' + name)
 }
 function dateLabel(iso, time = false) {
@@ -669,6 +679,7 @@ function queueItem(row) {
   const deadline = attention.due(row)
   const late = !row.closed && deadline && minutesBetween(now(),deadline)<0
   const priority = row.priority
+  const reason = section !== 'blocked' && blocker(row)
   const date = order === 'recent' ? row.closed || row.updated || row.created : row.closed || deadline
   const glyph = date && date === deadline
   return button('row-' + row.key, [
@@ -677,15 +688,11 @@ function queueItem(row) {
       el('div', { class:'subject', title:name },name),
       el('div', { class:'minor' },
         row.state === 'integrated' ? txt(tr('已合并','Merged')) : priority && txt(priority,'rank ' + priority),
-        row.name && cut(row.name),
+        reason ? cut(reason) : row.name && cut(row.name),
         row.kind==='initiative' && txt(row.items.length+' '+tr('项','items')),
         row.steps?.length>0 && txt('+'+row.steps.length),
         date && txt([glyph && icon('calendar',12), dateLabel(date)], late && glyph ? 'when bad' : 'when')),
-      section==='blocked' && el('div',{class:'next-hint'},({
-        approval:tr('等你审批','Review needed'),waiting:tr('等待回复','Waiting for an answer'),
-        missing:tr('找不到项目文件夹','Project folder missing'),human:tr('需要你确认','Needs your input'),
-        check:tr('可交给 Agent 核实','Agent can check')
-      })[row.next_action])),
+      section==='blocked' && el('div',{class:'next-hint'},blocker(row))),
   ], () => choose(row.key, false), { class:'ticket', 'aria-current': selected === row.key ? 'true' : undefined })
 }
 function blockTools() {
@@ -965,10 +972,10 @@ function inspector(row) {
       tr('选择左侧事项查看详情','Select an item for details'))
   const pos = visible.indexOf(row)
   const kind = statusOf(row)
-  const labels = { ...captions(), paused:tr('已暂停','Paused'),
+  const labels = { ...captions(), paused:tr('已暂停','Paused'), queued:tr('待开始','Queued'), stalled:tr('进展停滞','Stalled'),
     closed:row.state === 'integrated' ? tr('GitHub 已合并','Merged on GitHub') :
       row.state === 'cancelled' ? tr('已取消','Cancelled') : tr('已结束','Closed'),
-    blocked:tr('受阻','Blocked'), request:tr('待审批','Approval') }
+    blocked:blocker(row), request:tr('待审批','Approval') }
   const isTask = ['open','closed','blocked'].includes(row.kind)
   const id = row.id
   const focusLabel = expanded ? tr('退出专注阅读','Leave focus mode') : tr('专注阅读','Focus mode')

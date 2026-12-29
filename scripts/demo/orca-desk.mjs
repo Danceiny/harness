@@ -27,6 +27,7 @@ try {
       wake:{enabled:true,paused:[],events:[],used:0,daily_limit:5}}
     const board={engineer:{name:'Test',id:'test'},requests:[],asks:[],channels:['desktop'],open:[],closed:[]}
     const scenario=window.scenario={context:null,problem:'missing',calls:[],prefs:{},connected:false}
+    scenario.board = board
     let push
     window.orca={
       locale:'zh-CN',
@@ -48,13 +49,19 @@ try {
             return {ok:true}
           }
           if(name!=='harness.workbench'||token!=='test-session') throw Error('wrong session')
+          // Orca validates the input as JSON before sending it to the worker.
+          // structuredClone preserves undefined, but it is not a JSON value.
+          JSON.stringify(args, (key, value) => {
+            if (value === undefined) throw Error('input: Invalid input')
+            return value
+          })
           const {input,id}=args
           scenario.calls.push(input?.action||command)
           if(scenario.problem) return {ok:false,error:{kind:scenario.problem,text:'Runtime unavailable'}}
           const result=value=>({ok:true,value:structuredClone(value)})
           if(command==='board') return result({board:{...board,at:new Date().toISOString()}})
           if(command==='orca_chats') return result({chats:[]})
-          if(command==='handoff') return result({task:id,path:'/test/HANDOFF.md',text:'Receipt',
+          if(command==='handoff') return result({task:id,path:'/test/HANDOFF.md',text:'Receipt',checkpoints:[],
             compact:{next:'Verify the new panel',checkpoint:'Receipt',open:[]},
             acceptance:{tree:'unknown',items:[],accept:{branch:'test-branch',revision:'test-revision'}}})
           if(command==='accept' && args.step.action==='check') return result({ok:true})
@@ -109,6 +116,12 @@ try {
   await key('field-project').fill('Harness / Orca')
   await snap('capture')
   await click('submit-form')
+  await frame.getByText(/还没有验收项|Invalid input/).first().waitFor()
+  assert.doesNotMatch(await frame.locator('body').innerText(), /Invalid input/)
+  await click('tab-notes')
+  await key('handoff').waitFor()
+  assert.match(await key('handoff').textContent(), /Receipt/)
+  await click('tab-checks')
   await key('compact').waitFor()
   await click('why-evidence')
   assert.equal(await key('why-evidence').getAttribute('aria-pressed'),'true')
@@ -133,6 +146,18 @@ try {
   await frame.locator('.project-brief').click()
   await click('enter-initiative')
   await key('row-open:T-test').waitFor()
+  await frame.evaluate(() => {
+    const task = scenario.board.open[0]
+    Object.assign(task, {state:'blocked', blocked:{need:'Response'}, next_action:'waiting'})
+  })
+  await click('menu')
+  await click('nav-all')
+  await key('progress-view').selectOption('blocked')
+  await click('refresh')
+  await key('row-blocked:T-test').getByText('等待回复').waitFor()
+  await click('row-blocked:T-test')
+  await frame.locator('.tag.blocked').filter({hasText:'等待回复'}).waitFor()
+  await click('back')
   await click('menu')
   await click('language')
   await click('nav-team')

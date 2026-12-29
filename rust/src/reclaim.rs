@@ -1339,15 +1339,29 @@ mod tests {
 
         // A shell that holds 20 MB in a variable, with a child that holds nothing, and a small one. Each waits for the
         // end of its input, which comes with the end of this test at the latest.
+        // Each says one line when it is holding what it was told to hold, and that line is read here, so the
+        // measurement below is taken of a process that has finished filling itself.
         let script = |text: &str| {
             let (mut sh, pipe) = (std::process::Command::new("sh"), std::process::Stdio::piped);
             let mut child = sh.args(["-c", text]).stdin(pipe()).stdout(pipe()).spawn().unwrap();
+            let mut said = String::new();
             let mut byte = [0];
-            std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut byte).unwrap();
-            child
+            loop {
+                std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut byte).unwrap();
+                if byte[0] == b'\n' {
+                    return (child, said);
+                }
+                said.push(byte[0] as char);
+            }
         };
-        let mut big = script("held=$(head -c 16000000 /dev/urandom | base64); echo; cat; echo \"$held\"");
-        let mut small = script("echo; exec cat");
+        // Random, because one repeated character was measured at a fraction of its size on a busy Mac. The
+        // shell says how much it ended up holding, so a reading far below that is the meter's to answer for
+        // and not the shell's.
+        let (mut big, held_bytes) =
+            script("held=$(head -c 16000000 /dev/urandom | base64); echo ${#held}; cat; echo \"$held\"");
+        let (mut small, _) = script("echo; exec cat");
+        let held_bytes: u64 = held_bytes.trim().parse().unwrap_or(0);
+        assert!(held_bytes > 19_000_000, "the shell holds {held_bytes} bytes, so there is nothing to measure");
         for (task, child) in [("T-small", &small), ("T-big", &big), ("T-big", &big)] {
             leases::add(Some(&world.project), "process", &child.id().to_string(), "", task, "", "").unwrap();
         }
@@ -1361,7 +1375,10 @@ mod tests {
         }
         assert!(notice.contains("93% in use (threshold 90%). Of what is registered, task T-big holds the most: "), "{notice}");
         let (big, small) = (held["T-big"], held["T-small"]);
-        assert!(big.memory > 19_000_000 && big.memory < 200_000_000 && !big.unmeasured, "{big:?}");
+        assert!(
+            big.memory > 19_000_000 && big.memory < 200_000_000 && !big.unmeasured,
+            "{big:?} of a shell that says it holds {held_bytes} bytes"
+        );
         assert!(small.memory > 0 && small.memory < 10_000_000 && !small.unmeasured, "{small:?}");
     }
 

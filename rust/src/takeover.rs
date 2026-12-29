@@ -451,7 +451,7 @@ fn where_to_read(place: &Place, files: &[String], told: &History, days: i64, pag
     // How often a document names the place; its own documents need not.
     let mut naming: BTreeMap<String, usize> = files.iter().filter(|file| doc.is_match(&within(file))).map(|file| (file.clone(), 0)).collect();
     if !place.whole() && place.git {
-        let told = util::git_timed(&place.top, &["grep", "-z", "-c", "-I", "-F", "-e", &place.path, "--", "*.md", "*.rst", "*.adoc"], PATIENCE, &[]).1;
+        let told = util::git_timed(&place.top, &["grep", "-z", "-c", "-I", "-F", "--no-recurse-submodules", "-e", &place.path, "--", "*.md", "*.rst", "*.adoc"], PATIENCE, &[]).1;
         for (file, times) in told.lines().filter_map(|line| line.split_once('\0')) {
             if !file.rsplit('/').next().is_some_and(|name| name.to_lowercase().starts_with("changelog")) {
                 naming.insert(file.into(), times.parse().unwrap_or(0));

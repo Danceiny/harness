@@ -877,6 +877,10 @@ mod tests {
         let home = Home::new("basics-review-");
         let repo = home.dir.path().join("repo");
         crate::testutil::repository(&repo);
+        // Many people set this, and it is what broke the debt walk: with it, `git grep --untracked`
+        // exits 128 unless the walk says `--no-recurse-submodules`. Set here so the case holds
+        // wherever it runs, not only on a machine whose own config says it.
+        assert_eq!(crate::util::git(&repo, &["config", "submodule.recurse", "true"]).0, 0);
         let project = crate::paths::Project::new(&repo);
         let mut task = tasks::create(&repo, Some(&repo), "Partial refund", "", "", None, true, &["x"], &[], &[], None).unwrap();
         task.session = "author".into();

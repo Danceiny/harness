@@ -150,7 +150,9 @@ clean and drifted.
 - Work can land between that release commit and the tag: a release by hand tags a commit of main once every
   build is there. Those entries belong to the version being tagged, because the tag contains them. Fold them
   into the dated section and set its date when the tag is taken, not when the release commit was written.
-  The person tagging checks that the release notes match the tagged tree.
+  The person tagging checks that the release notes match the tagged tree. On the day the release commit
+  already carries, end the heading in both files with a new mark such as `<!-- refolded 1 -->`, and commit that in a commit of its own, after any merge:
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` then reads the section as that commit left it.
 - If a release lands on `main` while your branch is open, merging it conflicts in both files. Take main's
   `[Unreleased]` list and put your own line back on top of it: keeping both sides of the conflict copies the
   released entries back under `[Unreleased]`, where they are a second time. Check where your own line ended

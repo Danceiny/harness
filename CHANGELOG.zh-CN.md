@@ -9,6 +9,63 @@
   目录逐个文件加总大小，而每个会话都以它开头。在一台繁忙的 Mac 上，一个有 3823 个文件的检出登记为租约后，
   它从半秒变成 20 秒。检查任务还占着什么时也是这样，`harness gc` 和 `harness doctor` 查看没到期的租约时也是。
   现在只有要显示大小的地方才去加总。
+
+## [0.2.18] - 2026-12-29 <!-- refolded 4 -->
+- **关闭 `harness team publish` 后，进度摘要一定会撤回。**
+  团队监听正在准备的摘要，原先可能顶掉发件箱里的撤回；晚到的摘要也可能让它重新出现。
+  现在准备和撤回依次进行，接收方只保留最新的一条。
+- **门禁里的两个测试不再受机器上其他活动影响而失败。** 内存测试原先持有 20 MB 重复字符，在 macOS 运行器上只量到 1 到 8 MB；现在改用随机字节。推送测试原先在取得环境锁之前建仓库，别的测试换上的假 git 可能让仓库没建成。
+- **一个护栏用例的 fixture 是在别的用例占着进程级 `PATH` 时建起来的。** `main` 上的 `make verify`
+  四轮红三轮：强推护栏对默认分支不触发，因为 fixture 交回的仓库根本没有 `.git`。有个用例会把一个
+  **永不回答的 `git`** 放在 `PATH` 首位，并持着串行锁；而 `fixture()` 在拿那把锁之前就跑 `git init`，
+  撞上它、等满超时，退出码还被丢弃了。现在 fixture 在锁内建仓库，`testutil::repository` 也不再
+  丢弃 git 的退出码。
+- **那个「刚盖完戳就去读」的 team 测试现在会等戳盖稳,而且它的两处等待都会说出自己看见了什么。**
+  `progress_announcements_and_messages_reach_the_team` 在这个文件的七个测试一起跑时(门禁正是这样跑的)
+  大约三四轮就红一次,单独跑则每次都过。背后是两个各自独立的竞争,这次只解决其中一个。
+  - *陈旧那一步,这次修了。* 让一名成员停下,并不会把它早一刻发布的东西收回:一份仍在途中的摘要会在测试
+    改完 `summaries/cy.json` 之后落进读取方的 home、把 `generated_at` 换回新的,于是下一行读到的摘要根本
+    不陈旧。现在这一步会反复盖戳直到读到一致,断言的性质没变:盖着 2020 的摘要就是陈旧。
+  - *撤回那一步,这次没修。* `team publish off` 之后,读取方本应只剩两个来源;大约八轮里有一轮它一直是三个,
+    而且那第三个不会消失——被撤回成员的 `bob.json` 原封不动地留在那儿,`generated_at` 还是最初那个,整段等待
+    期间都在。那处等待现在会报出它最后读到的内容,而不是只说 `waited for the withdrawal`。在门禁真实的预算下,
+    它要耗十分钟才变红。
+  - *这不是在声称*第一种情况是产品缺陷:把发送方停下之前发布的摘要送达是对的,竞争属于测试本身。第二种看起来
+    像产品缺陷——撤回之后摘要仍在——但我只是报告,没有诊断。
+  - *这不是在声称*这两个竞争是新出现的。用 `origin/main` 上的那份文件、把挂起预算临时降到 25 秒好让挂起自己
+    说出名字,24 轮的结果是 17 绿、4 轮红在陈旧断言、3 轮红在撤回。本分支的门禁:`unit tests: 2093 of 2093; parts: 118, 0 failed`。
+
+- **编码 playbook 加了一行，而它的黄金用例没有重录。** `main` 上的 `make verify` 因此是红的：
+  `report/playbook-show` 录的正是 `harness playbook coding` 的输出，那条关于 `| tail` 的反模式
+  改变了它。那一行是从未提交的工作区被扫进一个不相干的提交、没经过门禁就进的 `main`。
+- **一条 v0.2.18 没有带的条目站在了它已定日期的小节里。** 加它的分支横跨了这次发版，合并把它那条
+  未发布的条目放进了 `## [0.2.18] - 2026-12-29`，读起来就像那个版本发布过它。`main` 上的
+  `make verify` 因此是红的。已挪回 `[Unreleased]`，工作所在的地方。
+- **复杂任务共用一份[计划](docs/planning.zh-CN.md)（[#611](https://github.com/Danceiny/harness/issues/611)）。** 换宿主后可查当前决定与验收项。规则变化后要重新独立复核，单纯更新进度不影响复核结论。项目可按需开启规划提示。
+- **编码 playbook 点名了那个会藏东西的管道。** 它在同一天里让三件各自独立的事出了问题：一次合并的
+  输出被 `| tail -3` 读，于是第二个冲突文件没被看见、标记原样提交；`harness prove` 把
+  `exit 7 | tail` 封成通过，因为管道的退出码是最后一段的
+  （[#472](https://github.com/Danceiny/harness/issues/472)）；以及一轮被 pipe 进 `tail` 的门禁，
+  明明有一个环节红了却以 0 结束。
+- **提交进去的未解完的合并，门禁现在会抓住。** 一个 v0.2.18 的发版分支把 `<<<<<<< HEAD` 和
+  `>>>>>>> origin/main` 留在 `CHANGELOG.md` 里提交并推了上去。原有三项发版冲突检查读的是文件的
+  **结构**——小节、标题、某个已定日期的小节收了哪些条目——而冲突块不属于其中任何一种，于是三项全都
+  放行了。门禁现在扫描每一个被跟踪文件里那两种带尖括号的标记，它们不会有别的含义。`=======`
+  故意不查：一行等号在 Markdown 里是标题的下划线。
+- **管道后面失败的命令被封存成一次通过的运行。** `harness prove -- sh -c 'exit 7'` 封出 `FAIL(7)`；
+  同一个失败写成 `exit 7 | tail` 却封出 `PASS`，因为按 POSIX 规则管道的退出码是最后一段的。判定本身
+  不变——记录现在说清这个 0 从哪来：`meta.json` 多一个 `pipeline`，单行回执写作
+  `PASS(last of pipe)`。这是从命令文本读出来的，不问机器：向壳要 `pipefail` 在 dash（Debian 和
+  Ubuntu 上的 `/bin/sh`）上是空操作，而改用 bash 会让同一条命令在两台机器上封出不同的判定（#472）。
+- **测试手册点名了那种什么都证明不了的「被拒绝」。** 一个把「命令失败了」当成「命令按我想的理由拒绝了」的测试,
+  遇到一个理由完全不相干的拒绝也照样通过:我自己就有一个测试收下了因为设了 `CLAUDECODE` 而产生的退出码,
+  而那个退出码对它点名要守的名册一个字都没说。手册的反面清单现在多了一条 `A refusal counted as the expected
+  one → assert the reason it gives, not that it failed`,紧挨着它的孪生条目「空结果被当成不存在的证明」。
+  页面仍在 6000 字节上限之内,两个方向都验过:我最初写的长版本是 6058 字节,`docs` 跑成 36 过 1 failed;
+  5998 字节时是 37 过 0 failed。整轮门禁:`unit tests: 2061 of 2061; parts: 117, 0 failed`。
+  - *这不是在声称*这行字是白加的。页面原本是 5998/6000,必须砍掉一行,被砍的那行在 PR 正文里逐字列出:
+    `Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red`,它的规则在同一页
+    上另有两处(第 8 步和检查清单)。
 - **cleanup 命令失败的租约,一旦已无物可还,就会被归还。** `harness lease add --cleanup …` 在归还时
   只跑那条命令:命令失败,租约就一直握到过期,哪怕它看守的目录早就不在了。按这种方式登记的门禁
   worktree 被手工删掉之后,`gc` 会一直打印 `KEPT worktree …: cleanup … failed`、一个字节也不回收,
@@ -38,6 +95,23 @@
   93 秒、27%，以第二次为基线则毫无作用——因为门禁本来就已经打包到完美切分的 96%。那个重排没有开 PR。
   `CONTRIBUTING.md` 现在写明计时要从第二次运行开始。
 - 发布前会核对变更记录的比较范围，确保从上一已发布版本开始，避免重复列出此前的 PR。
+- **何时给信息、何时控制，写成了方法，并附上量出来的结果。** [新的一页](docs/context.zh-CN.md)说明哪些步骤保留审批（撤不回来的，
+  或者一做就影响到别人的），哪些看结果，已有的审批怎么处理，其余的该告诉动手的人什么，以及怎么知道给够了；`harness playbook context` 是 Agent
+  干活时读的一页纸短版。写什么由两组实验决定，题目是一位负责人的真实决定。给席位一页项目背景，多对 0.9 个百分点（CTX-01，90% 区间
+  −9.3 到 +12.0）；把负责人以前定过的事全列出来，多对 5.0 个（CTX-02，−12.5 到 +22.5；换更强的模型是 −6.7）。两样都没到事先定的线，
+  所以都没有做成 harness 的功能。在没有先例的 17 题上，那份清单多对了 7.4 个（+1.5 到 +14.7），只能当线索，算不上结论。
+- **动有人正在用的真实数据之前，Agent 被要求先问，有备份也一样。** `authorization` 手册以前写着，试过恢复就可以继续。现在只要数据还有人在用，
+  就先问（`data-loss`）：等恢复好，用的人已经碰到坏的了。没人在用的数据照旧。harness 自己会拦什么没有变：脚本改了哪些数据，它
+  [看不到](docs/authorization.zh-CN.md#它拦不住什么)；直接敲给数据库的语句，它也不是每条都认得。
+- **任务没写为什么做，会在动手前被点名。** [某个仓库](https://github.com/Danceiny/gotry/pull/735)八天里开了 34 个任务，写了为什么做的
+  只有 16 个。现在 `harness brief` 会给出手上任务的理由：先看目标，没有就看它为什么重要或紧急，再没有就用它所属任务的理由。除了标题什么都没写时
+  会直接写明，并且要负责人的原话，不要编的理由。`harness delegate` 的工单带上同一条理由；没有理由时，让席位选更容易撤回的做法。工单还
+  要求回复里多写一行 `CHOSE`：工单没说清、席位自己定了什么。契约和技能说明在新建任务的地方给出 `--goal "<why>"`；写了目标就算说明了为什么
+  重要，只把标题重复一遍的不算。
+- **同一个错误又来了，不一定是缺一道检查。** 先问犯错的人当时看不看得到那条规则。以前 `harness lesson add --same`、会话简报和 `harness retro` 一上来就要求
+  加检查。现在，如果当时看不到，就先把规则写到开工时会读到的地方；说明文字不管用，才做成检查。
+- **`harness task new` 之后的提示，对不是手上那件的任务会带上编号。** `harness dod list -t` 也一样。以前 `harness task edit --why-important`、
+  `harness dod add` 和 `harness task due` 的提示不带编号，给一件只是排了队的任务照着敲，理由、验收项和截止时间会记到另一件上。
 - **被移出的成员无论从哪一头得知都会被拒,测试不再强求其中一种。**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` 最后一步让一台已被移出的机器
   再开一次转发,并要求它退出码为 0。两种结果都是这个测试得名的那条性质:枢纽会拒绝它;而当移出
@@ -58,6 +132,13 @@
   `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`；同一棵树重跑该检查是绿的。
   那个检查读 git 历史（`git show <dated>:<file>`），本就不是树的纯函数。`CONTRIBUTING.md` 现在写明
   门禁要跑在自己的 worktree 里。那个红不是 main 的，也没有从那次运行里得出任何结论。
+- **`harness gc` 在磁盘之外，也说明归还了多少内存和处理器。** 两个遗留程序占着 2.8 GB 内存和 14 个核里的 7.2 个，而回答里只有磁盘。
+  现在，登记过的进程和它下面的所有进程在停止前一刻测量，回答统计确实已经结束的部分：`Reclaimed 1.1 GB of disk, 2.8 GB of
+  memory and 7.2 cores.` 只写测到的数字，`at least` 表示还有更多。几个进程共享的内存只算一次，macOS 和 Linux 都是如此
+  （[怎么算](docs/concepts.zh-CN.md#租约与回收)）。`harness gc --dry-run` 用同样的方式说明将会归还多少，并点名会保留的东西和原因。
+  总数里的磁盘是确实腾出来的：会话记录和清理命令删掉的算在内，没能删掉的不算。
+- **资源吃紧的提醒也包括内存。** 内存用到 90%（`[resources] memory_percent`，设为 0 关闭）时，下一次发消息会提醒一次，并指出登记的进程
+  占用最多的任务。提醒里的核数现在在 macOS 上也是半秒内的实测值，以前用的是 `ps` 给出的最长一分钟的平均值。
 - **小团队的各台机器可以通过一张网络协作（Refs [#549](https://github.com/Danceiny/harness/issues/549)）。**
   `harness team server` 和 `harness team join` 搭起带签名名单的 EasyTier 覆盖网络。成员之间可以互发请示、进展汇总、
   公告、消息并移交任务，能直连时直连，否则经过加密的离线邮箱。共享追问依据和指定的服务也走这张网络。
@@ -1587,7 +1668,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15

@@ -1,10 +1,12 @@
 ## Working as a harness engineer
 
+For complex decisions or handoffs, use `harness playbook planning`. Check the current plan before acting.
+
 Own tasks to the end. Start with `harness brief`. See `harness <command> --help`.
 This applies after `harness init` creates `.harness/project.toml`.
 
 1. **One task in hand, with a Definition of Done.** New work becomes a task:
-   `harness task new "<title>" --due <when> --dod "<what must be true>"`. State done when you create it;
+   `harness task new "<title>" --goal "<why>" --due <when> --dod "<what must be true>"`. State done up front;
    update it when scope changes (`harness dod add|rm`). Done is `harness done --summary "…"`, never a claim.
 2. **Finish; escalate candidly.** Never end a turn announcing the next step: take it. Stop only when done,
    or when only the human can move it — surface bad news early with a recommendation:

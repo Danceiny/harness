@@ -108,6 +108,21 @@ pub fn next_step(task: &Task) -> String {
     }
 }
 
+/// Why the task exists when its goal does not say, or that there is only the title. Whoever takes it up then
+/// chooses by the title alone, and a wrong guess looks like any other choice until the owner sees it.
+/// A task marked as not important owes nobody a reason.
+fn reason_line(task: &Task) -> Option<String> {
+    let reason = tasks::reason(task);
+    if !reason.is_empty() {
+        return Some(format!("  Why: {}", util::one_line(&reason, 160)));
+    }
+    task.important.then(|| {
+        "  Why: nothing beyond the title. If the human said more, write it down in their words: `harness task edit \
+         --goal \"<for whom, what changes>\"`. If not, say what you assume, go on, and ask."
+            .to_string()
+    })
+}
+
 /// A receipt is historical, never a verdict on the current tree. Do not print command arguments
 /// or logs in a new terminal. Both can contain credentials.
 fn last_check(project: &Project, task: &Task) -> String {
@@ -222,6 +237,7 @@ pub fn resume(project: &Project) -> String {
             |parts| util::one_line(&parts[1], 200),
         );
     }
+    lines.extend(crate::plan::hint(&task));
     lines.push(format!("Next: {next}"));
     for item in task.dod.iter().take(3) {
         lines.push(format!(
@@ -609,6 +625,9 @@ fn render_default_brief(
         if !task.why_urgent.is_empty() || !task.why_important.is_empty() || !task.harm.is_empty() {
             body.push(format!("  Why: {}", tasks::why_text(task, Some(moment))));
         }
+        if tasks::own_reason(task).is_empty() {
+            body.extend(reason_line(task));
+        }
         if !task.layer.is_empty() {
             body.push(format!(
                 "  Layer: {} {} — fix here, escalate higher if the root cause is above it.",
@@ -707,6 +726,7 @@ fn render_default_brief(
     if let Some(approvals) = pending_approvals(project, limit)? {
         body.push(format!("Waiting: {approvals}."));
     }
+    body.extend(crate::plan::guidance(project, task.as_ref()));
     let mut tail = Vec::new();
     let budget = task.as_ref().and_then(crate::judge::calls::brief_line);
     tail.extend(budget.as_ref().map(|line| line.text.clone()));
@@ -910,6 +930,9 @@ fn render_trimmed_brief(
         if !task.goal.is_empty() {
             must.push(format!("  Goal: {}", util::one_line(&task.goal, 160)));
         }
+        if tasks::purpose(task).is_empty() {
+            must.extend(reason_line(task));
+        }
         if let Some(escalation) = &task.escalation {
             must.push(format!(
                 "  Escalated: root cause at {} {} — {} (raise the task's layer or send the ask)",
@@ -1002,6 +1025,7 @@ fn render_trimmed_brief(
         must.push(format!("  {}", authorization_line(project, limit)?));
     }
 
+    must.extend(crate::plan::guidance(project, open_task));
     // Optional lines, in priority order: what changed since the task began, then reminders.
     let budget = open_task.and_then(crate::judge::calls::brief_line);
     optional.extend(budget.as_ref().map(|line| line.text.clone()));
@@ -1375,6 +1399,7 @@ pub fn prompt_line_for(
         parts.push("no task in hand".to_string());
     }
     let mut lines = vec![parts.join(" · ")];
+    lines.extend(crate::plan::guidance(project, task.as_ref()));
     for note in notes {
         lines.push(format!("{} {}", MARK, note));
     }
@@ -1870,6 +1895,61 @@ mod tests {
             "{}",
             brief
         );
+    }
+
+    #[test]
+    fn a_task_nobody_gave_a_reason_for_says_so_until_somebody_does() {
+        let world = world();
+        let project = world.project();
+        let mut task = world.make_task("Add retry", "3h");
+        let briefs = || BRIEF_MODES.map(|mode| session_brief_mode(&project, "", mode).unwrap());
+        for brief in briefs() {
+            assert!(brief.contains("  Why: nothing beyond the title. "), "{brief}");
+            assert!(brief.contains("`harness task edit --goal"), "it says how to put that right: {brief}");
+        }
+        // A reason given anywhere is the reason; nothing is asked for twice.
+        task.why_important = "two customers were charged twice".to_string();
+        tasks::save(&mut task).unwrap();
+        for brief in briefs() {
+            assert!(!brief.contains("beyond the title"), "{brief}");
+            assert!(brief.contains("two customers were charged twice"), "{brief}");
+        }
+        task.why_important = String::new();
+        task.goal = "Stop the double charge".to_string();
+        tasks::save(&mut task).unwrap();
+        for brief in briefs() {
+            assert!(brief.contains("  Goal: Stop the double charge"), "{brief}");
+            assert!(!brief.contains("  Why:"), "{brief}");
+        }
+        // The title once more is not a reason, nor is a class of harm that nobody gave a fact for.
+        task.goal = task.title.clone();
+        task.severity = "gate".to_string();
+        tasks::save(&mut task).unwrap();
+        for brief in briefs() {
+            assert!(brief.contains("  Why: nothing beyond the title. "), "{brief}");
+        }
+        task.severity_evidence = "no release can go out".to_string();
+        tasks::save(&mut task).unwrap();
+        for brief in briefs() {
+            assert!(brief.contains("no release can go out") && !brief.contains("beyond the title"), "{brief}");
+        }
+        // Harm that may come is what the task is ranked by, not what it is for.
+        task.severity = String::new();
+        task.severity_evidence = String::new();
+        task.harm = "possible".to_string();
+        tasks::save(&mut task).unwrap();
+        for brief in briefs() {
+            assert!(brief.contains("  Why: nothing beyond the title. "), "{brief}");
+        }
+        assert!(session_brief_mode(&project, "", "default").unwrap().contains("  Why: harm possible"));
+        // Somebody said it does not matter: that is an answer too.
+        task.goal = String::new();
+        task.harm = String::new();
+        task.important = false;
+        tasks::save(&mut task).unwrap();
+        for brief in briefs() {
+            assert!(!brief.contains("  Why:"), "{brief}");
+        }
     }
 
     #[test]

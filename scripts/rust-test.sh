@@ -45,6 +45,7 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
             # The names are words: Rust paths hold no blank and nothing the shell expands.
             # shellcheck disable=SC2046
             "$(built src/lib.rs)" --quiet --exact $(cat "$dir/$name.names") ;;
+        planning-tools) sh ../scripts/planning-tools-test.sh ;;
         fmt) sh ../scripts/fmt-check.sh ;;
         rest) cargo test --quiet --workspace --exclude harness --all-targets --no-fail-fast &&
             "$(built src/main.rs)" --quiet ;;
@@ -67,6 +68,15 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
     fi
     exit 0
 fi
+
+# Only the repository gate may reuse a prior unit-test pass. A direct
+# invocation always runs the full suite unless this mode is explicit.
+case ${1:-} in
+    --integration) scope=integration ;;
+    --corpus) scope=corpus ;;
+    '') scope=all ;;
+    *) echo "unknown test selection: $1" >&2; exit 2 ;;
+esac
 
 cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-rust-test.XXXXXX")
@@ -111,11 +121,24 @@ sed -n 's/^ *Executable \(unittests \)\{0,1\}\([^ ]*\) (\(.*\))$/\2 \3/p' "$dir/
 cargo test --workspace --exclude harness --all-targets --no-run --quiet
 "$(awk '$1 == "src/lib.rs" { print $2 }' "$dir/programs")" --list >"$dir/list"
 sed -n 's/: test$//p' "$dir/list" >"$dir/names"
+if [ "$scope" = corpus ]; then
+    # These tests read auth-check.json directly, outside the golden binary.
+    for name in auth::tests::a_text_ruled_out_by_its_opening_is_one_the_expression_rejects \
+                commands::gates::tests::auth_check_replays_the_recorded_corpus; do
+        grep -Fx "$name" "$dir/names" || { echo "missing corpus reader: $name" >&2; exit 1; }
+    done > "$dir/readers"
+    mv "$dir/readers" "$dir/names"
+fi
 listed=$(wc -l <"$dir/names" | tr -d ' ')
 [ "$listed" -gt 0 ] || { echo "rust-test: no unit test was listed" >&2; exit 1; }
 awk -v n="$shards" -v dir="$dir" '{ print > (dir "/unit-" (NR % n + 1) ".names") }' "$dir/names"
 
-{
+list_parts() {
+    if [ "$scope" = corpus ]; then
+        echo golden
+        for file in "$dir"/unit-*.names; do basename "$file" .names; done
+        return
+    fi
     # The longest first, so that none of them is left to run alone at the end. Only the order: a name
     # that is gone is skipped, and every other test program follows.
     slow="rsi012 org_x2 org03 org_x1 host_104 host_102 host_105 golden estimate eco_02 lanes rsi_005 positions judge"
@@ -124,10 +147,14 @@ awk -v n="$shards" -v dir="$dir" '{ print > (dir "/unit-" (NR % n + 1) ".names")
         name=$(basename "$file" .rs)
         case " $slow " in *" $name "*) ;; *) echo "$name" ;; esac
     done
-    for file in "$dir"/unit-*.names; do basename "$file" .names; done
+    if [ "$scope" = all ]; then
+        for file in "$dir"/unit-*.names; do basename "$file" .names; done
+    fi
     echo fmt
     echo rest
-} >"$dir/parts"
+    if [ "$scope" = all ]; then echo planning-tools; fi
+}
+list_parts >"$dir/parts"
 xargs -P "$jobs" -n 1 sh "../scripts/rust-test.sh" --part "$dir" <"$dir/parts" || true
 
 failed=0
@@ -137,6 +164,12 @@ while read -r name; do
     printf '\n==== %s ====\n' "$name"
     cat "$dir/$name.log" 2>/dev/null || echo "it did not run"
 done <"$dir/parts"
+
+if [ "$scope" = integration ]; then
+    printf 'integration targets, formatter and other workspace packages: %s failed\n' "$failed"
+    [ "$failed" = 0 ]
+    exit
+fi
 
 # Passed, failed and ignored, over the shards. A test that runs the test binary again prints a result
 # line of its own; the last one is the shard's.

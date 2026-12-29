@@ -4,7 +4,9 @@
 //! machines — or between engineers who do not share a machine — is an explicit export and import
 //! of one plain JSON file (schema `harness.task.bundle/v1`):
 //!
-//! * `task` — the task record (`task.json`) as stored;
+//! * `task` — the task record (`task.json`), excluding local plan review and author receipts;
+//! * `plan` — the optional authored text of `PLAN.md`, bound to a task and content revision;
+//!   the progress section is rebuilt at the receiving home;
 //! * `handoff` — the text of `HANDOFF.md`;
 //! * `asks` — `asks.json`, when the task has one;
 //! * `evidence` — every evidence record the task references, each with `meta.json` inlined
@@ -50,6 +52,7 @@ use crate::handoff;
 use crate::journal;
 use crate::machine;
 use crate::paths::{self, Project};
+use crate::plan;
 use crate::sensitive::{self, Finding};
 use crate::tasks::{self, Task, STATES};
 use crate::util::{self, HarnessError, Result};
@@ -91,10 +94,13 @@ pub struct Bundle {
     pub task_id: String,
     #[serde(default)]
     pub not_carried: Vec<String>,
-    /// The task record (`task.json`) as stored, unknown keys included.
+    /// The task record (`task.json`), with machine-local plan attestations removed.
     pub task: Value,
     /// The text of `HANDOFF.md`.
     pub handoff: String,
+    /// Authored Markdown only. No path, local review, or cached progress travels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
     /// `asks.json`, when the task has one.
     #[serde(default)]
     pub asks: Option<Value>,
@@ -104,7 +110,7 @@ pub struct Bundle {
     /// Sensitive findings the human allowed by id before the export; empty when there were none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sensitive_allowances: Vec<SensitiveAllowance>,
-    /// Evidence the handoff names that this bundle does **not** hold, each with why. The receiver
+    /// Evidence the handoff or plan names that this bundle does **not** hold. The receiver
     /// is told at import, so an id the next agent reads in the handoff and cannot open was named,
     /// not dropped. Absent in bundles written before this existed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -121,7 +127,7 @@ pub struct Bundle {
 pub struct MissingEvidence {
     /// The evidence id, as the text names it.
     pub id: String,
-    /// Where it was named: `handoff`.
+    /// Where it was named: `handoff` or `PLAN.md`.
     pub named_in: String,
     /// Why it is not carried, in the words the export read it with.
     pub why: String,
@@ -382,6 +388,20 @@ fn mentioned_evidence(text: &str) -> BTreeSet<String> {
         .collect()
 }
 
+/// Report evidence that a reader will see in either document, once per id.
+fn document_evidence(handoff: &str, plan: Option<&str>) -> BTreeMap<String, &'static str> {
+    let mut ids = BTreeMap::new();
+    for id in mentioned_evidence(handoff) {
+        ids.insert(id, "handoff");
+    }
+    if let Some(body) = plan {
+        for id in mentioned_evidence(body) {
+            ids.entry(id).or_insert(plan::FILE);
+        }
+    }
+    ids
+}
+
 /// Every evidence id mentioned anywhere in the task record (any string value).
 fn referenced_evidence(value: &Value) -> BTreeSet<String> {
     fn walk(value: &Value, found: &mut BTreeSet<String>) {
@@ -443,6 +463,7 @@ pub struct Prepared {
     pub exported_by: String,
     pub task_value: Value,
     pub handoff_text: String,
+    pub plan: Option<String>,
     pub asks: Option<Value>,
     /// Every evidence record, its bytes and where it came from.
     pub evidence: Vec<PreparedEvidence>,
@@ -498,10 +519,40 @@ pub fn prepare_export(task_reference: &str, options: &ExportOptions) -> Result<P
 /// How deep open forks are followed under one export.
 const FORK_DEPTH: usize = 8;
 
+/// The local review and author runs cannot authorize work on another machine. Drop them on
+/// both sides, before collecting evidence ids, even if a sender put them back into the bundle.
+fn portable_plan(task: &mut Value, id: &str, body: Option<&str>) -> Result<()> {
+    let index = task.get_mut("plan");
+    let (index, body) = match (index, body) {
+        (None, None) => return Ok(()),
+        (Some(Value::Object(index)), Some(body)) => (index, body),
+        _ => bail!("task {id}: PLAN.md and its task index must both be present or both absent"),
+    };
+    plan::validate_body(body)
+        .map_err(|error| HarnessError::new(format!("task {id}: invalid PLAN.md: {error}")))?;
+    let revision = sha256_hex(body.as_bytes());
+    if index.get("reason").is_some_and(|value| !value.is_string())
+        || index.get("task_id").and_then(Value::as_str) != Some(id)
+        || index.get("rev").and_then(Value::as_str) != Some(revision.as_str())
+        || !index
+            .get("requirements")
+            .and_then(Value::as_str)
+            .is_some_and(|s| {
+                s.len() == 64
+                    && s.bytes()
+                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+            })
+    {
+        bail!("task {id}: PLAN.md does not match its task, revision or requirements index");
+    }
+    index.retain(|key, _| matches!(key.as_str(), "task_id" | "rev" | "requirements" | "reason"));
+    Ok(())
+}
+
 fn prepare_export_task(task: &Task, options: &ExportOptions, depth: usize) -> Result<Prepared> {
     let directory = tasks::task_dir(&task.id);
     let task_path = directory.join(tasks::TASK_FILE);
-    let task_value = util::read_json(&task_path)?.ok_or_else(|| {
+    let mut task_value = util::read_json(&task_path)?.ok_or_else(|| {
         HarnessError::new(format!(
             "task {} has no {} in {}",
             task.id,
@@ -509,6 +560,8 @@ fn prepare_export_task(task: &Task, options: &ExportOptions, depth: usize) -> Re
             directory.display()
         ))
     })?;
+    let plan = plan::read_body(&directory)?;
+    portable_plan(&mut task_value, &task.id, plan.as_deref())?;
     let handoff_path = directory.join(handoff::FILE);
     if !handoff_path.is_file() {
         bail!(
@@ -550,7 +603,7 @@ fn prepare_export_task(task: &Task, options: &ExportOptions, depth: usize) -> Re
     // export used to make in silence. A missing one is **not** a refusal, unlike one the record
     // names: a task is often exported exactly because the agent that recorded it is gone.
     let mut evidence_not_carried: Vec<MissingEvidence> = Vec::new();
-    for id in mentioned_evidence(&handoff_text) {
+    for (id, source) in document_evidence(&handoff_text, plan.as_deref()) {
         if in_record.contains(&id) {
             continue;
         }
@@ -566,7 +619,7 @@ fn prepare_export_task(task: &Task, options: &ExportOptions, depth: usize) -> Re
             Err(error) => {
                 let missing = MissingEvidence {
                     id: id.clone(),
-                    named_in: "handoff".to_string(),
+                    named_in: source.to_string(),
                     why: util::one_line(&error.message, 300),
                 };
                 warnings.push(missing.line());
@@ -585,6 +638,16 @@ fn prepare_export_task(task: &Task, options: &ExportOptions, depth: usize) -> Re
     let mut findings: Vec<Finding> = Vec::new();
     sensitive::scan_value("task", &task_value, &mut findings);
     sensitive::scan_text("handoff", &handoff_text, &mut findings);
+    if let Some(body) = &plan {
+        sensitive::scan_text(plan::FILE, body, &mut findings);
+        inventory.push(InventoryItem {
+            evidence: task.id.clone(),
+            file: plan::FILE.to_string(),
+            size: body.len() as u64,
+            carried: true,
+            note: "authored content; review again after import".to_string(),
+        });
+    }
     if let Some(asks) = &asks {
         sensitive::scan_value("asks", asks, &mut findings);
     }
@@ -706,6 +769,7 @@ fn prepare_export_task(task: &Task, options: &ExportOptions, depth: usize) -> Re
         exported_by: engineer,
         task_value,
         handoff_text,
+        plan,
         asks,
         evidence,
         inventory,
@@ -839,6 +903,7 @@ fn render_bundle(
         },
         task: prepared.task_value,
         handoff: prepared.handoff_text,
+        plan: prepared.plan,
         asks: prepared.asks,
         evidence: files,
         sensitive_allowances: prepared.allowances,
@@ -990,8 +1055,6 @@ struct CheckedEvidence {
 struct Checked {
     bundle: Bundle,
     task: Task,
-    handoff: String,
-    asks: Option<Value>,
     evidence: Vec<CheckedEvidence>,
     /// Open forks the bundle carried, checked the same way, the parent's first.
     forks: Vec<Checked>,
@@ -1042,7 +1105,10 @@ fn check_bundle_at(value: Value, top: bool) -> Result<Checked> {
     if !matches!(object.get("evidence"), Some(Value::Array(_))) {
         bail!("the bundle is missing its evidence list");
     }
-    let bundle: Bundle = serde_json::from_value(value).map_err(|error| {
+    if object.get("plan").is_some_and(|v| !v.is_string()) {
+        bail!("invalid PLAN.md: expected Markdown text");
+    }
+    let mut bundle: Bundle = serde_json::from_value(value).map_err(|error| {
         HarnessError::new(format!("the bundle is not valid ({SCHEMA}): {error}"))
     })?;
     if !valid_task_id(&bundle.task_id) {
@@ -1055,6 +1121,7 @@ fn check_bundle_at(value: Value, top: bool) -> Result<Checked> {
     if !bundle.task.is_object() {
         bail!("the bundle's task record (task.json) is not a JSON object");
     }
+    portable_plan(&mut bundle.task, &bundle.task_id, bundle.plan.as_deref())?;
     let task: Task = serde_json::from_value(bundle.task.clone()).map_err(|error| {
         HarnessError::new(format!(
             "the bundle's task record (task.json) is not valid: {error}"
@@ -1077,13 +1144,9 @@ fn check_bundle_at(value: Value, top: bool) -> Result<Checked> {
             task.state
         );
     }
-    let asks = match &bundle.asks {
-        Some(value) => {
-            validate_asks_value(value)?;
-            Some(value.clone())
-        }
-        None => None,
-    };
+    if let Some(value) = &bundle.asks {
+        validate_asks_value(value)?;
+    }
 
     let mut checked_evidence = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -1275,14 +1338,11 @@ fn check_bundle_at(value: Value, top: bool) -> Result<Checked> {
         }
     }
     let mut forks = Vec::new();
-    let mut seen_forks: BTreeSet<String> = BTreeSet::new();
+    let mut seen_forks = BTreeSet::from([bundle.task_id.clone()]);
     for entry in &bundle.forks {
-        let mut nested =
+        let nested =
             serde_json::to_value(entry).map_err(|error| HarnessError::new(error.to_string()))?;
-        if let Some(map) = nested.as_object_mut() {
-            map.remove("schema");
-        }
-        let checked_fork = check_bundle_at(nested, false)?;
+        let mut checked_fork = check_bundle_at(nested, false)?;
         if checked_fork.task.parent.as_deref() != Some(bundle.task_id.as_str()) {
             bail!(
                 "fork {} in the bundle is not a fork of {}: its parent is {:?}",
@@ -1291,17 +1351,19 @@ fn check_bundle_at(value: Value, top: bool) -> Result<Checked> {
                 checked_fork.task.parent
             );
         }
-        if !seen_forks.insert(checked_fork.task.id.clone()) {
-            bail!("fork {} appears twice in the bundle", checked_fork.task.id);
+        // All task directories are peers. Stage every checked descendant once, or a nested
+        // plan accepted here would disappear when the receiver writes the direct forks.
+        let descendants = std::mem::take(&mut checked_fork.forks);
+        for child in std::iter::once(checked_fork).chain(descendants) {
+            if !seen_forks.insert(child.task.id.clone()) {
+                bail!("fork {} appears twice in the bundle", child.task.id);
+            }
+            forks.push(child);
         }
-        forks.push(checked_fork);
     }
-    let handoff = bundle.handoff.clone();
     Ok(Checked {
         bundle,
         task,
-        handoff,
-        asks,
         evidence: checked_evidence,
         forks,
     })
@@ -1492,15 +1554,22 @@ pub fn import(
     });
 
     let target_tasks = target_home.join("tasks");
+    if target_tasks.is_symlink() {
+        bail!("refusing a symlink as the receiving task directory");
+    }
     let target_dir = target_tasks.join(&task.id);
-    if target_dir.exists() {
+    if target_dir.exists() || target_dir.is_symlink() {
         bail!(
             "task {} already exists in {}: refusing to overwrite it (nothing was changed)",
             task.id,
             target_home.display()
         );
     }
-    for record in &checked.evidence {
+    for record in checked
+        .evidence
+        .iter()
+        .chain(checked.forks.iter().flat_map(|fork| fork.evidence.iter()))
+    {
         if evidence_collides(&target_home, record) {
             bail!(
                 "evidence {} already exists in {} with different content: refusing to overwrite \
@@ -1514,7 +1583,8 @@ pub fn import(
     // Every fork in the bundle must be new in the target home too, before anything is written:
     // a refusal on one leaves the home as it was.
     for fork in &checked.forks {
-        if target_tasks.join(&fork.task.id).exists() {
+        let target = target_tasks.join(&fork.task.id);
+        if target.exists() || target.is_symlink() {
             bail!(
                 "fork {} already exists in {}: refusing to overwrite it (nothing was changed)",
                 fork.task.id,
@@ -1539,7 +1609,7 @@ pub fn import(
                 } else {
                     format!(" (exported by {})", checked.bundle.exported_by)
                 },
-                task.id
+                record.parent.as_deref().unwrap_or(&task.id)
             ),
             rest: Default::default(),
         });
@@ -1586,31 +1656,34 @@ pub fn import(
         }
     }
 
-    // Say again what the handoff names and the receiver cannot open (#268). The sender's own list
-    // is repeated, and the handoff is read here too, so a bundle written before that list existed
-    // still tells its receiver instead of handing over ids with nothing behind them.
-    let carried: BTreeSet<String> = checked
-        .bundle
-        .evidence
+    // A reader can follow references in either document, including a nested fork (#268).
+    // Check them here too, in case the sender did not report a missing id.
+    let documents = std::iter::once(&checked.bundle)
+        .chain(checked.forks.iter().map(|fork| &fork.bundle))
+        .collect::<Vec<_>>();
+    let carried: BTreeSet<&str> = documents
         .iter()
-        .map(|package| package.id.clone())
+        .flat_map(|bundle| bundle.evidence.iter().map(|package| package.id.as_str()))
         .collect();
-    let mut not_carried: Vec<MissingEvidence> = checked
-        .bundle
-        .evidence_not_carried
-        .iter()
-        .filter(|missing| !carried.contains(&missing.id))
-        .cloned()
-        .collect();
-    for id in mentioned_evidence(&checked.handoff) {
-        if carried.contains(&id) || not_carried.iter().any(|missing| missing.id == id) {
-            continue;
+    let mut not_carried = Vec::new();
+    for bundle in &documents {
+        not_carried.extend(
+            bundle
+                .evidence_not_carried
+                .iter()
+                .filter(|missing| !carried.contains(missing.id.as_str()))
+                .cloned(),
+        );
+        for (id, source) in document_evidence(&bundle.handoff, bundle.plan.as_deref()) {
+            if carried.contains(id.as_str()) || not_carried.iter().any(|missing| missing.id == id) {
+                continue;
+            }
+            not_carried.push(MissingEvidence {
+                id,
+                named_in: source.to_string(),
+                why: "the bundle does not hold it and said nothing about it".to_string(),
+            });
         }
-        not_carried.push(MissingEvidence {
-            id,
-            named_in: "handoff".to_string(),
-            why: "the bundle does not hold it and said nothing about it".to_string(),
-        });
     }
 
     fs::create_dir_all(&target_tasks).map_err(|error| {
@@ -1621,100 +1694,46 @@ pub fn import(
         std::process::id(),
         util::digest(&format!("{}:{}", task.id, util::iso(util::now())), 8)
     ));
+    // Never follow or clean up an existing path. Stage the parent and every fork under one
+    // fresh directory so a failed write leaves no stray PLAN.md or partially staged fork.
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&staging)
+        .map_err(|error| HarnessError::new(format!("{}: {error}", staging.display())))?;
     let staged = (|| -> Result<()> {
-        fs::create_dir_all(&staging)
-            .map_err(|error| HarnessError::new(format!("{}: {}", staging.display(), error)))?;
-        let value = serde_json::to_value(&task)
-            .map_err(|error| HarnessError::new(error.to_string()))?;
-        util::write_json(&staging.join(tasks::TASK_FILE), &value, util::DEFAULT_MODE)?;
-        util::atomic_write(&staging.join(handoff::FILE), &checked.handoff, util::DEFAULT_MODE)?;
-        if let Some(asks) = &checked.asks {
-            util::write_json(&staging.join("asks.json"), asks, util::DEFAULT_MODE)?;
-        }
-        // The managed block names the workspace and owner as they are here; what a person wrote
-        // below it is kept byte for byte.
-        handoff::refresh_in(&staging, &task)?;
-        // The forks are staged beside the parent and renamed into place after it.
-        let mut fork_stagings: Vec<(PathBuf, PathBuf)> = Vec::new();
-        for (fork, record) in checked.forks.iter().zip(imported_forks.iter()) {
-            let fork_stage = target_home.join(format!(
-                ".task-import-fork-{}-{}",
-                std::process::id(),
-                util::digest(&format!("{}:{}", record.id, util::iso(util::now())), 8)
-            ));
-            fs::create_dir_all(&fork_stage).map_err(|error| {
-                HarnessError::new(format!("{}: {}", fork_stage.display(), error))
-            })?;
+        let mut moves = Vec::new();
+        let forks = imported_forks
+            .iter()
+            .zip(checked.forks.iter().map(|fork| &fork.bundle));
+        for (record, bundle) in std::iter::once((&task, &checked.bundle)).chain(forks) {
+            let dir = staging.join(&record.id);
+            fs::create_dir(&dir)?;
             let value = serde_json::to_value(record)
                 .map_err(|error| HarnessError::new(error.to_string()))?;
-            util::write_json(
-                &fork_stage.join(tasks::TASK_FILE),
-                &value,
-                util::DEFAULT_MODE,
-            )?;
-            util::atomic_write(
-                &fork_stage.join(handoff::FILE),
-                &fork.handoff,
-                util::DEFAULT_MODE,
-            )?;
-            if let Some(asks) = &fork.asks {
-                util::write_json(&fork_stage.join("asks.json"), asks, util::DEFAULT_MODE)?;
+            util::write_json(&dir.join(tasks::TASK_FILE), &value, util::DEFAULT_MODE)?;
+            util::atomic_write(&dir.join(handoff::FILE), &bundle.handoff, util::DEFAULT_MODE)?;
+            if let Some(body) = &bundle.plan {
+                util::atomic_write(&dir.join(plan::FILE), &plan::render(record, body), plan::MODE)?;
             }
-            handoff::refresh_in(&fork_stage, record)?;
-            fork_stagings.push((fork_stage, target_tasks.join(&record.id)));
+            if let Some(asks) = &bundle.asks {
+                util::write_json(&dir.join("asks.json"), asks, util::DEFAULT_MODE)?;
+            }
+            handoff::refresh_in(&dir, record)?;
+            moves.push((dir, target_tasks.join(&record.id)));
         }
-        let renamed = fs::rename(&staging, &target_dir);
-        let mut placed_forks: Vec<PathBuf> = Vec::new();
-        let mut fork_error: Option<String> = None;
-        if renamed.is_ok() {
-            for (fork_stage, fork_dir) in &fork_stagings {
-                match fs::rename(fork_stage, fork_dir) {
-                    Ok(()) => placed_forks.push(fork_dir.clone()),
-                    Err(error) => {
-                        fork_error = Some(format!("{}: {}", fork_dir.display(), error));
-                        break;
-                    }
+        for (i, (from, to)) in moves.iter().enumerate() {
+            if let Err(error) = fs::rename(from, to) {
+                for (_, placed) in &moves[..i] {
+                    let _ = fs::remove_dir_all(placed);
                 }
+                bail!("{}: {error}", to.display());
             }
         }
-        if let Some(error) = fork_error {
-            let _ = fs::remove_dir_all(&target_dir);
-            for dir in &placed_forks {
-                let _ = fs::remove_dir_all(dir);
-            }
-            for (fork_stage, _) in &fork_stagings {
-                let _ = fs::remove_dir_all(fork_stage);
-            }
-            let _ = fs::remove_dir_all(&staging);
-            return Err(HarnessError::new(error));
-        }
-        for (fork_stage, _) in &fork_stagings {
-            let _ = fs::remove_dir_all(fork_stage);
-        }
-        match renamed {
-            Ok(()) => Ok(()),
-            Err(error) => {
-                let _ = fs::remove_dir_all(&staging);
-                if target_dir.exists() {
-                    bail!(
-                        "task {} already exists in {}: refusing to overwrite it (nothing was \
-                         changed)",
-                        task.id,
-                        target_home.display()
-                    );
-                }
-                Err(HarnessError::new(format!(
-                    "{}: {}",
-                    target_dir.display(),
-                    error
-                )))
-            }
-        }
+        Ok(())
     })();
-    if let Err(error) = staged {
-        let _ = fs::remove_dir_all(&staging);
-        return Err(error);
-    }
+    let _ = fs::remove_dir_all(&staging);
+    staged?;
     // The receiving engineer's board index takes the task (tools that read it read this home's).
     tasks::index_in(&target_tasks, &task);
     for record in &imported_forks {
@@ -1922,6 +1941,197 @@ mod tests {
         evidence::locate_in_home(home, id).expect("evidence in the store")
     }
 
+    fn attach_plan(task: &Task, body: &str) {
+        let dir = tasks::task_dir(&task.id);
+        let path = dir.join(tasks::TASK_FILE);
+        let mut value = util::read_json(&path).unwrap().unwrap();
+        value["plan"] = json!({
+            "task_id": task.id,
+            "rev": sha256_hex(body.as_bytes()),
+            "requirements": sha256_hex(b"requirements"),
+            "reason": "cross-session work",
+            "review": {"evidence": "E-20261229-123abc"},
+            "author_evidence": "E-20261229-987abc",
+            "session": "sender-only"
+        });
+        util::write_json(&path, &value, util::DEFAULT_MODE).unwrap();
+        fs::write(dir.join("PLAN.md"), plan::render(task, body)).unwrap();
+    }
+
+    #[test]
+    fn plans_are_bound_to_the_task_and_bytes_but_review_does_not_travel() {
+        let (home, root) = sandbox("bundle-plan-");
+        let (task, _) = closed_task(&root);
+        let dir = tasks::task_dir(&task.id);
+        let body = "# 计划\r\n\r\n- A → B · E-20261201-123456\r\n";
+        attach_plan(&task, body);
+        let result = export(&task.id).unwrap();
+        assert!(result
+            .inventory
+            .iter()
+            .any(|i| i.file == "PLAN.md" && i.carried && i.size == body.len() as u64));
+        let mut value = serde_json::to_value(&result.bundle).unwrap();
+        assert_eq!(result.bundle.evidence_not_carried[0].named_in, "PLAN.md");
+        assert_eq!(value["plan"], body);
+        assert_eq!(value["task"]["plan"]["rev"], sha256_hex(body.as_bytes()));
+        let sender = tasks::load(&task.id).unwrap();
+        for field in ["session", "author_evidence", "review"] {
+            let local = &sender.rest["plan"][field];
+            assert!(!local.is_null());
+            assert!(value["task"]["plan"].get(field).is_none());
+            // Even a hand-edited bundle cannot import a local review or an author identity.
+            value["task"]["plan"][field] = local.clone();
+        }
+        fs::remove_dir_all(&dir).unwrap();
+        fs::remove_dir_all(paths::home().join("evidence")).unwrap();
+        let file = write_bundle(&home, "plan.json", &value);
+        let restored = import(&file, "", None, &root).unwrap();
+        assert_eq!(restored.evidence_not_carried[0].named_in, "PLAN.md");
+        let index = &restored.task.rest["plan"];
+        assert_eq!(index["task_id"], task.id);
+        for field in ["session", "author_evidence", "review"] {
+            assert!(index.get(field).is_none());
+        }
+        assert_eq!(plan::read_body(&dir).unwrap().as_deref(), Some(body));
+        assert!(fs::metadata(dir.join("PLAN.md"))
+            .unwrap()
+            .permissions()
+            .readonly());
+    }
+
+    #[test]
+    fn plans_must_match_the_index_before_import_writes_any_task() {
+        let (home, root) = sandbox("bundle-bad-plan-");
+        let (task, _) = closed_task(&root);
+        let dir = tasks::task_dir(&task.id);
+        attach_plan(&task, "# One\n");
+        let value = serde_json::to_value(&export(&task.id).unwrap().bundle).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        let check = |bad: Value| {
+            let file = write_bundle(&home, "bad-plan.json", &bad);
+            let error = import(&file, "", None, &root).unwrap_err();
+            assert!(error.message.contains("PLAN.md"), "{error}");
+            assert!(!dir.exists());
+        };
+        for (key, replacement) in [
+            ("task_id", json!("T-unrelated-20261229-123456")),
+            ("rev", json!("not a digest")),
+            ("requirements", json!(false)),
+            ("reason", json!({"review": "not text"})),
+        ] {
+            let mut bad = value.clone();
+            bad["task"]["plan"][key] = replacement;
+            check(bad);
+        }
+        let oversize = "x".repeat(plan::MAX_BYTES + 1);
+        for body in [
+            "# Two",
+            " ",
+            "bad\0body",
+            "<!-- harness:progress fake -->",
+            &oversize,
+        ] {
+            let mut bad = value.clone();
+            bad["plan"] = json!(body);
+            if body != "# Two" {
+                bad["task"]["plan"]["rev"] = json!(sha256_hex(body.as_bytes()));
+            }
+            check(bad);
+        }
+        let mut missing = value.clone();
+        missing["plan"] = json!({"file": "../PLAN.md"});
+        check(missing.clone());
+        missing.as_object_mut().unwrap().remove("plan");
+        check(missing);
+        let mut orphan = value;
+        orphan["task"].as_object_mut().unwrap().remove("plan");
+        check(orphan);
+    }
+
+    #[test]
+    fn plans_are_scanned_and_external_files_are_not_exported() {
+        let (_home, root) = sandbox("bundle-scan-plan-");
+        let (task, _) = closed_task(&root);
+        let path = tasks::task_dir(&task.id).join("PLAN.md");
+        fs::write(&path, "# Orphan").unwrap();
+        assert!(export(&task.id).is_err());
+        attach_plan(&task, "Call 13912345678\n");
+        let error = export(&task.id).unwrap_err();
+        assert!(error.message.contains("PLAN.md line 1"), "{error}");
+        assert!(!error.message.contains("13912345678"));
+        attach_plan(&task, "# Good");
+        fs::write(&path, "# Untracked edit").unwrap();
+        assert!(export(&task.id).is_err());
+        fs::remove_file(&path).unwrap();
+        assert!(export(&task.id).is_err());
+        let outside = root.join("copy.md");
+        fs::write(&outside, "# Good").unwrap();
+        std::os::unix::fs::symlink(&outside, &path).unwrap();
+        assert!(export(&task.id).is_err());
+        fs::remove_file(&outside).unwrap();
+        assert!(export(&task.id).is_err());
+    }
+
+    #[test]
+    fn plans_and_their_tasks_travel_together_through_nested_forks() {
+        let (home, root) = sandbox("bundle-plan-forks-");
+        let mut parent = tasks::create(
+            &root,
+            None,
+            "Parent",
+            "",
+            "",
+            None,
+            true,
+            &["own"],
+            &[],
+            &[],
+            Some(true),
+        )
+        .unwrap();
+        let child = |task: &mut Task, title| {
+            tasks::fork(task, title, "", "", None, true, &["own"], &[], Some(false)).unwrap()
+        };
+        let mut middle = child(&mut parent, "First");
+        let leaf = child(&mut middle, "Second");
+        for task in [&parent, &middle, &leaf] {
+            handoff::checkpoint(task, "in progress").unwrap();
+        }
+        attach_plan(&parent, "# Parent");
+        let leaf_body = "# Leaf\nCheck E-20261201-112233";
+        attach_plan(&leaf, leaf_body);
+        let with_forks = ExportOptions {
+            with_forks: true,
+            ..Default::default()
+        };
+        let bundle = export_with(&parent.id, &with_forks).unwrap().bundle;
+        let mut value = serde_json::to_value(&bundle).unwrap();
+        fs::remove_dir_all(paths::home().join("tasks")).unwrap();
+        let file = write_bundle(&home, "forks.json", &value);
+        let mut unknown = value.clone();
+        unknown["forks"][0]["schema"] = json!("harness.task.bundle/v9999");
+        let bad = write_bundle(&home, "unknown-forks.json", &unknown);
+        assert!(import(&bad, "", None, &root).is_err());
+        value["forks"][0]["forks"][0]["plan"] = json!("# Parent");
+        let bad = write_bundle(&home, "bad-forks.json", &value);
+        assert!(import(&bad, "", None, &root).is_err());
+        assert!(!tasks::task_dir(&parent.id).exists());
+        let external = home.dir.path().join("outside");
+        fs::create_dir(&external).unwrap();
+        let tasks = paths::home().join("tasks");
+        std::os::unix::fs::symlink(&external, &tasks).unwrap();
+        assert!(import(&file, "", None, &root).is_err());
+        assert!(fs::read_dir(&external).unwrap().next().is_none());
+        fs::remove_file(&tasks).unwrap();
+        let imported = import(&file, "", None, &root).unwrap();
+        assert_eq!(imported.forks, [middle.id.clone(), leaf.id.clone()]);
+        assert_eq!(imported.evidence_not_carried[0].id, "E-20261201-112233");
+        let body = |task: &Task| plan::read_body(&tasks::task_dir(&task.id)).unwrap();
+        assert_eq!(body(&parent).as_deref(), Some("# Parent"));
+        assert_eq!(body(&middle), None);
+        assert_eq!(body(&leaf).as_deref(), Some(leaf_body));
+    }
+
     #[test]
     fn export_with_forks_carries_open_fork_and_import_continues_it() {
         let (home, root) = sandbox("bundle-forks-");
@@ -2057,6 +2267,7 @@ mod tests {
         let (plain_rt, _) = closed_task(&root);
         let plain_value = serde_json::to_value(&export(&plain_rt.id).unwrap().bundle).unwrap();
         assert!(plain_value.get("forks").is_none(), "{plain_value}");
+        assert!(plain_value.get("plan").is_none(), "{plain_value}");
     }
 
     #[test]

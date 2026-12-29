@@ -11,6 +11,7 @@
 | [`followup-local.cjs`](followup-local.cjs) | 在本地送达后续更新 |
 | [`followup-local.test.cjs`](followup-local.test.cjs) | 更新送达的回归测试 |
 | [`followup-host-opencode.py`](followup-host-opencode.py) | OpenCode 送达适配器 |
+| [`plan-adapter`](plan-adapter) | 用不同的本地模型起草和复核同一份任务计划 |
 | [`architecture`](architecture) | 两条架构规则，分别约束分层和哪些模块可以写某张表。每条规则各有一个违规示例和一个合规示例 |
 | [`testbed-config-centre`](testbed-config-centre) | 用 POSIX sh 按测试环境提供方协议对接配置中心。沿用[桥接指南](../docs/bridge-guide.zh-CN.md)的模板，配有模拟配置中心，达到 L3 |
 | [`testbed-infra`](testbed-infra) | 只读的基础设施快照和匿名化的能力计数。离线 L1 检查见[桥接指南](../docs/bridge-guide.zh-CN.md) |

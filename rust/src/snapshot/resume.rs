@@ -49,6 +49,12 @@ pub(super) fn describe(
     requests: &[Value],
     waiting: &[Value],
 ) {
+    if row["queue_action"]
+        .as_str()
+        .is_some_and(|action| action != "execute")
+    {
+        return;
+    }
     let prior = matches!(task.state.as_str(), "active" | "queued")
         && task.history.last().is_some_and(|line| {
             line.what == format!("blocked -> {}: Unblocked in Harness Desktop", task.state)

@@ -2774,6 +2774,8 @@ pub fn watch(shipped: &Task, signal: &str, when: &str) -> Result<Task> {
         Path::new(&shipped.root), Some(Path::new(&shipped.root)), &title, &goal, when, Some(false), true,
         &[&signal], &[], &[], Some(false),
     )?;
+    // A later title edit must not make the observation eligible early.
+    task.rest.insert("observe_at_deadline".to_string(), Value::Bool(true));
     relate(&mut task, &shipped.id)?;
     Ok(task)
 }

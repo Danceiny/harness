@@ -67,6 +67,17 @@ test('unknown parents, inquiries and cycles remain visible',()=>{
   const open=[t('a',{parent:'b',attention:null}),t('b',{parent:'a',attention:null}),t('orphan',{parent:'x',attention:null})]
   assert.equal(deskRows({...data,open},{scope:'tracking'}).length,3)
 })
+test('a changed queue decision is visible and the old next step stays historical',()=>{
+  const m=attentionMemory(local,{id:'queue'})
+  const row={...t('T-review'),key:'open:T-review',state:'queued',queue_action:'wait',queue_until:'2030-01-04T10:00:00Z'}
+  m.read(row)
+  assert.equal(m.change({...row}),'same')
+  assert.equal(m.change({...row,queue_action:'observe'}),'changed')
+  const text=resumeText(row,{compact:{next:'Run the original job'}},'',(_,en)=>en)
+  assert.match(text,/Wait until 2030-01-04T10:00:00Z/)
+  assert.match(text,/Previous note · Run the original job/)
+  assert.doesNotMatch(text,/Next · Run/)
+})
 test('compact keeps full pointers, distinguishes old evidence and signals overflow',()=>{
   const doc={path:'/work/交接.md',compact:{next:'复核',decisions:'先试三家',open:Array.from({length:10},(_,i)=>({id:'D'+i,text:'item'}))},
     acceptance:{items:[{id:'D0',evidence:'E-123'}]}}

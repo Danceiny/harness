@@ -3234,12 +3234,12 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     let moment = util::now();
     let root = tasks::cwd_root();
     let all = tasks::all_tasks()?;
+    let queue = crate::governance::Queue::load(moment);
     let mut following: Vec<Task> = all
         .iter()
         .filter(|other| {
             tasks::in_checkout(other, &root)
-                && (other.state == "queued" || other.state == "paused")
-                && tasks::is_ready(other, &all)
+                && queue.eligible(other, &all)
         })
         .cloned()
         .collect();

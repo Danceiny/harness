@@ -937,6 +937,9 @@ struct SessionState {
     /// The task in hand when it began.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     turn_task: String,
+    /// The human explicitly requested queue work in this turn. Never retain the prompt here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    turn_queue: bool,
     /// The delegated or driven run this session is, by the name its parent gave it ([`crate::usage`]).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     run: String,
@@ -1528,6 +1531,7 @@ fn prompt(run: &mut Run) -> Result<()> {
         let spoke = util::iso(util::now());
         state.prompted_ns = file_clock();
         state.turn = spoke.clone();
+        state.turn_queue = requests_queue(&text);
         state.reply = None;
         state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
         state.stop = StopState {
@@ -2452,12 +2456,43 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
     }
 }
 
+/// Only an unambiguous, standalone instruction expands this turn's scope. A mention in a
+/// question, quotation, negation or pasted hook is not permission to interrupt an answer.
+/// Read the cleaned prompt before inbox truncation, even when text storage is off.
+fn requests_queue(text: &str) -> bool {
+    static REQUEST: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?ix)\A(?:
+                (?:请|麻烦)?(?:你)?(?:继续)?(?:按优先级)?
+                (?:推进|处理|执行|领取|接手|做|跑|继续)
+                (?:任务队列|队列(?:里|中)?(?:的)?(?:下一个|所有|全部)?(?:任务)?|下一个任务)
+              | (?:please\s+)?(?:advance|continue(?:\s+with)?|process|drain|work\s+through|take|pick\s+up)
+                \s+(?:the\s+)?(?:task\s+queue|queue|queued\s+tasks|next\s+(?:queued\s+)?task(?:\s+in\s+the\s+queue)?)
+            )[.!。！]?\z",
+        )
+        .expect("standalone queue request")
+    });
+    REQUEST.is_match(text.trim())
+}
+
 /// (runnable tasks, the first of them) when work is waiting and nothing is being worked on.
 fn next_in_queue(
     run: &Run,
     state: &SessionState,
     task: Option<&Task>,
 ) -> Result<(Vec<Task>, Option<Task>)> {
+    // A host sending neither a prompt nor an answer can still use the old automatic
+    // queue protocol. An answer alone never supplies consent to expand the turn.
+    if !state.turn_queue
+        && (!state.stop.prompted.is_empty()
+            || run
+                .payload
+                .get("last_assistant_message")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty()))
+    {
+        return Ok((Vec::new(), None));
+    }
     if !state.detached.is_empty() {
         // This session explicitly detached from checkout tasks: do not nudge it into another one.
         return Ok((Vec::new(), None));
@@ -2482,6 +2517,8 @@ fn next_in_queue(
     }
     let root = &project.root;
     let all = tasks::all_tasks()?;
+    let moment = util::now();
+    let queue = crate::governance::Queue::load(moment);
     let mut runnable: Vec<Task> = all
         .iter()
         .filter(|other| {
@@ -2489,11 +2526,10 @@ fn next_in_queue(
                 && !state.is_detached(&other.id)
                 && (other.state == "queued"
                     || (other.state == "paused" && other.hold.is_none()))
-                && tasks::is_ready(other, &all)
+                && queue.eligible(other, &all)
         })
         .cloned()
         .collect();
-    let moment = util::now();
     crate::order::sort(&mut runnable, moment);
     let first = runnable.first().cloned();
     Ok((runnable, first))
@@ -2982,19 +3018,27 @@ fn stop(run: &mut Run) -> Result<()> {
             } else {
                 String::new()
             };
-            let mut text = format!(
-                "{} {} task(s) are waiting in the queue and nothing is in hand.{} Next by priority: \
-                 {} ({}, {}, {}). Take it: `harness task focus {}`. Stop instead only if the \
-                 human asked for no more than what you just did — then say so in your reply.",
-                MARK,
-                runnable.len(),
-                waiting_on,
-                util::truncate(&first.title, 60),
-                first.id,
-                tasks::priority(&first, None),
-                crate::clock::line(Some(brief::times_of(&first)), None)?,
-                first.id
-            );
+            let mut text = if state.turn_queue {
+                format!(
+                    "{MARK} Continue the requested queue within the original scope. Next: {} ({}). \
+                     Check the handoff and any observation window first: `harness task focus {}`.",
+                    util::truncate(&first.title, 60), first.id, first.id
+                )
+            } else {
+                format!(
+                    "{} {} task(s) are waiting in the queue and nothing is in hand.{} Next by priority: \
+                     {} ({}, {}, {}). Take it: `harness task focus {}`. Stop instead only if the \
+                     human asked for no more than what you just did — then say so in your reply.",
+                    MARK,
+                    runnable.len(),
+                    waiting_on,
+                    util::truncate(&first.title, 60),
+                    first.id,
+                    tasks::priority(&first, None),
+                    crate::clock::line(Some(brief::times_of(&first)), None)?,
+                    first.id
+                )
+            };
             if final_refusal {
                 text += &turn_ends_note();
             }
@@ -3194,6 +3238,7 @@ fn turn_over(run: &Run) -> Result<()> {
     let mut state = load_session(run);
     let prompted = std::mem::take(&mut state.turn);
     let task = std::mem::take(&mut state.turn_task);
+    state.turn_queue = false;
     if prompted.is_empty() {
         return Ok(());
     }
@@ -6559,6 +6604,84 @@ mod tests {
             "but it is shown, so it is not lost: {}",
             said.stdout
         );
+    }
+
+    #[test]
+    fn queue_requests_must_be_direct_instructions() {
+        for request in [
+            "继续推进队列",
+            "请按优先级处理队列中的任务。",
+            "接手下一个任务",
+            "Continue the queue.",
+            "Please pick up the next queued task!",
+        ] {
+            assert!(requests_queue(request), "{request}");
+        }
+        for limited in [
+            "继续",
+            "这个队列有几个任务？",
+            "不要继续推进队列",
+            "对方说“继续推进队列”",
+            "继续推进队列？",
+            "Do not continue the queue",
+            "Explain this message:\ncontinue the queue",
+            "> continue the queue",
+            "Continue the queue only after approval",
+            "Please process the queue?",
+        ] {
+            assert!(!requests_queue(limited), "{limited}");
+        }
+    }
+
+    #[test]
+    fn only_the_requesting_turn_gets_the_queue_after_a_scoped_answer() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        world.make_task_queued("Unrelated operation", &["Verify it"]);
+        let ask = |world: &mut World, session: &str, prompt: &str| {
+            let event = json!({"session_id":session, "prompt":prompt});
+            let reply = world.hook_as("prompt", event, "codex", &[]);
+            assert_eq!(reply.code, 0, "{}", reply.stderr);
+        };
+        let stop = |world: &mut World, session: &str| {
+            let event = json!({"session_id":session, "last_assistant_message":"Here is the report."});
+            world.hook_as("stop", event, "codex", &[])
+        };
+        assert_eq!(stop(&mut world, "no-prompt").code, 0);
+        ask(&mut world, "S1", "继续推进队列");
+        crate::inbox::triage(&project, "M-1", "other", "", "").unwrap();
+        ask(&mut world, "S2", "仅介绍需求、开发和测试结论。");
+        // A pending human message is still enforced before any queue decision.
+        let pending = stop(&mut world, "S2");
+        assert_eq!(pending.code, 2, "{}", pending.stderr);
+        assert!(pending.stderr.contains("M-2"), "{}", pending.stderr);
+        crate::inbox::triage(&project, "M-2", "question", "", "").unwrap();
+        assert_eq!(stop(&mut world, "S2").code, 0);
+        let next = stop(&mut world, "S1");
+        assert_eq!(next.code, 2, "{}", next.stderr);
+        assert!(next.stderr.contains("Unrelated operation"), "{}", next.stderr);
+        assert_eq!(stop(&mut world, "S1").code, 0);
+        ask(&mut world, "S1", "Describe the queue.");
+        crate::inbox::triage(&project, "M-3", "question", "", "").unwrap();
+        assert_eq!(stop(&mut world, "S1").code, 0);
+        ask(&mut world, "S1", "Describe the first item.");
+        crate::inbox::triage(&project, "M-4", "question", "", "").unwrap();
+        assert_eq!(stop(&mut world, "S1").code, 0);
+    }
+
+    #[test]
+    fn closing_one_requested_task_does_not_expand_its_scope() {
+        let mut world = world();
+        let id = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        world.make_task_queued("Unrelated operation", &["Verify it"]);
+        world.hook("prompt", json!({"prompt":"Add retry only."}));
+        crate::inbox::triage(&Project::new(world.repo()), "M-1", "task", &id, "").unwrap();
+        let pending = world.hook("stop", json!({}));
+        assert_eq!(pending.code, 2, "{}", pending.stderr);
+        assert!(pending.stderr.contains(&id), "{}", pending.stderr);
+        tasks::set_state(&mut tasks::load(&id).unwrap(), "done", "finished", None).unwrap();
+        let end = world.hook("stop", json!({"stop_hook_active":true}));
+        assert_eq!(end.code, 0, "{}", end.stderr);
     }
 
     #[test]

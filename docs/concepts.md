@@ -539,10 +539,14 @@ itself stay per project (the place), because a grant covers every checkout of th
 refused with the list of what is open. Where it does not, `harness drive` holds the loop from outside. An
 agent that keeps trying to stop without any progress in between (three refusals, by default) is not looped
 forever: the task becomes `stalled` and the human is notified. Every stop of a turn is judged, also one that
-follows a refusal. A turn that waits for a running subagent or check may pause once for each wait. With nothing in hand but tasks waiting, a stop
-is refused once, naming the next one (`[stop] advance_queue`). A project file or task record that cannot be
+follows a refusal. A turn that waits for a running subagent or check may pause once for each wait. A project file or task record that cannot be
 read is itself a reason to refuse — a gate that cannot see does not open — and if the gate itself crashes it
 still holds, then hands the task to the human.
+
+**Queue requests apply to one turn.** With `[stop] advance_queue` enabled and nothing in hand, the
+standalone request “Continue the queue” lets the stop hook name the next eligible task and refuse
+one stop. Asking about the queue, quoting the request or asking for one delivery leaves unrelated
+tasks out of the reply. A host that sends neither a prompt nor an answer keeps the one-time offer.
 
 **A list of what is left is work to do.** A final message that lists open items ("TODO", "遗留", "待办",
 "remaining", "pending", "follow-up") is refused until they are done. An unlabeled bullet counts beside a

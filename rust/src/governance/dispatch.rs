@@ -5,7 +5,7 @@ use std::time::Duration;
 fn slot(id: &str) -> PathBuf {
     directory().join("claims").join(util::digest(id, 32))
 }
-fn occupied(t: &Task) -> Result<bool> {
+pub(super) fn occupied(t: &Task) -> Result<bool> {
     Ok(t.state == "active"
         || !t.session.is_empty()
         || crate::lanes::of(&t.id)?.is_some_and(|lane| lane.phase != "ended")
@@ -144,7 +144,7 @@ pub(super) fn reconcile(l: &mut Ledger, limit: usize) -> Result<Vec<String>> {
     Ok(changes)
 }
 
-fn relation<'a>(l: &'a Ledger, id: &str) -> Option<&'a Operation> {
+pub(super) fn relation<'a>(l: &'a Ledger, id: &str) -> Option<&'a Operation> {
     l.operations
         .iter()
         .find(|op| op.active && op.kind == "merge" && op.tasks.iter().any(|t| t == id))
@@ -225,9 +225,13 @@ pub(crate) fn activating(t: &Task) -> Result<Option<util::LockGuard>> {
 // Hold through worker exit. A singleton also holds its own slot so a later review sees it.
 pub(crate) fn claim(id: &str) -> Result<Vec<util::LockGuard>> {
     if !enabled() {
+        if let Ok(t) = tasks::load(id) {
+            queue::check_worker(&t)?;
+        }
         return Ok(vec![]);
     }
     let _guard = util::locked(&path(), util::LOCK_TIMEOUT)?;
+    queue::check_worker(&tasks::load(id)?)?;
     let l = read()?;
     check(&l, id)?;
     let mut locks = vec![util::locked(&slot(id), Duration::ZERO)?];

@@ -274,7 +274,7 @@ fn codex_lines(id: &str, cwd: &Path, origin: &str, source: Value, words: &str) -
     ]
 }
 
-/// A clock that says so many hours later than this machine's.
+/// A clock that says so many hours later than this machine's. A day written out would come, and be past from then on.
 fn hours_on(hours: i64) -> String {
     let then = chrono::Utc::now() + chrono::TimeDelta::hours(hours);
     then.format("%Y-%m-%dT%H:%M:%SZ").to_string()
@@ -1542,9 +1542,7 @@ fn a_person_can_have_a_session_forgotten_and_an_agent_cannot() {
     assert_eq!(world.listed().len(), all);
 
     // It went on and ended on another day: its files are kept a second time, and the record names those alone.
-    world
-        .env
-        .insert("HARNESS_NOW", "2027-01-05T10:00:00Z".to_string());
+    world.env.insert("HARNESS_NOW", hours_on(7 * 24));
     let own = world.user(&format!(".claude/projects/-work-atlas/{CLAUDE}.jsonl"));
     world.hook(
         "session-end",
@@ -1553,8 +1551,8 @@ fn a_person_can_have_a_session_forgotten_and_an_agent_cannot() {
     );
     // A tool harness reads nothing of wrote this one, in a file of another kind, and it ended twice as well.
     let other = world.write("other/other-1.json", b"{}");
-    for day in ["2027-01-05T10:00:00Z", "2027-01-06T10:00:00Z"] {
-        world.env.insert("HARNESS_NOW", day.to_string());
+    for days in [7, 8] {
+        world.env.insert("HARNESS_NOW", hours_on(days * 24));
         let end = json!({"transcript_path": other, "reason": "exit"});
         world.hook("session-end", "other-1", end);
     }
@@ -1841,9 +1839,7 @@ fn a_session_that_comes_from_another_directory_is_known_with_its_tool_and_its_ti
     );
     let starts = json!({"transcript_path": transcript, "source": "startup"});
     world.hook("session-start", second, starts);
-    world
-        .env
-        .insert("HARNESS_NOW", "2027-01-05T10:00:00Z".to_string());
+    world.env.insert("HARNESS_NOW", hours_on(24));
     world.hook_at(
         &late,
         "prompt",

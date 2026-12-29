@@ -1,4 +1,4 @@
-import { attentionMemory, initiative, pathOf, due, concern, conclusion, focusRows } from './attention.js'
+import { attentionMemory, initiative, pathOf, due, commitment, concern, conclusion, focusRows } from './attention.js'
 
 // An explicit drill-down is a question. Rendering, scrolling, refresh and
 // automatic selection must never train the view or acknowledge decisions.
@@ -19,9 +19,9 @@ export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,cloc
   })
   function explain(row,topic,doc) {
     const claim=row.claim || row.related?.[0]?.claim
-    const owner=claim ? claim.owner : row.progress?.engineer?.name || (row.associated && board()?.engineer.name)
-    const when=claim?.commitment || due(row)
-    if (topic==='delivery') return [owner || tr('待认领','Unclaimed'),' · ',when ? clock(when) : tr('尚未承诺时间','No delivery promised'),
+    const owner=claim ? claim.owner : row.progress?.engineer?.name || (typeof row.owner==='string' && row.owner)
+    const when=commitment(row)
+    if (topic==='delivery') return [owner || (claim?.status==='open'?tr('待认领','Unclaimed'):tr('未记录负责人','Owner not recorded')),' · ',when ? clock(when) : tr('尚未承诺时间','No delivery promised'),
       row.attention?.next && ' · '+row.attention.next]
     if (topic==='risk') return concern(row) || row.blocked?.reason || (claim && !claim.owner ?
       tr('等待认领，复查时间 ','Unclaimed. Review at ')+clock(new Date(1000*claim.deadline)) :
@@ -58,37 +58,42 @@ export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,cloc
     const hints=memory()
     const branch=group.project_name
     const lead=group.lead
-    const attention=group.risk.length
+    const child=pathOf(lead)[pathOf(group).length]
+    const next=group.items.some(r=>pathOf(r).length>pathOf(group).length)
+    const action=lead.attention?.next || lead.blocked?.recommend || lead.progress?.next
+    const statement=conclusion(lead)
+    const date=commitment(lead)
+    const others=group.items.filter(r=>r!==lead)
+    const important=others.filter(r=>concern(r) || hints.change(r)!=='same')
+    const rest=others.filter(r=>!important.includes(r))
     const link=r=>button('inspect-'+r.key,[
       el('span',{},el('strong',{},r.title),el('small',{},[
         pathOf(r).slice(pathOf(group).length).join(' / '),
         r.claim?.owner && '@'+r.claim.owner, concern(r) || r.attention?.next || r.attention?.conclusion,
         due(r) && clock(due(r))].filter(Boolean).join(' · '))),
-      el('span',{class:concern(r)?'bad':'dim'},concern(r)?tr('有阻碍','Blocked'):
-        hints.change(r)==='changed'?tr('有变化','Changed'):tr('查看','View'))
+      el('span',{class:'dim'},'›')
     ],()=>{
       hints.read(r)
       if (r.kind==='shared') inspect(r)
       else openTask(r.id)
     },{class:'outcome-link'})
-    const important=group.items.filter(r=>concern(r) || hints.change(r)!=='same')
-    const rest=group.items.filter(r=>!important.includes(r))
-    const next=group.items.some(r=>pathOf(r).length>pathOf(group).length)
+    const moreRisks=important.filter(concern).length
     return [
-      el('p',{class:'lead-conclusion'},pathOf(lead)[pathOf(group).length] && pathOf(lead)[pathOf(group).length]+' · ',conclusion(lead)),
-      el('p',{class:'dim'},attention?tr(`${attention} 项有阻碍`,`${attention} blocked`):
-        tr('暂无已记录的阻碍','No blocker recorded'),' · ',group.deadline ?
-        tr('最近承诺 ','Next commitment ')+clock(group.deadline) : tr('未约定交付时间','No delivery promised')),
-      questions(group),
+      el('p',{class:'lead-conclusion'},child && child+' · ',statement),
+      (action && action!==statement || date) && el('p',{class:'next-commitment'},
+        action && action!==statement && [el('strong',{},tr('下一步','Next')),action],
+        date && [action && action!==statement && ' · ',tr('承诺交付 ','Due '),clock(date)]),
       el('div',{class:'team-line'},button('enter-initiative',next?tr('查看子项目','Explore subprojects'):tr('查看交付事项','Explore outcomes'),()=>select('project',branch),{class:'primary'}),
         button('capture-here',tr('记在此项目','Capture here'),()=>inspect(null,branch))),
-      el('h2',{},tr('需要关注','Needs attention')),
-      important.length ? important.slice(0,5).map(link) : el('p',{class:'dim'},tr('已看过的承诺没有变化。','Reviewed commitments are unchanged.')),
-      important.length>5 && el('details',{'data-key':'more-outcomes'},el('summary',{},tr('其余事项','More'),' · ',important.length-5),important.slice(5).map(link)),
-      rest.length>0 && el('details',{'data-key':'unchanged'},el('summary',{},tr('已看过，承诺未变','Reviewed, unchanged'),' · ',rest.length),rest.map(link))]
+      el('details',{'data-key':'project-questions',class:'dig-deeper',open:!!group.topic || question?.key===group.key},
+        el('summary',{},tr('追问','Explore')),questions(group)),
+      important.length>0 && el('details',{'data-key':'more-outcomes',class:'dig-deeper'},
+        el('summary',{},tr('其他事项','Other outcomes'),moreRisks ? tr(' · '+moreRisks+' 项受阻',' · '+moreRisks+' blocked') : ' · '+important.length),important.map(link)),
+      rest.length>0 && el('details',{'data-key':'unchanged',class:'dig-deeper'},
+        el('summary',{},tr('已看过，承诺未变','Reviewed, unchanged'),' · ',rest.length),rest.map(link))]
   }
   function lead(row) {
-    const when=due(row)
+    const when=commitment(row)
     const project=initiative(row)
     return [
       (project || when) && el('div',{class:'team-line'},

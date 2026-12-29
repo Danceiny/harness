@@ -74,3 +74,22 @@ test('compact keeps full pointers, distinguishes old evidence and signals overfl
   for (const word of ['T-review','交接.md','先试三家','Auth: pending','复核','D7','另有 2','历史证据','E-123']) assert(text.includes(word))
   assert(!text.includes('D9'))
 })
+
+test('one project per row, blockers first, then changes, with explicit order respected',()=>{
+  const m=attentionMemory(local,{id:'reader'})
+  const row=(title,blocked)=>({key:title,title,attention:{project:title},blocked})
+  const read=row('One'), fresh=row('Two'), risk=row('Three',{need:'confirm price'})
+  m.read(read)
+  m.read(risk)
+  const rows=[read,fresh,risk]
+  assert.deepEqual(portfolio(rows,'',m).map(g=>g.title),['Three','Two','One'])
+  assert.deepEqual(portfolio(rows,'',m,'recent').map(g=>g.title),['One','Two','Three'])
+  const newRisk={...risk,key:'new',blocked:{need:'confirm terms'}}
+  assert.equal(portfolio([risk,newRisk],'',m)[0].lead.key,'new')
+})
+
+test('an execution deadline does not promise delivery for the project',()=>{
+  const m=attentionMemory(local,{id:'scheduler'})
+  const [project]=portfolio([{...t('run'),key:'run',deadline:'2026-12-29T13:50:00Z'}],'',m)
+  assert.equal(project.deadline,undefined)
+})

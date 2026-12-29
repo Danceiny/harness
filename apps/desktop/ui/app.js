@@ -558,7 +558,10 @@ function sidebar(data) {
     [icon(glyph), cut(c[key]), amount > 0 && txt(amount, 'num')], () => select(key),
     { 'aria-current': (section === key || (!state.demo && key==='all' && ['blocked','asks','closed'].includes(section) && !project)) && state.page !== PHONES ? 'page' : undefined })
   const projects = new Map()
-  for (const row of state.demo ? queue(data,'all','','','default') : desktopRows('tracking')) {
+  const listingProjects = !state.demo && section==='all' && !raw && !teamFilter && !query &&
+    visible.length && visible.every(r=>r.kind==='initiative')
+  const shortcuts = listingProjects ? [] : state.demo ? queue(data,'all','','','default') : desktopRows('tracking')
+  for (const row of shortcuts) {
     const name=state.demo ? row.name : attention.pathOf(row)[0]
     if (name) projects.set(name, (projects.get(name) || 0) + 1)
   }
@@ -602,8 +605,43 @@ function statusIcon(row) {
 function dateLabel(iso, time = false) {
   return iso && new Date(iso).toLocaleString(state.lang, { month:'short',day:'numeric', ...(time && {hour:'2-digit',minute:'2-digit',hour12:false}) })
 }
+// Keep the default project list about outcomes. Status, ownership and
+// execution are alternate views of this same list, never stacked filters.
+function progressView() {
+  const view = teamFilter || (raw ? 'raw' : section === 'project' ? 'all' : section)
+  const choices = [
+    ['all',tr('按项目','Projects')],
+    ...(!project && collaboration?.joined() ? [
+      ['mine',tr('我负责','Owned')],['involved',tr('我参与','Involved')],['claim',tr('待认领','Unclaimed')]
+    ] : []),
+    ['blocked',tr('受阻','Blocked')],['asks',tr('等回复','Waiting')],['closed',tr('已结束','Closed')],
+    ['raw',tr('展开分支','Show branches')]
+  ]
+  function switchView(event) {
+    const value = event.target.value
+    const text = query, sort = order, folder = project
+    resetDesk()
+    query = text
+    order = sort
+    project = folder
+    section = ['blocked','asks','closed'].includes(value) ? value : folder ? 'project' : 'all'
+    raw = value === 'raw'
+    if (['mine','involved','claim'].includes(value)) teamFilter = value
+    draw()
+  }
+  return el('select',{'data-key':'progress-view',class:'progress-view','aria-label':tr('进展视图','Progress view'),onchange:switchView},
+    choices.map(([value,label])=>el('option',{value,selected:value===view},label)))
+}
 function queueItem(row) {
   const name = row.title || row.what
+  if (row.kind==='initiative') {
+    const lead = row.lead
+    const note = attention.conclusion(lead)
+    return button('row-'+row.key, el('div',{class:'summary'},
+      el('div',{class:'subject',title:name},name),
+      note && el('div',{class:'minor'},cut(note))),
+      ()=>choose(row.key,false),{class:'ticket project-brief','aria-current':selected===row.key?'true':undefined})
+  }
   const deadline = attention.due(row)
   const late = !row.closed && deadline && minutesBetween(now(),deadline)<0
   const priority = row.priority
@@ -743,7 +781,7 @@ function queuePane() {
   const c = captions()
   let group
   const items = visible.map(row => {
-    const heading = order === 'default' && group !== row.kind && ['all','project','waiting'].includes(section)
+    const heading = order === 'default' && group !== row.kind && (state.demo ? ['all','project','waiting'].includes(section) : section==='waiting')
     group = row.kind
     if (section !== 'blocked') return [heading && el('h3', {}, section==='waiting' && !state.demo && row.kind==='open' ? tr('我的下一步','My next steps') : c[row.kind]), queueItem(row)]
     const checked = picked.get(row.id) === row.block_revision && !!row.block_revision
@@ -757,31 +795,25 @@ function queuePane() {
         }}),queueItem(row))
   })
   const placeholder = tr('搜索任务、项目、编号','Search tasks, projects, IDs')
+  const progress = !state.demo && ['all','project','blocked','asks','closed'].includes(section)
   const sort = tr('排序','Sort')
   const clear = () => { query = ''; selected = ''; draw(); document.querySelector('#lookup')?.focus() }
   return el('section', { class:'queue' },
     el('div', { class:'qhead' },
       small.matches && tool('menu','menu',tr('导航','Navigation'),() => { drawer = true; draw() }),
-      el('h1', { title:c[section] },c[section]), txt(visible.length,'amount'),
+      el('h1', { title:c[section] },progress ? project.split(' / ').at(-1) || c.all : c[section]), !progress && txt(visible.length,'amount'),
       collaboration && !state.demo && button('capture',tr('＋ 记一件事','＋ Capture'),collaboration.capture(project),{class:'quick-add',disabled:!!state.problem}),
       el('label', { class:'sort ' + (order === 'default' ? '' : 'ordered'), title:sort }, icon('filter',17),
         el('select', { 'aria-label':sort, 'data-key':'sort', onchange:event => { order = event.target.value; draw() } },
-          [['default',tr('按状态分组','Group by status')],['recent',tr('最近更新','Recently updated')],['due',tr('截止时间优先','Earliest deadline')]].map(([value,label]) =>
+          [['default',progress?tr('默认顺序','Default'):tr('按状态分组','Group by status')],['recent',tr('最近更新','Recently updated')],['due',tr('截止时间优先','Earliest deadline')]].map(([value,label]) =>
             el('option', { value, selected:value===order },label))))),
     el('div', { class:'lookup' },icon('search',16),
       el('input', { id:'lookup', 'data-key':'search', value:query, placeholder, 'aria-label':placeholder,
         oncompositionstart:() => { composing = true },
         oncompositionend:event => { composing = false; search(event.target.value) },
         oninput:event => { if (!event.isComposing && !composing) search(event.target.value) } }),
-      query ? tool('clear','close',tr('清空搜索','Clear search'),clear) : el('kbd', {}, '⌘ K')),
-    !state.demo && ['all','project'].includes(section) && el('div',{class:'range task-filter'},
-      button('fold-steps', raw?tr('收起分支','Compact'):tr('展开分支','Expand'),()=>{raw=!raw;selected='';teamFilter='';draw()},{'aria-pressed':String(raw)}),
-      !project && collaboration?.joined() && [['mine',tr('我负责','Owned')],['involved',tr('我参与','Involved')],['claim',tr('待认领','Claim')]]
-        .map(([k,label])=>button('scope-'+k,label,()=>{teamFilter=teamFilter===k?'':k;selected='';draw()},{'aria-pressed':String(teamFilter===k)}))),
-    !state.demo && section!=='waiting' && el('div',{class:'range task-filter'},
-      [['all',tr('未结束','Open')],['blocked',tr('受阻','Blocked')],['asks',tr('等回复','Questions')],['closed',tr('已结束','Closed')]]
-        .map(([key,label])=>button('filter-'+key,label,()=>select(key==='all'&&project?'project':key,project),
-          {'aria-pressed':String(section===key||key==='all'&&section==='project')}))),
+      query ? tool('clear','close',tr('清空搜索','Clear search'),clear) : !progress && el('kbd', {}, '⌘ K'),
+      progress && progressView()),
     section === 'blocked' && blockTools(),
     el('div', { class:'feed', 'data-scope':JSON.stringify([section, project, query, order]) },
       !state.demo && collaboration?.warning(),
@@ -925,7 +957,7 @@ function inspector(row) {
         tool('next-item','down',tr('下一项','Next'),()=>move(1),{disabled:pos===visible.length-1}),
         !narrow.matches && tool('expand',expanded?'collapse':'expand',focusLabel,()=>{expanded=!expanded;draw()}))),
     el('div',{class:'paper','data-row':row.key},el('div',{class:'sheet'},
-      el('div',{class:'eyebrow'},txt([statusIcon(row),labels[kind]],'tag '+kind),
+      kind!=='initiative' && el('div',{class:'eyebrow'},txt([statusIcon(row),labels[kind]],'tag '+kind),
         id && section!=='blocked' && button('copy-id',[cut(id),icon('copy',13)],async()=>{
           try { await navigator.clipboard.writeText(id); say(tr('编号已复制','ID copied')) } catch { say(id) }
         },{class:'copy-id',title:tr('复制编号','Copy ID')})),
@@ -961,7 +993,7 @@ function paintDesk(view) {
   const source = state.demo ? section : section==='waiting'?'attention': ['all','project'].includes(section)?'tracking':section
   visible = state.demo ? queue(data,source,project,query,order) : desktopRows(source,{project,query,order,raw,selected,filter:teamFilter})
   if (!state.demo && source==='tracking' && !raw && !teamFilter && !query && !visible.some(r=>r.key===selected && r.kind!=='initiative' && attention.initiative(r)!==project)) {
-    visible=attention.portfolio(visible,project,review.memory())
+    visible=attention.portfolio(visible,project,review.memory(),order)
   }
   if (section === 'blocked') {
     if (onlyLate) visible = visible.filter(t => t.deadline && minutesBetween(now(),t.deadline)<0)

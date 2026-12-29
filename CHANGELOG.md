@@ -7,6 +7,14 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Share execution and preserve separate acceptance.** Opt in with `harness govern enable`. <!-- cli feature task-governance -->
+  [Local governance](docs/governance.md) indexes past sessions in batches, records missed requests outside the queue
+  and keeps summaries and reusable methods tied to their sources. Inspect and undo individual decisions.
+  Expired evidence requires a separate, revision-bound decision before deletion.
+
+- **Review local governance in the workbench.** See why tasks were grouped, undo a decision, inspect evidence <!-- desktop feature governance-workbench -->
+  retention or deliberately move a historical request into the queue. Desktop and Orca use the same local records.
+
 - **What past sessions are worth remembering.** `harness session distill` has the scribe's model read digests of them <!-- cli feature session-distill -->
   and propose lessons and memories; `harness session keep` is where you decide. It sends what you said and how each
   turn ended, never the transcript, without what looks like a secret, and only after your yes, which is for that very

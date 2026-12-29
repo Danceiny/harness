@@ -191,3 +191,32 @@ test('a saved confirmation returns before expensive verification, while the deta
   assert.ok(calls[4].argv.includes('--no-run'))
   assert.equal(calls.filter(c=>c.argv.includes('attest')).length,1)
 })
+
+test('governance reads global state without a human channel and sends only an explicit, bounded selection', async () => {
+  const doc = {schema:1, enabled:true, operations:[]}
+  const {dispatch,calls} = fixture(reply(board()),reply(doc),reply({task:'T-x'}))
+  const govern = input => dispatch('govern',{input})
+  await dispatch('board')
+  assert.deepEqual(await govern({action:'overview'}),doc)
+  assert.deepEqual(calls[1].argv,['govern','overview','--json'])
+  assert.equal(calls[1].options.channel,undefined)
+  const input = {action:'history-promote',id:'H-2',revision:'seen',confirmed:true}
+  for (const bad of [{action:'retention-purge'},{id:'../x'},{id:'x'.repeat(161)},{id:'G-2'},{revision:''},
+    {confirmed:false},{confirmed:'yes'},{root:'/unrelated'}]) await assert.rejects(govern({...input,...bad}),fail)
+  assert.deepEqual(await govern(input),{task:'T-x'})
+  assert.deepEqual(calls[2].argv,['govern','history-promote','--request','-','--json'])
+  assert.deepEqual(calls[2].options.input,{id:'H-2',revision:'seen'})
+  assert.equal(calls[2].options.channel,'desktop')
+  await assert.rejects(govern(input),fail) // stale board
+  assert.equal(calls.length,3)
+})
+
+test('governance rejects unknown formats and failed CLI responses including stale revisions', async () => {
+  const {dispatch} = fixture(reply(board()),reply({schema:2}),reply({schema:1},1,'stale'),
+    reply({ok:true},1,'changed'))
+  await dispatch('board')
+  await assert.rejects(dispatch('govern',{input:{action:'overview'}}),fail)
+  await assert.rejects(dispatch('govern',{input:{action:'overview'}}),{...fail,text:'stale'})
+  await assert.rejects(dispatch('govern',{input:{action:'undo',id:'G-1',revision:'old',confirmed:true}}),
+    {...fail,text:'changed'})
+})

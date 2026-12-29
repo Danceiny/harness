@@ -1748,13 +1748,16 @@ pub fn cmd_task_card(args: &Args) -> Result<i32> {
 pub fn cmd_task_show(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let task = tasks::resolve(args.positionals.first().map(String::as_str).unwrap_or(""))?;
+    let context = crate::governance::brief(&task, crate::brief::DEFAULT_MAX_CHARS);
     if args.flag("json") {
-        let value =
+        let mut value =
             serde_json::to_value(&task).map_err(|error| HarnessError::new(error.to_string()))?;
+        if !context.is_empty() { value["governance"] = json!(context); }
         say(&auth::python_json(&value, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
     say(&task.named());
+    for line in context { say(&line); }
     for spec in &task.expected {
         say(&format!("Expected: {spec}"));
     }

@@ -231,6 +231,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 
 | Command | What it does |
 |---|---|
+| `harness govern guide` | [Local task and history governance](governance.md). Use `--request -` for JSON on stdin and `--json` for machine output. |
 | `harness session import` | Bring the past sessions of the agent tools on this machine under harness: `--dry-run` says what is there, `--agent` names a tool (repeatable). Safe to repeat → [past sessions](sessions.md) |
 | `harness session list` | This repository's sessions, latest first: `--all`, `--project`, `--agent`, `--limit`; `--automated` adds the ones programs opened |
 | `harness session show` | One session: where it worked, where its transcript is, how to go on with it. `--digest` prints what a model would get of it |

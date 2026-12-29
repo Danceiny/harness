@@ -5,6 +5,10 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **重复任务共用执行入口，保留各自验收。** 用 `harness govern enable` 开启[本地治理](docs/governance.zh-CN.md)。按批清点历史会话，遗漏的请求单独登记。简报和经验可追溯、可撤销。删除过期证据前需另行确认范围。
+
+- **工作台可以查看和撤销整理。** 桌面与 Orca 共用本地记录，可查合并依据、预览证据保留清单，或把一条历史待办转入执行队列。
+
 - **从过去的会话里提炼出值得记住的。** `harness session distill` 让 scribe 角色的模型读会话摘录，提出教训和记忆；留不留由你用 `harness session keep` 决定。发出去的是你说的话和每轮的结论，从不发原文，看起来像机密的先去掉，并且只在你同意之后发，同意只对那一份文本有效。每条提议必须引用会话原话，否则丢弃。`harness session show <id> --digest` 显示将要发出的内容（→ [过去的会话](docs/sessions.zh-CN.md#提炼出值得记住的)）。
 
 - **过去的会话可以转成任务。** `harness task new "<标题>" --from-session <id>` 用旧会话里没做完的事建任务：交接写明来自哪个会话；没写 `--goal` 时，目标取会话的第一句需求，并去掉看起来像机密的内容。`harness session show` 会给出这条命令，会话属于别的仓库时连 `-C` 一起写好（→ [过去的会话](docs/sessions.zh-CN.md#转成任务)）。

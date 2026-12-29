@@ -1194,6 +1194,9 @@ fn session_start(run: &mut Run) -> Result<()> {
     );
     let source = state.source.clone();
     let task = session_task(run, &state)?;
+    if let Some(line) = crate::governance::notice(None, true) {
+        run.say(&format!("{MARK} {line}"));
+    }
     run.say(&brief::session_brief_for(
         run.project.as_ref().expect("the project is found"),
         &source,
@@ -2133,6 +2136,11 @@ fn post_tool(run: &mut Run) -> Result<()> {
     }
     let mut state = load_session(run);
     state.tools += 1;
+    if crate::governance::enabled() && !run.delegated() {
+        if let Some(line) = crate::governance::notice(session_task(run, &state)?.as_ref(), false) {
+            run.say(&format!("{MARK} {line}"));
+        }
+    }
     let tool = run.text("tool_name");
     if !run.delegated() {
         if let Some(told) = quiet("route", || {
@@ -3361,6 +3369,7 @@ fn session_end(run: &mut Run) -> Result<()> {
         state.kept = kept.clone();
     }
     save_session(run, &mut state)?;
+    if !run.delegated() { crate::governance::idle(); }
     if std::env::var("HARNESS_MIGRATE_TRANSCRIPTS").as_deref() == Ok("1") {
         if let Some(project) = run.project.as_ref() {
             quiet("archive", || crate::transcript_archive::migrate_next(project));

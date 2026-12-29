@@ -1988,6 +1988,15 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![text("name", "the new pack id, lower-case with dashes")],
         );
 
+        entry(
+            &mut all,
+            "govern",
+            "Local tasks and history: overview, enable, pause, tick, watch, scan, review, undo, history-*, retention-*.",
+            false,
+            vec![opt("request", "JSON object, or - for standard input"), flag("json", "compact JSON")],
+            vec![text("action", "use guide for actions and request formats")],
+        );
+
         // --- sessions ---
         let agents = || append("agent", "NAME", "only this tool's (repeatable): claude, codex, qoder, trae, workbuddy, cursor, dsh, zcode, grok, hermes");
         entry(&mut all, "session", "The past sessions of the agent tools on this machine.", true, vec![], vec![]);

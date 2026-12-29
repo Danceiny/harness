@@ -14,6 +14,16 @@ Orca 插件独立运行，只需本机 Harness CLI。Mac 和 Linux 都可以使�
 
 插件的受信任 Node 工作进程直接调用 Orca 主机的 CLI。语言和阅读偏好保存在插件存储区。切换工作区前请保存草稿。切换到 SSH 工作区不会将本机工作台复制到远端。**Harness Tools** 的终端操作会在所选工作区执行，安装工作台 CLI 时请确认选中的是本机。
 
+### 任务治理
+
+在「任务治理」中启用本地索引，按批扫描本机项目。可以按项目筛选整理记录，核对原任务和来源版本，撤销一项操作及依赖它的记录。上下文压缩和蒸馏出的知识分开显示。「证据保留」提供保护与到期统计，预览不会删除文件。
+
+「历史待办」来自过往会话。核对请求原文和来源后，选择「转入任务」。确认后，任务进入原项目的队列，不会自动派工。
+
+此视图需要支持 `harness govern overview --json` 的 CLI。若工作台固定安装的版本尚未提供该命令，可从同一份源码运行 `cargo install --locked --path rust --bin harness --root "$HOME/.local/share/harness/orca"`，然后刷新。
+
+### 从源码安装
+
 从当前源码安装时，在仓库根目录运行以下命令，按提示检查权限后确认。
 
 ```sh
@@ -65,7 +75,7 @@ Harness Tools 在新终端中执行固定命令，不读取输出。移除插件
 
 ## 从仓库根目录发布
 
-用 `node --test orca/standalone.test.mjs` 验证独立插件包。测试在临时账户中从空工作台开始，记录任务和检查点，重启后读取 Compact 和交接。
+用 `node --test orca/standalone.test.mjs` 验证独立插件包。测试在临时账户中记录任务和检查点，重启后读取 Compact 和交接，再验证撤销、历史待办转入和保留预览。
 
 统一使用一个标签，版本号须与 Cargo 包、两个插件清单和 `orca/src/version.ts` 一致。install.sh 改动后，更新 `orca/src/commands.ts` 中的安装程序摘要。将 rust/data/skill 下的技能以普通文件的形式同步到 skills/harness。分发测试会检查这些条件。不要将实验生成的二进制文件提交到 Git。
 

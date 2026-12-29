@@ -568,8 +568,19 @@ fn confirmed(question: &str) -> Result<bool> {
     Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
 }
 
+fn cmd_govern(args: &Args) -> Result<i32> {
+    let data = crate::governance::command(&args.first("overview"), args.opt("request"))?;
+    if args.flag("json") {
+        say(&data.to_string());
+    } else {
+        say(util::json_text(&data)?.trim_end());
+    }
+    Ok(EXIT_OK)
+}
+
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
+        "govern" => cmd_govern,
         "session import" => cmd_import,
         "session list" => cmd_list,
         "session show" => cmd_show,

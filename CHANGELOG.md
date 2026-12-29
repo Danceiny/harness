@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **An experiment that installs harness now moves `HOME` as well as `HARNESS_HOME`, and the
+  installer's own test is held to it.** `HARNESS_HOME` moves the engineer home and nothing else: the
+  agent tools are wired under `HOME`, so an install with `HARNESS_HOME` alone writes the real
+  `~/.claude` — eight hooks, a skill and a `CLAUDE.md` section — and harness then refuses to take
+  itself back out, which is the human's to do. `AGENTS.md` prescribed `HARNESS_HOME` alone, and a
+  session that followed it landed in exactly that and could not undo it.
 - **`make verify`'s `fmt` part was red on `main`**, naming `rust/tests/distribution.rs`, which is not
   in `scripts/fmt-debt.txt` and had 44 lines of differences. It is formatted now, with the one
   command the part's own message prescribes.

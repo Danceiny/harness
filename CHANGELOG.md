@@ -12,6 +12,18 @@ All notable changes to this project are recorded here. The format follows
   cases read `git` off the process-wide `PATH` without holding the lock — where another case puts a
   `git` that never answers. The helper now requires the lock and no longer throws away git's status,
   and the four cases take it (#638, #645).
+- **A force-push guard that read a silent git as an unprotected branch now protects it.** `is_protected`
+  asked git for the remote's default branch through `Context::git`, which turns "git did not answer in
+  time" into an empty answer — and an empty answer reads as "not the default branch". So on a repository
+  whose default branch the engineer does not list, `trunk` or `develop`, a named `git push --force origin
+  trunk` went through without a word whenever git took more than three seconds. The guard now reads
+  `Context::answer`, whose own documentation says a timeout means nothing is known, and protects the branch
+  until git answers. A bare force push was already stopped under the same silence; a named one is no safer.
+  Probed both ways: red with the old reading, green with this one. `unit tests: 2132 of 2132; parts: 124, 0 failed`.
+  - *This is not claiming* the rest of `Context::git` is sound. Every other caller still reads a timeout as
+    an empty answer, and each is its own question; only the force-push guard is changed here.
+  - *This is not claiming* that a slow git is now harmless. The guard asks more often while git is slow,
+    which is the direction an irreversible action should fail in, and that is the trade.
 - **`harness --help` left out `desktop-team`, and two new test files cleared the environment without
   handing the patience on.** Both were red on `main`: `docs` held the overview to the command line
   and `gate_git_config` holds every test that calls `.env_clear()` to also set `HARNESS_PATIENCE`.
@@ -29,6 +41,17 @@ All notable changes to this project are recorded here. The format follows
   `testutil::repository` now requires the lock. Every caller already took it, so nothing changed
   for them; the next one fails at once, in its own words, instead of once in four runs as
   something else.
+- **A write that has begun is finished when an agent tool ends a hook, and the leases held no longer make hooks late (H3).**
+  One home had 22 files under temporary names such as `.leases.json.6720227d.61925.tmp`, nearly all of them complete: the
+  write was cut off before the file got its name, so the change in it was not made. Ten were lease books, each with one
+  registration that was lost; a later hook made up for seven. Agent tools end a hook that runs over its time limit, and the
+  hooks did, because they started one `ps` for each lease: with 150 leases, the hook after a command run in the background
+  took 28 to 43 seconds on a busy Mac and has ten. They ask once for all now. SIGTERM, SIGINT and SIGHUP wait until
+  the file has its name and, for a lease, until the journal has the line about it. When `ps` does not answer, as on
+  macOS in the sandbox Codex runs commands in, harness says that it cannot tell and keeps the lease; that used to read
+  as "the process is gone", and the lease of one that still ran could be dropped. SIGKILL still leaves the file, and
+  Codex sends it at once: `harness gc` deletes such files when their process is gone and they are over an hour old.
+  `harness gc --auto` does not (→ [concepts](docs/concepts.md#leases-and-reclamation)).
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
   from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to

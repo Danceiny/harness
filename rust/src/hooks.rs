@@ -3345,8 +3345,9 @@ fn note_started(run: &Run, state: &SessionState, tool: &str) -> Result<Option<St
     // Where the process table takes a program to read, only a command that can leave something is worth it;
     // the end of the turn finds the rest.
     let look = !cfg!(target_os = "macos") || background || command.contains('&');
-    let mut made = if look { crate::reclaim::note_processes(&owner, background)? } else { Vec::new() };
+    let made = if look { crate::reclaim::note_processes(&owner, background) } else { Ok(Vec::new()) };
     let (more, unknown) = crate::reclaim::note_command(&owner, &segments, output, &state.started)?;
+    let mut made = made?; // only now: what the command names is known without a look at the processes
     made.extend(more);
     let told = crate::reclaim::told(&made, &unknown);
     Ok((!told.is_empty()).then(|| format!("{MARK} {told}")))

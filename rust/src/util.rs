@@ -539,6 +539,7 @@ pub fn atomic_write(path: &Path, text: &str, mode: u32) -> Result<()> {
         hex(&random_bytes(4)?),
         std::process::id()
     ));
+    let _unbroken = Unbroken::begin();
     let outcome = (|| -> io::Result<()> {
         let mut handle = OpenOptions::new()
             .write(true)
@@ -556,6 +557,56 @@ pub fn atomic_write(path: &Path, text: &str, mode: u32) -> Result<()> {
         return Err(HarnessError::new(format!("{}: {}", path.display(), error)));
     }
     Ok(())
+}
+
+/// While this lives, the signals that ask a process to end wait on this thread: SIGTERM, SIGINT and SIGHUP.
+///
+/// Claude Code sends a hook that is over its time limit SIGTERM, and SIGKILL a second later. Creating and renaming
+/// a file take nearly all the time of a write, so that is where the signal found harness: the new content stayed
+/// behind under its temporary name, and what it held was never recorded. What has begun is finished now, and the
+/// signal takes its course right after. SIGKILL waits for nobody: what it leaves is for `harness gc`.
+///
+/// Start no program while this lives. It would inherit the wait, and nobody could ask it to end.
+pub struct Unbroken {
+    before: libc::sigset_t,
+    /// The mask belongs to this thread, so the value stays on it.
+    _here: std::marker::PhantomData<*const ()>,
+}
+
+impl Unbroken {
+    pub fn begin() -> Self {
+        // SAFETY: both sets are initialised before use, and only this thread's own mask changes.
+        unsafe {
+            let mut ending: libc::sigset_t = std::mem::zeroed();
+            let mut before: libc::sigset_t = std::mem::zeroed();
+            libc::sigemptyset(&mut ending);
+            for signal in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+                libc::sigaddset(&mut ending, signal);
+            }
+            libc::pthread_sigmask(libc::SIG_BLOCK, &ending, &mut before);
+            Self { before, _here: std::marker::PhantomData }
+        }
+    }
+}
+
+impl Drop for Unbroken {
+    fn drop(&mut self) {
+        // SAFETY: puts back the mask `begin` found on this thread.
+        unsafe {
+            libc::pthread_sigmask(libc::SIG_SETMASK, &self.before, std::ptr::null_mut());
+        }
+    }
+}
+
+/// The process that wrote a temporary file of [`atomic_write`], from the file's name; `None` for any other name.
+pub fn writer_of(name: &str) -> Option<u32> {
+    let (rest, pid) = name.strip_prefix('.')?.strip_suffix(".tmp")?.rsplit_once('.')?;
+    let (target, random) = rest.rsplit_once('.')?;
+    let made_here = !target.is_empty()
+        && random.len() == 8
+        && random.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        && !pid.starts_with('0');
+    pid.parse().ok().filter(|_| made_here && pid.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// A JSON file; missing is ``None``, unreadable or malformed is an error that names the file.
@@ -1607,6 +1658,44 @@ mod tests {
         assert!(glob_match("api/pay.go", "api/**/*.go"));
         assert!(!glob_match("api/service/pay.go", "api/*.go"));
         assert!(glob_match("api/pay.go", "api/p?y.go"));
+    }
+
+    #[test]
+    fn a_temporary_file_names_its_writer_and_nothing_else_does() {
+        assert_eq!(writer_of(".leases.json.6720227d.61925.tmp"), Some(61925));
+        assert_eq!(writer_of(".a.b.0123abcd.1.tmp"), Some(1));
+        for other in [
+            "leases.json.6720227d.61925.tmp",
+            ".leases.json.6720227d.61925.tmp.bak",
+            ".leases.json.6720227D.61925.tmp",
+            ".leases.json.6720227.61925.tmp",
+            ".leases.json.6720227d.+61925.tmp",
+            ".leases.json.6720227d.061925.tmp",
+            ".leases.json.6720227d..tmp",
+            "..6720227d.61925.tmp",
+            ".6720227d.61925.tmp",
+            ".notes.tmp",
+        ] {
+            assert_eq!(writer_of(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn the_signals_that_end_a_process_wait_only_while_something_is_unbroken() {
+        let waiting = || {
+            // SAFETY: only reads this thread's mask, into a set that is initialised.
+            unsafe {
+                let mut mask: libc::sigset_t = std::mem::zeroed();
+                libc::pthread_sigmask(libc::SIG_BLOCK, std::ptr::null(), &mut mask);
+                [libc::SIGTERM, libc::SIGINT, libc::SIGHUP].map(|signal| libc::sigismember(&mask, signal) == 1)
+            }
+        };
+        let before = waiting();
+        let outer = Unbroken::begin();
+        drop(Unbroken::begin());
+        assert_eq!(waiting(), [true; 3], "one inside another ends nothing");
+        drop(outer);
+        assert_eq!(waiting(), before);
     }
 
     #[test]

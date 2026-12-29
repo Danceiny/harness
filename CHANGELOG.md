@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A past session becomes a task.** `harness task new "<title>" --from-session <id>` starts one from work an old <!-- cli feature task-from-session -->
+  session left behind: the handoff names the session, and without `--goal` its first request is the goal, with what
+  looks like a secret taken out. `harness session show` prints the command, `-C` included when the session belongs to
+  another repository (→ [past sessions](docs/sessions.md#making-a-task-of-one)).
+
 - **What you did before harness, under harness.** `harness session import` finds the sessions that ten agent tools <!-- cli feature session-import -->
   keep on this machine (Claude Code, Codex, Qoder, Trae CLI, WorkBuddy, Cursor, dsh, ZCode, Grok Build, Hermes),
   places each with its repository and links its transcript, which is then still there when the tool has deleted its

@@ -770,6 +770,9 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("harm", "now: damage is under way (say what with --why-urgent); possible: it is a risk").with_value_name("now|possible"),
                 opt("reader", "who reads the reports: lead, quality, programmer ... (default: [report] audience)").with_long("for").with_value_name("AUDIENCE"),
                 append("origin", "M-n", "the human message it came from").with_long("from"),
+                opt("from_session", "the past session it began in (`harness session list`); without --goal, its first request is the goal")
+                    .with_long("from-session")
+                    .with_value_name("ID"),
                 flag("no_focus", "queue it; keep the task in hand").with_long("no-focus"),
                 opt(
                     "layer",

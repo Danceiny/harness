@@ -1426,12 +1426,18 @@ fn a_registered_project_is_known_by_its_own_name_when_the_directory_a_session_wo
         "chosen",
         "no session of today worked in the repository itself"
     );
-    // Chosen from anywhere, its sessions are listed.
+    // Chosen from anywhere, its sessions are listed and its commands lead there.
     let said = world.run(&["--project", "chosen", "session", "list"]);
     assert!(
         said.starts_with("1 session of chosen, latest first\n"),
         "{said}"
     );
+    let shown = world.run(&["session", "show", CODEX]);
+    let command = format!(
+        "`harness -C {} task new --from-session {CODEX} -- 'In a worktree'`",
+        late.display()
+    );
+    assert!(shown.contains(&command), "{shown}");
 }
 
 #[test]
@@ -1870,6 +1876,170 @@ fn a_project_that_cannot_be_written_does_not_keep_the_others_out() {
     assert!(done["failed"]["ada-late"].is_string(), "{done:#}");
     fs::remove_dir(&lock).unwrap();
     assert!(world.run(&["session", "import"]).contains("1 added."));
+}
+
+#[test]
+fn a_past_session_becomes_a_task_whose_handoff_names_it() {
+    let world = World::new("task");
+    everything(&world);
+    let secret = "22222222-bbbb-4bbb-8bbb-000000000001";
+    world.claude(
+        &format!(".claude/projects/-work-atlas/{secret}.jsonl"),
+        &world.repo(),
+        "Move the invoices\nwith password=hunter2 on the old host",
+    );
+    world.run(&["session", "import"]);
+    let record = |said: &str| -> Value {
+        let id = said
+            .split(|c: char| "()\n ".contains(c))
+            .find(|word| word.starts_with("T-demo-"))
+            .unwrap_or_else(|| panic!("{said}"));
+        serde_json::from_str(&world.run(&["task", "show", id, "--json"])).unwrap()
+    };
+
+    let said = world.run(&[
+        "task",
+        "new",
+        "Round once",
+        "--from-session",
+        "11111111",
+        "--dod",
+        "one rounding",
+    ]);
+    let line = format!("Claude Code {CLAUDE} (`harness session show {CLAUDE}`)");
+    assert!(
+        said.contains(&format!("  from: {line}\n"))
+            && said.contains("  goal: Round the invoice once — its first"),
+        "{said}"
+    );
+    let task = record(&said);
+    assert_eq!(
+        task["from_session"],
+        json!({"agent": "claude", "id": CLAUDE})
+    );
+    assert_eq!(task["goal"], "Round the invoice once");
+    let handoff = world.run(&["handoff"]);
+    assert!(
+        handoff.contains(&format!("| From session | {line} |")),
+        "{handoff}"
+    );
+    assert!(world
+        .run(&["task", "show"])
+        .contains(&format!("From session: {line}\n")));
+    // What was written before the field was there reads as before, and a later save keeps the source.
+    world.run(&["checkpoint", "-m", "found the second rounding"]);
+    assert!(world.run(&["handoff"]).contains("| From session |"));
+
+    // The goal somebody gives is the goal; the one from the session leaves its secrets behind.
+    let said = world.run(&[
+        "task",
+        "new",
+        "Other",
+        "--from-session",
+        CODEX,
+        "--goal",
+        "search answers in a second",
+    ]);
+    assert_eq!(record(&said)["goal"], "search answers in a second");
+    let said = world.run(&["task", "new", "Move", "--from-session", secret]);
+    assert_eq!(
+        record(&said)["goal"],
+        "Move the invoices with password=[redacted] on the old host"
+    );
+    // One without a transcript has no first request to give; one of no repository fits anywhere.
+    let said = world.run(&["task", "new", "Tidy", "--from-session", "grok-1"]);
+    assert_eq!(
+        (
+            &record(&said)["goal"],
+            &record(&said)["from_session"]["agent"]
+        ),
+        (&json!(""), &json!("grok"))
+    );
+    let (said, code) = world.told(&["task", "new", "Nothing", "--from-session", "nobody"]);
+    assert!(
+        code == Some(1) && said.contains("no session nobody"),
+        "{said}"
+    );
+}
+
+#[test]
+fn the_command_a_session_is_shown_with_makes_the_task_from_wherever_it_is_typed() {
+    let mut world = World::new("task-elsewhere");
+    everything(&world);
+    world.repository("work/other", "https://example.invalid/ada/other.git");
+    world.run(&["session", "import"]);
+    let other = world.user("work/other");
+    let (said, code) = world.told_at(
+        &other,
+        &["task", "new", "Round once", "--from-session", CLAUDE],
+        "",
+    );
+    assert!(
+        code == Some(1) && said.contains("that session belongs to demo, not here: `harness -C "),
+        "{said}"
+    );
+    // The session's own directory is gone; another session of the project says where it lives.
+    let (shown, _) = world.told_at(&other, &["session", "show", PACKED], "");
+    let command = shown
+        .split("To make a task of it: `")
+        .nth(1)
+        .and_then(|rest| rest.split('`').next())
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        command,
+        format!(
+            "harness -C {} task new --from-session {PACKED} -- 'Index rebuild'",
+            world.repo().display()
+        )
+    );
+
+    let bin = world.root.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_harness"), bin.join("harness")).unwrap();
+    world.env.insert(
+        "PATH",
+        format!("{}:{}", bin.display(), std::env::var("PATH").unwrap()),
+    );
+    let typed = |at: &Path, command: &str| {
+        let out = Command::new("sh")
+            .args(["-c", command])
+            .current_dir(at)
+            .env_clear()
+            .env("HARNESS_PATIENCE", "600")
+            .envs(world.environment())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{command}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let made = typed(&other, &command);
+    assert!(made.contains(&format!("  from: Codex {PACKED}")), "{made}");
+    assert!(
+        world.run(&["board"]).contains("Index rebuild"),
+        "it is a task of the repository the session was in"
+    );
+    // Whatever she said first, it is a title and no option.
+    let dashed = "66666666-aaaa-4aaa-8aaa-000000000001";
+    let at = format!(".claude/projects/-work-atlas/{dashed}.jsonl");
+    world.claude(&at, &world.repo(), "--due is ignored");
+    world.run(&["session", "import"]);
+    let shown = world.run(&["session", "show", dashed]);
+    let command = shown.split('`').find(|part| part.contains("task new"));
+    let made = typed(&world.repo(), command.unwrap());
+    assert!(made.contains("--due is ignored"), "{made}");
+    // In its own repository the command needs no directory.
+    let shown = world.run(&["session", "show", CODEX]);
+    assert!(
+        shown.contains(&format!(
+            "To make a task of it: `harness task new --from-session {CODEX} -- 'Why is search slow?'`"
+        )),
+        "{shown}"
+    );
 }
 
 #[test]

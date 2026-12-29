@@ -64,6 +64,20 @@ original.
 `harness session show` prints the command for Claude Code (`claude --resume`) and Codex (`codex resume`): their
 command lines were checked for it. A session of another tool is opened in that tool.
 
+## Making a task of one
+
+When a session left work unfinished, make it a task:
+
+```sh
+harness task new "Round once" --from-session 3f2a91c0 --dod "one rounding, at the end"
+```
+
+`harness session show` prints this command ready to run. The handoff names the session, so whoever picks the task up
+can read where it came from. Without `--goal` the goal is the session's first request, on one line and
+without what looks like a secret: a key, a password, an e-mail address, a payment card, a mobile or identity number
+of mainland China. That is a net, not a proof: read the goal before you commit the record. A session of another
+repository is refused, with the command that works from here.
+
 ## Forgetting one
 
 ```sh

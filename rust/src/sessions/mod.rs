@@ -19,6 +19,7 @@ use crate::evidence;
 use crate::journal;
 use crate::paths::{self, Project};
 use crate::projects;
+use crate::shell;
 use crate::tasks;
 use crate::transcript_archive;
 use crate::util::{self, HarnessError, Moment, Result};
@@ -262,6 +263,13 @@ impl Session {
         }
     }
 
+    /// The person's first request, whole; empty where there is no transcript to read it from.
+    pub fn first_request(&self) -> String {
+        self.transcript()
+            .and_then(|path| sources::first_request(self.text("agent"), &path))
+            .unwrap_or_default()
+    }
+
     pub fn as_json(&self) -> Value {
         let mut shown = json!({
             "id": self.id(),
@@ -449,6 +457,61 @@ pub fn opened_by_people(project: &Project) -> usize {
         .iter()
         .filter(|session| !session.automated())
         .count()
+}
+
+/// The name people know an agent tool by.
+pub fn title_of(agent: &str) -> &str {
+    sources::by_name(agent).map_or(agent, |tool| tool.title)
+}
+
+/// Whether a session's work was done where this process stands: in this repository, or under this directory
+/// when the work spans several. One that belongs to no known repository fits anywhere.
+pub fn belongs_here(session: &Session) -> bool {
+    let here = std::env::current_dir()
+        .map(|here| util::realpath(&here))
+        .unwrap_or_default();
+    session.project == UNPLACED
+        || projects::resolution()
+            .project
+            .is_some_and(|project| names_of(&project).contains(&session.project))
+        || Path::new(session.text("cwd")).starts_with(here)
+}
+
+/// A checkout, on this machine, of the project whose sessions lie under `name`: the one this process stands in, the
+/// one that is registered, or one where a session of it worked, `worked` before the others.
+fn checkout_of(name: &str, worked: &str) -> Option<Project> {
+    // One after the other, because each costs more than the one before: the last reads all the project's records.
+    let registered = std::iter::once_with(|| projects::root_for(name).ok()).flatten();
+    let others = std::iter::once_with(|| of(&BTreeSet::from([name.to_string()]))).flatten();
+    let mut asked = HashSet::new();
+    let there = registered
+        .chain(std::iter::once(PathBuf::from(worked)))
+        .chain(others.map(|one| PathBuf::from(one.text("cwd"))))
+        .filter(|place| asked.insert(place.clone()) && place.is_dir())
+        .filter_map(|place| paths::project_at(&place));
+    let here = projects::resolution().project.into_iter();
+    here.chain(there)
+        .find(|project| names_of(project).contains(name))
+}
+
+/// The command that makes a task called `title` of a session, as it works from here: `-C` when the session
+/// belongs to another repository. None when no checkout of that one is known on this machine. The title comes last,
+/// behind a `--`: a person's first words may begin with a dash. Without one there is room for it.
+pub fn task_command(session: &Session, title: &str) -> Option<String> {
+    let there = if belongs_here(session) {
+        String::new()
+    } else {
+        let there = checkout_of(&session.project, session.text("cwd"))?.root;
+        format!(" -C {}", shell::quote(&there.to_string_lossy()))
+    };
+    let title = match title {
+        "" => "\"<title>\"".to_string(),
+        title => shell::quote(&shown(title)),
+    };
+    Some(format!(
+        "harness{there} task new --from-session {} -- {title}",
+        shell::quote(&session.id())
+    ))
 }
 
 /// The session `wanted` names: its id, or the start of it when only one begins that way.

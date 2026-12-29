@@ -953,6 +953,12 @@ struct SessionState {
     mode: String,
     agent: String,
     started: String,
+    /// `started` and `stop.prompted` to the nanosecond, as the file system tells the time ([`file_clock`]): what
+    /// was made earlier in that same second is not this session's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    started_ns: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    prompted_ns: Option<i64>,
     transcript: String,
     model: String,
     source: String,
@@ -1141,6 +1147,7 @@ fn session_start(run: &mut Run) -> Result<()> {
             state.agent = run.agent.clone();
             if state.started.is_empty() {
                 state.started = util::iso(util::now());
+                state.started_ns = file_clock();
             }
             note_transcript(run, &mut state);
             state.model = run.text("model");
@@ -1175,6 +1182,7 @@ fn session_start(run: &mut Run) -> Result<()> {
     state.agent = run.agent.clone();
     if state.started.is_empty() {
         state.started = util::iso(util::now());
+        state.started_ns = file_clock();
     }
     note_transcript(run, &mut state);
     state.model = run.text("model");
@@ -1515,6 +1523,7 @@ fn prompt(run: &mut Run) -> Result<()> {
     }
     if !refused {
         let spoke = util::iso(util::now());
+        state.prompted_ns = file_clock();
         state.turn = spoke.clone();
         state.reply = None;
         state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
@@ -3385,13 +3394,38 @@ fn at_work_since(session: &str, state: &SessionState) -> Option<util::Moment> {
     }
     let spoke = |record: PathBuf| {
         let record = util::read_json(&record).ok().flatten()?;
-        util::parse_iso(record["stop"]["prompted"].as_str()?).ok()
+        precisely(record["stop"]["prompted"].as_str()?, record["prompted_ns"].as_i64())
     };
     let records = crate::sessions::records_named(session);
     let spoken = records.into_iter().filter_map(spoke).max();
     // Of a past session this is when it began, weeks ago.
-    let started = util::parse_iso(&state.started).ok();
+    let started = precisely(&state.started, state.started_ns);
     spoken.max(started.filter(|_| !state.rest.contains_key("imported")))
+}
+
+/// The moment `second` names, to the nanosecond where `ns` was read with it. The two clocks may be a moment apart.
+fn precisely(second: &str, ns: Option<i64>) -> Option<util::Moment> {
+    let whole = util::parse_iso(second).ok()?;
+    let fine = ns.map(chrono::DateTime::from_timestamp_nanos);
+    let near = |fine: &util::Moment| (*fine - whole).num_milliseconds().abs() < 2000;
+    Some(fine.filter(near).unwrap_or(whole))
+}
+
+/// Now, in nanoseconds, as the file system writes it on a file: that clock can run a little behind the wall's. None
+/// on a clock `HARNESS_NOW` pins, which knows whole seconds only.
+fn file_clock() -> Option<i64> {
+    if std::env::var("HARNESS_NOW").is_ok_and(|pinned| !pinned.is_empty()) {
+        return None;
+    }
+    let dir = paths::sessions_dir();
+    std::fs::create_dir_all(&dir).ok()?;
+    static PROBES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = PROBES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let probe = dir.join(format!(".clock-{}-{n}", std::process::id()));
+    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).ok()?;
+    let made = file.metadata().and_then(|meta| meta.modified());
+    let _ = std::fs::remove_file(&probe);
+    chrono::DateTime::<chrono::Utc>::from(made.ok()?).timestamp_nanos_opt()
 }
 
 /// Register what the command that just returned left running. What to tell the agent, if anything.
@@ -4992,6 +5026,16 @@ mod tests {
         assert!(said.stdout.contains("The human denied"), "{}", said.stdout);
         let stored = auth::get_request(&request).unwrap();
         assert_eq!(stored.get("state").and_then(Value::as_str), Some("denied"));
+    }
+
+    #[test]
+    fn a_precise_moment_counts_only_beside_the_second_it_was_read_with() {
+        let whole = util::parse_iso("2026-12-29T10:00:00Z").unwrap();
+        let fine = whole + chrono::Duration::milliseconds(400);
+        assert_eq!(precisely("2026-12-29T10:00:00Z", fine.timestamp_nanos_opt()), Some(fine));
+        let stale = whole - chrono::Duration::seconds(60);
+        assert_eq!(precisely("2026-12-29T10:00:00Z", stale.timestamp_nanos_opt()), Some(whole));
+        assert_eq!(precisely("2026-12-29T10:00:00Z", None), Some(whole));
     }
 
     #[test]

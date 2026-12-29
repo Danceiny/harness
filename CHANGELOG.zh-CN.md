@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **在你最后一条消息的同一秒里、比它更早建的 worktree，不再被算作会话自己建的。**
+  那条消息的时间原先只记到秒，同一秒里稍早建的 worktree 会被当成之后建的，会话结束时被删掉。现在 harness 按文件系统记录时间的精度记下这一刻。
 - **在 Orca 里单独发出的答复现在算数，哪怕 Orca 在它前面附了自己的上下文（Refs [#404](https://github.com/Danceiny/harness/issues/404)）。**
   #404 的两次修复都把客户端上下文读成「标签完整的块」（`<environment_context>…</environment_context>`）。Orca 用 `[Orca: ` 标出自己的行，
   把它引用的其它内容——条目标题、PR 标题、记忆笔记、文件——夹在一行 `<` 和一行等宽的 `>` 之间。这些都不是块，于是写在它后面的单独一条

@@ -512,7 +512,7 @@ fn compose_started(up: &ComposeUp, since: Option<&util::Moment>) -> Result<(Vec<
     let held: HashSet<String> = leases::all_leases(None, "")?.into_iter().map(|lease| lease.reference).collect();
     // That time is written to the second: a container made in that same second may be older, and removing it
     // would lose what is in it.
-    let after = *since + chrono::Duration::seconds(1);
+    let after = util::truncate_seconds(*since) + chrono::Duration::seconds(1);
     let (mut new, mut old) = (Vec::new(), 0usize);
     for line in out.lines() {
         let mut parts = line.splitn(3, ' ');
@@ -1215,6 +1215,21 @@ mod tests {
         let (made, unknown) =
             note_command(&world.owner("S1"), &segments, "", || util::parse_iso("2999-01-01T00:00:00Z").ok()).unwrap();
         assert!(made.is_empty() && unknown.len() == 1, "{unknown:?}");
+    }
+
+    #[test]
+    fn a_worktree_made_earlier_in_the_same_second_is_not_taken() {
+        let world = world("reclaim-same-second-");
+        let tree = world.worktree("early");
+        let second = util::parse_iso("2026-12-29T10:00:00Z").unwrap();
+        let at = |ms: i64| second + chrono::Duration::milliseconds(ms);
+        let file = std::fs::File::options().write(true).open(tree.join(".git")).unwrap();
+        file.set_modified(at(100).into()).unwrap();
+        let segments = crate::shell::parse("git worktree add ../early", world.project.root.to_str().unwrap(), None);
+        let (made, unknown) = note_command(&world.owner("S1"), &segments, "", || Some(at(500))).unwrap();
+        assert!(made.is_empty() && unknown.len() == 1, "{unknown:?}");
+        let (made, unknown) = note_command(&world.owner("S1"), &segments, "", || Some(at(50))).unwrap();
+        assert_eq!((made.len(), unknown.len()), (1, 0), "{unknown:?}");
     }
 
     /// Compose lists a project's containers whoever made them, and the engine says when that was.

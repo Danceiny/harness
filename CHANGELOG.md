@@ -7,6 +7,10 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A worktree made earlier in the same second as your last message is no longer taken for the session's.** <!-- cli fix worktree-same-second -->
+  The time of that message was kept to the second, so a worktree made just before it, in that same second, read as
+  made after it and was removed when the session ended. harness now keeps that moment as precisely as the file
+  system writes times.
 - **An answer typed alone in Orca counts, though Orca writes its own context in front of it (Refs [#404](https://github.com/Danceiny/harness/issues/404)).** <!-- cli fix orca-context-answer -->
   Both fixes for #404 read a client's context as whole blocks with a tag (`<environment_context>…</environment_context>`).
   Orca marks its own lines with `[Orca: ` and quotes everything else — an item's title, a pull request's, a memory

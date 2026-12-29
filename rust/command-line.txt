@@ -240,6 +240,11 @@ secret list	--json
 secret revoke	
 secret run	--commands --for --from --task --use -t
 self	--from --short --withdraw
+session	
+session forget	--imported
+session import	--agent --dry-run --json --within
+session list	--agent --all --automated --json --limit --project -a
+session show	--json
 setup	--as --bio --focus --force --id --language --name --role
 skill	
 skill accept	--from

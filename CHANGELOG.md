@@ -7,6 +7,21 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **What you did before harness, under harness.** `harness session import` finds the sessions that ten agent tools <!-- cli feature session-import -->
+  keep on this machine (Claude Code, Codex, Qoder, Trae CLI, WorkBuddy, Cursor, dsh, ZCode, Grok Build, Hermes),
+  places each with its repository and links its transcript, which is then still there when the tool has deleted its
+  own. `harness session list` finds one, `harness session show` says how to go on with it, `harness session forget`
+  drops it. The installer counts them and names the command: nothing comes in by itself, and nothing is sent.
+  `harness gc` now keeps a session's record as long as its transcript, where it used to delete it after 30 days, and
+  `harness gc --all` covers every project. The space it says it gave back no longer counts a file that another link
+  still holds, such as a transcript its tool has not deleted (→ [past sessions](docs/sessions.md)).
+
+- **A session taken up again no longer lays claim to older worktrees and containers.** After a `git worktree add` or a <!-- cli fix worktrees-made-before-the-last-message -->
+  `docker compose up -d` harness registers what the command made and removes it when the session ends. It took all that
+  was made since the session began for the session's own, so one taken up again after weeks could claim a worktree or a
+  container somebody made in between, when it ran such a command once more. Now only what was made after your last
+  message in the session counts (→ [leases and reclamation](docs/concepts.md#leases-and-reclamation)).
+
 - **Five waits in the team test now say what they last saw when they give up.** <!-- test team-waits-say-what-they-saw -->
   Three tests in `rust/tests/team.rs` time out at the same helper — `a_named_service_is_reached_by_named_members_only`
   waiting for the roster, `asks_and_replies_cross_machines_even_without_the_server` waiting for the reply, and

@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{self, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::io::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
@@ -358,7 +358,7 @@ fn day_dir(project: &Project, moment: util::Moment) -> PathBuf {
     store(project).join(moment.format("%Y-%m-%d").to_string())
 }
 
-fn private_mkdir(path: &Path) -> Result<()> {
+pub(crate) fn private_mkdir(path: &Path) -> Result<()> {
     fs::create_dir_all(path)?;
     // Logs may echo secrets; keep them to this user.
     let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o700));
@@ -1890,9 +1890,68 @@ pub fn keep_file(
     Ok(Ok(target.to_string_lossy().into_owned()))
 }
 
+/// Whether a link from harness's files to `source` can exist at all: both on one disk.
+pub(crate) fn on_our_disk(source: &Path) -> bool {
+    let device = |path: &Path| fs::metadata(path).map(|meta| meta.dev()).ok();
+    let home = paths::home();
+    let ours = home.ancestors().find_map(device);
+    ours.is_some() && ours == device(source)
+}
+
+/// Link a file an agent tool wrote into the evidence of the project called `project_id`, under today.
+///
+/// Never a copy, unlike [`keep_file`]: one import would double gigabytes that way. The inner error says why
+/// there is no link. The caller holds the project's transcript lock.
+pub(crate) fn link_file(
+    project_id: &str,
+    source: &Path,
+    name: &str,
+) -> Result<std::result::Result<String, String>> {
+    if !on_our_disk(source) {
+        return Ok(Err("the tool's files are on another disk than harness's".to_string()));
+    }
+    let store = paths::evidence_dir(project_id);
+    let target = store
+        .join(util::now().format("%Y-%m-%d").to_string())
+        .join("sessions")
+        .join(name);
+    let directory = target.parent().unwrap_or(&store);
+    private_mkdir(&store)?;
+    private_mkdir(&store.join(util::now().format("%Y-%m-%d").to_string()).join("sessions"))?;
+    private_mkdir(directory)?;
+    let mut linked = fs::hard_link(source, &target);
+    if linked.as_ref().is_err_and(|error| error.kind() == std::io::ErrorKind::AlreadyExists) {
+        // An import that was cut short, or what a session's end or an import kept earlier today. That stays when it
+        // is this very file, or holds more than the tool's does now and is the last that does.
+        let (there, own) = (fs::metadata(&target)?, fs::metadata(source)?);
+        let same = (there.dev(), there.ino()) == (own.dev(), own.ino());
+        if same || (there.nlink() == 1 && there.len() > own.len()) {
+            return Ok(Ok(target.to_string_lossy().into_owned()));
+        }
+        fs::remove_file(&target)?;
+        linked = fs::hard_link(source, &target);
+    }
+    Ok(match linked {
+        Ok(()) => Ok(target.to_string_lossy().into_owned()),
+        Err(error) => Err(format!("no link can be made to it ({})", error.kind())),
+    })
+}
+
 // --- retention ----------------------------------------------------------------------------------------
 
-/// Day directories older than the retention period: (path, bytes).
+/// Look at every file below `place`.
+fn each_file(place: &Path, look: &mut dyn FnMut(&fs::Metadata)) {
+    for entry in fs::read_dir(place).into_iter().flatten().flatten() {
+        match entry.path().symlink_metadata() {
+            Ok(meta) if meta.is_dir() => each_file(&entry.path(), look),
+            Ok(meta) => look(&meta),
+            Err(_) => {}
+        }
+    }
+}
+
+/// Day directories older than the retention period: (path, bytes that deleting them all in this order gives back).
+/// A file goes with its last link: a transcript that its tool still has gives nothing back.
 pub fn expired(project_id: Option<&str>) -> Result<Vec<(PathBuf, u64)>> {
     let days = config::load_engineer()?.retention.evidence_days;
     let retention = chrono::TimeDelta::try_days(days)
@@ -1927,10 +1986,17 @@ pub fn expired(project_id: Option<&str>) -> Result<Vec<(PathBuf, u64)>> {
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
             if day.is_dir() && name.chars().count() == 10 && name < cutoff {
-                let size = util::dir_size(&day);
-                out.push((day, size));
+                out.push((day, 0));
             }
         }
+    }
+    let mut links: BTreeMap<(u64, u64), u64> = BTreeMap::new();
+    for (day, size) in &mut out {
+        each_file(day, &mut |meta| {
+            let found = links.entry((meta.dev(), meta.ino())).or_default();
+            *found += 1;
+            *size += if *found == meta.nlink() { meta.len() } else { 0 };
+        });
     }
     Ok(out)
 }
@@ -2754,6 +2820,16 @@ mod tests {
         let (day, size) = &expired_days[0];
         assert_eq!(*size, util::dir_size(day));
         assert!(*size > 0);
+        // Deleting a transcript that its tool still has gives nothing back; one that is left here alone does, once.
+        let sessions = day.join("sessions");
+        std::fs::create_dir_all(&sessions).unwrap();
+        let theirs = paths::home().join("theirs.jsonl");
+        std::fs::write(&theirs, "x".repeat(1000)).unwrap();
+        std::fs::hard_link(&theirs, sessions.join("a.jsonl")).unwrap();
+        std::fs::hard_link(&theirs, sessions.join("b.jsonl")).unwrap();
+        assert_eq!(expired(None).unwrap()[0].1, *size);
+        std::fs::remove_file(&theirs).unwrap();
+        assert_eq!(expired(None).unwrap()[0].1, size + 1000);
         at("");
     }
 

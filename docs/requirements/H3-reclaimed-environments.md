@@ -55,7 +55,7 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
 
 | When | What happens | Proof required |
 |---|---|---|
-| After a command | Background processes, containers and worktrees are registered for the task in hand | The process carries this session's id, `docker run -d` printed the container id, compose lists the container in the command's directory and it was made after the session began, or this session made the worktree |
+| After a command | Background processes, containers and worktrees are registered for the task in hand | The process carries this session's id, `docker run -d` printed the container id, compose lists the container in the command's directory and it was made after the human last spoke in the session, or this session made the worktree |
 | The session ends | What the hooks registered is given back in the background | The lease names this session |
 | A crash | The next hook of any session does it | The agent's process is gone |
 | Expiry or a closed task | Leases made by hand are given back as well, except paths and those with a cleanup command | The lease itself |
@@ -100,7 +100,8 @@ The same in every agent tool that can pass the session id on, seen in live sessi
 | Safety of deletion and signals | [leases.rs](../../rust/src/leases.rs) | `may_delete`, `stop_process`, `never_signalled`, `release_worktree` |
 | Process ancestry | [lineage.rs](../../rust/src/lineage.rs) | `ancestors`, `proc_stat`, `alive` |
 | The item that holds a task | [tasks.rs](../../rust/src/tasks.rs) | `held_for`, `forget_gone` |
-| The command | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`, `would_release`, `stale_sessions` |
+| The command | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`, `would_release` |
+| Session records whose transcript is gone | [sessions/mod.rs](../../rust/src/sessions/mod.rs) | `stale` |
 | What processes use, and what was given back | [footprint.rs](../../rust/src/footprint.rs) | `Meter`, `Reading`, `Tally`, `once` |
 | Naming what no lease covers | [gates.rs](../../rust/src/commands/gates.rs) | `unleased_worktrees`, `standing_checkout`, `say_unleased` |
 | After a command, at a stop and at the end of a session | [hooks.rs](../../rust/src/hooks.rs) | `note_started`, `note_left`, `session_end` |

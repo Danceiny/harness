@@ -72,6 +72,9 @@ For real isolation, combine harness with:
   Evidence records hold the full output of the commands
   you run through `harness verify` and `harness prove` — if a command prints a secret, the secret is in the
   evidence store. The store is in the engineer home, mode 700, and is never committed.
+- `harness session import` reads the past sessions the agent tools keep on this machine and links their transcripts
+  into the engineer home, for as long as evidence is kept. They hold whatever was said in them, secrets included.
+  Nothing of them is sent anywhere, and `harness session forget` drops them (→ [past sessions](docs/sessions.md)).
 - Task records and handoffs **are** committed. Do not put secrets in them; `harness handoff --check` catches
   machine-specific paths, not credentials.
 

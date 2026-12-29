@@ -26,6 +26,7 @@
 //! 15-digit IDs, secrets that match no shape (a password in a sentence, a key split across lines),
 //! encrypted or compressed data, and anything the bundle does not carry.
 use std::collections::HashSet;
+use std::ops::Range;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -291,6 +292,66 @@ fn record(
     }
 }
 
+/// What a listed shape was found as: its kind, the kind in words, and the bytes it takes up.
+type Shape = (&'static str, &'static str, Range<usize>);
+
+/// Every listed kind in `text` that has a shape of its own; a high-entropy token has none.
+fn shapes_in(text: &str) -> Vec<Shape> {
+    let mut found = Vec::new();
+    for pattern in patterns() {
+        for hit in pattern.regex.find_iter(text) {
+            if !pattern.boundary || at_boundary(text, hit.start(), hit.end()) {
+                found.push((pattern.id, pattern.label, hit.range()));
+            }
+        }
+    }
+    for hit in phone_regex().find_iter(text) {
+        if at_boundary(text, hit.start(), hit.end()) {
+            found.push(("cn-phone", "mainland China mobile number", hit.range()));
+        }
+    }
+    for hit in id_regex().find_iter(text) {
+        if at_boundary(text, hit.start(), hit.end()) && plausible_cn_id(hit.as_str()) {
+            found.push(("cn-id", "mainland China resident ID number", hit.range()));
+        }
+    }
+    found
+}
+
+/// The runs of token characters in `text`: what base64 and high-entropy tokens are made of.
+fn runs(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        let start = at + bytes[at..].iter().position(|byte| token_char(*byte))?;
+        let length = bytes[start..].iter().position(|byte| !token_char(*byte));
+        at = length.map_or(bytes.len(), |length| start + length);
+        Some(start..at)
+    })
+}
+
+fn overlaps(one: &Range<usize>, other: &Range<usize>) -> bool {
+    one.start < other.end && one.end > other.start
+}
+
+/// Where in `text` the listed kinds are, in order and apart from each other: for a caller that takes them out
+/// instead of refusing. Of a private key it is the first line; base64 is not looked into.
+pub fn spans(text: &str) -> Vec<Range<usize>> {
+    let mut found: Vec<Range<usize>> = shapes_in(text).into_iter().map(|(_, _, span)| span).collect();
+    let tokens = runs(text).filter(|run| high_entropy_token(&text[run.clone()]));
+    let apart: Vec<Range<usize>> = tokens.filter(|run| !found.iter().any(|span| overlaps(run, span))).collect();
+    found.extend(apart);
+    found.sort_by_key(|span| (span.start, std::cmp::Reverse(span.end)));
+    found.dedup_by(|later, kept| {
+        let within = overlaps(later, kept);
+        if within {
+            kept.end = kept.end.max(later.end);
+        }
+        within
+    });
+    found
+}
+
 fn scan_line(
     place: &str,
     line_no: usize,
@@ -301,69 +362,14 @@ fn scan_line(
 ) {
     let suffix = if decoded { " (base64)" } else { "" };
     let at = format!("{place} line {line_no}{suffix}");
-    let mut direct: Vec<(usize, usize)> = Vec::new();
-
-    for pattern in patterns() {
-        for hit in pattern.regex.find_iter(line) {
-            let (start, end) = (hit.start(), hit.end());
-            if pattern.boundary && !at_boundary(line, start, end) {
-                continue;
-            }
-            direct.push((start, end));
-            record(
-                findings,
-                seen,
-                pattern.id,
-                pattern.label,
-                &at,
-                hit.as_str(),
-            );
-        }
-    }
-    for hit in phone_regex().find_iter(line) {
-        let (start, end) = (hit.start(), hit.end());
-        if !at_boundary(line, start, end) {
-            continue;
-        }
-        direct.push((start, end));
-        record(
-            findings,
-            seen,
-            "cn-phone",
-            "mainland China mobile number",
-            &at,
-            hit.as_str(),
-        );
-    }
-    for hit in id_regex().find_iter(line) {
-        let (start, end) = (hit.start(), hit.end());
-        if !at_boundary(line, start, end) || !plausible_cn_id(hit.as_str()) {
-            continue;
-        }
-        direct.push((start, end));
-        record(
-            findings,
-            seen,
-            "cn-id",
-            "mainland China resident ID number",
-            &at,
-            hit.as_str(),
-        );
+    let direct = shapes_in(line);
+    for (kind, label, span) in &direct {
+        record(findings, seen, kind, label, &at, &line[span.clone()]);
     }
 
     // Runs of token characters: base64 to decode, and candidate high-entropy tokens.
-    let bytes = line.as_bytes();
-    let mut at_byte = 0usize;
-    while at_byte < bytes.len() {
-        if !token_char(bytes[at_byte]) {
-            at_byte += 1;
-            continue;
-        }
-        let start = at_byte;
-        while at_byte < bytes.len() && token_char(bytes[at_byte]) {
-            at_byte += 1;
-        }
-        let run = &line[start..at_byte];
+    for span in runs(line) {
+        let run = &line[span.clone()];
         if !decoded {
             if let Some(inner) = decode_base64(run).and_then(|bytes| as_text(&bytes)) {
                 if !inner.trim().is_empty() {
@@ -372,10 +378,8 @@ fn scan_line(
                 }
             }
         }
-        let overlaps = direct
-            .iter()
-            .any(|&(from, to)| start < to && at_byte > from);
-        if !overlaps && high_entropy_token(run) {
+        let known = direct.iter().any(|(_, _, shape)| overlaps(&span, shape));
+        if !known && high_entropy_token(run) {
             record(
                 findings,
                 seen,
@@ -541,6 +545,18 @@ mod tests {
         let mut findings = Vec::new();
         scan_text("handoff", "one\ntwo\nphone 13800000000\n", &mut findings);
         assert_eq!(findings[0].place, "handoff line 3");
+    }
+
+    #[test]
+    fn a_caller_that_takes_them_out_is_told_where_they_are() {
+        let token = "Zx9Qp2LmN8vR4tY7wK3sB6hJ1cF5dG0aQe";
+        let text = format!("a sk-ant-0123456789abcdef, 13800000000 and {token} here");
+        let found: Vec<&str> = spans(&text).into_iter().map(|span| &text[span]).collect();
+        assert_eq!(found, ["sk-ant-0123456789abcdef", "13800000000", token]);
+        // A number inside a key is part of the key, and nothing is named twice.
+        let text = "key sk-13800000000-13800000000 end";
+        assert_eq!(spans(text), [4..30]);
+        assert!(spans("nothing 1380000000 here").is_empty());
     }
 
     #[test]

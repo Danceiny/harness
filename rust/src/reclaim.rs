@@ -1323,15 +1323,17 @@ mod tests {
         let off = config::Resources { memory_percent: 0.0, ..settings.clone() };
         assert!(!note_readings(&short, &off).unwrap(), "0 never says so");
 
-        // A shell that holds 20 MB in a variable, with a child that holds nothing, and a small one.
+        // A shell that holds 20 MB in a variable, with a child that holds nothing, and a small one. Each waits for the
+        // end of its input, which comes with the end of this test at the latest.
         let script = |text: &str| {
-            let mut child = std::process::Command::new("sh").args(["-c", text]).stdout(std::process::Stdio::piped()).spawn().unwrap();
+            let (mut sh, pipe) = (std::process::Command::new("sh"), std::process::Stdio::piped);
+            let mut child = sh.args(["-c", text]).stdin(pipe()).stdout(pipe()).spawn().unwrap();
             let mut byte = [0];
             std::io::Read::read_exact(child.stdout.as_mut().unwrap(), &mut byte).unwrap();
             child
         };
-        let mut big = script("held=$(head -c 20000000 /dev/zero | tr '\\0' x); echo; sleep 60; echo \"$held\"");
-        let mut small = script("echo; exec sleep 60");
+        let mut big = script("held=$(head -c 20000000 /dev/zero | tr '\\0' x); echo; cat; echo \"$held\"");
+        let mut small = script("echo; exec cat");
         for (task, child) in [("T-small", &small), ("T-big", &big), ("T-big", &big)] {
             leases::add(Some(&world.project), "process", &child.id().to_string(), "", task, "", "").unwrap();
         }

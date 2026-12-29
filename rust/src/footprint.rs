@@ -193,6 +193,11 @@ impl Meter {
     /// The second look: what these processes and everything below them use. Waits for what is missing of
     /// the time between the two.
     pub fn read(self, roots: &[u32]) -> Reading {
+        self.read_after(roots, std::thread::sleep)
+    }
+
+    /// `nap` is that wait. It is not called when there is nothing to measure.
+    fn read_after(self, roots: &[u32], nap: impl FnOnce(Duration)) -> Reading {
         // Process 1 and what runs this command have half of the machine below them, and are never stopped.
         let mut spared = HashSet::from([0, 1]);
         let mut above = std::process::id();
@@ -205,7 +210,7 @@ impl Meter {
             .filter(|root| !spared.contains(root))
             .collect();
         if !roots.is_empty() {
-            std::thread::sleep(WINDOW.saturating_sub(self.0.began.elapsed()));
+            nap(WINDOW.saturating_sub(self.0.began.elapsed()));
         }
         let look = Look::now();
         let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -612,7 +617,8 @@ mod linux {
 
 #[cfg(test)]
 mod tests {
-    use std::process::{Child, Command};
+    use std::io::Read;
+    use std::process::{Child, Command, Stdio};
 
     use super::*;
     use crate::testutil::{Env, Home};
@@ -881,8 +887,22 @@ mod tests {
     struct Running(Child);
 
     impl Running {
-        fn sh(script: &str) -> Self {
-            Self(Command::new("sh").args(["-c", script]).spawn().unwrap())
+        /// It outlives the test on any machine.
+        fn idle() -> Self {
+            Self(Command::new("sleep").arg("3600").spawn().unwrap())
+        }
+
+        /// A loop that keeps one processor busy, and has begun.
+        fn busy() -> Self {
+            let mut child = Command::new("sh")
+                .args(["-c", "echo; while :; do :; done"])
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let begun = child.stdout.as_mut().unwrap().read_exact(&mut [0]);
+            let running = Self(child);
+            begun.unwrap();
+            running
         }
 
         fn pid(&self) -> u32 {
@@ -901,18 +921,25 @@ mod tests {
         }
     }
 
+    /// The limit ends what hangs.
+    fn wait_until(done: impl Fn() -> bool) {
+        let began = Instant::now();
+        while !done() {
+            assert!(began.elapsed() < util::HANGS, "it never came");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn only_what_ran_before_and_is_gone_after_was_given_back() {
         let _env = Env::none();
-        let (stays, mut goes) = (Running::sh("exec sleep 60"), Running::sh("exec sleep 60"));
+        let (stays, mut goes) = (Running::idle(), Running::idle());
         let reading = Meter::begin().read(&[stays.pid(), goes.pid()]);
         assert_eq!(reading.stopped(stays.pid(), || ()).1, Tally::default());
         // Ended is gone, whether its parent has collected it or not.
         let (_, given) = reading.stopped(goes.pid(), || {
             goes.0.kill().unwrap();
-            while reading.look.runs(goes.0.id()) {
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            wait_until(|| !reading.look.runs(goes.0.id()));
         });
         assert!(
             given.memory > 0 && given.memory < 64 * MB && !given.unmeasured,
@@ -926,7 +953,7 @@ mod tests {
         );
         assert!(reading.look.runs(stays.pid()));
         // The number of a process that was never read says nothing about it.
-        let other = Running::sh("exec sleep 60");
+        let other = Running::idle();
         assert!(!reading.look.runs(other.pid()));
     }
 
@@ -934,7 +961,7 @@ mod tests {
     #[test]
     fn what_ends_by_itself_below_process_1_was_not_given_back() {
         let _env = Env::none();
-        let mut goes = Running::sh("exec sleep 60");
+        let mut goes = Running::idle();
         let reading = Meter::begin().read(&[1, goes.pid()]);
         assert!(reading.family(1).is_empty() && !reading.family(goes.pid()).is_empty());
         assert_eq!(reading.stopped(1, || goes.end()).1, Tally::default());
@@ -947,7 +974,7 @@ mod tests {
         let Some(denied) = seen.filter(|pid| crate::leases::denied(*pid)).min() else {
             return; // root may signal every process there is
         };
-        let mut goes = Running::sh("exec sleep 60");
+        let mut goes = Running::idle();
         let mut reading = Meter::begin().read(&[goes.pid()]);
         reading.families.insert(denied, vec![denied, goes.pid()]);
         assert!(reading.look.runs(denied));
@@ -984,12 +1011,13 @@ mod tests {
     #[test]
     fn a_busy_process_is_given_the_time_it_used() {
         let _env = Env::none();
-        let busy = Running::sh("while :; do :; done");
+        let busy = Running::busy();
         let reading = Meter::begin().read(&[busy.pid()]);
         // SAFETY: stops and ends the process this test started, and collects it with what it used.
         let (seen, used) = unsafe {
             libc::kill(busy.pid() as libc::pid_t, libc::SIGSTOP);
-            std::thread::sleep(Duration::from_millis(50));
+            let stopped = std::ptr::null_mut();
+            libc::waitpid(busy.pid() as libc::pid_t, stopped, libc::WUNTRACED);
             let seen = system::seen(busy.pid()).unwrap().time.unwrap().0;
             libc::kill(busy.pid() as libc::pid_t, libc::SIGKILL);
             let mut usage: libc::rusage = std::mem::zeroed();
@@ -1051,7 +1079,7 @@ mod tests {
                             break;
                         }
                     }
-                    libc::alarm(60); // whatever becomes of the test
+                    libc::alarm(util::HANGS.as_secs() as u32); // whatever becomes of the test
                     loop {
                         libc::pause();
                     }
@@ -1078,9 +1106,7 @@ mod tests {
                 // SAFETY: ends the processes this test started.
                 unsafe { libc::kill(*pid as libc::pid_t, libc::SIGKILL) };
             }
-            while family.iter().any(|pid| reading.look.runs(*pid)) {
-                std::thread::sleep(Duration::from_millis(5));
-            }
+            wait_until(|| !family.iter().any(|pid| reading.look.runs(*pid)));
         });
         // SAFETY: collects the process this test started.
         unsafe { libc::waitpid(sharing.0 as libc::pid_t, std::ptr::null_mut(), 0) };
@@ -1103,13 +1129,8 @@ mod tests {
         let _env = Env::none();
         // SAFETY: asks for this process's parent.
         let parent = unsafe { libc::getppid() } as u32;
-        // Then there is nothing to wait for. A busy machine can hold up one try, but not each of ten.
-        let at_once = (0..10).any(|_| {
-            let began = Instant::now();
-            let reading = Meter::begin().read(&[1, parent, std::process::id()]);
-            assert!(reading.memory.is_empty());
-            began.elapsed() < WINDOW
-        });
-        assert!(at_once);
+        let ours = [1, parent, std::process::id()];
+        let nap = |_| panic!("there is nothing to wait for");
+        assert!(Meter::begin().read_after(&ours, nap).memory.is_empty());
     }
 }

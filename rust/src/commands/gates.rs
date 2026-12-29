@@ -5599,7 +5599,7 @@ mod command_tests {
         let scratch = sandbox.tree.path().join("scratch-data");
         fs::create_dir_all(scratch.join("inner")).unwrap();
         fs::write(scratch.join("inner/data"), [0; 5000]).unwrap();
-        let mut server = std::process::Command::new("sleep").arg("300").spawn().unwrap();
+        let mut server = std::process::Command::new("sleep").arg("3600").spawn().unwrap();
         let pid = server.id().to_string();
         let (outer, inner) = (scratch.to_str().unwrap(), scratch.join("inner"));
         let workspace = sandbox.repo.to_str().unwrap().to_string(); // never deleted

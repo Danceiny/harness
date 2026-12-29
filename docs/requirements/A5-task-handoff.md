@@ -28,6 +28,7 @@ Out of scope: moving the record between machines (A6), and the form of reference
 
 ### How it works today
 
+- When a [formal plan](../planning.md) is registered, read the current revision and check its review before acting. Keep the running log in the handoff.
 - `HANDOFF.md` sits beside the task record in the engineer's home. Saving a task rewrites the block between two
   markers (`render_meta`): state, deadline, repositories, goal, blocker, items and their verdicts. Text below the
   block is kept byte for byte.

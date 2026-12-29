@@ -80,6 +80,7 @@
   - *这不是在声称*产品改了:`rust/src` 一行未动,`team::live_roster` 的拒绝正是这个测试得名的行为。
     也没有确立 CI 为什么在 `921d56b9` 转红而同样的测试代码在 `3d53135d` 是绿的;在这台机器上它两个
     提交都红,所以决定它的时机不是那次合并。
+- **复杂任务共用一份[计划](docs/planning.zh-CN.md)（[#611](https://github.com/Danceiny/harness/issues/611)）。** 换宿主后可查当前决定与验收项。规则变化后要重新独立复核，单纯更新进度不影响复核结论。项目可按需开启规划提示。
 - **团队网络规划记下了三台真机上的一次运行（Refs [#549](https://github.com/Danceiny/harness/issues/549)）。**
   [docs/team-network-plan.zh-CN.md](docs/team-network-plan.zh-CN.md#分期) 写明了在不同网络的机器之间跑通了哪些，以及哪些检查还没有运行。
 - **两个会话相隔数小时修了同样的两个缺陷，各自都花掉一整轮门禁。** `tools.rs` 里的裸 `TempDir` 被修了

@@ -107,3 +107,32 @@ fn timings_only_reorder_current_parts_and_keep_ties_stable() {
     }
     fs::remove_dir_all(dir).unwrap();
 }
+
+/// An experiment that installs harness moves `HOME` as well as `HARNESS_HOME`, and the installer's
+/// own test is held to it. `HARNESS_HOME` moves the engineer home and nothing else: the agent tools
+/// are wired under `HOME`, so an install with `HARNESS_HOME` alone writes the real `~/.claude` —
+/// eight hooks, a skill and a `CLAUDE.md` section — and harness then refuses to take itself back
+/// out, which is the human's to do. A session following `AGENTS.md`, which prescribed
+/// `HARNESS_HOME` alone, landed in exactly that and could not undo it.
+#[test]
+fn an_installer_run_moves_the_whole_home() {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/installer.sh");
+    let text = fs::read_to_string(&script).expect("the installer's test is read");
+    let mut alone: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        if !line.contains("HARNESS_HOME=") {
+            continue;
+        }
+        // `HARNESS_HOME=` holds `HOME=` inside it: take the longer name out before looking for the
+        // shorter one, or every line passes for the wrong reason.
+        if !line.replace("HARNESS_HOME=", " ").contains("HOME=") {
+            alone.push(line.trim());
+        }
+    }
+    assert!(
+        alone.is_empty(),
+        "{} moves HARNESS_HOME without moving HOME, so the install writes the real agent-tool settings:\n  {}",
+        script.display(),
+        alone.join("\n  ")
+    );
+}

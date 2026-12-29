@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **An experiment that installs harness now moves `HOME` as well as `HARNESS_HOME`, and the
+  installer's own test is held to it.** `HARNESS_HOME` moves the engineer home and nothing else: the
+  agent tools are wired under `HOME`, so an install with `HARNESS_HOME` alone writes the real
+  `~/.claude` — eight hooks, a skill and a `CLAUDE.md` section — and harness then refuses to take
+  itself back out, which is the human's to do. `AGENTS.md` prescribed `HARNESS_HOME` alone, and a
+  session that followed it landed in exactly that and could not undo it.
 - **`tests/release-local.sh` reads only its own stub variables, so the gate's `verify` job passes on a runner.** <!-- test release-local-ignores-the-runner -->
   The fixture's `source_job` fell back to the ambient `GITHUB_REF`, `GITHUB_REF_TYPE`, `GITHUB_REF_NAME`
   and `GITHUB_SHA`, which GitHub sets on every job. On a runner the extracted `source` job then ran against

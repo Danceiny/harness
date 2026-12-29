@@ -5,6 +5,10 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **安装 harness 的实验现在要连 `HOME` 一起搬，不只是 `HARNESS_HOME`，安装器自己的测试也被守住了。**
+  `HARNESS_HOME` 只搬工程师主目录：Agent 工具挂在 `HOME` 下面，所以只设 `HARNESS_HOME` 的安装照样会写真实的
+  `~/.claude`——八个钩子、一个技能、一段 `CLAUDE.md`——而且 harness 随后会拒绝把自己撤下来，那是人的动作。
+  `AGENTS.md` 原本开的药方就是只设 `HARNESS_HOME`，一个会话照做之后正好落进去，并且撤不回来。
 - **`tests/release-local.sh` 只读它自己的桩变量,门禁的 `verify` 作业因此能在 runner 上通过。** <!-- test release-local-ignores-the-runner -->
   夹具里的 `source_job` 会回退到环境里的 `GITHUB_REF`、`GITHUB_REF_TYPE`、`GITHUB_REF_NAME` 和 `GITHUB_SHA`,
   而 GitHub 在每个作业上都会设这四个。于是在 runner 上,抽出来的 `source` 作业拿着 runner 真实的提交和 ref,

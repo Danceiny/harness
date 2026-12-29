@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A failing command behind a pipe was sealed as a run that passed.** `harness prove -- sh -c 'exit
+  7'` sealed `FAIL(7)`; the same failure as `exit 7 | tail` sealed `PASS`, because a pipeline exits
+  with its last stage's status by POSIX rule. The verdict is unchanged -- the record now says where
+  the 0 came from: `meta.json` carries `pipeline` and the one-line receipt reads
+  `PASS(last of pipe)`. Read from the command's text, never from the machine: asking the shell for
+  `pipefail` would be a no-op on dash, which is `/bin/sh` on Debian and Ubuntu, and reaching for
+  bash would make the sealed verdict differ between two machines running the same command (#472).
 - **A lease whose cleanup command fails is given back once there is nothing left to give.** `harness
   lease add --cleanup …` runs that command on release and, until now, nothing else: if the command
   failed the lease stayed held until it expired, even for a directory that was already gone. A gate

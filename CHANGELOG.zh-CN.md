@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **管道后面失败的命令被封存成一次通过的运行。** `harness prove -- sh -c 'exit 7'` 封出 `FAIL(7)`；
+  同一个失败写成 `exit 7 | tail` 却封出 `PASS`，因为按 POSIX 规则管道的退出码是最后一段的。判定本身
+  不变——记录现在说清这个 0 从哪来：`meta.json` 多一个 `pipeline`，单行回执写作
+  `PASS(last of pipe)`。这是从命令文本读出来的，不问机器：向壳要 `pipefail` 在 dash（Debian 和
+  Ubuntu 上的 `/bin/sh`）上是空操作，而改用 bash 会让同一条命令在两台机器上封出不同的判定（#472）。
 - **cleanup 命令失败的租约,一旦已无物可还,就会被归还。** `harness lease add --cleanup …` 在归还时
   只跑那条命令:命令失败,租约就一直握到过期,哪怕它看守的目录早就不在了。按这种方式登记的门禁
   worktree 被手工删掉之后,`gc` 会一直打印 `KEPT worktree …: cleanup … failed`、一个字节也不回收,

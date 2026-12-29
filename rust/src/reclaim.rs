@@ -1154,6 +1154,8 @@ mod tests {
     #[test]
     fn a_worktree_the_session_made_goes_when_it_ends_unless_something_would_be_lost() {
         let world = world("reclaim-tree-");
+        // Whatever git is told to show: a new file is work all the same.
+        testutil::git(&world.project.root, &["git", "config", "status.showUntrackedFiles", "no"]);
         let clean = world.worktree("clean");
         let dirty = world.worktree("dirty");
         let lived = world.worktree("lived");

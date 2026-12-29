@@ -1100,7 +1100,8 @@ compacts it). From then on it is what was made after both: that start and your l
 processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent
 process is gone, and the next hook of any session does the same. A container is removed with what was written
 inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, or an open task or a process working in
-it; `harness lease list` says why, and it is tried again after an hour. **Content the repository told git to ignore does
+it; `harness lease list` says why, and it is tried again after an hour. A new file nobody has added counts as such a
+change, also where your git is set not to show those (`status.showUntrackedFiles = no`). **Content the repository told git to ignore does
 not hold a worktree back, and goes with it**: a `target/`, a `node_modules/` or a `.env` that `.gitignore` names is
 removed along with the rest, and the release says how many such paths went (`worktree removed (2.0 KB, with 1 path git
 ignores)`). That is a decision, not an oversight. Holding a worktree back for ignored content would free nothing on any

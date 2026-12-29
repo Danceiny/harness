@@ -438,7 +438,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
         if !made {
             bail!("{} has no `.harness/project.toml`", tree.root.display());
         }
-        util::git(&front, &["worktree", "remove", &lane.worktree]);
+        leases::remove_worktree(&front, &lane.worktree);
         util::git(&front, &["branch", "-d", &lane.branch]);
         bail!("the project's harness files are not committed, so a worktree does not have them: commit `.harness/` first");
     }
@@ -547,7 +547,7 @@ pub fn drop_lane(task_id: &str) -> Result<String> {
                 }
             }
             None => {
-                let (code, _, err) = util::git(Path::new(&lane.front), &["worktree", "remove", &lane.worktree]);
+                let (code, _, err) = leases::remove_worktree(Path::new(&lane.front), &lane.worktree);
                 if code != 0 {
                     bail!("worktree kept at {}: {}", lane.worktree, util::one_line(&err, 160));
                 }

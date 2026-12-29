@@ -340,6 +340,12 @@ All notable changes to this project are recorded here. The format follows
   its harness was killed keeps its slot, as before. New is that a harness which such a gate starts runs under that
   slot. It used to wait for the slot that its own gate held, or to take a second one.
 
+- **A worktree that holds a new file is kept, also where git is set not to show new files.** <!-- cli fix untracked-files-hold-a-worktree -->
+  With `status.showUntrackedFiles = no` in the user's git configuration, `git status` calls a worktree clean that
+  holds a file nobody has added. So the end of a session, `harness gc` and `harness lease release` removed the
+  worktree and the file with it, and `git worktree remove` did not object. New files now hold it whatever git is
+  set to show. The release also says again how many ignored paths went with a worktree, which that setting hid.
+
 - **A test repository built outside the serial lock now says so.** Three of the four cases today
   that were quick and steady alone and red in company had one shape: a case holding the lock
   changes something process-wide — `PATH` above all — while a case that takes no lock reads it.

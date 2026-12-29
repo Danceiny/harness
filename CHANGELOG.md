@@ -7,6 +7,18 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A removed member is refused whichever way it learns, and the test no longer demands one of them.**
+  `tests/team.rs::a_named_service_is_reached_by_named_members_only` ended by asking a removed machine
+  to open the forward again and requiring exit 0 from it. Both outcomes are the property the test is
+  named for: the hub refuses the machine, and once the removal reaches the machine's own copy of the
+  roster `team use` refuses before opening a port at all, with `team: this machine is no longer on the
+  roster`. Which one happens is a race the test does not own, so it was green in CI and red, 3 of 3,
+  on a container where the removal lands first. The last step now accepts either and still fails if a
+  removed member reads the service. `unit tests: 2053 of 2053; parts: 115, 0 failed`.
+  - *This is not claiming* that the product changed: nothing in `rust/src` is touched, and the refusal
+    in `team::live_roster` is the behaviour the test is named for. Nor is it established why CI turned
+    red at `921d56b9` when the same test passed at `3d53135d` with the same test code; on the machine
+    here it fails at both, so the timing that decides it is not the merge.
 - **A gate run in a checkout its session keeps using is testing whatever that session did next.**
   `make verify` was started on `main` in the working copy the session went on switching branches and
   merging in, and came back red on

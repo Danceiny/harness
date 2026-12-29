@@ -15,6 +15,7 @@
     "dod.item[plugin-manifest]",
     "gates.part[code]",
     "gates.part[docs]",
+    "gates.part[integration]",
     "gates.timeout_minutes",
     "owners",
     "project"
@@ -95,7 +96,8 @@
         "reads": [
           "**",
           "!docs/**",
-          "!*.md"
+          "!*.md",
+          "!rust/tests/*.rs"
         ]
       }
     },
@@ -107,6 +109,19 @@
         "run": "make docs-check",
         "reads": [
           "**"
+        ]
+      }
+    },
+    {
+      "change": "drop",
+      "path": "gates.part[integration]",
+      "current": {
+        "id": "integration",
+        "run": "sh scripts/rust-test.sh --integration",
+        "reads": [
+          "**",
+          "!docs/**",
+          "!*.md"
         ]
       }
     },

@@ -39,6 +39,8 @@ Hold code to the translator's standard (xin-da-ya): faithful to the requirement 
 - An interface or factory for one implementation → concrete code; extract at the second use.
 - Optimizing by intuition → profile first and state the numbers.
 - Catch-and-ignore → handle the error or propagate it with context.
+- Judging a command through `| tail` → the status is the tail's and the rest went unread; read the
+  status, then narrow.
 - A new dependency for ten lines of code → write the ten lines.
 - Pasting the same block a third time → extract it.
 - A defect you found left in a "not in scope" note → fix it in this delivery or file it.

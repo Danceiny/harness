@@ -74,6 +74,8 @@ not `~/.harness`.
 Code and Codex; the shared `AGENTS.md` block alone wires nothing). A wiring with a piece missing is reported
 as incomplete, naming the piece; a file harness cannot read is a warning of its own.
 
+For Codex and Claude Code, see [sharing one task plan](planning.md). Hook coverage alone does not verify native plan rendering or independent review.
+
 ## The hook dialect
 
 Every hook is the same program, `harness hook <event> --agent <tool>`, and speaks a deliberately small

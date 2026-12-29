@@ -1329,7 +1329,17 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
     let baseline = task.loaded.clone();
     let merged = {
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
-        let merged = match util::read_json(&path)? {
+        let disk_record = util::read_json(&path)?;
+        if task.state == "done" && baseline.as_ref().is_some_and(|old| old["state"] != "done")
+            && (crate::plan::registered(task) || disk_record.as_ref().is_some_and(|r| !r["plan"].is_null()))
+        {
+            // Never close a different reviewed version with results gathered for the previous one.
+            if disk_record != baseline {
+                bail!("task or plan changed during acceptance; rerun the checks");
+            }
+            if let Some(reason) = crate::plan::problem(task) { bail!("{reason}"); }
+        }
+        let merged = match disk_record {
             disk if disk != baseline && (task.state == "integrated"
                 || disk.as_ref().is_some_and(|v| v["state"] == "integrated")) => {
                 bail!("task changed during GitHub sync; reload it");
@@ -1348,6 +1358,7 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
         .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
     task.loaded = Some(merged);
     handoff::refresh(task)?;
+    crate::plan::refresh_progress(task)?;
     index(task);
     Ok(())
 }
@@ -4193,6 +4204,35 @@ pub fn dod_review(
     Ok(item)
 }
 
+impl Task {
+    /// The index includes the generation, requirements and review receipt.
+    /// The plan gate separately replays that receipt. Recording a run must
+    /// never invoke review or recursively resolve its evidence.
+    pub(crate) fn reviewed_plan_key(&self) -> Option<String> {
+        let plan = self.rest.get("plan")?;
+        (plan["review"]["verdict"] == "pass").then(|| util::digest(&plan.to_string(), 64))
+    }
+}
+
+/// Check when attesting and again when evaluating an existing sign-off.
+/// Human decisions and file reviews need not cite a run.
+fn plan_attestation_problem(task: &Task, evidence_text: &str) -> Option<String> {
+    task.rest.get("plan")?;
+    let key = task.reviewed_plan_key();
+    for id in crate::claims::cited(evidence_text) {
+        if !crate::claims::run_of(&id, task).is_some_and(|run| {
+            run.id == id && run.task == task.id && run.exit_code == 0 && !run.timed_out
+                && key.is_some() && run.plan_key == key
+                && matches!(crate::seal::standing(&run), crate::seal::Standing::Verified(_))
+        }) {
+            return Some(format!(
+                "{id} needs an intact passing run for this task's current reviewed plan. Review the plan and rerun the check."
+            ));
+        }
+    }
+    None
+}
+
 pub fn dod_attest(task: &mut Task, item_id: &str, evidence_text: &str) -> Result<Item> {
     attest_review(task, item_id, evidence_text, "")
 }
@@ -4212,6 +4252,9 @@ pub fn attest_review(
             "{} has a check command; it passes by running, not by attestation",
             task.dod[at].id
         );
+    }
+    if let Some(reason) = plan_attestation_problem(task, evidence_text) {
+        bail!("{reason}");
     }
     let wanted = task.dod[at].on.clone();
     if !wanted.is_empty() {
@@ -4992,7 +5035,7 @@ pub fn least_over(root: &Path, task: &Task, left: f64) -> Result<Option<f64>> {
     let gate = gate_for(root)?;
     let project = Project::new(root);
     let usual = |command: &str| crate::verif_cache::usual_cost(&state_dir, command);
-    let in_parts = !contract::gate_parts(&project, &gate).is_empty();
+    let in_parts = !crate::verify_plan::parts(&project, &gate).is_empty();
     // What the gate usually takes here: the whole command, or the parts this tree leaves to run.
     let gate_takes = if in_parts {
         Evaluation::new(root, task, false)?.gate_due(&project, &gate).into_iter().filter_map(|run| usual(&run)).sum()
@@ -5085,6 +5128,7 @@ fn inputs_text(repo: &Path) -> String {
 
 /// One pass over every item, sharing the tree identity and the change set of the workspace.
 struct Evaluation<'a> {
+    generation: Option<String>,
     task: &'a Task,
     run: bool,
     repos: Vec<RepoState>,
@@ -5189,7 +5233,9 @@ impl<'a> Evaluation<'a> {
         let cache = read_state_json(root, "dod-cache.json")?
             .and_then(|value| value.as_object().cloned())
             .unwrap_or_default();
+        let generation = crate::verify_audit::epoch(&crate::verify_share::store(&Project::new(root)));
         Ok(Self {
+            generation,
             task,
             run,
             repos,
@@ -5368,6 +5414,10 @@ impl<'a> Evaluation<'a> {
         minutes: f64,
         risk: Option<&crate::risk::Verdict>,
     ) -> Result<ItemResult> {
+        if crate::verify_audit::held(project, &self.content, command, self.whole && self.run)? {
+            return Ok(result(item_id, "The project's verification passes on this tree", "generic",
+                "fail", "daily audit failed for this tree; fix the failure and recheck with harness verify --whole", ""));
+        }
         let known = self.command_key(command);
         self.distrust(project, &known);
         let low = risk.filter(|risk| risk.level == crate::risk::Level::Low);
@@ -5376,6 +5426,13 @@ impl<'a> Evaluation<'a> {
         }
         let text = "The project's verification passes on this tree";
         let mut outcome = self.gate(project, item_id, text, "generic", command, Some(minutes))?;
+        if self.run && outcome.status == "pass" && !self.content.is_empty() && !self.whole {
+            let store = crate::verify_share::store(project);
+            if self.generation != crate::verify_audit::epoch(&store) {
+                bail!("audit invalidated verification while it ran")
+            }
+            crate::verify_audit::schedule(project, &store, &[command.to_owned()], &self.content);
+        }
         if let Some(risk) = risk.filter(|risk| risk.level == crate::risk::Level::Normal && !risk.why.is_empty()) {
             if outcome.status == "pass" {
                 outcome.detail.push_str(&format!("; the gate ran: {}", risk.why));
@@ -5423,7 +5480,7 @@ impl<'a> Evaluation<'a> {
     /// every part is.
     fn gate_due(&mut self, project: &Project, command: &str) -> Vec<String> {
         let whole = self.command_key(command);
-        let parts = contract::gate_parts(project, command);
+        let parts = crate::verify_plan::parts(project, command);
         let any_live = parts.iter().any(|part| part.live);
         self.distrust(project, &whole);
         if !any_live && self.receipt(&whole).is_some() {
@@ -5435,10 +5492,18 @@ impl<'a> Evaluation<'a> {
         }
         let stale: Vec<usize> =
             (0..keys.len()).filter(|&index| parts[index].live || self.receipt(&keys[index]).is_none()).collect();
-        if stale.len() == keys.len() {
+        if stale.len() == keys.len() || stale.iter().any(|&i| parts[i].run.trim() == command.trim()) {
             return vec![command.to_string()];
         }
         stale.into_iter().map(|index| parts[index].run.trim().to_string()).collect()
+    }
+
+    fn check_snapshot(&self, project: &Project) -> Result<()> {
+        let current = Evaluation::new(&project.root, self.task, false)?;
+        if self.content != current.content || self.inputs != current.inputs || self.generation != current.generation {
+            bail!("verification inputs changed during execution; rerun verification")
+        }
+        Ok(())
     }
 
     /// The verification gate: the whole command, or only the parts whose files changed since each
@@ -5453,7 +5518,7 @@ impl<'a> Evaluation<'a> {
         timeout_minutes: Option<f64>,
     ) -> Result<ItemResult> {
         let whole = self.command_key(command);
-        let parts = contract::gate_parts(project, command);
+        let parts = crate::verify_plan::parts(project, command);
         // A live part always runs and is never remembered, so a gate with one has no whole receipt.
         let any_live = parts.iter().any(|part| part.live);
         self.distrust(project, &whole);
@@ -5465,12 +5530,27 @@ impl<'a> Evaluation<'a> {
         for key in &keys {
             self.distrust(project, key);
         }
+        // Never persist borrowed verdicts. Check membership again on every read.
+        let portable: Vec<_> = parts.iter().zip(&keys).map(|(part, key)| {
+            crate::verify_plan::portable(project, command, &parts, part, &self.sealed(key)?)
+        }).collect();
+        let mut pending = Vec::new();
+        let mut borrowed = BTreeMap::new();
+        if !self.whole {
+            for (index, slot) in portable.iter().enumerate() {
+                if self.receipt(&keys[index]).is_none() {
+                    if let Some(proof) = slot.as_ref().and_then(|id| crate::verify_share::lookup(project, id)) {
+                        borrowed.insert(index, proof);
+                    }
+                }
+            }
+        }
         let stale: Vec<usize> = (0..keys.len())
             .filter(|&index| {
-                self.whole || parts[index].live || self.receipt(&keys[index]).is_none()
+                self.whole || parts[index].live || (self.receipt(&keys[index]).is_none() && !borrowed.contains_key(&index))
             })
             .collect();
-        if stale.len() == keys.len() {
+        if stale.len() == keys.len() || stale.iter().any(|&i| parts[i].run.trim() == command.trim()) {
             if any_live {
                 self.disprove(whole.clone());
             } else if self.whole {
@@ -5498,6 +5578,16 @@ impl<'a> Evaluation<'a> {
             } else {
                 self.disprove(whole);
                 keys.into_iter().for_each(|key| self.disprove(key));
+            }
+            if outcome.status != "pass" {
+                for slot in portable.iter().flatten() {
+                    crate::verify_share::revoke(project, slot);
+                }
+            } else if portable.iter().any(Option::is_some) {
+                self.check_snapshot(project)?;
+                for slot in portable.iter().flatten() {
+                    crate::verify_share::publish(project, slot, &outcome.evidence);
+                }
             }
             return Ok(outcome);
         }
@@ -5567,6 +5657,13 @@ impl<'a> Evaluation<'a> {
                         ran.push(part.id.trim().to_string());
                         evidence = outcome.evidence.clone();
                         self.record(&keys[index], &part.run, part.id.trim(), duration);
+                        if let Some(slot) = &portable[index] {
+                            if outcome.status == "pass" {
+                                pending.push((slot, outcome.evidence.clone()));
+                            } else {
+                                crate::verify_share::revoke(project, slot);
+                            }
+                        }
                         if outcome.status == "pass" {
                             if let Some((sealed_key, receipt)) =
                                 self.remember(&keys[index], &outcome.evidence, &label)
@@ -5616,7 +5713,18 @@ impl<'a> Evaluation<'a> {
             let detail = format!("part {}: {}", names.join(", "), first.detail);
             return Ok(result(item_id, text, source, "fail", &detail, &first.evidence));
         }
-        if !any_live {
+        if !pending.is_empty() || !borrowed.is_empty() {
+            self.check_snapshot(project)?;
+            for (&index, receipt) in &borrowed {
+                if portable[index].as_ref().and_then(|slot| crate::verify_share::lookup(project, slot)).as_ref() != Some(receipt) {
+                    bail!("shared verification evidence changed during verification")
+                }
+            }
+            for (slot, id) in pending {
+                crate::verify_share::publish(project, slot, &id);
+            }
+        }
+        if !any_live && borrowed.is_empty() {
             let _ = self.remember(&whole, &evidence, item_id);
         }
         let kept: Vec<usize> = (0..keys.len()).filter(|index| !stale.contains(index)).collect();
@@ -5651,8 +5759,17 @@ impl<'a> Evaluation<'a> {
             if ran.is_empty() { "nothing".to_string() } else { ran.join(", ") },
             kept_names.join(", ")
         );
+        let mut receipts = Vec::new();
+        for (index, proof) in borrowed {
+            detail.push_str(&format!("; shared {}: {proof}", parts[index].id));
+            receipts.push(json!({"part":parts[index].id,"key":portable[index],"attestation":proof}));
+        }
         detail.push_str(&self.why_again(&keys));
-        Ok(result(item_id, text, source, "pass", &detail, &evidence))
+        let mut outcome = result(item_id, text, source, "pass", &detail, &evidence);
+        if !receipts.is_empty() {
+            outcome.rest.insert("shared_checks".into(), json!(receipts));
+        }
+        Ok(outcome)
     }
 
     /// Join a non-live check already running in flight for `root_key`: wait for the producer's
@@ -5753,11 +5870,24 @@ impl<'a> Evaluation<'a> {
     /// The key the cache holds a receipt under: `key`, and what git does not see. `None` when that is not
     /// known, and nothing may be remembered.
     fn sealed(&self, key: &str) -> Option<String> {
-        match &self.unseen {
-            _ if key.is_empty() => None,
-            None => Some(key.to_string()),
-            Some(unseen) => Some(util::digest(&format!("{key}\0{}", unseen.as_ref()?), 24)),
-        }
+        let tree = match &self.unseen {
+            _ if key.is_empty() => return None,
+            None => key.to_string(),
+            Some(unseen) => util::digest(&format!("{key}\0{}", unseen.as_ref()?), 24),
+        };
+        let tree = match std::env::var("HARNESS_VERIFY_RUNTIME") {
+            Ok(runtime) if !runtime.is_empty() => util::digest(&format!("runtime:{runtime}\0{tree}"), 24),
+            _ => tree,
+        };
+        let tree = match self.generation.as_deref()? {
+            "0" => tree,
+            generation => util::digest(&format!("audit:{generation}:{tree}"), 24),
+        };
+        // A check made on a different plan (including an unreviewed draft) is historical.
+        Some(match self.task.rest.get("plan") {
+            None => tree,
+            Some(plan) => util::digest(&format!("{tree}\0{plan}"), 24),
+        })
     }
 
     /// The costs key of a cache key: `cost:` and a digest of the key, so learned cost is per cache
@@ -6682,6 +6812,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         ));
     }
 
+    if let Some(reason) = crate::plan::problem(task) {
+        results.push(result("plan", "Current plan has an independent review", "generic", "fail", &reason, ""));
+    }
+
     // Unlike pending messages, accepted obligations follow their task across sessions.
     for message in inbox::for_task_in(&paths::home(), &task.id)
         .iter()
@@ -7188,6 +7322,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 ("fail", format!("signed off before the requirement changed ({}): look again, then `harness dod attest {}` again", change, item.id))
             } else if let Some(moved) = moved_since_sign_off(item, root) {
                 ("fail", moved)
+            } else if let Some(reason) = plan_attestation_problem(task, &item.evidence) {
+                ("fail", reason)
             } else if !item.on.is_empty() && !crate::claims::not_about(&item.on, &item.evidence, task).is_empty() {
                 ("fail", format!(
                     "attested, but no cited run is about {}: {}",
@@ -7605,16 +7741,28 @@ pub(crate) fn prove_with_output(
         under_test,
     )?;
     if !ev.content.is_empty() && !head.is_empty() {
-        let parts = contract::gate_parts(project, &command);
+        let parts = crate::verify_plan::parts(project, &command);
         let mut keys = ev.part_keys(root, &command, &parts).unwrap_or_default();
+        let portable: Vec<_> = parts.iter().zip(&keys).filter_map(|(part, key)| {
+            crate::verify_plan::portable(project, &command, &parts, part, &ev.sealed(key)?)
+        }).collect();
         keys.push(ev.command_key(&command));
         if meta.exit_code != 0 || meta.timed_out {
+            for slot in portable {
+                crate::verify_share::revoke(project, &slot);
+            }
             keys.into_iter().for_each(|key| ev.disprove(key));
         } else if meta.head == head
             && Evaluation::new(root, &task, false)?.content == ev.content
             && gate_for(root)? == command
         {
             if !parts.iter().any(|part| part.live) {
+                if !portable.is_empty() {
+                    ev.check_snapshot(project)?;
+                    for slot in portable {
+                        crate::verify_share::publish(project, &slot, &meta.id);
+                    }
+                }
                 for key in keys {
                     let _ = ev.remember(&key, &meta.id, "verify");
                 }
@@ -7991,7 +8139,7 @@ fn propose_lessons(root: &Path, project: &str, task: &Task, results: &[ItemResul
 
 /// Keep the last verdicts so the stop hook can answer without running anything.
 fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> Result<()> {
-    let record = json!({
+    let mut record = json!({
         "task": task.id,
         "at": util::iso(util::now()),
         "content": content,
@@ -8009,6 +8157,9 @@ fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> 
             }))
             .collect::<Vec<_>>(),
     });
+    if let Some(plan) = task.rest.get("plan") {
+        record["plan_key"] = json!(util::digest(&plan.to_string(), 64));
+    }
     // One task only: replace the record, under the lock, so concurrent writers in this checkout
     // never interleave bytes.
     util::update_json(
@@ -8030,6 +8181,11 @@ pub fn last_verdicts(root: &Path, task: &Task) -> Option<Value> {
     };
     if data.get("task").and_then(Value::as_str) != Some(task.id.as_str()) {
         return None;
+    }
+    if let Some(plan) = task.rest.get("plan") {
+        if data["plan_key"] != util::digest(&plan.to_string(), 64) || crate::plan::problem(task).is_some() {
+            return None;
+        }
     }
     Some(data)
 }
@@ -8139,6 +8295,15 @@ pub fn summarize(results: &[ItemResult]) -> String {
 
 /// Mark a task done. The caller has already seen every item pass.
 pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]) -> Result<()> {
+    if crate::plan::registered(task) {
+        let current = load(&task.id)?;
+        if current.rest.get("plan") != task.rest.get("plan") {
+            bail!("plan changed during acceptance; rerun the checks");
+        }
+        if let Some(reason) = crate::plan::problem(&current) {
+            bail!("{reason}");
+        }
+    }
     task.summary = util::one_line(summary, 200);
     let mut files = changed_files(root, task).ok().flatten().unwrap_or_default();
     files.truncate(500);
@@ -11918,6 +12083,35 @@ mod tests {
     }
 
     #[test]
+    fn verify_inferred_parts_are_scoped_to_inputs_and_invalidated_by_audit() {
+        let (mut home, root) = sandbox("verify-inferred");
+        home.set_more("HARNESS_VERIFY_STORE", "");
+        home.set_more("HARNESS_VERIFY_AUDITING", "1");
+        fs::write(root.join("a"), "one").unwrap();
+        fs::write(root.join("b"), "two").unwrap();
+        fs::write(root.join(".harness/project.toml"), r#"[project]
+id = "demo"
+[gates]
+verify = "test -s a && test -s b"
+"#).unwrap();
+        commit(&root);
+        let sibling = linked_worktree(&root, "verify-sibling");
+        assert_eq!(run_verify(&root, None, false).unwrap().status, "pass");
+        fs::write(sibling.join("a"), "changed").unwrap();
+        let first = run_verify(&sibling, None, false).unwrap();
+        assert_eq!(first.status, "pass");
+        assert!(first.detail.contains("shared file-2"), "{}", first.detail);
+        let store = crate::verify_share::store(&Project::new(&root));
+        util::write_json(&store.join("audit-generation.json"), &json!({"generation": 1}), 0o600).unwrap();
+        let second = run_verify(&sibling, None, false).unwrap();
+        assert!(!second.detail.contains("shared"), "{}", second.detail);
+        assert!(!second.detail.contains("cached"), "{}", second.detail);
+        fs::write(sibling.join("b"), "").unwrap();
+        assert_eq!(run_verify(&sibling, None, false).unwrap().status, "fail");
+        assert_eq!(run_verify(&sibling, None, true).unwrap().status, "fail");
+    }
+
+    #[test]
     fn the_gate_runs_only_the_parts_whose_files_changed() {
         let (_home, root, log) = sandbox_of_parts("tasks-parts-");
         // Nothing is remembered: the whole gate, and its pass is a pass of every part.
@@ -11983,6 +12177,69 @@ mod tests {
         let _ = std::fs::remove_file(&log);
         assert!(run_verify(&root, None, false).unwrap().detail.contains("output.log was changed"));
         assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+    }
+
+    #[test]
+    fn manual_runs_belong_to_the_reviewed_plan_in_effect_when_they_started() {
+        let (_home, root) = sandbox("tasks-plan-attest-");
+        let project = Project::new(&root);
+        let mut task = new_task(
+            &root,
+            "Check the exception",
+            NewTask { dod: vec!["the single item is accepted".into()], ..NewTask::default() },
+        );
+        let run = |task: &Task| {
+            evidence::run_recorded(
+                &project, &CommandSpec::Shell("test -f app.txt".into()), "",
+                &task.id, None, &[], false, None,
+            ).unwrap()
+        };
+        let verdict = |task: &Task| {
+            verdicts(&evaluate(&root, task, false).unwrap(), "D1").status.clone()
+        };
+
+        let before = run(&task);
+        assert!(before.plan_key.is_none());
+        dod_attest(&mut task, "D1", &before.id).unwrap();
+        assert_eq!(verdict(&task), "pass");
+
+        // Exercise D1's binding in isolation. The separate plan gate still
+        // verifies the complete independent receipt and manuscript.
+        task.rest.insert("plan".into(), json!({"rev":"one","generation":1}));
+        save(&mut task).unwrap();
+        let draft = run(&task);
+        assert!(draft.plan_key.is_none());
+        task.rest.get_mut("plan").unwrap()["review"] = json!({"verdict":"pass"});
+        save(&mut task).unwrap();
+        assert_eq!(verdict(&task), "fail");
+        for old in [&before.id, &draft.id] {
+            assert!(dod_attest(&mut task, "D1", old).is_err());
+        }
+
+        let current = run(&task);
+        let key = util::digest(&task.rest["plan"].to_string(), 64);
+        assert_eq!(current.plan_key.as_deref(), Some(key.as_str()));
+        dod_attest(&mut task, "D1", &current.id).unwrap();
+        assert_eq!(verdict(&task), "pass");
+
+        // Even an identical index on a different task cannot lend its runs.
+        let mut other = new_task(&root, "Other check", NewTask {
+            dod: vec!["another condition".into()], focus: Some(false), ..NewTask::default()
+        });
+        other.rest.insert("plan".into(), task.rest["plan"].clone());
+        save(&mut other).unwrap();
+        let foreign = run(&other);
+        assert_eq!(foreign.plan_key, current.plan_key);
+        assert!(dod_attest(&mut task, "D1", &foreign.id).is_err());
+
+        // Re-reviewing the same bytes still creates a new generation.
+        task.rest.get_mut("plan").unwrap()["generation"] = json!(2);
+        save(&mut task).unwrap();
+        assert_eq!(verdict(&task), "fail");
+        assert!(dod_attest(&mut task, "D1", &current.id).is_err());
+        let fresh = run(&task);
+        dod_attest(&mut task, "D1", &fresh.id).unwrap();
+        assert_eq!(verdict(&task), "pass");
     }
 
     #[test]

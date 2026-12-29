@@ -54,6 +54,7 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         "estimating.md",
         include_str!("../data/playbooks/estimating.md"),
     ),
+    ("planning.md", include_str!("../data/playbooks/planning.md")),
     (
         "expression.md",
         include_str!("../data/playbooks/expression.md"),

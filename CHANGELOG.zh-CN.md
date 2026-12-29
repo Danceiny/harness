@@ -5,6 +5,15 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **cleanup 命令失败的租约,一旦已无物可还,就会被归还。** `harness lease add --cleanup …` 在归还时
+  只跑那条命令:命令失败,租约就一直握到过期,哪怕它看守的目录早就不在了。按这种方式登记的门禁
+  worktree 被手工删掉之后,`gc` 会一直打印 `KEPT worktree …: cleanup … failed`、一个字节也不回收,
+  而同一份清单上它已经写着 `gone`。现在对 `path` 和 `worktree` 两种租约,cleanup 失败之后会多问一句
+  ——东西还在吗——不在就归还,并说明原因:`cleanup command failed, and nothing is there to give back`。
+  两个方向都探过:把这条回退关掉是红的,打开是绿的,而目录还在的租约在同一个测试里依旧被拒绝。
+  `unit tests: 2062 of 2062; parts: 117, 0 failed`。
+  - *这不是在声称*进程或容器租约有任何改变:那两种「还在不在」不是文件系统能定的事,这次一行没动。
+    也不是说 harness 会代替 cleanup 去删东西:只要路径还在,命令失败就依旧握着租约。
 - **golden 的归一化把检出的父目录写成了 `<REPO>`，于是门禁结果取决于检出在磁盘上的位置。**
   `support::repo_dir` 从 `CARGO_MANIFEST_DIR` 往上走了两层，而它是 `<checkout>/rust`，一层就已经是检出，
   第二层是装着检出的那个目录。从 `/home/user/harness` 看那是 `/home/user`，从不出现在用例输出里，

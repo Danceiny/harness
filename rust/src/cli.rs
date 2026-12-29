@@ -3953,6 +3953,7 @@ Work
   followup     expand a previous answer or verify a new observation: request · stream · tick · serve
   task         new · fork · inquire · relate · watch · suggest-context · writeback · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
+  plan         one reviewed Markdown plan per task: show · save · review · check
   dod          the Definition of Done: list · add · rm · waive · attest · check
   checkpoint   note progress in the task's handoff
   handoff      print or check the handoff

@@ -117,6 +117,22 @@ class AdapterTest(unittest.TestCase):
         self.assertEqual(checked["run"], "r2")
         self.connect.assert_called_with("127.0.0.1", 8002, timeout=90)
 
+    def test_opposite_questions_keep_their_own_answers(self):
+        request = self.review(True)
+        request.update(question="Can an owner suppress incidents?",
+                       first_answer=json.dumps({"answer": "No", "answers": [
+                           {"decision":"yes", "quote":"Owners receive incident alerts."}]}),
+                       requirements=json.dumps({"cases":["yes=Does a muted owner receive incidents?"]}))
+        self.respond(dict(verdict="pass", findings=[], checked=[dict(scenario="Owner", basis="Policy")]),
+                     "judge", "r2")
+        result = json.loads(self.invoke("check", "judge", request=request))
+        self.assertEqual(result["request_sha256"], sha(json.dumps(request).encode()))
+        body = json.loads(self.conn.request.call_args.args[2])
+        data = json.loads(body["messages"][1]["content"])
+        self.assertEqual(data["author_reading"], {"question":request["question"], "answer":"No"})
+        self.assertEqual(data["case_readings"][0]["question"], "Does a muted owner receive incidents?")
+        self.assertEqual(data["case_readings"][0]["response"]["decision"], "yes")
+
     def test_reject_forged_or_malformed_results(self):
         for bad in [dict(model="other"), dict(ident=""), dict(ident="unknown"),
                     dict(stop="length"),

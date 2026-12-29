@@ -13,6 +13,7 @@ accept; `harness doctor` shows what each tier resolves to.
 | [`followup-local.cjs`](followup-local.cjs) | Local update delivery |
 | [`followup-local.test.cjs`](followup-local.test.cjs) | Delivery regression tests |
 | [`followup-host-opencode.py`](followup-host-opencode.py) | OpenCode delivery adapter |
+| [`plan-adapter`](plan-adapter) | Local model adapter for writing and independently reviewing a task plan |
 | [`architecture`](architecture) | Two architecture rules, one for layers and one for who writes a table, each with a sample that breaks it and one that keeps it |
 | [`testbed-config-centre`](testbed-config-centre) | A bridge to a config centre in POSIX sh, speaking the testbed provider protocol: the template of [the bridge guide](../docs/bridge-guide.md), with a stand-in config centre; it reaches L3 |
 | [`testbed-infra`](testbed-infra) | Read-only infrastructure snapshots and anonymized capability counts. See [the bridge guide](../docs/bridge-guide.md) for the offline L1 check. |

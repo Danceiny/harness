@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A summary that `tend` queues can delete the `unpublish` that `team publish off` just queued.**
+  `node::queue` keeps only the newest `summary` or `unpublish` per member, and `publish(off)` sets
+  the flag under the state lock but queues its `unpublish` after releasing it, so a `tend` that read
+  the flag before the flip can queue a summary in between and the member is never told to drop this
+  machine's summary. `tend` now reads the flag again under that same lock and queues inside it.
+  **Not demonstrated**: this is reasoned from the code, and it is not the cause of the team test's
+  intermittent redness -- a summary falls due every 600s and that test runs in about three.
 - **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
   carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The
   three release-conflict checks read the file's structure -- sections, headings, which entries a

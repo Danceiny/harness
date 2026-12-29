@@ -881,13 +881,46 @@ pub fn tend(home: &Path) -> Result<()> {
         let told: usize = load(&file(home, "published-to.json")).unwrap_or_default();
         let members = others(home)?.len();
         if last < now() - SUMMARY_EVERY || members > told {
-            save(&file(home, "published-to.json"), &members)?;
+            // Build the summary before taking the lock: it exports the whole engineer summary and
+            // is by far the slowest step here, and nothing about it needs the lock.
             if let Ok(summary) = my_summary(&state) {
-                let _ = everyone(home, "summary", &summary, 0);
+                // Read the flag again, under the lock `publish` holds while it flips, and queue
+                // inside it.
+                //
+                // `publish(off)` sets `publish` false through `State::edit`, which holds this
+                // lock, and queues its `unpublish` after releasing it. `node::queue` keeps only
+                // the newest `summary` or `unpublish` per member, so a summary queued in between
+                // deletes that `unpublish` -- and nothing ever re-sends it, because publishing is
+                // now off. The member then keeps this machine's summary for good: not a summary
+                // that arrived late and rebuilt the file, but a file that was never deleted.
+                //
+                // `state` above was read at the top of `tend`, before the summary was built, so
+                // the window was the whole export. Under the lock there is none: a `tend` that
+                // reads `publish` on has the lock, so the flip cannot have happened yet, so its
+                // summary is queued before the `unpublish` that follows and is superseded by it.
+                //
+                // Nothing on the `everyone` path takes this lock again -- `queue_until`, `member`,
+                // `live_roster` and `roster` all read without it -- so holding it here cannot
+                // deadlock. If somebody else holds it, this tend does nothing and the next one
+                // sends: a summary is due every `SUMMARY_EVERY`, not at this instant.
+                let Some(_guard) = util::locked_within(&State::path(home), util::LOCK_TIMEOUT)?
+                else {
+                    return tend_rest(home);
+                };
+                if State::load(home)?.settings.publish {
+                    save(&file(home, "published-to.json"), &members)?;
+                    let _ = everyone(home, "summary", &summary, 0);
+                    save(&file(home, "published.json"), &now())?;
+                }
             }
-            save(&file(home, "published.json"), &now())?;
         }
     }
+    tend_rest(home)
+}
+
+/// The rest of [`tend`], after the summary that may be due: transfers, and whatever else is tidied
+/// before sending. Split out so the publish step can leave early without skipping it.
+fn tend_rest(home: &Path) -> Result<()> {
     for t in transfers(home) {
         if t.stage == "importing" {
             let _ = finish_import(home, &t.id);

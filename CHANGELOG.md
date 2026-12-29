@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->
+  Checkpoints pick up leads. Two sources can share one repair and track their waiting steps separately.
+
 - **Share execution and preserve separate acceptance.** Opt in with `harness govern enable`. <!-- cli feature task-governance -->
   [Local governance](docs/governance.md) indexes past sessions in batches, records missed requests outside the queue
   and keeps summaries and reusable methods tied to their sources. Inspect and undo individual decisions.

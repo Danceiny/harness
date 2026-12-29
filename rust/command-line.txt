@@ -219,6 +219,21 @@ queue
 queue run	--label
 queue status	
 record	--json --period --project
+relation	
+relation access	--member --mode --target
+relation assess	--environment --evidence --goal --id --outcome --step --task --version -t
+relation cancel	--id
+relation list	--all --environment --query --target --version
+relation projects	
+relation record	--component --confidence --detail --environment --evidence --kind --resource --share --target --target-component --task --version -t
+relation reply	--environment --id --result --verdict --version
+relation route	--epoch --file --member --target
+relation scan	--task -t
+relation show	--id
+relation sync	
+relation trace	--environment --resource --task --version -t
+relation waits	--task -t
+relation withdraw	--id
 report	--for --pr --task -t
 resource	
 resource archive	--apply --restore

@@ -255,6 +255,15 @@ impl Machine {
 }
 
 fn team_of(world: &World, names: &[&str], followup: Option<&Path>) -> (Machine, Vec<Machine>) {
+    team_in_org(world, names, followup, "")
+}
+
+fn team_in_org(
+    world: &World,
+    names: &[&str],
+    followup: Option<&Path>,
+    org: &str,
+) -> (Machine, Vec<Machine>) {
     let mut server = world.machine("server");
     let address = format!("127.0.0.1:{}", port());
     let mut args = vec![
@@ -266,6 +275,9 @@ fn team_of(world: &World, names: &[&str], followup: Option<&Path>) -> (Machine, 
         "--owner",
         names[0],
     ];
+    if !org.is_empty() {
+        args.extend(["--org", org]);
+    }
     let followup = followup.map(|p| p.to_string_lossy().into_owned());
     if let Some(path) = &followup {
         args.extend(["--followup", path.as_str()]);
@@ -778,4 +790,238 @@ fn a_named_service_is_reached_by_named_members_only() {
             "a removed member was refused for some other reason: {said}"
         );
     }
+}
+
+/// Real CLI, separate machine homes, actual loopback listeners. No central relation index.
+#[test]
+fn relations_flow_only_to_the_authorized_peer_and_resume_one_waiting_step() {
+    let world = World::new("relations");
+    let (server, mut members) = team_in_org(&world, &["front", "back", "third"], None, "orders");
+    let third = members.pop().unwrap();
+    let back = members.pop().unwrap();
+    let mut front = members.pop().unwrap();
+    let target = "git:example.test/orders/front";
+    for member in [&front, &back, &third] {
+        let url = format!("https://example.test/orders/{}.git", member.name());
+        member.git(&["remote", "add", "origin", &url]);
+    }
+    let json_out = |m: &Machine, args: &[&str]| -> Value {
+        let text = m.run(args);
+        serde_json::from_str(&text).unwrap_or_else(|_| panic!("{args:?} {text}"))
+    };
+    assert_eq!(
+        json_out(&front, &["relation", "projects"])["current"],
+        target
+    );
+    let settings = |name| {
+        [
+            "relation", "access", "--target", target, "--member", name, "--mode", "all",
+        ]
+    };
+    assert_eq!(back.told(&settings("front")).1, Some(4));
+    back.does(&settings("front"));
+    front.does(&settings("back"));
+    for member in [&back, &front] {
+        member.does(&[
+            "relation", "route", "--target", target, "--member", "front", "--epoch", "1",
+        ]);
+    }
+    let owner = json_out(
+        &front,
+        &[
+            "relation",
+            "record",
+            "--kind",
+            "api",
+            "--component",
+            "orders",
+            "--target",
+            "git:example.test/orders/back",
+            "--resource",
+            "cancelFee",
+            "--version",
+            "2",
+            "--environment",
+            "test",
+            "--confidence",
+            "observed",
+            "--evidence",
+            "private/front/parser:31",
+            "--share",
+        ],
+    );
+    let id = owner["id"].as_str().unwrap();
+    front.run(&["relation", "sync"]);
+    until_seen(
+        "the permitted observation",
+        || back.told(&["relation", "show", "--id", id]),
+        |(_, code)| *code == Some(0),
+    );
+    let copy = json_out(&back, &["relation", "show", "--id", id]);
+    assert_eq!(copy["evidence"], "");
+    assert_eq!(copy["owner"], "front");
+    for m in [&third, &server] {
+        assert_ne!(m.told(&["relation", "show", "--id", id]).1, Some(0));
+        assert!(!m.home().join("relations/observations.json").exists());
+    }
+    let schema = back.repo().join("order.proto");
+    std::fs::write(&schema, "message Order {\n  int32 cancelFee = 1;\n}\n").unwrap();
+    back.git(&["add", "order.proto"]);
+    back.git(&["commit", "-qm", "fee contract"]);
+    let task = back.task("Check removal of cancelFee");
+    std::fs::write(&schema, "message Order {\n}\n").unwrap();
+    let trace = json_out(&back, &["relation", "trace", "--task", &task]);
+    assert_eq!(trace["steps"][0]["relation"], id, "{trace}");
+    assert!(back
+        .run(&["checkpoint", "-t", &task, "-m", "checked orders"])
+        .contains(id));
+    front.stop();
+    let ask = json_out(
+        &back,
+        &[
+            "relation",
+            "assess",
+            "-t",
+            &task,
+            "--id",
+            id,
+            "--outcome",
+            "check",
+            "--version",
+            "2",
+            "--environment",
+            "test",
+            "--step",
+            "remove",
+            "--goal",
+            "Does the parser accept an absent fee?",
+        ],
+    );
+    let request = ask["request"]["id"].as_str().unwrap();
+    let waits = ["relation", "waits", "-t", &task];
+    assert_eq!(json_out(&back, &waits)[0]["resumed"], false);
+    back.run(&[
+        "checkpoint",
+        "-t",
+        &task,
+        "-m",
+        "Independent documentation work continues",
+    ]);
+    front.listen();
+    back.run(&["relation", "sync"]);
+    until_seen(
+        "the same request after reconnect",
+        || front.run(&["relation", "waits"]),
+        |s| s.contains(request),
+    );
+    let reply = [
+        "relation",
+        "reply",
+        "--id",
+        request,
+        "--version",
+        "2",
+        "--environment",
+        "test",
+        "--result",
+        "parser accepts absent fee",
+        "--verdict",
+        "clear",
+    ];
+    let mut obsolete = reply;
+    obsolete[5] = "1";
+    assert_ne!(front.told(&obsolete).1, Some(0));
+    front.run(&reply);
+    until_seen(
+        "a matching reply",
+        || json_out(&back, &waits),
+        |s| s[0]["resumed"] == true,
+    );
+    assert!(!back
+        .run(&["checkpoint", "-t", &task, "-m", "reply reviewed"])
+        .contains("Investigate L-"));
+    // Import is a separate path. Two scoped checks confirm the field was
+    // removed. Repeat one request and retain both sources' acceptance.
+    let mut repair_ids = vec![];
+    let mut sources = vec![];
+    for label in ["Validate order import", "Acceptance of imported orders"] {
+        let source = back.task(label);
+        let revision = format!("revision={}", trace["revision"].as_str().unwrap());
+        let relation = format!("relation={id}");
+        let run = back.run(&["prove","-t",&source,"--on",&relation,"--on",&revision,
+            "--on","version=2","--on","environment=test","--on","outcome=contract","--",
+            "sh","-c","git grep -q cancelFee HEAD -- order.proto && test -s order.proto && ! grep -q cancelFee order.proto"]);
+        let proof = word(&run, "E-");
+        let submit = [
+            "relation",
+            "assess",
+            "-t",
+            &source,
+            "--id",
+            id,
+            "--version",
+            "2",
+            "--environment",
+            "test",
+            "--outcome",
+            "contract",
+            "--evidence",
+            &proof,
+            "--step",
+            "import",
+            "--goal",
+            "Accept imported orders with absent cancelFee",
+        ];
+        let mut wrong = submit;
+        wrong[11] = "runtime";
+        assert_ne!(back.told(&wrong).1, Some(0));
+        let repair = json_out(&back, &submit);
+        let queued = repair["request"]["id"].as_str().unwrap();
+        assert_eq!(json_out(&back, &submit)["request"]["id"], queued);
+        repair_ids.push(queued.to_owned());
+        sources.push(source.clone());
+        assert_eq!(
+            json_out(&back, &["relation", "waits", "-t", &source])[0]["resumed"],
+            false
+        );
+    }
+    assert_ne!(repair_ids[0], repair_ids[1]);
+    back.run(&["relation", "sync"]);
+    until_seen(
+        "both independent obligations",
+        || front.run(&["relation", "waits"]),
+        |s| repair_ids.iter().all(|id| s.contains(id)),
+    );
+    let orders = json_out(&front, &["relation", "waits"]);
+    let work: Vec<_> = orders
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|o| o["task"].as_str())
+        .collect();
+    assert_eq!(work.len(), 2);
+    assert!(work[0].starts_with("T-relation-"));
+    assert_eq!(work[0], work[1]);
+    for source in &sources {
+        until_seen(
+            "same reservation returned to both sources",
+            || json_out(&back, &["relation", "waits", "-t", source]),
+            |rows| {
+                rows[0]["answer"]["verdict"] == "accepted"
+                    && rows[0]["resumed"] == false
+                    && rows[0]["answer"]["dispatch"] == work[0].trim_start_matches("T-relation-")
+            },
+        );
+    }
+    assert!(!orders.to_string().contains("private/front/parser"));
+    front.run(&["relation", "withdraw", "--id", id]);
+    front.run(&["relation", "sync"]);
+    until_seen(
+        "withdrawal",
+        || back.told(&["relation", "show", "--id", id]),
+        |(_, code)| *code != Some(0),
+    );
+    let expired = json_out(&back, &waits);
+    assert_eq!(expired[0]["stale"], true);
+    assert_eq!(expired[0]["resumed"], false);
 }

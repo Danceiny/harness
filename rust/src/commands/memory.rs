@@ -2,15 +2,18 @@
 //! `commands.py`'s five `cmd_memory_*`. The notes are the engineer's — files in the engineer's home,
 //! carried to any agent tool — and recall is theirs plus, when it is configured, OpenViking's
 //! ([`crate::memory`], [`crate::openviking`]).
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::bail;
+use crate::candidates;
 use crate::cli::Args;
 use crate::commands::{maybe_project, say, EXIT_OK};
 use crate::inbox;
 use crate::memory::{self, EVERYWHERE};
 use crate::openviking;
-use crate::util::{self, Result};
+use crate::paths;
+use crate::util::{self, HarnessError, Result};
+use crate::config;
 
 /// The way Python's `%r` shows a string: single quotes, unless it holds one and no double quote.
 fn repr(text: &str) -> String {
@@ -205,11 +208,64 @@ pub fn cmd_memory_search(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// Whether harness writes candidates down by itself; only the human's own terminal changes it.
+fn cmd_memory_auto(args: &Args) -> Result<i32> {
+    let wanted = args.first("").to_string();
+    if wanted.is_empty() {
+        say(if candidates::on() { "Candidates are written down by themselves." } else { "Candidates are off: `harness memory auto on`, in your own terminal." });
+        return Ok(EXIT_OK);
+    }
+    if !matches!(wanted.as_str(), "on" | "off") {
+        bail!("`on` or `off`");
+    }
+    if crate::commands::human("Choosing what harness writes down by itself")? != "tty" {
+        return Err(HarnessError::refused("run this in your own terminal"));
+    }
+    config::set_value(&paths::engineer_config(), "memory", "auto", &json!(wanted == "on"))?;
+    say(&format!("Candidates are {wanted}."));
+    Ok(EXIT_OK)
+}
+
+fn cmd_memory_candidates(_: &Args) -> Result<i32> {
+    let waiting = candidates::waiting(None);
+    for c in &waiting {
+        say(&format!("{} [{}] {} (seen in {})", c.id, c.kind, c.text, c.refs.join(", ")));
+    }
+    if waiting.is_empty() {
+        say("No candidates.");
+    }
+    Ok(EXIT_OK)
+}
+
+/// The human's word, from their terminal or as a message of theirs.
+fn cmd_memory_confirm(args: &Args) -> Result<i32> {
+    let id = args.first("").to_string();
+    let said = args.opt("said").to_string();
+    if said.is_empty() {
+        crate::commands::human("Confirming a candidate without their message (--from M-n)")?;
+    } else {
+        inbox::get(&paths::require_project(None, false)?, &said)?;
+    }
+    say(&format!("{id} is now {}.", candidates::confirm(&id)?));
+    Ok(EXIT_OK)
+}
+
+fn cmd_memory_drop(args: &Args) -> Result<i32> {
+    let id = args.first("").to_string();
+    candidates::drop_one(&id)?;
+    say(&format!("Dropped {id}."));
+    Ok(EXIT_OK)
+}
+
 /// The commands of this file, by the path typed on the command line; `None` when it is another
 /// file's.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "memory add" => cmd_memory_add,
+        "memory auto" => cmd_memory_auto,
+        "memory candidates" => cmd_memory_candidates,
+        "memory confirm" => cmd_memory_confirm,
+        "memory drop" => cmd_memory_drop,
         "memory list" => cmd_memory_list,
         "memory show" => cmd_memory_show,
         "memory rm" => cmd_memory_rm,

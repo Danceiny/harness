@@ -187,6 +187,9 @@ pub struct Task {
     /// impact, a failing check. Required for every class but the ladder's lowest (`hygiene`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub severity_evidence: String,
+    /// The human's message that reports a defect, when the task comes from one ([`crate::reported`]).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub defect: String,
     /// Why the task cannot wait, and why it matters, in the words of whoever set it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why_urgent: String,
@@ -417,6 +420,7 @@ impl Default for Task {
             needs: Vec::new(),
             escalation: None,
             severity: String::new(),
+            defect: String::new(),
             severity_evidence: String::new(),
             why_urgent: String::new(),
             why_important: String::new(),
@@ -509,6 +513,11 @@ pub struct Item {
     /// Omitted when empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub waive_because: String,
+    /// Every time this item's waiver was given a later expiry, oldest first. A waiver renewed
+    /// without end is the requirement deleted without anyone saying so, so the renewals are
+    /// counted and from the second one the human decides. Omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waive_renewals: Vec<Renewal>,
     /// What the run that attests it must have been about, `hw` → `B` (#236): a run about anything
     /// else, or about nothing named, does not attest it. Omitted when empty.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -523,6 +532,25 @@ pub struct Item {
     pub signed: Option<Sign>,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
+}
+
+/// One renewal of a waiver that carried an expiry: the date it ran from, the date it was moved to,
+/// why, and whose word allowed it (`by`, empty for the first renewal, which needs nobody's).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Renewal {
+    /// The expiry that was in force, as ISO 8601 UTC.
+    pub from: String,
+    /// The expiry it was moved to, as ISO 8601 UTC.
+    pub to: String,
+    /// Why it was moved, in the words of whoever moved it.
+    pub why: String,
+    /// The human's message that allowed it (`M-…`), or `the human` when they typed it themselves.
+    /// Empty on the first renewal.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub by: String,
+    /// When the renewal was recorded, as ISO 8601 UTC.
+    pub at: String,
 }
 
 /// One sign-off of an item that names a signer: who was taken for them, how they spoke, when, and
@@ -800,6 +828,7 @@ impl Default for Item {
             waived_until: String::new(),
             waive_compensate: String::new(),
             waive_because: String::new(),
+            waive_renewals: Vec::new(),
             on: BTreeMap::new(),
             signer: String::new(),
             signed: None,
@@ -2879,6 +2908,7 @@ fn spawn_lineage(
         carries: Vec::new(),
         needs,
         severity: String::new(),
+        defect: String::new(),
         severity_evidence: String::new(),
         why_urgent: String::new(),
         why_important: String::new(),
@@ -3241,6 +3271,7 @@ pub fn create(
         carries: Vec::new(),
         needs: Vec::new(),
         severity: String::new(),
+        defect: String::new(),
         severity_evidence: String::new(),
         why_urgent: String::new(),
         why_important: String::new(),
@@ -3348,6 +3379,7 @@ fn add_item(task: &mut Task, text: &str, command: &str, when: &[String]) -> Resu
         waived_until: String::new(),
         waive_compensate: String::new(),
         waive_because: String::new(),
+        waive_renewals: Vec::new(),
         on: BTreeMap::new(),
         signer: String::new(),
         signed: None,
@@ -3373,6 +3405,22 @@ pub fn dod_add_on(
     on: &[String],
     signer: &str,
 ) -> Result<Item> {
+    dod_add_from(task, "", text, command, when, on, signer)
+}
+
+pub fn dod_add_from(task: &mut Task, from: &str, text: &str, command: &str,
+    when: &[String], on: &[String], signer: &str) -> Result<Item> {
+    if !from.is_empty() {
+        if command.trim().is_empty() || crate::claims::proves_nothing(command) || !when.is_empty() {
+            bail!("--from requires an executable regression --check without --when");
+        }
+        let project = Project::new(Path::new(&task.root));
+        let messages = inbox::messages(&project);
+        if !messages.iter().any(|m| m.id == from && crate::correction::confirmed(m, &task.id))
+            || crate::correction::withdrawn(&messages, &task.id, from) {
+            bail!("{from} must be active feedback with a note on this task");
+        }
+    }
     let mut wanted = BTreeMap::new();
     for pair in on {
         let (key, value) = evidence::split_pair(pair)?;
@@ -3395,6 +3443,12 @@ pub fn dod_add_on(
         bail!("an item {signer} signs off is closed by their word, not by a run: drop --on, or drop --signer");
     }
     let mut item = add_item(task, text, command, when)?;
+    if !from.is_empty() {
+        let at = item_index(task, &item.id)?;
+        task.dod[at].rest.insert("correction_from".into(), Value::String(from.into()));
+        task.dod[at].text = format!("[{from}] {}", item.text);
+        item = task.dod[at].clone();
+    }
     if !wanted.is_empty() || !signer.is_empty() {
         let at = item_index(task, &item.id)?;
         task.dod[at].on = wanted;
@@ -3538,12 +3592,12 @@ fn item_index(task: &Task, item_id: &str) -> Result<usize> {
 
 /// Why HEAD is on no remote branch, and the command that puts it there.
 fn how_to_push(root: &Path) -> String {
-    let (code, branch, _) = util::git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    let (code, branch, _) = util::git_ask(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
     if code != 0 || branch.is_empty() {
         return "HEAD is not on any remote branch, and not on a branch: check one out, then push it"
             .to_string();
     }
-    let (upstream, _, _) = util::git(
+    let (upstream, _, _) = util::git_ask(
         root,
         &[
             "rev-parse",
@@ -3555,7 +3609,7 @@ fn how_to_push(root: &Path) -> String {
     if upstream == 0 {
         return "HEAD is not on any remote branch: `git push`".to_string();
     }
-    let (_code, remotes, _) = util::git(root, &["remote"]);
+    let (_code, remotes, _) = util::git_ask(root, &["remote"]);
     let names: Vec<&str> = remotes.split_whitespace().collect();
     let remote = if names.contains(&"origin") {
         "origin"
@@ -3579,6 +3633,9 @@ pub fn dod_remove(task: &mut Task, item_id: &str, why: &str) -> Result<Gone> {
         .is_some_and(|r| !r.producer.is_empty() && Path::new(&r.file).exists())
     {
         bail!("withdraw the output from the delivery location before removing its review");
+    }
+    if crate::correction::protects(task, &task.dod[at]) {
+        bail!("a confirmed regression needs a direct human withdrawal before it can be removed or waived");
     }
     signer_speaking(&task.dod[at], &task.id, "take it off the list")?;
     let item = task.dod.remove(at);
@@ -3609,15 +3666,19 @@ pub fn dod_remove(task: &mut Task, item_id: &str, why: &str) -> Result<Gone> {
 }
 
 pub fn dod_waive(task: &mut Task, item_id: &str, why: &str) -> Result<Item> {
-    dod_waive_with(task, item_id, why, "", "", "")
+    dod_waive_with(task, item_id, why, "", "", "", "")
 }
 
 /// Waive one of the task's own items, on the record, with an optional expiry (`until`: the same
 /// durations, wall-clock times and ISO dates `--due` takes), a compensating control (`compensate`)
 /// and the ladder class it is recorded under (`because`). A plain waiver (`--why` only) is what it
-/// always was; an expiry in the past is refused, and an unknown class is refused listing the
-/// ladder's classes. When the expiry passes the item re-opens itself ([`waiver_expired`]) and
-/// [`record_expired_waivers`] leaves one follow-up task.
+/// always was for an item whose class is the ladder's lowest; an expiry in the past is refused, and
+/// an unknown class is refused listing the ladder's classes. Above the lowest class an expiry is
+/// required ([`waiver_needs_expiry`]), because a waiver that never comes back is the requirement
+/// deleted with nobody saying so. When the expiry passes the item re-opens itself
+/// ([`waiver_expired`]), the stop gate refuses while it stands open, and [`record_expired_waivers`]
+/// leaves one follow-up task. Moving an expiry later is a renewal: they are counted on the record
+/// and from the second one `said` must carry the human's word.
 pub fn dod_waive_with(
     task: &mut Task,
     item_id: &str,
@@ -3625,6 +3686,7 @@ pub fn dod_waive_with(
     until: &str,
     compensate: &str,
     because: &str,
+    said: &str,
 ) -> Result<Item> {
     if why.trim().is_empty() {
         bail!("a waiver needs --why: it is shown in the handoff and the final report");
@@ -3644,23 +3706,43 @@ pub fn dod_waive_with(
         util::iso(expiry)
     };
     let because = because.trim().to_lowercase();
-    if !because.is_empty() {
-        let ladder = ladder_of(task);
-        if !ladder.iter().any(|known| *known == because) {
+    let ladder = ladder_of(task);
+    if !because.is_empty() && !ladder.iter().any(|known| *known == because) {
+        bail!(
+            "unknown --because `{}`: use one of {} (this project's [priority] ladder, highest first)",
+            because.trim(),
+            ladder.join(", ")
+        );
+    }
+    // The class the waiver answers to: what it is recorded under, or — when it names none — the
+    // task's own class, so leaving `--because` out does not buy a waiver without a date.
+    let class = if because.is_empty() {
+        task.severity.trim().to_lowercase()
+    } else {
+        because.clone()
+    };
+    if waived_until.is_empty() {
+        if let Some(lowest) = waiver_needs_expiry(&ladder, &class) {
             bail!(
-                "unknown --because `{}`: use one of {} (this project's [priority] ladder, highest first)",
-                because.trim(),
-                ladder.join(", ")
+                "a `{class}` waiver needs --until \"<when the item comes back>\" (2h, 3d, 2026-01-31T18:00 ...): \
+                 a waiver with no date is this requirement deleted with nobody saying so. Only `{lowest}` may stand \
+                 without one — or take the item off the list for good: `harness dod rm {} --why \"<why the scope changed>\"`",
+                item_id.trim()
             );
         }
     }
     let compensate = util::one_line(compensate, 240);
     let at = item_index(task, item_id)?;
+    if crate::correction::protects(task, &task.dod[at]) {
+        bail!("a confirmed regression needs a direct human withdrawal before it can be removed or waived");
+    }
     signer_speaking(&task.dod[at], &task.id, "waive it")?;
+    let renewal = renewal_of(&task.dod[at], &waived_until, why, said, moment)?;
     let item = &mut task.dod[at];
     if item.review.as_ref().is_some_and(|r| !r.producer.is_empty()) {
         bail!("an output review needs a separate reviewer; withdraw the file if it is no longer being delivered");
     }
+    item.waive_renewals.extend(renewal.clone());
     item.status = "waived".to_string();
     item.why = util::one_line(why, 240);
     item.at = util::iso(moment);
@@ -3687,6 +3769,9 @@ pub fn dod_waive_with(
     if !item.waived_until.is_empty() {
         line.push_str(&format!(" (until {})", item.waived_until));
     }
+    if renewal.is_some() {
+        line.push_str(&format!(" — renewed {}", times(item.waive_renewals.len())));
+    }
     note(task, &line);
     save(task)?;
     let mut fields = vec![
@@ -3703,8 +3788,69 @@ pub fn dod_waive_with(
     if !item.waive_because.is_empty() {
         fields.push(("because", Value::String(item.waive_because.clone())));
     }
+    if let Some(renewal) = &renewal {
+        fields.push(("renewals", Value::from(item.waive_renewals.len())));
+        fields.push(("renewed_from", Value::String(renewal.from.clone())));
+        if !renewal.by.is_empty() {
+            fields.push(("by", Value::String(renewal.by.clone())));
+        }
+    }
     journal::log("dod.waive", project_of(task).as_ref(), fields);
     Ok(item)
+}
+
+/// The ladder's lowest class when `class` sits above it, so a waiver recorded under it owes an
+/// expiry; `None` when the class is the lowest (`hygiene` by default), or is not stated at all.
+/// The boundary is the project's `[priority] ladder`, the same one [`normalize_severity`] holds a
+/// task's severity to: the lowest class is the one a fact is not demanded for, and it is the one a
+/// waiver may stand under without a date.
+pub fn waiver_needs_expiry(ladder: &[String], class: &str) -> Option<String> {
+    let class = class.trim().to_lowercase();
+    let lowest = ladder.last().cloned().unwrap_or_else(|| "hygiene".to_string());
+    (!class.is_empty() && class != lowest).then_some(lowest)
+}
+
+/// The renewal this waiver is, if it is one: the item already stands waived until a date, and the
+/// new expiry is later than that one. An earlier or equal date is free, as a debt's is. From the
+/// second renewal `said` must carry the human's word, and the refusal names the other road — taking
+/// the item off the list is a decision on the record, where renewing it forever is not.
+fn renewal_of(item: &Item, until: &str, why: &str, said: &str, moment: Moment) -> Result<Option<Renewal>> {
+    if item.status != "waived" || item.waived_until.is_empty() || until.is_empty() {
+        return Ok(None);
+    }
+    let (Ok(from), Ok(to)) = (util::parse_iso(&item.waived_until), util::parse_iso(until)) else {
+        return Ok(None);
+    };
+    if to <= from {
+        return Ok(None);
+    }
+    if !item.waive_renewals.is_empty() && said.trim().is_empty() {
+        bail!(
+            "this waiver on {} was first let stand until {} and has been renewed {} already: from the second time the \
+             human decides. Ask them and name their message, --said M-… — or say that this requirement does not apply \
+             here and take it off the list: `harness dod rm {} --why \"<why the scope changed>\"`",
+            item.id,
+            item.waive_renewals[0].from,
+            times(item.waive_renewals.len()),
+            item.id
+        );
+    }
+    Ok(Some(Renewal {
+        from: item.waived_until.clone(),
+        to: until.to_string(),
+        why: util::one_line(why, 240),
+        by: said.trim().to_string(),
+        at: util::iso(moment),
+    }))
+}
+
+/// `once`, `twice`, `<n> times`.
+fn times(count: usize) -> String {
+    match count {
+        1 => "once".to_string(),
+        2 => "twice".to_string(),
+        _ => format!("{count} times"),
+    }
 }
 
 /// Whether a waived item's expiry has passed at `moment`. A waiver without `waived_until` — and a
@@ -4545,8 +4691,9 @@ pub fn baselines(root: &Path) -> Vec<Baseline> {
         .collect()
 }
 
-/// The repositories [`baselines`] records, by their path below the root ("" is the root itself).
-fn repo_paths(root: &Path) -> Vec<String> {
+/// The repositories [`baselines`] records, by their path below the root ("" is the root itself). Enough where nothing
+/// more is asked of them: a baseline starts git three times.
+pub(crate) fn repo_paths(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if is_repo_root(root) {
         out.push(String::new());
@@ -4610,7 +4757,7 @@ fn is_repo_root(path: &Path) -> bool {
 }
 
 fn baseline_record(repo: &Path, relative: &str) -> Baseline {
-    let (code, tree, _) = util::git(repo, &["rev-parse", "HEAD^{tree}"]);
+    let (code, tree, _) = util::git_ask(repo, &["rev-parse", "HEAD^{tree}"]);
     Baseline {
         path: relative.to_string(),
         place: paths::place(repo),
@@ -4645,14 +4792,14 @@ pub fn change_base(repo: &Path, task: &Task) -> String {
         .map(|record| record.head.clone())
         .filter(|head| !head.is_empty())
         .unwrap_or_else(|| task.base.clone());
-    if start.is_empty() || branch_point.is_empty() {
+    if start.is_empty() || branch_point.is_empty() || start == branch_point {
         return if start.is_empty() {
             branch_point
         } else {
             start
         };
     }
-    let (older, _, _) = util::git(
+    let (older, _, _) = util::git_ask(
         repo,
         &["merge-base", "--is-ancestor", &start, &branch_point],
     );
@@ -4738,24 +4885,33 @@ fn further_took(state_dir: &Path, task: &str, seconds: f64) -> Result<()> {
 }
 
 /// How long the least checks of this change usually take, in seconds, when they have not passed on this tree
-/// and that is more than `left`. None when it is not known: a gate in parts runs only some of them.
+/// and that is more than `left`. A gate in parts counts the parts that would run on this tree, as the gate
+/// itself picks them (A9).
 pub fn least_over(root: &Path, task: &Task, left: f64) -> Result<Option<f64>> {
     let state_dir = workspace_state_dir(root);
     let gate = gate_for(root)?;
     let project = Project::new(root);
     let usual = |command: &str| crate::verif_cache::usual_cost(&state_dir, command);
+    let in_parts = !contract::gate_parts(&project, &gate).is_empty();
+    // What the gate usually takes here: the whole command, or the parts this tree leaves to run.
+    let gate_takes = if in_parts {
+        Evaluation::new(root, task, false)?.gate_due(&project, &gate).into_iter().filter_map(|run| usual(&run)).sum()
+    } else {
+        usual(&gate).unwrap_or(0.0)
+    };
     let (low, high) = contract::risk(&project);
-    let most: f64 = [vec![gate.clone()], low.run, high.run].concat().iter().filter_map(|command| usual(command)).sum();
-    if gate.is_empty() || most <= left || !contract::gate_parts(&project, &gate).is_empty() {
+    let most: f64 = gate_takes + [low.run, high.run].concat().iter().filter_map(|command| usual(command)).sum::<f64>();
+    if gate.is_empty() || most <= left {
         return Ok(None);
     }
     let risk = crate::risk::of(&project, task, || util::git_changed_files(root, &change_base(root, task)));
-    let owed = match risk.as_ref().map(|risk| risk.level) {
-        Some(crate::risk::Level::Low) => risk.map(|risk| risk.run).unwrap_or_default(),
-        Some(crate::risk::Level::High) => [vec![gate], risk.map(|risk| risk.run).unwrap_or_default()].concat(),
-        _ => vec![gate],
+    let (owes_gate, others) = match risk.as_ref().map(|risk| risk.level) {
+        Some(crate::risk::Level::Low) => (false, risk.map(|risk| risk.run).unwrap_or_default()),
+        Some(crate::risk::Level::High) => (true, risk.map(|risk| risk.run).unwrap_or_default()),
+        _ => (true, Vec::new()),
     };
-    let takes: f64 = owed.iter().filter_map(|command| usual(command)).sum();
+    let takes: f64 = if owes_gate { gate_takes } else { 0.0 }
+        + others.iter().filter_map(|command| usual(command)).sum::<f64>();
     if takes <= left {
         return Ok(None);
     }
@@ -4860,31 +5016,19 @@ struct Evaluation<'a> {
 
 impl<'a> Evaluation<'a> {
     fn new(root: &'a Path, task: &'a Task, run: bool) -> Result<Self> {
-        let found_now = baselines(root);
-        let fresh = task.baselines.is_empty();
-        let mut records = if fresh {
-            Vec::new()
-        } else {
-            task.baselines.clone()
-        };
+        let mut records = task.baselines.clone();
         let mut appeared: Vec<String> = Vec::new();
-        for found in found_now {
-            if !fresh && records.iter().any(|record| record.path == found.path) {
-                continue;
+        if records.is_empty() {
+            records = baselines(root);
+        } else {
+            for path in repo_paths(root) {
+                if !records.iter().any(|record| record.path == path) {
+                    // Under the root now, not there when the task began: with no baseline to measure from,
+                    // everything in it is this task's work.
+                    appeared.push(path.clone());
+                    records.push(Baseline { path, ..Baseline::default() });
+                }
             }
-            if !fresh {
-                // Under the root now, not there when the task began: with no baseline to measure from,
-                // everything in it is this task's work.
-                appeared.push(found.path.clone());
-            }
-            records.push(Baseline {
-                path: found.path,
-                place: found.place,
-                head: if fresh { found.head } else { String::new() },
-                tree: if fresh { found.tree } else { String::new() },
-                branch: found.branch,
-                rest: found.rest,
-            });
         }
         let mut repos = Vec::new();
         let mut content = String::new();
@@ -4897,7 +5041,7 @@ impl<'a> Evaluation<'a> {
                 .unwrap_or_default();
             let content_id = util::git_content_id(&path, &exclude);
             // Left its baseline: the tree changed (committed or not), or its HEAD moved.
-            let moved = util::git_head(&path) != record.head || content_id != record.tree;
+            let moved = content_id != record.tree || util::git_head(&path) != record.head;
             let repo_inputs = inputs_of(&path);
             repos.push(RepoState {
                 rel: record.path.clone(),
@@ -5172,6 +5316,29 @@ impl<'a> Evaluation<'a> {
             };
             result(item_id, text, "generic", "pass", &detail, &last)
         }))
+    }
+
+    /// The commands the gate would run on this tree, chosen as [`Evaluation::gate`] chooses them, without
+    /// running any: none when it passed as a whole here, the parts left to run, or the whole command when
+    /// every part is.
+    fn gate_due(&mut self, project: &Project, command: &str) -> Vec<String> {
+        let whole = self.command_key(command);
+        let parts = contract::gate_parts(project, command);
+        let any_live = parts.iter().any(|part| part.live);
+        self.distrust(project, &whole);
+        if !any_live && self.receipt(&whole).is_some() {
+            return Vec::new();
+        }
+        let keys = self.part_keys(&project.root, command, &parts).unwrap_or_default();
+        for key in &keys {
+            self.distrust(project, key);
+        }
+        let stale: Vec<usize> =
+            (0..keys.len()).filter(|&index| parts[index].live || self.receipt(&keys[index]).is_none()).collect();
+        if stale.len() == keys.len() {
+            return vec![command.to_string()];
+        }
+        stale.into_iter().map(|index| parts[index].run.trim().to_string()).collect()
     }
 
     /// The verification gate: the whole command, or only the parts whose files changed since each
@@ -6392,6 +6559,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 .collect()
         })
         .unwrap_or_default();
+    let reading = util::Reading::begin();
     let mut ev = Evaluation::new(root, task, run)?;
     let mut results = Vec::new();
 
@@ -6621,6 +6789,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     let changed = ev.changed();
     let others = all_tasks().unwrap_or_default();
     results.extend(crate::fundamentals::results(task, &changed, &others, &cfg.core.path, crate::position::current()));
+    // From here on a check may wait for its turn, run, and write to any of the repositories.
+    let _reading = (!run).then_some(reading);
 
     // verify, committed and pushed are per repository: one pass per repository that left its
     // baseline, one untouched note per repository that did not. Outside any repository, what the
@@ -6872,7 +7042,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 results.push(result(&item.id, &item.text, "task", "waived", &detail, ""));
             }
         } else if !item.check.is_empty() {
-            if !ev.applies(&item.when) {
+            let correction = crate::correction::origin(item).is_some();
+            if correction && !crate::correction::protects(task, item) {
+                results.push(result(&item.id, &item.text, "task", "skip", "human withdrew this correction", ""));
+            } else if !ev.applies(&item.when) {
                 results.push(result(
                     &item.id,
                     &item.text,
@@ -6883,7 +7056,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 ));
             } else {
                 let minutes = cfg.gates.timeout_minutes as f64;
-                results.push(ev.command(
+                let mut checked = ev.command(
                     &project,
                     &item.id,
                     &item.text,
@@ -6891,8 +7064,15 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     &item.check,
                     Some(minutes),
                     false,
-                    false,
-                )?);
+                    correction && ev.run,
+                )?;
+                if correction && !ev.run && checked.status == "pass"
+                    && !crate::correction::latest(&project, &task.id, &item.check, &checked.evidence)
+                {
+                    checked = result(&item.id, &item.text, "task", "fail",
+                        "run this task's regression check again", "");
+                }
+                results.push(checked);
             }
         } else if item
             .review
@@ -7027,6 +7207,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         results.extend(ev.further_item(&project, task, item_id, extra, minutes)?);
     }
     ev.finish(root)?;
+    propose_lessons(root, &project.id(), task, &results)?;
     remember(root, task, &results, &with_unseen(ev.full_content(), &ev.unseen))?;
     Ok(results)
 }
@@ -7433,7 +7614,7 @@ fn gate_verdict(root: &Path, task: Option<&Task>, whole: bool, run: bool) -> Res
 /// Whether `branch` of `remote` holds `commit` already, going by the last fetch.
 pub fn on_remote(root: &Path, remote: &str, branch: &str, commit: &str) -> bool {
     let tracked = format!("refs/remotes/{remote}/{branch}");
-    util::git(root, &["merge-base", "--is-ancestor", commit, &tracked]).0 == 0
+    util::git_ask(root, &["merge-base", "--is-ancestor", commit, &tracked]).0 == 0
 }
 
 /// The commit a push of `source` would put on a protected branch, when it may go there: checked out here
@@ -7452,7 +7633,7 @@ pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> R
     if gate.is_none() && !project.initialized() && contract::dispute(&project).is_empty() {
         return Ok(None);
     }
-    let (code, commit, _) = util::git(root, &["rev-parse", "-q", "--verify", &format!("{source}^{{commit}}")]);
+    let (code, commit, _) = util::git_ask(root, &["rev-parse", "-q", "--verify", &format!("{source}^{{commit}}")]);
     if code != 0 {
         bail!("harness cannot read which commit `{source}` is: write it out");
     }
@@ -7476,8 +7657,8 @@ pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> R
         bail!("{}: a verification of these files says nothing about {short}. Commit or remove them", clean.detail);
     }
     let tracked = format!("refs/remotes/{remote}/{branch}");
-    if util::git(root, &["rev-parse", "-q", "--verify", &tracked]).0 == 0
-        && util::git(root, &["merge-base", "--is-ancestor", &tracked, &commit]).0 != 0
+    if util::git_ask(root, &["rev-parse", "-q", "--verify", &tracked]).0 == 0
+        && util::git_ask(root, &["merge-base", "--is-ancestor", &tracked, &commit]).0 != 0
     {
         bail!("{branch} on {remote} has commits {short} does not: merge {remote}/{branch}, then verify the result");
     }
@@ -7491,12 +7672,12 @@ pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> R
 
 /// The branch of `origin` a project publishes to: the remote's default, else `main` or `master`.
 fn published_branch(root: &Path) -> String {
-    let (code, default, _) = util::git(root, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
+    let (code, default, _) = util::git_ask(root, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
     if let Some(branch) = default.strip_prefix("origin/").filter(|_| code == 0) {
         return branch.to_string();
     }
-    let master = util::git(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/master"]).0 == 0;
-    let main = util::git(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/main"]).0 == 0;
+    let master = util::git_ask(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/master"]).0 == 0;
+    let main = util::git_ask(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/main"]).0 == 0;
     if master && !main { "master" } else { "main" }.to_string()
 }
 
@@ -7689,6 +7870,25 @@ fn verify_subject(
     Ok((answer("pass", &format!("{:.1}s", meta.duration_s), &meta.id), String::new()))
 }
 
+/// A check of the project's or the task's that was red at the last evaluation and is green now is worth a
+/// candidate lesson, in the words the failing run ended with.
+fn propose_lessons(root: &Path, project: &str, task: &Task, results: &[ItemResult]) -> Result<()> {
+    let Some(last) = last_verdicts(root, task) else {
+        return Ok(());
+    };
+    for now in results.iter().filter(|r| r.status == "pass" && !r.evidence.is_empty() && matches!(r.source.as_str(), "task" | "project")) {
+        let failed = last["results"].as_array().into_iter().flatten().find(|was| {
+            was["id"].as_str() == Some(now.id.as_str()) && was["status"] == "fail" && was["evidence"].as_str().is_some_and(|run| !run.is_empty())
+        });
+        let Some(why) = failed.and_then(|was| was["why"].as_str()).filter(|why| !why.is_empty()) else {
+            continue;
+        };
+        let text = format!("\"{}\" failed at first: {why}", now.text);
+        crate::candidates::propose("lesson", &text, &now.text, project, &task.id)?;
+    }
+    Ok(())
+}
+
 /// Keep the last verdicts so the stop hook can answer without running anything.
 fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> Result<()> {
     let record = json!({
@@ -7703,6 +7903,8 @@ fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> 
                 "text": r.text,
                 "source": r.source,
                 "evidence": r.evidence,
+                // What a failing run ended with.
+                "why": if r.status == "fail" { r.detail.lines().rev().find(|line| !line.trim().is_empty()).map(|line| util::one_line(line, 160)).unwrap_or_default() } else { String::new() },
             }))
             .collect::<Vec<_>>(),
     });
@@ -8086,6 +8288,43 @@ mod tests {
                     results.iter().map(|r| &r.id).collect::<Vec<_>>()
                 )
             })
+    }
+
+    /// A verdict that may run checks can wait for a place in the queue, or for another process that runs the same
+    /// one. The repository changes meanwhile, so what git said before that is not said again: here, which files
+    /// changed, which the risk levels go by.
+    #[test]
+    fn a_verdict_asks_git_once_and_again_when_it_may_have_waited_for_a_check() {
+        let (home, root) = sandbox("task-asks-");
+        add_contract(&root, "\n[risk.low]\npath = [\"docs/**\"]\nrun = \"true\"\n");
+        let task = new_task(&root, "Ask once", NewTask::default());
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        evaluate(&root, &task, true).unwrap(); // from here on the gate is remembered: nothing runs below
+        let repeated = |run| {
+            let mut asked = testutil::asked_of_git(home.env(), &root, || drop(evaluate(&root, &task, run).unwrap()));
+            let all = asked.len();
+            asked.sort();
+            asked.dedup();
+            all - asked.len()
+        };
+        assert_eq!(repeated(false), 0);
+        assert!(repeated(true) > 0);
+    }
+
+    #[test]
+    fn a_check_that_commits_is_on_record_with_the_commit_it_made() {
+        for held in [false, true] {
+            let (_home, root) = sandbox("task-commits-");
+            let commits = "it commits :: git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x";
+            let task = new_task(&root, "It commits", NewTask { checks: lines(&[commits]), ..NewTask::default() });
+            let before = util::git_head(&root);
+            let reading = held.then(util::Reading::begin);
+            let results = evaluate(&root, &task, true).unwrap();
+            drop(reading);
+            let ran = evidence::load(&Project::new(&root), &verdicts(&results, "D1").evidence).unwrap();
+            assert_ne!(ran.head, before, "with a reading around it: {held}");
+            assert_eq!(ran.head, util::git_head(&root));
+        }
     }
 
     // --- ids and creation ----------------------------------------------------------------------
@@ -9864,6 +10103,114 @@ mod tests {
     }
 
     #[test]
+    fn a_waiver_above_the_ladders_lowest_class_needs_an_expiry() {
+        let (mut home, root) = sandbox("tasks-waive-expiry-owed-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed", "Rotated"]),
+                ..NewTask::default()
+            },
+        );
+        // The boundary is the ladder's lowest class, the one `normalize_severity` asks no fact for.
+        let ladder = ladder_of(&task);
+        assert_eq!(waiver_needs_expiry(&ladder, "hygiene"), None, "the lowest class may stand without a date");
+        assert_eq!(waiver_needs_expiry(&ladder, ""), None, "no class stated, nothing owed by the flag alone");
+        assert_eq!(waiver_needs_expiry(&ladder, "EXPOSURE"), Some("hygiene".to_string()));
+        // A class above it, with no --until: refused, and the refusal names both roads out.
+        let refused = dod_waive_with(&mut task, "D1", "the sandbox is down", "", "", "gate", "")
+            .unwrap_err()
+            .message;
+        for part in ["a `gate` waiver needs --until", "deleted with nobody saying so", "Only `hygiene` may stand", "harness dod rm D1 --why"] {
+            assert!(refused.contains(part), "no {part:?} in: {refused}");
+        }
+        assert_eq!(load(&task.id).unwrap().dod[0].status, "open", "a refused waiver leaves the item open");
+        // The lowest class still stands on --why alone, and so does a waiver that names no class.
+        dod_waive_with(&mut task, "D1", "cosmetic; the owner accepted it", "", "", "hygiene", "").unwrap();
+        dod_waive(&mut task, "D2", "not this week").unwrap();
+        // With a date, the same class goes through.
+        let item = dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "").unwrap();
+        assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn a_waiver_on_a_task_above_the_lowest_class_owes_a_date_even_with_no_because() {
+        let (mut home, root) = sandbox("tasks-waive-inherit-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed"]),
+                ..NewTask::default()
+            },
+        );
+        task.severity = "exposure".to_string();
+        task.severity_evidence = "the key is in a public commit".to_string();
+        save(&mut task).unwrap();
+        // Leaving --because out does not buy a waiver without a date: the task's own class answers.
+        let refused = dod_waive(&mut task, "D1", "the sandbox is down").unwrap_err().message;
+        assert!(refused.contains("a `exposure` waiver needs --until"), "{refused}");
+        // The class is only what decides: a waiver that names none still records none, so the
+        // handoff and the brief read for it exactly as they did before.
+        let item = dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "", "").unwrap();
+        assert_eq!(item.waive_because, "", "an inherited class is not written onto the item");
+        assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
+        at(&mut home, "");
+    }
+
+    #[test]
+    fn renewing_a_waiver_is_counted_and_the_second_one_is_the_humans_call() {
+        let (mut home, root) = sandbox("tasks-waive-renew-");
+        at(&mut home, "2026-12-18T10:00:00Z");
+        let mut task = new_task(
+            &root,
+            "Rotate the leaked key",
+            NewTask {
+                dod: lines(&["Reviewed"]),
+                ..NewTask::default()
+            },
+        );
+        dod_waive_with(&mut task, "D1", "the sandbox is down", "2h", "", "gate", "").unwrap();
+        assert!(task.dod[0].waive_renewals.is_empty(), "the first waiver is no renewal");
+        // Pulling the date in is free, and is not a renewal.
+        let earlier = dod_waive_with(&mut task, "D1", "the sandbox is back tomorrow", "1h", "", "gate", "").unwrap();
+        assert!(earlier.waive_renewals.is_empty(), "an earlier date is free");
+        // The first renewal needs nobody's word and is recorded with the date it moved from.
+        let once = dod_waive_with(&mut task, "D1", "the sandbox is still down", "5h", "", "gate", "").unwrap();
+        assert_eq!(once.waive_renewals.len(), 1);
+        assert_eq!(once.waive_renewals[0].from, "2026-12-18T11:00:00Z");
+        assert_eq!(once.waive_renewals[0].to, "2026-12-18T15:00:00Z");
+        assert_eq!(once.waive_renewals[0].why, "the sandbox is still down");
+        assert_eq!(once.waive_renewals[0].by, "");
+        // The second is the human's call, and the refusal names the honest alternative.
+        let refused = dod_waive_with(&mut task, "D1", "still down", "9h", "", "gate", "")
+            .unwrap_err()
+            .message;
+        for part in ["renewed once already", "from the second time the human decides", "--said M-", "harness dod rm D1 --why"] {
+            assert!(refused.contains(part), "no {part:?} in: {refused}");
+        }
+        let stored = load(&task.id).unwrap();
+        assert_eq!(stored.dod[0].waived_until, "2026-12-18T15:00:00Z", "a refused renewal leaves the expiry alone");
+        assert_eq!(stored.dod[0].waive_renewals.len(), 1);
+        // Named, it goes through and is counted.
+        let twice = dod_waive_with(&mut task, "D1", "still down", "9h", "", "gate", "M-4").unwrap();
+        assert_eq!(twice.waive_renewals.len(), 2);
+        assert_eq!(twice.waive_renewals[1].by, "M-4");
+        assert_eq!(twice.waived_until, "2026-12-18T19:00:00Z");
+        let note = load(&task.id).unwrap().history.iter().map(|e| e.what.clone()).collect::<Vec<_>>().join(" | ");
+        assert!(note.contains("renewed twice"), "{note}");
+        let last = journal::tail(20, &["dod.waive"], "").last().cloned().expect("a dod.waive line");
+        assert_eq!(last["renewals"], 2);
+        assert_eq!(last["renewed_from"], "2026-12-18T15:00:00Z");
+        assert_eq!(last["by"], "M-4");
+        at(&mut home, "");
+    }
+
+    #[test]
     fn a_time_bounded_waiver_stores_its_expiry_control_and_class() {
         let (mut home, root) = sandbox("tasks-waive-bound-");
         at(&mut home, "2026-12-18T10:00:00Z");
@@ -9882,9 +10229,9 @@ mod tests {
         assert!(!raw.contains("waive_compensate"), "{raw}");
         assert!(!raw.contains("waive_because"), "{raw}");
         // A past expiry and an unknown class are refused.
-        let past = dod_waive_with(&mut task, "D1", "x", "2026-12-18T09:00:00Z", "", "");
+        let past = dod_waive_with(&mut task, "D1", "x", "2026-12-18T09:00:00Z", "", "", "");
         assert!(past.unwrap_err().message.contains("not in the future"));
-        let unknown = dod_waive_with(&mut task, "D1", "x", "2h", "", "urgent");
+        let unknown = dod_waive_with(&mut task, "D1", "x", "2h", "", "urgent", "");
         let message = unknown.unwrap_err().message;
         assert!(message.contains("unknown --because"), "{message}");
         assert!(message.contains("incident, exposure, gate, hygiene"), "{message}");
@@ -9896,6 +10243,7 @@ mod tests {
             "2h",
             "key rotated within 24h",
             "exposure",
+            "",
         )
         .unwrap();
         assert_eq!(item.waived_until, "2026-12-18T12:00:00Z");
@@ -9946,6 +10294,7 @@ mod tests {
             "2h",
             "key rotated within 24h",
             "exposure",
+            "",
         )
         .unwrap();
         // Before the expiry the item is waived and the task may close.
@@ -10252,6 +10601,39 @@ mod tests {
         // A run that passes whatever the work is shows no hop.
         std::fs::write(&path, text.replace(&real, &empty)).unwrap();
         assert!(chain(&task).unwrap().detail.ends_with("1, 2, 3"));
+    }
+
+    /// The answer to "may a path ask for a call chain without asking a person about dependencies":
+    /// yes, `[core] chain`, in the one table the contract protects. The chain is owed there; no
+    /// dependency line of such a path is ever put to a person.
+    #[test]
+    fn a_chain_only_path_owes_its_chain_and_asks_nobody_about_dependencies() {
+        let (home, _root) = sandbox("tasks-chain-only-");
+        let root = home.dir.path().join("orders");
+        crate::testutil::repository(&root);
+        std::fs::create_dir_all(root.join(".harness")).unwrap();
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"orders\"\n[core]\nchain = [\"report/**\"]\ndependency = [\"client\\\\.New\\\\(\"]\n",
+        )
+        .unwrap();
+        let task = new_task(&root, "Report the orders", NewTask::default());
+        let item = |task: &Task, id: &str| evaluate(&root, task, true).unwrap().into_iter().find(|item| item.id == id);
+        std::fs::create_dir_all(root.join("report")).unwrap();
+        std::fs::write(root.join("report/daily.go"), "func main() { client.New(ctx) }\n").unwrap();
+        let owed = item(&task, crate::chain::ITEM).expect("a chain is owed on a declared request path");
+        assert!(owed.status == "fail" && owed.detail.starts_with("report/daily.go is on a request path"), "{}", owed.detail);
+        // The line that would be a dependency on a core path asks nobody here.
+        assert!(item(&task, crate::core::ITEM).is_none(), "a chain-only path put a dependency line to a person");
+        handoff::checkpoint(&task, "started").unwrap();
+        append_section(
+            &task,
+            crate::chain::HEADING,
+            "Entry: GET /report, limit 2 s\n\n             | 1 | report → orders | | strong | 500 ms | 0 | fail with an error | report/daily.go:1 |\n",
+        );
+        let done = item(&task, crate::chain::ITEM).unwrap();
+        assert_eq!(done.status, "pass", "{}", done.detail);
+        assert!(item(&task, crate::core::ITEM).is_none(), "{:?}", item(&task, crate::core::ITEM));
     }
 
     #[test]

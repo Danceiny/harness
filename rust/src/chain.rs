@@ -1,9 +1,15 @@
 //! The call chain of a request, as a table a program can check (M6).
 //!
-//! A change on a request path — the `[core]` paths of the project — carries a `## Call chain` section in the
-//! handoff: one `Entry:` line with its time limit, and a row for every call that leaves the process. The table
-//! is the agent's. The arithmetic is done here: what is missing, what does not fit in the time there is, and
-//! which layers retry on top of each other, each named by its hop. A hop no run has shown is marked inferred.
+//! A change on a request path — the `[core]` paths of the project, and the paths it declares under
+//! `[core] chain` — carries a `## Call chain` section in the handoff: one `Entry:` line with its time limit,
+//! and a row for every call that leaves the process. The table is the agent's. The arithmetic is done here:
+//! what is missing, what does not fit in the time there is, and which layers retry on top of each other,
+//! each named by its hop. A hop no run has shown is marked inferred.
+//!
+//! Two things keep the chain honest end to end. A table whose hops hang off more than one caller is not one
+//! request: the break is named, never summed over as if it were a second entry. And what nobody could follow
+//! is carried in the table's own section, as `Not followed: <what> — <who knows>`; a reason nobody filled in
+//! is a finding, so a reader is never shown a chain that quietly stops where the tool stopped looking.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -83,6 +89,17 @@ impl Hop {
     }
 }
 
+/// The prefix of a line that names what nobody followed: `Not followed: <what> — <who knows>`,
+/// the reason after a dash.
+const GAPS: [&str; 2] = ["not followed:", "未跟进:"];
+
+/// Somewhere the chain stops because nobody could see further, and who can.
+#[derive(Debug, Clone)]
+struct Gap {
+    what: String,
+    reason: String,
+}
+
 /// One request: its entry, the time it has, and its hops.
 #[derive(Debug, Clone)]
 pub struct Chain {
@@ -91,6 +108,8 @@ pub struct Chain {
     hops: Vec<Hop>,
     /// `No hops: <why>`: the request never leaves the process.
     stays: bool,
+    /// What the chain does not reach into, and who knows what is there.
+    gaps: Vec<Gap>,
 }
 
 /// What a handoff's call chains come to.
@@ -101,6 +120,8 @@ pub struct Verdict {
     pub hops: usize,
     /// The hops no run has shown.
     pub inferred: Vec<String>,
+    /// What the chain says it does not reach into: what, and who knows.
+    pub gaps: Vec<(String, String)>,
 }
 
 fn open(cell: &str) -> bool {
@@ -162,12 +183,26 @@ pub fn parse(text: &str) -> Vec<Chain> {
         }
         if let Some(found) = entry.captures(line) {
             let part = |at: usize| found.get(at).map(|part| part.as_str().to_string()).unwrap_or_default();
-            chains.push(Chain { entry: part(1), limit: part(2), hops: Vec::new(), stays: false });
+            chains.push(Chain { entry: part(1), limit: part(2), hops: Vec::new(), stays: false, gaps: Vec::new() });
             continue;
         }
         if line.to_lowercase().strip_prefix("no hops:").is_some_and(|why| !open(why)) {
             if let Some(chain) = chains.last_mut() {
                 chain.stays = true;
+            }
+            continue;
+        }
+        // `Not followed: <what> — <who knows>`: where the chain stops, carried in the table's own
+        // section so that the next reader sees the hole and not a chain that looks whole.
+        let lowered = line.to_lowercase();
+        if let Some(rest) = GAPS.iter().find_map(|mark| lowered.find(mark).filter(|at| *at == 0).map(|at| &line[at + mark.len()..])) {
+            // A dash and nothing else: `file.py:21` and `unknown: who` both hold colons.
+            let (what, reason) = ["—", "--", "–"]
+                .iter()
+                .find_map(|mark| rest.split_once(mark))
+                .unwrap_or((rest, ""));
+            if let Some(chain) = chains.last_mut() {
+                chain.gaps.push(Gap { what: what.trim().trim_matches('`').to_string(), reason: reason.trim().to_string() });
             }
             continue;
         }
@@ -182,7 +217,7 @@ pub fn parse(text: &str) -> Vec<Chain> {
         let (from, to) = way.split_once('→').or_else(|| way.split_once("->")).unwrap_or((&way, ""));
         let hop = Hop { from: from.trim().to_string(), to: to.trim().to_string(), cells };
         if chains.is_empty() {
-            chains.push(Chain { entry: String::new(), limit: String::new(), hops: Vec::new(), stays: false });
+            chains.push(Chain { entry: String::new(), limit: String::new(), hops: Vec::new(), stays: false, gaps: Vec::new() });
         }
         chains.last_mut().expect("a chain").hops.push(hop);
     }
@@ -229,6 +264,30 @@ impl Chain {
             out.extend(self.hops.first().map(|hop| hop.from.as_str()));
         }
         out
+    }
+
+    /// A request has one place it starts. Hops that hang off a second one are another chain, or a hop
+    /// nobody wrote: either way the table is not the request, and the time of the two is not one sum.
+    fn whole(&self) -> Vec<String> {
+        let starts = self.starts();
+        if starts.len() < 2 {
+            return Vec::new();
+        }
+        let named: Vec<String> = starts
+            .iter()
+            .skip(1)
+            .map(|start| {
+                let first = self.hops.iter().find(|hop| &hop.from == start).map(Hop::name).unwrap_or_default();
+                format!("`{start}` ({first})")
+            })
+            .collect();
+        vec![format!(
+            "the chain breaks: `{}` starts the request, and nothing reaches {}. Add the hop that reaches {}, \
+             or give it an `Entry:` line of its own",
+            starts[0],
+            named.join(", "),
+            if named.len() == 1 { "it" } else { "each" },
+        )]
     }
 
     fn time(&self) -> Vec<String> {
@@ -340,8 +399,19 @@ impl Chain {
             out.findings.push(format!("`{}` has no hops. When it never leaves the process, write `No hops: <why>`", self.entry));
         }
         out.findings.extend(self.cells());
+        out.findings.extend(self.whole());
         out.findings.extend(self.time());
         out.findings.extend(self.retried());
+        for gap in &self.gaps {
+            if open(&gap.reason) {
+                out.findings.push(format!(
+                    "`{}` is not followed and the line does not say who knows: write \
+                     `Not followed: {} — unknown: <who knows>`, or the hop itself as a row",
+                    gap.what, gap.what
+                ));
+            }
+            out.gaps.push((gap.what.clone(), gap.reason.clone()));
+        }
         out.hops += self.hops.len();
         for hop in &self.hops {
             if open(hop.cell(7)) {
@@ -386,6 +456,10 @@ impl Chain {
         for start in self.starts() {
             out.push_str(&format!("  {start}\n"));
             below(self, start, 2, &mut vec![start.to_string()], basis, &mut out);
+        }
+        for gap in &self.gaps {
+            let reason = if open(&gap.reason) { "nobody is named".to_string() } else { gap.reason.clone() };
+            out.push_str(&format!("  ? {}  [not followed: {reason}]\n", gap.what));
         }
         out
     }
@@ -438,7 +512,7 @@ pub fn judge(task: &Task, files: &[String]) -> (&'static str, String) {
         return (
             "fail",
             format!(
-                "{touched} is on a request path of this project (`[core]`). Add `{HEADING}` to the handoff: \
+                "{touched} is on a request path of this project (`[core] path` or `[core] chain`). Add `{HEADING}` to the handoff: \
                  `Entry: <the request>, limit 3 s`, then `| {} |` with a row for every call that leaves the process \
                  (`harness playbook call-chain`)",
                 COLUMNS.join(" | ")
@@ -456,7 +530,15 @@ pub fn judge(task: &Task, files: &[String]) -> (&'static str, String) {
         0 => String::new(),
         _ => format!("; inferred, no run shows them: {}", verdict.inferred.join(", ")),
     };
-    ("pass", format!("{} hop(s) for {touched}{inferred}", verdict.hops))
+    // A chain that stops somewhere says so on the line that passes it, so the hole travels with the verdict.
+    let gaps = match verdict.gaps.len() {
+        0 => String::new(),
+        _ => format!(
+            "; not followed: {}",
+            verdict.gaps.iter().map(|(what, who)| format!("{what} ({who})")).collect::<Vec<_>>().join(", ")
+        ),
+    };
+    ("pass", format!("{} hop(s) for {touched}{inferred}{gaps}", verdict.hops))
 }
 
 /// `harness chain`: the graph of the handoff's table, and what is wrong with it. `None` without a table.
@@ -477,32 +559,158 @@ pub fn render(task: &Task) -> Option<(String, bool)> {
     Some((out.trim_end().to_string(), verdict.findings.is_empty()))
 }
 
+/// What the code says about a dependency: whether a failure of it ends the request. The criterion is
+/// written in one place so the draft and the comparison answer it the same way.
+///
+/// **Weak** is decidable, not a judgement: somewhere on the way from the entry to the call, the code
+/// catches a failure of it and goes on — a `try` whose handler does not raise again, or
+/// `with suppress(…)`. **Strong** is the absence of that: nothing on the way answers the failure, so it
+/// becomes the request's. A guard at the caller counts, which is why strength belongs to the way through
+/// the code and not to the call on its own.
+///
+/// There is a third answer, and giving it is the point. A handler that names only the project's own
+/// error class catches a failure the code raised itself; whether the hop's own failure ever reaches it
+/// is not readable from the text. That hop is neither weak nor strong here: the cell says `unknown`
+/// and names the handler, for a person to settle.
+fn strength(call: &crate::chain_python::Call) -> String {
+    match &call.weak {
+        Some(guard) if guard.catches => "weak".to_string(),
+        Some(guard) => format!("unknown: `{}` at {}:{} catches only what it names", guard.handler, guard.file, guard.line),
+        None => "strong".to_string(),
+    }
+}
+
 /// `harness chain --from <file.py>:<function>`: the table as far as the code shows it.
 pub fn draft(root: &Path, from: &str) -> crate::util::Result<String> {
-    let Some((file, function)) = from.rsplit_once(':').filter(|(file, name)| file.ends_with(".py") && !name.is_empty()) else {
-        crate::bail!("--from takes `<file.py>:<function>`: only Python can be read so far. For another language write the table by hand (`harness playbook call-chain`)");
-    };
-    let found = crate::chain_python::follow(root, file, function)?;
+    let (found, function) = read_code(root, from)?;
     let service = root.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "service".to_string());
     let mut out = format!(
-        "A draft, read from the code; no request was seen. Check it, fill the empty cells and put it in the handoff.\n\n\
+        "A draft, read from the code; no request was seen. Check it, fill the empty cells and put it in the handoff.\n\
+         Strength is read from the code: `weak` where something on the way catches a failure of the hop and goes on, \
+         `strong` where nothing does.\n\n\
          {HEADING}\n\nEntry: {function}, limit <how long the caller waits>\n\n| {} |\n|{}\n",
         COLUMNS.join(" | "),
         "---|".repeat(COLUMNS.len())
     );
     for (at, call) in found.calls.iter().enumerate() {
-        out.push_str(&format!("| {} | {service} → {} | | | {} | unknown: not visible at the call | | {}:{}{} |\n", at + 1, call.to, call.timeout, call.file, call.line, if call.guessed { " (reached by a method's name alone)" } else { "" }));
+        out.push_str(&format!(
+            "| {} | {service} → {} | | {} | {} | unknown: not visible at the call | | {}:{}{} |\n",
+            at + 1,
+            call.to,
+            strength(call),
+            call.timeout,
+            call.file,
+            call.line,
+            if call.guessed { " (reached by a method's name alone)" } else { "" }
+        ));
     }
     if found.calls.is_empty() {
         out.push_str("\nNo call that leaves the process was recognized.\n");
     }
+    let weak: Vec<String> = found
+        .calls
+        .iter()
+        .enumerate()
+        .filter_map(|(at, call)| {
+            call.weak
+                .as_ref()
+                .filter(|guard| guard.catches)
+                .map(|guard| format!("- hop {}: `{}` at {}:{}", at + 1, guard.handler, guard.file, guard.line))
+        })
+        .collect();
+    if !weak.is_empty() {
+        out.push_str("\nWeak because the code answers their failure, and the request goes on:\n");
+        out.push_str(&format!("{}\n", weak.join("\n")));
+    }
+    // What the reader could not follow goes into the section in the form the gate reads, so that
+    // copying the table into the handoff carries the holes with it instead of losing them.
     if !found.unknown.is_empty() {
-        out.push_str("\nUnknown, not followed. Each may be a hop:\n");
+        out.push_str("\nNot followed. Each may be a hop; say who knows, or write it as a row:\n");
         for call in &found.unknown {
-            out.push_str(&format!("- {} ({}:{})\n", call.to, call.file, call.line));
+            out.push_str(&format!("Not followed: {} ({}:{}) — unknown: <who knows>\n", call.to, call.file, call.line));
         }
     }
     Ok(out.trim_end().to_string())
+}
+
+fn read_code(root: &Path, from: &str) -> crate::util::Result<(crate::chain_python::Found, String)> {
+    let Some((file, function)) = from.rsplit_once(':').filter(|(file, name)| file.ends_with(".py") && !name.is_empty()) else {
+        crate::bail!("`<file.py>:<function>` is what this takes: only Python can be read so far. For another language write the table by hand (`harness playbook call-chain`)");
+    };
+    Ok((crate::chain_python::follow(root, file, function)?, function.to_string()))
+}
+
+/// `harness chain --against <file.py>:<function>`: what the code says that the handoff's table does not.
+/// The table stays the agent's; this says where the two disagree, each disagreement naming its place in
+/// the code, so that "strong" and "weak" are answerable and a hop nobody wrote is not silence.
+pub fn against(task: &Task, root: &Path, from: &str) -> crate::util::Result<(String, bool)> {
+    let (found, function) = read_code(root, from)?;
+    let chains = chains(task);
+    if chains.is_empty() {
+        crate::bail!("the handoff of {} has no `{HEADING}`. `harness chain --from {from}` drafts one from the code", task.id);
+    }
+    let out = disagreements(&chains, &found, &function);
+    let right = out.is_empty();
+    let head = format!(
+        "{} call(s) that leave the process and {} place(s) nobody could follow, read from `{from}`.",
+        found.calls.len(),
+        found.unknown.len()
+    );
+    let body = if right {
+        "The table does not disagree with the code.".to_string()
+    } else {
+        format!("The code and the table disagree:\n{}", out.iter().map(|line| format!("- {line}")).collect::<Vec<_>>().join("\n"))
+    };
+    Ok((format!("{head}\n\n{body}"), right))
+}
+
+/// Where the written table and the code do not say the same thing: a hop only the code has, a
+/// strength the code contradicts, a place nobody could follow that the table does not carry.
+fn disagreements(chains: &[Chain], found: &crate::chain_python::Found, function: &str) -> Vec<String> {
+    let hops: Vec<&Hop> = chains.iter().flat_map(|chain| chain.hops.iter()).collect();
+    // A row is about a call when the row's callee names what the code reaches, or the other way round.
+    let row = |to: &str| {
+        hops.iter().find(|hop| {
+            let (hop_to, to) = (hop.to.to_lowercase(), to.to_lowercase());
+            !hop_to.is_empty() && (hop_to.contains(&to) || to.contains(&hop_to))
+        })
+    };
+    let mut out = Vec::new();
+    for call in &found.calls {
+        match row(&call.to) {
+            None => out.push(format!("{} ({}:{}) is in the code and in no row of the table", call.to, call.file, call.line)),
+            Some(hop) => {
+                let said = hop.cell(3).to_lowercase();
+                let said = match said.as_str() {
+                    "强" => "strong".to_string(),
+                    "弱" => "weak".to_string(),
+                    other => other.to_string(),
+                };
+                // Only where the code answers: a guard that may not catch this failure settles nothing.
+                match (said.as_str(), call.weak.as_ref().filter(|guard| guard.catches)) {
+                    ("strong", Some(guard)) => out.push(format!(
+                        "{} says strong, and `{}` at {}:{} answers its failure: the request goes on without it",
+                        hop.name(), guard.handler, guard.file, guard.line
+                    )),
+                    ("weak", None) if call.weak.is_none() => out.push(format!(
+                        "{} says weak, and nothing on the way from `{function}` catches its failure ({}:{}): say where the request goes on without it",
+                        hop.name(), call.file, call.line
+                    )),
+                    _ => {}
+                }
+            }
+        }
+    }
+    let carried: Vec<(String, String)> = chains.iter().flat_map(|chain| chain.gaps.iter().map(|gap| (gap.what.clone(), gap.reason.clone()))).collect();
+    for call in &found.unknown {
+        if !carried.iter().any(|(what, _)| what.contains(&call.to) || call.to.contains(what.as_str())) {
+            out.push(format!(
+                "{} ({}:{}) could not be followed, and the table does not carry it: write `Not followed: {} — unknown: <who knows>`",
+                call.to, call.file, call.line, call.to
+            ));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -584,6 +792,77 @@ mod tests {
         let none = check(&parse("## Call chain\nEntry: GET /health\n"), &|_| Ok(true)).findings;
         assert!(none.len() == 2 && none[0].contains("states no limit") && none[1].contains("has no hops"), "{none:?}");
         assert_eq!(check(&parse("## Call chain\nEntry: GET /health, limit 1 s\nNo hops: it reads a constant\n"), &|_| Ok(true)), Verdict::default());
+    }
+
+    #[test]
+    fn a_table_that_hangs_off_two_callers_is_not_one_request() {
+        let found = verdict("9 s", &[
+            "| 1 | api → pricing | | strong | 1 s | 0 | fail | E-1 |",
+            "| 2 | billing → ledger | | strong | 1 s | 0 | fail | E-1 |",
+        ]).findings;
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].starts_with("the chain breaks: `api` starts the request, and nothing reaches `billing` (hop 2 (billing → ledger))"),
+            "{found:?}"
+        );
+        // The hop that joins them makes it one request again.
+        assert!(verdict("9 s", &[
+            "| 1 | api → pricing | | strong | 1 s | 0 | fail | E-1 |",
+            "| 2 | api → billing | | strong | 1 s | 0 | fail | E-1 |",
+            "| 3 | billing → ledger | | strong | 1 s | 0 | fail | E-1 |",
+        ]).findings.is_empty());
+    }
+
+    #[test]
+    fn where_the_chain_stops_is_carried_in_the_table_and_named() {
+        let of = |line: &str| {
+            let text = format!("{HEADING}\nEntry: POST /orders, limit 3 s\n| 1 | api → pricing | | strong | 1 s | 0 | fail | E-1 |\n{line}\n");
+            let chains = parse(&text);
+            (check(&chains, &|_| Ok(true)), chains)
+        };
+        // Nobody named: the hole is a finding, not a silence.
+        let (bare, _) = of("Not followed: notify.send (shop/orders.py:21)");
+        assert_eq!(bare.findings.len(), 1, "{:?}", bare.findings);
+        assert!(bare.findings[0].starts_with("`notify.send (shop/orders.py:21)` is not followed and the line does not say who knows"), "{:?}", bare.findings);
+        // Somebody named: it passes, and it travels with the verdict and the graph.
+        let (told, chains) = of("Not followed: notify.send — unknown: ask the notifications team");
+        assert!(told.findings.is_empty(), "{:?}", told.findings);
+        assert_eq!(told.gaps, [("notify.send".to_string(), "unknown: ask the notifications team".to_string())]);
+        assert!(chains[0].draw(&|_| Ok(true)).contains("? notify.send  [not followed: unknown: ask the notifications team]"));
+    }
+
+    #[test]
+    fn the_code_contradicts_a_strength_the_table_states() {
+        use crate::chain_python::{Call, Found, Guard};
+        let call = |to: &str, weak: Option<&str>| Call {
+            to: to.to_string(),
+            timeout: "1 s".to_string(),
+            file: "shop/orders.py".to_string(),
+            line: 7,
+            guessed: false,
+            weak: weak.map(|handler| Guard { handler: handler.to_string(), file: "shop/orders.py".to_string(), line: 11, catches: true }),
+        };
+        let table = format!(
+            "{HEADING}\nEntry: POST /orders, limit 3 s\n             | 1 | api → pricing | | strong | 1 s | 0 | fail | E-1 |\n             | 2 | api → loyalty | | weak | 1 s | 0 | leave the points out | E-1 |\n"
+        );
+        let chains = parse(&table);
+        // What the code says of each, against what the table says.
+        let found = Found {
+            calls: vec![call("pricing", Some("except TimeoutError:")), call("loyalty", None), call("stock", None)],
+            unknown: vec![call("notify.send", None)],
+        };
+        let said = disagreements(&chains, &found, "create_order");
+        assert_eq!(said, [
+            "hop 1 (api → pricing) says strong, and `except TimeoutError:` at shop/orders.py:11 answers its failure: the request goes on without it",
+            "hop 2 (api → loyalty) says weak, and nothing on the way from `create_order` catches its failure (shop/orders.py:7): say where the request goes on without it",
+            "stock (shop/orders.py:7) is in the code and in no row of the table",
+            "notify.send (shop/orders.py:7) could not be followed, and the table does not carry it: write `Not followed: notify.send — unknown: <who knows>`",
+        ]);
+        // A table that agrees, and that carries the hole, disagrees with nothing.
+        let agrees = parse(&format!(
+            "{HEADING}\nEntry: POST /orders, limit 3 s\n             | 1 | api → pricing | | weak | 1 s | 0 | no price shown | E-1 |\n             | 2 | api → loyalty | | strong | 1 s | 0 | fail | E-1 |\n             | 3 | api → stock | | strong | 1 s | 0 | fail | E-1 |\n             Not followed: notify.send — unknown: ask the notifications team\n"
+        ));
+        assert!(disagreements(&agrees, &found, "create_order").is_empty());
     }
 
     #[test]

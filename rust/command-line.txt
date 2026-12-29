@@ -39,7 +39,7 @@ bet settle	--held --missed --saw --unclear
 board	--json --team
 bootstrap	--boundaries --environments --linters --write
 brief	--mode --resume --source
-chain	--from
+chain	--against --from
 channel	
 checkpoint	--message --next --sync --task -m -t
 clock	--task -t
@@ -48,8 +48,8 @@ comments apply	--task -t
 comments keep	--because --task -t
 comments replace	--bad --because --check --good --task -t
 comments report	--json --task -t
-comments scan	--changed
-comments score	--json
+comments scan	--all --changed
+comments score	--json --misses
 correct	--bad --check --good --lesson --promote
 decision	
 decision record	--action --command --evidence --exit --note --verdict
@@ -58,13 +58,13 @@ decision show
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 doctor	
 dod	
-dod add	--check --on --signer --task --when -t
+dod add	--check --from --on --signer --task --when -t
 dod attest	--evidence --quote --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
 dod review	--against --extract --file --task -t
 dod rm	--task --why -t
-dod waive	--because --compensate --task --until --why -t
+dod waive	--because --compensate --said --task --until --why -t
 done	--ekb-strict --no-sync --summary --task -m -t
 drive	--max-iterations --quiet --role --task --time-limit -q -r -t
 economics	
@@ -90,7 +90,7 @@ evidence list	--all --json --limit --task -t
 evidence mirror	--flush --json --to --verify
 evidence show	--json --log
 evolve	
-evolve keep	--bad --baseline --check --domain --good --kind --quiet --run --scope --stack
+evolve keep	--bad --baseline --check --domain --good --kind --no-quiet --quiet --run --scope --stack
 evolve list	--kind
 evolve order	
 evolve queue	--all --explore --json --manual --no-explore --note --slots --timing
@@ -104,6 +104,11 @@ exchange join	--as --from
 exchange leave	
 exchange list	
 exchange sync	
+followup	
+followup request	
+followup serve	
+followup stream	
+followup tick	
 formal	
 formal check	
 formal init	
@@ -156,8 +161,14 @@ loopx show
 loopx status	--task -t
 loopx unbind	
 loopx version-ok	
+mcp	
+mcp serve	
 memory	
 memory add	--everywhere --from --name --type
+memory auto	
+memory candidates	
+memory confirm	--from
+memory drop	
 memory list	--all --type -a
 memory rm	
 memory search	--limit
@@ -171,6 +182,13 @@ packs list	--dir --json
 packs new	--dir --extends --kind --org --scope --title --when
 packs show	--dir --json
 packs sync	--offline --remote --rev
+peer	
+peer join	--at
+peer list	
+peer pair	
+peer remove	
+peer serve	
+peer sync	--at
 playbook	
 playbook add	--file --title --when
 playbook rm	
@@ -205,7 +223,7 @@ rsi adopt	--baseline --json --manifest --require-independent-store --reverify --
 rsi check	--manifest
 rsi compare	--bins --dry-run --json --only --out --plan
 rsi pr	--manifest --out
-rsi reverify	--fold --json --manifest --out --repeats --rsi --spec --target-dir
+rsi reverify	--candidate-bin --fold --json --manifest --out --repeats --rsi --spec --target-dir
 rsi rollback	--manifest
 rsi sample	
 rsi seeds	--blind --dir --json --only --repo --report --split --target-dir --verify

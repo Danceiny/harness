@@ -80,10 +80,16 @@ uses `harness.rsi.candidate/v1` and binds everything a reviewer needs to reprodu
     "allowed_paths": ["src/calc.rs", "docs/**"],
     "rollback": "how to undo this candidate (e.g. `git revert --no-edit <candidate_sha>`)",
     "worktree": "path to the independent worktree (relative to the manifest directory, or absolute)",
-    "round": {"id": "round-1", "sha256": "<sha256 of the round descriptor bytes at base>"}
+    "round": {"id": "round-1", "sha256": "<sha256 of the round descriptor bytes at base>"},
+    "expected_changes": ["setup/whoami", "tasks-v1/*"]
   }
 }
 ```
+
+`source.expected_changes` (optional; empty by default) names the golden-corpus cases the candidate
+means to change — case ids or globs (`*` matches within a segment, `**` spans directories). It is
+checked by `harness rsi reverify` against the base commit's corpus; a changed case not named, a
+named case that did not change, or a name that matches no case is a rejection.
 
 The **round descriptor** (`harness.rsi.round/v1`, default `.harness/rsi/round.json`, read from
 the `base_sha` commit — never from the candidate's copy) names the paths a candidate may not touch
@@ -176,6 +182,7 @@ other than the candidate author** controls the frozen holdout tasks, the grader,
 | `harness rsi reverify <dir> --spec <holdout.json> --repeats <n>` | Override the paired repeat count; fewer repeats than the spec's `min_repeats` yields insufficient evidence |
 | `harness rsi reverify <dir> --spec <holdout.json> --fold <id>` | Run one named fold instead of the next in rotation |
 | `harness rsi reverify <dir> --spec <holdout.json> --rsi <path> --target-dir <path>` | Point at the verifier's `rsi/` catalog (hidden seeds) and the cargo target dir for the arm builds |
+| `harness rsi reverify <dir> --spec <holdout.json> --candidate-bin <path>` | Replay the base commit's golden corpus against this external binary instead of the candidate binary built from the tree (the holdout checks still run on the built binaries) |
 | `harness rsi reverify <dir> --spec <holdout.json> --json` | Print the full verifier report as JSON |
 | `harness rsi adopt <dir> --reverify <report.json>` | File the owner-decision ask only if that report accepts this exact candidate |
 
@@ -207,6 +214,29 @@ record the verifier reads; a demonstration that moved the base branch is a reaso
 Otherwise: fewer repeats than `min_repeats`, or flipped points, is `insufficient-evidence`;
 `mean_delta >= min_gain` is `accept`; anything less is `reject`. The verdict lists its reasons and
 evidence ids.
+
+**Golden corpus.** A change to harness's own source is also replayed against the golden corpus at
+the base commit: `rust/tests/golden/` (`cases/` and `expected/`, both sides' decided differences
+included) is exported from `source.base_sha` with `git archive` — never read from the candidate's
+tree, which may not touch `rust/tests/**` anyway — and every case runs against the candidate binary
+(or the one named with `--candidate-bin`) once per candidate, not once per repeat. What changed is
+compared with `source.expected_changes` and recorded under `golden` in the report:
+
+| Requirement | Refusal or verdict when it is not met |
+|---|---|
+| A changed case is declared in `source.expected_changes` | `reject`: `N case(s) changed without being declared in source.expected_changes: <ids>` |
+| A declared case (or glob) actually changed | `reject`: `N declared case(s) did not change: <ids>` |
+| Every declared id or glob matches a case | `reject`: `N declared case(s) match no case in the base corpus: <ids>` |
+| Every case ran | `insufficient-evidence`: `N case(s) did not run, so the corpus covers M/N: <ids>` (never accept) |
+| The base commit holds a corpus | no corpus at base: recorded as `not-applicable`, and any declaration is a reject |
+
+`golden` carries the counts — `same`, `declared_changed`, `undeclared_changed`,
+`declared_unchanged`, `not_run`, `total` — the id lists (`undeclared`, `unchanged_declared`,
+`unknown_declared`, `missing`), the candidate binary's `binary_sha256`, `seconds` and `decision`
+(`pass`, `reject`, `inconclusive` or `not-applicable`). A corpus rejection overrides the measured
+verdict; a missing case makes an otherwise accepting verdict `insufficient-evidence`; a pass leaves
+the measured decision as it was. The proposer summary carries the counts and the step's decision, not
+the id lists.
 
 **Parties.** The report records `parties.author` (the manifest's `host`, i.e. who proposed the
 candidate) and `parties.verifier` (the engineer id of the harness home the verification ran in).

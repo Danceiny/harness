@@ -110,6 +110,11 @@ impl Home {
     pub fn set_more(&mut self, key: &str, value: &str) {
         self._env.set_more(key, value);
     }
+
+    /// The lock on the environment, which the machine holds.
+    pub fn env(&self) -> &Env {
+        &self._env
+    }
 }
 
 /// The home of engineer `name` on the machine whose machine home is `machine`.
@@ -119,6 +124,43 @@ pub fn engineer_dir(machine: &Path, name: &str) -> std::path::PathBuf {
 
 pub fn git(dir: &Path, args: &[&str]) {
     util::capture(&util::strings(args), dir, util::GIT_TIMEOUT, &[]);
+}
+
+/// What this process asks of git in `place` while `work` runs, by git's own record of its starts: the words behind
+/// `-C <directory>`. The caller holds the lock on the environment.
+pub fn asked_of_git(_held: &Env, place: &Path, work: impl FnOnce()) -> Vec<String> {
+    let traces = util::TempDir::new("harness-traces-").expect("a scratch directory");
+    std::env::set_var("GIT_TRACE2_EVENT", traces.path());
+    work();
+    std::env::remove_var("GIT_TRACE2_EVENT");
+    let mut asked = Vec::new();
+    for file in std::fs::read_dir(traces.path()).expect("the traces") {
+        for line in std::fs::read_to_string(file.expect("a trace").path())
+            .expect("a trace")
+            .lines()
+        {
+            // Other tests may start git beside this one, and theirs may still be writing. Git starts itself too.
+            let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+                continue;
+            };
+            let argv: Vec<&str> = event["argv"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|word| word.as_str())
+                .collect();
+            let ours = argv.get(1) == Some(&"-C")
+                && util::realpath(Path::new(argv[2])).starts_with(util::realpath(place));
+            if event["event"] == "start"
+                && ours
+                && !event["sid"].as_str().unwrap_or_default().contains('/')
+            {
+                asked.push((event["time"].to_string(), argv[3..].join(" ")));
+            }
+        }
+    }
+    asked.sort();
+    asked.into_iter().map(|(_, words)| words).collect()
 }
 
 /// A git repository at `path`, with one empty commit on `main`.

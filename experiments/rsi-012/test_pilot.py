@@ -9,6 +9,7 @@ Python 3 standard library only. Nothing here touches a real `~/.harness` or real
 """
 import argparse
 import copy
+import fcntl
 import hashlib
 import json
 import os
@@ -17,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -330,6 +332,44 @@ def test_configuration_cost_and_market_todo(tmp):
 # replay tests (real binary)
 # ------------------------------------------------------------------------------------------
 
+def test_build_directory_copy_waits_for_cargo(tmp):
+    """The copy of the repository's build directory takes the lock cargo takes, or refuses.
+
+    The gate runs its parts several at a time and one of them runs cargo, which writes this
+    directory. A copy taken while it is written is neither tree and says nothing about it; what
+    comes out is a verifier verdict that reads as a finding about the candidate. So: held lock,
+    the copy waits and then refuses with the condition named; free lock, it copies.
+    """
+    root = os.path.join(tmp, "build-copy")
+    source = pathlib.Path(root) / "target"
+    (source / "debug").mkdir(parents=True)
+    lock = source / "debug" / ".cargo-lock"
+    lock.write_text("", encoding="utf-8")
+    write(str(source / "debug" / "harness"), "a binary, for the purpose of this test")
+
+    fd = os.open(str(lock), os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        started = time.time()
+        try:
+            pilot.copy_build_directory(source, pathlib.Path(root) / "held", seconds=1.0, poll=0.05)
+            raise AssertionError("the copy was taken while cargo held the lock")
+        except pilot.PilotError as exc:
+            said = str(exc)
+        waited = time.time() - started
+        assert ".cargo-lock" in said and "neither" in said, said
+        assert waited >= 1.0, "it refused after %.2fs without waiting out its deadline" % waited
+        assert not (pathlib.Path(root) / "held").exists(), "it refused and still left a copy behind"
+    finally:
+        os.close(fd)
+
+    # The lock is free now: the same call copies.
+    note = pilot.copy_build_directory(source, pathlib.Path(root) / "free", seconds=1.0, poll=0.05)
+    copied = pathlib.Path(root) / "free" / "debug" / "harness"
+    assert copied.is_file() and "under the lock" in note, note
+    return "a held build-directory lock makes the copy wait and then refuse; a free one lets it copy"
+
+
 def test_replay_end_to_end(report, report_path, stdout, out):
     assert "rsi012-pilot-ok" in stdout, stdout
     pilot.verify_report(report)
@@ -486,6 +526,8 @@ def main(argv=None):
         results.append(("test_request_binding_and_ledger", test_request_binding_and_ledger(tmp)))
         results.append(("test_freeze_and_decision_rule", test_freeze_and_decision_rule(tmp)))
         results.append(("test_configuration_cost_and_market_todo", test_configuration_cost_and_market_todo(tmp)))
+        results.append(("test_build_directory_copy_waits_for_cargo",
+                        test_build_directory_copy_waits_for_cargo(tmp)))
         if not args.skip_replay:
             replay_root = os.path.join(tmp, "replay")
             replay_out = os.path.join(tmp, "replay-out")

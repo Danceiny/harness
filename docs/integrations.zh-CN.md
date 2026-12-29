@@ -58,7 +58,9 @@ hook **默认放行**：畸形输入、未知事件或 harness 内部崩溃永�
 
 在会把提示词钩子输出交给助手的宿主里，部分中英文质疑（如“怎么还会覆盖原有记录？”）会触发核实提示。助手应核对前提，说明依据和影响。若有错误，在已授权范围内修复并验证。反问本身不构成授权。引用行和围栏代码块中的示例不触发这条提示。
 
-助手把已确认的反馈归到当前任务（`--kind feedback --scope task --note`）后，后续提示和简报会带上最近一条任务备注的摘要。同一任务后续归类为变更、决定或停止时，旧提示失效。普通提问无需这样记录。
+将已确认的纠偏归到当前任务（`--kind feedback --scope task --note`）后，可用 `harness dod add "保留原有记录" --from M-1 --check "go test ./store"` 绑定回归检查。助手应在已有授权内单独选取能检出旧错误的命令。备注中的文字不会被执行。
+
+提示和简报展示最近三条有效纠偏。提议、询问、重新分类都不能撤销约束。撤销时由用户单独发送“撤销 M-1”或“withdraw M-1”，再归为同一任务的决定或变更。对应的检查随后跳过。每次主动验收会重跑仍有效的关联检查。停止钩子只读回执，不执行命令。宿主传递末次答复时，纠偏任务的验证声明应在同一行引用本任务的成功回执。绑定了检查时，每条关联命令都要有最新通过记录。检查是否覆盖真实需求仍需独立核对。
 
 在 user 或 local 范围写入的 hook 用绝对路径启动写它的二进制，绝不使用 PATH 上碰巧排在前面的 `harness`：Agent 工具的 PATH 经常不是你的 shell 的。工具拿到的 skill 是 harness 用编译进二进制的 skill 写出的文件；它以 harness 的标记结尾，所以下一个 harness 会替换它，别人写的文件永不被触碰。
 
@@ -66,7 +68,7 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 ## Claude Code — `enforced`
 
-**安装**（user 范围）：七个 hook 合并进 `~/.claude/settings.json`，约定写进 `~/.claude/CLAUDE.md` 的标记块，skill 放在 `~/.claude/skills/harness`。
+**安装**（user 范围）：八个 hook 合并进 `~/.claude/settings.json`（七个内核事件加上 `PostToolUseFailure`：工具调用失败时记录命令摘要，并可能追加一条路线检查点提示），约定写进 `~/.claude/CLAUDE.md` 的标记块，skill 放在 `~/.claude/skills/harness`。
 
 **或者作为插件**，带来同样的 hook 和 skill：
 
@@ -171,6 +173,22 @@ harness drive          # runs the agent on the task in hand until the Definition
 ```
 
 harness 只为 `claude` 和 `codex` 自带 runner。其他工具请从该工具自己的文档取无头调用方式——它因工具和版本而异，harness 不猜。ZCode 能加载 Claude 格式的插件，可能因此带来 hook——那条路径是 `experimental`：还没人端到端验证过。
+
+## 通过 MCP 使用记忆
+
+`harness mcp serve` 内置在二进制里，给支持 MCP、但没有 hook 的工具用。它提供三个工具：`harness_brief`、
+`harness_search` 和 `harness_remember`。最后一个添加一条[候选](concepts.zh-CN.md)，前提是人类已经开启，
+而且用这种方式把同一件事说两遍不会让它被确认。它不确认、不审批，也不改任何设置。调不调用由模型决定，
+所以这里没有任何强制。
+
+harness 不会替你注册。大多数工具在 MCP 设置里接受这样一项：
+
+```json
+{"mcpServers": {"harness": {"command": "harness", "args": ["mcp", "serve"]}}}
+```
+
+如果工具在项目目录之外启动服务，由模型传 `directory`。已通过二进制和官方 Python 客户端库（`mcp` 1.30.0）
+测试。**没有在任何真实的 agent 工具里运行过。**
 
 ## 本地 MCP 服务器（A4）
 

@@ -32,6 +32,10 @@ const SCHEMA: &str = "harness.exchange/v1";
 const LIMIT: Duration = Duration::from_secs(120);
 /// How often a push is tried again after another machine was first.
 const TRIES: usize = 5;
+/// How long the checkout is waited for. A sync calls git a dozen times, and others may be in line already.
+const PATIENCE: Duration = Duration::from_secs(600);
+// One call that hangs is given up by whoever made it, before anybody gives up on them.
+const _: () = assert!(PATIENCE.as_secs() > LIMIT.as_secs());
 /// The longest text taken in from another machine: a playbook's.
 const LONGEST: usize = methods::LONGEST;
 
@@ -215,7 +219,9 @@ fn git(at: &Path, args: &[&str]) -> std::result::Result<String, String> {
     let mut argv = vec!["env"];
     argv.extend(env.iter().flat_map(|name| ["-u", name]));
     let (dir, tree) = (format!("--git-dir={}", at.join(".git").display()), format!("--work-tree={}", at.display()));
-    argv.extend(["git", dir.as_str(), tree.as_str()]);
+    let program = util::git_program();
+    let program = program.to_string_lossy();
+    argv.extend([&*program, dir.as_str(), tree.as_str()]);
     let quiet = ["-c", "core.hooksPath=/dev/null", "-c", "core.symlinks=false", "-c", "commit.gpgsign=false"];
     let env = [("GIT_TERMINAL_PROMPT", "0"), ("GIT_ALLOW_PROTOCOL", "file:git:http:https:ssh")];
     let env = env.map(|(key, value)| (key.to_string(), value.to_string()));
@@ -227,25 +233,47 @@ fn failed(what: &str, error: String) -> HarnessError {
     HarnessError::new(format!("{what}: {error}"))
 }
 
+/// The checkout while this process alone works in it. Git needs it for as long as the network takes, so it has a
+/// lock of its own, taken before the state file's where both are needed. The state file's is never held while git
+/// runs: whoever passes something on, or takes it back, needs that one now.
+struct Checkout {
+    at: PathBuf,
+    _lock: util::LockGuard,
+}
+
+/// Wait until nobody else works in it. They may take minutes, and that is no reason to fail.
+fn alone(at: PathBuf, patience: Duration) -> Result<Checkout> {
+    let mut lock = util::locked_within(&at, Duration::ZERO)?;
+    if lock.is_none() {
+        eprintln!("waiting for another harness process that works in {}", at.display());
+        lock = util::locked_within(&at, patience)?;
+    }
+    match lock {
+        Some(lock) => Ok(Checkout { at, _lock: lock }),
+        None => bail!("another harness process has kept {}.lock for {}s", at.display(), patience.as_secs()),
+    }
+}
+
 /// The checkout as the repository is now. Nothing in it is anybody's work: what this engineer gives and
 /// holds is in their home.
-fn refresh(at: PathBuf, repository: &str) -> Result<PathBuf> {
-    if std::fs::symlink_metadata(&at).is_ok_and(|meta| !meta.is_dir()) {
+fn refresh(checkout: &Checkout, repository: &str) -> Result<()> {
+    let at = &checkout.at;
+    if std::fs::symlink_metadata(at).is_ok_and(|meta| !meta.is_dir()) {
         bail!("{} is not a directory", at.display());
     }
     if !at.join(".git").is_dir() {
-        std::fs::create_dir_all(&at)?;
-        git(&at, &["init", "-q", "-b", BRANCH]).map_err(|error| failed("git init", error))?;
+        std::fs::create_dir_all(at)?;
+        git(at, &["init", "-q", "-b", BRANCH]).map_err(|error| failed("git init", error))?;
     }
-    git(&at, &["clean", "-ffdxq"]).map_err(|error| failed("git clean", error))?;
+    git(at, &["clean", "-ffdxq"]).map_err(|error| failed("git clean", error))?;
     let refs = format!("+refs/heads/{BRANCH}:refs/remotes/origin/{BRANCH}");
-    let known = git(&at, &["ls-remote", "--heads", "--", repository, BRANCH]).map_err(|error| failed(repository, error))?;
+    let known = git(at, &["ls-remote", "--heads", "--", repository, BRANCH]).map_err(|error| failed(repository, error))?;
     if known.trim().is_empty() {
-        return Ok(at); // nobody has written yet
+        return Ok(()); // nobody has written yet
     }
-    git(&at, &["fetch", "-q", "--no-tags", "--", repository, &refs]).map_err(|error| failed(repository, error))?;
-    git(&at, &["checkout", "-q", "-f", "-B", BRANCH, &format!("refs/remotes/origin/{BRANCH}")]).map_err(|error| failed("git checkout", error))?;
-    Ok(at)
+    git(at, &["fetch", "-q", "--no-tags", "--", repository, &refs]).map_err(|error| failed(repository, error))?;
+    git(at, &["checkout", "-q", "-f", "-B", BRANCH, &format!("refs/remotes/origin/{BRANCH}")]).map_err(|error| failed("git checkout", error))?;
+    Ok(())
 }
 
 /// Everybody else in the checkout. A directory that cannot be read is left out, with why.
@@ -590,8 +618,9 @@ pub(crate) fn offered(reference: &str) -> Result<Given> {
 
 /// Install what `reference` names into `roots`, on the human's word.
 pub(crate) fn accept(reference: &str, roots: &[PathBuf], by: &str) -> Result<Vec<String>> {
-    let _guard = util::locked(&state_path(), util::LOCK_TIMEOUT)?;
+    let _checkout = alone(checkout(), PATIENCE)?;
     let given = offered(reference)?;
+    let _guard = util::locked(&state_path(), util::LOCK_TIMEOUT)?;
     let from = reference.trim_start_matches('@').split('/').next().unwrap_or("").to_string();
     let mut state = state()?;
     let at = state.held.iter().position(|held| held.kind == Kind::Skill && held.from == from && held.name == given.name);
@@ -646,16 +675,19 @@ pub fn join(repository: &str, name: &str, by: &str) -> Result<Vec<String>> {
     let local = paths::expand_user(repository);
     let repository = if !repository.contains("://") && local.exists() { util::realpath(&local).display().to_string() } else { repository.to_string() };
     {
-        let _guard = util::locked(&state_path(), util::LOCK_TIMEOUT)?;
-        let mut state = state()?;
-        if !state.repository.is_empty() && state.repository != repository {
-            bail!("joined to {} already: `harness exchange leave` first", state.repository);
+        let checkout = alone(checkout(), PATIENCE)?;
+        // Whoever changes the repository, the id or the key has the checkout, so what this says of them stays true.
+        let before = state()?;
+        if !before.repository.is_empty() && before.repository != repository {
+            bail!("joined to {} already: `harness exchange leave` first", before.repository);
         }
-        let at = refresh(checkout(), &repository)?;
-        let there: Giving = load(&at.join(&id).join("given.json"))?;
-        if !there.key.is_empty() && there.key != state.key {
+        refresh(&checkout, &repository)?;
+        let there: Giving = load(&checkout.at.join(&id).join("given.json"))?;
+        if !there.key.is_empty() && there.key != before.key {
             bail!("@{id} in that repository is another engineer: join with a name of your own, `--as <name>`");
         }
+        let _guard = util::locked(&state_path(), util::LOCK_TIMEOUT)?;
+        let mut state = state()?;
         if state.key.is_empty() {
             state.key = util::random_hex(16)?;
         }
@@ -670,10 +702,13 @@ pub fn join(repository: &str, name: &str, by: &str) -> Result<Vec<String>> {
 }
 
 /// Write this engineer's directory and push it, on top of whatever others pushed meanwhile.
-fn publish(state: &State, id: &str, leaving: bool) -> Result<bool> {
+fn publish(checkout: &Checkout, repository: &str, id: &str, leaving: bool) -> Result<bool> {
+    let at = &checkout.at;
     let mut last = String::new();
     for _ in 0..TRIES {
-        let at = refresh(checkout(), &state.repository)?;
+        refresh(checkout, repository)?;
+        // As it is now, at every try: what was taken back while git was busy must not go out.
+        let state = state()?;
         let mine = at.join(id);
         if leaving {
             let _ = std::fs::remove_dir_all(&mine);
@@ -688,40 +723,45 @@ fn publish(state: &State, id: &str, leaving: bool) -> Result<bool> {
             save(&mine.join("given.json"), &giving)?;
             save(&mine.join("held.json"), &holding)?;
         }
-        git(&at, &["add", "-A", "--", "."]).map_err(|error| failed("git add", error))?;
-        if git(&at, &["diff", "--cached", "--quiet"]).is_ok() {
+        git(at, &["add", "-A", "--", "."]).map_err(|error| failed("git add", error))?;
+        if git(at, &["diff", "--cached", "--quiet"]).is_ok() {
             return Ok(false);
         }
         let (name, mail) = (format!("user.name={id}"), "user.email=harness@localhost.invalid");
         let what = if leaving { format!("{id} left") } else { format!("{id}: gives {}, holds {}", state.given.len(), state.held.len()) };
-        git(&at, &["-c", &name, "-c", mail, "commit", "-q", "-m", &what]).map_err(|error| failed("git commit", error))?;
-        match git(&at, &["push", "-q", "--", &state.repository, &format!("HEAD:refs/heads/{BRANCH}")]) {
+        git(at, &["-c", &name, "-c", mail, "commit", "-q", "-m", &what]).map_err(|error| failed("git commit", error))?;
+        match git(at, &["push", "-q", "--", repository, &format!("HEAD:refs/heads/{BRANCH}")]) {
             Ok(_) => return Ok(true),
             Err(error) => last = error,
         }
     }
-    Err(failed(&format!("not pushed to {}", state.repository), last))
+    Err(failed(&format!("not pushed to {repository}"), last))
 }
 
 /// Take in what others give, and hand over what this engineer gives and what came of theirs.
 pub fn sync() -> Result<Vec<String>> {
-    let _guard = util::locked(&state_path(), util::LOCK_TIMEOUT)?;
-    let mut state = state()?;
-    if state.repository.is_empty() {
+    let checkout = alone(checkout(), PATIENCE)?;
+    let State { repository, id: me, .. } = state()?;
+    if repository.is_empty() {
         bail!("not joined to a repository yet: `harness exchange join <repository>`");
     }
-    let me = state.id.clone();
-    let at = refresh(checkout(), &state.repository)?;
-    let (peers, wrong) = peers(&at, &me);
+    refresh(&checkout, &repository)?;
+    let (peers, wrong) = peers(&checkout.at, &me);
     let unread: BTreeSet<String> = wrong.iter().filter_map(|line| line.strip_prefix('@')?.split(' ').next()).map(str::to_string).collect();
     let mut said = wrong;
-    let taken = take_in(&mut state, &peers, &unread, &me);
-    count(&mut state);
-    state.synced = util::iso(util::now());
-    // What was taken in is written down even when the rest fails, or it would be taken in twice.
-    save(&state_path(), &state)?;
+    let (state, taken) = {
+        let _guard = util::locked(&state_path(), util::LOCK_TIMEOUT)?;
+        // Read only now: more may have been given, or taken back, while git ran.
+        let mut state = state()?;
+        let taken = take_in(&mut state, &peers, &unread, &me);
+        count(&mut state);
+        state.synced = util::iso(util::now());
+        // What was taken in is written down even when the rest fails, or it would be taken in twice.
+        save(&state_path(), &state)?;
+        (state, taken)
+    };
     said.extend(taken?);
-    publish(&state, &me, false)?;
+    publish(&checkout, &repository, &me, false)?;
     let others = peers.iter().filter(|peer| !foreign(&peer.org)).count();
     said.extend(waiters(&state, &peers));
     said.push(format!("Synced: {others} other(s) there, {} given, {} held.", state.given.len(), state.held.iter().filter(|held| !held.gone && !held.own).count()));
@@ -812,12 +852,13 @@ pub fn unvouch(version: Option<&str>) -> Result<Option<String>> {
 /// What each of `names` vouches for now, as the repository `home` is joined to says it. It only reads: what
 /// they pass on is taken in by `sync`.
 pub(crate) fn vouched(home: &Path, names: &[String]) -> Result<Vec<Option<String>>> {
-    let _guard = util::locked(&home.join(STATE), util::LOCK_TIMEOUT)?;
+    let checkout = alone(home.join(CHECKOUT), PATIENCE)?;
     let state: State = load(&home.join(STATE))?;
     if state.repository.is_empty() {
         bail!("[update] after names an engineer on another machine: `harness exchange join <repository>` first");
     }
-    let (peers, _) = peers(&refresh(home.join(CHECKOUT), &state.repository)?, &state.id);
+    refresh(&checkout, &state.repository)?;
+    let (peers, _) = peers(&checkout.at, &state.id);
     let mut words = Vec::new();
     for name in names {
         let Some(peer) = peers.iter().find(|peer| peer.id == *name) else { bail!("[update] after names @{name}, who cannot be read in {}", state.repository) };
@@ -828,18 +869,18 @@ pub(crate) fn vouched(home: &Path, names: &[String]) -> Result<Vec<Option<String
 
 /// Leave: this engineer's directory goes, and what others gave goes from here.
 pub fn leave() -> Result<Vec<String>> {
-    let _guard = util::locked(&state_path(), util::LOCK_TIMEOUT)?;
-    let mut state = state()?;
-    if state.repository.is_empty() {
+    let checkout = alone(checkout(), PATIENCE)?;
+    let State { repository, id, .. } = state()?;
+    if repository.is_empty() {
         bail!("not joined to a repository");
     }
-    let id = state.id.clone();
-    publish(&state, &id, true)?;
-    let mut said = take_in(&mut state, &[], &BTreeSet::new(), &id)?;
-    said.push(format!("Left {}. Its history keeps what was passed on.", state.repository));
-    std::fs::remove_dir_all(checkout())?;
+    publish(&checkout, &repository, &id, true)?;
+    let _guard = util::locked(&state_path(), util::LOCK_TIMEOUT)?;
+    let mut said = take_in(&mut state()?, &[], &BTreeSet::new(), &id)?;
+    said.push(format!("Left {repository}. Its history keeps what was passed on."));
+    std::fs::remove_dir_all(&checkout.at)?;
     std::fs::remove_file(state_path())?;
-    journal::log("exchange.leave", None, vec![("repository", Value::from(state.repository.as_str()))]);
+    journal::log("exchange.leave", None, vec![("repository", Value::from(repository.as_str()))]);
     Ok(said)
 }
 
@@ -847,5 +888,21 @@ pub fn leave() -> Result<Vec<String>> {
 pub fn merge(into: &mut BTreeMap<String, Vec<String>>, rows: Vec<(String, String, String)>) {
     for (name, _, row) in rows {
         into.entry(name).or_default().push(row);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_checkout_nobody_gives_back_is_an_error_that_names_its_lock() {
+        let dir = util::TempDir::new("exchange-stuck-").unwrap();
+        let at = dir.path().join(CHECKOUT);
+        let stuck = alone(at.clone(), Duration::ZERO).unwrap();
+        let refused = alone(at.clone(), Duration::ZERO).err().expect("two processes had the checkout to themselves");
+        assert!(refused.message.contains("exchange.lock"), "{}", refused.message);
+        drop(stuck);
+        assert!(alone(at, Duration::ZERO).is_ok());
     }
 }

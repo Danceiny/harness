@@ -387,19 +387,23 @@ pub fn is_incident(task: &Task) -> bool {
     task.severity == "incident"
 }
 
-/// The title says a defect is fixed, and not one of wording or layout.
+/// The title says a defect is fixed, and not one of wording or layout; or the message it comes from reports one.
 pub fn is_fix(task: &Task) -> bool {
     // What was left for later is described as it is: "a fixed sleep" fixes nothing.
-    !task.title.starts_with(DEBT) && says_fix(&task.title)
+    !task.title.starts_with(DEBT) && (says_fix(&task.title) || !task.defect.is_empty())
 }
 
 /// The same of any title: a task's, a commit's.
 pub(crate) fn says_fix(title: &str) -> bool {
     static FIX: OnceLock<Regex> = OnceLock::new();
-    static SMALL: OnceLock<Regex> = OnceLock::new();
     let fix = FIX.get_or_init(|| Regex::new(r"(?i)\b(?:fix(?:es|ed|ing)?|bugs?|bugfix|hotfix|regression|defect)\b|修复|修\s*bug|缺陷|故障").expect("fix titles"));
-    let small = SMALL.get_or_init(|| Regex::new(r"(?i)\b(?:typos?|wording|lint|format(?:ting)?|comments?|docs?|spelling|warnings?)\b|错别字|文案|注释|格式|排版").expect("small fix titles"));
-    fix.is_match(title) && !small.is_match(title)
+    fix.is_match(title) && !says_small(title)
+}
+
+/// It is about wording or layout.
+pub(crate) fn says_small(text: &str) -> bool {
+    static SMALL: OnceLock<Regex> = OnceLock::new();
+    SMALL.get_or_init(|| Regex::new(r"(?i)\b(?:typos?|wording|lint|format(?:ting)?|comments?|docs?|spelling|warnings?)\b|错别字|文案|注释|格式|排版").expect("small fix titles")).is_match(text)
 }
 
 /// What in the task says that something got faster or cheaper: its title, or a number in the handoff.
@@ -498,7 +502,7 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
     }
     if known.id == "reproduced" {
         let code = changed.as_ref().is_some_and(|paths| paths.iter().any(|path| !is_prose(path)));
-        return (code && is_fix(task)).then(|| "this fixes a defect".to_string());
+        return (code && is_fix(task)).then(|| if task.defect.is_empty() { "this fixes a defect".to_string() } else { format!("{} reports a defect", task.defect) });
     }
     if known.id == "measured" {
         return changed.iter().flatten().any(|path| !is_prose(path)).then(|| gain(task)).flatten();

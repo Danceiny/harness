@@ -1097,11 +1097,11 @@ pub fn content_digest(root: &Path) -> String {
         return String::new();
     }
     let mut parts: Vec<String> = Vec::new();
-    for baseline in tasks::baselines(root) {
-        let path = if baseline.path.is_empty() {
+    for relative in tasks::repo_paths(root) {
+        let path = if relative.is_empty() {
             root.to_path_buf()
         } else {
-            root.join(&baseline.path)
+            root.join(&relative)
         };
         let exclude = paths::Project::new(&path)
             .config()
@@ -1111,7 +1111,7 @@ pub fn content_digest(root: &Path) -> String {
         if content.is_empty() {
             continue;
         }
-        parts.push(format!("{}\u{0}{}", baseline.path, content));
+        parts.push(format!("{}\u{0}{}", relative, content));
     }
     if parts.is_empty() {
         return String::new();
@@ -1214,6 +1214,22 @@ pub fn put_down_problems(root: &Path, task: &Task) -> Vec<String> {
          not the earlier one ({})",
         home_relative(&path),
     )]
+}
+
+/// What a handoff must answer when the work is left for someone else — a task paused or blocked, not
+/// done: the step the next agent takes first. Empty when there is one, or when there is no handoff at
+/// all (`check` says that).
+pub fn missing_next_step(task: &Task) -> Option<String> {
+    let path = path_for(task);
+    let text = std::fs::read_to_string(&path).ok()?;
+    if !next_step_text(&text).is_empty() {
+        return None;
+    }
+    Some(format!(
+        "the handoff names no next step for whoever takes the task up: run `harness checkpoint -m \"<state>\" \
+         --next \"<the first thing to do>\"` ({})",
+        home_relative(&path),
+    ))
 }
 
 #[cfg(test)]

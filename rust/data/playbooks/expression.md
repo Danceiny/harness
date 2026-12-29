@@ -65,3 +65,5 @@ The checker flags common unexplained references in replies and table cells, incl
 task, evidence and approval IDs, UUIDs, hashes, tickets, HTTP errors, enum values and
 numeric ID fields. It cannot know every private format or verify names. Apply the
 same rule to unfamiliar identifiers and to progress messages before sending.
+
+Keep evidence IDs on each point for `harness followup request`.

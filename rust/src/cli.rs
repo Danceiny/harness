@@ -634,6 +634,11 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "whoami", "Who this engineer is.", false, vec![], vec![]);
         entry(&mut all, "version", "Print the version.", false, vec![], vec![]);
 
+        entry(&mut all, "followup", "Answer from versioned evidence and deliver updates.", true, vec![], vec![]);
+        entry(&mut all, "followup request", "Read one JSON request from stdin.", false, vec![], vec![]);
+        entry(&mut all, "followup serve", "Handle one authenticated team request.", false, vec![], vec![]);
+        entry(&mut all, "followup stream", "Serve local requests on one JSON-lines pipe until EOF.", false, vec![], vec![]);
+        entry(&mut all, "followup tick", "Resume due verification and delivery work.", false, vec![], vec![]);
         // --- orientation ---
         entry(
             &mut all,
@@ -1214,6 +1219,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "Add an acceptance item to the task.",
             false,
             vec![
+                opt("from", "bind a regression check to confirmed task feedback").with_value_name("M-n"),
                 opt("check", "the command that proves it (exit 0)").with_value_name("COMMAND"),
                 append("when", "GLOB", "only when a changed file matches (repeatable)"),
                 append("on", "KEY=VALUE", "the run that attests it must have been about this: hw=B, env=staging (repeatable)"),
@@ -1234,15 +1240,16 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "dod waive",
-            "Waive one of the task's own items, on the record: optional expiry, compensating control and ladder class. `risk`: the high-risk checks, the human only.",
+            "Waive one of the task's own items, on the record: expiry above the ladder's lowest class, compensating control and ladder class. `risk`: the high-risk checks, the human only.",
             false,
             vec![
                 required("why", ""),
                 opt(
                     "until",
-                    "when the waiver expires and the item re-opens (2h, 3d, 18:00, 2026-01-31T18:00 ...)",
+                    "when the waiver expires and the item re-opens (2h, 3d, 18:00, 2026-01-31T18:00 ...); required above the ladder's lowest class",
                 )
                 .with_value_name("WHEN"),
+                opt("said", "the human's message that renews the waiver again (M-…)").with_value_name("MESSAGE"),
                 opt(
                     "compensate",
                     "the compensating control that holds while the item is waived",
@@ -1969,6 +1976,17 @@ fn specs() -> &'static Vec<CmdSpec> {
             ],
             vec![words("text", "")],
         );
+        entry(&mut all, "memory auto", "Whether harness writes candidates down by itself; the human's to say.", false, vec![], vec![text_opt("state", "on or off")]);
+        entry(&mut all, "memory candidates", "What it wrote down and nobody has confirmed.", false, vec![], vec![]);
+        entry(
+            &mut all,
+            "memory confirm",
+            "Make a candidate a memory or a lesson; the human's to say.",
+            false,
+            vec![opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n")],
+            vec![text("id", "C-n")],
+        );
+        entry(&mut all, "memory drop", "Discard a candidate.", false, vec![], vec![text("id", "C-n")]);
         entry(
             &mut all,
             "memory list",
@@ -2028,6 +2046,17 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![int("limit", "8", "")],
             vec![words_required("query", "")],
         );
+
+        entry(&mut all, "peer", "Your own machines on the local network.", true, vec![], vec![]);
+        entry(&mut all, "peer pair", "Show a one-time code for another machine of yours; the human's to run.", false, vec![], vec![]);
+        entry(&mut all, "peer join", "Pair with the machine that shows this code; the human's to run.", false, vec![opt("at", "its address, when it is not found by itself").with_value_name("HOST[:PORT]")], vec![text("code", "")]);
+        entry(&mut all, "peer serve", "Listen, and keep memory and lessons the same as on your paired machines; the human's to run.", false, vec![], vec![]);
+        entry(&mut all, "peer sync", "Sync once with your paired machines.", false, vec![opt("at", "one machine's address").with_value_name("HOST[:PORT]")], vec![]);
+        entry(&mut all, "peer list", "The paired machines, and when each last synced.", false, vec![], vec![]);
+        entry(&mut all, "peer remove", "Stop syncing with a machine; the human's to run.", false, vec![], vec![text("id", "")]);
+
+        entry(&mut all, "mcp", "For an agent tool that speaks MCP.", true, vec![], vec![]);
+        entry(&mut all, "mcp serve", "Serve the brief, memory search and candidate notes over MCP on stdin and stdout.", false, vec![], vec![]);
 
         entry(&mut all, "skill", "The agent tools' skills: pass one on to another machine, or install one that came from there.", true, vec![], vec![]);
         entry(&mut all, "skill list", "The skills here, and those from other machines that wait for a yes.", false, vec![], vec![]);
@@ -2485,7 +2514,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "rsi reverify",
-            "Independent reverification of a source candidate: frozen holdout fold, verifier-side grader, pre-declared min gain, repeated paired measurement, accept/reject/insufficient verdict with evidence, proposer summary, rotation after repeated use.",
+            "Independent reverification of a source candidate: frozen holdout fold, verifier-side grader, pre-declared min gain, repeated paired measurement, the base commit's golden corpus replayed against the candidate binary (undeclared changes reject; missing cases are insufficient evidence), accept/reject/insufficient verdict with evidence, proposer summary, rotation after repeated use.",
             false,
             vec![
                 opt("manifest", "filename inside the candidate directory (default: manifest.json)")
@@ -2496,6 +2525,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("fold", "run one named fold instead of the next in rotation").with_value_name("ID"),
                 opt("rsi", "the rsi/ replay-seed directory (default: rsi/)").with_value_name("PATH"),
                 opt("target_dir", "cargo target dir for the arm builds").with_long("target-dir").with_value_name("PATH"),
+                opt("candidate_bin", "an external harness binary to replay the base commit's golden corpus against, instead of the binary built from the candidate tree").with_long("candidate-bin").with_value_name("PATH"),
                 opt("out", "directory for the report and proposer summary (default: under the harness home)").with_value_name("DIR"),
                 flag("json", "print the verifier report as JSON"),
             ],
@@ -3034,7 +3064,13 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("run", "for a hand fix: the fix"),
                 opt("bad", "the run whose tree the check must fail on"),
                 opt("good", "the run whose tree the check must pass on"),
-                append("quiet", "RUN", "a run whose tree the check must leave alone"),
+                append("quiet", "RUN", "a run whose tree the check must leave alone (at least one is required when a contract check is kept, unless --no-quiet says why none exists)"),
+                opt(
+                    "no_quiet",
+                    "why no commit can be named where the check must stay silent (kept contract checks need --quiet or this reason)",
+                )
+                .with_long("no-quiet")
+                .with_value_name("WHY"),
                 opt(
                     "baseline",
                     "economics Score JSON from before the change; refuse keep if reward indicators regressed",
@@ -3216,7 +3252,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             "comments scan",
             "List restating comments in a file, or among those the task in hand added.",
             false,
-            vec![flag("changed", "only comments added since the task began (without a task: since the branch point)")],
+            vec![
+                flag("changed", "only comments added since the task began (without a task: since the branch point)"),
+                flag("all", "also the findings a reviewer already kept or replaced in the record"),
+            ],
             vec![text_opt("file", "source file")],
         );
         entry(
@@ -3262,7 +3301,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "comments score",
             "Precision and recall of the scanner on a labelled sample of comments.",
             false,
-            vec![flag("json", "")],
+            vec![flag("json", ""), flag("misses", "each sample the scanner got wrong, and the gate that decided it")],
             vec![text("samples", "labelled sample JSON file")],
         );
         entry(
@@ -3294,7 +3333,10 @@ fn specs() -> &'static Vec<CmdSpec> {
             "chain",
             "Draw the call chain in the handoff and check its times and retries.",
             false,
-            vec![opt("from", "draft the table from Python code instead: <file.py>:<function>")],
+            vec![
+                opt("from", "draft the table from Python code instead: <file.py>:<function>"),
+                opt("against", "read the code and say where the handoff's table disagrees: <file.py>:<function>"),
+            ],
             vec![text_opt("task", "task id (default: the task in hand)")],
         );
         entry(
@@ -3854,6 +3896,7 @@ Start
 
 Work
   brief        where things stand: task, clock, open items, what waits for the human
+  followup     expand a previous answer or verify a new observation: request · stream · tick · serve
   task         new · fork · inquire · relate · watch · suggest-context · writeback · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   dod          the Definition of Done: list · add · rm · waive · attest · check
@@ -3908,11 +3951,13 @@ Think and delegate
   formal       TLA+/TLC skeleton: init · check
 
 Remember
-  memory       add · list · show · rm · search
+  memory       add · list · show · rm · search · auto · candidates · confirm · drop
+  mcp          serve: the brief and memory for a tool that speaks MCP
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
   exchange     pass knowledge on to other machines: join · sync · list · leave
+  peer         your own machines on the local network: pair · join · serve · sync · list · remove
   takeover     take on a system or directory: how it runs, whom to ask, what nobody wrote down
   growth       for you alone: a draft of what you did, and what the record does not show
   estimate     for you alone: how the dates you gave compare with what happened

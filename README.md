@@ -13,12 +13,13 @@ harness does not let the agent stop until the check passes, holds what cannot be
 - **"Done" is checked, not claimed.** You say what done means; a command proves it. While it fails, the agent is sent back to work.
 - **What cannot be undone waits for you.** A force-push to main or a dropped production table is held until you approve or deny. Everyday edits and tests run without asking.
 - **The next session knows where to start.** What is open, what was tried and what proved it are kept in plain files, not in a chat.
+- **Change tools, keep what it learned.** What you had it remember and the mistakes it noted are yours, not the tool's: on the same machine, Claude Code and Codex start a session with the same ones. Switched on, it also notes your corrections by itself; two machines of yours, once [paired](docs/concepts.md#your-own-machines), stay the same over the local network while `harness peer serve` runs.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
 ```
 
-One static binary for macOS and Linux. No daemon, no database, no account. [What the installer does, and other ways](#install).
+One static binary for macOS and Linux. Nothing runs in the background unless you start it; no database, no account. [What the installer does, and other ways](#install).
 
 **Look before you install.** From a checkout, `sh orca/handoff.sh --try` replays a payment bug with the real CLI in a temporary folder; without an installed CLI it downloads a verified demo release. No model and no account needed.
 

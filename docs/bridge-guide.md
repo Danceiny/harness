@@ -3,12 +3,72 @@
 [简体中文](bridge-guide.zh-CN.md)
 
 A check that runs against a shared environment needs a bridge to every system the environment is made of:
-lanes, a config centre, a device farm, a supplier sandbox, a push channel. Harness ships the protocol and two
+lanes, a config centre, a device farm, a supplier sandbox, a push channel. Harness ships the protocol and
 reference bridges. The bridges to your own systems are yours to write. This guide walks through one, a config
 centre, from an empty file to a bridge that `harness testbed conform` accepts at L3.
 
 The contract is [the testbed provider protocol](testbed-protocol.md), and this guide does not repeat it. Where
 the two differ, the protocol is right.
+
+## Start with hybrid infrastructure
+
+A request can cross a cloud gateway, a database in a private site and an edge device. Identify the authority for each
+fact before choosing a transport. A CLI, HTTP client, event consumer or offline collector can implement the same reader.
+Bind each scope alias to one tenant, account, region, cluster and namespace. Matching environment names do not establish tenant identity.
+
+The [read-only example](../examples/testbed-infra/infra.py) partitions 15 facts into four profiles. Track location and transport
+separately so the same resource counts once even when it spans clouds or exposes several APIs.
+
+| INFRA_PROFILE | Systems | Evidence | Common false inference |
+|---|---|---|---|
+| network | DNS, private links, load balancers, gateways, mesh | Client resolution, TLS handshake, observed origin and secondary traffic share | A saved route proves cutover |
+| state | Databases, distributed storage, queues, backups | Replica lag, queue depth and recovery drill | A backup proves recovery or an empty queue proves delivery |
+| runtime | VMs, containers, functions, configuration and monitoring | Running revision mix, effective flag, scheduling state and errors | A successful build proves every replica updated |
+| edge | Device fleet, identity services, external APIs and clocks | Installed version, binding, actual destination and absolute clock skew | Login proves write permission or an online device proves exclusive use |
+
+The default `full` reads the union. Deploy one profile independently or use one consistent generation across profiles.
+For failover, compare actual traffic share, origin and DNS with replica lag, backlog and a recovery drill.
+At 40% secondary traffic the transition is incomplete even if its ticket is closed. The check defines the thresholds.
+
+### Offline verification
+
+Use Python 3.8+, Git and the installed binary. Tests use a temporary repository and simulated readers. Enable the demo for
+one invocation only. Copy into an empty test project to avoid replacing existing providers.
+
+```sh
+python3 examples/testbed-infra/test.py -v
+mkdir -p .harness/providers
+cp examples/testbed-infra/infra.py examples/testbed-infra/infra.toml examples/testbed-infra/sample.json .harness/providers/
+INFRA_DEMO=1 INFRA_PROFILE=network harness testbed identify infra --instance demo-site --key 'net.*' --key traffic.secondary_pct
+```
+
+### Connect a real system
+
+- Set `INFRA_READER` to the absolute path of a trusted local executable and `INFRA_SCOPES` to aliases such as
+  `scope-01,scope-02`. A failed real read never falls back to sample data. Name the instance when several are allowed.
+  Discovery lists allowed scopes. Health defaults to the first.
+- Each page receives `{"scope":"scope-01","profile":"network","page":1}` on stdin. Return the inner object for one scope
+  from the [sample](../examples/testbed-infra/sample.json) on stdout with the requested scope, only the chosen rows and
+  an additional integer Unix timestamp `at` in seconds. Verify the real tenant and sources in the reader. Pin readings
+  to one consistent generation and use the oldest sample time. Refuse inconsistent reads. Never refresh an old timestamp.
+- Up to 100 pages must agree on time, page count and generation. Future samples, samples over 60 seconds old, invalid values,
+  wrong sources, missing, duplicate or extra facts fail the read. Supply `revision` only for a real nonnegative integer revision.
+  Otherwise only values can be compared. Snapshot generation cannot substitute for a fact revision.
+- Map names, addresses, raw versions and accounts to public aliases or bounded states in the reader. The provider reports
+  only allowed states, counts and optional revisions. Review numbers before distribution too. Keep mappings, raw responses,
+  credentials and diagnostic logs outside the repository.
+
+### Inventory tools
+
+The [catalog provider](../examples/testbed-infra/cli-catalog.py) is independent of infrastructure reads. Copy the script and
+matching manifest to the provider directory. Set `CATALOG_READER` to an absolute path to a local exporter. It takes no arguments
+and returns JSON in this format.
+
+```json
+{"status":"success","data":{"commands":[{"path":"service list"}]},"probes":{"cap-001":"service list"}}
+```
+
+Each path counts once. Any path with descendants is a branch. Only aggregate counts and explicit capability alias presence leave the reader boundary. Verb hints cannot authorize calls. Both providers were checked at L1 with fixtures. Neither claims, writes nor compensates.
 
 ## What you need
 

@@ -158,11 +158,9 @@ rust/tests/architecture.rs
 rust/tests/att_01.rs
 rust/tests/att_02.rs
 rust/tests/bets.rs
-rust/tests/changelog.rs
 rust/tests/child_stdin.rs
 rust/tests/comments.rs
 rust/tests/debt.rs
-rust/tests/docs.rs
 rust/tests/eco_02.rs
 rust/tests/estimate.rs
 rust/tests/exchange.rs
@@ -207,7 +205,6 @@ rust/tests/sell07.rs
 rust/tests/sell08.rs
 rust/tests/share.rs
 rust/tests/snapshot.rs
-rust/tests/support/mod.rs
 rust/tests/takeover.rs
 rust/tests/taste.rs
 rust/tests/testbed_compose.rs

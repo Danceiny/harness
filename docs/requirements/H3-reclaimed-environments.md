@@ -7,7 +7,7 @@
 | Status | **partial** |
 | Release | 0.3 |
 | Tracked by | [#182](https://github.com/Danceiny/harness/issues/182), [#104](https://github.com/Danceiny/harness/issues/104) |
-| Read against | `b32b4359`, 2026-12-28 |
+| Read against | `bf74eeb6`, 2026-12-28 |
 
 **In Claude Code, what a session provably started is registered by hooks and given back when it ends or crashes.** In
 other agent tools no process can be tied to its session, so an agent leases it by hand. It holds with a real docker
@@ -36,6 +36,15 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
   `git worktree remove`, which keeps one with uncommitted changes. Content `.gitignore` names does not hold a
   worktree back and goes with it; the release says how many such paths went. Keeping on ignored content would
   free nothing on a checkout that has built, and its shape does not tell a build directory from a `.env`.
+- `harness gc` also **names, without touching, the worktrees of the checkout it stands in that no lease covers**
+  — what each holds, and, when its directory is gone, that `git worktree prune` clears the record. Leases,
+  expired evidence and stale session records are the three books `gc` reclaims from; a worktree an engineer or
+  an agent tool made by hand is in none of them, and `gc` said "Nothing to reclaim" beside fifteen of them. git
+  keeps a book of its own, and `gc` reads it. It only reads: a worktree `gc` did not register carries no proof
+  that it is not another session's checkout, so "register only on proof" keeps harness's hands off it as surely
+  as it puts a registered one in reach. The checkout is the project's root, or, with no adopted project, the
+  repository the current directory is in. The background `harness gc --auto` a hook starts does not survey, so
+  a hook stays quiet.
 - Hooks register and reclaim without anybody asking, as the table shows. The work runs in the background as
   `harness gc --auto`; `[resources] auto_reclaim = false` turns it off.
 
@@ -82,13 +91,41 @@ The same in every agent tool that can pass the session id on, seen in live sessi
 | Process ancestry | [lineage.rs](../../rust/src/lineage.rs) | `ancestors`, `proc_stat`, `alive` |
 | The item that holds a task | [tasks.rs](../../rust/src/tasks.rs) | `held_for`, `forget_gone` |
 | The command | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`, `stale_sessions` |
+| Naming what no lease covers | [gates.rs](../../rust/src/commands/gates.rs) | `unleased_worktrees`, `standing_checkout`, `say_unleased` |
 | After a command, at a stop and at the end of a session | [hooks.rs](../../rust/src/hooks.rs) | `note_started`, `note_left`, `session_end` |
+| The page's own list of worktree sites | [docs.rs](../../rust/tests/docs.rs) | `worktree_sites`, `the_h3_page_names_every_place_the_product_makes_a_worktree` |
+
+### Where the product makes a worktree, and when it leases it
+
+Counted from `rust/src` on 2026-12-28, outside test modules. Every scratch worktree harness itself makes is leased;
+two of them take the lease after the worktree exists, so a crash in between leaves a tree in no book.
+
+| Site | What it makes | The lease |
+|---|---|---|
+| [correct.rs](../../rust/src/correct.rs) | a scratch tree for a correction | taken **before** the add, released if the add fails |
+| [rsi.rs](../../rust/src/rsi.rs) (`rsi rollback`) | a detached scratch tree | taken **before** the add |
+| [rsi_seeds.rs](../../rust/src/rsi_seeds.rs) (`export_tree`) | a detached scratch tree | taken **before** the add, released if the add fails |
+| [evolve/mod.rs](../../rust/src/evolve/mod.rs) (`replay_one`) | a scratch tree under the scratch directory | taken **after** the add |
+| [lanes.rs](../../rust/src/lanes.rs) (`lane start`) | the lane's own worktree | taken **after** the add, and only if no lease names it yet |
+| [rsi.rs](../../rust/src/rsi.rs) (`make_sample`) | `candidate/` inside the sample repository it builds | **none**: the directory is one the user named on the command line, and its worktree is of that sample repository, not of the checkout |
+
+An earlier reading of this counted five sites and named three of them. It missed `correct.rs`, `rsi_seeds.rs` and
+`evolve/mod.rs` — two of which are the ones that lease before the add, so the reading was wrong in the direction of
+making harness look worse. The count above is taken by searching for the argument list, not for the message strings
+around it, which is what the earlier reading matched.
 
 ### What is left
 
 1. A live session per agent tool. Done when the end of one real session leaves nothing.
    [`live-claude.sh`](../../experiments/h3-live/live-claude.sh) does it for Claude Code; it has not been run, because
    it needs a session without permission prompts.
+2. `replay_one` in `evolve/mod.rs` and `lane start` in `lanes.rs` take the lease after the worktree exists. Done when
+   they take it first, as `correct.rs` and `rsi_seeds.rs` do. No test can see the window between the two calls from
+   outside the process, so this is an ordering argument, not a measured failure: nothing is known to have been left
+   behind this way. A tree left in that window is a linked worktree of the checkout, so `harness gc` run in that
+   checkout names it even with no lease — measured on 2026-12-28 with a worktree under the harness home's scratch
+   directory. That makes the ordering tidiness rather than a hole: what it would cost is a reclaim that needs no
+   person, not a tree nobody can find.
 
 ## Evaluation
 

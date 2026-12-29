@@ -7,7 +7,7 @@
 | 状态 | **部分** |
 | 版本 | 0.3 |
 | 跟踪 | [#182](https://github.com/Danceiny/harness/issues/182)、[#104](https://github.com/Danceiny/harness/issues/104) |
-| 核对基准 | `b32b4359`，2026-12-28 |
+| 核对基准 | `bf74eeb6`，2026-12-28 |
 
 **在 Claude Code 里，能证明由会话启动的东西由 hook 登记，会话结束或崩溃后归还。** 其他 Agent 工具里无法把进程对应到会话，仍靠手工登记。
 在 Agent 替身下，用真实的 docker 守护进程、真实浏览器和真实 node 进程验证过；还没有跑过真实的 Agent 工具会话（[h3-live](../../experiments/h3-live/README.md)）。
@@ -29,6 +29,12 @@
   工作树通过 `git worktree remove` 删除，有未提交改动时 git 会保留。`.gitignore` 点名的内容不会拦住工作树，
   会随它一起删除，归还时说明有多少条这样的路径一并没了。若让被忽略的内容拦住工作树，构建过的检出就再也回收不到任何东西；
   而仅从路径形态上也分不出构建目录和 `.env`。
+- `harness gc` 还会**点名、但不碰**自己所站检出里没有任何租约覆盖的工作树——各占多少，以及目录已经不在时说明
+  `git worktree prune` 能清掉那条记录。租约、过期证据、陈旧会话记录是 `gc` 回收的那三本账；工程师或 Agent 工具手工
+  建的工作树哪一本都不在，于是 `gc` 曾在十五个这样的工作树旁边说「Nothing to reclaim」。git 自己有一本账，`gc` 现在读它。
+  也只是读：`gc` 没有登记过的工作树，拿不出「它不是另一个会话的检出」的证据，「只在有证据时登记」既让登记过的可以被回收，
+  也同样让没登记的不被碰。这里的检出是项目根目录；没有已 adopt 的项目时，是当前目录所在的那个仓库。由 hook 启动的后台
+  `harness gc --auto` 不做这份清点，所以 hook 仍然安静。
 - hook 会自动登记和回收，时机见下表。回收在后台以 `harness gc --auto` 运行，`[resources] auto_reclaim = false` 可以关闭。
 
 | 时机 | 做什么 | 需要什么证明 |
@@ -73,12 +79,38 @@
 | 进程祖先关系 | [lineage.rs](../../rust/src/lineage.rs) | `ancestors`、`proc_stat`、`alive` |
 | 拦住任务关闭的检查项 | [tasks.rs](../../rust/src/tasks.rs) | `held_for`、`forget_gone` |
 | 命令 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`、`stale_sessions` |
+| 点名没有租约覆盖的东西 | [gates.rs](../../rust/src/commands/gates.rs) | `unleased_worktrees`、`standing_checkout`、`say_unleased` |
 | 命令执行后、停止时和会话结束时 | [hooks.rs](../../rust/src/hooks.rs) | `note_started`、`note_left`、`session_end` |
+| 本页自己那份工作树位置清单 | [docs.rs](../../rust/tests/docs.rs) | `worktree_sites`、`the_h3_page_names_every_place_the_product_makes_a_worktree` |
+
+### 产品在哪里创建工作树，又在什么时候给它上租约
+
+2026-12-28 从 `rust/src` 数出来，不含测试模块。harness 自己创建的临时工作树都有租约;其中两处是在工作树已经存在之后
+才上租约，所以这中间崩溃一次，就会留下一棵哪本账上都没有的树。
+
+| 位置 | 创建什么 | 租约 |
+|---|---|---|
+| [correct.rs](../../rust/src/correct.rs) | 一次更正用的临时树 | 在 add **之前**拿，add 失败则归还 |
+| [rsi.rs](../../rust/src/rsi.rs)（`rsi rollback`） | 一棵 detached 临时树 | 在 add **之前**拿 |
+| [rsi_seeds.rs](../../rust/src/rsi_seeds.rs)（`export_tree`） | 一棵 detached 临时树 | 在 add **之前**拿，add 失败则归还 |
+| [evolve/mod.rs](../../rust/src/evolve/mod.rs)（`replay_one`） | scratch 目录下的一棵临时树 | 在 add **之后**才拿 |
+| [lanes.rs](../../rust/src/lanes.rs)（`lane start`） | 这条 lane 自己的工作树 | 在 add **之后**才拿，而且只在还没有租约指向它时 |
+| [rsi.rs](../../rust/src/rsi.rs)（`make_sample`） | 它搭出来的样例仓库里的 `candidate/` | **没有**:那个目录是用户在命令行上指名的，而且那棵工作树属于那个样例仓库，不属于当前 checkout |
+
+此前的一次清点说有五处、点名了其中三处。它漏掉了 `correct.rs`、`rsi_seeds.rs` 和 `evolve/mod.rs`——其中两处恰恰是
+在 add 之前就上租约的，所以那次清点是往「harness 更糟」的方向错的。上面这份是按参数列表搜出来的，而不是按它周围的
+提示字符串——后者正是上次清点匹配到的东西。
 
 ### 剩余工作
 
 1. 每种 Agent 工具跑一次真实会话。完成标准：一次真实会话结束后什么都不留。
    [`live-claude.sh`](../../experiments/h3-live/live-claude.sh) 是 Claude Code 的版本；还没有运行，因为它需要一个不弹权限确认的会话。
+2. `evolve/mod.rs` 的 `replay_one` 和 `lanes.rs` 的 `lane start` 是在工作树已经存在之后才上租约。完成标准：像 `correct.rs`
+   和 `rsi_seeds.rs` 那样先上租约再创建。这两次调用之间的窗口，在进程外没有任何测试能看见，所以这是一个关于顺序的论证，
+   不是测出来的失效：目前没有任何已知案例是这样留下残留的。而且这个窗口里留下的树仍然是当前 checkout 的 linked
+   worktree，所以在那个 checkout 里跑 `harness gc` 就会点名它，哪怕没有租约——2026-12-28 用 harness home 的 scratch
+   目录下的一棵工作树实测过。于是这件事是「整洁」而不是「窟窿」：代价是少了一次不需要人介入的回收，而不是留下一棵没人
+   找得到的树。
 
 ## 评测
 

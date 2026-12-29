@@ -19,6 +19,8 @@ pub const KINDS: [&str; 4] = ["logs", "monitoring", "release", "rollback"];
 pub const PROJECT: &str = "project";
 pub const ENGINEER: &str = "engineer";
 pub const ORGANIZATION: &str = "organization";
+/// The organization's operations as its pack carries them, at the revision the project pins.
+pub const PACK: &str = "organization pack";
 /// What an operation is called at the gate when it is run by name; no agent tool is named like this.
 const BY_NAME: &str = "x:";
 /// The organization's file as last read, for when it cannot be.
@@ -110,6 +112,32 @@ fn read_tools(raw: &Map<String, Value>, file: &str, problems: &mut Vec<String>) 
     found
 }
 
+/// An operations file on its own: every entry, or what is wrong with it. A missing file has none.
+pub fn read_file(path: &Path) -> Result<BTreeMap<String, Tool>, Vec<String>> {
+    let shown = path.display().to_string();
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(error) => return Err(vec![format!("{shown}: {error}")]),
+    };
+    let raw = config::parse_toml(path, &text).map_err(|error| vec![error.message])?;
+    let mut problems: Vec<String> = raw
+        .keys()
+        .filter(|key| *key != "tools")
+        .map(|key| format!("{shown}: `{key}` is not an operation: only [tools.<name>] belongs here"))
+        .collect();
+    let tools = read_tools(&raw, &shown, &mut problems);
+    if problems.is_empty() { Ok(tools) } else { Err(problems) }
+}
+
+/// The operations of the organization's pack at the pinned revision; none while it is not known here.
+pub fn pack_tools(project: &Project) -> BTreeMap<String, Tool> {
+    match crate::org_packs::pinned_tools(project) {
+        crate::org_packs::PinnedTools::Synced(Some(path)) => read_file(&path).unwrap_or_default(),
+        _ => BTreeMap::new(),
+    }
+}
+
 /// The organization's catalogue; the copy last read when the file cannot be, so that what needed approval still does.
 fn organization(path: &Path, problems: &mut Vec<String>) -> BTreeMap<String, Tool> {
     let copy = paths::home().join(REMEMBERED);
@@ -140,27 +168,49 @@ fn organization(path: &Path, problems: &mut Vec<String>) -> BTreeMap<String, Too
     raw.as_object().map(|raw| read_tools(raw, &shown, problems)).unwrap_or_default()
 }
 
-/// The three files, nearest first.
-fn scopes(project: Option<&ProjectConfig>, problems: &mut Vec<String>) -> Vec<Scope> {
+/// The files, nearest first: the project's, the engineer's, the organization's pack the project pins, the
+/// organization's file the engineer names.
+fn scopes(project: Option<&Project>, config: Option<&ProjectConfig>, problems: &mut Vec<String>) -> Vec<Scope> {
     let mut scopes = Vec::new();
-    if let Some(project) = project {
-        scopes.push(Scope { source: PROJECT, tools: project.tools.clone() });
+    if let Some(config) = config {
+        scopes.push(Scope { source: PROJECT, tools: config.tools.clone() });
     }
-    if let Some(engineer) = engineer_table() {
-        scopes.push(Scope { source: ENGINEER, tools: read_tools(&engineer, "engineer.toml", problems) });
-        if let Some(path) = organization_file_of(&engineer) {
-            scopes.push(Scope { source: ORGANIZATION, tools: organization(&path, problems) });
+    let engineer = engineer_table();
+    if let Some(engineer) = &engineer {
+        scopes.push(Scope { source: ENGINEER, tools: read_tools(engineer, "engineer.toml", problems) });
+    }
+    if let Some(project) = project {
+        let tools = pack_tools(project);
+        if !tools.is_empty() {
+            scopes.push(Scope { source: PACK, tools });
         }
     }
+    if let Some(path) = engineer.as_ref().and_then(organization_file_of) {
+        scopes.push(Scope { source: ORGANIZATION, tools: organization(&path, problems) });
+    }
     scopes
+}
+
+/// What the project's contract holds in force for its operations and for its pack's, as one list.
+fn accepted_needs(project: Option<&Project>) -> BTreeMap<String, Vec<Approval>> {
+    let mut found = project.map(contract::operation_approvals).unwrap_or_default();
+    for (name, needs) in project.map(contract::pack_approvals).unwrap_or_default() {
+        let kept = found.entry(name).or_default();
+        for need in needs {
+            if !kept.contains(&need) {
+                kept.push(need);
+            }
+        }
+    }
+    found
 }
 
 /// Every operation that can be run here, by name, and what is wrong with the files.
 pub fn entries(project: Option<&Project>) -> util::Result<(BTreeMap<String, Entry>, Vec<String>)> {
     let config = project.map(|project| project.config()).transpose()?;
     let mut problems = Vec::new();
-    let scopes = scopes(config, &mut problems);
-    let accepted = project.map(contract::operation_approvals).unwrap_or_default();
+    let scopes = scopes(project, config, &mut problems);
+    let accepted = accepted_needs(project);
     Ok((merge(&scopes, &accepted), problems))
 }
 
@@ -257,7 +307,9 @@ pub fn rules(project: Option<&Project>, problems: &mut Vec<String>) -> Vec<Value
     let config = project.and_then(|project| project.config().ok());
     let accepted = project.map(contract::operation_approvals).unwrap_or_default();
     let rehearsals = project.map(contract::rehearsals).unwrap_or_default();
-    let scopes = scopes(config, problems);
+    let pack_accepted = project.map(contract::pack_approvals).unwrap_or_default();
+    let pack_rehearsals = project.map(contract::pack_rehearsals).unwrap_or_default();
+    let scopes = scopes(project, config, problems);
     let mut out: Vec<Value> = Vec::new();
     for run in &scopes {
         for (name, tool) in &run.tools {
@@ -271,6 +323,12 @@ pub fn rules(project: Option<&Project>, problems: &mut Vec<String>) -> Vec<Value
             let rehearsal = if run.source == PROJECT { own } else { &tool.dry_run };
             for need in accepted.get(name).into_iter().flatten() {
                 out.extend(wire(PROJECT, name, &tool.about, need, &tool.run, rehearsal));
+            }
+            // What the pack asked for when it was accepted holds, with the rehearsal accepted then, whatever a
+            // newer revision says, until the human lets it go.
+            let rehearsal = pack_rehearsals.get(name).map(String::as_str).unwrap_or_default();
+            for need in pack_accepted.get(name).into_iter().flatten() {
+                out.extend(wire(PACK, name, &tool.about, need, &tool.run, rehearsal));
             }
         }
     }

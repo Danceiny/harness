@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -97,6 +98,22 @@ def read_json(path: Path):
 
 def one_line(text: str, limit: int = 300) -> str:
     return " | ".join(line.strip() for line in text.splitlines() if line.strip())[:limit]
+
+
+def selected_git():
+    """Resolve the platform Git once without importing the caller's PATH."""
+    if sys.platform != "darwin":
+        return None
+    try:
+        path = subprocess.check_output(
+            ["/usr/bin/xcrun", "--find", "git"], text=True,
+            stderr=subprocess.DEVNULL, timeout=120,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if Path(path).is_absolute() and Path(path).is_file() and os.access(path, os.X_OK):
+        return path
+    return None
 
 
 class Rehearsal:
@@ -197,8 +214,15 @@ class Rehearsal:
             shutil.rmtree(self.scratch)
         for d in (self.bin, self.bin_no_adapter, self.home, self.hh, self.repo):
             d.mkdir(parents=True, exist_ok=True)
+        git = selected_git()
+        if git:
+            for directory in (self.bin, self.bin_no_adapter):
+                # Symlinks break Git's runtime-relative git-core lookup on macOS.
+                shim = directory / "git"
+                shim.write_text(f'#!/bin/sh\nexec {shlex.quote(git)} "$@"\n')
+                shim.chmod(0o755)
         adapter = self.bin / "agent-hooks"
-        adapter.write_text(f'#!/bin/sh\nexec /usr/bin/python3 "{self.adapter}" "$@"\n')
+        adapter.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(self.adapter))} "$@"\n')
         adapter.chmod(0o755)
         for tool in TOOLS.values():
             shim = self.bin / tool["binary"]

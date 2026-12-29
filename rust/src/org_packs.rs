@@ -52,13 +52,46 @@ pub const PACK_KEYS: [&str; 5] = ["id", "kind", "scope", "path", "extends"];
 /// The front-matter keys a pack body may hold.
 pub const BODY_KEYS: [&str; 5] = ["name", "kind", "scope", "extends", "load_when"];
 /// Files an org pack repository may never carry: authority is the engineer's and the site's.
-pub const AUTHORITY_FILES: [&str; 5] = [
+///
+/// `tools.toml`, the organization's operations (H1), is not among them: what an operation must ask
+/// adds up across files and never lifts, and what a new revision drops is asked of the human like any
+/// other weakening of the contract.
+pub const AUTHORITY_FILES: [&str; 4] = [
     "policy.toml",
     "auth.toml",
     "engineer.toml",
-    "tools.toml",
     ".harness/project.toml",
 ];
+/// The organization's operations inside its pack (H1), read from the synced copy of the pinned revision.
+pub const TOOLS_FILE: &str = "tools.toml";
+
+/// The organization pack's operations file, as far as this checkout can know it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PinnedTools {
+    /// No `[packs]` pin: there is no pack to read.
+    NoPin,
+    /// Pinned, but the revision is not synced here or its file cannot be read: nothing is known about it.
+    Unknown,
+    /// The synced copy of the pinned revision: its file, when it carries one.
+    Synced(Option<PathBuf>),
+}
+
+/// Where the operations of the pinned organization pack are, when they are known.
+pub fn pinned_tools(project: &Project) -> PinnedTools {
+    let Ok(cfg) = project.config() else {
+        return PinnedTools::Unknown;
+    };
+    if !pin_complete(&cfg.packs) {
+        return PinnedTools::NoPin;
+    }
+    match cached_dir(&project.id(), cfg.packs.rev.trim()) {
+        None => PinnedTools::Unknown,
+        Some(dir) => {
+            let file = dir.join(TOOLS_FILE);
+            PinnedTools::Synced(file.is_file().then_some(file))
+        }
+    }
+}
 
 /// Where synced org packs live inside the engineer home: `packs/org/<project-id>/<rev>/`.
 pub const PACKS_DIR: &str = "packs/org";
@@ -372,6 +405,9 @@ pub fn validate(root: &Path) -> (Option<Manifest>, Check) {
                 "authority file `{name}` at the org pack root: authority is never read from an org pack"
             ));
         }
+    }
+    if let Err(problems) = crate::catalogue::read_file(&root.join(TOOLS_FILE)) {
+        check.errors.extend(problems);
     }
     let org = raw.get("org").and_then(|value| value.as_object());
     let org_id = org

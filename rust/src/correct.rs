@@ -175,7 +175,7 @@ fn scratch_worktree(project: &Project, commit: &str, label: &str) -> Result<(Pat
         &cleanup,
         label,
     )?;
-    let status = Command::new("git")
+    let status = Command::new(util::git_program())
         .args([
             "worktree",
             "add",

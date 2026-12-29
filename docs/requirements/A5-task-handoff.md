@@ -5,16 +5,16 @@
 | | |
 |---|---|
 | Status | **partial** |
-| Release | 0.1; the put-down check in 0.2.11, `harness checkpoint --next` unreleased, takeover unmeasured |
+| Release | 0.1; the put-down check in 0.2.11, the next-step refusal unreleased, takeover unmeasured |
 | Tracked by | [#128](https://github.com/Danceiny/harness/issues/128), [#199](https://github.com/Danceiny/harness/issues/199), [#267](https://github.com/Danceiny/harness/issues/267) |
-| Read against | `0491cb0`, 2026-12-24; the put-down check added 2026-12-25; `--next` added 2026-12-26 |
+| Read against | `0491cb0`, 2026-12-24; the put-down check added 2026-12-25; `--next` added 2026-12-26; the next-step refusal 2026-12-28 |
 
 **Every task has a handoff on disk, and its facts are always current; what the agent knows is not checked.** Harness
 rewrites the top block from the task record. A checkpoint now records a digest of the content it was written on, and
 putting the work down — `harness done`, `harness task pause`, `harness task block` — is refused while the content has
-moved on since that note. The next step a successor reads can now be written by the command that writes the note
-(`harness checkpoint --next "<line>"`); refusing a put-down for want of one is still not switched on. How fast another
-agent takes over has never been measured.
+moved on since that note. A task paused or blocked — left for someone else — is also refused while its handoff names no next
+step; the command that writes the note writes it (`harness checkpoint --next "<line>"`). How fast another agent takes
+over has never been measured.
 
 ## Requirement and scope
 
@@ -48,14 +48,11 @@ refuse, not that check: see "What exists" below.
 2. At `harness done`, at a bundle export, and when a task is paused or blocked, the item passes only if the content
    has not changed since, or changed only by being committed. **Built** — a refusal at `done`, `task pause` and
    `task block`; a warning at the export, which still writes the bundle.
-3. A task that is not done must have a next step: one line that is not the placeholder. **Not built; what it waited
-   on is.** The reader was never the gap (`handoff::next_step_text` knows what the section says, and refusing was
-   tried); the writer was. `harness checkpoint --next "<line>"` now writes that line, first under "## Next steps",
-   above whatever already stands there, and appends the log line as it always did — so one command satisfies both
-   halves of a put-down, and the refusal is no longer one a pause could only satisfy by hand-editing `HANDOFF.md`.
-   What is still not done is switching the refusal on: every fixture of the golden corpus pauses or blocks without
-   that line, so it is a change to the fixtures as much as to the code, and it is kept out of the change that built
-   the option.
+3. A task that is not done must have a next step: one line that is not the placeholder. **Built** — `task pause` and
+   `task block` refuse while `handoff::next_step_text` finds none (`handoff::missing_next_step`), and say how to write
+   it: `harness checkpoint --next "<line>"` puts it first under "## Next steps", above whatever stands there, and
+   appends the log line, so one command satisfies both halves of a put-down. `harness done` does not ask for one: a
+   finished task has no next step.
 4. At an ordinary stop, a stale note is a remark, not a refusal. The agent is still working. **Built** — the Stop
    hook says it with `Note:` and the `handoff` item of the Definition of Done is unchanged, so `harness verify`
    mid-work is not held up.
@@ -94,9 +91,6 @@ refuse, not that check: see "What exists" below.
 
 ### What is left
 
-0. Target 3's refusal itself: a put-down of a task somebody else picks up, with no next step, is still allowed. The
-   command that writes the line exists now; switching the refusal on means writing that line into every fixture of
-   the golden corpus that pauses or blocks.
 1. Takeover by a second executing agent in a separate place, without inheriting old verdicts:
    [#128](https://github.com/Danceiny/harness/issues/128), planned and not started.
 2. Takeover time, at least five times, median and worst: [#199](https://github.com/Danceiny/harness/issues/199).
@@ -119,7 +113,7 @@ refuse, not that check: see "What exists" below.
 | New task, nothing recorded | The item fails; built |
 | One checkpoint, then the code changes, then `harness done` | Fails: the note describes older content; built |
 | One checkpoint, then only a commit of that content | Passes; built |
-| Task blocked with the placeholder still under "Next steps" | Fails; **not built** — see target 3 |
+| Task blocked with the placeholder still under "Next steps" | Refused, naming `harness checkpoint --next`; built |
 | `harness checkpoint --next "<line>"` on a fresh handoff | The line stands first under "Next steps", the log line is appended, the brief says `Next: <line>`; built |
 | A second `--next` over a hand-written list | The new line goes first, nothing of the list is lost; built |
 | Someone deletes the managed block | It comes back under the title; built |
@@ -213,6 +207,14 @@ were. On 2026-12-26, on Linux, that tree — the readers' change merged with `92
 name a section, and nothing in the corpus does; and the gate runs on Linux alone. **What this gate did not exercise**: target 3's
 refusal, which is not in the tree — the 14-of-82 figure below is still the only measurement of what switching it on
 costs, and it was taken on 2026-12-25, not on this tree.
+
+On 2026-12-28, on Linux, with target 3's refusal switched on: `make verify` passed with every Rust test. Switching it
+on turned seven parts red, the same thing in each — a fixture that pauses or blocks without a next step: seven
+recorded cases of `golden_tasks_v1` and `golden_hooks_v1`, and `att_01`, `att_02`, `judge`, `scn_06`, `time_limits`,
+`lanes` and `rsi_reverify` (one holdout check of RSI-011). Each now writes the step with `harness checkpoint --next`
+before it pauses or blocks; no assertion was dropped. A new recorded case, `tasks-v1/block-without-a-next-step`,
+holds the refusal (exit 2, the task stays active), and the command tests of pausing and blocking assert it before
+they write the step.
 
 Two earlier experiments touch this. In [RSI-008](../../experiments/rsi-008/README.md) (2026-12-22) a resumed headless
 session passed in 8 of 12 runs with the default brief and in 11 of 12 with a trimmed one. A pass means that all four

@@ -487,11 +487,11 @@ is refused once, naming the next one (`[stop] advance_queue`). A project file or
 read is itself a reason to refuse — a gate that cannot see does not open — and if the gate itself crashes it
 still holds, then hands the task to the human.
 
-**"Done, except…" is not done.** A final message that claims an outcome and lists what is still left
-("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet) is refused once:
-the leftover has to become structured — blocked on the task (`harness task block --reason "…" --need "…"
---ask <id>`, with `harness ask add` and `harness ask send` first when somebody else must act), a task of its
-own (`harness task new`), or the completion claim dropped. The same wording of a claim is refused once for missing evidence; the later ones
+**A list of what is left is work to do.** A final message that lists open items ("TODO", "遗留", "待办",
+"remaining", "pending", "follow-up") is refused until they are done. An unlabeled bullet counts beside a
+claim of an outcome. An item may stay only when its line cites a blocked task (`harness task block --reason
+"…" --need "…" --why-human "…" --ask <id>`, after `harness ask add` and `harness ask send`) or a pending
+request. The same wording of a claim is refused once for missing evidence; the later ones
 are counted for the record.
 
 **No task is no escape hatch.** In an initialized repository, a session with no task in hand (harness
@@ -618,7 +618,7 @@ harness inbox triage M-7 --kind change --task T-20260301-add-retry --note "also 
 | `task` | New work | `harness task new "<title>" --from M-7 …` (the message must name the task: `--from M-7` at creation, or `--task <id>`; without one, triage refuses and the message stays open) |
 | `change` | The definition of an existing task changed | Update its Definition of Done |
 | `question` | They want an answer | Answer it |
-| `decision` | They decided something that was open | Record it in the handoff |
+| `decision` | They decided something that was open | Record it in the handoff. With `--scope task` it holds for the whole task: it is shown first whenever the task is taken up, and in the brief |
 | `feedback` | How they want the work done | Choose `--scope personal`, `--scope task` or `--scope project` |
 | `stop` | Stop or switch | The task is paused and the agent may stop |
 | `other` | None of these | — |
@@ -809,6 +809,20 @@ harness memory search deploy
 The most relevant memories appear in the session brief. With [OpenViking](integrations.md#openviking--bridge)
 configured, recall is semantic and new facts are sent there too.
 
+**Written down by itself.** Switched off until the human runs `harness memory auto on` in their own terminal. Then
+harness writes a **candidate** when a message is triaged as personal feedback (its `--note` if there is one, else the
+message), and when a check of the task or the project fails and later passes. No model is asked.
+
+```sh
+harness memory candidates           # what was written down, and where it was seen
+harness memory confirm C-1          # the human's word: now a memory or a lesson (an agent names it with --from M-n)
+harness memory drop C-1             # wrong: it is not proposed again
+```
+
+A candidate is a guess. The brief shows the two newest as unconfirmed. It never becomes a check and is never passed
+on. The same thing from another message or task confirms it by itself; one that does not come back within 30 days is
+no longer shown. Text over 300 characters, or that looks like a secret or personal data, is not kept.
+
 **Lessons** are the engineer's own mistakes. The first time, a lesson is a note. The second time
 (`harness lesson add --same L-1 …`) it is evidence that notes do not work, and it should stop being prose:
 
@@ -888,6 +902,8 @@ harness exchange leave
 - **Everything above works across machines too**, one `sync` on each side later: updating, taking back, and what
   `harness lesson shared`, `memory shared` and `playbook shared` say. They show the other machine as of its last sync.
 - **Nothing runs by itself.** Without a sync nothing goes over and nothing is taken back.
+- **Syncs on one machine take turns.** The second says that it waits for the first. Passing something on or taking it back
+  waits for neither.
 - **What was said yes to is what goes.** Changing your copy changes nothing there until you share it again.
 - **It leaves the machine.** Everybody who can read the repository can read it, and the repository's history keeps it
   after `withdraw`. What goes back to you is numbers: how often a lesson was noted again, tasks closed, pages opened.
@@ -918,6 +934,43 @@ harness skill shared                             # who installed it; `harness sk
 
 A lesson or memory of one project shows up where the project has the same id. This was tested with two homes on one
 Linux machine and a repository on its disk, not yet between real machines or through a hosting service.
+
+## Your own machines
+
+Two machines of one person can hold the same memory and lessons, with no server between them.
+
+```bash
+harness peer pair
+```
+
+shows a one-time code. In your own terminal on the other machine:
+
+```bash
+harness peer join ABCD-EFGH-JKLM-NPQR
+```
+
+Then, on each, `harness peer serve` keeps them the same while it runs; `harness peer sync` does it once, with a machine
+that is serving. `--at <address>` names a machine that is not found by itself. `harness peer list` shows them and
+`harness peer remove <id>` ends it.
+
+- **All memory and lessons go over, preferences included.** Skills, candidates, tasks, evidence and authorizations do
+  not. Pair only machines that are yours.
+- **The later change of a record wins**, a removal included, where *later* means by at least a whole second. A
+  memory records the second it was written in, not the millisecond, so two changes to one record inside the same
+  second are indistinguishable: both machines then keep the one whose text hashes higher. They still agree with
+  each other — which of the two they agree on is arbitrary, and is not who wrote last. A text that is replaced is
+  kept under `peers/replaced/`. A memory counts from when harness wrote it; a removal, and a file edited by hand,
+  from the first sync that sees it, and never from before the change it replaces — so a machine whose clock reads
+  earlier than its own records, one put right after running fast or back from a snapshot, does not lose later work
+  to earlier work. A record that claims a time in the future counts from when this machine first saw it.
+- **Who may.** Pairing, serving and removing are done by the human in their own terminal. An agent may run `sync` and
+  `list`, and may not write under `peers/`, where the keys are.
+- **The link.** Noise (`snow`), with each side's key fixed at pairing; the code is mixed into the pairing handshake and
+  is good for one machine, ten minutes and a few wrong tries. A machine that serves tells whoever asks on the local
+  network a random id and its port, no name.
+- **Limits.** Nothing starts `serve` for you. A sync carries at most 8 MiB. Removing a machine stops further syncs; it
+  cannot take back what that machine holds. Some networks and firewalls drop the question who is there: then use
+  `--at`. Tested with two homes on one Linux machine, not yet between two real machines.
 
 ## Leases and reclamation
 
@@ -969,6 +1022,11 @@ start says so once and names the task whose registered things hold the most (`[r
 
 The `leases` item keeps a task open while it still holds something you registered, so cleaning up is part of done rather
 than a favour. `harness gc --dry-run` shows what would go.
+
+**What no lease covers.** `harness gc` also reads the worktree list of the checkout it stands in and names every
+worktree outside every lease — what it holds, and, when its directory is gone, that `git worktree prune` clears the
+record. It names them and stops: a worktree harness did not register may be another session's checkout, or the one you
+are in. Everything else nobody leased — a process, a container, a scratch tree — it still cannot see, and says so.
 
 A lease belongs to the task, the checkout (`root`) and — with `--env` — the environment it serves. A dev
 server on `:8080` in `dev` and one on `:8080` in `staging` are two leases, not one; a browser profile

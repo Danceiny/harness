@@ -5,11 +5,11 @@ load_when: creating a task, changing its scope, ending a turn, claiming anything
 ---
 # Definition of Done
 
-Done means every acceptance item is proven on the final SHA and no unknown is left undeclared; a summary followed by a to-do list is not done. Drive to done without waiting: never end a turn announcing a next step; do it, or block the task with facts. TODO and blocked are honest outcomes; a false "done" is the only offense.
+Done means every acceptance item is proven on the final SHA and no unknown is left undeclared; a summary followed by a to-do list is not done. Drive to done without waiting: never end a turn announcing a next step; do it, or block the task with facts. Only a recorded block may stay open; a false "done" is never allowed.
 
 ## Method
 1. **Define the DoD at creation**: `harness task new "<title>" --goal "<observable outcome>" --due <when> --dod "<acceptance item>" --check "<item> :: <command>"`. Cover the task's own acceptance (what a user or caller can observe) and the generic items (tests at the right level pass, nothing regresses in touched areas, the handoff is current). Give every item a check command when one can exist. Produces: DoD list in `harness task show`.
-2. **Amend in the open**: new scope → `harness dod add "<item>" --check "<command>"`; an item that no longer applies → `harness dod waive <id> --why "<reason>"`, and tell the human. Never reword an item into something weaker. Produces: visible amendments.
+2. **Amend in the open**: new scope → `harness dod add "<item>" --check "<command>"`; an item set aside → `harness dod waive <id> --why … --until <when it is back>` (a date above the ladder's lowest class; at it the item re-opens and the stop is refused); one gone for good → `harness dod rm <id> --why …`, and tell the human. Never reword an item into something weaker. Produces: visible amendments.
 3. **Drive by gaps**: after each step run `harness dod check`, take the first failing item and work it. Do not ask the human what to do next when the DoD already says. Produces: a shrinking gap list.
 4. **Attest what no command can check**: `harness dod attest <id> --evidence "<what was checked; E-… of a passing run, or the human's M-…>"`; prose alone is refused, and so is a message that says no. `--quote "<words>"` shows where the run or message covers it (asked of a run from P6 up, and with no layer set). A later `change` message opens it again. If `checks` appears, the change loosened its own gate or tests: restore them, or another session looks. An item added with `--signer "<who>"` is theirs to attest, waive or remove. Produces: attested items.
 5. **Bind evidence to the SHA**: a commit after a verification invalidates it; re-run with `harness verify` on the final SHA. Produces: evidence ids at the final SHA.
@@ -19,7 +19,7 @@ Done means every acceptance item is proven on the final SHA and no unknown is le
    - What is this task's DoD? (`harness task show`)
    - What did I execute, on which SHA, with what exit code? Cite evidence ids.
    - What would prove me wrong, and did I run it? (negative probe, failure path, real environment)
-   - What remains, and is each item declared as waived, blocked or follow-up?
+   - What remains? Do it now, or cite the block or request that holds it.
 8. **Close only with** `harness done --summary "<one-line conclusion>"`. It runs every DoD item; if one fails, fix the first and re-run. Never reword the summary around a failure. Produces: a closed task, or the list of failing items.
 9. **Block with facts and a recommendation when stuck**: `harness task block --reason "<observed fact>" --need "<what only the human can provide>" --ask <id> --recommend "<option and why>"` (ask first), then move on. Produces: a blocked task the human can unblock in one action.
 
@@ -43,8 +43,6 @@ Leave the item open on a material mismatch. Fix and reopen review on the new fil
 
 ## Anti-patterns
 - Ending a turn with "next I will run the tests" → run them now.
-- "Done" followed by a to-do list → it is TODO; finish the items or say TODO.
+- Ending with a to-do list → finish the items; cite a block per item left.
 - Quietly downgrading "the API returns the refund" to "the code compiles" → `harness dod waive` with a reason, and tell the human.
-- Waiting for the human on something the DoD already decides → proceed.
-- Closing a task any way other than `harness done` → only `harness done` closes.
 - "Blocked: waiting on human" with no facts → a reason that is a fact and a need only the human can meet.

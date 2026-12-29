@@ -343,12 +343,35 @@ fn task_tag(task: &Task, moment: Moment) -> String {
 }
 
 /// The clock's view of a task record: the ISO strings a prompt line reads.
+/// What the human said holds for the whole task, in one line: a constraint given fifty messages ago is
+/// still in force, and a new session would not know it (A8).
+fn holds_line(messages: &[Message], task: &str) -> Option<String> {
+    let holds: Vec<&Message> = messages.iter().filter(|m| m.task == task && inbox::lasting(m) && !crate::correction::confirmed(m, task)).collect();
+    if holds.is_empty() {
+        return None;
+    }
+    let shown: Vec<String> = holds
+        .iter()
+        .take(3)
+        .map(|m| format!("{} {}", m.id, util::one_line(if m.note.trim().is_empty() { &m.text } else { &m.note }, 90)))
+        .collect();
+    let more = if holds.len() > 3 { format!("; {} more: `harness task focus {task}`", holds.len() - 3) } else { String::new() };
+    Some(format!("Holds for this task, said by the human: {}{more}", shown.join("; ")))
+}
+
 pub fn times_of(task: &Task) -> clock::Times<'_> {
     clock::Times {
         started: task.started.as_deref(),
         created: Some(task.created.as_str()),
         deadline: task.deadline.as_deref(),
     }
+}
+
+/// What the task in hand is about, for ranking what the brief recalls: its title and its goal.
+/// Empty when there is no task, which leaves the recall's order as it was.
+fn about(task: Option<&Task>) -> String {
+    task.map(|task| format!("{} {}", task.title, task.goal))
+        .unwrap_or_default()
 }
 
 /// The number of peer messages another organization left in this engineer's mailbox, which the
@@ -602,8 +625,12 @@ fn render_default_brief(
             ));
         }
         body.push(format!("  {}", dod_line(task)));
-        if let Some(hint) = crate::correction::reminder(&inbox::messages(project), &task.id) {
+        let messages = inbox::messages(project);
+        if let Some(hint) = crate::correction::reminder(&messages, &task.id) {
             body.push(format!("  {hint}"));
+        }
+        if let Some(line) = holds_line(&messages, &task.id) {
+            body.push(format!("  {line}"));
         }
         let waived = waiver_line(task);
         if !waived.is_empty() {
@@ -773,10 +800,11 @@ fn render_default_brief(
     if !lessons.is_empty() {
         tail.push(format!("Lessons: {}", lessons.join(" | ")));
     }
-    let remembered = crate::memory::for_brief(&project.id(), 4, 480);
+    let remembered = crate::memory::for_brief(&project.id(), &about(task.as_ref()), 4, 480);
     if !remembered.is_empty() {
         tail.push(format!("Remember: {}", remembered.join(" | ")));
     }
+    tail.extend(crate::candidates::brief_line(&project.id()));
     // The LoopX reminder and the OpenViking recall ride here in the Python; both modules are
     // the orchestration lane's to port, and the lines come back at this place in the order.
     let (domains, stacks) = match config::load_project(project) {
@@ -890,8 +918,12 @@ fn render_trimmed_brief(
             ));
         }
         must.push(format!("  {}", dod_line(task)));
-        if let Some(hint) = crate::correction::reminder(&inbox::messages(project), &task.id) {
+        let messages = inbox::messages(project);
+        if let Some(hint) = crate::correction::reminder(&messages, &task.id) {
             must.push(format!("  {hint}"));
+        }
+        if let Some(line) = holds_line(&messages, &task.id) {
+            must.push(format!("  {line}"));
         }
         let waived = waiver_line(task);
         if !waived.is_empty() {
@@ -1092,10 +1124,11 @@ fn render_trimmed_brief(
     if !lessons.is_empty() {
         optional.push(format!("Lessons: {}", lessons.join(" | ")));
     }
-    let remembered = crate::memory::for_brief(&project.id(), 4, 480);
+    let remembered = crate::memory::for_brief(&project.id(), &about(open_task), 4, 480);
     if !remembered.is_empty() {
         optional.push(format!("Remember: {}", remembered.join(" | ")));
     }
+    optional.extend(crate::candidates::brief_line(&project.id()));
     // A resumed or compacted session already carries the reminder lines in its history; only the
     // lines that changed since then are worth the budget.
     if !resumed {
@@ -1951,6 +1984,7 @@ mod tests {
             "2h",
             "key rotated within 24h",
             "exposure",
+            "",
         )
         .unwrap();
         let line = "Waived: D1 waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)";
@@ -2593,6 +2627,38 @@ mod tests {
             "{}",
             brief
         );
+    }
+
+    /// The brief has four slots for memories and orders them by type. With the slots full of
+    /// feedback, the one memory that names the task in hand must still be shown: a memory nothing
+    /// brings back when it matters is a file, not a memory (M12, case five).
+    #[test]
+    fn the_memory_that_names_the_task_in_hand_reaches_the_brief() {
+        let world = world();
+        let project = world.project();
+        for index in 0..5 {
+            crate::memory::remember(
+                &format!("Keep the commit message under seventy-two characters, note {index}"),
+                "feedback",
+                &format!("style-{index}"),
+                "*",
+                "",
+            )
+            .unwrap();
+        }
+        crate::memory::remember(
+            "The exporter's page-size table lives in docs/export.md",
+            "reference",
+            "exporter-pointer",
+            "*",
+            "",
+        )
+        .unwrap();
+        world.make_task("Make the exporter honour the page size", "");
+        for mode in ["default", "trimmed"] {
+            let brief = session_brief_mode(&project, "", mode).unwrap();
+            assert!(brief.contains("exporter-pointer"), "{mode}: {brief}");
+        }
     }
 
     #[test]

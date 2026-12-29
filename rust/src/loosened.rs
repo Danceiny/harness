@@ -7,7 +7,8 @@
 //! somebody other than the agent that did it has looked. New tests and more assertions ask nothing.
 //!
 //! It counts, it does not understand: an assertion replaced by a weaker one is not seen.
-use std::collections::{BTreeMap, BTreeSet};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -87,15 +88,15 @@ impl Changed {
 /// The repositories this task changed.
 fn repositories(root: &Path, task: &Task) -> Vec<Changed> {
     let mut out = Vec::new();
-    for repository in tasks::baselines(root) {
-        let repo = root.join(&repository.path);
+    for path in tasks::repo_paths(root) {
+        let repo = root.join(&path);
         let base = task
             .baselines
             .iter()
-            .find(|known| known.path == repository.path)
+            .find(|known| known.path == path)
             .map(|known| known.head.clone())
             .filter(|head| !head.is_empty())
-            .or_else(|| repository.path.is_empty().then(|| task.base.clone()))
+            .or_else(|| path.is_empty().then(|| task.base.clone()))
             .unwrap_or_default();
         // A repository with no commit when the task began has nothing to compare with.
         if base.is_empty() {
@@ -104,7 +105,7 @@ fn repositories(root: &Path, task: &Task) -> Vec<Changed> {
         let base = crate::core::ancestor(&repo, &base);
         let files = changed(&repo, &base);
         if !files.is_empty() {
-            out.push(Changed { repo, path: repository.path, base, files });
+            out.push(Changed { repo, path, base, files });
         }
     }
     out
@@ -113,9 +114,11 @@ fn repositories(root: &Path, task: &Task) -> Vec<Changed> {
 /// Whether the change adds or edits a test.
 pub fn tests_changed(root: &Path, task: &Task) -> bool {
     repositories(root, task).iter().any(|one| {
-        one.files.iter().any(|file| {
+        let files = one.files.iter().filter(|file| may_test(file));
+        let before = all_held_at(&one.repo, &one.base, files.clone());
+        files.clone().any(|file| {
             let now = held_now(&one.repo, file).unwrap_or_default();
-            test_edited(file, &held_at(&one.repo, &one.base, file).unwrap_or_default(), &now)
+            test_edited(file, before[file].as_deref().unwrap_or_default(), &now)
         })
     })
 }
@@ -137,8 +140,10 @@ pub fn added_lines(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> V
     for one in repositories(root, task) {
         let mut added = Vec::new();
         let mut had = BTreeSet::new();
-        for file in one.files.iter().filter(|file| wanted(file)) {
-            let before = held_at(&one.repo, &one.base, file).unwrap_or_default();
+        let files = one.files.iter().filter(|file| wanted(file));
+        let before = all_held_at(&one.repo, &one.base, files.clone());
+        for file in files {
+            let before = before[file].as_deref().unwrap_or_default();
             had.extend(before.lines().map(|line| line.trim().to_string()));
             let now = held_now(&one.repo, file).unwrap_or_default();
             added.extend(now.lines().map(|line| (one.label(file), line.trim().to_string())));
@@ -153,11 +158,8 @@ pub fn added_lines(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> V
 pub fn edited(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> Vec<(String, Option<String>, String)> {
     let mut out = Vec::new();
     for one in repositories(root, task) {
-        for file in one.files.iter().filter(|file| wanted(file)) {
-            if let Some(now) = held_now(&one.repo, file) {
-                out.push((one.label(file), held_at(&one.repo, &one.base, file), now));
-            }
-        }
+        let files = one.files.iter().filter(|file| wanted(file));
+        out.extend(both(&one.repo, &one.base, files).into_iter().map(|(file, before, now)| (one.label(&file), before, now)));
     }
     out
 }
@@ -165,7 +167,14 @@ pub fn edited(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> Vec<(S
 /// [`edited`] for one repository and a commit, for work that has no task.
 pub fn edited_since(repo: &Path, base: &str) -> Vec<(String, Option<String>, String)> {
     let base = if base.is_empty() { "HEAD" } else { base };
-    changed(repo, base).into_iter().filter_map(|file| Some((file.clone(), held_at(repo, base, &file), held_now(repo, &file)?))).collect()
+    both(repo, base, changed(repo, base).iter())
+}
+
+/// Those of `files` that are there now, each as it stood at `base` and as it is.
+fn both<'a>(repo: &Path, base: &str, files: impl Iterator<Item = &'a String>) -> Vec<(String, Option<String>, String)> {
+    let now: Vec<(&String, String)> = files.filter_map(|file| Some((file, held_now(repo, file)?))).collect();
+    let mut before = all_held_at(repo, base, now.iter().map(|(file, _)| *file));
+    now.into_iter().map(|(file, now)| (file.clone(), before.remove(file).flatten(), now)).collect()
 }
 
 pub fn is_test(path: &str) -> bool {
@@ -179,8 +188,13 @@ pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
     for one in repositories(root, task) {
         let gate = tasks::gate_for(&one.repo)?;
         let (low, high) = crate::contract::risk(&Project::new(&one.repo));
+        // The gate and the risk levels ask for the same few makefiles, there or not: they are read with the tests.
+        let makefiles: Vec<String> = scripts::MAKEFILES.iter().chain(&["package.json"]).map(|name| name.to_string()).collect();
+        let files = one.files.iter().filter(|file| may_test(file)).chain(&makefiles);
+        let read = RefCell::new(all_held_at(&one.repo, &one.base, files));
+        let before = |file: &str| read.borrow_mut().entry(file.to_string()).or_insert_with(|| util::git_file_at(&one.repo, &one.base, file)).clone();
         for command in std::iter::once(&gate).chain(&low.run).chain(&high.run) {
-            for (name, now) in gate_changes(&one.repo, &|file| held_at(&one.repo, &one.base, file), None, command)? {
+            for (name, now) in gate_changes(&one.repo, &before, None, command)? {
                 let changed = format!(": {} changed", one.label(&name));
                 // The gate and a risk level often share a makefile: one change is one thing to look at.
                 if !lines.iter().any(|known: &String| known.ends_with(&changed)) {
@@ -189,7 +203,7 @@ pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
                 seen.push_str(&now);
             }
         }
-        for (file, line, now) in fewer_tests(&one.files, &|file| held_at(&one.repo, &one.base, file), &|file| held_now(&one.repo, file)) {
+        for (file, line, now) in fewer_tests(&one.files, &before, &|file| held_now(&one.repo, file)) {
             lines.push(format!("{}: {line}", one.label(&file)));
             seen.push_str(&now);
         }
@@ -255,7 +269,7 @@ fn changed(repo: &Path, base: &str) -> Vec<String> {
         vec!["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--relative", base],
         vec!["ls-files", "-z", "--others", "--exclude-standard"],
     ] {
-        let (code, out, _) = util::git(repo, &args);
+        let (code, out, _) = util::git_ask(repo, &args);
         if code == 0 {
             files.extend(out.split('\0').filter(|path| !path.is_empty()).map(String::from));
         }
@@ -263,9 +277,15 @@ fn changed(repo: &Path, base: &str) -> Vec<String> {
     files.into_iter().collect()
 }
 
-fn held_at(repo: &Path, base: &str, file: &str) -> Option<String> {
-    let (code, out, _) = util::git(repo, &["show", &format!("{base}:./{file}")]);
-    (code == 0).then_some(out)
+/// Each of `files` as `base` holds it, through one git where that can be.
+pub(crate) fn all_held_at<'a>(repo: &Path, base: &str, files: impl Iterator<Item = &'a String>) -> HashMap<String, Option<String>> {
+    let files: Vec<&str> = files.map(String::as_str).collect();
+    let read = util::git_files_at(repo, base, &files);
+    let held = |file: &str| match &read {
+        Some(read) => read.get(file).cloned(),
+        None => util::git_file_at(repo, base, file),
+    };
+    files.iter().map(|file| (file.to_string(), held(file))).collect()
 }
 
 fn held_now(repo: &Path, file: &str) -> Option<String> {
@@ -555,6 +575,43 @@ mod tests {
 
     fn lines(root: &Path, task: &Task) -> Vec<String> {
         found(root, task).unwrap().map(|found| found.lines).unwrap_or_default()
+    }
+
+    /// How many times `work` starts git, counted by a git put first in `PATH`.
+    fn gits(home: &mut Home, work: impl Fn()) -> usize {
+        let (tools, log) = (home.dir.path().join("tools"), home.dir.path().join("gits"));
+        let path = std::env::var("PATH").unwrap();
+        std::fs::create_dir_all(&tools).unwrap();
+        let script = format!("#!/bin/sh\necho 1 >> '{}'\nPATH='{path}' exec git \"$@\"\n", log.display());
+        std::fs::write(tools.join("git"), script).unwrap();
+        std::fs::set_permissions(tools.join("git"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        std::fs::write(&log, "").unwrap();
+        home.set_more("PATH", &format!("{}:{path}", tools.display()));
+        work();
+        home.set_more("PATH", &path);
+        std::fs::read_to_string(&log).unwrap().lines().count()
+    }
+
+    #[test]
+    fn a_long_change_starts_no_more_git_than_a_short_one() {
+        let names: Vec<String> = (0..12).map(|at| format!("tests/test_{at}.py")).collect();
+        let mut files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "def test_a():\n    assert 1\n")).collect();
+        files.extend([("Makefile", MAKE), ("scripts/test.sh", "pytest\n")]);
+        let (mut home, root, task) = world("loosened-gits-", "make verify", &files);
+        let look = || {
+            assert!(tests_changed(&root, &task));
+            assert!(!edited(&root, &task, |_| true).is_empty() && !added_lines(&root, &task, |_| true).is_empty());
+            assert!(!edited_since(&root, "HEAD").is_empty());
+            assert!(found(&root, &task).unwrap().is_none());
+        };
+        write(&root, &names[0], "def test_a():\n    assert 2\n");
+        let short = gits(&mut home, look);
+        for name in &names {
+            write(&root, name, "def test_a():\n    assert 2\n");
+        }
+        let long = gits(&mut home, look);
+        assert!(long > 0, "the git that counts did not run");
+        assert!(long <= short, "{long} for {} files, {short} for one", names.len());
     }
 
     const MAKE: &str = "build:\n\techo built\nverify:\n\t@sh scripts/test.sh\n";

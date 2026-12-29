@@ -776,6 +776,10 @@ class RealBinaryReadOnlyTest(unittest.TestCase):
         tasks = json.loads(self.run_harness(["task", "list", "--json"], now=now).stdout)
         self.assertEqual(len(tasks), 1)
         task = tasks[0]["id"]
+        # A blocked task names the step whoever takes it up starts with (A5).
+        proc = self.run_harness(["checkpoint", "-t", task, "-m", "quote version checked",
+                                 "--next", "send the current quote once the human decides"], now=now)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         proc = self.run_harness(["task", "block", "-t", task,
                                  "--reason", "the quote version is below the minimum supported",
                                  "--need", "a human to decide whether to keep the old quote",

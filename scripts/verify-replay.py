@@ -5,6 +5,9 @@
   python3 scripts/verify-replay.py pair cases.json /path/to/driver warm results.jsonl
   python3 scripts/verify-replay.py report cases.json results.jsonl
 
+For existing isolated fixtures use scripts/verify-replay-driver.py. See its
+module documentation for the layout, environment and check markers.
+
 The driver is a trusted, project-specific executable. It owns provisioning and
 retiring isolated checkouts under project policy. Each invocation receives
 one JSON request on stdin (sample, scenario, arm), a scratch HARNESS_HOME
@@ -139,6 +142,10 @@ def summarize(rows):
         bad = any(old["start"][k] != new["start"][k]
                   for k in ("host", "toolchain", "cache_snapshot", "entry"))
         bad |= any(v["exit"] != 0 or not usable(v["result"]) for v in (old, new))
+        for v in old, new:
+            if "checks" in v["start"]:
+                bad |= v["start"]["checks"] != sorted(v["result"].get("checks") or {})
+        bad |= old["start"].get("checks") != new["start"].get("checks")
         required, covered = a.get("checks"), b.get("checks")
         omitted = (isinstance(required, dict) and
                    (not isinstance(covered, dict) or not required.items() <= covered.items()))

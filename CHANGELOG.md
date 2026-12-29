@@ -14,7 +14,7 @@ All notable changes to this project are recorded here. The format follows
   trunk` went through without a word whenever git took more than three seconds. The guard now reads
   `Context::answer`, whose own documentation says a timeout means nothing is known, and protects the branch
   until git answers. A bare force push was already stopped under the same silence; a named one is no safer.
-  Probed both ways: red with the old reading, green with this one.
+  Probed both ways: red with the old reading, green with this one. `unit tests: 2132 of 2132; parts: 124, 0 failed`.
   - *This is not claiming* the rest of `Context::git` is sound. Every other caller still reads a timeout as
     an empty answer, and each is its own question; only the force-push guard is changed here.
   - *This is not claiming* that a slow git is now harmless. The guard asks more often while git is slow,

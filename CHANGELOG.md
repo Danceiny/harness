@@ -8,6 +8,10 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
+- **The golden case for the coding playbook was not re-recorded when a line was added to it.**
+  `make verify` was red on `main`: `report/playbook-show` records what `harness playbook coding`
+  prints, and the anti-pattern line about `| tail` changed it. The line reached `main` without a
+  gate, swept into an unrelated commit from an uncommitted working tree.
 - **An entry the v0.2.18 release did not carry stood inside its dated section.** The branch that
   added it was open across the release, and the merge put its unreleased entry into
   `## [0.2.18] - 2026-12-29`, where it read as something that version shipped. `make verify` was red

@@ -19,6 +19,11 @@
     而按那个概率这两个数都说明不了什么:**大约 40 轮红一次的东西,45 轮全绿是寻常事**。
   - *这不是在声称*文件里另外十六处等待。它们仍然只说等过了什么;在一处等待真的失败之前,
     转换它对读者没有任何价值,所以留着,等哪一处失败了再说。
+- **`make verify` 的 `fmt` 部分在 `main` 上是红的**，点名 `rust/tests/distribution.rs`——它不在
+  `scripts/fmt-debt.txt` 里，却有 44 行格式差异。现在按那个部分自己给出的那条命令格式化好了。
+- **契约 hold 只告诉人怎么「仅此一次」地批准它。** 那条消息只写了 `approve <ID:R> once`，而聊天
+  答复其实也接受 `always`（`auth::MODES`）。契约被改宽会挡住这个检出里的每一个任务，所以它唯一
+  宣传的那种答法，恰恰是下次还得再答一遍的那种；现在两种都写出来。
 - **发版可以在本机 Mac 和一台 Linux 主机上构建并发布，不再等 GitHub-hosted runner。** <!-- cli feature release-local -->
   `scripts/release-local.sh <commit>` 执行工作流 `what is released` 的检查（完整 ID、在 `main` 上、
   `v<Cargo 版本>` 尚未打标签、`check-patch.py`、分发测试），在本机构建两个 macOS 二进制（arm64 原生；
@@ -31,6 +36,9 @@
   在派发提交与 `origin/main` 的 `.github/workflows` 不同时立即失败（工作流令牌推标签会因缺少 `workflows`
   权限被拒），并给出用 `main` 的 ID 重新派发或改用本脚本两条路；它的 `release` job 调用共享脚本，
   已存在 release 的标签推送不再构建任何东西。
+- **从用户提问与反问中蒸馏团队能力的设计方案。** <!-- docs question-distillation -->
+  [方案](docs/question-distillation/README.zh-CN.md)涵盖原话与完整决策链的保存、分级授权与撤回、
+  知识库、记忆和技能的异步更新，以及离线 RSI 与团队对照评测。列出 14 个验收场景，运行时行为不变。
 - **内存测试现在让那个 shell 自己说出它最终持有了多少。** <!-- test memory-test-says-what-the-shell-holds -->
   `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` 在 #644 合并提交的 macOS 机器上红了:
   那个本该持有约 21 MB 的 shell 被测成 1,101,824 字节,而且 `unmeasured: false`,失败信息里只有这个读数。

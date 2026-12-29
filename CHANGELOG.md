@@ -22,6 +22,13 @@ All notable changes to this project are recorded here. The format follows
     45 clean runs are ordinary when roughly one run in 40 fails.
   - *This is not claiming* the other sixteen waits in the file. They still say only what they waited for, and
     converting one costs a reader nothing until it fails, so they are left until one does.
+- **`make verify`'s `fmt` part was red on `main`**, naming `rust/tests/distribution.rs`, which is not
+  in `scripts/fmt-debt.txt` and had 44 lines of differences. It is formatted now, with the one
+  command the part's own message prescribes.
+- **A contract hold told the human only how to approve it once.** The message named
+  `approve <ID:R> once` and nothing else, although the chat answer takes `always` too
+  (`auth::MODES`). A weakened contract stops every task in the checkout, so the one answer it
+  advertised was the one that has to be given again; it now offers both.
 - **Releases build and publish from a Mac and one Linux host, without waiting for GitHub-hosted runners.** <!-- cli feature release-local -->
   `scripts/release-local.sh <commit>` runs the checks of the workflow's `what is released` job (full id,
   on `main`, `v<Cargo version>` untagged, `check-patch.py`, the distribution test), builds both macOS
@@ -37,6 +44,10 @@ All notable changes to this project are recorded here. The format follows
   token's tag push would be refused without `workflows` permission) and names `main`'s id and this
   script as the two ways forward; its `release` job calls the shared scripts, and a tag push whose
   release already exists builds nothing.
+- **Design for learning from user questions.** <!-- docs question-distillation -->
+  The [proposal](docs/question-distillation/README.md) covers verbatim questions and their decision
+  chains, access and withdrawal, asynchronous updates to knowledge, memory and skills, and offline
+  evaluation against the team. It includes 14 acceptance scenarios. Runtime behavior is unchanged.
 - **The memory test now has the shell say how much it ended up holding.** <!-- test memory-test-says-what-the-shell-holds -->
   `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` was red on the macOS runner of the
   merge of #644: the shell that is meant to hold about 21 MB was measured at 1,101,824 bytes, with

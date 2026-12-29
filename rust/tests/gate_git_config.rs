@@ -78,3 +78,32 @@ fn a_test_that_clears_the_environment_hands_the_patience_on() {
     assert!(seen > 0);
     assert!(without.is_empty(), "write `.env(\"HARNESS_PATIENCE\", \"600\")` after `{clears}` in {without:?}: a git that answers late is no finding");
 }
+
+#[test]
+fn timings_only_reorder_current_parts_and_keep_ties_stable() {
+    let dir = std::env::temp_dir().join(format!("gate-order-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let history = dir.join("times");
+    let parts = dir.join("parts");
+    fs::write(&history, "gone 999\na 2\nb 10\nc 10\nd invalid\n").unwrap();
+    fs::write(&parts, "new\na\nc\nb\nd\n").unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/rust-test.sh");
+    for (times, expected) in [
+        ("saved", "c\nb\na\nnew\nd\n"),
+        ("empty", "new\na\nc\nb\nd\n"),
+    ] {
+        if times == "empty" {
+            fs::write(&history, "").unwrap();
+        }
+        let out = Command::new("sh")
+            .arg(&script)
+            .arg("--schedule")
+            .arg(&history)
+            .arg(&parts)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, expected.as_bytes());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

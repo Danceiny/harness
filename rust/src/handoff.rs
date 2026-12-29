@@ -2306,7 +2306,7 @@ mod tests {
             let barrier = PathBuf::from(std::env::var("HARNESS_HANDOFF_BARRIER").expect("barrier"));
             let task = tasks::load(&id).unwrap();
             fs::write(barrier.join(format!("ready-{role}")), b"1").unwrap();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let deadline = std::time::Instant::now() + util::HANGS;
             while !barrier.join("go").is_file() {
                 if std::time::Instant::now() > deadline {
                     panic!("go did not appear");
@@ -2338,7 +2338,7 @@ mod tests {
         };
         let mut first = spawn("a");
         let mut second = spawn("b");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + util::HANGS;
         while !(barrier.join("ready-a").is_file() && barrier.join("ready-b").is_file()) {
             if std::time::Instant::now() > deadline {
                 panic!("handoff children did not become ready");

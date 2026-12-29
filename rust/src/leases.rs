@@ -155,7 +155,7 @@ pub(crate) fn process_start(pid: u32) -> String {
     let (code, out, err) = util::capture(
         &util::strings(&["ps", "-o", "stat=,lstart=", "-p", &pid.to_string()]),
         &here,
-        Duration::from_secs(5),
+        util::patience(Duration::from_secs(5)),
         &[],
     );
     if err.contains("timed out") || (code != 0 && out.trim().is_empty()) {
@@ -741,6 +741,13 @@ fn cleanup_command(lease: &Lease, project: Option<&Project>) -> Result<(bool, St
     ))
 }
 
+/// Whether the path a lease names is still on this machine. A broken symlink is still something
+/// to give back, so it counts as here.
+fn here(reference: &str) -> bool {
+    let path = Path::new(reference);
+    path.exists() || path.is_symlink()
+}
+
 fn release_path(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let path = Path::new(&lease.reference);
     if !(path.exists() || path.is_symlink()) {
@@ -913,7 +920,18 @@ fn release_napping(
     let reference = lease.reference.clone();
     let mut freed = 0u64;
     let (ok, message) = if !lease.cleanup.is_empty() {
-        cleanup_command(&lease, project)?
+        let (ran, said) = cleanup_command(&lease, project)?;
+        // A cleanup command written for a path or a worktree can outlive what it was written for:
+        // the tree is removed by hand, or by the command on an earlier try that then failed on
+        // something else, and from then on the command fails every time. The lease would be held
+        // until it expired, and `gc` would print KEPT for a directory that is not there. There is
+        // nothing left to give back, so the lease is given back. Only these two kinds: for a
+        // process or a container, "it is not there" is not a fact the filesystem can settle.
+        if !ran && matches!(kind.as_str(), "path" | "worktree") && !here(&reference) {
+            (true, format!("{said}, and nothing is there to give back"))
+        } else {
+            (ran, said)
+        }
     } else {
         match kind.as_str() {
             "process" => stop_process(&lease, nap),
@@ -1032,14 +1050,16 @@ mod tests {
     }
 
     /// A process the agent's shell started and left running (not a child of this test).
+    /// It outlives the test on any machine: `ps` is asked some hundred times, and where each took 11 s the minute that
+    /// this once slept was over before harness came to stop it.
     struct Sleeper(u32);
 
     impl Sleeper {
         fn start() -> Self {
             let (code, out, _) = util::capture(
-                &util::strings(&["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"]),
+                &util::strings(&["sh", "-c", "sleep 3600 >/dev/null 2>&1 & echo $!"]),
                 &std::env::temp_dir(),
-                util::GIT_TIMEOUT,
+                util::HANGS,
                 &[],
             );
             assert_eq!(code, 0, "could not start a background sleeper: {}", out);
@@ -1057,10 +1077,10 @@ mod tests {
             let (code, out, _) = util::capture(
                 &util::strings(&["ps", "-o", "command=", "-p", &self.0.to_string()]),
                 &std::env::temp_dir(),
-                util::GIT_TIMEOUT,
+                util::HANGS,
                 &[],
             );
-            if code == 0 && out.contains("sleep 60") {
+            if code == 0 && out.contains("sleep 3600") {
                 // SAFETY: terminating the sleeper this test started.
                 unsafe {
                     libc::kill(self.0 as libc::pid_t, libc::SIGKILL);
@@ -1604,7 +1624,7 @@ mod tests {
              it is waiting for a process that is already gone",
             naps.len()
         );
-        let until = Instant::now() + StdDuration::from_secs(2);
+        let until = Instant::now() + util::HANGS;
         while running(sleeper.pid()) && Instant::now() < until {
             std::thread::sleep(StdDuration::from_millis(50));
         }
@@ -1684,11 +1704,11 @@ mod tests {
             &util::strings(&[
                 "sh",
                 "-c",
-                "sh -c 'sleep 60 & echo $!; wait' >\"$0\" 2>&1 & echo $!; sleep 1; cat \"$0\"",
+                "sh -c 'sleep 3600 & echo $!; wait' >\"$0\" 2>&1 & echo $!; until test -s \"$0\"; do sleep 0.1; done; cat \"$0\"",
                 project.root.join("child.pid").to_str().unwrap(),
             ]),
             &std::env::temp_dir(),
-            util::GIT_TIMEOUT,
+            util::HANGS,
             &[],
         );
         let pids: Vec<u32> = out.lines().map(|line| line.parse().unwrap()).collect();
@@ -1912,5 +1932,42 @@ mod tests {
             "the cleanup command, not harness, decides what happens to the path"
         );
         assert!(listed(&project).is_empty());
+    }
+
+    #[test]
+    fn a_cleanup_that_fails_on_something_already_gone_still_gives_the_lease_back() {
+        let (_home, repo, project) = sandbox("leases-stale-cleanup-");
+        // A directory registered with a cleanup command, as a gate worktree would be.
+        let path = tree(&repo, "scratch", 8);
+        let lease = add(
+            Some(&project),
+            "path",
+            path.to_str().unwrap(),
+            "1d",
+            "",
+            "sh -c 'exit 7'",
+            "",
+        )
+        .unwrap();
+        // While it is still there, a cleanup that fails holds the lease: harness does not delete
+        // what the command was supposed to deal with.
+        let (ok, said, _) = release(&lease.id, Some(&project)).unwrap();
+        assert!(!ok, "{said}");
+        assert!(
+            listed(&project).contains(&lease.id),
+            "the lease is still held while the directory is there"
+        );
+        // Once the directory is gone, the same failing command must not hold it for ever.
+        std::fs::remove_dir_all(&path).unwrap();
+        let (ok, said, _) = release(&lease.id, Some(&project)).unwrap();
+        assert!(ok, "{said}");
+        assert!(
+            said.contains("nothing is there to give back"),
+            "the message says why it was given back: {said}"
+        );
+        assert!(
+            !listed(&project).contains(&lease.id),
+            "the lease is gone from the list"
+        );
     }
 }

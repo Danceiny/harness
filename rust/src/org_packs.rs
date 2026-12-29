@@ -95,7 +95,8 @@ pub fn pinned_tools(project: &Project) -> PinnedTools {
 
 /// Where synced org packs live inside the engineer home: `packs/org/<project-id>/<rev>/`.
 pub const PACKS_DIR: &str = "packs/org";
-const FETCH_TIMEOUT: Duration = Duration::from_secs(30);
+/// Of a step that may wait for another machine: as long as a mirror and the exchange give theirs.
+const FETCH_TIMEOUT: Duration = Duration::from_secs(120);
 const NET_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// One `[[pack]]` of `manifest.toml`.

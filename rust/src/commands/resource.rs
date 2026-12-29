@@ -2044,10 +2044,8 @@ mod queue_tests {
         let began = Instant::now();
         line.wait(&mut |_| {
             looks += 1;
-            assert!(
-                began.elapsed() < util::LOCK_TIMEOUT,
-                "it waited for the sample"
-            );
+            // A look that waits for the sample waits until that limit: here the sample never ends.
+            assert!(began.elapsed() < util::HANGS, "it waited for the sample");
             if looks == 50 {
                 drop(holder.take());
             }

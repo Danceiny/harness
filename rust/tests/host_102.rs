@@ -5,8 +5,7 @@
 //! Runs `experiments/host-102/tests/test_host102.py` and `experiments/host-102/replay.sh` with
 //! Python 3, Git and (when present) real pnpm 10.15.1. The fixture is local and offline: bare Git
 //! repositories reached through `file://`, deterministic local tarballs and a lockfile accepted
-//! by real pnpm 10.15.1. Standard library Python only; skipped with a message when no python3 is
-//! on PATH. Nothing here touches the network or the real home.
+//! by real pnpm 10.15.1. Standard library Python only. Nothing here touches the network or the real home.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -18,61 +17,21 @@ fn root() -> PathBuf {
         .to_path_buf()
 }
 
-fn python() -> Option<String> {
-    ["python3", "/usr/bin/python3"]
-        .into_iter()
-        .find(|program| {
-            Command::new(program)
-                .arg("--version")
-                .output()
-                .map(|out| out.status.success())
-                .unwrap_or(false)
-        })
-        .map(str::to_string)
-}
-
+/// `replay.sh` runs the whole Python suite and then the benchmark, so one run of it answers for both.
 #[test]
-fn the_host102_bootstrap_tests_hold() {
-    let Some(python) = python() else {
-        eprintln!("python3 not found on PATH: skipping the host-102 bootstrap tests");
-        return;
-    };
-    let script = root().join("experiments/host-102/tests/test_host102.py");
-    let mut cmd = Command::new(&python);
-    cmd.arg(&script).current_dir(root());
-    let output = cmd.output().expect("python3 runs");
+fn the_host102_bootstrap_tests_and_the_replay_hold() {
+    let root = root();
+    let script = root.join("experiments/host-102/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
+    let output = cmd.output().expect("sh runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),
-        "experiments/host-102/tests/test_host102.py failed:\n{stdout}\n{stderr}"
-    );
-    let summary = stdout
-        .lines()
-        .rev()
-        .find(|line| line.starts_with("host102 tests:"))
-        .unwrap_or_else(|| panic!("no summary line in:\n{stdout}"));
-    let counts = summary.trim_start_matches("host102 tests: ").trim();
-    let (passed, rest) = counts.split_once('/').unwrap_or(("0", "0"));
-    let (total, skipped) = rest
-        .split_once(" passed")
-        .map(|(total, tail)| (total, tail.trim().trim_start_matches(',').trim()))
-        .unwrap_or(("0", ""));
-    let passed: usize = passed.parse().unwrap_or(0);
-    let total: usize = total.parse().unwrap_or(0);
-    let skipped: usize = skipped
-        .trim_end_matches(" skipped")
-        .trim()
-        .parse()
-        .unwrap_or(0);
-    assert_eq!(
-        passed + skipped,
-        total,
-        "not every host-102 test passed: {summary}"
-    );
-    assert!(
-        passed >= 23,
-        "expected at least 23 host-102 tests to run (one real-pnpm test may skip without pnpm 10.15.1), got {passed}:\n{stdout}"
+        "experiments/host-102/replay.sh failed:\n{stdout}\n{stderr}"
     );
     for name in [
         "test_select_initializes_only_the_named_path_at_its_gitlink",
@@ -99,22 +58,6 @@ fn the_host102_bootstrap_tests_hold() {
     ] {
         assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
     }
-}
-
-#[test]
-fn the_host102_replay_runs_end_to_end() {
-    let root = root();
-    let script = root.join("experiments/host-102/replay.sh");
-    let mut cmd = Command::new("sh");
-    cmd.arg(&script).current_dir(&root);
-    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
-    let output = cmd.output().expect("sh runs");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success(),
-        "experiments/host-102/replay.sh failed:\n{stdout}\n{stderr}"
-    );
     let last = stdout.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
     assert!(
         last.starts_with("host102-replay-ok "),

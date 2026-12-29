@@ -53,6 +53,7 @@ HARNESS_BIN="$BIN" python3 "$HERE/tests/test_org_x1.py" 2>&1 | tee "$TESTS_OUT" 
 TESTS_LINE="$(grep '^orgx1 tests: ' "$TESTS_OUT" | tail -1 || true)"
 if [ -z "$TESTS_LINE" ] || ! printf '%s' "$TESTS_LINE" | grep -qE 'orgx1 tests: ([0-9]+)/\1 passed'; then
   echo "orgx1-replay-failed reason=tests" >&2
+  cat "$TESTS_OUT" >&2
   exit 1
 fi
 

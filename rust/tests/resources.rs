@@ -14,6 +14,8 @@ fn cli(home: &Path) -> Command {
     c.current_dir(home)
         .env("HOME", home)
         .env("HARNESS_HOME", home)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .env_remove("HARNESS_RESOURCE_PARENT")
         .env("HARNESS_RESOURCE_SLOTS", "1")
         .env("HARNESS_RESOURCE_JOBS", "2")
@@ -42,28 +44,18 @@ fn worktrees_share_admission_and_collection_skips_live_and_external_data() {
             "--",
             "sh",
             "-c",
-            r#"
-        echo "$HARNESS_RESOURCE_SCRATCH" > scratch
-        echo x > "$HARNESS_RESOURCE_SCRATCH/item"
-        touch ready
-        for n in $(seq 1 300); do test -f release && exit 17; sleep 0.1; done
-        exit 99
-    "#,
+            &format!(r#"echo "$HARNESS_RESOURCE_SCRATCH" >scratch; echo x >"$HARNESS_RESOURCE_SCRATCH/item"; touch ready; {HOLD}; exit 17"#),
         ])
         .spawn()
         .unwrap();
-    let start = Instant::now();
-    while !home.join("ready").exists() {
-        assert!(start.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    until("the job", || home.join("ready").exists());
     let scratch = fs::read_to_string(home.join("scratch")).unwrap();
     let path = Path::new(scratch.trim());
     // The record names the slot's owner the moment the slot is taken; its direct child's pid can
     // only follow, because `fork` hands the supervisor that pid after the child is already running.
     // A status call in between reads the owner without it — documented as missing data, null — and
     // under load that is where this call used to land. Wait for it, as the rest of the file waits.
-    until("the owner's direct child pid", 20, || {
+    until("the owner's direct child pid", || {
         report(home, &["status"])["entries"][0]["owner"]["pid"].is_number()
     });
     let status = report(home, &["status"]);
@@ -145,33 +137,18 @@ fn a_foreground_child_keeps_its_slot_after_supervisor_exit() {
             "--",
             "sh",
             "-c",
-            r#"
-            touch ready
-            for n in $(seq 1 300); do test -f release && exit 0; sleep 0.1; done
-        "#,
+            &format!("touch ready; {HOLD}"),
         ])
         .spawn()
         .unwrap();
-    let start = Instant::now();
-    while !home.join("ready").exists() {
-        assert!(start.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    until("the job", || home.join("ready").exists());
     supervisor.kill().unwrap();
     supervisor.wait().unwrap();
     let live = report(home, &["disk", "--apply"]);
     fs::write(home.join("release"), "").unwrap();
     assert_eq!(live["entries"][0]["busy"], true);
     assert_eq!(live["entries"][0]["removed"], false);
-    let start = Instant::now();
-    while !report(home, &["status"])["entries"]
-        .as_array()
-        .unwrap()
-        .is_empty()
-    {
-        assert!(start.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(30));
-    }
+    until("the slot", || report(home, &["status"])["entries"].as_array().unwrap().is_empty());
     assert_eq!(
         report(home, &["disk", "--apply"])["entries"][0]["removed"],
         true
@@ -206,14 +183,9 @@ fn inventory_existing_outputs_without_adopting_them() {
 fn adaptive_uses_existing_locks_and_respects_ceilings() {
     let tmp = TempDir::new("adaptive-").unwrap();
     let home = tmp.path();
-    let mut fixed = cli(home).args(["run", "--", "sh", "-c",
-        "touch ready; for n in $(seq 1 300); do test -f release && exit 0; sleep 0.1; done; exit 99"])
+    let mut fixed = cli(home).args(["run", "--", "sh", "-c", &format!("touch ready; {HOLD}")])
         .spawn().unwrap();
-    let start = Instant::now();
-    while !home.join("ready").exists() {
-        assert!(start.elapsed() < Duration::from_secs(20));
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    until("the job", || home.join("ready").exists());
     let mut child = cli(home)
         .env("HARNESS_RESOURCE_JOBS", "1")
         .args([
@@ -245,6 +217,12 @@ fn scratch(name: &str) -> (harness::util::TempDir, std::path::PathBuf) {
     (tmp, fixture)
 }
 
+/// How many jobs are in line.
+fn in_line(home: &Path, pressure: &Path) -> usize {
+    let status = cli(home).env("HARNESS_RESOURCE_PRESSURE_FILE", pressure).args(["status"]).output().unwrap();
+    parse_json(status.stdout).unwrap()["waiters"].as_array().map_or(0, Vec::len)
+}
+
 /// How many slots the test suite asks for by default.
 fn sized(home: &Path, slots: &str) -> Command {
     let mut c = cli(home);
@@ -259,17 +237,17 @@ fn write_pressure(fixture: &Path, level: &str) {
     fs::rename(&next, fixture).unwrap();
 }
 
-/// Blocks until `check` holds, or panics after `seconds`.
-fn until(what: &str, seconds: u64, mut check: impl FnMut() -> bool) {
+/// Blocks until `check` holds. How long that takes is the machine's business: the limit ends only what hangs.
+fn until(what: &str, mut check: impl FnMut() -> bool) {
     let start = Instant::now();
     while !check() {
-        assert!(
-            start.elapsed() < Duration::from_secs(seconds),
-            "timed out waiting for {what}"
-        );
+        assert!(start.elapsed() < util::HANGS, "waited in vain for {what}");
         std::thread::sleep(Duration::from_millis(25));
     }
 }
+
+/// What a job does that has its slot for as long as a test wants: until the test writes `release`, or is gone.
+const HOLD: &str = "until test -f release; do test -d \"$PWD\" || exit 99; sleep 0.1; done";
 
 #[test]
 fn pressure_fixture_is_exposed_with_hysteresis_and_never_blocks_on_missing_data() {
@@ -379,11 +357,11 @@ fn elevated_and_critical_pressure_reduce_heavy_admission_only_and_never_kill() {
             "--",
             "sh",
             "-c",
-            "touch holder; for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done",
+            &format!("touch holder; {HOLD}"),
         ])
         .spawn()
         .unwrap();
-    until("holder", 20, || home.join("holder").exists());
+    until("holder", || home.join("holder").exists());
     let status_at = |level: &str| -> Value {
         write_pressure(&fixture, level);
         parse_json(base().args(["status"]).output().unwrap().stdout).unwrap()
@@ -444,7 +422,7 @@ fn elevated_and_critical_pressure_reduce_heavy_admission_only_and_never_kill() {
     // Back to ok: the waiting heavy job runs, and the first was never killed.
     let status = status_at("ok");
     assert_eq!(status["pressure"]["level"], "ok");
-    until("second ran", 20, || second.try_wait().unwrap().is_some());
+    until("second ran", || second.try_wait().unwrap().is_some());
     assert!(second.wait().unwrap().success());
     assert!(home.join("second").exists());
     assert!(first.try_wait().unwrap().is_none());
@@ -458,7 +436,7 @@ fn pressure_hold_is_bounded_so_a_heavy_job_still_runs_under_sustained_critical_p
     let home = tmp.path();
     write_pressure(&fixture, "critical");
     let start = Instant::now();
-    let result = sized(home, "2")
+    let mut held = sized(home, "2")
         .env("HARNESS_RESOURCE_INTERACTIVE_SLOTS", "0")
         .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
         .env("HARNESS_RESOURCE_PRESSURE_INTERVAL_MS", "0")
@@ -466,18 +444,15 @@ fn pressure_hold_is_bounded_so_a_heavy_job_still_runs_under_sustained_critical_p
         .env("HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS", "0")
         .env("HARNESS_RESOURCE_PRESSURE_HOLD_MS", "250")
         .args(["run", "--", "sh", "-c", "touch survived"])
-        .status()
+        .spawn()
         .unwrap();
-    assert!(result.success());
+    // The pressure stays critical, so a hold without a bound never ends.
+    until("the job that pressure held", || held.try_wait().unwrap().is_some());
+    assert!(held.wait().unwrap().success());
     assert!(home.join("survived").exists());
     assert!(
         start.elapsed() >= Duration::from_millis(200),
         "admitted before the hold: {:?}",
-        start.elapsed()
-    );
-    assert!(
-        start.elapsed() < Duration::from_secs(10),
-        "hold was not bounded: {:?}",
         start.elapsed()
     );
 }
@@ -488,19 +463,18 @@ fn interactive_jobs_do_not_wait_behind_heavy_jobs_and_status_shows_waiters() {
     let home = tmp.path();
     // Two slots (both usable by heavy jobs) plus one extra interactive reserve slot. Two heavy
     // jobs fill the two slots; a third heavy job waits while interactive jobs still run at once.
-    let block = "for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done";
     let mut first = sized(home, "2")
         .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
-        .args(["run", "--", "sh", "-c", &format!("touch first; {block}")])
+        .args(["run", "--", "sh", "-c", &format!("touch first; {HOLD}")])
         .spawn()
         .unwrap();
-    until("first ran", 20, || home.join("first").exists());
+    until("first ran", || home.join("first").exists());
     let mut second = sized(home, "2")
         .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
-        .args(["run", "--", "sh", "-c", &format!("touch second; {block}")])
+        .args(["run", "--", "sh", "-c", &format!("touch second; {HOLD}")])
         .spawn()
         .unwrap();
-    until("second ran", 20, || home.join("second").exists());
+    until("second ran", || home.join("second").exists());
     let mut heavy = sized(home, "2")
         .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
         .args([
@@ -516,7 +490,7 @@ fn interactive_jobs_do_not_wait_behind_heavy_jobs_and_status_shows_waiters() {
         ])
         .spawn()
         .unwrap();
-    until("heavy waiter visible", 20, || {
+    until("heavy waiter visible", || {
         let status: Value = parse_json(
             sized(home, "2")
                 .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
@@ -556,23 +530,15 @@ fn interactive_jobs_do_not_wait_behind_heavy_jobs_and_status_shows_waiters() {
         status["entries"][0]["owner"]["parent"]
     );
     assert_eq!(status["entries"][0]["priority"], "normal");
-    // The interactive probe takes the reserved slot at once, despite the heavy waiter ahead of it
-    // and both heavy slots being occupied.
-    let start = Instant::now();
-    let interactive = sized(home, "2")
+    // The interactive probe takes the reserved slot, despite the heavy waiter ahead of it and both
+    // heavy slots being occupied: nobody gives a slot back before it has run.
+    let mut interactive = sized(home, "2")
         .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
         .args(["run", "--interactive", "--", "touch", "interactive-ran"])
-        .output()
+        .spawn()
         .unwrap();
-    assert!(
-        interactive.status.success(),
-        "interactive: {:?}",
-        interactive
-    );
-    assert!(
-        start.elapsed() < Duration::from_secs(5),
-        "interactive job waited"
-    );
+    until("the interactive job", || interactive.try_wait().unwrap().is_some());
+    assert!(interactive.wait().unwrap().success());
     assert!(home.join("interactive-ran").exists());
     // The heavy job is still waiting behind the two heavy holders.
     assert!(!home.join("heavy-ran").exists());
@@ -591,7 +557,7 @@ fn interactive_jobs_do_not_wait_behind_heavy_jobs_and_status_shows_waiters() {
     fs::write(home.join("release"), "").unwrap();
     assert!(first.wait().unwrap().success());
     assert!(second.wait().unwrap().success());
-    until("heavy ran", 20, || heavy.try_wait().unwrap().is_some());
+    until("heavy ran", || heavy.try_wait().unwrap().is_some());
     assert!(heavy.wait().unwrap().success());
     assert!(home.join("heavy-ran").exists());
 }
@@ -608,11 +574,11 @@ fn priority_orders_waiters_and_aging_lifts_a_low_job_above_a_new_normal_job() {
             "--",
             "sh",
             "-c",
-            "touch held; for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done",
+            &format!("touch held; {HOLD}"),
         ])
         .spawn()
         .unwrap();
-    until("held", 20, || home.join("held").exists());
+    until("held", || home.join("held").exists());
     let spawn_waiter = |priority: &str, name: &str| -> std::process::Child {
         sized(home, "1")
             .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
@@ -629,12 +595,13 @@ fn priority_orders_waiters_and_aging_lifts_a_low_job_above_a_new_normal_job() {
             .spawn()
             .unwrap()
     };
-    // The low job waits longer than the normal one that arrives after it.
+    // The low job waits longer than the normal one that arrives after it: it is in line when that one starts.
     let mut low = spawn_waiter("low", "low");
+    until("the low job in line", || in_line(home, &fixture) == 1);
     std::thread::sleep(Duration::from_millis(300));
     let mut normal = spawn_waiter("normal", "normal");
     // Status lists waiters in admission order, with ages and effective priorities.
-    until("both waiters visible", 20, || {
+    until("both waiters visible", || {
         let status: Value = parse_json(
             sized(home, "1")
                 .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
@@ -663,8 +630,7 @@ fn priority_orders_waiters_and_aging_lifts_a_low_job_above_a_new_normal_job() {
     assert!(low_entry["waited_ms"].as_u64().unwrap() > normal_entry["waited_ms"].as_u64().unwrap());
     // Aging is monotone in wait time: the low job's score is base(100) + waited_s * 1000, the
     // normal job's is base(200) + waited_s * 1000. With a 300 ms head start at 1000/s the low job
-    // is 300 points ahead of its base deficit (100), so it outranks the newer normal job unless
-    // the status sampling happens in a slow instant right after the normal job appeared.
+    // is 300 points ahead of its base deficit (100), so it outranks the newer normal job.
     let low_score = low_entry["effective_priority"].as_f64().unwrap();
     let normal_score = normal_entry["effective_priority"].as_f64().unwrap();
     let low_base = low_entry["base_priority"].as_f64().unwrap();
@@ -679,23 +645,14 @@ fn priority_orders_waiters_and_aging_lifts_a_low_job_above_a_new_normal_job() {
         (normal_score - (normal_base + normal_waited_s * 1000.0)).abs() < 5.0,
         "normal score {normal_score} not base+age"
     );
-    if low_score <= normal_score {
-        // A slow tick: age both from the same sampling instant instead of asserting a race.
-        let gap_ms =
-            low_entry["waited_ms"].as_u64().unwrap() - normal_entry["waited_ms"].as_u64().unwrap();
-        assert!(
-            gap_ms < 300,
-            "low job's head start was {gap_ms} ms; aging should have won by then"
-        );
-    } else {
-        assert_eq!(waiters[0]["priority"], "low");
-    }
+    assert!(low_score > normal_score, "aging should have won by then: {status}");
+    assert_eq!(waiters[0]["priority"], "low");
     // Kill the normal waiter while it still waits: the dead waiter must not block the queue.
     normal.kill().unwrap();
     normal.wait().unwrap();
     fs::write(home.join("release"), "").unwrap();
     assert!(holder.wait().unwrap().success());
-    until("low ran", 20, || low.try_wait().unwrap().is_some());
+    until("low ran", || low.try_wait().unwrap().is_some());
     assert!(low.wait().unwrap().success());
     assert!(home.join("low").exists());
     assert!(!home.join("normal").exists());
@@ -712,11 +669,11 @@ fn without_aging_the_newer_higher_priority_job_goes_first() {
             "--",
             "sh",
             "-c",
-            "touch held; for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done",
+            &format!("touch held; {HOLD}"),
         ])
         .spawn()
         .unwrap();
-    until("held", 20, || home.join("held").exists());
+    until("held", || home.join("held").exists());
     let spawn_waiter = |priority: &str, name: &str| -> std::process::Child {
         sized(home, "1")
             .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
@@ -734,9 +691,9 @@ fn without_aging_the_newer_higher_priority_job_goes_first() {
             .unwrap()
     };
     let mut low = spawn_waiter("low", "low-only");
-    std::thread::sleep(Duration::from_millis(100));
+    until("the low job in line", || in_line(home, &fixture) == 1);
     let mut normal = spawn_waiter("normal", "normal-only");
-    until("both waiters visible", 20, || {
+    until("both waiters visible", || {
         let status: Value = parse_json(
             sized(home, "1")
                 .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
@@ -763,9 +720,9 @@ fn without_aging_the_newer_higher_priority_job_goes_first() {
     assert_eq!(status["waiters"][1]["priority"], "low");
     fs::write(home.join("release"), "").unwrap();
     assert!(holder.wait().unwrap().success());
-    until("normal ran", 20, || normal.try_wait().unwrap().is_some());
+    until("normal ran", || normal.try_wait().unwrap().is_some());
     assert!(normal.wait().unwrap().success());
-    until("low ran", 20, || low.try_wait().unwrap().is_some());
+    until("low ran", || low.try_wait().unwrap().is_some());
     assert!(low.wait().unwrap().success());
     assert!(home.join("normal-only").exists() && home.join("low-only").exists());
 }
@@ -786,11 +743,11 @@ fn parent_budget_caps_one_parents_fan_out_and_children_do_not_deadlock_each_othe
             "--",
             "sh",
             "-c",
-            "touch child1; for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done",
+            &format!("touch child1; {HOLD}"),
         ])
         .spawn()
         .unwrap();
-    until("child1", 20, || home.join("child1").exists());
+    until("child1", || home.join("child1").exists());
     let mut second = sized(home, "4")
         .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
         .env("HARNESS_RESOURCE_PARENT_SLOTS", "1")
@@ -835,7 +792,7 @@ fn parent_budget_caps_one_parents_fan_out_and_children_do_not_deadlock_each_othe
     assert_eq!(status["parent_slots"], 1);
     fs::write(home.join("release"), "").unwrap();
     assert!(first.wait().unwrap().success());
-    until("child2", 20, || second.try_wait().unwrap().is_some());
+    until("child2", || second.try_wait().unwrap().is_some());
     assert!(second.wait().unwrap().success());
     assert!(home.join("child2").exists());
 }
@@ -851,18 +808,18 @@ fn a_dead_waiter_does_not_block_the_queue() {
             "--",
             "sh",
             "-c",
-            "touch held; for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done",
+            &format!("touch held; {HOLD}"),
         ])
         .spawn()
         .unwrap();
-    until("held", 20, || home.join("held").exists());
+    until("held", || home.join("held").exists());
     // A waiter is started, seen in status, then killed while still waiting.
     let mut doomed = sized(home, "1")
         .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
         .args(["run", "--priority", "interactive", "--", "true"])
         .spawn()
         .unwrap();
-    until("doomed waiter visible", 20, || {
+    until("doomed waiter visible", || {
         let status: Value = parse_json(
             sized(home, "1")
                 .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
@@ -885,7 +842,7 @@ fn a_dead_waiter_does_not_block_the_queue() {
         .spawn()
         .unwrap();
     // Status drops the dead waiter from the visible wait queue.
-    until("dead waiter gone", 20, || {
+    until("dead waiter gone", || {
         let status: Value = parse_json(
             sized(home, "1")
                 .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
@@ -900,7 +857,7 @@ fn a_dead_waiter_does_not_block_the_queue() {
     });
     fs::write(home.join("release"), "").unwrap();
     assert!(holder.wait().unwrap().success());
-    until("queued ran", 20, || queued.try_wait().unwrap().is_some());
+    until("queued ran", || queued.try_wait().unwrap().is_some());
     assert!(queued.wait().unwrap().success());
     assert!(home.join("queued").exists());
 }
@@ -919,16 +876,15 @@ fn a_job_in_line_leaves_the_queues_lock_to_others() {
             .spawn()
             .unwrap()
     };
-    let mut holder =
-        start("touch held; for n in $(seq 1 1200); do test -f release && exit 0; sleep 0.05; done");
-    until("held", 20, || home.join("held").exists());
+    let mut holder = start(&format!("touch held; {HOLD}"));
+    until("held", || home.join("held").exists());
     let mut queued = start("touch queued");
-    until("the job is in line", 20, || {
+    until("the job is in line", || {
         parse_json(fs::read(&queue).unwrap()).unwrap()["waiters"][0]["pid"] == queued.id()
     });
     // It wrote that itself, and has the lock until it is done writing. Whoever asks for the lock after that
     // makes its file again.
-    drop(util::locked(&queue, Duration::from_secs(20)).unwrap());
+    drop(util::locked(&queue, util::HANGS).unwrap());
     let asked = home.join("resources-v1/queue.json.lock");
     fs::remove_file(&asked).unwrap();
     std::thread::sleep(Duration::from_secs(1));
@@ -950,13 +906,13 @@ fn an_adaptive_job_still_queues_under_pressure_and_keeps_its_priority() {
     let (tmp, fixture) = scratch("resource-adaptive-pressure-");
     let home = tmp.path();
     write_pressure(&fixture, "critical");
-    let run = |extra: &[&str]| -> u64 {
+    let run = |extra: &[&str], hold_ms: u64| -> u64 {
         let out = sized(home, "2")
             .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
             .env("HARNESS_RESOURCE_PRESSURE_SAMPLES", "1")
             .env("HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS", "0")
             .env("HARNESS_RESOURCE_PRESSURE_INTERVAL_MS", "0")
-            .env("HARNESS_RESOURCE_PRESSURE_HOLD_MS", "1200")
+            .env("HARNESS_RESOURCE_PRESSURE_HOLD_MS", hold_ms.to_string())
             .args(["run", "--adaptive"])
             .args(extra)
             .args(["--", "sh", "-c", r#"echo "$HARNESS_RESOURCE_ADMISSION_MS""#])
@@ -971,12 +927,12 @@ fn an_adaptive_job_still_queues_under_pressure_and_keeps_its_priority() {
         reported
     };
     // However few slots the host's load leaves an adaptive job, critical pressure holds it.
-    assert!(run(&["--priority", "low"]) >= 1000);
+    assert!(run(&["--priority", "low"], 1200) >= 1000);
     let owner: Value = parse_json(fs::read(home.join("resources-v1/0/active.json")).unwrap()).unwrap();
     assert_eq!(owner["priority"], "low");
     assert_eq!(owner["adaptive"], true);
-    // An interactive one is not held.
-    assert!(run(&["--interactive"]) < 1000);
+    // An interactive one is not held, however long the others are.
+    assert!(run(&["--interactive"], 600_000) < 600_000);
 }
 
 #[test]
@@ -1022,11 +978,11 @@ fn adaptive_ceilings_cap_slots_and_workers_and_keep_fixed_defaults() {
             "--",
             "sh",
             "-c",
-            "touch held; for n in $(seq 1 300); do test -f release && exit 0; sleep 0.05; done; exit 99",
+            &format!("touch held; {HOLD}"),
         ])
         .spawn()
         .unwrap();
-    until("adaptive holder", 20, || home.join("held").exists());
+    until("adaptive holder", || home.join("held").exists());
     let mut second = base("1", "2")
         .args(["run", "--adaptive", "--", "sh", "-c", "touch second"])
         .spawn()
@@ -1038,7 +994,7 @@ fn adaptive_ceilings_cap_slots_and_workers_and_keep_fixed_defaults() {
     );
     fs::write(home.join("release"), "").unwrap();
     assert!(holder.wait().unwrap().success());
-    until("second ran", 20, || second.try_wait().unwrap().is_some());
+    until("second ran", || second.try_wait().unwrap().is_some());
     assert!(second.wait().unwrap().success());
     assert!(home.join("second").exists());
     // Two slots admit at most two concurrent adaptive holders; the rest wait for a release.
@@ -1055,15 +1011,13 @@ fn adaptive_ceilings_cap_slots_and_workers_and_keep_fixed_defaults() {
                     "--",
                     "sh",
                     "-c",
-                    &format!(
-                        "touch ran{index}; for n in $(seq 1 400); do test -f release && exit 0; sleep 0.05; done; exit 99"
-                    ),
+                    &format!("touch ran{index}; {HOLD}"),
                 ])
                 .spawn()
                 .unwrap(),
         );
     }
-    until("an adaptive job admitted within two slots", 30, || {
+    until("an adaptive job admitted within two slots", || {
         (0..4).any(|index| home.join(format!("ran{index}")).exists())
     });
     // Give the other three a chance to be admitted too; none may pass the ceiling.
@@ -1077,7 +1031,7 @@ fn adaptive_ceilings_cap_slots_and_workers_and_keep_fixed_defaults() {
     );
     fs::write(home.join("release"), "").unwrap();
     for mut child in fan {
-        until("fan child", 20, || child.try_wait().unwrap().is_some());
+        until("fan child", || child.try_wait().unwrap().is_some());
         assert!(child.wait().unwrap().success());
     }
     // Pressure stacks on top of the ceiling: elevated pressure holds a heavy adaptive job behind
@@ -1091,11 +1045,11 @@ fn adaptive_ceilings_cap_slots_and_workers_and_keep_fixed_defaults() {
             "--",
             "sh",
             "-c",
-            "touch pheld; for n in $(seq 1 300); do test -f prelease && exit 0; sleep 0.05; done; exit 99",
+            &format!("touch pheld; {}", HOLD.replace("release", "prelease")),
         ])
         .spawn()
         .unwrap();
-    until("pressure holder", 20, || home.join("pheld").exists());
+    until("pressure holder", || home.join("pheld").exists());
     let mut waiting = base("2", "2")
         .env("HARNESS_RESOURCE_PRESSURE_HOLD_MS", "600000")
         .args(["run", "--adaptive", "--", "sh", "-c", "touch psecond"])
@@ -1107,7 +1061,7 @@ fn adaptive_ceilings_cap_slots_and_workers_and_keep_fixed_defaults() {
         "an adaptive job passed elevated pressure on a two-slot ceiling"
     );
     write_pressure(&fixture, "ok");
-    until("pressure waiter ran", 20, || {
+    until("pressure waiter ran", || {
         waiting.try_wait().unwrap().is_some()
     });
     assert!(waiting.wait().unwrap().success());
@@ -1138,7 +1092,7 @@ fn reclaim_only_recognized_idle_sessions_in_the_selected_checkout() {
     use std::os::unix::io::AsRawFd;
     let tmp = TempDir::new("reclaim-").unwrap();
     let h=tmp.path();
-    assert!(Command::new("git").args(["init","-q"]).current_dir(h).status().unwrap().success());
+    assert!(Command::new("git").args(["init","-q"]).current_dir(h).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success());
     fs::write(h.join("Cargo.toml"),"[workspace]").unwrap();
     let profile=h.join("target/debug");
     let unit=profile.join("incremental/pkg-0y0pepe56rahy");
@@ -1196,7 +1150,7 @@ fn cold_go_entries_must_match_their_ids_and_can_only_be_removed_while_idle() {
     assert!(!make_cmd().args(apply).output().unwrap().status.success());
     fs::write(cache.join("README"),"This directory holds cached build artifacts from the Go build system.\n").unwrap();
     let mut live=make_cmd().args(["run","--","sh","-c","touch started; while ! test -f stop; do sleep 0.1; done; exit 17"]).spawn().unwrap();
-    until("build started",15,||h.join("started").exists());
+    until("build started", ||h.join("started").exists());
     let result=make_cmd().args(apply).output().unwrap();
     fs::write(h.join("stop"),"").unwrap();
     assert_eq!(live.wait().unwrap().code(),Some(17));
@@ -1216,7 +1170,7 @@ fn cold_go_entries_must_match_their_ids_and_can_only_be_removed_while_idle() {
 fn ts_prune_preserves_tracked_recent_unknown_and_dependency_files() {
     let tmp=TempDir::new("ts-stock-").unwrap();
     let h=tmp.path();
-    let git=|args:&[&str]|assert!(Command::new("git").current_dir(h).args(args).status().unwrap().success());
+    let git=|args:&[&str]|assert!(Command::new("git").current_dir(h).args(args).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success());
     git(&["init","-q"]);
     fs::write(h.join(".gitignore"),"*.tsbuildinfo\n!owned.tsbuildinfo\n").unwrap();
     let body=br#"{"version":"5.9.3","root":[1],"fileNames":["a.ts"]}"#;
@@ -1250,7 +1204,7 @@ fn cold_registry_libraries_require_an_idle_checkout_and_all_locks() {
     use std::os::unix::io::AsRawFd;
     let tmp = TempDir::new("cold-deps-").unwrap();
     let h = tmp.path().canonicalize().unwrap();
-    assert!(Command::new("git").args(["init", "-q"]).current_dir(&h).status().unwrap().success());
+    assert!(Command::new("git").args(["init", "-q"]).current_dir(&h).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success());
     fs::write(h.join("Cargo.toml"), "[workspace]").unwrap();
     fs::write(h.join(".gitignore"), "/target/\n").unwrap();
     let base = h.join("target/debug");

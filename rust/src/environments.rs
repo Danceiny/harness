@@ -539,13 +539,18 @@ fn owner(repository: &str) -> &str {
 
 /// The address a push goes to: written on the line, or the one the named remote has.
 fn address(remote: &str, directory: &str, context: &Context) -> String {
+    address_in_time(remote, directory, context).unwrap_or_default()
+}
+
+/// [`address`], and `None` where git did not say it in time.
+fn address_in_time(remote: &str, directory: &str, context: &Context) -> Option<String> {
     if remote.contains(':') || remote.contains('/') || remote.starts_with('.') || remote.starts_with('~') {
-        return remote.to_string();
+        return Some(remote.to_string());
     }
     if directory.is_empty() {
-        return String::new();
+        return Some(String::new());
     }
-    context.git(directory, &["remote", "get-url", "--push", remote])
+    context.answer(directory, &["remote", "get-url", "--push", remote])
 }
 
 pub(crate) fn rehearsed_push(segment: &Segment) -> bool {
@@ -562,7 +567,11 @@ pub fn foreign_push(segment: &Segment, context: &Context) -> Option<Hit> {
     if first.remote == "origin" || rehearsed_push(segment) {
         return None;
     }
-    let there = hosted(&address(&first.remote, &first.directory, context));
+    let Some(there) = address_in_time(&first.remote, &first.directory, context) else {
+        context.cannot_tell("whose repository this pushes to", segment);
+        return None;
+    };
+    let there = hosted(&there);
     if there.is_empty() {
         return None;
     }

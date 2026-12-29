@@ -57,6 +57,7 @@ impl Scratch {
             .args(args)
             .current_dir(self.repo())
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", path)
             .env("HOME", self.base.join("user-home"))
             .env("HARNESS_HOME", self.home())

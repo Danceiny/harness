@@ -122,6 +122,36 @@ pub fn try_now() -> Result<Moment> {
     }
 }
 
+/// How long to wait for git, for another program or for a lock. `limit` is for a machine on which they answer in
+/// milliseconds: `HARNESS_PATIENCE` makes every such wait at least so many seconds long. On a clock that `HARNESS_NOW`
+/// pins no time passes, and no unit test is about how fast this machine is: there a limit ends only what hangs.
+/// Who has no time left waits for nothing.
+pub fn patience(limit: Duration) -> Duration {
+    if limit.is_zero() {
+        return limit;
+    }
+    #[cfg(test)]
+    let least = crate::testutil::patience();
+    #[cfg(not(test))]
+    let least = {
+        let asked = |name: &str| std::env::var(name).unwrap_or_default();
+        least_wait(&asked("HARNESS_PATIENCE"), &asked("HARNESS_NOW"))
+    };
+    limit.max(least)
+}
+
+/// What takes longer than this hangs, on any machine.
+pub const HANGS: Duration = Duration::from_secs(600);
+
+/// The shortest wait that these values of `HARNESS_PATIENCE` and `HARNESS_NOW` allow.
+fn least_wait(patience: &str, now: &str) -> Duration {
+    match patience.trim().parse() {
+        Ok(seconds) => Duration::from_secs(seconds),
+        Err(_) if now.is_empty() => Duration::ZERO,
+        Err(_) => HANGS,
+    }
+}
+
 /// ``2026-12-17T13:40:00Z`` — the one form harness writes.
 pub fn iso(moment: Moment) -> String {
     moment.format("%Y-%m-%dT%H:%M:%SZ").to_string()
@@ -386,9 +416,19 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
+/// Random bytes from the kernel itself. `/dev/urandom` is a file to open for each id, and where security software
+/// looks at every file that is opened, it waits in one line with all the others.
 fn random_bytes(count: usize) -> Result<Vec<u8>> {
     let mut bytes = vec![0u8; count];
-    File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    // SAFETY: the kernel is told how long the buffer is that it writes to.
+    #[cfg(target_os = "linux")]
+    let given = unsafe { libc::getrandom(bytes.as_mut_ptr().cast(), count, 0) } == count as isize;
+    // SAFETY: as above.
+    #[cfg(not(target_os = "linux"))]
+    let given = unsafe { libc::getentropy(bytes.as_mut_ptr().cast(), count) } == 0;
+    if !given {
+        File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+    }
     Ok(bytes)
 }
 
@@ -572,6 +612,7 @@ impl Drop for LockGuard {
     }
 }
 
+/// As long as it takes, short of a hang. A caller with a limit of its own has something better to do than wait.
 pub const LOCK_TIMEOUT: Duration = Duration::from_secs(15);
 
 pub fn locked(path: &Path, timeout: Duration) -> Result<LockGuard> {
@@ -594,7 +635,7 @@ pub fn locked_within(path: &Path, timeout: Duration) -> Result<Option<LockGuard>
         .create(true)
         .mode(0o644)
         .open(&lock)?;
-    let deadline = Instant::now() + timeout;
+    let deadline = Instant::now() + if timeout == LOCK_TIMEOUT { patience(timeout) } else { timeout };
     loop {
         // SAFETY: `file` is an open descriptor that outlives the call.
         let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
@@ -774,7 +815,18 @@ pub fn capture_raw(
     extra_env: &[(String, String)],
 ) -> Captured {
     forget_said();
-    capture_reading(argv, cwd, timeout, extra_env, Stdio::null())
+    capture_reading(argv, cwd, timeout, extra_env, null())
+}
+
+/// `/dev/null` as a stream of a child: opened once in the life of this process, and duplicated for each child.
+/// `Stdio::null()` opens it for every stream of every child, and where security software looks at every file that is
+/// opened, that was a sixth of the time a command took.
+pub fn null() -> Stdio {
+    static NULL: OnceLock<Option<File>> = OnceLock::new();
+    NULL.get_or_init(|| OpenOptions::new().read(true).write(true).open("/dev/null").ok())
+        .as_ref()
+        .and_then(|null| null.try_clone().ok())
+        .map_or_else(Stdio::null, Stdio::from)
 }
 
 /// [`capture_raw`] of a command that reads ``stdin``.
@@ -1010,7 +1062,7 @@ fn git_raw(
     timeout: Duration,
     extra_env: &[(String, String)],
 ) -> Captured {
-    git_reading(root, args, timeout, extra_env, Stdio::null())
+    git_reading(root, args, timeout, extra_env, null())
 }
 
 fn git_reading(
@@ -1026,7 +1078,7 @@ fn git_reading(
     // it fails. Writes take their own locks all the same.
     let mut env = vec![("GIT_OPTIONAL_LOCKS".to_string(), "0".to_string())];
     env.extend_from_slice(extra_env);
-    capture_reading(&argv, root, timeout, &env, stdin)
+    capture_reading(&argv, root, patience(timeout), &env, stdin)
 }
 
 /// Run git in ``root``; returns (exit code, stdout, stderr), never fails on git's own failure.
@@ -1581,6 +1633,17 @@ mod tests {
     }
 
     #[test]
+    fn a_wait_is_as_long_as_its_limit_unless_somebody_asked_for_more() {
+        assert_eq!(least_wait("", ""), Duration::ZERO);
+        assert_eq!(least_wait("soon", ""), Duration::ZERO);
+        assert_eq!(least_wait("90", "2026-12-17T10:00:00Z"), Duration::from_secs(90));
+        assert_eq!(least_wait("", "2026-12-17T10:00:00Z"), HANGS);
+        assert_eq!(patience(Duration::from_secs(3)), HANGS, "in a unit test");
+        assert_eq!(patience(HANGS * 2), HANGS * 2);
+        assert_eq!(patience(Duration::ZERO), Duration::ZERO);
+    }
+
+    #[test]
     fn a_lock_is_exclusive_and_released() {
         let dir = TempDir::new("util-").unwrap();
         let path = dir.path().join("ledger.json");
@@ -1874,7 +1937,7 @@ mod tests {
             );
         }
         let (code, _, err) = capture(
-            &strings(&["sleep", "10"]),
+            &strings(&["sleep", "600"]),
             Path::new("."),
             Duration::from_millis(300),
             &[],
@@ -1897,7 +1960,7 @@ mod tests {
         for budget in [Duration::ZERO, Duration::from_millis(1)] {
             let mut naps: Vec<Duration> = Vec::new();
             let mut command = Command::new("sleep");
-            command.args(["10"]).stdin(Stdio::null());
+            command.args(["600"]).stdin(Stdio::null());
             let outcome = run_timed_napping(&mut command, budget, |nap| {
                 naps.push(nap);
                 std::thread::sleep(nap);
@@ -1933,21 +1996,25 @@ mod tests {
         // and then the timeout path joined those very threads, which is where the guarantee went. A
         // grandchild holds the write end of stdout open after the child is killed, so the join waits for
         // the grandchild: a 200 ms budget cost 5 s here, and a grandchild that never ends never returns.
-        let start = Instant::now();
-        let (code, _, err) = capture(
-            &strings(&["sh", "-c", "sleep 5 & exec sleep 30"]),
-            Path::new("."),
-            Duration::from_millis(200),
-            &[],
+        // Read from the grandchild and not from a clock: it holds the pipe for as long as this test has its
+        // scratch directory, and ten minutes at most. If it is there when the call comes back, nobody waited
+        // for it. How long the shell takes to start it is the machine's business: hence more than one budget.
+        let scratch = TempDir::new("grandchild-").unwrap();
+        let here = scratch.path().display();
+        let line = format!(
+            "(n=0; while test -d '{here}' && [ $n -lt 600 ]; do sleep 1; n=$((n + 1)); done) & \
+             echo $! > '{here}/pid'; exec sleep 600"
         );
-        let took = start.elapsed();
-        assert_eq!(code, 127, "{}", err);
-        assert!(err.starts_with("timed out after "), "{}", err);
-        assert!(
-            took < Duration::from_secs(2),
-            "a 200 ms budget cost {:?} because a grandchild still held the pipe",
-            took
-        );
+        let grandchild = [200, 2_000, 20_000, 200_000].into_iter().find_map(|budget| {
+            let (code, _, err) = capture(&strings(&["sh", "-c", &line]), Path::new("."), Duration::from_millis(budget), &[]);
+            assert_eq!(code, 127, "{}", err);
+            assert!(err.starts_with("timed out after "), "{}", err);
+            fs::read_to_string(scratch.path().join("pid")).ok()?.trim().parse::<libc::pid_t>().ok()
+        });
+        let grandchild = grandchild.expect("the shell started nothing in 200 s");
+        // SAFETY: asks whether the process is there, and sends nothing.
+        let holds = unsafe { libc::kill(grandchild, 0) } == 0;
+        assert!(holds, "the call came back only when the grandchild let go of the pipe");
     }
 
     #[test]

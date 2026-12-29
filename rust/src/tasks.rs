@@ -1339,7 +1339,17 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
     let baseline = task.loaded.clone();
     let merged = {
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
-        let merged = match util::read_json(&path)? {
+        let disk_record = util::read_json(&path)?;
+        if task.state == "done" && baseline.as_ref().is_some_and(|old| old["state"] != "done")
+            && (crate::plan::registered(task) || disk_record.as_ref().is_some_and(|r| !r["plan"].is_null()))
+        {
+            // Never close a different reviewed version with results gathered for the previous one.
+            if disk_record != baseline {
+                bail!("task or plan changed during acceptance; rerun the checks");
+            }
+            if let Some(reason) = crate::plan::problem(task) { bail!("{reason}"); }
+        }
+        let merged = match disk_record {
             disk if disk != baseline && (task.state == "integrated"
                 || disk.as_ref().is_some_and(|v| v["state"] == "integrated")) => {
                 bail!("task changed during GitHub sync; reload it");
@@ -1358,6 +1368,7 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
         .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
     task.loaded = Some(merged);
     handoff::refresh(task)?;
+    crate::plan::refresh_progress(task)?;
     index(task);
     Ok(())
 }
@@ -4221,6 +4232,35 @@ pub fn dod_review(
     Ok(item)
 }
 
+impl Task {
+    /// The index includes the generation, requirements and review receipt.
+    /// The plan gate separately replays that receipt. Recording a run must
+    /// never invoke review or recursively resolve its evidence.
+    pub(crate) fn reviewed_plan_key(&self) -> Option<String> {
+        let plan = self.rest.get("plan")?;
+        (plan["review"]["verdict"] == "pass").then(|| util::digest(&plan.to_string(), 64))
+    }
+}
+
+/// Check when attesting and again when evaluating an existing sign-off.
+/// Human decisions and file reviews need not cite a run.
+fn plan_attestation_problem(task: &Task, evidence_text: &str) -> Option<String> {
+    task.rest.get("plan")?;
+    let key = task.reviewed_plan_key();
+    for id in crate::claims::cited(evidence_text) {
+        if !crate::claims::run_of(&id, task).is_some_and(|run| {
+            run.id == id && run.task == task.id && run.exit_code == 0 && !run.timed_out
+                && key.is_some() && run.plan_key == key
+                && matches!(crate::seal::standing(&run), crate::seal::Standing::Verified(_))
+        }) {
+            return Some(format!(
+                "{id} needs an intact passing run for this task's current reviewed plan. Review the plan and rerun the check."
+            ));
+        }
+    }
+    None
+}
+
 pub fn dod_attest(task: &mut Task, item_id: &str, evidence_text: &str) -> Result<Item> {
     attest_review(task, item_id, evidence_text, "")
 }
@@ -4240,6 +4280,9 @@ pub fn attest_review(
             "{} has a check command; it passes by running, not by attestation",
             task.dod[at].id
         );
+    }
+    if let Some(reason) = plan_attestation_problem(task, evidence_text) {
+        bail!("{reason}");
     }
     let wanted = task.dod[at].on.clone();
     if !wanted.is_empty() {
@@ -5782,11 +5825,16 @@ impl<'a> Evaluation<'a> {
     /// The key the cache holds a receipt under: `key`, and what git does not see. `None` when that is not
     /// known, and nothing may be remembered.
     fn sealed(&self, key: &str) -> Option<String> {
-        match &self.unseen {
-            _ if key.is_empty() => None,
-            None => Some(key.to_string()),
-            Some(unseen) => Some(util::digest(&format!("{key}\0{}", unseen.as_ref()?), 24)),
-        }
+        let tree = match &self.unseen {
+            _ if key.is_empty() => return None,
+            None => key.to_string(),
+            Some(unseen) => util::digest(&format!("{key}\0{}", unseen.as_ref()?), 24),
+        };
+        // A check made on a different plan (including an unreviewed draft) is historical.
+        Some(match self.task.rest.get("plan") {
+            None => tree,
+            Some(plan) => util::digest(&format!("{tree}\0{plan}"), 24),
+        })
     }
 
     /// The costs key of a cache key: `cost:` and a digest of the key, so learned cost is per cache
@@ -6720,6 +6768,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         ));
     }
 
+    if let Some(reason) = crate::plan::problem(task) {
+        results.push(result("plan", "Current plan has an independent review", "generic", "fail", &reason, ""));
+    }
+
     // Unlike pending messages, accepted obligations follow their task across sessions.
     for message in inbox::for_task_in(&paths::home(), &task.id)
         .iter()
@@ -7226,6 +7278,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 ("fail", format!("signed off before the requirement changed ({}): look again, then `harness dod attest {}` again", change, item.id))
             } else if let Some(moved) = moved_since_sign_off(item, root) {
                 ("fail", moved)
+            } else if let Some(reason) = plan_attestation_problem(task, &item.evidence) {
+                ("fail", reason)
             } else if !item.on.is_empty() && !crate::claims::not_about(&item.on, &item.evidence, task).is_empty() {
                 ("fail", format!(
                     "attested, but no cited run is about {}: {}",
@@ -8029,7 +8083,7 @@ fn propose_lessons(root: &Path, project: &str, task: &Task, results: &[ItemResul
 
 /// Keep the last verdicts so the stop hook can answer without running anything.
 fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> Result<()> {
-    let record = json!({
+    let mut record = json!({
         "task": task.id,
         "at": util::iso(util::now()),
         "content": content,
@@ -8047,6 +8101,9 @@ fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> 
             }))
             .collect::<Vec<_>>(),
     });
+    if let Some(plan) = task.rest.get("plan") {
+        record["plan_key"] = json!(util::digest(&plan.to_string(), 64));
+    }
     // One task only: replace the record, under the lock, so concurrent writers in this checkout
     // never interleave bytes.
     util::update_json(
@@ -8068,6 +8125,11 @@ pub fn last_verdicts(root: &Path, task: &Task) -> Option<Value> {
     };
     if data.get("task").and_then(Value::as_str) != Some(task.id.as_str()) {
         return None;
+    }
+    if let Some(plan) = task.rest.get("plan") {
+        if data["plan_key"] != util::digest(&plan.to_string(), 64) || crate::plan::problem(task).is_some() {
+            return None;
+        }
     }
     Some(data)
 }
@@ -8177,6 +8239,15 @@ pub fn summarize(results: &[ItemResult]) -> String {
 
 /// Mark a task done. The caller has already seen every item pass.
 pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]) -> Result<()> {
+    if crate::plan::registered(task) {
+        let current = load(&task.id)?;
+        if current.rest.get("plan") != task.rest.get("plan") {
+            bail!("plan changed during acceptance; rerun the checks");
+        }
+        if let Some(reason) = crate::plan::problem(&current) {
+            bail!("{reason}");
+        }
+    }
     task.summary = util::one_line(summary, 200);
     let mut files = changed_files(root, task).ok().flatten().unwrap_or_default();
     files.truncate(500);
@@ -12022,6 +12093,69 @@ mod tests {
         let _ = std::fs::remove_file(&log);
         assert!(run_verify(&root, None, false).unwrap().detail.contains("output.log was changed"));
         assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+    }
+
+    #[test]
+    fn manual_runs_belong_to_the_reviewed_plan_in_effect_when_they_started() {
+        let (_home, root) = sandbox("tasks-plan-attest-");
+        let project = Project::new(&root);
+        let mut task = new_task(
+            &root,
+            "Check the exception",
+            NewTask { dod: vec!["the single item is accepted".into()], ..NewTask::default() },
+        );
+        let run = |task: &Task| {
+            evidence::run_recorded(
+                &project, &CommandSpec::Shell("test -f app.txt".into()), "",
+                &task.id, None, &[], false, None,
+            ).unwrap()
+        };
+        let verdict = |task: &Task| {
+            verdicts(&evaluate(&root, task, false).unwrap(), "D1").status.clone()
+        };
+
+        let before = run(&task);
+        assert!(before.plan_key.is_none());
+        dod_attest(&mut task, "D1", &before.id).unwrap();
+        assert_eq!(verdict(&task), "pass");
+
+        // Exercise D1's binding in isolation. The separate plan gate still
+        // verifies the complete independent receipt and manuscript.
+        task.rest.insert("plan".into(), json!({"rev":"one","generation":1}));
+        save(&mut task).unwrap();
+        let draft = run(&task);
+        assert!(draft.plan_key.is_none());
+        task.rest.get_mut("plan").unwrap()["review"] = json!({"verdict":"pass"});
+        save(&mut task).unwrap();
+        assert_eq!(verdict(&task), "fail");
+        for old in [&before.id, &draft.id] {
+            assert!(dod_attest(&mut task, "D1", old).is_err());
+        }
+
+        let current = run(&task);
+        let key = util::digest(&task.rest["plan"].to_string(), 64);
+        assert_eq!(current.plan_key.as_deref(), Some(key.as_str()));
+        dod_attest(&mut task, "D1", &current.id).unwrap();
+        assert_eq!(verdict(&task), "pass");
+
+        // Even an identical index on a different task cannot lend its runs.
+        let mut other = new_task(&root, "Other check", NewTask {
+            dod: vec!["another condition".into()], focus: Some(false), ..NewTask::default()
+        });
+        other.rest.insert("plan".into(), task.rest["plan"].clone());
+        save(&mut other).unwrap();
+        let foreign = run(&other);
+        assert_eq!(foreign.plan_key, current.plan_key);
+        assert!(dod_attest(&mut task, "D1", &foreign.id).is_err());
+
+        // Re-reviewing the same bytes still creates a new generation.
+        task.rest.get_mut("plan").unwrap()["generation"] = json!(2);
+        save(&mut task).unwrap();
+        assert_eq!(verdict(&task), "fail");
+        assert!(dod_attest(&mut task, "D1", &current.id).is_err());
+        let fresh = run(&task);
+        dod_attest(&mut task, "D1", &fresh.id).unwrap();
+        assert_eq!(verdict(&task), "pass");
     }
 
     #[test]

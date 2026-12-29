@@ -90,6 +90,7 @@ pub mod order;
 pub mod packs;
 pub mod org_packs;
 pub mod paths;
+mod plan;
 pub mod peer;
 pub mod place_slots;
 pub mod projects;

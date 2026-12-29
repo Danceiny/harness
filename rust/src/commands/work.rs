@@ -1057,6 +1057,10 @@ pub fn cmd_task_debt(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_plan(args: &Args) -> Result<i32> {
+    crate::plan::command(args)
+}
+
 /// A split task on one page, or what is late and waiting over all of them.
 pub fn cmd_task_plan(args: &Args) -> Result<i32> {
     say(&if args.flag("all") { crate::breakdown::all_risks()? } else { crate::breakdown::plan(&task_for(args)?)? });
@@ -3525,6 +3529,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task debt" => cmd_task_debt,
         "task improve" => cmd_task_improve,
         "task rollout" => cmd_task_rollout,
+        "plan show" | "plan save" | "plan check" | "plan review" => cmd_plan,
         "task plan" => cmd_task_plan,
         "task needs" => cmd_task_needs,
         "task watch" => cmd_task_watch,

@@ -7,6 +7,27 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+- **A started task can go to the checkout its work is in.** <!-- cli feature task-move-checkout -->
+  A task made in the main checkout and worked on in a worktree was held to everything others merged meanwhile and
+  left uncommitted there: more than two thousand files in one case, and it could not close. `harness task move --here`,
+  run in the worktree, has it checked there, from the commit where its branch left the default branch. It is no way
+  around a check. It goes only to a checkout of the same repository and takes no commit from anybody. What the task was
+  measured from stays on its record. Files and commits that may be its own and no longer count are named, and take a
+  reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus` and
+  `harness dod check` now say when a task is checked in another checkout than yours
+  ([how it works](docs/concepts.md#task)).
+- **An entry the v0.2.18 release did not carry stood inside its dated section.** The branch that
+  added it was open across the release, and the merge put its unreleased entry into
+  `## [0.2.18] - 2026-12-29`, where it read as something that version shipped. `make verify` was red
+  on `main` for it. Moved back to `[Unreleased]`, where the work is.
+- **Keep one [plan](docs/planning.md) per complex task ([#611](https://github.com/Danceiny/harness/issues/611)).** A new host sees the current decisions and checks. A changed rule retires the review. Progress alone preserves it. Project guidance is opt-in.
+- **The coding playbook names the pipe that hides what matters.** In one day it cost three separate
+  things: a merge whose output was read through `| tail -3`, so a second conflicted file went unseen
+  and its markers were committed; `harness prove` sealing `exit 7 | tail` as a pass, because a
+  pipeline exits with its last stage's status ([#472](https://github.com/Danceiny/harness/issues/472));
+  and a gate run piped to `tail` that ended 0 while a part had failed.
+## [0.2.18] - 2026-12-29
 - **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
   carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The
   three release-conflict checks read the file's structure -- sections, headings, which entries a
@@ -136,7 +157,7 @@ All notable changes to this project are recorded here. The format follows
   At 90% in use (`[resources] memory_percent`, 0 turns it off) the next prompt says so once and names the task whose
   registered processes hold the most. The cores it names are now measured over half a second on macOS too, where `ps`
   gave an average over up to a minute.
-- **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
+- **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).** <!-- cli feature team-network -->
   `harness team server` and `harness team join` set up an EasyTier overlay network with a signed roster. Members send
   asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and
   through a sealed offline mailbox otherwise. Shared follow-up facts and named services go over the same network.
@@ -2836,7 +2857,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15

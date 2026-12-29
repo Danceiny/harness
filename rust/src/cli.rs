@@ -718,6 +718,23 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![words_required("files", "summary files written by `harness summary export`")],
         );
 
+        entry(&mut all, "plan", "A versioned Markdown plan for a complex task.", true, vec![], vec![]);
+        entry(&mut all, "plan show", "Read the task plan with current progress.", false,
+            vec![task_opt(), flag("json", "print the document and index as JSON")], vec![]);
+        entry(&mut all, "plan check", "Check local review evidence without calling a model.", false,
+            vec![task_opt(), flag("json", "print the status as JSON")], vec![]);
+        entry(&mut all, "plan save", "Register or replace the formal draft under a version check.", false, vec![
+            task_opt(), required("base","observed revision, or new"),
+            flag("stdin","read the Markdown body from standard input"),
+            opt("reason","why this task needs a plan"),
+            opt("requirements","expected requirements fingerprint"),
+            append("case","YES/NO=QUESTION","expected yes or no and a blind reading question (repeatable)"),
+            opt("author_evidence","recorded author adapter run").with_long("author-evidence"),
+            flag("recover","reconcile a file/index mismatch after comparing both copies"),
+        ],vec![]);
+        entry(&mut all, "plan review", "Obtain independent review for exactly this revision.", false,
+            vec![task_opt(), required("rev","revision from plan show")],vec![]);
+
         // --- tasks ---
         entry(
             &mut all,
@@ -3947,6 +3964,7 @@ Work
   followup     expand a previous answer or verify a new observation: request · stream · tick · serve
   task         new · fork · inquire · relate · watch · suggest-context · writeback · move · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
+  plan         one reviewed Markdown plan per task: show · save · review · check
   dod          the Definition of Done: list · add · rm · waive · attest · check
   checkpoint   note progress in the task's handoff
   handoff      print or check the handoff

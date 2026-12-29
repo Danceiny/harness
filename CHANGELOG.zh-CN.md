@@ -5,6 +5,22 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
+- **已经开始的任务可以换到干活的检出。** 任务建在主检出、活在工作树里干时，别人在此期间合进来的、在主检出里没提交的，原来都算到它头上：
+  一个真实例子算进了两千多个文件，任务关不掉。现在在工作树里运行 `harness task move --here`，任务就在那里检查，从它的分支离开默认分支的
+  那个提交算起。它不能用来绕过检查：只能换到同一个仓库的检出，不接受任何人填的提交；原来从哪里算起，整份留在任务记录里；可能属于它自己、
+  却不再计入的文件和提交会被点名，并且要写理由（`--why`）。交接、`harness dod check` 和 `harness done` 都会显示换过。你所在的检出不是任务
+  检查的地方时，`harness task focus` 和 `harness dod check` 现在会说明（[怎么用](docs/concepts.zh-CN.md#任务)）。
+- **一条 v0.2.18 没有带的条目站在了它已定日期的小节里。** 加它的分支横跨了这次发版，合并把它那条
+  未发布的条目放进了 `## [0.2.18] - 2026-12-29`，读起来就像那个版本发布过它。`main` 上的
+  `make verify` 因此是红的。已挪回 `[Unreleased]`，工作所在的地方。
+- **复杂任务共用一份[计划](docs/planning.zh-CN.md)（[#611](https://github.com/Danceiny/harness/issues/611)）。** 换宿主后可查当前决定与验收项。规则变化后要重新独立复核，单纯更新进度不影响复核结论。项目可按需开启规划提示。
+- **编码 playbook 点名了那个会藏东西的管道。** 它在同一天里让三件各自独立的事出了问题：一次合并的
+  输出被 `| tail -3` 读，于是第二个冲突文件没被看见、标记原样提交；`harness prove` 把
+  `exit 7 | tail` 封成通过，因为管道的退出码是最后一段的
+  （[#472](https://github.com/Danceiny/harness/issues/472)）；以及一轮被 pipe 进 `tail` 的门禁，
+  明明有一个环节红了却以 0 结束。
+## [0.2.18] - 2026-12-29
 - **提交进去的未解完的合并，门禁现在会抓住。** 一个 v0.2.18 的发版分支把 `<<<<<<< HEAD` 和
   `>>>>>>> origin/main` 留在 `CHANGELOG.md` 里提交并推了上去。原有三项发版冲突检查读的是文件的
   **结构**——小节、标题、某个已定日期的小节收了哪些条目——而冲突块不属于其中任何一种，于是三项全都
@@ -1626,7 +1642,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15

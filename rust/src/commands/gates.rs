@@ -569,6 +569,14 @@ fn plan_help(request: &Value) {
     say(&format!("  {}", crate::hooks::plan_command(request)));
 }
 
+pub(crate) fn approval_route(answer: &str) {
+    if crate::hooks::chat_unavailable().is_none() {
+        say(&format!("  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: {answer}"));
+    } else {
+        say(&format!("  Chat unavailable. The human can run `harness auth {answer}` in their own terminal."));
+    }
+}
+
 pub(crate) fn approval_help(request: &Value) {
     if text_of(request, "state") == auth::NEEDS_PLAN {
         return plan_help(request);
@@ -585,11 +593,7 @@ pub(crate) fn approval_help(request: &Value) {
     } else if std::env::var_os("CODEX_THREAD_ID").is_some() {
         say(&format!("  Codex: read `harness auth codex {id}` from any checkout of this repository. Only a registered human-side host can present a button. A chat choice alone is not a receipt."));
     }
-    if crate::hooks::chat_unavailable().is_none() {
-        say(&format!("  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: {answer}"));
-    } else {
-        say(&format!("  Chat unavailable. The human can run `harness auth {answer}` in their own terminal."));
-    }
+    approval_route(&answer);
     say("  then do exactly what was asked about; until then continue with work that does not need it");
     say(&format!(
         "  `harness auth wait {id} --timeout 15m` blocks until they answer"

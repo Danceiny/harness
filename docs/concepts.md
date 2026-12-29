@@ -35,6 +35,7 @@ belongs to *who is working* rather than *what is being worked on*:
 | `projects/<project>/checkouts/<checkout>/` | DoD cache, last verdicts and detected gate, per checkout |
 | `memory/*.md` | Long memory, one fact per file |
 | `lessons.jsonl` | Mistakes written down, and how often each came back |
+| `distilled.jsonl` | What a model proposed to remember from past sessions, until you decide (→ [past sessions](sessions.md#what-they-are-worth-remembering)) |
 | `playbooks/*.md` | The engineer's own playbooks, one page each |
 | `exchange.json`, `exchange/` | The repository shared with other machines, what is passed on through it and taken in; and its checkout |
 | `evidence/<project>/<day>/` | Every recorded verification: command, output, exit code, commit |
@@ -572,6 +573,7 @@ branch, and any files named with `--artifact` or matched by the project's `[evid
 declaration and written during the run. Records are kept for at least 100 days — the floor cannot be
 configured away; a smaller number, including one written as 90, is raised to 100 and the file says so —
 and `harness gc` removes older ones. Session transcripts are kept alongside when the agent tool hands them over.
+The sessions from before harness come in with one command (→ [past sessions](sessions.md)).
 
 The Definition of Done and the closing record refer to evidence by id, so "it passed" can always be opened.
 
@@ -1052,9 +1054,14 @@ session left running, for the task in hand, and tells the agent after the comman
   list` shows it as unknown, and harness leaves it alone;
 - a container, when `docker run -d` printed its id and nothing else on the line could have, or when `docker compose
   up -d` started it: compose lists it in the project of the directory the command ran in, and the engine says it
-  was made there after the session began (a second after, since the start is written to the second). The
+  was made there after your last message (a second after, since that time is written to the second). The
   project's older containers stay. Podman and remote engines are named as not registered;
-- a worktree made by `git worktree add` in this session.
+- a worktree that `git worktree add` made in this session, after your last message. One that was there before is not
+  the session's, whatever its commands say.
+
+Your last message is the latest one in any repository that uses harness. In a repository the session only came to,
+nothing of compose and worktrees is registered until the tool starts the session there (you resume it, or the tool
+compacts it). From then on it is what was made after both: that start and your last message.
 
 **The end of the session gives them back.** The hook starts `harness gc --auto` in the background: it also takes
 processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent

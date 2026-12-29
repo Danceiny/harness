@@ -1,0 +1,116 @@
+// Exercise the distributed plugin with only an isolated CLI and its own UI.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {execFileSync} from 'node:child_process'
+import {mkdirSync,mkdtempSync,existsSync,readFileSync,readdirSync,realpathSync,rmSync,writeFileSync,copyFileSync} from 'node:fs'
+import {join,resolve} from 'node:path'
+import {tmpdir} from 'node:os'
+import {fileURLToPath} from 'node:url'
+import {client,installed} from './src/cli.mjs'
+
+const root = fileURLToPath(new URL('../',import.meta.url))
+function scratch(t) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(),'harness-orca-')))
+  t.after(()=>rmSync(dir,{force:true,recursive:true}))
+  return dir
+}
+function stage(home) {
+  const dir = join(home,'plugin')
+  execFileSync('/bin/sh',[join(root,'orca/package.sh'),dir],{cwd:home})
+  return dir
+}
+
+test('Orca ships the workbench without any desktop app files or launch path', t=>{
+  const home=scratch(t)
+  const dir=stage(home)
+  const manifest=JSON.parse(readFileSync(join(dir,'orca-plugin.json')))
+  const entry=manifest.contributes.panels.find(p=>p.id==='harness').entry
+  assert.ok(existsSync(join(dir,entry)))
+  assert.equal(existsSync(join(dir,'apps/desktop')),false)
+  const sources=readdirSync(dir,{recursive:true}).filter(f=>/\.(m?js|tsx?|html|json)$/.test(f))
+  for (const file of sources) {
+    const source=readFileSync(join(dir,file),'utf8')
+    assert.ok(!/Harness\.app|harness-desktop|--orca-panel|desktop-v0\.0\.1|\.dmg\b|apps\/desktop\//.test(source),file)
+  }
+  assert.equal(installed(home,[]).error.kind,'missing')
+})
+
+test('missing and old CLIs are explained and a later installation can be retried',async t=>{
+  const dir=scratch(t)
+  const app=client(()=>installed(dir,[]))
+  t.after(()=>app.close())
+  const read=async()=> (await app.call('board',{})).value.problem.kind
+  assert.equal(await read(),'missing')
+  const bin=join(dir,'.local/bin')
+  mkdirSync(bin,{recursive:true})
+  writeFileSync(join(bin,'harness'),'#!/bin/sh\nexit 2\n',{mode:0o700})
+  assert.equal(await read(),'old')
+})
+
+test('standalone CLI captures a task, refreshes, and reads Compact in a new worker', t=>{
+  const home=scratch(t)
+  const folder=stage(home)
+  const cli=resolve(process.env.TEST_HARNESS_CLI || join(root,'target/debug/harness'))
+  const bin=join(home,'.local/share/harness/orca/bin')
+  mkdirSync(bin,{recursive:true})
+  copyFileSync(cli,join(bin,'harness'))
+  execFileSync(process.execPath,['--input-type=module','--eval','('+run.toString()+')()'],{
+    cwd:folder,timeout:180000,stdio:'inherit',
+    env:{HOME:home,HARNESS_HOME:join(home,'.harness'),HARNESS_UPDATE:'off',
+      PATH:'/usr/bin:/bin:/usr/sbin:/sbin',GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1',
+      HARNESS_BIN:'/missing', HARNESS_PROJECT:'wrong', HARNESS_SESSION:'wrong',
+      HARNESS_DESKTOP_VIEW:'wrong',HARNESS_DESKTOP_ACCEPT:'wrong',HARNESS_DESKTOP_CONTINUE:'wrong'}
+  })
+})
+
+async function run() {
+  const {strict:assert}=await import('node:assert')
+  const {mkdirSync,writeFileSync}=await import('node:fs')
+  const {join}=await import('node:path')
+  const {registerPanel}=await import('./orca/src/panel.mjs')
+  const {orcaDesk}=await import('./apps/workbench/orca-panel.js')
+  const handlers=new Map()
+  const ctx={panel:{id:'main',surface:'panel',contributionId:'harness'},signal:new AbortController().signal}
+  let notify
+  const orca={
+    plugin:{
+      on(_,fn) {notify=fn},
+      request(name,input) {return handlers.get(name)(input,ctx)}
+    },
+    host:{call:async name=>name==='storage.keys'?{keys:[]}:{workspaceId:'here'}},
+    panels:{handle:(name,fn)=>handlers.set(name,fn),post:(_,data)=>notify(data)}
+  }
+  globalThis.window={orca}
+  const desk=await orcaDesk(orca,()=>assert.fail('unexpected workspace change'))
+  const call=desk.core.invoke
+  const team=input=>call('team',{input})
+  let stop=registerPanel(orca)
+  try {
+    assert.deepEqual((await call('board')).board.open,[])
+    assert.equal((await team({action:'snapshot'})).joined,false)
+    stop()
+    // Same disposable test account as rust/tests/desktop_team.rs. No approval is submitted.
+    const engineer=join(process.env.HARNESS_HOME,'engineers/default')
+    mkdirSync(engineer,{recursive:true})
+    writeFileSync(join(engineer,'engineer.toml'),'[auth]\nchannels = ["desktop"]\n',{flag:'wx'})
+    stop=registerPanel(orca)
+    assert.ok((await call('board')).board.channels.includes('desktop'))
+    const title='核对 Orca 独立工作台'
+    const next='重新打开工作台并追溯依据'
+    const input={action:'capture',title,project:'Harness / Orca'}
+    await assert.rejects(team(input),{kind:'failed'})
+    assert.deepEqual((await call('board')).board.open,[])
+    const {task}=await team({...input,confirmed:true})
+    assert.match(task,/^T-/)
+    assert.equal((await call('board')).board.open[0].id,task)
+    await team({action:'checkpoint',task,confirmed:true,message:'在侧栏记录进展',next})
+    stop()
+    stop=registerPanel(orca)
+    assert.equal((await call('board')).board.open[0].id,task)
+    const result=await team({action:'compact',task})
+    assert.equal(result.task,task)
+    assert.ok(result.brief.includes(title)&&result.brief.includes(next))
+    assert.ok(await call('handoff',{id:task}))
+    console.log('PASS CLI-only board, snapshot, capture, checkpoint, restart, Compact and handoff',task)
+  } finally {stop()}
+}

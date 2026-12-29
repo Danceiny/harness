@@ -4,19 +4,23 @@
 
 ## Install on macOS
 
-The preview includes its CLI. No terminal or developer tools are needed.
+[Harness Desktop v0.0.1](https://github.com/Danceiny/harness/releases/tag/desktop-v0.0.1) includes the CLI. You can install it without a GitHub account, Terminal or developer tools.
 
-1. Check Apple menu  → About This Mac. Sign in to GitHub and open the latest run on `main` of the [Mac disk images](https://github.com/Danceiny/harness/actions/workflows/desktop-dmg.yml?query=branch%3Amain). Under **Artifacts**, download the ZIP for your Mac. If the build is queued or running, the ZIP will appear after the corresponding packaging job succeeds.
-   - **Apple silicon (M series)** — `Harness-aarch64-apple-darwin`
-   - **Intel** — `Harness-x86_64-apple-darwin`
-2. Unzip the download, open the DMG, drag **Harness** to **Applications**, then eject the disk image.
-3. Press ⌘ Space, type Harness and press Return. Choose **See an example** if you have no tasks yet.
+1. Choose Apple menu  → **About This Mac** and download the disk image for your chip.
+   - **Apple silicon (M series)** · [Harness-arm64.dmg](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-arm64.dmg) · [SHA-256](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-arm64.dmg.sha256)
+   - **Intel** · [Harness-x86_64.dmg](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-x86_64.dmg) · [SHA-256](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-x86_64.dmg.sha256)
+2. Open the DMG, drag **Harness** to **Applications**, then eject the disk image.
+3. Open **Harness** from Applications. Choose **See an example** to explore, or capture your first task with **Capture**.
 
-After closing the window, reopen it from the Dock or menu bar. Quit with ⌘Q before dragging in a new version and choosing Replace. Moving the app to the Trash leaves your tasks intact.
+In Orca, open the same workbench in the [sidebar](../orca/README.md).
+
+**Upgrading from preview 0.5.2?** The first stable version starts at 0.0.1. Quit Harness with ⌘Q and replace the existing copy in its original folder. If you built it from source, look in `~/Applications`. This keeps your tasks and avoids two copies in Spotlight.
+
+After closing the window, reopen it from the Dock or menu bar. Moving the app to the Trash leaves your tasks intact.
 
 ### What if macOS cannot verify the developer on first launch?
 
-Apple has not notarized this preview. If macOS cannot verify the developer or check Harness for malware, proceed only if you trust the download above and know the app has not been altered.
+This build uses an ad hoc signature and has no Apple notarization. If macOS cannot verify the developer or check Harness for malware, proceed only if you trust the download above and know the app has not been altered.
 
 1. Dismiss the alert. Open Apple menu  → **System Settings** → **Privacy & Security**.
 2. Scroll down to Security. Find the message naming **Harness** and click **Open Anyway**.
@@ -42,7 +46,7 @@ In **Progress**, filter by Open, Blocked, Questions or Closed. Tasks whose remin
 
 Find these tasks under Closed. GitHub delivery is recorded separately from local acceptance. Sync never runs the gate, sends messages, changes GitHub or cleans up the checkout. Use `harness task focus <id>` to resume work.
 
-**Check progress** (Mac preview 0.5.2 and later). Opening a task detects the local Orca CLI and matches chats by workspace. **Progress** reads existing records without sending a message or starting an agent. If the latest question is unanswered, the last response is labeled **Previous reply**. The window indicates when the latest 100 entries contain no text reply.
+**Check progress**. Opening a task detects the local Orca CLI and matches chats by workspace. **Progress** reads existing records without sending a message or starting an agent. If the latest question is unanswered, the last response is labeled **Previous reply**. The window indicates when the latest 100 entries contain no text reply.
 
 **Task progress** and **View chat** update automatically while open. The next read starts about 5 seconds after the previous one finishes while working or waiting for a reply, or about 12 seconds otherwise. Closing the window stops refreshes. If the match is ambiguous, choose and check the recipient first. If the CLI is missing, install and start Orca, then click **Retry**.
 

@@ -199,6 +199,16 @@ const INJECTED_BLOCKS: &[&str] = &["system-reminder", "task-notification"];
 /// two. Such a block ends at that closing tag. A real notice that quotes the same sequence looks no
 /// different, and part of it is then kept: a notice filed is a smaller loss than words dropped.
 pub fn strip_system_reminders(text: &str) -> String {
+    let mut cleaned = String::new();
+    for range in user_ranges(text) {
+        cleaned.push_str(&text[range]);
+    }
+    cleaned.trim().to_string()
+}
+
+/// Original byte coordinates, before joining or trimming. A caller preserving
+/// a source must keep disjoint fragments separate.
+pub(crate) fn user_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
     let tags = injected_tags(text);
     // For each tag, the next closing tag of either kind and the next opening one, at or after it.
     let mut ahead = vec![([None; INJECTED_BLOCKS.len()], None); tags.len() + 1];
@@ -210,7 +220,7 @@ pub fn strip_system_reminders(text: &str) -> String {
             ahead[at].0[tag.kind] = Some(at);
         }
     }
-    let mut cleaned = String::new();
+    let mut ranges = Vec::new();
     let (mut kept_to, mut at) = (0, 0);
     let mut opened = [false; INJECTED_BLOCKS.len()];
     while let Some(tag) = tags.get(at) {
@@ -234,12 +244,16 @@ pub fn strip_system_reminders(text: &str) -> String {
         for inner in tags[at..end].iter().filter(|inner| inner.opens) {
             opened[inner.kind] = true;
         }
-        cleaned.push_str(&text[kept_to..tag.start]);
+        if kept_to < tag.start {
+            ranges.push(kept_to..tag.start);
+        }
         kept_to = tags[end].end;
         at = end + 1;
     }
-    cleaned.push_str(&text[kept_to..]);
-    cleaned.trim().to_string()
+    if kept_to < text.len() {
+        ranges.push(kept_to..text.len());
+    }
+    ranges
 }
 
 /// A tag of [`INJECTED_BLOCKS`] in a text.
@@ -352,7 +366,7 @@ pub fn triage(
     task: &str,
     note: &str,
 ) -> Result<Message> {
-    triage_scoped(project, ident, kind, task, note, "", &[])
+    triage_inner(project, ident, kind, task, note, "", &[], false)
 }
 
 /// Scope and all references are one replacement, recorded with the triage event.
@@ -364,6 +378,29 @@ pub fn triage_scoped(
     note: &str,
     scope: &str,
     rules: &[String],
+) -> Result<Message> {
+    triage_inner(project, ident, kind, task, note, scope, rules, false)
+}
+
+/// File the authorization answer the human typed in the chat as the decision it is.
+///
+/// A message that may carry a project rule is held back until it is triaged with a scope and a
+/// note. An answer the prompt hook read is one line and nothing else, so the human's own words
+/// cannot be a rule; what their chat client wrote around that line is not theirs, and does not
+/// hold the answer back (#404).
+pub fn triage_answer(project: &Project, ident: &str) -> Result<Message> {
+    triage_inner(project, ident, "decision", "", "authorization answer", "", &[], true)
+}
+
+fn triage_inner(
+    project: &Project,
+    ident: &str,
+    kind: &str,
+    task: &str,
+    note: &str,
+    scope: &str,
+    rules: &[String],
+    answer: bool,
 ) -> Result<Message> {
     if !KINDS.contains(&kind) {
         bail!("kind must be one of: {}", KINDS.join(", "));
@@ -390,7 +427,7 @@ pub fn triage_scoped(
         if prior.source == "manual" && matches!(kind, "stop" | "decision") {
             bail!("a manual summary cannot stand for a human decision or stop");
         }
-        if prior.rule_candidate && scope != "project" && kind != "stop"
+        if prior.rule_candidate && !answer && scope != "project" && kind != "stop"
             && (note.trim().is_empty() || (matches!(kind, "task" | "change" | "feedback" | "decision") && scope.is_empty()))
         {
             bail!("{ident}: {}", crate::rule_intake::ADVICE);

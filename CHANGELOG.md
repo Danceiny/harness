@@ -14,6 +14,51 @@ All notable changes to this project are recorded here. The format follows
   default branch just before the merge, for each of its pull requests, the squashed ones included. Git's log of the
   checkout and the runs recorded for the task say which commits are its own. Where they do not, everything since the
   task began counts, as before.
+- **A worktree made earlier in the same second as your last message is no longer taken for the session's.** <!-- cli fix worktree-same-second -->
+  The time of that message was kept to the second, so a worktree made just before it, in that same second, read as
+  made after it and was removed when the session ended. harness now keeps that moment as precisely as the file
+  system writes times.
+- **An answer typed alone in Orca counts, though Orca writes its own context in front of it (Refs [#404](https://github.com/Danceiny/harness/issues/404)).** <!-- cli fix orca-context-answer -->
+  Both fixes for #404 read a client's context as whole blocks with a tag (`<environment_context>…</environment_context>`).
+  Orca marks its own lines with `[Orca: ` and quotes everything else — an item's title, a pull request's, a memory
+  note, a file — between a line of `<` and a line of `>` of the same width. None of that is a block, so a lone
+  `approve R-…` behind it was refused as "not a message of its own", and the owner's own answer to
+  `R-20261229-12630c` did not count on 2026-12-29. Orca's context is now read as the client's: its own lines, the
+  blocks that hang from them, and nothing else. Only the notes harness knows are read so: Orca marks a teammate's
+  message the same way, and that line, like any line not listed, refuses the answer. A block is wider than the
+  longest run of `>` in what it quotes, so
+  quoted text cannot close its own block and write an answer outside it. The answer is still the whole last line,
+  with a blank line in front of it, and a word of the human's own beside it still refuses. Orca's own lines read
+  as a project rule ("Check it there before acting, and read a PR's state and checks"), which held back the filing
+  of an answer after it had been decided and lost the note saying so; an answer the hook read is now filed as the
+  decision it is, and the agent is not sent looking for a rule. The message of that day, as the session transcript
+  holds it, is one test; forged answers quoted in every position of a block are another.
+- **What past sessions are worth remembering.** `harness session distill` has the scribe's model read digests of them <!-- cli feature session-distill -->
+  and propose lessons and memories; `harness session keep` is where you decide. It sends what you said and how each
+  turn ended, never the transcript, without what looks like a secret, and only after your yes, which is for that very
+  text. A proposal has to quote its session, or it is dropped. `harness session show <id> --digest` prints what would
+  go out (→ [past sessions](docs/sessions.md#what-they-are-worth-remembering)).
+
+- **A past session becomes a task.** `harness task new "<title>" --from-session <id>` starts one from work an old <!-- cli feature task-from-session -->
+  session left behind: the handoff names the session, and without `--goal` its first request is the goal, with what
+  looks like a secret taken out. `harness session show` prints the command, `-C` included when the session belongs to
+  another repository (→ [past sessions](docs/sessions.md#making-a-task-of-one)).
+
+- **What you did before harness, under harness.** `harness session import` finds the sessions that ten agent tools <!-- cli feature session-import -->
+  keep on this machine (Claude Code, Codex, Qoder, Trae CLI, WorkBuddy, Cursor, dsh, ZCode, Grok Build, Hermes),
+  places each with its repository and links its transcript, which is then still there when the tool has deleted its
+  own. `harness session list` finds one, `harness session show` says how to go on with it, `harness session forget`
+  drops it. The installer counts them and names the command: nothing comes in by itself, and nothing is sent.
+  `harness gc` now keeps a session's record as long as its transcript, where it used to delete it after 30 days, and
+  `harness gc --all` covers every project. The space it says it gave back no longer counts a file that another link
+  still holds, such as a transcript its tool has not deleted (→ [past sessions](docs/sessions.md)).
+
+- **A session taken up again no longer lays claim to older worktrees and containers.** After a `git worktree add` or a <!-- cli fix worktrees-made-before-the-last-message -->
+  `docker compose up -d` harness registers what the command made and removes it when the session ends. It took all that
+  was made since the session began for the session's own, so one taken up again after weeks could claim a worktree or a
+  container somebody made in between, when it ran such a command once more. Now only what was made after your last
+  message in the session counts (→ [leases and reclamation](docs/concepts.md#leases-and-reclamation)).
+
 - **Five waits in the team test now say what they last saw when they give up.** <!-- test team-waits-say-what-they-saw -->
   Three tests in `rust/tests/team.rs` time out at the same helper — `a_named_service_is_reached_by_named_members_only`
   waiting for the roster, `asks_and_replies_cross_machines_even_without_the_server` waiting for the reply, and
@@ -45,9 +90,15 @@ All notable changes to this project are recorded here. The format follows
     which environment the fixture lets in.
   - *This is not claiming* it is the only red on `main`. It is the one that makes `verify (Linux)` exit 1
     on `main` and on every branch taken from it.
+- **Install Harness Desktop v0.0.1 on Mac.** <!-- desktop feature desktop-release-channel -->
+  Apple silicon and Intel disk images include the CLI and ship with SHA-256 checksums. Desktop has its own version.
+- **Use the standalone workbench in Orca.** <!-- desktop feature orca-desk -->
+  Open Harness to see what needs you, expand project progress, inspect evidence and work with your team.
+  The plugin talks directly to the CLI. Harness Tools can install a private CLI without changing global settings.
 - **`make verify`'s `fmt` part was red on `main`**, naming `rust/tests/distribution.rs`, which is not
   in `scripts/fmt-debt.txt` and had 44 lines of differences. It is formatted now, with the one
   command the part's own message prescribes.
+- Codex approval prompts now point to `/hooks` when the installed prompt hook has no enabled trust record at its current position. Registered forms remain available.
 - **A contract hold told the human only how to approve it once.** The message named
   `approve <ID:R> once` and nothing else, although the chat answer takes `always` too
   (`auth::MODES`). A weakened contract stops every task in the checkout, so the one answer it
@@ -67,6 +118,10 @@ All notable changes to this project are recorded here. The format follows
   token's tag push would be refused without `workflows` permission) and names `main`'s id and this
   script as the two ways forward; its `release` job calls the shared scripts, and a tag push whose
   release already exists builds nothing.
+- **Pilot for learning from verbatim questions.** <!-- cli feature question-distillation-pilot -->
+  The opt-in [pilot](docs/question-distillation/pilot.md) preserves distinct questions and their
+  decision context. It tests an evidence coverage check against independent cases, publishes
+  advice under separate grants and retires dependent versions on withdrawal. Capture defaults to off.
 - **Design for learning from user questions.** <!-- docs question-distillation -->
   The [proposal](docs/question-distillation/README.md) covers verbatim questions and their decision
   chains, access and withdrawal, asynchronous updates to knowledge, memory and skills, and offline

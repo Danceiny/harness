@@ -705,10 +705,14 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   tasks/focus                     legacy single focus; read only when no focus-<checkout> exists
   memory/<name>.md
   lessons.jsonl
+  distilled.jsonl                 what `harness session distill` proposed, and how far it read (mode 600)
   evidence/<project>/<day>/<id>/  meta.json, output.log, artifacts
   evidence/<project>/seals.jsonl  覆盖每条记录的摘要链
   mirror-queue/pending.jsonl      镜像失败后等待重试的记录
-  evidence/<project>/<day>/sessions/<session>.jsonl
+  evidence/<project>/<day>/sessions/<session>.jsonl, <session>-agent-<id>.jsonl
+                                  transcripts: the session's, and those of its subagents
+  sessions/<project>/<session>.json
+                                  a session's record; _unplaced/ has the ones of no known repository
   inbox/<project>.jsonl
   journal/<month>.jsonl
   leases.json

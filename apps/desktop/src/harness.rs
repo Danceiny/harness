@@ -752,7 +752,7 @@ esac"#,
     /// The example is a recording of the real binary: the count in the menu bar is read from the same fields.
     #[test]
     fn what_waits_is_requests_and_blocked_tasks() {
-        let demo: Value = serde_json::from_str(include_str!("../ui/demo.json")).unwrap();
+        let demo: Value = serde_json::from_str(include_str!("../../workbench/demo.json")).unwrap();
         let mut board = demo["frames"][0]["board"].clone();
         assert_eq!(waiting(&board).len(), 1);
         assert_eq!(

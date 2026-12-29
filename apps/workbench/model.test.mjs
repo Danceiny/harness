@@ -122,13 +122,6 @@ test('the desktop inbox keeps approvals separate from their tasks without repeat
   assert.equal(data.open[0].kind, undefined)
 })
 
-test('the packaged webview can display the bundled mark without loading remote images', () => {
-  const config = JSON.parse(readFileSync(new URL('../tauri.conf.json', import.meta.url), 'utf8'))
-  const sources = config.app.security.csp.split(';').map(part => part.trim().split(/\s+/))
-  assert.deepEqual(sources.find(([key]) => key === 'img-src'), ['img-src', "'self'"])
-  assert.match(readFileSync(new URL('./mark.svg', import.meta.url), 'utf8'), /<svg\b/)
-})
-
 test('one project across issue checkouts, including requests and questions', async () => {
   const {queue} = await import('./model.js')
   const open = [
@@ -201,4 +194,39 @@ test('a task closes only when every check holds on this tree', async () => {
   assert.equal(otherBranch(task('same', [], { branch: 'main' })), '')
   assert.ok(summaryFits('连接器可以重新登录'))
   assert.ok(!summaryFits('  done   '))
+})
+
+test('read individual evidence IDs from human notes, with punctuation, paths and multiple runs',async()=>{
+  const {evidenceIds}=await import('./model.js')
+  assert.deepEqual(evidenceIds('E-20260102-abcdef：src/a.rs · E-20260102-abcdef（one）与 E-20260102-1020ab。'),
+    ['E-20260102-abcdef','E-20260102-1020ab'])
+  assert.deepEqual(evidenceIds('see E-20260102-abcdef1, E-../../bad'),[])
+  assert.deepEqual(evidenceIds('E-1'),['E-1'])
+})
+
+test('same repository rule appears once with all paths, failures, skips and evidence intact',async()=>{
+  const {repositoryChecks}=await import('./model.js')
+  const check=(id,status)=>item(status,{source:'generic',id,evidence:'record '+id})
+  const checks=[...Array.from({length:12},(_,i)=>check('untouched@code/'+i,'pass')),
+    check('verify@','fail'), check('verify@client','skip'),check('verify@dir/a@b','pass'),check('rollback','fail')]
+  const sections=repositoryChecks(checks)
+  assert.equal(sections.length,3)
+  assert.equal(sections.find(s=>s.rule==='untouched').rows.length,12)
+  const group=sections.find(s=>s.rule==='verify')
+  assert.equal(group.failed,1)
+  assert.deepEqual(group.rows.map(r=>r.path),['','client','dir/a@b'])
+  assert.equal(group.rows[1].item.status,'skip')
+  assert.equal(group.rows[2].item.evidence,'record verify@dir/a@b')
+  assert.equal(sections.find(s=>s.item)?.item.id,'rollback')
+})
+
+test('a historic run can succeed while the task still requires review',async()=>{
+  const {runOutcome}=await import('./model.js')
+  const ok={state:'verified'}
+  assert.equal(runOutcome({exit_code:0},ok),'passed')
+  assert.equal(runOutcome({exit_code:0},{state:'altered'}),'altered')
+  assert.equal(runOutcome({exit_code:0,timed_out:true},ok),'timeout')
+  assert.equal(runOutcome({exit_code:null},ok),'unknown')
+  assert.equal(runOutcome({exit_code:1},ok),'failed')
+  assert.equal(verdict(item('pass'),'changed'),'stale')
 })

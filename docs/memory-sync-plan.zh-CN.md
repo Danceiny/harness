@@ -10,7 +10,7 @@ agent 工具都能拿到；同一局域网内的机器之间直接传递。
 | 需要 | 现状 | 缺什么 |
 |---|---|---|
 | 所有工具共用一份 | 记忆和教训是工程师目录里的文件；Claude Code 和 Codex 开工时会拿到（[概念](concepts.zh-CN.md)） | 没有 hook 的工具，只有模型照着说明做时才拿得到 |
-| 积累 | 由 agent 用 `harness memory add` 和 `harness lesson add` 写入；个人偏好需要同意；开启后 harness 还会自己记候选 | 除纠正和检查之外，对话里的内容还记不到 |
+| 积累 | 由 agent 用 `harness memory add` 和 `harness lesson add` 写入；个人偏好需要同意；开启后 harness 还会自己记候选；你要求时，模型会[从过去的会话里提出](sessions.zh-CN.md#提炼出值得记住的) | 除纠正和检查之外，对话里的内容还不会自动记下 |
 | 另一台机器 | 通过一个私有 git 仓库用 `harness exchange sync`，用来把东西交给别的工程师 | 不会自己运行；没有直连；也不是为一个人的两台机器设计的 |
 
 ## 自动积累

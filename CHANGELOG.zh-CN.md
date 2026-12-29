@@ -14,6 +14,15 @@
   - *这不是在声称*这行字是白加的。页面原本是 5998/6000,必须砍掉一行,被砍的那行在 PR 正文里逐字列出:
     `Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red`,它的规则在同一页
     上另有两处(第 8 步和检查清单)。
+- **cleanup 命令失败的租约,一旦已无物可还,就会被归还。** `harness lease add --cleanup …` 在归还时
+  只跑那条命令:命令失败,租约就一直握到过期,哪怕它看守的目录早就不在了。按这种方式登记的门禁
+  worktree 被手工删掉之后,`gc` 会一直打印 `KEPT worktree …: cleanup … failed`、一个字节也不回收,
+  而同一份清单上它已经写着 `gone`。现在对 `path` 和 `worktree` 两种租约,cleanup 失败之后会多问一句
+  ——东西还在吗——不在就归还,并说明原因:`cleanup command failed, and nothing is there to give back`。
+  两个方向都探过:把这条回退关掉是红的,打开是绿的,而目录还在的租约在同一个测试里依旧被拒绝。
+  `unit tests: 2062 of 2062; parts: 117, 0 failed`。
+  - *这不是在声称*进程或容器租约有任何改变:那两种「还在不在」不是文件系统能定的事,这次一行没动。
+    也不是说 harness 会代替 cleanup 去删东西:只要路径还在,命令失败就依旧握着租约。
 - **点名你要动的文件，并不能阻止别人在你跑门禁的时候把你的 PR 合掉。** 一个会话点名了
   `rust/tests/team.rs`、正在为自己那个 PR 跑门禁，另一个会话把那个 PR 合了，于是前者剩下的六分钟
   花在一个已经有定论的问题上。昨天加的那条约定现在要求连 PR 号一起点名，并且别人点过名的 PR

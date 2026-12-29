@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+<<<<<<< HEAD
 - **The testing playbook names the refusal that proves nothing.** A test that takes "the command failed" as
   "the command refused for the reason I meant" passes just as happily on a refusal about something else: a
   test of mine accepted an exit code that came from `CLAUDECODE` being set, which says nothing about the
@@ -18,6 +19,21 @@ All notable changes to this project are recorded here. The format follows
     go, and it is quoted verbatim in the pull request: `Weakening an assertion, adding a retry or a skip to
     pass → fix the cause or report red`, whose rule is stated twice more on the same page, in step 8 and in
     the checks.
+=======
+- **A lease whose cleanup command fails is given back once there is nothing left to give.** `harness
+  lease add --cleanup …` runs that command on release and, until now, nothing else: if the command
+  failed the lease stayed held until it expired, even for a directory that was already gone. A gate
+  worktree registered this way and then removed by hand left `gc` printing `KEPT worktree …: cleanup
+  … failed` and reclaiming nothing, beside a listing that already said `gone`. On a `path` or a
+  `worktree` lease, a failed cleanup is now followed by one question — is it still there? — and the
+  lease is released if it is not, saying so: `cleanup command failed, and nothing is there to give
+  back`. Probed both ways: red with the fallback switched off, green with it, and a lease whose
+  directory is still there is still refused in the same test. `unit tests: 2062 of 2062; parts: 117, 0 failed`.
+  - *This is not claiming* anything for a process or a container lease: whether one of those is gone
+    is not a question the filesystem settles, and neither kind is touched. Nor does harness delete
+    what the cleanup command was meant to deal with: while the path is there, a failed command still
+    holds the lease.
+>>>>>>> origin/main
 - **Naming the file you are touching does not stop someone merging your pull request while you gate
   it.** A session had named `rust/tests/team.rs` and was running the gate on its own pull request for
   it when another merged that pull request, spending the first session's remaining six minutes on a

@@ -1329,7 +1329,17 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
     let baseline = task.loaded.clone();
     let merged = {
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
-        let merged = match util::read_json(&path)? {
+        let disk_record = util::read_json(&path)?;
+        if task.state == "done" && baseline.as_ref().is_some_and(|old| old["state"] != "done")
+            && (crate::plan::registered(task) || disk_record.as_ref().is_some_and(|r| !r["plan"].is_null()))
+        {
+            // Never close a different reviewed version with results gathered for the previous one.
+            if disk_record != baseline {
+                bail!("task or plan changed during acceptance; rerun the checks");
+            }
+            if let Some(reason) = crate::plan::problem(task) { bail!("{reason}"); }
+        }
+        let merged = match disk_record {
             disk if disk != baseline && (task.state == "integrated"
                 || disk.as_ref().is_some_and(|v| v["state"] == "integrated")) => {
                 bail!("task changed during GitHub sync; reload it");
@@ -1348,6 +1358,7 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
         .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
     task.loaded = Some(merged);
     handoff::refresh(task)?;
+    crate::plan::refresh_progress(task)?;
     index(task);
     Ok(())
 }
@@ -1876,7 +1887,7 @@ pub fn why_text(task: &Task, moment: Option<DateTime<Utc>>) -> String {
     if task.important {
         if !task.why_important.is_empty() {
             parts.push(format!("important: {}", task.why_important));
-        } else if task.severity_evidence.is_empty() {
+        } else if task.severity_evidence.is_empty() && purpose(task).is_empty() && reason_of_whole(task).is_empty() {
             missing.push("important");
         }
     }
@@ -1884,6 +1895,42 @@ pub fn why_text(task: &Task, moment: Option<DateTime<Utc>>) -> String {
         parts.push(format!("no reason given for {}", missing.join(" or ")));
     }
     parts.join("; ")
+}
+
+/// Why the task exists, in the words of whoever set it: its goal, else what makes it important or
+/// urgent, else why the whole exists that it is part of. Empty when nothing is written beyond the title,
+/// which is then all that whoever takes it up has to choose by.
+pub fn reason(task: &Task) -> String {
+    let own = own_reason(task);
+    if own.is_empty() { reason_of_whole(task) } else { own.to_string() }
+}
+
+/// The goal, unless it is the title once more, as `harness intake` writes a short order.
+pub fn purpose(task: &Task) -> &str {
+    if util::one_line(&task.goal, usize::MAX) == task.title.trim() { "" } else { task.goal.trim() }
+}
+
+/// What the task itself says about why it exists.
+pub fn own_reason(task: &Task) -> &str {
+    let said = [purpose(task), &task.why_important, &task.why_urgent, &task.severity_evidence];
+    said.into_iter().map(str::trim).find(|text| !text.is_empty()).unwrap_or("")
+}
+
+/// The reason of the nearest task above that has one. It comes first and the title after it, so that a
+/// line cut short loses the title. A later question about a finished task is no part of that task.
+fn reason_of_whole(task: &Task) -> String {
+    let above_of = |task: &Task| task.parent.clone().filter(|_| task.lineage_kind.as_deref() != Some("inquiry"));
+    let mut seen = vec![task.id.clone()];
+    let mut above = above_of(task);
+    while let Some(whole) = above.filter(|id| !seen.contains(id)).and_then(|id| load(&id).ok()) {
+        let why = own_reason(&whole);
+        if !why.is_empty() {
+            return format!("{why} (part of {})", whole.title);
+        }
+        above = above_of(&whole);
+        seen.push(whole.id);
+    }
+    String::new()
 }
 
 /// Check a stated harm: `now`, `possible`, or empty (`none`). Harm that is under way is a fact, so it
@@ -4157,6 +4204,35 @@ pub fn dod_review(
     Ok(item)
 }
 
+impl Task {
+    /// The index includes the generation, requirements and review receipt.
+    /// The plan gate separately replays that receipt. Recording a run must
+    /// never invoke review or recursively resolve its evidence.
+    pub(crate) fn reviewed_plan_key(&self) -> Option<String> {
+        let plan = self.rest.get("plan")?;
+        (plan["review"]["verdict"] == "pass").then(|| util::digest(&plan.to_string(), 64))
+    }
+}
+
+/// Check when attesting and again when evaluating an existing sign-off.
+/// Human decisions and file reviews need not cite a run.
+fn plan_attestation_problem(task: &Task, evidence_text: &str) -> Option<String> {
+    task.rest.get("plan")?;
+    let key = task.reviewed_plan_key();
+    for id in crate::claims::cited(evidence_text) {
+        if !crate::claims::run_of(&id, task).is_some_and(|run| {
+            run.id == id && run.task == task.id && run.exit_code == 0 && !run.timed_out
+                && key.is_some() && run.plan_key == key
+                && matches!(crate::seal::standing(&run), crate::seal::Standing::Verified(_))
+        }) {
+            return Some(format!(
+                "{id} needs an intact passing run for this task's current reviewed plan. Review the plan and rerun the check."
+            ));
+        }
+    }
+    None
+}
+
 pub fn dod_attest(task: &mut Task, item_id: &str, evidence_text: &str) -> Result<Item> {
     attest_review(task, item_id, evidence_text, "")
 }
@@ -4176,6 +4252,9 @@ pub fn attest_review(
             "{} has a check command; it passes by running, not by attestation",
             task.dod[at].id
         );
+    }
+    if let Some(reason) = plan_attestation_problem(task, evidence_text) {
+        bail!("{reason}");
     }
     let wanted = task.dod[at].on.clone();
     if !wanted.is_empty() {
@@ -5717,11 +5796,16 @@ impl<'a> Evaluation<'a> {
     /// The key the cache holds a receipt under: `key`, and what git does not see. `None` when that is not
     /// known, and nothing may be remembered.
     fn sealed(&self, key: &str) -> Option<String> {
-        match &self.unseen {
-            _ if key.is_empty() => None,
-            None => Some(key.to_string()),
-            Some(unseen) => Some(util::digest(&format!("{key}\0{}", unseen.as_ref()?), 24)),
-        }
+        let tree = match &self.unseen {
+            _ if key.is_empty() => return None,
+            None => key.to_string(),
+            Some(unseen) => util::digest(&format!("{key}\0{}", unseen.as_ref()?), 24),
+        };
+        // A check made on a different plan (including an unreviewed draft) is historical.
+        Some(match self.task.rest.get("plan") {
+            None => tree,
+            Some(plan) => util::digest(&format!("{tree}\0{plan}"), 24),
+        })
     }
 
     /// The costs key of a cache key: `cost:` and a digest of the key, so learned cost is per cache
@@ -6646,6 +6730,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
         ));
     }
 
+    if let Some(reason) = crate::plan::problem(task) {
+        results.push(result("plan", "Current plan has an independent review", "generic", "fail", &reason, ""));
+    }
+
     // Unlike pending messages, accepted obligations follow their task across sessions.
     for message in inbox::for_task_in(&paths::home(), &task.id)
         .iter()
@@ -7152,6 +7240,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 ("fail", format!("signed off before the requirement changed ({}): look again, then `harness dod attest {}` again", change, item.id))
             } else if let Some(moved) = moved_since_sign_off(item, root) {
                 ("fail", moved)
+            } else if let Some(reason) = plan_attestation_problem(task, &item.evidence) {
+                ("fail", reason)
             } else if !item.on.is_empty() && !crate::claims::not_about(&item.on, &item.evidence, task).is_empty() {
                 ("fail", format!(
                     "attested, but no cited run is about {}: {}",
@@ -7955,7 +8045,7 @@ fn propose_lessons(root: &Path, project: &str, task: &Task, results: &[ItemResul
 
 /// Keep the last verdicts so the stop hook can answer without running anything.
 fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> Result<()> {
-    let record = json!({
+    let mut record = json!({
         "task": task.id,
         "at": util::iso(util::now()),
         "content": content,
@@ -7973,6 +8063,9 @@ fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> 
             }))
             .collect::<Vec<_>>(),
     });
+    if let Some(plan) = task.rest.get("plan") {
+        record["plan_key"] = json!(util::digest(&plan.to_string(), 64));
+    }
     // One task only: replace the record, under the lock, so concurrent writers in this checkout
     // never interleave bytes.
     util::update_json(
@@ -7994,6 +8087,11 @@ pub fn last_verdicts(root: &Path, task: &Task) -> Option<Value> {
     };
     if data.get("task").and_then(Value::as_str) != Some(task.id.as_str()) {
         return None;
+    }
+    if let Some(plan) = task.rest.get("plan") {
+        if data["plan_key"] != util::digest(&plan.to_string(), 64) || crate::plan::problem(task).is_some() {
+            return None;
+        }
     }
     Some(data)
 }
@@ -8103,6 +8201,15 @@ pub fn summarize(results: &[ItemResult]) -> String {
 
 /// Mark a task done. The caller has already seen every item pass.
 pub fn close(root: &Path, task: &mut Task, summary: &str, results: &[ItemResult]) -> Result<()> {
+    if crate::plan::registered(task) {
+        let current = load(&task.id)?;
+        if current.rest.get("plan") != task.rest.get("plan") {
+            bail!("plan changed during acceptance; rerun the checks");
+        }
+        if let Some(reason) = crate::plan::problem(&current) {
+            bail!("{reason}");
+        }
+    }
     task.summary = util::one_line(summary, 200);
     let mut files = changed_files(root, task).ok().flatten().unwrap_or_default();
     files.truncate(500);
@@ -8514,6 +8621,56 @@ mod tests {
         let text = std::fs::read_to_string(handoff::path_for(&inquiry)).unwrap();
         assert!(text.contains("Payment retry shipped"));
         assert!(text.contains("Gateway timeout is 800ms"));
+    }
+
+    #[test]
+    fn a_part_without_a_reason_of_its_own_is_for_what_the_whole_is_for() {
+        let (_home, root) = sandbox("tasks-reason-");
+        let mut whole = new_task(&root, "Add retry to the payment client", NewTask::default());
+        whole.goal = String::new();
+        let part = |whole: &mut Task, goal: &str| {
+            fork(whole, &format!("Spike hedging{goal}"), goal, "", None, true, &[], &[], Some(false)).unwrap()
+        };
+        save(&mut whole).unwrap();
+        assert_eq!(reason(&whole), "", "nobody said, and the title is not a reason");
+        let mut child = part(&mut whole, "");
+        let grandchild = part(&mut child, "");
+        assert_eq!(reason(&child), "", "what it is part of is no reason either");
+        assert_eq!(why_text(&child, None), "no reason given for important");
+        whole.parent = Some(grandchild.id.clone());
+        save(&mut whole).unwrap();
+        assert_eq!(reason(&grandchild), "", "a circle of parts ends");
+        whole.parent = None;
+        // Wherever the reason of the whole stands, and however far up.
+        whole.why_important = "nobody pays twice".to_string();
+        save(&mut whole).unwrap();
+        for part in [&child, &grandchild] {
+            assert_eq!(reason(part), "nobody pays twice (part of Add retry to the payment client)");
+            assert_eq!(why_text(part, None), "", "nothing is asked for twice");
+        }
+        child.why_urgent = "the demo is at six".to_string();
+        assert_eq!(reason(&child), "the demo is at six", "its own reason comes first");
+        assert_eq!(reason(&part(&mut whole, " try one library in isolation")), "try one library in isolation");
+        // What somebody asks about it afterwards has reasons of its own, and so has what comes out of that.
+        whole.state = "done".to_string();
+        save(&mut whole).unwrap();
+        let ask = inquire(&mut whole, "Why was the old client kept?", "", "", None, true, &[], &[], Some(false), &[]);
+        let mut question = ask.unwrap();
+        assert_eq!(reason(&question), "");
+        assert_eq!(reason(&part(&mut question, "")), "");
+    }
+
+    #[test]
+    fn a_goal_is_a_reason_unless_it_only_repeats_the_title() {
+        let (_home, root) = sandbox("tasks-goal-");
+        let mut task = new_task(&root, "Export the bookings", NewTask::default());
+        for (goal, said) in [("", ""), (" Export  the\nbookings ", ""), ("the auditors come on Monday", "the auditors come on Monday")] {
+            task.goal = goal.to_string();
+            assert_eq!(reason(&task), said);
+            assert_eq!(why_text(&task, None).contains("no reason given for important"), said.is_empty(), "{goal:?}");
+        }
+        task.urgent = Some(true);
+        assert_eq!(why_text(&task, None), "no reason given for urgent", "a goal does not say what cannot wait");
     }
 
     #[test]
@@ -11897,6 +12054,69 @@ mod tests {
         let _ = std::fs::remove_file(&log);
         assert!(run_verify(&root, None, false).unwrap().detail.contains("output.log was changed"));
         assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+    }
+
+    #[test]
+    fn manual_runs_belong_to_the_reviewed_plan_in_effect_when_they_started() {
+        let (_home, root) = sandbox("tasks-plan-attest-");
+        let project = Project::new(&root);
+        let mut task = new_task(
+            &root,
+            "Check the exception",
+            NewTask { dod: vec!["the single item is accepted".into()], ..NewTask::default() },
+        );
+        let run = |task: &Task| {
+            evidence::run_recorded(
+                &project, &CommandSpec::Shell("test -f app.txt".into()), "",
+                &task.id, None, &[], false, None,
+            ).unwrap()
+        };
+        let verdict = |task: &Task| {
+            verdicts(&evaluate(&root, task, false).unwrap(), "D1").status.clone()
+        };
+
+        let before = run(&task);
+        assert!(before.plan_key.is_none());
+        dod_attest(&mut task, "D1", &before.id).unwrap();
+        assert_eq!(verdict(&task), "pass");
+
+        // Exercise D1's binding in isolation. The separate plan gate still
+        // verifies the complete independent receipt and manuscript.
+        task.rest.insert("plan".into(), json!({"rev":"one","generation":1}));
+        save(&mut task).unwrap();
+        let draft = run(&task);
+        assert!(draft.plan_key.is_none());
+        task.rest.get_mut("plan").unwrap()["review"] = json!({"verdict":"pass"});
+        save(&mut task).unwrap();
+        assert_eq!(verdict(&task), "fail");
+        for old in [&before.id, &draft.id] {
+            assert!(dod_attest(&mut task, "D1", old).is_err());
+        }
+
+        let current = run(&task);
+        let key = util::digest(&task.rest["plan"].to_string(), 64);
+        assert_eq!(current.plan_key.as_deref(), Some(key.as_str()));
+        dod_attest(&mut task, "D1", &current.id).unwrap();
+        assert_eq!(verdict(&task), "pass");
+
+        // Even an identical index on a different task cannot lend its runs.
+        let mut other = new_task(&root, "Other check", NewTask {
+            dod: vec!["another condition".into()], focus: Some(false), ..NewTask::default()
+        });
+        other.rest.insert("plan".into(), task.rest["plan"].clone());
+        save(&mut other).unwrap();
+        let foreign = run(&other);
+        assert_eq!(foreign.plan_key, current.plan_key);
+        assert!(dod_attest(&mut task, "D1", &foreign.id).is_err());
+
+        // Re-reviewing the same bytes still creates a new generation.
+        task.rest.get_mut("plan").unwrap()["generation"] = json!(2);
+        save(&mut task).unwrap();
+        assert_eq!(verdict(&task), "fail");
+        assert!(dod_attest(&mut task, "D1", &current.id).is_err());
+        let fresh = run(&task);
+        dod_attest(&mut task, "D1", &fresh.id).unwrap();
+        assert_eq!(verdict(&task), "pass");
     }
 
     #[test]

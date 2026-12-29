@@ -73,6 +73,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness task debt` | Leave something for later as a task with a date and a cost; it closes when a commit took its marker out of the code. Without a text: what is left here → [engineering basics](fundamentals.md#something-left-for-later) |
 | `harness task improve` | Leave what will be done differently as a task with a date → [engineering basics](fundamentals.md#looking-back) |
 | `harness task needs` | Say that a task waits until another is done; on a fork it orders sibling forks and refuses a cycle; `--drop` takes it back |
+| `harness plan show`, `harness plan save`, `harness plan review`, `harness plan check` | [Read, revise and independently review one Markdown plan](planning.md) |
 | `harness task plan` | A split task: who carries what, what decides the date, what is at risk, which parts are waiting and for whom; `--all` shows what needs you over all open tasks → [engineering basics](fundamentals.md#splitting-work) |
 | `harness task rollout` | What ships and what is not ready, on one page → [engineering basics](fundamentals.md#going-out) |
 | `harness task watch` | Leave a task that comes due when a release should be looked at |
@@ -321,7 +322,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lease add` | Register a process, a path, a container or a worktree a task started; `--env <name>` records the environment it serves (a port or profile name in one environment is not the same as in another) |
 | `harness lease list` | What is held |
 | `harness lease release` | Give one back now |
-| `harness gc` | Give back expired leases, leases of closed tasks, and evidence past retention, and name (never touch) the checkout's git worktrees no lease covers; `--dry-run`. `--auto` is what the hooks run: only what is due without anybody asking, and it names nothing |
+| `harness gc` | Give back expired leases, leases of closed tasks, and evidence past retention, say [how much disk, memory and processor](concepts.md#leases-and-reclamation) that was, and name (never touch) the checkout's git worktrees no lease covers; `--dry-run`. `--auto` is what the hooks run: only what is due without anybody asking, and it names nothing |
 | `harness resource status` | Host capacity, pressure, active command owners, priority and wait queue as JSON |
 | `harness resource run` | Run a foreground command in a shared slot: `--priority interactive\|normal\|low`, `--interactive`, `--parent <id>`, `--task <id>`, `--adaptive`; see [host resources](host-resources.md#operating-p1-2-pressure-priority-and-parent-budget) |
 | `harness resource disk` | Measure managed scratch and optional paths in KiB; only `--apply` removes idle managed scratch |

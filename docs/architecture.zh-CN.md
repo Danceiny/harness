@@ -190,6 +190,8 @@ hook 的另一项开销是 git：机器忙的时候，启动 git 花的时间远
 
 **代价。** 关闭、暂停或移交任务会清除每个检出的焦点中指向它的记录；在一个检出里执行 `task focus` 只会暂停那个检出的手头任务。
 
+[任务计划](planning.zh-CN.md)将复核过的 Markdown 正文与自动生成的验收进度分开。正文或需求改变后，原复核结论失效。
+
 ### 检出从文件里读，git 没有回答就是错误
 
 **决定。** `gitdir.rs` 从 git 自己的文件里找出仓库、检出和它的顶层目录：`.git`，或其中的 `gitdir:` 一行，以及 `commondir`。只有由某处设置决定时才启动 `git` 进程来问：`GIT_DIR` 一类的变量、`core.worktree`、`core.bare`、`safe.directory`、裸仓库。两边都说不出来时，`paths::settled` 返回错误。每条命令在做任何事之前先问它，hook 和 MCP 服务也一样。来自 `origin` 的项目 id 按同样的规则处理。

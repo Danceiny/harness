@@ -22,7 +22,7 @@
 在 [组织](org.zh-CN.md)中，领导力作用于两个面：**人类负责人**（定方向、品味与不可逆边界）和**高层级席位**（`system` / `P7` / `2-2` 到 `company` / `P10` / `4-1`，负责分解、协调与演化系统）。两者都遵循五条规则（详见 `harness playbook leadership`）：
 
 1. **建立清晰的目标与战略。** 写代码前先点明核心矛盾、可观察的客户结果和明确的非目标（`harness template context-brief`、`harness intake`）。
-2. **用上下文授权，而不是控制。** 给席位完整上下文、约束、权衡规则和自主边界——绝不一步步微操（`harness delegate`、`harness task fork`）。可逆选择保持自主，不可逆决策按场景设闸（`harness auth policy`）。
+2. **用上下文授权，而不是控制。** 把已经定过的事、约束、权衡规则和自主边界交给席位——绝不一步步微操（`harness delegate`、`harness task fork`）。可逆选择保持自主，不可逆决策按场景设闸（`harness auth policy`）。该告诉什么、怎么知道给够了，见[何时给信息，何时控制](context.zh-CN.md)。
 3. **抬高标尺、交付真实结果。** 把活动量与已验证价值分开。打开 `[gates] interrogate_layers = ["system", "cross_org", "platform"]`（或 `["2-2", "3-1", "3-2"]`），让高杠杆任务没有对抗性反例验证就不能关闭。
 4. **追求全局最优与坦诚协作。** 尽早与同级负责人直接协调（`harness ask add`、`harness ask send --channel engineer`、`harness board --team`）；根因高于 `task.layer` 时升级责任层（`harness task edit --layer`）；升级阻塞时带上选项和 `--recommend`。
 5. **持续学习、修剪制度。** 把每次漏检和误报当作 RSI 的输入（`harness lesson promote`、`harness evolve`），并运行 `harness retro --hygiene` 删掉摩擦大于其所防错误的规则。

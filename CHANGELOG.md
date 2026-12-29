@@ -20,6 +20,83 @@ All notable changes to this project are recorded here. The format follows
   of an answer after it had been decided and lost the note saying so; an answer the hook read is now filed as the
   decision it is, and the agent is not sent looking for a rule. The message of that day, as the session transcript
   holds it, is one test; forged answers quoted in every position of a block are another.
+- **The team test that read a summary it had just stamped now waits for the stamp to stick, and both of
+  its waits say what they saw.** `progress_announcements_and_messages_reach_the_team` is red about once in
+  three or four rounds when the file's seven tests run together, which is how the gate runs them; alone it
+  passes every time. There are two separate races behind that, and this change settles one of them.
+  - *The stale step, fixed here.* Stopping a member does not unsend what it published a moment earlier: a
+    summary still in flight lands in the reader's home after the test edits `summaries/cy.json`, restores a
+    fresh `generated_at`, and the next line reads a summary that is not stale. The step now writes the
+    stamp until the read agrees. What is asserted is unchanged: a summary stamped 2020 is reported stale.
+  - *The withdrawal step, not fixed here.* After `team publish off`, the reader is expected to be left with
+    two sources. In about one round in eight it keeps three, and the third does not go away: the withdrawn
+    member's `bob.json` was still there, with its original `generated_at`, for the whole wait. That wait now
+    reports what it last read instead of only `waited for the withdrawal`. On the gate's real budget it
+    costs ten minutes before it goes red.
+  - *This is not claiming* a product defect in the first case: delivering a summary published before the
+    sender stopped is correct, and the race belonged to the test. The second case looks like one — a
+    withdrawal that leaves the summary in place — but it is reported, not diagnosed.
+  - *This is not claiming* that either race is new. On the file as `origin/main` has it, with the hang
+    budget cut to 25 seconds so a hang names itself, 24 rounds gave 17 green, 4 red on the stale assertion
+    and 3 red on the withdrawal. The gate on this branch: `unit tests: 2093 of 2093; parts: 118, 0 failed`.
+
+- **The golden case for the coding playbook was not re-recorded when a line was added to it.**
+  `make verify` was red on `main`: `report/playbook-show` records what `harness playbook coding`
+  prints, and the anti-pattern line about `| tail` changed it. The line reached `main` without a
+  gate, swept into an unrelated commit from an uncommitted working tree.
+- **An entry the v0.2.18 release did not carry stood inside its dated section.** The branch that
+  added it was open across the release, and the merge put its unreleased entry into
+  `## [0.2.18] - 2026-12-29`, where it read as something that version shipped. `make verify` was red
+  on `main` for it. Moved back to `[Unreleased]`, where the work is.
+- **Keep one [plan](docs/planning.md) per complex task ([#611](https://github.com/Danceiny/harness/issues/611)).** A new host sees the current decisions and checks. A changed rule retires the review. Progress alone preserves it. Project guidance is opt-in.
+- **The coding playbook names the pipe that hides what matters.** In one day it cost three separate
+  things: a merge whose output was read through `| tail -3`, so a second conflicted file went unseen
+  and its markers were committed; `harness prove` sealing `exit 7 | tail` as a pass, because a
+  pipeline exits with its last stage's status ([#472](https://github.com/Danceiny/harness/issues/472));
+  and a gate run piped to `tail` that ended 0 while a part had failed.
+## [0.2.18] - 2026-12-29
+- **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
+  carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The
+  three release-conflict checks read the file's structure -- sections, headings, which entries a
+  dated section holds -- and a conflict block is none of those, so all three passed it. The gate now
+  sweeps every tracked file for the two angled markers, which never mean anything else. `=======` is
+  deliberately not looked for: a line of equals signs is how Markdown underlines a heading.
+- **A failing command behind a pipe was sealed as a run that passed.** `harness prove -- sh -c 'exit
+  7'` sealed `FAIL(7)`; the same failure as `exit 7 | tail` sealed `PASS`, because a pipeline exits
+  with its last stage's status by POSIX rule. The verdict is unchanged -- the record now says where
+  the 0 came from: `meta.json` carries `pipeline` and the one-line receipt reads
+  `PASS(last of pipe)`. Read from the command's text, never from the machine: asking the shell for
+  `pipefail` would be a no-op on dash, which is `/bin/sh` on Debian and Ubuntu, and reaching for
+  bash would make the sealed verdict differ between two machines running the same command (#472).
+- **The testing playbook names the refusal that proves nothing.** A test that takes "the command failed" as
+  "the command refused for the reason I meant" passes just as happily on a refusal about something else: a
+  test of mine accepted an exit code that came from `CLAUDECODE` being set, which says nothing about the
+  roster it was named for. The playbook's anti-patterns now carry `A refusal counted as the expected one →
+  assert the reason it gives, not that it failed`, beside its twin about an empty result read as proof of
+  absence. The page stays inside its 6000-byte budget, shown both ways: the longer wording I first wrote put
+  it at 6058 and `docs` went to 36 passed, 1 failed; at 5998 it is 37 passed, 0 failed. The gate: `unit tests: 2061 of 2061; parts: 117, 0 failed`.
+  - *This is not claiming* that a line was added for free. The page was at 5998 of 6000, so one line had to
+    go, and it is quoted verbatim in the pull request: `Weakening an assertion, adding a retry or a skip to
+    pass → fix the cause or report red`, whose rule is stated twice more on the same page, in step 8 and in
+    the checks.
+- **A lease whose cleanup command fails is given back once there is nothing left to give.** `harness
+  lease add --cleanup …` runs that command on release and, until now, nothing else: if the command
+  failed the lease stayed held until it expired, even for a directory that was already gone. A gate
+  worktree registered this way and then removed by hand left `gc` printing `KEPT worktree …: cleanup
+  … failed` and reclaiming nothing, beside a listing that already said `gone`. On a `path` or a
+  `worktree` lease, a failed cleanup is now followed by one question — is it still there? — and the
+  lease is released if it is not, saying so: `cleanup command failed, and nothing is there to give
+  back`. Probed both ways: red with the fallback switched off, green with it, and a lease whose
+  directory is still there is still refused in the same test. `unit tests: 2062 of 2062; parts: 117, 0 failed`.
+  - *This is not claiming* anything for a process or a container lease: whether one of those is gone
+    is not a question the filesystem settles, and neither kind is touched. Nor does harness delete
+    what the cleanup command was meant to deal with: while the path is there, a failed command still
+    holds the lease.
+- **Naming the file you are touching does not stop someone merging your pull request while you gate
+  it.** A session had named `rust/tests/team.rs` and was running the gate on its own pull request for
+  it when another merged that pull request, spending the first session's remaining six minutes on a
+  question already settled. The convention added yesterday now asks for the pull request's number
+  alongside the file, and leaves another session's named pull request to its author.
 - **The golden normalizer wrote the checkout's parent as `<REPO>`, so the gate's result depended on
   where the checkout sat on disk.** `support::repo_dir` took two steps up from `CARGO_MANIFEST_DIR`,
   which is `<checkout>/rust`, so one step was the checkout and the second was the directory holding
@@ -39,6 +116,35 @@ All notable changes to this project are recorded here. The format follows
   against the second it does nothing, because the gate already packs at 96% of a perfect split. The
   reordering was not opened as a pull request. `CONTRIBUTING.md` now says to time from the second run.
 - Release notes now check the comparison against the preceding published version before publication. This prevents earlier pull requests from appearing again.
+- **When to inform and when to control, written down, with what was measured.** <!-- cli feature inform-or-control -->
+  [A page](docs/context.md) says which steps keep an approval (those that cannot be undone, or reach others at once),
+  which are judged by their result, what to do with the approvals there are, what to tell whoever does the rest, and
+  how to see that it was enough. `harness playbook context` is the one-page form an agent loads. Two experiments on
+  one owner's real decisions settled what went in. A page of project background gained 0.9 points (CTX-01; 90%
+  interval −9.3 to +12.0), the list of what the owner had decided before 5.0 (CTX-02; −12.5 to +22.5; −6.7 with a
+  stronger model). Neither reached the gain set before the run, so harness gets a field for neither. On the 17
+  questions without a precedent the list gained 7.4 (+1.5 to +14.7); that is a hint, not a finding.
+- **Agents are told to ask before they change real data in use, backup or not.** <!-- cli fix data-in-use-asks -->
+  The playbook `authorization` let an agent go on once a restore had been tried. While somebody is using the data it now
+  says to ask first (`data-loss`): they meet the damage before the restore does. Data nobody uses stays as it was. What
+  harness stops by itself has not changed: it [does not see](docs/authorization.md#what-it-does-not-catch) what a script
+  changes, and does not recognise every statement typed at a database.
+- **A task that does not say why is named before the work starts.** <!-- cli feature missing-reason-named -->
+  Of 34 tasks opened in [one repository](https://github.com/Danceiny/gotry/pull/735) in eight days, 16 said why.
+  `harness brief` now shows the reason of the task in hand: its goal, else what makes it important or urgent, else the
+  reason of the task it is part of. Where there is nothing beyond the title, it says so, and asks for the owner's words
+  rather than an invented reason. The work order of `harness delegate` carries the same reason; without one it tells
+  the seat to take the way that is easier to undo. It also asks for a line `CHOSE` in the reply: what the order left
+  open and the seat decided. The contract and the skill show `--goal "<why>"` where a task is opened, and a goal counts
+  as the reason for `important`, unless it is the title once more.
+- **A mistake that comes back is not at once a missing check.** <!-- cli fix repeated-mistake-asks-first -->
+  The first question is whether the rule was in front of whoever made it. `harness lesson add --same`, the session
+  brief and `harness retro` used to ask for a check at once. If the rule was out of sight, they now say to write it
+  where the work starts. A check is for words that did not hold.
+- **The hints after `harness task new` name the task when it is not the one in hand.** <!-- cli fix hints-name-the-task -->
+  So does `harness dod list -t`. `harness task edit --why-important`, `harness dod add` and `harness task due` were
+  printed without an id: typed for a task that was only queued, they put its reason, its acceptance and its date on
+  another one.
 - **A removed member is refused whichever way it learns, and the test no longer demands one of them.**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` ended by asking a removed machine
   to open the forward again and requiring exit 0 from it. Both outcomes are the property the test is
@@ -66,7 +172,19 @@ All notable changes to this project are recorded here. The format follows
   check on a re-run. The check reads git history (`git show <dated>:<file>`), so it was never a
   function of the tree alone. `CONTRIBUTING.md` now says to run the gate in a worktree of its own.
   The red was not main's, and no finding was drawn from that run.
-- **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
+- **`harness gc` says how much memory and processor it gave back, next to the disk.** <!-- cli feature gc-memory-and-cores -->
+  Two leftover programs held 2.8 GB and 7.2 of 14 cores, and the answer named only the disk. A registered process and
+  everything below it is now measured just before it is stopped, and the answer adds up what is really gone: `Reclaimed
+  1.1 GB of disk, 2.8 GB of memory and 7.2 cores.` Only what was measured is named, and `at least` says that there was
+  more. Memory that several processes share counts once, on macOS and on Linux
+  ([how it is counted](docs/concepts.md#leases-and-reclamation)). `harness gc --dry-run` says the same for what would go,
+  and names what would be kept, with the reason. The disk in the sum is what went: session records and what a cleanup
+  command took away are in it, what could not be removed is not.
+- **The notice about a shortage covers memory too.** <!-- cli feature memory-shortage-notice -->
+  At 90% in use (`[resources] memory_percent`, 0 turns it off) the next prompt says so once and names the task whose
+  registered processes hold the most. The cores it names are now measured over half a second on macOS too, where `ps`
+  gave an average over up to a minute.
+- **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).** <!-- cli feature team-network -->
   `harness team server` and `harness team join` set up an EasyTier overlay network with a signed roster. Members send
   asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and
   through a sealed offline mailbox otherwise. Shared follow-up facts and named services go over the same network.
@@ -2766,7 +2884,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15

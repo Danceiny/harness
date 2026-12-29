@@ -430,9 +430,10 @@ pub fn summarize(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
         .take(3)
     {
         suggestions.push(format!(
-            "Lesson {} came back {} times and is still prose: `harness lesson promote {} --check \
-             \"<command that fails when it happens>\"`.",
-            lesson.id, lesson.count, lesson.id
+            "Lesson {} came back {} times and is still prose. {}",
+            lesson.id,
+            lesson.count,
+            lesson.advice().join(" ")
         ));
     }
 
@@ -575,9 +576,10 @@ pub fn hygiene(days: i64, project: Option<&Project>) -> Result<Vec<String>> {
         .collect();
     for lesson in recurring.iter().take(5) {
         findings.push(format!(
-            "[learn-once] Lesson {} recurred {} times and is still prose — promote it to a check \
-             (`harness lesson promote {} --check \"<command>\"`) or delete it if obsolete.",
-            lesson.id, lesson.count, lesson.id
+            "[learn-once] Lesson {} recurred {} times and is still prose. {} Delete it if obsolete.",
+            lesson.id,
+            lesson.count,
+            lesson.advice().join(" ")
         ));
     }
 
@@ -919,7 +921,7 @@ mod tests {
             lines
         );
         assert!(lines.contains(
-            &"- Lesson L-1 came back 2 times and is still prose: `harness lesson promote L-1 --check \"<command that fails when it happens>\"`.".to_string()
+            &"- Lesson L-1 came back 2 times and is still prose. If the rule was not in front of whoever made the mistake, write it where the work starts (`AGENTS.md`, or the page that such work starts from). If it was, words did not hold: make it a check, `harness lesson promote L-1 --check \"<command that fails when it happens>\"`.".to_string()
         ));
     }
 

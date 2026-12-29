@@ -32,6 +32,7 @@ reaches for the right page at the right moment instead of reading everything up 
 | `review` | Reading somebody else's change or design; answering a review | The right thing first, then whether it holds, then whether it can be read; a finding says where, what happens and how bad |
 | `long-term` | Tempted by a shortcut; the same correction twice; work that outlives a session | Maintain rather than support; a short-term fix is a declared exception with an expiry; learn once |
 | `authorization` | Before anything that might not be undoable | Undoable: act. Not undoable: ask, by scenario |
+| `context` | About to add an approval or a rule; writing work somebody else will carry out; the same question or mistake came back | Control for what cannot be undone, evidence for the result, information for the way there; it is enough when the choices you care about have an answer |
 | `environment` | Running operations; verifying; creating anything that stays behind | One entry point for operations; keep the evidence; give back what you took |
 | `verifiable-environment` | Deciding where a claim can be checked; setting up a test environment; the real check seems out of reach | Start from the claim: the cheapest place where it visibly fails, proof the check reached what you changed, and an early ask when that place is someone else's |
 | `expression` | Writing anything a person will read | Conclusion first, candid (no hedging, bad news up front), short, key points marked — for that reader |

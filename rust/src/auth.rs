@@ -7202,6 +7202,14 @@ mod tests {
             (format!("{} \"select * from orders where note = 'please update me'\"", db), ""),
             ("psql -h db.staging.example.com -c \"update orders set a=1 where id=1\"".into(), ""),
             ("psql -h localhost -c \"update orders set a=1 where id=1\"".into(), ""),
+            // With a filter only the name of the server counts, not the database's; without one, any other machine.
+            ("mysql -h db7.example.com shop_prod -e 'delete from users where id = 3'".into(), ""),
+            ("mysql -h db7.example.com shop -e 'delete from users'".into(), "data-loss.sql-drop-remote"),
+            // Not recognised, and docs/authorization.md says so: other clients, and in MongoDB a change to some documents.
+            ("sqlcmd -S prod-db.example.com -Q 'delete from users'".into(), ""),
+            ("cockroach sql --host prod-db.example.com -e 'delete from users'".into(), ""),
+            ("mongosh mongodb://prod-db.example.com/shop --eval 'db.users.deleteMany({id: 3})'".into(), ""),
+            ("mongosh mongodb://db7.example.com/shop --eval 'db.users.deleteMany({})'".into(), "data-loss.sql-drop-remote"),
             ("kubectl --context prod exec refund-1 -- env".into(), "exposure.cluster-secrets"),
             ("kubectl --context prod exec refund-1 -- sh -c 'printenv | sort'".into(), "exposure.cluster-secrets"),
             ("kubectl --context prod get secret db -o yaml".into(), "exposure.cluster-secrets"),
@@ -7603,6 +7611,10 @@ mod tests {
         assert_eq!(decide_at(&work, "kubectl --context us-1 apply -f x.yaml").action, ALLOW);
         assert_eq!(decide_at(&work, "kubectl --context prod-replica apply -f x.yaml").action, ALLOW);
         assert_eq!(decide_at(&work, "ssh prod-replica 'systemctl restart x'").action, ALLOW);
+        // A database too, by the name of its server.
+        assert_eq!(decide_at(&work, "psql -h eu-1 -c 'delete from users where id = 3'").action, ASK);
+        assert_eq!(decide_at(&work, "psql -h us-1 -c 'delete from users where id = 3'").action, ALLOW);
+        assert_eq!(decide_at(&work, "psql -h eu-1.example.com -c 'delete from users where id = 3'").action, ASK);
     }
 
     #[test]

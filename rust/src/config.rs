@@ -312,11 +312,13 @@ pub struct Resources {
     pub disk_percent: f64,
     /// Say so once when the five-minute load per core is this high; 0 never does.
     pub load_per_core: f64,
+    /// Say so once when this much of the machine's memory is in use; 0 never does.
+    pub memory_percent: f64,
 }
 
 impl Default for Resources {
     fn default() -> Self {
-        Self { auto_reclaim: true, disk_percent: 90.0, load_per_core: 2.0 }
+        Self { auto_reclaim: true, disk_percent: 90.0, load_per_core: 2.0, memory_percent: 90.0 }
     }
 }
 
@@ -1275,10 +1277,23 @@ impl Default for OwnersConfig {
     }
 }
 
+/// Optional prompts for complex tasks. Existing plans remain checked when disabled.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlanningConfig {
+    pub enabled: bool,
+}
+
+impl PlanningConfig {
+    fn unset(&self) -> bool { !self.enabled }
+}
+
 /// `<repo>/.harness/project.toml`, with every default filled in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProjectConfig {
+    #[serde(default, skip_serializing_if = "PlanningConfig::unset")]
+    pub planning: PlanningConfig,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub delivery: crate::remote::Policies,
     pub project: ProjectIdentity,
@@ -1463,6 +1478,7 @@ impl EvidenceConfig {
 impl Default for ProjectConfig {
     fn default() -> Self {
         Self {
+            planning: PlanningConfig::default(),
             delivery: BTreeMap::new(),
             project: ProjectIdentity::default(),
             gates: Gates::default(),

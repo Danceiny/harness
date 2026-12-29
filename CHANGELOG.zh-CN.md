@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **管道后面失败的命令被封存成一次通过的运行。** `harness prove -- sh -c 'exit 7'` 封出 `FAIL(7)`；
+  同一个失败写成 `exit 7 | tail` 却封出 `PASS`，因为按 POSIX 规则管道的退出码是最后一段的。判定本身
+  不变——记录现在说清这个 0 从哪来：`meta.json` 多一个 `pipeline`，单行回执写作
+  `PASS(last of pipe)`。这是从命令文本读出来的，不问机器：向壳要 `pipefail` 在 dash（Debian 和
+  Ubuntu 上的 `/bin/sh`）上是空操作，而改用 bash 会让同一条命令在两台机器上封出不同的判定（#472）。
 - **测试手册点名了那种什么都证明不了的「被拒绝」。** 一个把「命令失败了」当成「命令按我想的理由拒绝了」的测试,
   遇到一个理由完全不相干的拒绝也照样通过:我自己就有一个测试收下了因为设了 `CLAUDECODE` 而产生的退出码,
   而那个退出码对它点名要守的名册一个字都没说。手册的反面清单现在多了一条 `A refusal counted as the expected

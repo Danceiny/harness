@@ -7,7 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-<<<<<<< HEAD
+- **A failing command behind a pipe was sealed as a run that passed.** `harness prove -- sh -c 'exit
+  7'` sealed `FAIL(7)`; the same failure as `exit 7 | tail` sealed `PASS`, because a pipeline exits
+  with its last stage's status by POSIX rule. The verdict is unchanged -- the record now says where
+  the 0 came from: `meta.json` carries `pipeline` and the one-line receipt reads
+  `PASS(last of pipe)`. Read from the command's text, never from the machine: asking the shell for
+  `pipefail` would be a no-op on dash, which is `/bin/sh` on Debian and Ubuntu, and reaching for
+  bash would make the sealed verdict differ between two machines running the same command (#472).
 - **The testing playbook names the refusal that proves nothing.** A test that takes "the command failed" as
   "the command refused for the reason I meant" passes just as happily on a refusal about something else: a
   test of mine accepted an exit code that came from `CLAUDECODE` being set, which says nothing about the
@@ -19,7 +25,6 @@ All notable changes to this project are recorded here. The format follows
     go, and it is quoted verbatim in the pull request: `Weakening an assertion, adding a retry or a skip to
     pass → fix the cause or report red`, whose rule is stated twice more on the same page, in step 8 and in
     the checks.
-=======
 - **A lease whose cleanup command fails is given back once there is nothing left to give.** `harness
   lease add --cleanup …` runs that command on release and, until now, nothing else: if the command
   failed the lease stayed held until it expired, even for a directory that was already gone. A gate
@@ -33,7 +38,6 @@ All notable changes to this project are recorded here. The format follows
     is not a question the filesystem settles, and neither kind is touched. Nor does harness delete
     what the cleanup command was meant to deal with: while the path is there, a failed command still
     holds the lease.
->>>>>>> origin/main
 - **Naming the file you are touching does not stop someone merging your pull request while you gate
   it.** A session had named `rust/tests/team.rs` and was running the gate on its own pull request for
   it when another merged that pull request, spending the first session's remaining six minutes on a

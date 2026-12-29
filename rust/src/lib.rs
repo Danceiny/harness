@@ -49,6 +49,7 @@ pub mod formal;
 pub mod freeze;
 mod far;
 pub mod fundamentals;
+mod gitdir;
 pub mod handoff;
 mod hypotheses;
 pub mod intake;

@@ -585,6 +585,26 @@ pub fn resolution() -> Resolution {
     }
 }
 
+/// An error when it cannot be told which checkout or which project a command is about. Every command asks this
+/// before it does anything: under a wrong name it would read and change what belongs to another one.
+pub fn settled() -> Result<()> {
+    let here = || std::env::current_dir().map_or(Ok(()), |here| paths::settled(&here));
+    let about = || match (paths::find_project(None), chosen_root()) {
+        (found, Some(chosen)) => {
+            paths::settled(&chosen)?;
+            found.map_or(Ok(()), |project| project.settled())
+        }
+        (Some(found), None) => found.settled(),
+        (None, None) => match current_status() {
+            Current::Ready { root, .. } => paths::settled(&root),
+            _ => Ok(()),
+        },
+    };
+    here()
+        .and_then(|()| about())
+        .map_err(|error| HarnessError::new(format!("{}. Nothing was done.", error.message)))
+}
+
 /// The id a chosen root is registered under (the first entry that has this root), else its native id.
 fn root_id(root: &Path) -> String {
     let real = util::realpath(root);

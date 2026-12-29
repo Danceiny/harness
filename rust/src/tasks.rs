@@ -1750,6 +1750,7 @@ fn clear_focus_for(task: &Task) -> Result<()> {
 
 /// Give the task to the checkout at `root`, waiting to be taken up there and in hand nowhere else.
 pub(crate) fn move_to(task: &Task, root: &Path) -> Result<()> {
+    paths::settled(root)?;
     let mut task = load(&task.id)?;
     clear_focus_for(&task)?;
     if util::realpath(Path::new(&task.root)) != util::realpath(root) {
@@ -2829,6 +2830,7 @@ fn spawn_lineage(
     // A fork is bound to the checkout it is created in: its root and its change baseline come from
     // the directory the command runs in when that is another checkout of the parent's repository,
     // so work done there is measured from where the fork began, not from the parent's start.
+    paths::settled(&root)?;
     let current_root = if kind == LineageKind::Fork {
         fork_checkout(&root).unwrap_or_else(|| root.clone())
     } else {
@@ -3221,6 +3223,7 @@ pub fn create(
     }
     let moment = util::now();
     let chosen = choose_root(cwd, root);
+    paths::settled(&chosen)?;
     let project_id = paths::find_project(Some(cwd))
         .filter(|project| project.initialized())
         .and_then(|project| config::load_project(&project).ok().map(|cfg| cfg.project.id))
@@ -4598,6 +4601,8 @@ pub fn focus(task: &mut Task, reopen: &str) -> Result<()> {
 /// was in hand there is paused, not forgotten. Every other checkout keeps its own focus and its
 /// own task in hand.
 pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
+    paths::settled(root)?;
+    paths::settled(Path::new(&task.root))?;
     if task.state == "done" || (matches!(task.state.as_str(), "cancelled" | "integrated") && reopen.is_empty()) {
         bail!(
             "{} is {}: it cannot be taken in hand again. Follow-up work is a new task (`harness task new \"...\"`).",

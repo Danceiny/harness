@@ -1430,7 +1430,7 @@ fn resolve_local_root(task: &Task, given: Option<&Path>, cwd: &Path) -> Result<L
 /// Re-point the task at `local`: `root`, and each baseline's `place` digest for the local
 /// checkout. Head, tree and branch of each baseline are kept: what the work is measured from does
 /// not change when the record moves.
-fn repoint(task: &mut Task, local: &Path) {
+fn repoint(task: &mut Task, local: &Path) -> Result<()> {
     task.root = local.to_string_lossy().into_owned();
     // Checks run on the task somebody opens; a trigger would run on its own.
     if let Some(debt) = task.debt.as_mut() {
@@ -1444,11 +1444,13 @@ fn repoint(task: &mut Task, local: &Path) {
             local.join(&baseline.path)
         };
         baseline.place = if repo.exists() {
+            paths::settled(&repo)?;
             paths::place(&repo)
         } else {
             String::new()
         };
     }
+    Ok(())
 }
 
 /// Whether the receiving home already holds `record.id` at all, with content other than what the
@@ -1525,7 +1527,7 @@ pub fn import(
 
     let local = resolve_local_root(&task, root, cwd)?;
     let bundle_root = task.root.clone();
-    repoint(&mut task, &local.path);
+    repoint(&mut task, &local.path)?;
     let previous_owner = task.owner.clone();
     task.owner = receiving_id.clone();
     let mut what = format!(
@@ -1595,7 +1597,7 @@ pub fn import(
     let mut imported_forks: Vec<Task> = Vec::new();
     for fork in &checked.forks {
         let mut record = fork.task.clone();
-        repoint(&mut record, &local.path);
+        repoint(&mut record, &local.path)?;
         record.owner = receiving_id.clone();
         record.history.push(tasks::HistoryEntry {
             at: util::iso(util::now()),

@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Codex approval prompts now point to `/hooks` when the installed prompt hook has no enabled trust record at its current position. Registered forms remain available.
 - **`make verify`'s `fmt` part was red on `main`**, naming `rust/tests/distribution.rs`, which is not
   in `scripts/fmt-debt.txt` and had 44 lines of differences. It is formatted now, with the one
   command the part's own message prescribes.

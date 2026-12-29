@@ -70,7 +70,7 @@ All notable changes to this project are recorded here. The format follows
   The playbook `authorization` let an agent go on once a restore had been tried. While somebody is using the data it now
   says to ask first (`data-loss`): they meet the damage before the restore does. Data nobody uses stays as it was. What
   harness stops by itself has not changed: it [does not see](docs/authorization.md#what-it-does-not-catch) what a script
-  changes, and recognises only some of the statements typed at a database. The page says which it misses.
+  changes, and does not recognise every statement typed at a database.
 - **A task that does not say why is named before the work starts.** <!-- cli feature missing-reason-named -->
   Of 34 tasks opened in [one repository](https://github.com/Danceiny/gotry/pull/735) in eight days, 16 said why.
   `harness brief` now shows the reason of the task in hand: its goal, else what makes it important or urgent, else the

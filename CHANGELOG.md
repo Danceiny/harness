@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.19] - 2026-12-30
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->
   Checkpoints pick up leads. Two sources can share one repair and track their waiting steps separately.
 
@@ -18,7 +20,6 @@ All notable changes to this project are recorded here. The format follows
 - **Review local governance in the workbench.** See why tasks were grouped, undo a decision, inspect evidence <!-- desktop feature governance-workbench -->
   retention or deliberately move a historical request into the queue. Desktop and Orca use the same local records.
 
-## [0.2.19] - 2026-12-29
 - **A worktree made earlier in the same second as your last message is no longer taken for the session's.** <!-- cli fix worktree-same-second -->
   The time of that message was kept to the second, so a worktree made just before it, in that same second, read as
   made after it and was removed when the session ended. harness now keeps that moment as precisely as the file

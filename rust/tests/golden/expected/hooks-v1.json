@@ -352,14 +352,14 @@
         {
           "step": 3,
           "exit": 3,
-          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: approve <ID:R> main\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
           "err": ""
         },
         {
           "step": 4,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R> main` as a message of its own in this chat, or `harness auth approve <ID:R> main` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 Data or history is destroyed \u2014 Force-pushing a protected branch rewrites history other people build on.\nRequest <ID:R> (scenario data-loss, scope protected-branch:main#<FP>) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nUse the current client's registered approval form if available. Otherwise the human can send this line alone in chat without backticks: approve <ID:R> main\nVerify approval before retrying the exact command.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         }
       ],
       "after": {}
@@ -534,7 +534,7 @@
         {
           "step": 3,
           "exit": 3,
-          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: approve <ID:R> main\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
           "err": ""
         },
         {
@@ -546,7 +546,7 @@
         {
           "step": 5,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] The human approved <ID:R>: you may now do it (once, within 30 minutes) \u2014 run the same thing again.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] The human approved <ID:R>. Retry the exact action once now in the original checkout. This approval expires at 2026-12-18T10:30:00Z.\n",
           "err": ""
         },
         {
@@ -570,12 +570,12 @@
           "step": 2,
           "exit": 2,
           "out": "",
-          "err": "[harness] Not run: this cannot be undone \u2014 A message reaches a real person \u2014 Sending email to a real address.\nRequest <ID:R> (scenario external-message, scope email:boss@example.com) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nThey approve by sending `approve <ID:R>` as a message of its own in this chat, or `harness auth approve <ID:R>` in a terminal. Once approved, run exactly the same thing again.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+          "err": "[harness] Not run: this cannot be undone \u2014 A message reaches a real person \u2014 Sending email to a real address.\nRequest <ID:R> (scenario external-message, scope email:boss@example.com) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nUse the current client's registered approval form if available. Otherwise the human can send this line alone in chat without backticks: approve <ID:R>\nVerify approval before retrying the exact command.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] The human approved <ID:R>: you may now do it (once) \u2014 run the same thing again. It is now a standing grant (<ID:G>): it covers any email to boss@example.com.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] The human approved <ID:R>. Retry the exact action once now in the original checkout. This approval expires at 2026-12-18T14:00:00Z. It is now a standing grant (<ID:G>): it covers any email to boss@example.com.\n",
           "err": ""
         }
       ],
@@ -598,7 +598,7 @@
         {
           "step": 3,
           "exit": 3,
-          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: approve <ID:R> main\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
           "err": ""
         },
         {
@@ -633,7 +633,7 @@
         {
           "step": 3,
           "exit": 3,
-          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: approve <ID:R> main\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
           "err": ""
         },
         {
@@ -668,7 +668,7 @@
         {
           "step": 3,
           "exit": 3,
-          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: approve <ID:R> main\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
           "err": "harness: raised [retention] evidence_days from 90 to 100 in <ROOT>/engineer/engineer.toml (three calendar months can last 92 days)\n"
         },
         {
@@ -1221,7 +1221,7 @@
         {
           "step": 3,
           "exit": 3,
-          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  approve: they send `approve <ID:R> main` as a message of its own in the chat, or run `harness auth approve <ID:R> main` in a terminal\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
+          "out": "Read by harness:\n  Target: main\n  main on origin: no commit is lost, going by the last fetch\nSaid by the agent, not checked:\n  Impact: Everyone who pulls main gets rewritten history\n  Rollback: Push the previous commit back\nWaiting for the human: git push --force origin main (<ID:R>) [pending] data-loss/protected-branch:main#<FP>\n  nobody was notified (no notification channel is set up): say in your reply that it is waiting\n  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: approve <ID:R> main\n  then do exactly what was asked about; until then continue with work that does not need it\n  `harness auth wait <ID:R> --timeout 15m` blocks until they answer\n",
           "err": ""
         },
         {

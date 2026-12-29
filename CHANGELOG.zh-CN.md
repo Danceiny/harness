@@ -5,6 +5,16 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **被移出的成员无论从哪一头得知都会被拒,测试不再强求其中一种。**
+  `tests/team.rs::a_named_service_is_reached_by_named_members_only` 最后一步让一台已被移出的机器
+  再开一次转发,并要求它退出码为 0。两种结果都是这个测试得名的那条性质:枢纽会拒绝它;而当移出
+  传到这台机器自己那份名册上之后,`team use` 根本不会开端口就先拒绝,说
+  `team: this machine is no longer on the roster`。哪一种先发生是这个测试管不着的竞争,所以它在 CI
+  上是绿的,在移出先落地的容器上连红 3 次。现在最后一步两种都接受,而「被移出的成员读到了服务」
+  仍然是失败。`unit tests: 2053 of 2053; parts: 115, 0 failed`。
+  - *这不是在声称*产品改了:`rust/src` 一行未动,`team::live_roster` 的拒绝正是这个测试得名的行为。
+    也没有确立 CI 为什么在 `921d56b9` 转红而同样的测试代码在 `3d53135d` 是绿的;在这台机器上它两个
+    提交都红,所以决定它的时机不是那次合并。
 - **团队网络规划记下了三台真机上的一次运行（Refs [#549](https://github.com/Danceiny/harness/issues/549)）。**
   [docs/team-network-plan.zh-CN.md](docs/team-network-plan.zh-CN.md#分期) 写明了在不同网络的机器之间跑通了哪些，以及哪些检查还没有运行。
 - **两个会话相隔数小时修了同样的两个缺陷，各自都花掉一整轮门禁。** `tools.rs` 里的裸 `TempDir` 被修了

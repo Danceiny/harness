@@ -7,8 +7,6 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-
-## [0.2.18] - 2026-12-29 <!-- refolded 3 -->
 - **Turning off `harness team publish` now always withdraws your progress summary.** <!-- cli fix team-withdrawal-stays -->
   A summary the team listener was preparing could replace the withdrawal in the outbox, and a summary
   delivered late could bring it back. Preparing and withdrawing now take turns, and each receiver keeps the latest.
@@ -16,6 +14,19 @@ All notable changes to this project are recorded here. The format follows
   20 MB of one repeated character and was measured at 1 to 8 MB on the macOS runner; it now holds
   random bytes. The push tests made their repository before they held the environment, where another
   test's stand-in for git could leave it unmade.
+- **A summary that `tend` queues can delete the `unpublish` that `team publish off` just queued.**
+  `node::queue` keeps only the newest `summary` or `unpublish` per member, and `publish(off)` sets
+  the flag under the state lock but queues its `unpublish` after releasing it, so a `tend` that read
+  the flag before the flip can queue a summary in between and the member is never told to drop this
+  machine's summary. `tend` now reads the flag again under that same lock and queues inside it.
+  **Not demonstrated**: this is reasoned from the code, and it is not the cause of the team test's
+  intermittent redness -- a summary falls due every 600s and that test runs in about three.
+- **A tripwire fixture was built while another case owned the process's `PATH`.** `make verify` was
+  red on `main`, in 3 of 4 full runs: the force-push tripwire did not fire for the default branch,
+  because the repository the fixture handed back had no `.git`. One case puts a `git` that never
+  answers first on `PATH`, holding the serial lock; `fixture()` ran `git init` before taking that
+  lock, met that `git`, waited out the timeout, and the status was thrown away. The fixture now
+  builds the repository under the lock, and `testutil::repository` no longer discards git's status.
 - **The team test that read a summary it had just stamped now waits for the stamp to stick, and both of
   its waits say what they saw.** `progress_announcements_and_messages_reach_the_team` is red about once in
   three or four rounds when the file's seven tests run together, which is how the gate runs them; alone it
@@ -43,13 +54,14 @@ All notable changes to this project are recorded here. The format follows
 - **An entry the v0.2.18 release did not carry stood inside its dated section.** The branch that
   added it was open across the release, and the merge put its unreleased entry into
   `## [0.2.18] - 2026-12-29`, where it read as something that version shipped. `make verify` was red
-  on `main` for it. It was moved back to `[Unreleased]`, and folded in again here before the tag.
+  on `main` for it. Moved back to `[Unreleased]`, where the work is.
 - **Keep one [plan](docs/planning.md) per complex task ([#611](https://github.com/Danceiny/harness/issues/611)).** A new host sees the current decisions and checks. A changed rule retires the review. Progress alone preserves it. Project guidance is opt-in.
 - **The coding playbook names the pipe that hides what matters.** In one day it cost three separate
   things: a merge whose output was read through `| tail -3`, so a second conflicted file went unseen
   and its markers were committed; `harness prove` sealing `exit 7 | tail` as a pass, because a
   pipeline exits with its last stage's status ([#472](https://github.com/Danceiny/harness/issues/472));
   and a gate run piped to `tail` that ended 0 while a part had failed.
+## [0.2.18] - 2026-12-29
 - **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
   carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The
   three release-conflict checks read the file's structure -- sections, headings, which entries a

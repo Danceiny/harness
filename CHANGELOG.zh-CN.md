@@ -5,6 +5,22 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **一个测试把自己的 journal 写进了别的测试的 home,而门禁看不见。** `declare` 经 `journal::log` 落盘,
+  而 `journal::log` 写的是那一刻 `HARNESS_HOME` 指向的地方;
+  `tools::tests::a_declaration_that_the_machine_lacks_is_reported_by_doctor_and_the_brief`
+  只开了一个裸的临时目录、没有自己的 home,于是当进程里装着邻居的 home 时,这条记录就落进了邻居家;
+  时间戳是真实时钟,因为 home 安装的 `HARNESS_NOW` 是空的。落到
+  `timeline::tests::records_with_different_zones_stand_in_one_order_with_their_sources` 身上,
+  这条记录比它画的窗口早了一年,`events` 轨的首个「无数据」行因此消失,表从十二行变成十一行。
+  现在这个测试有自己的 home。现行抓到的样子:失败那一轮它自己的 journal 里是
+  `{"ts":"2026-12-29T02:45:09Z","kind":"tool.declare",...}`,旁边才是它自己那两条
+  `2027-01-10T01:50:00Z`。两个测试并排跑,修前 8 轮红 8 轮,修后 8 轮全过。门禁把测试切成 114 片
+  分进程跑,从来没让这两个进同一个进程,所以一路是绿的:`unit tests: 2025 of 2025; parts: 114, 0 failed`。
+  - *这不是在声称*这是唯一一个这样的测试。`src` 里有 162 处在测试中开临时目录,我只查了那条记录指名的
+    那一个,其余没有普查。也不是在声称整套测试在单进程下已经确定:修完之后,那组小复现里有 2 轮(共 6 轮)
+    红在另一个测试
+    `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it` 上,我没有去查它。
+    更不是在声称门禁该改;要不要加一趟单进程运行,是所有者的决定。
 - **测试 playbook 写上了「空结果被当成不存在的证据」。** 一夜之间这族问题出现四次：对每行都带时间戳的
   CI 日志跑 `grep -c '^not ok'`（0 命中，而那次失败在第 409 行，由此得出一个险些被采信的错误诊断）；
   退出码取自管道末尾，两次；以及一整套绿测跑在一棵 `git merge` 其实失败了的树上。这一页当时是

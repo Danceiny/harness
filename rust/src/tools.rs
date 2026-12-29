@@ -2719,8 +2719,10 @@ run = "echo built > build.stamp"
 
     #[test]
     fn a_declaration_that_the_machine_lacks_is_reported_by_doctor_and_the_brief() {
-        let scratch = TempDir::new("tools-doctor-").expect("a scratch directory");
-        let root = scratch.path().join("repo");
+        // A home of its own: `declare` journals, and a journal goes to whatever
+        // HARNESS_HOME names at that moment, which without this is another test's.
+        let home = Home::new("tools-doctor-");
+        let root = home.dir.path().join("repo");
         std::fs::create_dir_all(&root).unwrap();
         declare(
             &root,

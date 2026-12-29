@@ -7,6 +7,26 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **One test wrote its journal into another test's home, and the gate could not see it.** `declare`
+  journals through `journal::log`, which writes to whatever `HARNESS_HOME` names at that moment;
+  `tools::tests::a_declaration_that_the_machine_lacks_is_reported_by_doctor_and_the_brief` took a bare
+  scratch directory and no home, so while a neighbour's home was installed in the process the record
+  landed there, stamped with the real clock because a home installs an empty `HARNESS_NOW`. In
+  `timeline::tests::records_with_different_zones_stand_in_one_order_with_their_sources` that record
+  sits a year before the window the test draws, the leading "no data" row for the events track
+  disappears, and the table comes out eleven rows instead of twelve. The test now takes a home of its
+  own. Caught in the act: in a failing round the test's own journal held
+  `{"ts":"2026-12-29T02:45:09Z","kind":"tool.declare",...}` beside its own two records at
+  `2027-01-10T01:50:00Z`. The two tests side by side failed 8 of 8 before and 0 of 8 after. The gate
+  shards the suite across processes, 114 of them, so it never ran the two in one process and stayed
+  green throughout: `unit tests: 2025 of 2025; parts: 114, 0 failed`.
+  - *This is not claiming* that this was the only such test. 162 places in `src` make a scratch
+    directory in a test; I checked the one the caught record named and did not survey the rest. It is
+    also not claiming the suite is now deterministic in one process: after the fix, the small set that
+    reproduces it went red 2 of 6 rounds on a different test,
+    `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it`, which I did
+    not investigate. And it is not claiming the gate should change; whether it adds a single-process
+    run is the owner's call.
 - **The testing playbook names the empty result read as proof of absence.** Four times in one night a
   probe that could not have matched was read as nothing to find: `grep -c '^not ok'` against a CI log
   whose every line carries a timestamp (0 hits, while the failure sat at line 409, which produced a

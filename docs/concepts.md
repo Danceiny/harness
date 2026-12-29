@@ -256,8 +256,12 @@ important only is P1, urgent only is P2, neither is P3. A deadline within 24 hou
 you say `--not-urgent`. `harness board` lists everything open in that order.
 
 **Say why.** `--why-urgent` and `--why-important` record the reason, on `harness task new` and `harness task edit`; the
-board shows it, and names what was claimed without one. `--harm now` says damage is under way (it needs a
-fact: `--why-urgent`), `--harm possible` that it is a risk.
+board shows it, and names what was claimed without one. `--goal` says for whom the work is and what changes for them,
+and is a reason like the others. Without any, the session brief and the work order say that there is nothing beyond the
+title, and what to do about it: write it down in the human's words if they said more (`harness task edit --goal "<for
+whom, what changes>"`), else state the assumption, go on, and ask. A part without a reason of its own takes that of the
+whole; a goal that only repeats the title is none. A task marked `--not-important` is not asked for one. `--harm now`
+says damage is under way (it needs a fact: `--why-urgent`), `--harm possible` that it is a risk.
 
 **What goes first.** Harm under way: `--harm now`, or the ladder's highest class. Then the order the human stated:
 `harness task order <id> <id>` (an agent names the message, `--from M-n`) puts those tasks in that order, in the places
@@ -705,8 +709,8 @@ harness route                     # who does what
 harness delegate --role coder "Implement backoff in client/retry.py per the handoff; run make test-retry"
 ```
 
-`delegate` writes a **work order** — the task, the relevant part of the handoff, the instruction, the
-boundaries and the required reply shape (`RESULT / CHANGED / EVIDENCE / OPEN`) — runs it on that tier, and
+`delegate` writes a **work order** — the task and why it matters, the relevant part of the handoff, the instruction, the
+boundaries and the required reply shape (`RESULT / CHANGED / EVIDENCE / CHOSE / OPEN`; `CHOSE` is what the order left open and the seat decided) — runs it on that tier, and
 keeps the output as evidence. What comes back is a claim: the Definition of Done still decides.
 
 `harness drive` is the outer loop for agent tools without a stop hook, and for unattended runs: it starts the
@@ -829,14 +833,18 @@ on. The same thing from another message or task confirms it by itself; one that 
 no longer shown. Text over 300 characters, or that looks like a secret or personal data, is not kept.
 
 **Lessons** are the engineer's own mistakes. The first time, a lesson is a note. The second time
-(`harness lesson add --same L-1 …`) it is evidence that notes do not work, and it should stop being prose:
+(`harness lesson add --same L-1 …`), ask first: did whoever made it have the rule in front of them?
+
+- **No**: information was missing, not a check. Write the rule where the next one reads it before the work: `AGENTS.md`,
+  or the page that such work starts from.
+- **Yes**: words did not hold, and it should stop being prose:
 
 ```sh
 harness lesson promote L-1 --check "make docs-check" --text "API docs regenerated"
 ```
 
 turns it into a Definition-of-Done item that every later task in the project must pass. That is the
-self-improvement loop: mistakes become checks, not reminders. `harness retro` reads the journal and shows
+self-improvement loop: what words cannot prevent becomes a check, not one more reminder. `harness retro` reads the journal and shows
 where time went — which items the stop gate caught most, how often tasks stalled, what was waived.
 
 ### Passing on what you know

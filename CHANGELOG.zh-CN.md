@@ -5,6 +5,15 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **任务没写为什么做，会在动手前被点名。** [某个仓库](https://github.com/Danceiny/gotry/pull/735)八天里开了 34 个任务，写了为什么做的
+  只有 16 个。现在 `harness brief` 会给出手上任务的理由：先看目标，没有就看它为什么重要或紧急，再没有就用它所属任务的理由。除了标题什么都没写时
+  会直接写明，并且要负责人的原话，不要编的理由。`harness delegate` 的工单带上同一条理由；没有理由时，让席位选更容易撤回的做法。工单还
+  要求回复里多写一行 `CHOSE`：工单没说清、席位自己定了什么。契约和技能说明在新建任务的地方给出 `--goal "<why>"`；写了目标就算说明了为什么
+  重要，只把标题重复一遍的不算。
+- **同一个错误又来了，不一定是缺一道检查。** 先问犯错的人当时看不看得到那条规则。以前 `harness lesson add --same`、会话简报和 `harness retro` 一上来就要求
+  加检查。现在，如果当时看不到，就先把规则写到开工时会读到的地方；说明文字不管用，才做成检查。
+- **`harness task new` 之后的提示，对不是手上那件的任务会带上编号。** `harness dod list -t` 也一样。以前 `harness task edit --why-important`、
+  `harness dod add` 和 `harness task due` 的提示不带编号，给一件只是排了队的任务照着敲，理由、验收项和截止时间会记到另一件上。
 - **被移出的成员无论从哪一头得知都会被拒,测试不再强求其中一种。**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` 最后一步让一台已被移出的机器
   再开一次转发,并要求它退出码为 0。两种结果都是这个测试得名的那条性质:枢纽会拒绝它;而当移出

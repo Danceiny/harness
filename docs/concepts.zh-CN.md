@@ -186,7 +186,7 @@ harness task new "Add retry to the payment client" --due 3h \
 
 **优先级**是紧急/重要象限，不是谁编造的数字：紧急且重要是 P0，仅重要是 P1，仅紧急是 P2，都不是是 P3。24 小时内的截止时间会让任务变成紧急，除非你说 `--not-urgent`。`harness board` 按此顺序列出所有未关闭任务。
 
-**说明理由。** `harness task new` 和 `harness task edit` 的 `--why-urgent`、`--why-important` 记录为什么紧急、为什么重要。看板会显示理由，也会指出哪一项没有理由。`--harm now` 表示损害正在发生（必须用 `--why-urgent` 写出事实），`--harm possible` 表示只是可能发生。
+**说明理由。** `harness task new` 和 `harness task edit` 的 `--why-urgent`、`--why-important` 记录为什么紧急、为什么重要。看板会显示理由，也会指出哪一项没有理由。`--goal` 写为谁做、改变什么，它也算理由。什么理由都没有时，会话简报和派出去的工单会直接写明「除了标题，没有别的」，并说清怎么办：人还说过什么，就按原话补上（`harness task edit --goal "<for whom, what changes>"`），没有就写明假设、继续做、去问。子任务自己没写时，用父任务的；目标只是把标题重复一遍的，不算理由。标了 `--not-important` 的任务不催。`--harm now` 表示损害正在发生（必须用 `--why-urgent` 写出事实），`--harm possible` 表示只是可能发生。
 
 **谁排在前面。** 首先是正在发生的损害：`--harm now`，或阶梯最高级。其次是人说过的顺序：`harness task order <id> <id>`（Agent 要用 `--from M-n` 写明是哪条消息）让这些任务在它们占据的位置上按此排列，直到换成新的顺序或用 `--clear` 取消。其余按 severity、优先级和截止时间排，都相同时，人最近提到的任务在前。新消息、截止时间或损害让某个任务前移时，下一次提示会说明是哪个、为什么。如果某个任务变得更紧迫，但人定的顺序把它留在后面，也会说明。
 
@@ -394,7 +394,7 @@ harness route                     # who does what
 harness delegate --role coder "Implement backoff in client/retry.py per the handoff; run make test-retry"
 ```
 
-`delegate` 写一份**工单**——任务、交接的相关部分、指令、边界以及要求的回复格式（`RESULT / CHANGED / EVIDENCE / OPEN`）——在该层级上运行，并把输出留作证据。返回的内容是一个断言：仍由完成标准决定。
+`delegate` 写一份**工单**——任务和为什么做、交接的相关部分、指令、边界以及要求的回复格式（`RESULT / CHANGED / EVIDENCE / CHOSE / OPEN`，其中 `CHOSE` 写工单没说清、席位自己定了的事）——在该层级上运行，并把输出留作证据。返回的内容是一个断言：仍由完成标准决定。
 
 `harness drive` 是面向没有停止 hook 的 Agent 工具以及无人值守运行的外层循环：它在手头任务上启动 Agent，Agent 停止时检查完成标准，把未完成项发回去，直到任务完成、阻塞，或迭代与时间预算耗尽——然后标记任务 `stalled` 并通知人。
 
@@ -481,13 +481,16 @@ harness memory drop C-1             # 记错了：不会再提出
 候选只是猜测。简报里把最新的两条标为未确认。它不会变成检查项，也不会传给别人。另一条消息或另一个任务里出现同样的事，
 它就自动确认；30 天内没有再出现就不再显示。超过 300 字，或像密钥、个人信息的内容不保存。
 
-**教训**是工程师自己的错误。第一次，教训是一条笔记。第二次（`harness lesson add --same L-1 …`）就证明笔记不管用，应该不再只是文字：
+**教训**是工程师自己的错误。第一次，教训是一条笔记。第二次（`harness lesson add --same L-1 …`）先问一句：犯错的人动手时看得到这条规则吗？
+
+- **看不到**：缺的是信息，不是检查。把规则写到下一个人动手前会读到的地方：`AGENTS.md`，或者那类活开工时会读的文档。
+- **看得到**：说明文字不管用，应该不再只是文字：
 
 ```sh
 harness lesson promote L-1 --check "make docs-check" --text "API docs regenerated"
 ```
 
-把它变成项目里以后每个任务都必须通过的完成标准项。这就是自我改进循环：错误变成检查，而不是提醒。`harness retro` 读取日志并显示时间花在哪里——停止闸门最常抓住哪些项、任务多久停滞一次、豁免了什么。
+把它变成项目里以后每个任务都必须通过的完成标准项。这就是自我改进循环：文字拦不住的错误变成检查，而不是再提醒一遍。`harness retro` 读取日志并显示时间花在哪里——停止闸门最常抓住哪些项、任务多久停滞一次、豁免了什么。
 
 ### 把知道的传给别人
 

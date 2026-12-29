@@ -445,6 +445,17 @@ pub struct Lesson {
     pub from: Option<Origin>,
 }
 
+impl Lesson {
+    /// What to do about a mistake that came back. It takes a check only when words were tried: whoever
+    /// made it had the rule in front of them.
+    pub fn advice(&self) -> [String; 2] {
+        [
+            "If the rule was not in front of whoever made the mistake, write it where the work starts (`AGENTS.md`, or the page that such work starts from).".to_string(),
+            format!("If it was, words did not hold: make it a check, `harness lesson promote {} --check \"<command that fails when it happens>\"`.", self.id),
+        ]
+    }
+}
+
 /// Where a lesson that was passed on comes from ([`crate::share`]).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -957,7 +968,7 @@ pub fn for_brief_lessons(project_id: &str, limit: usize) -> Vec<String> {
         .take(limit)
         .map(|lesson| {
             let seen = if lesson.count > 1 {
-                format!(" — seen {} times: promote it to a check", lesson.count)
+                format!(" — seen {} times: write its rule where the work starts; if it was there, make it a check", lesson.count)
             } else {
                 String::new()
             };
@@ -1639,7 +1650,7 @@ Prefer small pull requests.\n";
         let lines = for_brief_lessons("alpha", 3);
         assert_eq!(
             lines[0],
-            "happened twice — seen 2 times: promote it to a check (L-2)".to_string()
+            "happened twice — seen 2 times: write its rule where the work starts; if it was there, make it a check (L-2)".to_string()
         );
         assert_eq!(lines[1], "once only (L-1)".to_string());
     }

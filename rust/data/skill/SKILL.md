@@ -49,7 +49,7 @@ harness auth request <scenario> --what "<what happens, to what>" [--scope <targe
 Scenarios: `external-message`, `shared-change`, `owner-decision`, red lines `money`, `data-loss`, `exposure`,
 `publish`, `access` (see `harness auth policy`). Exit 0 go, 3 wait (work on unblocked items or take the
 reversible route), 4 denied. A red line first needs `harness auth plan <id> --impact … --rollback …`,
-then the human is asked. Three approvals of others make a grant.
+then ask. Check policy: auto_after=0 disables counting.
 Never run `harness auth approve` or edit policy; once approved, re-run that exact command.
 
 ## The human's messages

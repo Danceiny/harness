@@ -42,6 +42,7 @@ All notable changes to this project are recorded here. The format follows
     an empty answer, and each is its own question; only the force-push guard is changed here.
   - *This is not claiming* that a slow git is now harmless. The guard asks more often while git is slow,
     which is the direction an irreversible action should fail in, and that is the trade.
+- Registered Codex hosts can present complete intercepted commands. Approval prompts prefer the current client and explain malformed chat replies and retry deadlines.
 - **`harness --help` left out `desktop-team`, and two new test files cleared the environment without
   handing the patience on.** Both were red on `main`: `docs` held the overview to the command line
   and `gate_git_config` holds every test that calls `.env_clear()` to also set `HARNESS_PATIENCE`.

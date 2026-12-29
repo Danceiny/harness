@@ -61,6 +61,7 @@ test('real MCP stdio and CLI, simulated UI, temporary account only',async t=>{
     assert.equal((await call({id})).isError,true,'the wrong target approves nothing');
     assert.equal((await read()).state,'approved');
     assert.equal((await read()).once,true);
+    assert.ok(Number.isFinite(Date.parse((await read()).expires)));
     run(binary,request);
     assert.equal((await read()).state,'used');
     assert.equal(clicks,3);

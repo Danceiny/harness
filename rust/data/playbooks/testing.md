@@ -45,6 +45,6 @@ Pick the lowest test level that can fail for the right reason, then add the smal
 - A unit test offered as proof of a query or serialization change → an integration or API test.
 - "Green" from an earlier run or another SHA → re-run with `harness verify` or `harness prove` on the final tree. Two branches that pass alone have not tested the tree that merges them, above all where both edit a file git merged with no conflict.
 - An empty result read as proof of absence → make the command report what it searched.
-- Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red.
+- A refusal counted as the expected one → assert the reason it gives, not that it failed.
 - Muting a noisy alert → fix its cause or retune it with a stated reason; a removed alert is a blind spot.
 - Tests sharing a fixed temp path, port or database → isolate per test.

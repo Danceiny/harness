@@ -5,6 +5,15 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **测试手册点名了那种什么都证明不了的「被拒绝」。** 一个把「命令失败了」当成「命令按我想的理由拒绝了」的测试,
+  遇到一个理由完全不相干的拒绝也照样通过:我自己就有一个测试收下了因为设了 `CLAUDECODE` 而产生的退出码,
+  而那个退出码对它点名要守的名册一个字都没说。手册的反面清单现在多了一条 `A refusal counted as the expected
+  one → assert the reason it gives, not that it failed`,紧挨着它的孪生条目「空结果被当成不存在的证明」。
+  页面仍在 6000 字节上限之内,两个方向都验过:我最初写的长版本是 6058 字节,`docs` 跑成 36 过 1 failed;
+  5998 字节时是 37 过 0 failed。整轮门禁:`unit tests: 2061 of 2061; parts: 117, 0 failed`。
+  - *这不是在声称*这行字是白加的。页面原本是 5998/6000,必须砍掉一行,被砍的那行在 PR 正文里逐字列出:
+    `Weakening an assertion, adding a retry or a skip to pass → fix the cause or report red`,它的规则在同一页
+    上另有两处(第 8 步和检查清单)。
 - **cleanup 命令失败的租约,一旦已无物可还,就会被归还。** `harness lease add --cleanup …` 在归还时
   只跑那条命令:命令失败,租约就一直握到过期,哪怕它看守的目录早就不在了。按这种方式登记的门禁
   worktree 被手工删掉之后,`gc` 会一直打印 `KEPT worktree …: cleanup … failed`、一个字节也不回收,

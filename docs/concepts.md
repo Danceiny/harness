@@ -1070,6 +1070,11 @@ group it launched, so no listener is left behind. Files of its own apart, harnes
 registered for this engineer. It never signals process 1, or a process that runs the command itself, whoever it
 runs as.
 
+**When nobody can tell.** On macOS, harness asks `ps` whether a registered process still runs. In a sandbox, such as the
+one Codex runs commands in, no `ps` starts, and on a very busy machine it may not answer in time. `harness lease list`
+and `harness board` then say `cannot tell whether it runs`, and the lease stays. `harness gc` gives back the rest, says
+the same and ends with exit code 1. A process whose number nobody has any more is gone, and that is seen without `ps`.
+
 **Writes that were cut off.** harness writes a file under a temporary name, such as
 `.leases.json.6720227d.61925.tmp` (eight random digits, then the number of the process that writes), and renames it when
 it is complete. An agent tool ends a hook that runs over its time limit. The signals that ask for that (SIGTERM, SIGINT

@@ -13,10 +13,10 @@ All notable changes to this project are recorded here. The format follows
   registration that was lost; a later hook made up for seven. Agent tools end a hook that runs over its time limit, and the
   hooks did, because they started one `ps` for each lease: with 150 leases, the hook after a command took 28 to 43 seconds
   on a busy Mac and has ten. They ask once for all now. SIGTERM, SIGINT and SIGHUP wait until the file has its name and,
-  for a lease, until the journal has the line about it. When that one question fails, harness says so; a `ps` that did not
-  answer used to read as "the process is gone", and the lease of one that still ran could be dropped. SIGKILL still
-  leaves the file, and Codex sends it at once: `harness gc` deletes such files when their process is gone and they are
-  over an hour old. `harness gc --auto` does not (→ [concepts](docs/concepts.md#leases-and-reclamation)).
+  for a lease, until the journal has the line about it. When `ps` does not answer, as on macOS in the sandbox Codex runs
+  commands in, harness says that it cannot tell and keeps the lease; that used to read as "the process is gone", and the
+  lease of one that still ran could be dropped. SIGKILL still leaves the file, and Codex sends it at once: `harness gc`
+  deletes such files when their process is gone and they are over an hour old. `harness gc --auto` does not (→ [concepts](docs/concepts.md#leases-and-reclamation)).
 
 - **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
   carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The

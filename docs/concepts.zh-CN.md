@@ -644,6 +644,10 @@ harness lease add path .harness/local/browser/T-1/dev --env dev --task T-1
 立即到期，`harness gc` 会执行拥有者启动资源时登记在租约上的清理命令——对开发服务器就是终止它启动的进程组，
 因此不会留下未认领的监听。除了自己写的文件，harness 只回收登记在本工程师名下的东西。无论以什么身份运行，都不会向 1 号进程或正在运行这条命令的进程发信号。
 
+**不能确定的时候。** 在 macOS 上，harness 靠 `ps` 得知登记的进程是否还在运行。在沙箱里（例如 Codex 运行命令的沙箱）启动不了 `ps`；机器非常忙时，它也可能来不及回答。
+这时 `harness lease list` 和 `harness board` 会写 `cannot tell whether it runs`（不能确定它是否还在运行），租约保留；`harness gc` 照常归还其余的，也说明这一点，并以退出码 1 结束。
+进程号已经没有进程在用的，就是不在了，不靠 `ps` 也能看出来。
+
 **写到一半被终止的文件。** harness 先把内容写进临时文件，例如 `.leases.json.6720227d.61925.tmp`（八位随机数，后面是写入进程的进程号），写完再改成正式的名字。
 hook 超过时限，Agent 工具会终止它。要求退出的信号（SIGTERM、SIGINT 和 SIGHUP）会等到改名完成；登记或归还租约时，还会等到 journal 记下这一条。
 SIGKILL 不会等：临时文件留下，里面的改动没有生效。写入进程已经不在，并且一小时内没有人动过这个文件，`harness gc` 就会删除它。

@@ -86,6 +86,8 @@ The same in every agent tool that can pass the session id on, seen in live sessi
 - **An agent tool does not pass the session id on.** Nothing is found there, and leases stay manual.
 - **A server is wanted beyond the session.** The agent leases it by hand with a longer time.
 - **Reclaiming fails.** The lease stays with the reason and is tried again later.
+- **`ps` does not answer** (in a sandbox on macOS, on a very busy machine). What may still run stays registered, and
+  harness says that it cannot tell.
 
 ## Implementation
 
@@ -154,6 +156,7 @@ around it, which is what the earlier reading matched.
 | `nohup server &`, then the session ends | The server is gone. Holds, with a stand-in for the agent |
 | The agent is killed | The next hook of any session gives the server back. Holds, with a stand-in |
 | Negative: a pid was reused by another program | Left alone, the record is dropped. Holds today |
+| Negative: `ps` does not answer | Nothing that may still run is given back. Holds today |
 | Negative: a worktree with uncommitted changes | Kept, with the reason. Holds today |
 | A worktree dirtied only by ignored content | Given back, the release naming how many ignored paths went. Measured, holds today |
 | Negative: a lease on process 1, run as root | Refused, no signal. Holds |
@@ -190,6 +193,9 @@ name. With SIGTERM and SIGKILL 1.3 seconds later, which is what Claude Code 2.1.
 Codex 0.160.0 does it, both left the file seven times (of ten and of eleven); `harness gc` deletes those. With 120
 processes registered, the hook after a command took 15.5 seconds in 0.2.14 and 7.4 in the changed version, and with none
 7.2 and 5.0 (medians of six, turn by turn). It has ten, so on a machine this busy a hook can still run out of time.
+
+On 2026-12-29, in the sandbox of Codex 0.180.0 on macOS 27.4, where no `ps` starts, `harness lease list` of 0.2.17 called
+a running process `gone`. The changed version says `cannot tell whether it runs`, and `gone` only of the two that were.
 
 On 2026-12-29, on macOS 27.4 with 14 cores at load 36, `harness gc` stopped processes whose use was known. A process
 that wrote 1,200 MB and three forks that read it and wrote 150 MB each, 1,650 MB in all, came back as `1.6 GB of

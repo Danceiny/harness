@@ -18,6 +18,22 @@ use serde_json::{json, Map, Value};
 
 const HARNESS: &str = env!("CARGO_BIN_EXE_harness");
 
+/// A process a test started. It ends with the test, however that ends.
+struct Started(Child);
+
+impl Started {
+    fn new(command: &mut Command) -> Self {
+        Self(command.spawn().unwrap())
+    }
+}
+
+impl Drop for Started {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// A home and an adopted repository of their own.
 struct World(PathBuf);
 
@@ -124,10 +140,9 @@ impl World {
     }
 
     /// Something session S1 left running. Not `sleep`: macOS hides the environment of the programs it ships.
-    fn left_running(&self) -> Child {
+    fn left_running(&self) -> Started {
         let mut waiting = self.harness(&["channel", "key"]);
-        let waiting = waiting.env("HARNESS_SESSION", "S1").stdin(Stdio::piped());
-        waiting.spawn().unwrap()
+        Started::new(waiting.env("HARNESS_SESSION", "S1").stdin(Stdio::piped()))
     }
 
     /// Put a program in front of the system's own.
@@ -240,7 +255,7 @@ fn no_program_is_started_while_the_signals_wait() {
         let real = in_path(name);
         world.program(name, &format!("{ends}\nexec '{}' \"$@\"", real.display()));
     }
-    let mut running = world.left_running();
+    let running = world.left_running();
     let command = json!({"command": "server &", "run_in_background": true});
     let hook = world.hook(
         "post-tool",
@@ -251,8 +266,7 @@ fn no_program_is_started_while_the_signals_wait() {
         "{}",
         told(&hook)
     );
-    running.kill().unwrap();
-    running.wait().unwrap();
+    drop(running);
     world.ok(&["lease", "add", "path", "first"]);
     world.ok(&["gc", "--release-all"]);
     assert_eq!(world.book().len(), 0);
@@ -372,7 +386,7 @@ fn questions(count: usize) -> Vec<(&'static str, usize)> {
         ),
     );
     world.ok(&["task", "new", "Look once", "--dod", "it holds"]);
-    let mut held = Command::new("sleep").arg("600").spawn().unwrap();
+    let held = Started::new(Command::new("sleep").arg("600"));
     let register = |pid: u32| {
         world.ok(&["lease", "add", "process", &pid.to_string()]);
         let mut book = world.book().into_iter().map(|(_, lease)| lease);
@@ -380,7 +394,7 @@ fn questions(count: usize) -> Vec<(&'static str, usize)> {
             .unwrap()
     };
     let agent = register(std::process::id());
-    let mine = register(held.id());
+    let mine = register(held.0.id());
     let mut book = Map::new();
     for number in 0..count {
         let mut by_hand = mine.clone();
@@ -401,7 +415,7 @@ fn questions(count: usize) -> Vec<(&'static str, usize)> {
         }
     }
     world.write_book(&book);
-    let mut running = world.left_running();
+    let running = world.left_running();
     let command = json!({"command": "server &", "run_in_background": true});
     let mut out = Vec::new();
     for (event, more) in [
@@ -425,10 +439,7 @@ fn questions(count: usize) -> Vec<(&'static str, usize)> {
         let about_leases = asked.lines().filter(|words| !words.starts_with("-o ppid="));
         out.push((event, about_leases.count()));
     }
-    for child in [&mut running, &mut held] {
-        child.kill().unwrap();
-        child.wait().unwrap();
-    }
+    drop((running, held));
     assert!(world.book().len() > 2 * count, "all of them are still held");
     assert!(
         !world.home().join("journal/hook-errors.jsonl").exists(),
@@ -450,24 +461,83 @@ fn a_hook_asks_about_the_processes_once_however_many_leases_there_are() {
     assert!(counted || !cfg!(target_os = "macos"), "{few:?}");
 }
 
-/// Linux answers from /proc, which does not fail.
+/// macOS starts no `ps` in a sandbox, such as the one Codex runs its commands in. Linux answers from /proc.
 #[cfg(target_os = "macos")]
 #[test]
 fn when_nobody_can_look_no_process_is_taken_for_gone() {
     let world = World::new("blind");
-    world.ok(&["lease", "add", "process", &std::process::id().to_string()]);
+    let mut running = Started::new(Command::new("sleep").arg("600"));
+    let pid = running.0.id().to_string();
+    world.ok(&["lease", "add", "process", &pid]);
+    let id = world.book().keys().next().unwrap().clone();
+    world.ok(&["lease", "add", "path", "no-folder"]);
     world.program("ps", "exit 1");
-    let out = world.harness(&["gc"]).output().unwrap();
+    for list in [&["lease", "list"][..], &["board"]] {
+        let said = world.ok(list);
+        assert!(
+            said.contains("cannot tell whether it runs: ps did not list the processes"),
+            "{said}"
+        );
+    }
+    for (command, answer) in [
+        (&["gc"][..], "Cannot tell which leased processes still run"),
+        (&["lease", "release", &id], "cannot tell whether it runs"),
+        (&["lease", "add", "process", &pid], "cannot tell whether"),
+    ] {
+        let out = world.harness(command).output().unwrap();
+        assert!(
+            !out.status.success() && told(&out).contains(answer),
+            "{command:?}: {}",
+            told(&out)
+        );
+        let held: Vec<_> = world.book().keys().cloned().collect();
+        assert_eq!(
+            held,
+            [id.clone()],
+            "{command:?}: what is known to be gone goes, and what may run stays"
+        );
+    }
+    assert!(running.0.try_wait().unwrap().is_none(), "nobody ended it");
+    drop(running);
+    world.ok(&["gc"]); // no process has the number, and that is seen without `ps`
+    assert_eq!(world.book().len(), 0);
+}
+
+/// It is asked to end and stays, and just then `ps` stops answering.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_process_nobody_saw_end_is_still_registered() {
+    let world = World::new("unseen");
+    let asked = world.0.join("asked");
+    let ready = world.0.join("ready");
+    let stays = format!(
+        "trap 'touch {}' TERM; touch {}; while :; do sleep 0.1; done",
+        asked.display(),
+        ready.display()
+    );
+    let mut stays = Started::new(Command::new("sh").args(["-c", &stays]));
+    while !ready.exists() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    world.ok(&["lease", "add", "process", &stays.0.id().to_string()]);
+    let id = world.book().keys().next().unwrap().clone();
+    let answers = format!(
+        "[ -e '{}' ] && exit 1\nexec /bin/ps \"$@\"",
+        asked.display()
+    );
+    world.program("ps", &answers);
+    let out = world.harness(&["lease", "release", &id]).output().unwrap();
+    assert!(asked.exists(), "{}", told(&out));
     assert!(
-        !out.status.success() && told(&out).contains("ps did not list the processes"),
+        stays.0.try_wait().unwrap().is_none(),
+        "nobody can tell whom SIGKILL would reach"
+    );
+    assert!(
+        !out.status.success() && told(&out).contains("cannot tell whether pid"),
         "{}",
         told(&out)
     );
-    assert_eq!(
-        world.book().len(),
-        1,
-        "the process runs and is still registered"
-    );
+    assert_eq!(world.book().len(), 1);
 }
 
 /// What a command names is known without a look at the processes.
@@ -475,7 +545,7 @@ fn when_nobody_can_look_no_process_is_taken_for_gone() {
 #[test]
 fn a_container_is_registered_even_when_nobody_can_look_at_the_processes() {
     let world = World::new("named");
-    let mut running = world.left_running();
+    let running = world.left_running();
     world.program("ps", "case $1 in -axo) exit 1 ;; esac\nexec /bin/ps \"$@\"");
     let id = "c".repeat(64);
     let command = json!({"command": "docker run -d web", "run_in_background": true});
@@ -483,8 +553,7 @@ fn a_container_is_registered_even_when_nobody_can_look_at_the_processes() {
         "post-tool",
         json!({"tool_name": "Bash", "tool_input": command, "tool_response": {"stdout": id}}),
     );
-    running.kill().unwrap();
-    running.wait().unwrap();
+    drop(running);
     let errors = fs::read_to_string(world.home().join("journal/hook-errors.jsonl")).unwrap();
     assert!(errors.contains("ps did not list the processes"), "{errors}");
     let book = world.book();
@@ -498,7 +567,7 @@ fn a_container_is_registered_even_when_nobody_can_look_at_the_processes() {
 #[test]
 fn what_one_look_found_is_registered_without_asking_again() {
     let world = World::new("ended");
-    let mut running = world.left_running();
+    let running = world.left_running();
     world.program(
         "ps",
         "case $* in '-o stat=,lstart= -p '*) exit 1 ;; esac\nexec /bin/ps \"$@\"",
@@ -508,8 +577,7 @@ fn what_one_look_found_is_registered_without_asking_again() {
         "post-tool",
         json!({"tool_name": "Bash", "tool_input": command, "tool_response": {"stdout": ""}}),
     );
-    running.kill().unwrap();
-    running.wait().unwrap();
+    drop(running);
     assert!(
         told(&hook).contains("Registered: process"),
         "{}",

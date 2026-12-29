@@ -3677,7 +3677,7 @@ pub fn cmd_lease_list(args: &Args) -> Result<i32> {
     if listed.is_empty() {
         say("Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.");
     }
-    for (lease, info) in &leases::describe_all(listed)? {
+    for (lease, info) in &leases::describe_all(listed) {
         let when = if info.expired {
             "expired".to_string()
         } else {
@@ -3999,7 +3999,12 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     // that goes between the two.
     let processes = leases::all_leases(project.as_ref(), &task)?.iter().any(|lease| lease.kind == "process");
     let meter = processes.then(Meter::begin);
-    let due = leases::due(project.as_ref(), &task, args.flag("release_all"))?;
+    let seen = leases::Processes::default();
+    let due = leases::due(project.as_ref(), &task, args.flag("release_all"), &seen)?;
+    let unseen = seen.unseen();
+    if let Some(unseen) = &unseen {
+        say(unseen);
+    }
     let expired = if task.is_empty() {
         evidence::expired(project.as_ref().map(|project| project.id()).as_deref())?
     } else {
@@ -4032,7 +4037,7 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         }
         say("A process, a container or a scratch tree nobody registered it still cannot see.");
         say_unleased(&unleased);
-        return Ok(EXIT_OK);
+        return Ok(if unseen.is_some() { EXIT_ERROR } else { EXIT_OK });
     }
     let running: Vec<u32> = due.iter().filter_map(running_pid).collect();
     let refused = if args.flag("dry_run") { leases::refusals(&due) } else { Vec::new() };
@@ -4139,7 +4144,7 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     }
     // Last, so that what gc did and what it only looked at are never read as one list.
     say_unleased(&unleased);
-    Ok(if failures != 0 { EXIT_ERROR } else { EXIT_OK })
+    Ok(if failures != 0 || unseen.is_some() { EXIT_ERROR } else { EXIT_OK })
 }
 
 /// The process a lease holds, when it runs.

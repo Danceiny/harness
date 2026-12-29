@@ -119,9 +119,10 @@ max_chars = 4000             # a longer message is stored truncated
 
 # --- reports -----------------------------------------------------------------------------------
 [report]
-enforce_on_stop = true       # send back a final message that is not a pyramid (every time, until it fits)
+enforce_on_stop = true       # 检查最终回答
+advisory_reply_style = false # 设为 true 时普通回答的纯格式问题只计数，不要求重写
 audience = ""                # who usually reads the reports: lead, quality, programmer ...; empty: nobody in particular
-lint_over_chars = 800        # shorter answers are never linted
+lint_over_chars = 800        # 短答仍检查编号
 lead_max_chars = 200         # the conclusion must fit in this; a paragraph below it may run to three of these
 max_chars = 6000
 max_highlights = 5           # bold key points: more than this and nothing is key

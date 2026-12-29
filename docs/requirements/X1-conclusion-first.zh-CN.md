@@ -25,9 +25,8 @@
 ### 现在怎么工作
 
 - `stop` 最后才看形式。未完成项、未分类的消息和没有证据的完成声明先查，所以 Agent 会先把事情做完，再改措辞。
-- 不超过 800 个显示单位的消息（`lint_over_chars`，一个汉字算两个）只查一件事：有没有未说明的编号，例如孤零零的工单号。
-- 更长的消息做完整的 `lint`：开头不超过 200 单位，不能以冒号结尾，不能含糊（“probably”“基本完成”），每段不超过 600，总长不超过 6000，
-  加粗一到五处。列表、表格和引用只计入总长，代码块不计。
+- 未指定读者时，默认超过 800 显示单位才检查长文格式。短答仍检查未解释的编号。
+- 长文仍检查开头、段落、总篇幅、含糊结论和过多加粗。普通回答缺加粗、首段以冒号结尾、缺默认读者栏目，默认仍会要求重写。开启 `advisory_reply_style` 后，只有任务或消息显式指定读者时，这些问题才会导致重写。
 - 不合格的消息每次停止都会被退回。连续退回三次、中间又没有新进展，第四次停止放行，同时通知人，进行中的任务标为停滞。
 - `harness report lint <file>` 对任何文本都做完整检查，再短也查。
 
@@ -61,10 +60,10 @@
 | 部分 | 文件 | 符号 |
 |---|---|---|
 | 形式检查、开头、宽度、编号检查 | [report.rs](../../rust/src/report.rs) | `lint`、`lead_of`、`width`、`identifier_problems` |
-| 停止时的闸门 | [hooks.rs](../../rust/src/hooks.rs) | `report_problems`、`report-shape`、`refuse_stop` |
+| 停止时的闸门 | [hooks.rs](../../rust/src/hooks.rs) | `review_reply`、`report-shape`、`refuse_stop` |
 | 上限 | [config.rs](../../rust/src/config.rs) | `ReportConfig`、`lint_over_chars`、`lead_max_chars` |
 | 命令 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_report` |
-| 每个会话都加载的规则 | [contract.md](../../rust/data/contract.md) | `harness report --for <audience>` |
+| 每个会话都加载的规则 | [contract.md](../../rust/data/contract.md) | `Answer first.` |
 | 写作方法 | [expression.md](../../rust/data/playbooks/expression.md) | `harness report lint` |
 
 ### 剩余工作
@@ -87,7 +86,7 @@
 
 | 用例 | 预期 |
 |---|---|
-| 一段 1000 单位的过程叙述，没有加粗 | 退回，指出开头过长、没有标出要点 |
+| 一段 1000 单位的过程叙述，没有加粗 | 开头过长会退回，默认仍要求加粗 |
 | 同一内容改写成短开头、一处加粗、短段落 | 通过 |
 | 160 单位的过程叙述，没有加粗 | 闸门放行，`harness report lint` 判为不合格 |
 | 短回答里只有一个接口编号 | 退回，要求写出名称 |

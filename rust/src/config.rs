@@ -552,7 +552,10 @@ pub struct ReportConfig {
     /// Who reads this engineer's reports unless the task names somebody else; empty: nobody in particular.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub audience: String,
-    /// Messages up to this width are not judged.
+    /// Count formatting-only issues without blocking ordinary replies when explicitly enabled.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub advisory_reply_style: bool,
+    /// Messages up to this width still have their identifiers checked.
     pub lint_over_chars: i64,
     /// The conclusion, the first paragraph; a paragraph below it may run to three of these.
     pub lead_max_chars: i64,
@@ -567,6 +570,7 @@ impl Default for ReportConfig {
         Self {
             enforce_on_stop: true,
             audience: String::new(),
+            advisory_reply_style: false,
             lint_over_chars: 800,
             lead_max_chars: 200,
             max_chars: 6000,

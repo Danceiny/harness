@@ -31,8 +31,7 @@ Out of scope: the pyramid itself (X1), and market material, which has its own is
 - **Who reads it.** `[report] audience` in `engineer.toml` is the usual reader. `harness task new --for quality` or
   `harness task edit --for quality` names another for one task, `--for any` nobody. A message whose first line is
   `For: quality` (or `读者：quality`) is judged for that reader alone. Nothing is guessed from the conversation.
-- **The stop gate** uses that reader's budget, from half of it on, and never later than `lint_over_chars`: 300 units
-  for a lead. It adds whose measure it was and who named them. `harness report lint` does the same.
+- Long-form checks start above half the reader budget or `lint_over_chars`, whichever is lower (over 300 units for a lead). When `advisory_reply_style` is on, a default reader's missing section alone does not block an ordinary reply. Explicit report lint still requires it.
 - **What they need.** Each reader has one or two sections they cannot do without. The words of the section count, in
   English and Chinese, not only its title. A title with nothing under it does not. "Nothing is needed from you" is an
   answer for a lead.
@@ -82,7 +81,7 @@ Out of scope: the pyramid itself (X1), and market material, which has its own is
 | Who reads it, what they need, versions compared | [readers.rs](../../rust/src/readers.rs) | `of`, `addressed`, `lint`, `compare` |
 | Skeletons with the facts on record | [report.rs](../../rust/src/report.rs) | `skeletons`, `Facts` |
 | Command | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_report`, `report_lint`, `report_facts` |
-| Gate | [hooks.rs](../../rust/src/hooks.rs) | `report_problems` |
+| Gate | [hooks.rs](../../rust/src/hooks.rs) | `review_reply` |
 | Method per reader | [expression.md](../../rust/data/playbooks/expression.md) | `harness report --for <audience>` |
 
 ### What is left

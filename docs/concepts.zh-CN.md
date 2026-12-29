@@ -651,9 +651,13 @@ harness lease add path .harness/local/browser/T-1/dev --env dev --task T-1
 
 `harness report lint <file>` 检查草稿：结论在最先且简短，整体在预算内，读者绝不能错过的少数要点被标出——是少数，不是全部。安装了停止 hook 时，埋没结论的长最终消息会被发回。
 
-在 `engineer.toml` 的 `[report]` 里用 `audience` 写一次平时的读者，两处检查就按他的篇幅来判，并查他需要的内容：给 lead 的报告要写明需要决定什么，
-或写明没有。退回信息会写出读者是谁。某个任务是给别人看的：`harness task edit --for quality`。某一条消息：第一行写 `For: quality`。
-几位读者就写几份，从 `harness report --for lead,quality` 开始；一起检查时，数字和未完成项必须一致。
+在 `engineer.toml` 的 `[report]` 中设置 `audience`，可以指定平时的读者和篇幅。默认保留原有检查，并统计普通回答仅因格式被退回的情况。在同一节设置 `advisory_reply_style = true` 后，普通回答不因缺加粗、开头以冒号结尾或缺少读者栏目而单独重写。例如，负责人问一个事实时，不必补一句“无需决策”。篇幅限制、含糊结论、编号解释和事实核验仍然有效。
+
+给某个任务指定读者（`harness task edit --for quality`），或在回答第一行写 `For: quality`，长回答仍按这位读者的报告要求检查。短答仍检查编号。用 `harness report --for lead,quality` 生成多份报告后，可一起检查数字和未完成项是否一致。
+
+完成回合的日志中，`turn.reply` 记录进入回答检查的次数（`checks`）、只有普通回答格式问题的次数（`style_only`）、实际要求重写的次数（`blocks`）以及最终回答和重复段落的显示宽度（`final_width`、`repeated_width`）。缺失或 null 表示未测量。重复只统计至少 16 个字符的完整相同正文段落，多出的每份计一次。超过 64 KiB 跳过重复统计。新增指标不保存正文，也无法统计宿主显示了多少条中间消息。
+
+普通暂停和完成通知只在同一渠道已接收同一状态和内容时去重，记作 `notify.duplicate`。失败可重试，事故、紧急任务和审批照常通知。渠道接收并不代表人已阅读。无法读取或锁定回执时，优先发送，可能重复。
 
 ## 日志
 

@@ -17,6 +17,7 @@ use serde_json::{Map, Value};
 use crate::bail;
 use crate::config;
 use crate::evidence::{self, CommandSpec};
+use crate::footprint;
 use crate::journal;
 use crate::lineage;
 use crate::paths::{self, Project};
@@ -456,11 +457,7 @@ pub fn describe(lease: &Lease) -> LeaseInfo {
             let path = Path::new(&lease.reference);
             info.alive = path.exists() || path.is_symlink();
             if info.alive {
-                let size = if path.is_dir() && !path.is_symlink() {
-                    util::dir_size(path)
-                } else {
-                    file_size(path)
-                };
+                let size = util::dir_size(path);
                 info.size = Some(size);
                 info.detail = util::human_size(size);
             } else {
@@ -471,12 +468,6 @@ pub fn describe(lease: &Lease) -> LeaseInfo {
         _ => info.detail = "custom cleanup".to_string(),
     }
     info
-}
-
-fn file_size(path: &Path) -> u64 {
-    std::fs::symlink_metadata(path)
-        .map(|meta| meta.len())
-        .unwrap_or(0)
 }
 
 /// The task record says done or cancelled.
@@ -498,14 +489,13 @@ pub(crate) fn task_closed(lease: &Lease) -> bool {
     }
 }
 
+/// A lease that may be reclaimed, what it holds right now, and why it may.
+pub type Due = (Lease, LeaseInfo, String);
+
 /// Leases that may be reclaimed: expired, their task closed, or already gone.
 ///
 /// Naming the task, or asking for everything, releases on request instead.
-pub fn due(
-    project: Option<&Project>,
-    task: &str,
-    everything: bool,
-) -> Result<Vec<(Lease, LeaseInfo, String)>> {
+pub fn due(project: Option<&Project>, task: &str, everything: bool) -> Result<Vec<Due>> {
     let mut out = Vec::new();
     for lease in all_leases(project, task)? {
         let info = describe(&lease);
@@ -529,6 +519,9 @@ pub fn due(
 }
 
 // --- giving things back ---------------------------------------------------------------------
+
+/// What a release says of a thing that somebody else gave back.
+const ALREADY_GONE: &str = "already gone";
 
 /// The places a lease may be reclaimed from: the temp directories, the harness
 /// home, and the workspace the lease belongs to. Nothing else, ever.
@@ -586,10 +579,15 @@ fn may_delete(lease: &Lease, path: &Path) -> String {
 
 /// Why harness signals this process under no identity, root's included; None when it may.
 fn never_signalled(pid: u32) -> Option<String> {
+    spared(pid, || lineage::walk(None, lineage::describe))
+}
+
+/// `above` finds what runs this command, and says what ended the look at it.
+fn spared(pid: u32, above: impl FnOnce() -> (Vec<(u32, String, String)>, lineage::Stop)) -> Option<String> {
     if pid <= 1 {
         return Some(format!("not allowed to signal pid {pid}"));
     }
-    let (above, stop) = lineage::walk(None, lineage::describe);
+    let (above, stop) = above();
     if pid == std::process::id() || above.iter().any(|one| one.0 == pid) {
         return Some(format!("pid {pid} runs this command; left alone"));
     }
@@ -632,7 +630,7 @@ fn stop_process(lease: &Lease, mut nap: impl FnMut(Duration)) -> (bool, String) 
     };
     let started = process_start(pid as u32);
     if started.is_empty() {
-        return (true, "already gone".to_string());
+        return (true, ALREADY_GONE.to_string());
     }
     if Some(&started) != lease.started.as_ref() {
         return (
@@ -736,26 +734,26 @@ fn here(reference: &str) -> bool {
     path.exists() || path.is_symlink()
 }
 
+/// Why harness leaves this path where it is; None when it may remove it.
+fn path_stays(lease: &Lease, path: &Path) -> Option<String> {
+    let refusal = may_delete(lease, path);
+    (!refusal.is_empty()).then(|| {
+        format!(
+            "not deleted: {} — remove it yourself, then release again",
+            refusal
+        )
+    })
+}
+
 fn release_path(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let path = Path::new(&lease.reference);
     if !(path.exists() || path.is_symlink()) {
-        return (true, "already gone".to_string());
+        return (true, ALREADY_GONE.to_string());
     }
-    let refusal = may_delete(lease, path);
-    if !refusal.is_empty() {
-        return (
-            false,
-            format!(
-                "not deleted: {} — remove it yourself, then release again",
-                refusal
-            ),
-        );
+    if let Some(why) = path_stays(lease, path) {
+        return (false, why);
     }
-    *freed = if path.is_dir() && !path.is_symlink() {
-        util::dir_size(path)
-    } else {
-        file_size(path)
-    };
+    *freed = util::dir_size(path);
     if path.is_dir() && !path.is_symlink() {
         let _ = std::fs::remove_dir_all(path);
     } else {
@@ -765,6 +763,7 @@ fn release_path(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let message = if ok {
         format!("removed ({})", util::human_size(*freed))
     } else {
+        *freed = freed.saturating_sub(util::dir_size(path)); // only what went
         "could not remove it completely".to_string()
     };
     (ok, message)
@@ -788,11 +787,8 @@ fn ignored_entries(path: &Path) -> usize {
     out.lines().filter(|line| line.starts_with("!!")).count()
 }
 
-fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
-    let path = Path::new(&lease.reference);
-    if !path.exists() {
-        return (true, "already gone".to_string());
-    }
+/// Why harness leaves this worktree where it is; None when nothing would be lost with it.
+fn worktree_stays(path: &Path) -> Option<String> {
     // Work nobody has committed would be lost with it. `git worktree remove` refuses this too, but
     // only by its own default, which `--force` turns off and a later git could change: the promise is
     // harness's, so harness is the one to keep it. A status that cannot be read proves nothing, and
@@ -812,14 +808,11 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     // the guard, never woven into it.
     let (looked, changes, _) = util::git(path, &["status", "--porcelain"]);
     if looked != 0 {
-        return (false, "it cannot be shown to be free of uncommitted changes".to_string());
+        return Some("it cannot be shown to be free of uncommitted changes".to_string());
     }
     if !changes.trim().is_empty() {
         let count = changes.lines().filter(|line| !line.trim().is_empty()).count();
-        return (
-            false,
-            format!("it has uncommitted changes ({count} {})", if count == 1 { "path" } else { "paths" }),
-        );
+        return Some(format!("it has uncommitted changes ({count} {})", if count == 1 { "path" } else { "paths" }));
     }
     // A commit only this checkout knows would be lost with it, and git does not mind.
     let (detached, _, _) = util::git(path, &["symbolic-ref", "-q", "HEAD"]);
@@ -827,8 +820,19 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
         let (code, refs, _) =
             util::git(path, &["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)"]);
         if code != 0 || refs.trim().is_empty() {
-            return (false, "it is on a commit no branch or tag holds".to_string());
+            return Some("it is on a commit no branch or tag holds".to_string());
         }
+    }
+    None
+}
+
+fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
+    let path = Path::new(&lease.reference);
+    if !path.exists() {
+        return (true, ALREADY_GONE.to_string());
+    }
+    if let Some(why) = worktree_stays(path) {
+        return (false, why);
     }
     // Read before the removal, because afterwards there is nothing left to ask.
     let ignored = ignored_entries(path);
@@ -882,18 +886,63 @@ fn release_container(reference: &str) -> (bool, String) {
     let message = if captured.code == 0 {
         "container removed".to_string()
     } else if gone {
-        "already gone".to_string()
+        ALREADY_GONE.to_string()
     } else {
         util::one_line(&stderr, 160)
     };
     (ok, message)
 }
 
-/// Give one lease back. Returns (released?, what happened, bytes freed).
+const NOTHING_TO_RUN: &str = "nothing to run: an `other` lease needs a cleanup command";
+
+/// The system does not let this user signal the process: it is somebody else's.
+pub(crate) fn denied(pid: u32) -> bool {
+    // SAFETY: signal 0 is never sent; the call only says whether one could be.
+    pid > 1
+        && unsafe { libc::kill(pid as libc::pid_t, 0) } != 0
+        && std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// Why [`release`] would keep each of these, as far as that shows without trying; None for one it would give
+/// back. What a cleanup command does shows only when it runs.
+///
+/// It is asked before every dry run, so it must not take seconds on a busy machine: what runs this command is read
+/// from the system, where a release on macOS starts `ps` twice for each step up, and several worktrees are looked
+/// at side by side, because each look starts git two or three times.
+pub fn refusals(due: &[Due]) -> Vec<Option<String>> {
+    let above = || lineage::walk(None, |pid| Some((footprint::parent(pid)?, String::new(), String::new())));
+    let refusal = |(lease, info, _): &Due| {
+        let path = Path::new(&lease.reference);
+        match lease.kind.as_str() {
+            _ if !lease.cleanup.is_empty() || !info.alive => None,
+            "process" => {
+                let pid = lease.reference.parse().unwrap_or(0);
+                spared(pid, above).or_else(|| denied(pid).then(|| format!("not allowed to signal pid {pid}")))
+            }
+            "path" => path_stays(lease, path),
+            "worktree" => worktree_stays(path),
+            "container" => None,
+            _ => Some(NOTHING_TO_RUN.to_string()),
+        }
+    };
+    let mut out = Vec::new();
+    for some in due.chunks(8) {
+        std::thread::scope(|scope| {
+            let asked: Vec<_> = some.iter().map(|one| scope.spawn(move || refusal(one))).collect();
+            out.extend(asked.into_iter().map(|one| one.join().expect("a look at a lease does not panic")));
+        });
+    }
+    out
+}
+
+/// Give one lease back. Returns (released?, what happened, bytes freed on the disk).
+///
+/// The bytes are None when something was given back whose size nobody can tell: a container, or what only its
+/// own cleanup command knows.
 ///
 /// A lease of a task that ran its own cleanup command is given back by that
 /// command; a path is removed only where [`may_delete`] allows it.
-pub fn release(lease_id: &str, project: Option<&Project>) -> Result<(bool, String, u64)> {
+pub fn release(lease_id: &str, project: Option<&Project>) -> Result<(bool, String, Option<u64>)> {
     release_napping(lease_id, project, std::thread::sleep)
 }
 
@@ -902,13 +951,16 @@ fn release_napping(
     lease_id: &str,
     project: Option<&Project>,
     nap: impl FnMut(Duration),
-) -> Result<(bool, String, u64)> {
+) -> Result<(bool, String, Option<u64>)> {
     let lease = get(lease_id)?;
     let kind = lease.kind.clone();
     let reference = lease.reference.clone();
+    let on_disk = matches!(kind.as_str(), "path" | "worktree").then(|| Path::new(&reference));
     let mut freed = 0u64;
     let (ok, message) = if !lease.cleanup.is_empty() {
+        let before = on_disk.map_or(0, util::dir_size);
         let (ran, said) = cleanup_command(&lease, project)?;
+        freed = before.saturating_sub(on_disk.map_or(0, util::dir_size));
         // A cleanup command written for a path or a worktree can outlive what it was written for:
         // the tree is removed by hand, or by the command on an earlier try that then failed on
         // something else, and from then on the command fails every time. The lease would be held
@@ -926,12 +978,11 @@ fn release_napping(
             "path" => release_path(&lease, &mut freed),
             "worktree" => release_worktree(&lease, &mut freed),
             "container" => release_container(&reference),
-            _ => (
-                false,
-                "nothing to run: an `other` lease needs a cleanup command".to_string(),
-            ),
+            _ => (false, NOTHING_TO_RUN.to_string()),
         }
     };
+    let measured = !ok || on_disk.is_some() || kind == "process" || message == ALREADY_GONE;
+    let freed = measured.then_some(freed);
     if ok {
         util::update_json(
             &paths::leases_file(),
@@ -954,7 +1005,7 @@ fn release_napping(
             ("ref", Value::String(reference)),
             ("ok", Value::Bool(ok)),
             ("outcome", Value::String(message.clone())),
-            ("freed", Value::from(freed)),
+            ("freed", Value::from(freed.unwrap_or(0))),
         ],
     );
     Ok((ok, message, freed))
@@ -1241,7 +1292,7 @@ mod tests {
             "the number now belongs to a later process"
         );
         let (ok, message, freed) = release(&lease.id, None).unwrap();
-        assert_eq!((ok, freed), (true, 0));
+        assert_eq!((ok, freed), (true, Some(0)));
         assert_eq!(
             message,
             "pid 4321 now belongs to another process; left alone"
@@ -1390,7 +1441,7 @@ mod tests {
         let lease = add(Some(&project), "path", "build/cache", "", "", "", "").unwrap();
         let (ok, message, freed) = release(&lease.id, None).unwrap();
         assert!(ok, "{}", message);
-        assert_eq!(freed, 2048);
+        assert_eq!(freed, Some(2048));
         assert_eq!(message, "removed (2.0 KB)");
         assert!(!path.exists());
         assert!((repo.join("build")).is_dir());
@@ -1430,7 +1481,7 @@ mod tests {
         std::fs::remove_dir_all(repo.join("out")).unwrap();
         assert_eq!(
             release(&lease.id, None).unwrap(),
-            (true, "already gone".to_string(), 0)
+            (true, "already gone".to_string(), Some(0))
         );
         assert!(listed(&project).is_empty());
     }
@@ -1439,7 +1490,7 @@ mod tests {
         let lease = add(Some(&project), "path", reference, "", "", "", "").unwrap();
         let (ok, message, freed) = release(&lease.id, None).unwrap();
         assert!(!ok, "{}", message);
-        assert_eq!(freed, 0);
+        assert_eq!(freed, Some(0));
         assert!(
             message.contains(&format!("not deleted: {}", why)),
             "{}",
@@ -1521,6 +1572,109 @@ mod tests {
             "keep me"
         );
         let _ = std::fs::remove_dir_all(&precious);
+    }
+
+    #[test]
+    fn only_the_bytes_that_went_are_counted() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_home, repo, project) = sandbox("leases-bytes-");
+        let freed = |kind: &str, reference: &str, cleanup: &str| {
+            let lease = add(Some(&project), kind, reference, "", "", cleanup, "").unwrap();
+            release(&lease.id, None).unwrap().2
+        };
+        let out = tree(&repo, "out", 1000);
+        std::fs::write(out.join("more.bin"), [0; 500]).unwrap();
+        assert_eq!(freed("path", "out", "rm out/more.bin"), Some(500), "a command of its own took a part");
+        assert_eq!(freed("path", "out", "true"), Some(0));
+        assert_eq!(freed("path", "out", "rm -r out; exit 7"), Some(1000), "it went, and then the command failed");
+        assert_eq!(freed("other", "seed-db", "true"), None, "nobody can tell what that gave back");
+        assert_eq!(freed("other", "seed-db", "exit 3"), Some(0), "it was kept");
+        // A directory that may not be written to keeps its file, unless it is root who asks.
+        let locked = tree(&repo, "part/locked", 1000);
+        std::fs::write(repo.join("part/free.bin"), [0; 300]).unwrap();
+        std::fs::set_permissions(&locked, PermissionsExt::from_mode(0o555)).unwrap();
+        let went = freed("path", "part", "");
+        assert_eq!(went, Some(1300 - util::dir_size(&repo.join("part"))));
+        if locked.exists() {
+            std::fs::set_permissions(&locked, PermissionsExt::from_mode(0o755)).unwrap();
+        }
+    }
+
+    /// The dry run adds up what would go: it has to know what the release will refuse.
+    #[test]
+    fn what_a_release_refuses_is_known_before() {
+        let (home, repo, project) = sandbox("leases-refusals-");
+        let worktree = |name: &str| {
+            let path = home.dir.path().join(name).to_string_lossy().into_owned();
+            testutil::git(&repo, &["git", "worktree", "add", "-q", "-b", name, &path]);
+            path
+        };
+        let (clean, dirty) = (worktree("clean"), worktree("dirty"));
+        std::fs::write(Path::new(&dirty).join("draft.txt"), "work").unwrap();
+        let sleeper = Sleeper::start();
+        let gone = tree(&repo, "gone", 10);
+        tree(&repo, "out", 10);
+        let (workspace, harness) = (repo.to_string_lossy(), paths::home());
+        for (kind, reference, cleanup) in [
+            ("process", "1", ""),
+            ("process", &sleeper.pid().to_string(), ""),
+            ("path", &workspace, ""),
+            ("path", &harness.to_string_lossy(), "true"),
+            ("path", "out", ""),
+            ("path", "gone", ""),
+            ("worktree", &dirty, ""),
+            ("worktree", &clean, ""),
+        ] {
+            add(Some(&project), kind, reference, "", "", cleanup, "").unwrap();
+        }
+        std::fs::remove_dir_all(gone).unwrap();
+        let all = due(Some(&project), "", true).unwrap();
+        let refused = refusals(&all);
+        let kept: Vec<&str> = all.iter().zip(&refused).filter(|one| one.1.is_some()).map(|one| one.0 .0.reference.as_str()).collect();
+        assert_eq!(kept, ["1", &all[2].0.reference, &dirty]);
+        assert_eq!(util::realpath(Path::new(kept[1])), util::realpath(&repo));
+        for ((lease, _, _), why) in all.iter().zip(refused) {
+            let (ok, message, _) = release(&lease.id, None).unwrap();
+            assert_eq!(ok, why.is_none(), "{} {}: {message}", lease.kind, lease.reference);
+            assert!(ok || why.as_ref() == Some(&message), "{why:?} before, then {message}");
+        }
+    }
+
+    /// A busy machine takes a tenth of a second and more to start one `ps`, and a step up took two.
+    #[test]
+    fn what_would_be_refused_is_known_without_starting_ps() {
+        let (home, _repo, _project) = sandbox("leases-refusals-ps-");
+        let sleeper = Sleeper::start();
+        // SAFETY: asks for this process's parent.
+        let parent = unsafe { libc::getppid() } as u32;
+        let lease = |pid: u32| {
+            let lease = Lease { kind: "process".into(), reference: pid.to_string(), ..Lease::default() };
+            (lease, LeaseInfo { alive: true, ..LeaseInfo::default() }, String::new())
+        };
+        let due = [lease(sleeper.pid()), lease(parent), lease(1)];
+        let saved_path = std::env::var_os("PATH");
+        std::env::set_var("PATH", home.dir.path());
+        let refused = refusals(&due);
+        match saved_path {
+            Some(path) => std::env::set_var("PATH", path),
+            None => std::env::remove_var("PATH"),
+        }
+        let kept = |why: String| Some(why);
+        assert_eq!(
+            refused,
+            [None, kept(format!("pid {parent} runs this command; left alone")), kept("not allowed to signal pid 1".into())]
+        );
+    }
+
+    /// Only asked, never signalled.
+    #[test]
+    fn a_process_of_somebody_else_is_known_to_be_refused() {
+        let Some(pid) = (2..100_000).find(|pid| denied(*pid)) else {
+            return; // root may signal every process there is
+        };
+        let lease = Lease { kind: "process".into(), reference: pid.to_string(), ..Lease::default() };
+        let refused = refusals(&[(lease, LeaseInfo::default(), String::new())]);
+        assert_eq!(refused, [Some(format!("not allowed to signal pid {pid}"))]);
     }
 
     // --- processes -----------------------------------------------------------------------------
@@ -1736,7 +1890,7 @@ mod tests {
             let (ok, message, freed) = release(&lease.id, None).unwrap();
             assert!(!ok, "{what}: {message}");
             assert!(tree.is_dir(), "{what}: the worktree is gone");
-            assert_eq!(freed, 0, "{what}: nothing was freed, so nothing may be counted");
+            assert_eq!(freed, Some(0), "{what}: nothing was freed, so nothing may be counted");
             assert!(message.contains("uncommitted changes"), "{what}: {message}");
             // The work itself, not just the directory: this is what the promise is about.
             for name in dirty {
@@ -1802,7 +1956,7 @@ mod tests {
             }
             assert!(ok, "{what}: ignored content is not meant to hold a worktree — {message}");
             assert!(!tree.exists(), "{what}: the worktree was kept");
-            assert!(freed > 0, "{what}: what was removed must be counted");
+            assert!(freed > Some(0), "{what}: what was removed must be counted");
             // Removed, but not in silence: the figure is what makes the choice visible.
             assert!(
                 message.contains("worktree removed") && message.contains("1 path git ignores"),

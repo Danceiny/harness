@@ -71,6 +71,13 @@
   `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`；同一棵树重跑该检查是绿的。
   那个检查读 git 历史（`git show <dated>:<file>`），本就不是树的纯函数。`CONTRIBUTING.md` 现在写明
   门禁要跑在自己的 worktree 里。那个红不是 main 的，也没有从那次运行里得出任何结论。
+- **`harness gc` 在磁盘之外，也说明归还了多少内存和处理器。** 两个遗留程序占着 2.8 GB 内存和 14 个核里的 7.2 个，而回答里只有磁盘。
+  现在，登记过的进程和它下面的所有进程在停止前一刻测量，回答统计确实已经结束的部分：`Reclaimed 1.1 GB of disk, 2.8 GB of
+  memory and 7.2 cores.` 只写测到的数字，`at least` 表示还有更多。几个进程共享的内存只算一次，macOS 和 Linux 都是如此
+  （[怎么算](docs/concepts.zh-CN.md#租约与回收)）。`harness gc --dry-run` 用同样的方式说明将会归还多少，并点名会保留的东西和原因。
+  总数里的磁盘是确实腾出来的：会话记录和清理命令删掉的算在内，没能删掉的不算。
+- **资源吃紧的提醒也包括内存。** 内存用到 90%（`[resources] memory_percent`，设为 0 关闭）时，下一次发消息会提醒一次，并指出登记的进程
+  占用最多的任务。提醒里的核数现在在 macOS 上也是半秒内的实测值，以前用的是 `ps` 给出的最长一分钟的平均值。
 - **小团队的各台机器可以通过一张网络协作（Refs [#549](https://github.com/Danceiny/harness/issues/549)）。**
   `harness team server` 和 `harness team join` 搭起带签名名单的 EasyTier 覆盖网络。成员之间可以互发请示、进展汇总、
   公告、消息并移交任务，能直连时直连，否则经过加密的离线邮箱。共享追问依据和指定的服务也走这张网络。

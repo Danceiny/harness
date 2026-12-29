@@ -1029,12 +1029,25 @@ What ties a process to its session is the environment, which so far only Claude 
 runs. In other tools nothing is found, and `harness lease add` remains the way. macOS hides the environment of the
 programs it ships. All of this was run on Linux with a stand-in for the agent tool, not yet in a live session.
 
-**Running short.** When a disk is 90% full or the five-minute load reaches 2 per core, the next prompt or session
-start says so once and names the task whose registered things hold the most (`[resources]` in
-[configuration](configuration.md#engineertoml)).
+**What it gave back.** `harness gc` adds up what went: `Reclaimed 1.1 GB of disk, 2.8 GB of memory and 7.2 cores.`
+Before a registered process is stopped, harness measures it and everything below it, and counts those that are gone
+afterwards. Only what was measured is named. `at least` in front means there was more that nobody could measure: a
+container, what an `other` lease held, or a process the system tells nothing about. `harness gc --dry-run` says the same
+for what would go, and names what would be kept.
+
+- *Memory* is what is there only because these processes run: what they wrote, in RAM, compressed or swapped out. A
+  page several of them share counts once, and files the system can read again do not count, so it is less than the
+  `RSS` of `ps` added up. On macOS it is the memory Activity Monitor shows for each process, less what that counts
+  twice; on Linux it is the proportional set size (PSS) without files.
+- *Cores* are the processor time used over at least half a second: 7.2 cores are 7.2 processors kept busy just then.
+
+**Running short.** When a disk is 90% full, the five-minute load reaches 2 per core or 90% of the memory is in use, the
+next prompt or session start says so once and names the task whose registered things hold the most (`[resources]` in
+[configuration](configuration.md#engineertoml)). Cached files do not count as memory in use. In a Linux container with a
+memory limit of its own (cgroup v2), the limit counts when it is nearer.
 
 The `leases` item keeps a task open while it still holds something you registered, so cleaning up is part of done rather
-than a favour. `harness gc --dry-run` shows what would go.
+than a favour.
 
 **What no lease covers.** `harness gc` also reads the worktree list of the checkout it stands in and names every
 worktree outside every lease — what it holds, and, when its directory is gone, that `git worktree prune` clears the

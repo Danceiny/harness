@@ -64,6 +64,20 @@ impl Drop for InTimeOnly {
 
 static SERIAL: OnceLock<Mutex<()>> = OnceLock::new();
 
+/// Whether this process holds the serial lock, for the checks that must not run without it. The
+/// guard is the only writer, so this follows it exactly.
+static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Panics unless the serial lock is held. For anything that reads or runs with the process's own
+/// environment -- `PATH` above all -- where a case that holds the lock can have put a stand-in
+/// there: without it the reader is decided by whoever else is running (#640's family).
+pub fn serialised(what: &str) {
+    assert!(
+        HELD.load(std::sync::atomic::Ordering::SeqCst),
+        "{what} needs the serial lock: take `Env` or `Home` first, or another case's `PATH` decides it"
+    );
+}
+
 fn serial() -> MutexGuard<'static, ()> {
     SERIAL
         .get_or_init(|| Mutex::new(()))
@@ -80,10 +94,12 @@ pub struct Env {
 impl Env {
     /// Hold the lock without changing anything (the test reads the environment).
     pub fn none() -> Self {
-        Self {
+        let held = Self {
             saved: Vec::new(),
             _lock: serial(),
-        }
+        };
+        HELD.store(true, std::sync::atomic::Ordering::SeqCst);
+        held
     }
 
     /// Hold the lock and set `vars`.
@@ -105,6 +121,7 @@ impl Env {
 
 impl Drop for Env {
     fn drop(&mut self) {
+        HELD.store(false, std::sync::atomic::Ordering::SeqCst);
         for (key, value) in self.saved.iter().rev() {
             match value {
                 Some(value) => std::env::set_var(key, value),
@@ -245,6 +262,7 @@ pub fn asked_of_git(_held: &Env, place: &Path, work: impl FnOnce()) -> Vec<Strin
 
 /// A git repository at `path`, with one empty commit on `main`.
 pub fn repository(path: &Path) {
+    serialised("building a repository");
     std::fs::create_dir_all(path).expect("create repository directory");
     git_must(path, &["git", "init", "-q", "-b", "main"]);
     git_must(

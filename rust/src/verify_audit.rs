@@ -449,6 +449,28 @@ mod tests {
     }
 
     #[test]
+    fn a_recheck_is_not_taken_for_the_one_before_it_on_a_pinned_clock() {
+        let (mut home, project, tree) = sandbox();
+        home.set_more("HARNESS_VERIFY_STORE", "");
+        // Pinned, so every recheck of this run reads the same instant. The id has to tell them
+        // apart on its own (#640); the case above only catches this when two rechecks happen to
+        // straddle a second boundary, which on this machine was 1 run in 25.
+        home.set_more("HARNESS_NOW", "2026-12-01T00:00:00Z");
+        let store = crate::verify_share::store(&project);
+        let marker = home.dir.path().join("external-ready");
+        let inventory = json!({"demo":[["test","-f",&marker]]}).to_string();
+        home.set_more(INVENTORY, &inventory);
+        audit(&project, &store, &["true".into()], &tree, "2026-12-01").unwrap();
+        assert!(held(&project, &tree, "true", false).unwrap());
+        assert!(held(&project, &tree, "true", true).unwrap(), "the check still fails");
+        std::fs::write(&marker, "available").unwrap();
+        assert!(
+            !held(&project, &tree, "true", true).unwrap(),
+            "the recheck was taken for the one before it, so the hold could not be lifted"
+        );
+    }
+
+    #[test]
     fn unknown_inventory_or_a_moving_tree_cannot_pass() {
         let (mut home, project, tree) = sandbox();
         let store = home.dir.path().join("state");

@@ -102,7 +102,13 @@ fn place(task: &Task, root: &Path) -> Place {
     for repository in repositories(task, root) {
         let git = |args: &[&str]| util::git_timed(&repository, args, GIT, &[("GIT_NO_LAZY_FETCH".to_string(), "1".to_string())]);
         let grep = |args: &[&str]| -> Option<Vec<String>> {
-            let mut all = vec!["grep", "-nzIF"];
+            // `--no-recurse-submodules` is not tidiness: `git grep --untracked` is fatal, exit 128
+            // with "--untracked not supported with --recurse-submodules", whenever the person's
+            // config says `submodule.recurse = true` — a common setting, and one that `-c
+            // grep.recurseSubmodules=false` does not undo. Without the flag this walk answered
+            // "git could not say whether the marker is gone" on every repository on such a machine,
+            // so no debt could ever read as paid back. A submodule's code is not this repository's.
+            let mut all = vec!["grep", "-nzIF", "--no-recurse-submodules"];
             all.extend(args);
             let (code, out, _) = git(&all);
             // 1 is git's answer for "nowhere".

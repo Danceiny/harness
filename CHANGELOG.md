@@ -9,7 +9,19 @@ All notable changes to this project are recorded here. The format follows
 ## [Unreleased]
 
 ## [0.2.18] - 2026-12-29
-<<<<<<< HEAD
+- **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
+  carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The
+  three release-conflict checks read the file's structure -- sections, headings, which entries a
+  dated section holds -- and a conflict block is none of those, so all three passed it. The gate now
+  sweeps every tracked file for the two angled markers, which never mean anything else. `=======` is
+  deliberately not looked for: a line of equals signs is how Markdown underlines a heading.
+- **A failing command behind a pipe was sealed as a run that passed.** `harness prove -- sh -c 'exit
+  7'` sealed `FAIL(7)`; the same failure as `exit 7 | tail` sealed `PASS`, because a pipeline exits
+  with its last stage's status by POSIX rule. The verdict is unchanged -- the record now says where
+  the 0 came from: `meta.json` carries `pipeline` and the one-line receipt reads
+  `PASS(last of pipe)`. Read from the command's text, never from the machine: asking the shell for
+  `pipefail` would be a no-op on dash, which is `/bin/sh` on Debian and Ubuntu, and reaching for
+  bash would make the sealed verdict differ between two machines running the same command (#472).
 - **The testing playbook names the refusal that proves nothing.** A test that takes "the command failed" as
   "the command refused for the reason I meant" passes just as happily on a refusal about something else: a
   test of mine accepted an exit code that came from `CLAUDECODE` being set, which says nothing about the
@@ -21,7 +33,6 @@ All notable changes to this project are recorded here. The format follows
     go, and it is quoted verbatim in the pull request: `Weakening an assertion, adding a retry or a skip to
     pass → fix the cause or report red`, whose rule is stated twice more on the same page, in step 8 and in
     the checks.
-=======
 - **A lease whose cleanup command fails is given back once there is nothing left to give.** `harness
   lease add --cleanup …` runs that command on release and, until now, nothing else: if the command
   failed the lease stayed held until it expired, even for a directory that was already gone. A gate
@@ -35,7 +46,6 @@ All notable changes to this project are recorded here. The format follows
     is not a question the filesystem settles, and neither kind is touched. Nor does harness delete
     what the cleanup command was meant to deal with: while the path is there, a failed command still
     holds the lease.
->>>>>>> origin/main
 - **Naming the file you are touching does not stop someone merging your pull request while you gate
   it.** A session had named `rust/tests/team.rs` and was running the gate on its own pull request for
   it when another merged that pull request, spending the first session's remaining six minutes on a
@@ -72,7 +82,7 @@ All notable changes to this project are recorded here. The format follows
   The playbook `authorization` let an agent go on once a restore had been tried. While somebody is using the data it now
   says to ask first (`data-loss`): they meet the damage before the restore does. Data nobody uses stays as it was. What
   harness stops by itself has not changed: it [does not see](docs/authorization.md#what-it-does-not-catch) what a script
-  changes.
+  changes, and does not recognise every statement typed at a database.
 - **A task that does not say why is named before the work starts.** <!-- cli feature missing-reason-named -->
   Of 34 tasks opened in [one repository](https://github.com/Danceiny/gotry/pull/735) in eight days, 16 said why.
   `harness brief` now shows the reason of the task in hand: its goal, else what makes it important or urgent, else the

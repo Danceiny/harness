@@ -8,7 +8,7 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.2.18] - 2026-12-29 <!-- refolded 2 -->
+## [0.2.18] - 2026-12-29 <!-- refolded 3 -->
 - **Turning off `harness team publish` now always withdraws your progress summary.** <!-- cli fix team-withdrawal-stays -->
   A summary the team listener was preparing could replace the withdrawal in the outbox, and a summary
   delivered late could bring it back. Preparing and withdrawing now take turns, and each receiver keeps the latest.

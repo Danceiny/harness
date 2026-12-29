@@ -1,0 +1,8 @@
+# One target directory, whichever directory cargo is run from. The crate lives in `rust/`, and
+# `rust/.cargo/config.toml` already sends its artefacts here; but cargo reads `.cargo/config.toml`
+# from the current directory upwards, not from the manifest, so `cargo … --manifest-path
+# rust/Cargo.toml` run here used to build into `rust/target/` instead — a second tree that nothing
+# in this repository reads. Every script, test and document runs `<root>/target/debug/harness`, so
+# the build went one place and the run went another, and the run quietly used an older binary.
+[build]
+target-dir = "target"

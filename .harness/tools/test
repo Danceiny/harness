@@ -50,4 +50,6 @@ rustc --version | tool_ok '>=1.85' || { echo "this tool needs rustc >=1.85; inst
 node --version | tool_ok '>=18' || { echo "this tool needs node >=18; install it; .harness/tools.toml says what this tool needs"; exit 1; }
 python3 --version | tool_ok '>=3.9' || { echo "this tool needs python3 >=3.9; install it; .harness/tools.toml says what this tool needs"; exit 1; }
 
+"$dir/wait-for-a-quiet-machine"
+
 make verify

@@ -1219,6 +1219,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "Add an acceptance item to the task.",
             false,
             vec![
+                opt("from", "bind a regression check to confirmed task feedback").with_value_name("M-n"),
                 opt("check", "the command that proves it (exit 0)").with_value_name("COMMAND"),
                 append("when", "GLOB", "only when a changed file matches (repeatable)"),
                 append("on", "KEY=VALUE", "the run that attests it must have been about this: hw=B, env=staging (repeatable)"),

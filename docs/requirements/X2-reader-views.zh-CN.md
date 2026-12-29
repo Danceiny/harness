@@ -28,8 +28,7 @@
 - **谁来读。** `engineer.toml` 的 `[report] audience` 是平时的读者。`harness task new --for quality` 或
   `harness task edit --for quality` 为一个任务另行指定，`--for any` 表示不针对谁。第一行是 `For: quality`
   （或 `读者：quality`）的消息，只按这位读者判。不从对话里猜。
-- **停止闸门**用这位读者的预算，从预算的一半开始检查，最晚不超过 `lint_over_chars`：给 lead 是 300 单位。
-  退回时写明用的是谁的标准、谁指定的。`harness report lint` 也一样。
+- 超过读者预算一半或 `lint_over_chars` 任一阈值时，停止检查才看长文格式。负责人为超过 300 单位。开启 `advisory_reply_style` 且仅由默认设置指定读者时，普通回答缺少该栏目不会单独导致重写。显式报告检查仍要求这些栏目。
 - **他需要什么。** 每类读者有一到两个缺不了的小节。认的是这一节的用词，中英文都行，不只认标题。标题下面是空的不算。
   给 lead 写“无需你处理”就算交代了。
 - **多个版本。** `harness report --for lead,quality,programmer` 为每位读者打印结构，事实只有一份，包括还在等谁答复。
@@ -75,7 +74,7 @@
 | 谁来读、他需要什么、版本比对 | [readers.rs](../../rust/src/readers.rs) | `of`、`addressed`、`lint`、`compare` |
 | 带记录事实的结构 | [report.rs](../../rust/src/report.rs) | `skeletons`、`Facts` |
 | 命令 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_report`、`report_lint`、`report_facts` |
-| 闸门 | [hooks.rs](../../rust/src/hooks.rs) | `report_problems` |
+| 闸门 | [hooks.rs](../../rust/src/hooks.rs) | `review_reply` |
 | 各类读者的写法 | [expression.md](../../rust/data/playbooks/expression.md) | `harness report --for <audience>` |
 
 ### 剩余工作

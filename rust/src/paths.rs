@@ -59,6 +59,10 @@ pub struct Project {
     /// registry (`--project <id>` or the current project). `None` reads it from the contract.
     id_override: Option<String>,
     loaded: OnceCell<std::result::Result<Loaded, HarnessError>>,
+    /// The id derived from the repository itself, for a project whose contract names none. Deriving it
+    /// starts a `git config` process, and `id()` is asked many times a command — once for every
+    /// evidence lookup — so the answer is kept for the life of the handle.
+    derived: OnceCell<String>,
 }
 
 struct Loaded {
@@ -73,6 +77,7 @@ impl Project {
             lenient: false,
             id_override: None,
             loaded: OnceCell::new(),
+            derived: OnceCell::new(),
         }
     }
 
@@ -160,7 +165,7 @@ impl Project {
             configured = crate::contract::remembered_id(self);
         }
         if configured.is_empty() {
-            derive_project_id(&self.root)
+            self.derived.get_or_init(|| derived_id(&self.root)).clone()
         } else {
             configured
         }
@@ -175,10 +180,41 @@ impl Project {
     }
 }
 
+static DERIVED: OnceLock<Mutex<HashMap<PathBuf, String>>> = OnceLock::new();
+
+fn derived_ids() -> &'static Mutex<HashMap<PathBuf, String>> {
+    DERIVED.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// [`derive_project_id`], asked once a repository for as long as the process lives. Deriving an id
+/// starts a `git config` process, which takes seconds on a large repository, and a command asks for
+/// the same repository's id once an evidence lookup — hundreds of times over the tasks that share one
+/// checkout. A repository's origin does not move while a command runs.
+fn derived_id(root: &Path) -> String {
+    if let Ok(cache) = derived_ids().lock() {
+        if let Some(found) = cache.get(root) {
+            return found.clone();
+        }
+    }
+    let derived = derive_project_id(root);
+    if let Ok(mut cache) = derived_ids().lock() {
+        cache.insert(root.to_path_buf(), derived.clone());
+    }
+    derived
+}
+
+/// Forget what was derived from the repositories themselves. A test that moves a repository's origin
+/// calls [`crate::config::forget`], which calls this.
+pub fn forget_derived() {
+    if let Ok(mut cache) = derived_ids().lock() {
+        cache.clear();
+    }
+}
+
 /// ``owner-repo`` from the origin URL, else the LayerFS project's name, else the directory name.
 pub fn derive_project_id(root: &Path) -> String {
     static ORIGIN: OnceLock<Regex> = OnceLock::new();
-    let (code, url, _) = util::git(root, &["config", "--get", "remote.origin.url"]);
+    let (code, url, _) = util::git_ask(root, &["config", "--get", "remote.origin.url"]);
     if code == 0 && !url.is_empty() {
         let found = ORIGIN
             .get_or_init(|| {
@@ -218,27 +254,9 @@ pub fn place(root: &Path) -> String {
         .entry(key)
         .or_insert_with_key(|key| {
             let dir = Path::new(key);
-            let anchor = git_dirs(dir).map_or_else(|| dir.to_path_buf(), |(common, _)| common);
+            let anchor =
+                util::git_dirs(dir).map_or_else(|| dir.to_path_buf(), |(common, _)| common);
             anchor_digest(&anchor, crate::layerfs::place)
-        })
-        .clone()
-}
-
-/// The repository's common directory and this checkout's own, in one question: a hook asks for both, and
-/// starting git is most of what it costs. None outside a repository.
-fn git_dirs(root: &Path) -> Option<(PathBuf, PathBuf)> {
-    type Dirs = Option<(PathBuf, PathBuf)>;
-    static DIRS: OnceLock<Mutex<HashMap<PathBuf, Dirs>>> = OnceLock::new();
-    let dirs = DIRS.get_or_init(|| Mutex::new(HashMap::new()));
-    let mut dirs = dirs.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    dirs.entry(root.to_path_buf())
-        .or_insert_with_key(|root| {
-            let (code, out, _) = util::git(
-                root,
-                &["rev-parse", "--git-common-dir", "--absolute-git-dir"],
-            );
-            let (common, own) = out.split_once('\n').filter(|_| code == 0)?;
-            Some((root.join(common), root.join(own))) // `join` keeps an absolute path as it is
         })
         .clone()
 }
@@ -269,7 +287,7 @@ pub fn checkout(root: &Path) -> String {
         .entry(key)
         .or_insert_with_key(|key| {
             let dir = Path::new(key);
-            let anchor = git_dirs(dir).map_or_else(|| dir.to_path_buf(), |(_, own)| own);
+            let anchor = util::git_dirs(dir).map_or_else(|| dir.to_path_buf(), |(_, own)| own);
             anchor_digest(&anchor, crate::layerfs::checkout)
         })
         .clone()
@@ -521,5 +539,41 @@ mod tests {
         let digest = place(&repo);
         assert_eq!(digest.len(), 8);
         assert_eq!(place(&repo), digest);
+    }
+
+    #[test]
+    fn the_derived_id_costs_one_git_config_however_often_it_is_asked() {
+        let mut home = crate::testutil::Home::new("paths-derived-");
+        let repo = home.dir.path().join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        git(&repo, &["git", "init", "-q"]);
+        git(
+            &repo,
+            &[
+                "git",
+                "remote",
+                "add",
+                "origin",
+                "git@github.com:Danceiny/harness.git",
+            ],
+        );
+        let log = crate::testutil::counting_git(&mut home);
+        fs::write(&log, "").unwrap();
+        // A command asks for the id once an evidence lookup, and a command makes many — through a
+        // fresh handle each time, one a task that shares the checkout. The id behind them is derived
+        // from the repository once, not once an ask and not once a handle.
+        let first = Project::new(&repo).id();
+        for _ in 0..9 {
+            assert_eq!(Project::new(&repo).id(), first);
+        }
+        assert_eq!(first, "danceiny-harness");
+        let calls = crate::testutil::git_calls(&log, &repo);
+        let config = crate::testutil::git_calls_of(&calls, "config");
+        assert_eq!(
+            config.len(),
+            1,
+            "ten reads of the id cost {} git config processes: {config:#?}",
+            config.len()
+        );
     }
 }

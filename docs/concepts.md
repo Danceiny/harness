@@ -487,11 +487,11 @@ is refused once, naming the next one (`[stop] advance_queue`). A project file or
 read is itself a reason to refuse — a gate that cannot see does not open — and if the gate itself crashes it
 still holds, then hands the task to the human.
 
-**"Done, except…" is not done.** A final message that claims an outcome and lists what is still left
-("遗留", "remaining", "pending", "follow-up", "TODO left" — under a label or as a bullet) is refused once:
-the leftover has to become structured — blocked on the task (`harness task block --reason "…" --need "…"
---ask <id>`, with `harness ask add` and `harness ask send` first when somebody else must act), a task of its
-own (`harness task new`), or the completion claim dropped. The same wording of a claim is refused once for missing evidence; the later ones
+**A list of what is left is work to do.** A final message that lists open items ("TODO", "遗留", "待办",
+"remaining", "pending", "follow-up") is refused until they are done. An unlabeled bullet counts beside a
+claim of an outcome. An item may stay only when its line cites a blocked task (`harness task block --reason
+"…" --need "…" --why-human "…" --ask <id>`, after `harness ask add` and `harness ask send`) or a pending
+request. The same wording of a claim is refused once for missing evidence; the later ones
 are counted for the record.
 
 **No task is no escape hatch.** In an initialized repository, a session with no task in hand (harness
@@ -902,6 +902,8 @@ harness exchange leave
 - **Everything above works across machines too**, one `sync` on each side later: updating, taking back, and what
   `harness lesson shared`, `memory shared` and `playbook shared` say. They show the other machine as of its last sync.
 - **Nothing runs by itself.** Without a sync nothing goes over and nothing is taken back.
+- **Syncs on one machine take turns.** The second says that it waits for the first. Passing something on or taking it back
+  waits for neither.
 - **What was said yes to is what goes.** Changing your copy changes nothing there until you share it again.
 - **It leaves the machine.** Everybody who can read the repository can read it, and the repository's history keeps it
   after `withdraw`. What goes back to you is numbers: how often a lesson was noted again, tasks closed, pages opened.
@@ -953,8 +955,14 @@ that is serving. `--at <address>` names a machine that is not found by itself. `
 
 - **All memory and lessons go over, preferences included.** Skills, candidates, tasks, evidence and authorizations do
   not. Pair only machines that are yours.
-- **The later change of a record wins**, a removal included. A text that is replaced is kept under `peers/replaced/`.
-  A memory counts from when harness wrote it; a removal, and a file edited by hand, from the first sync that sees it.
+- **The later change of a record wins**, a removal included, where *later* means by at least a whole second. A
+  memory records the second it was written in, not the millisecond, so two changes to one record inside the same
+  second are indistinguishable: both machines then keep the one whose text hashes higher. They still agree with
+  each other — which of the two they agree on is arbitrary, and is not who wrote last. A text that is replaced is
+  kept under `peers/replaced/`. A memory counts from when harness wrote it; a removal, and a file edited by hand,
+  from the first sync that sees it, and never from before the change it replaces — so a machine whose clock reads
+  earlier than its own records, one put right after running fast or back from a snapshot, does not lose later work
+  to earlier work. A record that claims a time in the future counts from when this machine first saw it.
 - **Who may.** Pairing, serving and removing are done by the human in their own terminal. An agent may run `sync` and
   `list`, and may not write under `peers/`, where the keys are.
 - **The link.** Noise (`snow`), with each side's key fixed at pairing; the code is mixed into the pairing handshake and
@@ -1015,6 +1023,11 @@ start says so once and names the task whose registered things hold the most (`[r
 The `leases` item keeps a task open while it still holds something you registered, so cleaning up is part of done rather
 than a favour. `harness gc --dry-run` shows what would go.
 
+**What no lease covers.** `harness gc` also reads the worktree list of the checkout it stands in and names every
+worktree outside every lease — what it holds, and, when its directory is gone, that `git worktree prune` clears the
+record. It names them and stops: a worktree harness did not register may be another session's checkout, or the one you
+are in. Everything else nobody leased — a process, a container, a scratch tree — it still cannot see, and says so.
+
 A lease belongs to the task, the checkout (`root`) and — with `--env` — the environment it serves. A dev
 server on `:8080` in `dev` and one on `:8080` in `staging` are two leases, not one; a browser profile
 directory carries its task and environment in its path, so cookies are never shared between them:
@@ -1051,11 +1064,13 @@ conclusion, shaped for who will read it:
 budget, and the few things the reader must not miss are marked — a few, not everything. With the stop hook
 installed, a long final message that buries its conclusion is sent back.
 
-Name the usual reader once, with `audience` under `[report]` in `engineer.toml`, and both checks use that reader's
-length and look for what they need: a lead's report says what is to be decided, or that nothing is. A refusal names the
-reader. One task for somebody else: `harness task edit --for quality`. One message: `For: quality` as its first line.
-Several readers get several files from `harness report --for lead,quality`; checked together, their numbers and open
-items have to agree.
+Set `audience` under `[report]` in `engineer.toml` to choose the usual reader and budget. The default still enforces report style and counts how often style alone would block an ordinary reply. Set `advisory_reply_style = true` under `[report]` to let ordinary replies omit bold emphasis or a default reader section, or introduce the answer with a colon. A factual answer to a lead need not say “no decision needed”. Length, hedging, identifier and evidence checks still apply.
+
+A task reader (`harness task edit --for quality`) or a first line such as `For: quality` still applies that reader's full checks to long replies. Short replies still need meaningful names for IDs. Several readers get several files from `harness report --for lead,quality`. Checked together, their numbers and open items have to agree.
+
+The journal's `turn.reply` counts reviews (`checks`), ordinary replies flagged only for style (`style_only`), and actual report refusals (`blocks`). It records the display widths of the final reply and its repeated prose (`final_width`, `repeated_width`). Missing or null means unmeasured. Each extra exact copy of a prose paragraph of at least 16 characters counts once. Above 64 KiB repetition is unmeasured. These counters store no text and cannot count intermediate messages shown by the host.
+
+Ordinary parked and done notifications skip a repeated status and message already accepted by the same channel (`notify.duplicate`). Failures can retry. Incidents, urgent work and approvals still go through. Acceptance does not imply a human read it. An unavailable receipt or lock can result in another delivery.
 
 ## The journal
 

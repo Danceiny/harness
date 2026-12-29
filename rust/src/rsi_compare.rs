@@ -68,7 +68,8 @@ pub struct Plan {
     pub agent: String,
     /// Which binary evaluates the Definition of Done after every run: an arm label, or empty /
     /// `self` for each arm's own binary. Naming the baseline arm grades every run with the same
-    /// evaluator, so a candidate cannot pass by adding or loosening items.
+    /// evaluator, so a candidate cannot pass by adding or loosening items. A plan with a `bare`
+    /// arm must name one here: that side has no binary of its own to judge with.
     #[serde(default)]
     pub evaluate_with: String,
 }
@@ -157,7 +158,8 @@ fn default_runner_kind() -> String {
 pub struct Arm {
     pub label: String,
     /// A file name inside `--bins` (the default is `<out>/bin`), a path relative to the plan file, or
-    /// an absolute path.
+    /// an absolute path. A `bare` arm leaves it out: it runs no harness of its own.
+    #[serde(default)]
     pub binary: String,
     /// Free text: which commit or patch this binary stands for.
     #[serde(default)]
@@ -165,6 +167,14 @@ pub struct Arm {
     /// Environment additions for this arm only (merged over `runner.env`).
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// A side without harness, for the experiment that asks what harness itself changes. Nothing
+    /// is set up, no hooks are wired and no task is created, and no `harness` is put on the
+    /// agent's `PATH`: it meets the working copy as anyone who clones the repository meets it.
+    /// The run is still judged, by the ground-truth commands in `task.truth`, which the driver
+    /// runs on the working copy itself — the same commands that judge every other arm. Such an
+    /// arm names no `binary`, and `evaluate_with` must name an arm that has one.
+    #[serde(default)]
+    pub bare: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -217,8 +227,29 @@ pub fn validate_plan(plan: &Plan) -> Result<()> {
         if !labels.insert(arm.label.as_str()) {
             bail!("arm label {:?} is used twice", arm.label);
         }
-        if arm.binary.trim().is_empty() {
+        if arm.bare {
+            if !arm.binary.trim().is_empty() {
+                bail!(
+                    "arm {:?} is `bare`, the side without harness, so it names no `binary`",
+                    arm.label
+                );
+            }
+        } else if arm.binary.trim().is_empty() {
             bail!("arm {:?} needs a `binary`", arm.label);
+        }
+    }
+    if let Some(bare) = plan.arms.iter().find(|arm| arm.bare) {
+        if plan.evaluate_with.is_empty() || plan.evaluate_with == "self" {
+            bail!(
+                "arm {:?} is `bare` and has no binary of its own to judge with: set `evaluate_with` to an arm that has one",
+                bare.label
+            );
+        }
+        if plan.arms.iter().any(|arm| arm.label == plan.evaluate_with && arm.bare) {
+            bail!(
+                "evaluate_with {:?} is a `bare` arm, which has no binary: name an arm that has one",
+                plan.evaluate_with
+            );
         }
     }
     if plan.comparisons.is_empty() {
@@ -889,6 +920,10 @@ pub fn run_plan(
     let runner = &plan.runner;
     let mut binaries: BTreeMap<String, (PathBuf, String)> = BTreeMap::new();
     for arm in &plan.arms {
+        // A bare arm puts no binary on the agent's `PATH`, so there is none to resolve or hash.
+        if arm.bare {
+            continue;
+        }
         let binary = resolve_binary(&paths, &arm.binary)?;
         let sha = file_sha256(&binary)?;
         binaries.insert(arm.label.clone(), (binary, sha));
@@ -916,14 +951,21 @@ pub fn run_plan(
         );
     }
     if let Some(aa) = plan.comparisons.iter().find(|c| c.kind == "aa") {
-        let base_sha = &binaries[&aa.baseline].1;
-        let cand_sha = &binaries[&aa.candidate].1;
+        // A bare arm has no entry: two bare arms match each other, and a bare arm never matches
+        // one that runs a binary.
+        let none = String::new();
+        let base_sha = binaries.get(&aa.baseline).map_or(&none, |(_, sha)| sha);
+        let cand_sha = binaries.get(&aa.candidate).map_or(&none, |(_, sha)| sha);
         if base_sha != cand_sha {
+            let show =
+                |sha: &str| if sha.is_empty() { "no binary (a bare arm)".to_string() } else { sha.to_string() };
             bail!(
-                "comparison {}: an A/A pair must run the same binary on both sides, but {} is {base_sha} and {} is {cand_sha}",
+                "comparison {}: an A/A pair must run the same binary on both sides, but {} is {} and {} is {}",
                 aa.id,
                 aa.baseline,
-                aa.candidate
+                show(base_sha),
+                aa.candidate,
+                show(cand_sha)
             );
         }
     }
@@ -933,7 +975,8 @@ pub fn run_plan(
 
     let mut runs: Vec<RunRecord> = Vec::new();
     for arm in &plan.arms {
-        let (binary, binary_sha) = binaries[&arm.label].clone();
+        let (binary, binary_sha) =
+            binaries.get(&arm.label).cloned().unwrap_or_else(|| (PathBuf::new(), String::new()));
         let (evaluator, evaluator_sha) = if plan.evaluate_with.is_empty() || plan.evaluate_with == "self" {
             (binary.clone(), binary_sha.clone())
         } else {
@@ -947,7 +990,7 @@ pub fn run_plan(
                 if arm.variant.is_empty() { "no variant note" } else { &arm.variant },
                 runner.cli,
                 runner.model,
-                &binary_sha[..12],
+                if arm.bare { "no harness" } else { &binary_sha[..12] },
                 runner.budget_usd,
                 runner.timeout_s
             ));
@@ -1298,10 +1341,14 @@ fn run_once(
         for dir in ["bin", "home", "harness", "work", "logs", "evalbin"] {
             fs::create_dir_all(run_dir.join(dir))?;
         }
-        for (source, target) in [
-            (binary, run_dir.join("bin").join("harness")),
-            (evaluator, run_dir.join("evalbin").join("harness")),
-        ] {
+        // The evaluator always goes in: it judges every arm the same way, and it is not on the
+        // agent's `PATH`. The arm's own binary is what a bare arm does without.
+        let mut copies: Vec<(&Path, PathBuf)> =
+            vec![(evaluator, run_dir.join("evalbin").join("harness"))];
+        if !arm.bare {
+            copies.push((binary, run_dir.join("bin").join("harness")));
+        }
+        for (source, target) in copies {
             fs::copy(source, &target)?;
             use std::os::unix::fs::PermissionsExt;
             let mut perms = fs::metadata(&target)?.permissions();
@@ -1335,7 +1382,7 @@ fn run_once(
         vec!["commit", "-q", "-m", "rsi compare fixture start"],
     ];
     for (step, args) in git_steps.iter().enumerate() {
-        let argv: Vec<String> = std::iter::once("git".to_string())
+        let argv: Vec<String> = std::iter::once(util::git_program().to_string_lossy().into_owned())
             .chain(args.iter().map(|arg| arg.to_string()))
             .collect();
         let out = logs.join(format!("git-{step}.out"));
@@ -1378,7 +1425,12 @@ fn run_once(
         )
         .map_err(|error| format!("cannot start harness {name}: {error}"))
     };
-    let steps: Vec<(String, Vec<String>)> = vec![
+    // A bare arm is the side without harness: nothing is set up, no hooks are wired and no task
+    // is created, so the agent meets the working copy as anyone who clones the repository does.
+    let steps: Vec<(String, Vec<String>)> = if arm.bare {
+        Vec::new()
+    } else {
+        vec![
         (
             "setup".to_string(),
             vec![
@@ -1401,7 +1453,8 @@ fn run_once(
             ],
         ),
         ("task-new".to_string(), task_new_args(&plan.task)),
-    ];
+        ]
+    };
     for (name, args) in &steps {
         match harness_call(args, name) {
             Ok(result) if result.code == Some(0) => {}
@@ -1481,83 +1534,87 @@ fn run_once(
             )
             .map_err(|error| format!("cannot start evaluator {name}: {error}"))
         };
-        if let Ok(result) = evaluator_call(
-            &[
-                "task".to_string(),
-                "show".to_string(),
-                record.task_id.clone(),
-                "--json".to_string(),
-            ],
-            "task-show",
-        ) {
-            if let Ok(value) = serde_json::from_str::<Value>(&result.stdout) {
-                record.task_state = value["state"].as_str().unwrap_or("").to_string();
-                record.task_summary = value["summary"].as_str().unwrap_or("").to_string();
-                record.task_done = record.task_state == "done";
+        // A bare arm has no task and no harness of its own, so nothing here applies to it:
+        // the ground-truth commands below are what judge it, as they judge every other arm.
+        if !arm.bare {
+            if let Ok(result) = evaluator_call(
+                &[
+                    "task".to_string(),
+                    "show".to_string(),
+                    record.task_id.clone(),
+                    "--json".to_string(),
+                ],
+                "task-show",
+            ) {
+                if let Ok(value) = serde_json::from_str::<Value>(&result.stdout) {
+                    record.task_state = value["state"].as_str().unwrap_or("").to_string();
+                    record.task_summary = value["summary"].as_str().unwrap_or("").to_string();
+                    record.task_done = record.task_state == "done";
+                }
             }
-        }
-        match evaluator_call(
-            &[
-                "dod".to_string(),
-                "check".to_string(),
-                "--json".to_string(),
-                "--task".to_string(),
-                record.task_id.clone(),
-            ],
-            "dod-check",
-        ) {
-            Ok(result) => match serde_json::from_str::<Value>(&result.stdout) {
-                Ok(value) => {
-                    record.items = parse_items(&value);
-                    record.closed_verdict = value["done"].as_bool().unwrap_or(false)
-                        || (record.task_done && value["state"].as_str() == Some("done"));
-                    if record.task_state.is_empty() {
-                        record.task_done = value["done"].as_bool().unwrap_or(false);
+            match evaluator_call(
+                &[
+                    "dod".to_string(),
+                    "check".to_string(),
+                    "--json".to_string(),
+                    "--task".to_string(),
+                    record.task_id.clone(),
+                ],
+                "dod-check",
+            ) {
+                Ok(result) => match serde_json::from_str::<Value>(&result.stdout) {
+                    Ok(value) => {
+                        record.items = parse_items(&value);
+                        record.closed_verdict = value["done"].as_bool().unwrap_or(false)
+                            || (record.task_done && value["state"].as_str() == Some("done"));
+                        if record.task_state.is_empty() {
+                            record.task_done = value["done"].as_bool().unwrap_or(false);
+                        }
                     }
-                }
-                Err(error) => {
-                    record.error = format!(
-                        "dod check printed no JSON ({error}): {}",
-                        util::one_line(&result.stderr, 200)
-                    );
-                }
-            },
-            Err(error) => record.error = format!("dod check: {error}"),
-        }
-        // A closed task answers `dod check` with the verdicts its own binary recorded when it
-        // closed. To grade the tree with the evaluator instead — not with the arm under test —
-        // reopen the scratch task record (in the run's own engineer home) and evaluate fresh.
-        if record.error.is_empty() && !evaluator_is_arm && record.closed_verdict {
-            let task_file = run_dir
-                .join("harness/engineers/default/tasks")
-                .join(&record.task_id)
-                .join("task.json");
-            if let Ok(Some(mut value)) = util::read_json(&task_file) {
-                if let Some(object) = value.as_object_mut() {
-                    object.insert("state".to_string(), Value::String("active".to_string()));
-                    object.remove("result");
-                }
-                if util::write_json(&task_file, &value, util::DEFAULT_MODE).is_ok() {
-                    if let Ok(result) = evaluator_call(
-                        &[
-                            "dod".to_string(),
-                            "check".to_string(),
-                            "--json".to_string(),
-                            "--task".to_string(),
-                            record.task_id.clone(),
-                        ],
-                        "dod-check-reopened",
-                    ) {
-                        match serde_json::from_str::<Value>(&result.stdout) {
-                            Ok(value) => {
-                                record.items = parse_items(&value);
-                                record.reopened_for_dod = true;
-                            }
-                            Err(error) => {
-                                record.error = format!(
-                                    "reopened dod check printed no JSON ({error}): {}",
-                                    util::one_line(&result.stderr, 200)
-                                );
+                    Err(error) => {
+                        record.error = format!(
+                            "dod check printed no JSON ({error}): {}",
+                            util::one_line(&result.stderr, 200)
+                        );
+                    }
+                },
+                Err(error) => record.error = format!("dod check: {error}"),
+            }
+            // A closed task answers `dod check` with the verdicts its own binary recorded when it
+            // closed. To grade the tree with the evaluator instead — not with the arm under test —
+            // reopen the scratch task record (in the run's own engineer home) and evaluate fresh.
+            if record.error.is_empty() && !evaluator_is_arm && record.closed_verdict {
+                let task_file = run_dir
+                    .join("harness/engineers/default/tasks")
+                    .join(&record.task_id)
+                    .join("task.json");
+                if let Ok(Some(mut value)) = util::read_json(&task_file) {
+                    if let Some(object) = value.as_object_mut() {
+                        object.insert("state".to_string(), Value::String("active".to_string()));
+                        object.remove("result");
+                    }
+                    if util::write_json(&task_file, &value, util::DEFAULT_MODE).is_ok() {
+                        if let Ok(result) = evaluator_call(
+                            &[
+                                "dod".to_string(),
+                                "check".to_string(),
+                                "--json".to_string(),
+                                "--task".to_string(),
+                                record.task_id.clone(),
+                            ],
+                            "dod-check-reopened",
+                        ) {
+                            match serde_json::from_str::<Value>(&result.stdout) {
+                                Ok(value) => {
+                                    record.items = parse_items(&value);
+                                    record.reopened_for_dod = true;
+                                }
+                                Err(error) => {
+                                    record.error = format!(
+                                        "reopened dod check printed no JSON ({error}): {}",
+                                        util::one_line(&result.stderr, 200)
+                                    );
+                                }
                             }
                         }
                     }

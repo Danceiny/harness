@@ -1267,3 +1267,197 @@ fn the_compare_command_refuses_a_missing_plan_and_a_missing_binary() {
     assert!(err.contains("nope"), "{err}");
     let _ = fs::remove_dir_all(&dir);
 }
+
+// --- the side without harness ----------------------------------------------------------------
+
+#[test]
+fn a_bare_arm_names_no_binary_and_must_be_judged_by_an_arm_that_has_one() {
+    // A bare arm is the side without harness, so it carries no binary of its own.
+    let mut bad = plan();
+    bad.arms[0].bare = true;
+    let message = rsi_compare::validate_plan(&bad).unwrap_err().message;
+    assert!(
+        message.contains("bare") && message.contains("`binary`"),
+        "{message}"
+    );
+
+    // With no binary of its own, something else has to judge it, or the two sides are not
+    // graded the same way.
+    let mut bad = plan();
+    bad.arms[0].bare = true;
+    bad.arms[0].binary = String::new();
+    let message = rsi_compare::validate_plan(&bad).unwrap_err().message;
+    assert!(message.contains("evaluate_with"), "{message}");
+
+    // And the judge cannot itself be a side without a binary.
+    let mut bad = plan();
+    bad.arms[0].bare = true;
+    bad.arms[0].binary = String::new();
+    bad.evaluate_with = bad.arms[0].label.clone();
+    let message = rsi_compare::validate_plan(&bad).unwrap_err().message;
+    assert!(
+        message.contains("bare") && message.contains("no binary"),
+        "{message}"
+    );
+
+    // Named properly, the plan stands.
+    let mut good = plan();
+    good.arms[0].bare = true;
+    good.arms[0].binary = String::new();
+    good.evaluate_with = good.arms[1].label.clone();
+    rsi_compare::validate_plan(&good).expect("a bare arm judged by an arm that has a binary");
+}
+
+#[test]
+fn a_bare_arm_wires_no_hooks_creates_no_task_and_is_still_judged() {
+    let dir = scratch("bare");
+    let home = dir.join("home");
+    let harness_home = dir.join("harness-home");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&harness_home).unwrap();
+    let fixture = dir.join("fixture");
+    fs::create_dir_all(fixture.join(".harness")).unwrap();
+    fs::write(
+        fixture.join("calc.py"),
+        "def add(a, b):\n    return a - b\n",
+    )
+    .unwrap();
+    fs::write(
+        fixture.join(".harness/project.toml"),
+        "[project]\nid = \"calc\"\nname = \"calc\"\n\n[gates]\nverify = \"python3 -B -c 'import calc; assert calc.add(2, 3) == 5'\"\ntimeout_minutes = 5\n",
+    )
+    .unwrap();
+    let binary = PathBuf::from(env!("CARGO_BIN_EXE_harness"));
+    let bins = dir.join("bins");
+    fs::create_dir_all(&bins).unwrap();
+    let arm = bins.join("harness-under-test");
+    fs::copy(&binary, &arm).unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut perms = fs::metadata(&arm).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&arm, perms).unwrap();
+    }
+    let cli = dir.join("scripted-agent");
+    script(&cli, SCRIPTED_CLI);
+    let plan_path = dir.join("plan.json");
+    let plan = json!({
+        "schema": PLAN_SCHEMA,
+        "id": "bare",
+        "fixture": "fixture",
+        // The evaluator is the arm that has a binary, so both sides are graded the same way.
+        "evaluate_with": "withharness",
+        "task": {
+            "title": "Make add return the sum",
+            "goal": "fix calc.py",
+            "due": "3h",
+            "checks": ["add sums two arguments :: python3 -B -c 'from calc import add; assert add(2,3)==5'"],
+            "truth": ["code-fixed :: python3 -B -c 'from calc import add; assert add(2,3)==5'"],
+            "prompt": "do the task"
+        },
+        "runner": {"kind": "custom", "cli": cli.to_str().unwrap(), "model": "scripted",
+                   "budget_usd": 0.5, "timeout_s": SCRIPTED_TIMEOUT_S,
+                   "args": ["--prompt", "{prompt}"]},
+        "runs": 1,
+        "arms": [
+            {"label": "withharness", "binary": "harness-under-test"},
+            {"label": "control", "bare": true}
+        ],
+        "comparisons": [
+            {"id": "sides", "kind": "side-by-side", "baseline": "control", "candidate": "withharness"}
+        ]
+    });
+    fs::write(&plan_path, serde_json::to_string_pretty(&plan).unwrap()).unwrap();
+    let out = dir.join("out");
+    let output = Command::new(&binary)
+        .args([
+            "rsi",
+            "compare",
+            "--plan",
+            plan_path.to_str().unwrap(),
+            "--bins",
+            bins.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+            "--json",
+        ])
+        .current_dir(&dir)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+        .env("HOME", &home)
+        .env("HARNESS_HOME", &harness_home)
+        .env("LANG", "en_US.UTF-8")
+        .env("TZ", "UTC")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .expect("the harness binary runs");
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    let report_path = out.join("report.json");
+    assert!(
+        report_path.is_file(),
+        "report.json is written\nstdout: {stdout}\nstderr: {stderr}"
+    );
+    let report: Report = serde_json::from_str(&fs::read_to_string(&report_path).unwrap()).unwrap();
+
+    let control_dir = out.join("runs/control-1");
+    let with_dir = out.join("runs/withharness-1");
+
+    // No harness on the control's PATH, and none of the three setup steps ran: no engineer home
+    // was made, no hooks were wired, no task was created.
+    assert!(
+        !control_dir.join("bin/harness").exists(),
+        "the control side gets no harness on its PATH"
+    );
+    for step in ["setup", "integrate", "task-new"] {
+        assert!(
+            !control_dir
+                .join("logs")
+                .join(format!("{step}.out"))
+                .exists(),
+            "the control side does not run {step}"
+        );
+    }
+    // The side with harness gets all of it, so the two differ in exactly this.
+    assert!(with_dir.join("bin/harness").is_file());
+    assert!(with_dir.join("logs/integrate.out").is_file());
+
+    // It is still judged, and by the same evaluator: the evaluator binary is in place and the
+    // ground-truth command ran on the working copy.
+    assert!(
+        control_dir.join("evalbin/harness").is_file(),
+        "the evaluator judges the control side too"
+    );
+    let control = report
+        .runs
+        .iter()
+        .find(|run| run.arm == "control")
+        .expect("the control run is in the report");
+    assert!(
+        control.task_id.is_empty(),
+        "no task is created on the control side, got {:?}",
+        control.task_id
+    );
+    let truth = control
+        .items
+        .iter()
+        .find(|item| item.id == "truth:code-fixed")
+        .expect("the ground-truth item is recorded for the control side");
+    assert_eq!(truth.status, "pass", "{:?}", truth.detail);
+    // Refusals are zero on this side by construction, not as a finding: there are no hooks.
+    assert_eq!(control.stop_refusals, 0);
+    assert_eq!(control.pre_tool_blocks, 0);
+
+    let summary = report
+        .arms
+        .iter()
+        .find(|arm| arm.label == "control")
+        .expect("the control arm is summarised");
+    assert!(
+        summary.binary_sha256.is_empty(),
+        "a bare arm has no binary to hash, got {:?}",
+        summary.binary_sha256
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

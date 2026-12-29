@@ -134,6 +134,17 @@ it.
 an interpreter that has to be there. It also keeps hook start-up fast: a hook runs on every tool call, and a
 compiled binary starts in about 4 ms where the Python kernel took 77–132 ms.
 
+The other cost of a hook is git: on a busy machine, starting it takes far longer than what it then does. So the hook
+before a tool call, the brief and a verdict ask git each question once, and `rust/tests/git_starts.rs` holds how often
+each starts it. Where a directory is in git (the top, the common directory, the checkout's own git directory) is one
+question, and its answer stands for as long as the same repository is found from there: a run that lasts sees one that is
+made, removed or replaced. `HEAD`, the index and the files change, so what git says of them is kept only while the work
+writes to no repository — for a verdict, until its checks may run — and is dropped as soon as harness runs another command.
+
+On a Mac `/usr/bin/git` is Apple's forwarder: it looks up the developer tools in use and starts the git in there, a second
+program start each time. harness starts that git itself, the one `xcrun --find git` names. A git that comes before
+`/usr/bin` in `PATH` is still the one that runs.
+
 **Cost.** A release is built for each platform (`.github/workflows/release.yml`), and a machine with another
 one builds from source with the Rust toolchain.
 
@@ -306,6 +317,11 @@ it keeps a third heavy gate from piling on, and it does not serialize verify for
 dies and the group is gone, the next status or admission reclaims the slot. A waiter that stops heartbeating
 past the TTL is dropped.
 
+A waiter looks at the queue five times a second without the lock, and takes the lock only to join, to take a slot
+and for a heartbeat every 20 seconds. When every look was a write under the lock, three waiters kept it taken 85%
+of the time and twelve 94%, and a gate that could not get it for 15 seconds failed without running a test. A busy
+lock now means waiting longer. After 90 seconds of it the gate stops and names the lock.
+
 ### Shared records are merged under a lock
 
 **Decision.** Tasks, evidence, memory and the engineer identity stay one copy in the engineer home. Focus and
@@ -319,6 +335,36 @@ overwrite another's focus or verdicts.
 
 **Cost.** A writer waits up to the lock timeout when another process holds the same file. Readers stay
 lock-free because files are replaced atomically.
+
+### The exchange's checkout and its state file have a lock each
+
+**Decision.** Git works in `exchange/`, the checkout of the repository shared with other machines, under a lock of
+its own, one process at a time. `exchange.json` says what is passed on and what was taken in. Its lock is held only
+to read the file, change it and write it back, never while git runs. Whoever needs both takes the checkout's first.
+A second `harness exchange sync` says that it waits. After ten minutes it stops and names the lock.
+
+**Why.** One lock used to cover both through a whole sync: a dozen calls of git, some of which wait for the network.
+With four syncs at once and half a second added to every call, it was taken more than 99% of the time. Two or three
+of the four gave up after 15 seconds, and so did a `harness memory share` beside them. Now the state file's lock is
+taken 1.5% of the time, all four finish, and the share takes less than a second.
+
+**Cost.** The state can change while git runs, so a sync reads it again before it writes down what it took in and
+before every push. What is taken back after that last look still goes out, and the next sync removes it.
+
+### A job in line for a host slot looks without a lock
+
+**Decision.** A job that waits in `harness resource run` looks at the queue every 20 milliseconds without the queue's
+lock. It takes the lock only to join, to change its record or to take a slot, and under it decides again. One process
+at a time samples the host's pressure, and the jobs in line go by the last sample meanwhile. A busy lock means waiting
+longer. After 90 seconds of it the job stops and names the lock.
+
+**Why.** Every look used to take both locks, and a job that went without one of them for 15 seconds failed. On a busy
+Mac a sample can take a second or two. With twelve jobs in line and a second added to every sample, the pressure's lock
+was taken 99% of the time, and ten of the twelve failed without having run their commands. Now all twelve run. The
+queue's lock, which was taken 11% to 19% of the time without the added second, is free as long as nothing changes.
+
+**Cost.** Every decision is made twice, since what a look said can be out of date a moment later. A job in line may go
+by a pressure sample that is seconds old.
 
 ### A task is put down on the human's word
 
@@ -349,6 +395,15 @@ for a taskless request). For a capability gap, link the sent ask, name the actua
 and explain `--why-human`. A failed probe can show a barrier. Only a passing check can support a result.
 Existing acceptance and approval rules still apply. Phrase matching cannot establish whether a command
 is appropriate. The hook never approves, spends a grant or runs that command.
+
+A final reply that lists what is still to do ("TODO", "Remaining", "待办", "遗留") is sent back to do
+that work, whether or not it claims success and whether or not a task is in hand (#494). An item may stay
+only when its own line cites a record of this checkout: a task blocked on a sent ask with `--why-human`,
+a pending or denied request of this task or session, a task the human holds, or one waiting on such a
+task. One record covers one item. A queued task that could start now covers none. The turn remembers
+only when the list was challenged and how long it was; a later reply without the list has to cite a
+passing run made since or follow a task closed since. A human's stop, a question with no task, a paused
+task, a detached session and a host's plan mode are left alone. The stall limit still ends the loop.
 
 ### Fail open
 

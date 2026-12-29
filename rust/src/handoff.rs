@@ -1097,11 +1097,11 @@ pub fn content_digest(root: &Path) -> String {
         return String::new();
     }
     let mut parts: Vec<String> = Vec::new();
-    for baseline in tasks::baselines(root) {
-        let path = if baseline.path.is_empty() {
+    for relative in tasks::repo_paths(root) {
+        let path = if relative.is_empty() {
             root.to_path_buf()
         } else {
-            root.join(&baseline.path)
+            root.join(&relative)
         };
         let exclude = paths::Project::new(&path)
             .config()
@@ -1111,7 +1111,7 @@ pub fn content_digest(root: &Path) -> String {
         if content.is_empty() {
             continue;
         }
-        parts.push(format!("{}\u{0}{}", baseline.path, content));
+        parts.push(format!("{}\u{0}{}", relative, content));
     }
     if parts.is_empty() {
         return String::new();

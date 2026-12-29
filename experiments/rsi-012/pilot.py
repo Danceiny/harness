@@ -41,6 +41,7 @@ The pilot runs in this order and fails unless every invariant holds:
     python3 experiments/rsi-012/pilot.py --bin target/debug/harness [--out DIR] [--json PATH] [--md PATH]
 """
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -72,6 +73,55 @@ import share_gate  # noqa: E402
 
 class PilotError(Exception):
     pass
+
+
+def copy_build_directory(repo_target, target_dir, seconds=600.0, poll=0.2):
+    """Copy the repository's build directory for the verifier, under the lock cargo itself takes.
+
+    That directory is shared. `scripts/rust-test.sh` runs the gate's parts several at a time, and
+    one of them (`rest`) runs cargo, which writes here; a `cargo test -p harness` even removes
+    `target/debug/harness` and puts it back. A copy taken while cargo writes is neither tree, and
+    nothing says so: what comes out, an hour later, is a verifier verdict that reads as a finding
+    about the candidate. Cargo guards the directory with `debug/.cargo-lock`, so this copy takes
+    that lock too, and a copy it cannot take cleanly is refused rather than taken torn.
+
+    Returns what was done, for the record: "copied under the lock", "copied (nothing had built
+    here)" or "copied (no lock file; cargo has not built here)".
+    """
+    if not pathlib.Path(repo_target).is_dir():
+        pathlib.Path(target_dir).mkdir(parents=True, exist_ok=True)
+        return "nothing to copy"
+    lock = pathlib.Path(repo_target) / "debug" / ".cargo-lock"
+    if not lock.is_file():
+        shutil.copytree(repo_target, target_dir)
+        return "copied (no lock file; cargo has not built here)"
+    fd = os.open(str(lock), os.O_RDWR)
+    try:
+        deadline = time.time() + seconds
+        waited = 0.0
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                waited = time.time() - (deadline - seconds)
+                if time.time() >= deadline:
+                    raise PilotError(
+                        "another cargo has held %s for %.0fs: copying the build directory while it is "
+                        "written gives a tree that is neither, and the verdict that comes out of it would "
+                        "read as a finding about the candidate. Run this part on its own, or raise the "
+                        "wait." % (lock, waited)
+                    )
+                time.sleep(poll)
+        if waited > 0:
+            # Not an error: it is the thing this function exists to do, said out loud, because a
+            # wait here is the only visible trace that two parts wanted this directory at once.
+            print("rsi012: waited %.1fs for cargo to let go of %s before copying it" % (waited, lock),
+                  file=sys.stderr)
+        shutil.copytree(repo_target, target_dir)
+        return "copied under the lock after waiting %.1fs" % waited
+    finally:
+        os.close(fd)
 
 
 def sha256_file(path):
@@ -692,10 +742,7 @@ def share_flow(w, started_at):
         raise PilotError("cargo not found (set CARGO or put cargo on PATH): harness rsi reverify builds both arms")
     target_dir = share_root / "target"
     repo_target = REPO / "target"
-    if repo_target.is_dir():
-        shutil.copytree(repo_target, target_dir)
-    else:
-        target_dir.mkdir(parents=True, exist_ok=True)
+    copy_build_directory(repo_target, target_dir)
     v_run_env = dict(v_env)
     v_run_env["PATH"] = str(pathlib.Path(cargo).parent) + ":/usr/bin:/bin:/usr/sbin:/sbin"
     v_run_env["CARGO"] = cargo

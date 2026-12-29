@@ -2719,8 +2719,11 @@ run = "echo built > build.stamp"
 
     #[test]
     fn a_declaration_that_the_machine_lacks_is_reported_by_doctor_and_the_brief() {
-        let scratch = TempDir::new("tools-doctor-").expect("a scratch directory");
-        let root = scratch.path().join("repo");
+        // `declare` journals, and a journal write goes to whatever `HARNESS_HOME` names. A bare
+        // `TempDir` leaves that pointing at whichever concurrent test holds one, so the record
+        // landed in a stranger's home, dated by the real clock. `Home` owns the variable instead.
+        let scratch = Home::new("tools-doctor-");
+        let root = scratch.dir.path().join("repo");
         std::fs::create_dir_all(&root).unwrap();
         declare(
             &root,

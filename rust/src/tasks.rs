@@ -3405,6 +3405,22 @@ pub fn dod_add_on(
     on: &[String],
     signer: &str,
 ) -> Result<Item> {
+    dod_add_from(task, "", text, command, when, on, signer)
+}
+
+pub fn dod_add_from(task: &mut Task, from: &str, text: &str, command: &str,
+    when: &[String], on: &[String], signer: &str) -> Result<Item> {
+    if !from.is_empty() {
+        if command.trim().is_empty() || crate::claims::proves_nothing(command) || !when.is_empty() {
+            bail!("--from requires an executable regression --check without --when");
+        }
+        let project = Project::new(Path::new(&task.root));
+        let messages = inbox::messages(&project);
+        if !messages.iter().any(|m| m.id == from && crate::correction::confirmed(m, &task.id))
+            || crate::correction::withdrawn(&messages, &task.id, from) {
+            bail!("{from} must be active feedback with a note on this task");
+        }
+    }
     let mut wanted = BTreeMap::new();
     for pair in on {
         let (key, value) = evidence::split_pair(pair)?;
@@ -3427,6 +3443,12 @@ pub fn dod_add_on(
         bail!("an item {signer} signs off is closed by their word, not by a run: drop --on, or drop --signer");
     }
     let mut item = add_item(task, text, command, when)?;
+    if !from.is_empty() {
+        let at = item_index(task, &item.id)?;
+        task.dod[at].rest.insert("correction_from".into(), Value::String(from.into()));
+        task.dod[at].text = format!("[{from}] {}", item.text);
+        item = task.dod[at].clone();
+    }
     if !wanted.is_empty() || !signer.is_empty() {
         let at = item_index(task, &item.id)?;
         task.dod[at].on = wanted;
@@ -3570,12 +3592,12 @@ fn item_index(task: &Task, item_id: &str) -> Result<usize> {
 
 /// Why HEAD is on no remote branch, and the command that puts it there.
 fn how_to_push(root: &Path) -> String {
-    let (code, branch, _) = util::git(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    let (code, branch, _) = util::git_ask(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]);
     if code != 0 || branch.is_empty() {
         return "HEAD is not on any remote branch, and not on a branch: check one out, then push it"
             .to_string();
     }
-    let (upstream, _, _) = util::git(
+    let (upstream, _, _) = util::git_ask(
         root,
         &[
             "rev-parse",
@@ -3587,7 +3609,7 @@ fn how_to_push(root: &Path) -> String {
     if upstream == 0 {
         return "HEAD is not on any remote branch: `git push`".to_string();
     }
-    let (_code, remotes, _) = util::git(root, &["remote"]);
+    let (_code, remotes, _) = util::git_ask(root, &["remote"]);
     let names: Vec<&str> = remotes.split_whitespace().collect();
     let remote = if names.contains(&"origin") {
         "origin"
@@ -3611,6 +3633,9 @@ pub fn dod_remove(task: &mut Task, item_id: &str, why: &str) -> Result<Gone> {
         .is_some_and(|r| !r.producer.is_empty() && Path::new(&r.file).exists())
     {
         bail!("withdraw the output from the delivery location before removing its review");
+    }
+    if crate::correction::protects(task, &task.dod[at]) {
+        bail!("a confirmed regression needs a direct human withdrawal before it can be removed or waived");
     }
     signer_speaking(&task.dod[at], &task.id, "take it off the list")?;
     let item = task.dod.remove(at);
@@ -3708,6 +3733,9 @@ pub fn dod_waive_with(
     }
     let compensate = util::one_line(compensate, 240);
     let at = item_index(task, item_id)?;
+    if crate::correction::protects(task, &task.dod[at]) {
+        bail!("a confirmed regression needs a direct human withdrawal before it can be removed or waived");
+    }
     signer_speaking(&task.dod[at], &task.id, "waive it")?;
     let renewal = renewal_of(&task.dod[at], &waived_until, why, said, moment)?;
     let item = &mut task.dod[at];
@@ -4690,8 +4718,9 @@ pub fn baselines(root: &Path) -> Vec<Baseline> {
         .collect()
 }
 
-/// The repositories [`baselines`] records, by their path below the root ("" is the root itself).
-fn repo_paths(root: &Path) -> Vec<String> {
+/// The repositories [`baselines`] records, by their path below the root ("" is the root itself). Enough where nothing
+/// more is asked of them: a baseline starts git three times.
+pub(crate) fn repo_paths(root: &Path) -> Vec<String> {
     let mut out = Vec::new();
     if is_repo_root(root) {
         out.push(String::new());
@@ -4755,7 +4784,7 @@ fn is_repo_root(path: &Path) -> bool {
 }
 
 fn baseline_record(repo: &Path, relative: &str) -> Baseline {
-    let (code, tree, _) = util::git(repo, &["rev-parse", "HEAD^{tree}"]);
+    let (code, tree, _) = util::git_ask(repo, &["rev-parse", "HEAD^{tree}"]);
     Baseline {
         path: relative.to_string(),
         place: paths::place(repo),
@@ -4790,14 +4819,14 @@ pub fn change_base(repo: &Path, task: &Task) -> String {
         .map(|record| record.head.clone())
         .filter(|head| !head.is_empty())
         .unwrap_or_else(|| task.base.clone());
-    if start.is_empty() || branch_point.is_empty() {
+    if start.is_empty() || branch_point.is_empty() || start == branch_point {
         return if start.is_empty() {
             branch_point
         } else {
             start
         };
     }
-    let (older, _, _) = util::git(
+    let (older, _, _) = util::git_ask(
         repo,
         &["merge-base", "--is-ancestor", &start, &branch_point],
     );
@@ -5014,31 +5043,19 @@ struct Evaluation<'a> {
 
 impl<'a> Evaluation<'a> {
     fn new(root: &'a Path, task: &'a Task, run: bool) -> Result<Self> {
-        let found_now = baselines(root);
-        let fresh = task.baselines.is_empty();
-        let mut records = if fresh {
-            Vec::new()
-        } else {
-            task.baselines.clone()
-        };
+        let mut records = task.baselines.clone();
         let mut appeared: Vec<String> = Vec::new();
-        for found in found_now {
-            if !fresh && records.iter().any(|record| record.path == found.path) {
-                continue;
+        if records.is_empty() {
+            records = baselines(root);
+        } else {
+            for path in repo_paths(root) {
+                if !records.iter().any(|record| record.path == path) {
+                    // Under the root now, not there when the task began: with no baseline to measure from,
+                    // everything in it is this task's work.
+                    appeared.push(path.clone());
+                    records.push(Baseline { path, ..Baseline::default() });
+                }
             }
-            if !fresh {
-                // Under the root now, not there when the task began: with no baseline to measure from,
-                // everything in it is this task's work.
-                appeared.push(found.path.clone());
-            }
-            records.push(Baseline {
-                path: found.path,
-                place: found.place,
-                head: if fresh { found.head } else { String::new() },
-                tree: if fresh { found.tree } else { String::new() },
-                branch: found.branch,
-                rest: found.rest,
-            });
         }
         let mut repos = Vec::new();
         let mut content = String::new();
@@ -5051,7 +5068,7 @@ impl<'a> Evaluation<'a> {
                 .unwrap_or_default();
             let content_id = util::git_content_id(&path, &exclude);
             // Left its baseline: the tree changed (committed or not), or its HEAD moved.
-            let moved = util::git_head(&path) != record.head || content_id != record.tree;
+            let moved = content_id != record.tree || util::git_head(&path) != record.head;
             let repo_inputs = inputs_of(&path);
             repos.push(RepoState {
                 rel: record.path.clone(),
@@ -6569,6 +6586,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 .collect()
         })
         .unwrap_or_default();
+    let reading = util::Reading::begin();
     let mut ev = Evaluation::new(root, task, run)?;
     let mut results = Vec::new();
 
@@ -6798,6 +6816,8 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     let changed = ev.changed();
     let others = all_tasks().unwrap_or_default();
     results.extend(crate::fundamentals::results(task, &changed, &others, &cfg.core.path, crate::position::current()));
+    // From here on a check may wait for its turn, run, and write to any of the repositories.
+    let _reading = (!run).then_some(reading);
 
     // verify, committed and pushed are per repository: one pass per repository that left its
     // baseline, one untouched note per repository that did not. Outside any repository, what the
@@ -7049,7 +7069,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 results.push(result(&item.id, &item.text, "task", "waived", &detail, ""));
             }
         } else if !item.check.is_empty() {
-            if !ev.applies(&item.when) {
+            let correction = crate::correction::origin(item).is_some();
+            if correction && !crate::correction::protects(task, item) {
+                results.push(result(&item.id, &item.text, "task", "skip", "human withdrew this correction", ""));
+            } else if !ev.applies(&item.when) {
                 results.push(result(
                     &item.id,
                     &item.text,
@@ -7060,7 +7083,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 ));
             } else {
                 let minutes = cfg.gates.timeout_minutes as f64;
-                results.push(ev.command(
+                let mut checked = ev.command(
                     &project,
                     &item.id,
                     &item.text,
@@ -7068,8 +7091,15 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     &item.check,
                     Some(minutes),
                     false,
-                    false,
-                )?);
+                    correction && ev.run,
+                )?;
+                if correction && !ev.run && checked.status == "pass"
+                    && !crate::correction::latest(&project, &task.id, &item.check, &checked.evidence)
+                {
+                    checked = result(&item.id, &item.text, "task", "fail",
+                        "run this task's regression check again", "");
+                }
+                results.push(checked);
             }
         } else if item
             .review
@@ -7611,7 +7641,7 @@ fn gate_verdict(root: &Path, task: Option<&Task>, whole: bool, run: bool) -> Res
 /// Whether `branch` of `remote` holds `commit` already, going by the last fetch.
 pub fn on_remote(root: &Path, remote: &str, branch: &str, commit: &str) -> bool {
     let tracked = format!("refs/remotes/{remote}/{branch}");
-    util::git(root, &["merge-base", "--is-ancestor", commit, &tracked]).0 == 0
+    util::git_ask(root, &["merge-base", "--is-ancestor", commit, &tracked]).0 == 0
 }
 
 /// The commit a push of `source` would put on a protected branch, when it may go there: checked out here
@@ -7630,7 +7660,7 @@ pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> R
     if gate.is_none() && !project.initialized() && contract::dispute(&project).is_empty() {
         return Ok(None);
     }
-    let (code, commit, _) = util::git(root, &["rev-parse", "-q", "--verify", &format!("{source}^{{commit}}")]);
+    let (code, commit, _) = util::git_ask(root, &["rev-parse", "-q", "--verify", &format!("{source}^{{commit}}")]);
     if code != 0 {
         bail!("harness cannot read which commit `{source}` is: write it out");
     }
@@ -7654,8 +7684,8 @@ pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> R
         bail!("{}: a verification of these files says nothing about {short}. Commit or remove them", clean.detail);
     }
     let tracked = format!("refs/remotes/{remote}/{branch}");
-    if util::git(root, &["rev-parse", "-q", "--verify", &tracked]).0 == 0
-        && util::git(root, &["merge-base", "--is-ancestor", &tracked, &commit]).0 != 0
+    if util::git_ask(root, &["rev-parse", "-q", "--verify", &tracked]).0 == 0
+        && util::git_ask(root, &["merge-base", "--is-ancestor", &tracked, &commit]).0 != 0
     {
         bail!("{branch} on {remote} has commits {short} does not: merge {remote}/{branch}, then verify the result");
     }
@@ -7669,12 +7699,12 @@ pub fn pushable(directory: &Path, remote: &str, branch: &str, source: &str) -> R
 
 /// The branch of `origin` a project publishes to: the remote's default, else `main` or `master`.
 fn published_branch(root: &Path) -> String {
-    let (code, default, _) = util::git(root, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
+    let (code, default, _) = util::git_ask(root, &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"]);
     if let Some(branch) = default.strip_prefix("origin/").filter(|_| code == 0) {
         return branch.to_string();
     }
-    let master = util::git(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/master"]).0 == 0;
-    let main = util::git(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/main"]).0 == 0;
+    let master = util::git_ask(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/master"]).0 == 0;
+    let main = util::git_ask(root, &["rev-parse", "-q", "--verify", "refs/remotes/origin/main"]).0 == 0;
     if master && !main { "master" } else { "main" }.to_string()
 }
 
@@ -8285,6 +8315,43 @@ mod tests {
                     results.iter().map(|r| &r.id).collect::<Vec<_>>()
                 )
             })
+    }
+
+    /// A verdict that may run checks can wait for a place in the queue, or for another process that runs the same
+    /// one. The repository changes meanwhile, so what git said before that is not said again: here, which files
+    /// changed, which the risk levels go by.
+    #[test]
+    fn a_verdict_asks_git_once_and_again_when_it_may_have_waited_for_a_check() {
+        let (home, root) = sandbox("task-asks-");
+        add_contract(&root, "\n[risk.low]\npath = [\"docs/**\"]\nrun = \"true\"\n");
+        let task = new_task(&root, "Ask once", NewTask::default());
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        evaluate(&root, &task, true).unwrap(); // from here on the gate is remembered: nothing runs below
+        let repeated = |run| {
+            let mut asked = testutil::asked_of_git(home.env(), &root, || drop(evaluate(&root, &task, run).unwrap()));
+            let all = asked.len();
+            asked.sort();
+            asked.dedup();
+            all - asked.len()
+        };
+        assert_eq!(repeated(false), 0);
+        assert!(repeated(true) > 0);
+    }
+
+    #[test]
+    fn a_check_that_commits_is_on_record_with_the_commit_it_made() {
+        for held in [false, true] {
+            let (_home, root) = sandbox("task-commits-");
+            let commits = "it commits :: git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m x";
+            let task = new_task(&root, "It commits", NewTask { checks: lines(&[commits]), ..NewTask::default() });
+            let before = util::git_head(&root);
+            let reading = held.then(util::Reading::begin);
+            let results = evaluate(&root, &task, true).unwrap();
+            drop(reading);
+            let ran = evidence::load(&Project::new(&root), &verdicts(&results, "D1").evidence).unwrap();
+            assert_ne!(ran.head, before, "with a reading around it: {held}");
+            assert_eq!(ran.head, util::git_head(&root));
+        }
     }
 
     // --- ids and creation ----------------------------------------------------------------------

@@ -32,7 +32,7 @@ Agent 宣布的每个结果，读的人都能打开背后的运行记录。这�
 | 提交 | 存在于任务的某个仓库 |
 
 - 第一条没有支撑的消息会被退回，并说明每条断言的问题。同一段工作里再出现，只在日志里记 `claims.unsupported`。人发来新消息，就重新算起。
-- 「完成了，除了……」同样退回一次。遗留事项要写成阻塞、另建任务，否则就去掉完成断言。
+- 列出还没做完的事项（「TODO」「Remaining」「遗留」）会被退回，直到做完，或每一项都引用了表明只能由别人推进的记录（#494）。它和断言不同，会在通常的停止上限内持续拦住。
 - 手头没有任务却宣布结果，退回一次，并提示用 `harness task new`。同一会话刚执行过 `harness done` 的，汇报直接放行，因为背后的记录刚核对过。
 
 ### 目标方案
@@ -68,6 +68,7 @@ Agent 宣布的每个结果，读的人都能打开背后的运行记录。这�
 | 识别断言 | [claims.rs](../../rust/src/claims.rs) | `SAYS`、`GUARDS`、`claims`、`sentences` |
 | 核对引用 | [claims.rs](../../rust/src/claims.rs) | `problems`、`stale`、`altered`、`has_commit` |
 | 遗留事项，以及没有任务的情况 | [claims.rs](../../rust/src/claims.rs) | `leftovers`、`problems_in_project` |
+| 把未完成事项退回去做 | [todos.rs](../../rust/src/hooks/todos.rs) | `challenge`、`unsettled` |
 | 退回和计数 | [hooks.rs](../../rust/src/hooks.rs) | `claims_blocks`、`claims.unsupported`、`claims.leftovers`、`claims.no_task` |
 | 运行记录是否被改过 | [seal.rs](../../rust/src/seal.rs) | `standing` |
 

@@ -428,7 +428,7 @@ harness 第一次看到一个仓库时会接受它找到的内容：没有更早
 
 另外两种结束回合的方式同样会被拒绝：
 
-- **「完成了，只是……」**——断言同时列出尚未完成的内容（「遗留」「remaining」「pending」「follow-up」「TODO left」，在标签下或作为列表项）。未完成的内容必须结构化：用 `harness task block --reason "…" --need "…" --ask <id>` 阻塞任务（需要别人行动时先用 `harness ask add` 和 `harness ask send`），用 `harness task new` 建一个自己的任务，或者不要做完成断言。
+- **列出未完成的事项**——标签下的未完成事项（「TODO」「遗留」「待办」「remaining」「pending」「follow-up」），或伴随断言的列表项。模型会被退回去做完，受通常的停止上限约束。事项只有在同一行引用阻塞任务（先 `harness ask add` 和 `harness ask send`，再 `harness task block --reason "…" --need "…" --why-human "…" --ask <id>`）或待批的授权请求时才能留下。
 - **手里没有任务**——在已初始化的仓库里，一个从未创建任务（例如 harness 在会话中途安装）的会话在声称结果后停止会被拒绝一次，并指引它使用 `harness task new`。刚刚用 `harness done` 关闭任务的会话是在报告一条已验证的记录，可以通过。
 
 人的消息同样如此：`harness inbox triage M-n --kind task` 必须点名消息变成的任务（`--task <id>`，或 `harness task new … --from M-n`）。没有时被拒绝（退出 1），消息保持未处理；没有关联任务的旧 `task` 记录同样保持未处理，并会卡住停止。

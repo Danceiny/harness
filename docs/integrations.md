@@ -101,9 +101,18 @@ On hosts that forward prompt hook output, some Chinese and English challenges (s
 ask the agent to check the premise, explain the evidence and impact, and fix and verify mistakes within
 the existing authorization. A question grants no permission. Block quotes and fenced examples are skipped.
 
-When the agent records confirmed feedback for the active task with `--kind feedback --scope task --note`,
-subsequent prompts and briefs include a short excerpt of the latest task note. A later change, decision
-or stop triaged for that task retires the reminder. Ordinary questions need no feedback note.
+After triaging a confirmed correction with `--kind feedback --scope task --note`, the agent can bind
+a regression check with `harness dod add "Keep existing rows" --from M-1 --check "go test ./store"`.
+Choose a check that actually fails on the unwanted behavior. The note is never executed. The agent
+chooses the check separately, under the same authorization as any other task check.
+
+The three latest active notes appear in prompts and briefs. A proposal, question, or change of label
+cannot retire one. To withdraw a correction, send a standalone message such as `withdraw M-1` or
+`撤销 M-1` and have it triaged as a decision or change on the same task. The linked check then skips.
+Each explicit acceptance run repeats active regression checks. The stop hook reads receipts without
+running commands. Where the host forwards the final reply, a verification claim on a corrected task
+needs a passing run from that task on the same line. For bound checks cite the latest passing receipt
+for each command. This does not establish that a chosen test covers the requirement.
 
 A hook written at user or local scope starts the binary that wrote it, by absolute path, never whichever
 `harness` comes first on a PATH: the agent tool's PATH is often not your shell's. The skill a tool gets is a

@@ -134,8 +134,12 @@ fn open_lock(slot: &Path) -> Result<File> {
 }
 
 fn try_lock(file: &File) -> Result<bool> {
+    lock_now(file, libc::LOCK_EX)
+}
+
+fn lock_now(file: &File, kind: libc::c_int) -> Result<bool> {
     // SAFETY: file owns a valid descriptor for the duration of this call.
-    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+    if unsafe { libc::flock(file.as_raw_fd(), kind | libc::LOCK_NB) } == 0 {
         return Ok(true);
     }
     let err = io::Error::last_os_error();
@@ -152,9 +156,10 @@ fn unlock(file: &File) {
     }
 }
 
-/// Whether another holder owns the slot; a surplus lock this call took is released at once.
+/// Whether another holder owns the slot; the lock this call took to find out is released at once. It is a
+/// shared one: the jobs in line all ask at any time, and must not take each other for a holder.
 fn slot_busy(file: &File) -> Result<bool> {
-    if try_lock(file)? {
+    if lock_now(file, libc::LOCK_SH)? {
         unlock(file);
         Ok(false)
     } else {
@@ -178,6 +183,9 @@ struct Config {
     /// How long a heavy waiter lets pressure hold it before it is admitted anyway (bounded wait).
     pressure_hold_ms: u64,
     pressure: PressureConfig,
+    /// How long a waiter that has to write to the queue may be refused its lock before it gives up. A prune
+    /// keeps the lock while it deletes, everybody else for a moment.
+    patience: Duration,
 }
 
 fn env_u64(key: &str, default: u64) -> u64 {
@@ -232,6 +240,7 @@ fn config(adaptive: bool) -> Result<Config> {
             cooldown_ms: env_u64("HARNESS_RESOURCE_PRESSURE_COOLDOWN_MS", 2000),
             samples: env_u64("HARNESS_RESOURCE_PRESSURE_SAMPLES", 2).clamp(1, 10),
         },
+        patience: Duration::from_secs(90),
     })
 }
 
@@ -826,21 +835,32 @@ fn public_pressure(state: &Value, cfg: &PressureConfig) -> Value {
 
 /// `ok`, `elevated` or `critical`, as `harness resource status` shows it.
 pub(crate) fn pressure_level() -> Result<String> {
-    let state = observe_pressure(&root()?, &config(false)?.pressure)?;
+    let state = observe_pressure(&root()?, &config(false)?.pressure, util::LOCK_TIMEOUT)?;
     Ok(state["level"].as_str().unwrap_or("ok").to_string())
 }
 
 /// Sample pressure, apply hysteresis and persist the state. Missing data reads as `ok`.
-fn observe_pressure(root: &Path, cfg: &PressureConfig) -> Result<Value> {
+///
+/// One process samples for all, and on a busy machine that takes longer than a sample stays fresh. Another
+/// one waits up to `patience` for it, then goes by the state recorded last.
+fn observe_pressure(root: &Path, cfg: &PressureConfig, patience: Duration) -> Result<Value> {
     let path = pressure_path(root);
+    let recorded = util::read_json(&path).ok().flatten();
     // Fast path: a fresh sample is already recorded; no lock, no subprocess.
-    if let Ok(Some(state)) = util::read_json(&path) {
+    if let Some(state) = &recorded {
         let last = state["sampled_at"].as_u64().unwrap_or(0);
         if last > 0 && epoch_ms().saturating_sub(last) < cfg.interval_ms {
-            return Ok(public_pressure(&state, cfg));
+            return Ok(public_pressure(state, cfg));
         }
     }
-    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    // The very first sample is waited for in any case: there is no other to go by.
+    let patience = match recorded {
+        Some(_) => patience,
+        None => util::LOCK_TIMEOUT,
+    };
+    let Some(_guard) = util::locked_within(&path, patience)? else {
+        return Ok(public_pressure(&recorded.unwrap_or(Value::Null), cfg));
+    };
     let mut state = util::read_json_or(
         &path,
         json!({
@@ -987,6 +1007,9 @@ fn parent_holds(active: &[(usize, String, Option<String>)], parent: &str) -> usi
         .count()
 }
 
+/// Between two looks at the queue.
+const LOOK: Duration = Duration::from_millis(20);
+
 struct WaiterMeta {
     priority: &'static str,
     parent: Option<String>,
@@ -995,8 +1018,142 @@ struct WaiterMeta {
     since_ms: u64,
 }
 
-/// Wait until this process may take a slot: it must be the best-ranked eligible waiter, a slot
-/// must actually be free, heavy admission must fit the pressure limit and the parent budget.
+/// The queue as one waiting job finds it.
+struct Turn {
+    now_ms: u64,
+    holders: Map<String, Value>,
+    waiters: Vec<Value>,
+    /// The file does not say so yet: a job in it is gone, or this one is new in it or has another ceiling.
+    dirty: bool,
+    /// The slot this job may take now: it is free, and nobody ahead of the job can use it.
+    slot: Option<usize>,
+}
+
+/// What `queue` says to this job. It must be the best-ranked eligible waiter, a slot must actually be free,
+/// heavy admission must fit the pressure limit and the parent budget.
+///
+/// This only reads, so a job may ask without the queue's lock. What it does then, it decides again under it.
+fn turn(
+    cfg: &Config,
+    queue: &Value,
+    candidates: &[(PathBuf, File)],
+    meta: &WaiterMeta,
+    current: Plan,
+    level: &str,
+) -> Result<Turn> {
+    let total = candidates.len();
+    let me = std::process::id();
+    let now = epoch_ms();
+    let mut dirty = false;
+    let mut holders = queue["holders"].as_object().cloned().unwrap_or_default();
+    let mut active: Vec<(usize, String, Option<String>)> = Vec::new();
+    for (index, (_, lock)) in candidates.iter().enumerate() {
+        let key = index.to_string();
+        if slot_busy(lock)? {
+            let entry = holders.get(&key);
+            let priority = entry
+                .and_then(|e| e["priority"].as_str())
+                .unwrap_or("normal")
+                .to_string();
+            let parent = entry.and_then(|e| e["parent"].as_str()).map(str::to_string);
+            active.push((index, priority, parent));
+        } else if holders.remove(&key).is_some() {
+            dirty = true;
+        }
+    }
+    // A record past `total` belongs to a job with a higher ceiling (an adaptive one). Only
+    // whoever looks at that slot's lock may drop it.
+    let mut waiters: Vec<Value> = queue["waiters"].as_array().cloned().unwrap_or_default();
+    let before = waiters.len();
+    waiters.retain(|waiter| {
+        let pid = waiter["pid"].as_u64().unwrap_or(0) as u32;
+        pid != 0 && (pid == me || pid_alive(pid))
+    });
+    if waiters.len() != before {
+        dirty = true;
+    }
+    match waiters
+        .iter_mut()
+        .find(|waiter| waiter["pid"].as_u64() == Some(me as u64))
+    {
+        Some(mine) => {
+            if mine["slots"].as_u64() != Some(current.slots as u64) {
+                mine["slots"] = json!(current.slots);
+                dirty = true;
+            }
+        }
+        None => {
+            waiters.push(json!({
+                "pid": me,
+                "priority": meta.priority,
+                "parent": meta.parent,
+                "task": meta.task,
+                "program": meta.program,
+                "since_ms": meta.since_ms,
+                "slots": current.slots,
+            }));
+            dirty = true;
+        }
+    }
+    let mut order: Vec<usize> = (0..waiters.len()).collect();
+    order.sort_by(|&a, &b| compare_waiters(&waiters[a], &waiters[b], now, cfg.aging_per_sec));
+    // Slots 0..cfg.slots are heavy slots; the `reserve` extra slots after them are for
+    // interactive jobs, which may also use any free heavy slot.
+    let heavy_holders = active
+        .iter()
+        .filter(|(_, priority, _)| priority != "interactive")
+        .count();
+    let free: Vec<usize> = (0..total)
+        .filter(|index| !active.iter().any(|(used, _, _)| used == index))
+        .collect();
+    let mut slot = None;
+    for index in order {
+        let waiter = &waiters[index];
+        let priority = waiter["priority"].as_str().unwrap_or("normal");
+        let slot_index = if priority == "interactive" {
+            free.first().copied()
+        } else {
+            // A heavy job only takes a heavy slot. Under pressure it waits until the
+            // bounded hold expires, and never beyond the non-pressure ceiling `slots`:
+            // the waiter's own, since an adaptive one may use fewer than this process.
+            let slots = waiter["slots"]
+                .as_u64()
+                .map_or(current.slots, |slots| slots as usize)
+                .min(cfg.slots);
+            let pressure_ok = heavy_holders < heavy_limit(cfg.slots, level).min(slots)
+                || (now.saturating_sub(waiter["since_ms"].as_u64().unwrap_or(now))
+                    >= cfg.pressure_hold_ms
+                    && heavy_holders < slots);
+            free.first()
+                .copied()
+                .filter(|index| pressure_ok && *index < slots)
+        };
+        let Some(slot_index) = slot_index else {
+            continue;
+        };
+        if priority != "interactive" {
+            if let Some(parent) = waiter["parent"].as_str() {
+                if parent_holds(&active, parent) >= cfg.parent_slots {
+                    continue;
+                }
+            }
+        }
+        // The first that is eligible takes it, whether that is this job or one ahead of it.
+        if waiter["pid"].as_u64() == Some(me as u64) {
+            slot = Some(slot_index);
+        }
+        break;
+    }
+    Ok(Turn {
+        now_ms: now,
+        holders,
+        waiters,
+        dirty,
+        slot,
+    })
+}
+
+/// Wait until this process may take a slot, and take it.
 ///
 /// `ceiling` is what the job may use at most. An adaptive job samples the host again while it waits
 /// and uses fewer heavy slots under load; the queue, pressure and parent rules apply on top of that.
@@ -1006,6 +1163,19 @@ fn acquire(
     meta: &WaiterMeta,
     ceiling: Plan,
     adaptive: bool,
+) -> Result<(PathBuf, File, u64, Plan)> {
+    acquire_at(cfg, root, meta, ceiling, adaptive, &mut std::thread::sleep)
+}
+
+/// [`acquire`] with the sleep between two looks at the queue handed to the caller. The loop sleeps in no
+/// other way, so a test that passes its own sees every look and needs no clock.
+fn acquire_at(
+    cfg: &Config,
+    root: &Path,
+    meta: &WaiterMeta,
+    ceiling: Plan,
+    adaptive: bool,
+    nap: &mut dyn FnMut(Duration),
 ) -> Result<(PathBuf, File, u64, Plan)> {
     let total = cfg.slots + cfg.reserve;
     let mut candidates: Vec<(PathBuf, File)> = Vec::with_capacity(total);
@@ -1023,154 +1193,83 @@ fn acquire(
         ceiling
     };
     let mut sampled = Instant::now();
+    let mut refused: Option<Instant> = None;
     loop {
         if adaptive && sampled.elapsed() >= Duration::from_millis(250) {
             current = sample_plan(ceiling);
             sampled = Instant::now();
         }
-        let pressure = observe_pressure(root, &cfg.pressure)?;
-        let level = pressure["level"].as_str().unwrap_or("ok").to_string();
+        let pressure = observe_pressure(root, &cfg.pressure, Duration::ZERO)?;
+        let level = pressure["level"].as_str().unwrap_or("ok");
+        // Look without the lock: the file is only ever replaced as a whole. A missing or unreadable one is
+        // for the step below, which makes it or says what is wrong with it.
+        let waiting = match util::read_json(&qpath) {
+            Ok(Some(queue)) => {
+                let at = turn(cfg, &queue, &candidates, meta, current, level)?;
+                !at.dirty && at.slot.is_none()
+            }
+            _ => false,
+        };
+        if waiting {
+            refused = None;
+            nap(LOOK);
+            continue;
+        }
+        let Some(guard) = util::locked_within(&qpath, Duration::ZERO)? else {
+            if refused.get_or_insert_with(Instant::now).elapsed() >= cfg.patience {
+                return Err(HarnessError::new(format!(
+                    "another harness process has kept {}.lock for {}s, so this job cannot take its turn",
+                    qpath.display(),
+                    cfg.patience.as_secs()
+                )));
+            }
+            nap(LOOK);
+            continue;
+        };
+        refused = None;
+        let mut queue = util::read_json_or(&qpath, blank_queue())?;
+        let mut at = turn(cfg, &queue, &candidates, meta, current, level)?;
         let mut granted: Option<(PathBuf, File, u64)> = None;
-        {
-            let _guard = util::locked(&qpath, util::LOCK_TIMEOUT)?;
-            let mut queue = util::read_json_or(&qpath, blank_queue())?;
-            let now = epoch_ms();
-            let mut dirty = false;
-            let mut holders = queue["holders"].as_object().cloned().unwrap_or_default();
-            let mut active: Vec<(usize, String, Option<String>)> = Vec::new();
-            for index in 0..total {
-                let key = index.to_string();
-                if slot_busy(&candidates[index].1)? {
-                    let entry = holders.get(&key);
-                    let priority = entry
-                        .and_then(|e| e["priority"].as_str())
-                        .unwrap_or("normal")
-                        .to_string();
-                    let parent = entry.and_then(|e| e["parent"].as_str()).map(str::to_string);
-                    active.push((index, priority, parent));
-                } else if holders.remove(&key).is_some() {
-                    dirty = true;
-                }
-            }
-            // A record past `total` belongs to a job with a higher ceiling (an adaptive one). Only
-            // whoever looks at that slot's lock may drop it.
-            let mut waiters: Vec<Value> = queue["waiters"].as_array().cloned().unwrap_or_default();
-            let before = waiters.len();
-            waiters.retain(|waiter| {
-                let pid = waiter["pid"].as_u64().unwrap_or(0) as u32;
-                pid != 0 && (pid == me || pid_alive(pid))
-            });
-            if waiters.len() != before {
-                dirty = true;
-            }
-            match waiters
-                .iter_mut()
-                .find(|waiter| waiter["pid"].as_u64() == Some(me as u64))
-            {
-                Some(mine) => {
-                    if mine["slots"].as_u64() != Some(current.slots as u64) {
-                        mine["slots"] = json!(current.slots);
-                        dirty = true;
-                    }
-                }
-                None => {
-                    waiters.push(json!({
+        if let Some(index) = at.slot {
+            if try_lock(&candidates[index].1)? {
+                let (slot_path, file) = candidates.swap_remove(index);
+                // Use the queue's arrival and decision timestamps for all consumers.
+                // A second timer would omit slot setup and count post-grant disk writes.
+                let waited_ms = at.now_ms.saturating_sub(meta.since_ms);
+                at.holders.insert(
+                    index.to_string(),
+                    json!({
                         "pid": me,
                         "priority": meta.priority,
                         "parent": meta.parent,
                         "task": meta.task,
-                        "program": meta.program,
                         "since_ms": meta.since_ms,
-                        "slots": current.slots,
-                    }));
-                    dirty = true;
-                }
-            }
-            let mut order: Vec<usize> = (0..waiters.len()).collect();
-            order.sort_by(|&a, &b| {
-                compare_waiters(&waiters[a], &waiters[b], now, cfg.aging_per_sec)
-            });
-            // Slots 0..cfg.slots are heavy slots; the `reserve` extra slots after them are for
-            // interactive jobs, which may also use any free heavy slot.
-            let heavy_holders = active
-                .iter()
-                .filter(|(_, priority, _)| priority != "interactive")
-                .count();
-            let free: Vec<usize> = (0..total)
-                .filter(|index| !active.iter().any(|(used, _, _)| used == index))
-                .collect();
-            for index in order {
-                let waiter = &waiters[index];
-                let priority = waiter["priority"].as_str().unwrap_or("normal");
-                let slot_index = if priority == "interactive" {
-                    free.first().copied()
-                } else {
-                    // A heavy job only takes a heavy slot. Under pressure it waits until the
-                    // bounded hold expires, and never beyond the non-pressure ceiling `slots`:
-                    // the waiter's own, since an adaptive one may use fewer than this process.
-                    let slots = waiter["slots"]
-                        .as_u64()
-                        .map_or(current.slots, |slots| slots as usize)
-                        .min(cfg.slots);
-                    let pressure_ok = heavy_holders < heavy_limit(cfg.slots, &level).min(slots)
-                        || (now.saturating_sub(waiter["since_ms"].as_u64().unwrap_or(now))
-                            >= cfg.pressure_hold_ms
-                            && heavy_holders < slots);
-                    free.first()
-                        .copied()
-                        .filter(|index| pressure_ok && *index < slots)
-                };
-                let Some(slot_index) = slot_index else {
-                    continue;
-                };
-                if priority != "interactive" {
-                    if let Some(parent) = waiter["parent"].as_str() {
-                        if parent_holds(&active, parent) >= cfg.parent_slots {
-                            continue;
-                        }
-                    }
-                }
-                if waiter["pid"].as_u64() != Some(me as u64) {
-                    break; // someone ahead of me is eligible and will take it
-                }
-                if try_lock(&candidates[slot_index].1)? {
-                    let (slot_path, file) = candidates.swap_remove(slot_index);
-                    // Use the queue's arrival and decision timestamps for all consumers.
-                    // A second timer would omit slot setup and count post-grant disk writes.
-                    let waited_ms = now.saturating_sub(waiter["since_ms"].as_u64().unwrap_or(now));
-                    holders.insert(
-                        slot_index.to_string(),
-                        json!({
-                            "pid": me,
-                            "priority": priority,
-                            "parent": waiter["parent"],
-                            "task": waiter["task"],
-                            "since_ms": waiter["since_ms"],
-                            "waited_ms": waited_ms,
-                        }),
-                    );
-                    waiters.retain(|entry| entry["pid"].as_u64() != Some(me as u64));
-                    granted = Some((slot_path, file, waited_ms));
-                    dirty = true;
-                }
-                break;
-            }
-            if dirty {
-                queue["holders"] = Value::Object(holders);
-                queue["waiters"] = Value::Array(waiters);
-                util::write_json(&qpath, &queue, 0o600)?;
+                        "waited_ms": waited_ms,
+                    }),
+                );
+                at.waiters
+                    .retain(|entry| entry["pid"].as_u64() != Some(me as u64));
+                granted = Some((slot_path, file, waited_ms));
+                at.dirty = true;
             }
         }
+        if at.dirty {
+            queue["holders"] = Value::Object(at.holders);
+            queue["waiters"] = Value::Array(at.waiters);
+            util::write_json(&qpath, &queue, 0o600)?;
+        }
+        drop(guard);
         if let Some((slot_path, file, waited_ms)) = granted {
             return Ok((slot_path, file, waited_ms, current));
         }
-        std::thread::sleep(Duration::from_millis(20));
+        nap(LOOK);
     }
 }
 
 fn queue_snapshot(root: &Path, cfg: &Config) -> Result<(Vec<Value>, Value)> {
     let path = queue_path(root);
-    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    // Only to tidy up: whoever keeps the lock does not keep the answer.
+    let tidy = util::locked_within(&path, Duration::ZERO)?;
     let mut queue = util::read_json_or(&path, blank_queue())?;
     let now = epoch_ms();
     let raw_waiters: Vec<Value> = queue["waiters"].as_array().cloned().unwrap_or_default();
@@ -1230,7 +1329,7 @@ fn queue_snapshot(root: &Path, cfg: &Config) -> Result<(Vec<Value>, Value)> {
         dirty = true;
         queue["holders"] = Value::Object(holders.clone());
     }
-    if dirty {
+    if dirty && tidy.is_some() {
         util::write_json(&path, &queue, 0o600)?;
     }
     Ok((display, Value::Object(holders)))
@@ -1460,7 +1559,7 @@ fn cmd_disk(args: &Args) -> Result<i32> {
 fn report(disk: Option<&Args>) -> Result<i32> {
     let root = root()?;
     let cfg = config(false)?;
-    let pressure = observe_pressure(&root, &cfg.pressure)?;
+    let pressure = observe_pressure(&root, &cfg.pressure, util::LOCK_TIMEOUT)?;
     let (waiters, holders) = queue_snapshot(&root, &cfg)?;
     let mut entries = Vec::new();
     for id in 0..64 {
@@ -1470,7 +1569,12 @@ fn report(disk: Option<&Args>) -> Result<i32> {
         }
         directory(&slot)?;
         let held = open_lock(&slot)?;
-        let busy = !try_lock(&held)?;
+        // A clean-up keeps jobs out of the slot. A status only asks, like the jobs in line.
+        let busy = if disk.is_some() {
+            !try_lock(&held)?
+        } else {
+            slot_busy(&held)?
+        };
         if let Some(args) = disk {
             for item in fs::read_dir(&slot)? {
                 let item = item?;
@@ -1590,7 +1694,7 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
                 "expected a local Cargo target and manifest",
             ));
         }
-        let tracked = Command::new("git")
+        let tracked = Command::new(util::git_program())
             .current_dir(&root)
             .args(["ls-files", "--", &path])
             .output()?;
@@ -1731,5 +1835,238 @@ mod adaptive_tests {
             plan(8, 0., 8, Plan { slots: 3, jobs: 1 }),
             Plan { slots: 3, jobs: 1 }
         );
+    }
+}
+
+/// The wait for a slot, look by look. Who has the slot or a lock is the test itself, through files of its own.
+#[cfg(test)]
+mod queue_tests {
+    use super::*;
+    use std::{io::Write, os::unix::fs::MetadataExt};
+
+    struct Line {
+        dir: util::TempDir,
+        cfg: Config,
+    }
+
+    /// Who has the slot. Dropped, it is free at once, even if another test is just starting a process, which
+    /// has a copy of every open file for a moment.
+    struct Holder(File);
+
+    impl Drop for Holder {
+        fn drop(&mut self) {
+            unlock(&self.0);
+        }
+    }
+
+    impl Line {
+        /// One slot, and who has it.
+        fn new(patience: Duration) -> (Line, Holder) {
+            let dir = util::TempDir::new("resource-line-").unwrap();
+            let slot = dir.path().join("0");
+            directory(&slot).unwrap();
+            let holder = open_lock(&slot).unwrap();
+            assert!(try_lock(&holder).unwrap());
+            let cfg = Config {
+                slots: 1,
+                parent_slots: 2,
+                reserve: 0,
+                aging_per_sec: 10.0,
+                pressure_hold_ms: 5000,
+                pressure: PressureConfig {
+                    interval_ms: 250,
+                    cooldown_ms: 2000,
+                    samples: 2,
+                },
+                patience,
+            };
+            let line = Line { dir, cfg };
+            // A day ahead: nobody here asks the host.
+            line.sampled(epoch_ms() + 86_400_000);
+            (line, Holder(holder))
+        }
+
+        fn sampled(&self, at: u64) {
+            let state = json!({"level": "ok", "sampled_at": at});
+            util::write_json(&pressure_path(self.dir.path()), &state, 0o600).unwrap();
+        }
+
+        fn lock(&self, path: fn(&Path) -> PathBuf) -> util::LockGuard {
+            util::locked(&path(self.dir.path()), Duration::ZERO).unwrap()
+        }
+
+        fn queue(&self) -> Value {
+            util::read_json(&queue_path(self.dir.path()))
+                .unwrap()
+                .unwrap()
+        }
+
+        /// Every write makes a new file of it.
+        fn version(&self) -> (u64, i64, i64) {
+            let meta = queue_path(self.dir.path()).metadata().unwrap();
+            (meta.ino(), meta.mtime(), meta.mtime_nsec())
+        }
+
+        fn wait(&self, nap: &mut dyn FnMut(Duration)) -> Result<(PathBuf, File, u64, Plan)> {
+            let meta = WaiterMeta {
+                priority: "normal",
+                parent: Some("P".to_string()),
+                task: "T".to_string(),
+                program: None,
+                since_ms: epoch_ms(),
+            };
+            let ceiling = Plan { slots: 1, jobs: 1 };
+            acquire_at(&self.cfg, self.dir.path(), &meta, ceiling, false, nap)
+        }
+    }
+
+    #[test]
+    fn a_job_in_line_looks_without_the_queues_lock_and_waits_when_it_is_taken() {
+        let (line, holder) = Line::new(Duration::from_secs(3600));
+        let asked = line.dir.path().join("queue.json.lock");
+        let (mut holder, mut lock, mut joined, mut looks) = (Some(holder), None, None, 0);
+        let (slot, _file, waited_ms, _) = line
+            .wait(&mut |_| {
+                looks += 1;
+                match looks {
+                    1 => {
+                        assert_eq!(line.queue()["waiters"][0]["task"], "T");
+                        joined = Some(line.version());
+                        // Whoever asks for the lock makes its file again.
+                        fs::remove_file(&asked).unwrap();
+                    }
+                    2..500 => assert!(!asked.exists(), "asked for the lock at look {looks}"),
+                    500 => lock = Some(line.lock(queue_path)),
+                    // Its turn. It has to write that down, and cannot yet.
+                    1000 => drop(holder.take()),
+                    1100 => drop(lock.take()),
+                    _ => (),
+                }
+                assert_eq!(joined, Some(line.version()), "written to at look {looks}");
+                assert!(looks <= 1100, "the slot and the lock are free");
+            })
+            .unwrap();
+        assert_eq!((slot, looks), (line.dir.path().join("0"), 1100));
+        let queue = line.queue();
+        assert_eq!(queue["waiters"], json!([]));
+        assert_eq!(queue["holders"]["0"]["waited_ms"], waited_ms);
+    }
+
+    #[test]
+    fn a_job_that_joins_keeps_whoever_joined_since_it_looked() {
+        let (line, holder) = Line::new(Duration::ZERO);
+        let path = queue_path(line.dir.path());
+        // The job first looks at a pipe, and has seen all of it when the other end is closed.
+        assert!(Command::new("mkfifo")
+            .arg(&path)
+            .status()
+            .unwrap()
+            .success());
+        let other = std::thread::spawn(move || {
+            let mut seen = OpenOptions::new().write(true).open(&path).unwrap();
+            let lock = util::locked(&path, util::LOCK_TIMEOUT).unwrap();
+            let me = json!({
+                "pid": std::os::unix::process::parent_id(),
+                "priority": "low",
+                "task": "other",
+                "since_ms": epoch_ms(),
+                "slots": 1,
+            });
+            util::write_json(&path, &json!({"holders": {}, "waiters": [me]}), 0o600).unwrap();
+            drop(lock);
+            seen.write_all(b"{}").unwrap();
+        });
+        let mut holder = Some(holder);
+        line.wait(&mut |_| {
+            let waiters = &line.queue()["waiters"];
+            assert_eq!([&waiters[0]["task"], &waiters[1]["task"]], ["other", "T"]);
+            drop(holder.take());
+        })
+        .unwrap();
+        other.join().unwrap();
+        assert_eq!(line.queue()["waiters"][0]["task"], "other");
+    }
+
+    #[test]
+    fn a_queue_lock_nobody_gives_back_is_an_error_that_names_it() {
+        let (line, _holder) = Line::new(Duration::ZERO);
+        let _lock = line.lock(queue_path);
+        let refused = line
+            .wait(&mut |_| panic!("it waits on"))
+            .err()
+            .expect("it is in line all the same");
+        assert!(
+            refused.message.contains("queue.json.lock"),
+            "{}",
+            refused.message
+        );
+    }
+
+    #[test]
+    fn a_job_that_got_the_queues_lock_since_has_all_its_patience_again() {
+        let (line, holder) = Line::new(Duration::from_millis(200));
+        let (mut holder, mut lock, mut looks) = (Some(holder), Some(line.lock(queue_path)), 0);
+        line.wait(&mut |_| {
+            looks += 1;
+            match looks {
+                // Refused, then let in, and long after that refused once more.
+                1 => drop(lock.take()),
+                2 => {
+                    std::thread::sleep(line.cfg.patience * 2);
+                    lock = Some(line.lock(queue_path));
+                    drop(holder.take());
+                }
+                _ => drop(lock.take()),
+            }
+        })
+        .unwrap();
+        assert_eq!(looks, 3);
+    }
+
+    #[test]
+    fn two_jobs_that_look_at_a_slot_do_not_take_each_other_for_its_holder() {
+        let (line, holder) = Line::new(Duration::ZERO);
+        let slot = || open_lock(&line.dir.path().join("0")).unwrap();
+        assert!(slot_busy(&slot()).unwrap());
+        drop(holder);
+        let other = slot();
+        assert!(lock_now(&other, libc::LOCK_SH).unwrap());
+        assert!(!slot_busy(&slot()).unwrap());
+    }
+
+    #[test]
+    fn a_pressure_sample_that_takes_long_holds_up_no_job_in_line() {
+        let (line, holder) = Line::new(Duration::from_secs(3600));
+        // The sample is an old one, and another job is at the next until this test ends.
+        line.sampled(1);
+        let _sampler = line.lock(pressure_path);
+        let (mut holder, mut looks) = (Some(holder), 0);
+        let began = Instant::now();
+        line.wait(&mut |_| {
+            looks += 1;
+            assert!(
+                began.elapsed() < util::LOCK_TIMEOUT,
+                "it waited for the sample"
+            );
+            if looks == 50 {
+                drop(holder.take());
+            }
+        })
+        .unwrap();
+        assert_eq!(looks, 50);
+    }
+
+    #[test]
+    fn a_status_answers_while_the_queues_lock_is_taken() {
+        let (line, _holder) = Line::new(Duration::ZERO);
+        let gone = json!({"holders": {"0": {"pid": 1}}, "waiters": [{"pid": 0}]});
+        util::write_json(&queue_path(line.dir.path()), &gone, 0o600).unwrap();
+        let lock = line.lock(queue_path);
+        let status = || queue_snapshot(line.dir.path(), &line.cfg).unwrap();
+        assert_eq!(status(), (vec![], gone["holders"].clone()));
+        assert_eq!(line.queue(), gone, "written to without the lock");
+        drop(lock);
+        assert_eq!(status(), (vec![], gone["holders"].clone()));
+        assert_eq!(line.queue()["waiters"], json!([]));
     }
 }

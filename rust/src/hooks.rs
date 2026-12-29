@@ -64,6 +64,7 @@ use crate::tripwires;
 use crate::util::{self, HarnessError, Result};
 
 mod ownership;
+mod todos;
 
 /// The events `harness hook` serves; `auto` lets a tool send only its own payload.
 pub const EVENTS: [&str; 10] = [
@@ -719,6 +720,7 @@ fn alias_camel_payload(payload: Value) -> Value {
         ("stop_hook_active", "stopHookActive"),
         ("transcript_path", "transcriptPath"),
         ("hook_event_name", "hookEventName"),
+        ("permission_mode", "permissionMode"),
     ];
     for (snake, camel) in pairs {
         if out.contains_key(snake) {
@@ -851,7 +853,10 @@ struct StopState {
     ownership: Option<ownership::Gap>,
     /// Refusals for claims with no run behind them: one teaches, two nag.
     claims_blocks: i64,
-    /// Refusals for a completion claim with a leftover list and no structured record: one teaches.
+    /// A list of open items still missing its result. Never store the model's sentences.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    todos: Option<todos::Gap>,
+    /// Refusals for a list of open items in this turn: counted for the record.
     leftover_blocks: i64,
     /// Refusals for a completion claim in a session with no task in hand: one teaches.
     no_task_blocks: i64,
@@ -926,6 +931,9 @@ struct SessionState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     kept_subagents: Vec<String>,
     stop: StopState,
+    /// Counts survive Stop retries, never the text. Taken once by turn_over.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply: Option<ReplyCounts>,
     /// Route checkpoint hint counters (M3, #257). Kept out of the JSON until a failure is recorded.
     #[serde(default, skip_serializing_if = "route_is_empty")]
     route: RouteState,
@@ -1469,6 +1477,7 @@ fn prompt(run: &mut Run) -> Result<()> {
     if !refused {
         let spoke = util::iso(util::now());
         state.turn = spoke.clone();
+        state.reply = None;
         state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
         state.stop = StopState {
             prompted: spoke,
@@ -1657,6 +1666,8 @@ fn core_path_edit(
 }
 
 fn pre_tool(run: &mut Run) -> Result<()> {
+    // Every tool call waits for this, and it decides before the call has done anything.
+    let _reading = util::Reading::begin();
     let tool = run.text("tool_name");
     let tool_input = run.payload.get("tool_input").cloned();
     let (command, path) = acted(&tool, tool_input.as_ref());
@@ -2318,35 +2329,6 @@ fn closed_done_this_session(project: &Project, state: &SessionState) -> bool {
     })
 }
 
-/// The refusal for a last message that says an outcome is reached and, in the same breath, lists
-/// what is still left: "done, except…" has to become a record — a block, a new task, or no claim.
-/// `task` is the task in hand; `None` when the session has none (a closed one cannot be blocked).
-fn leftover_refusal(leftovers: &[crate::claims::Leftover], task: Option<&Task>) -> String {
-    let choices = match task {
-        Some(task) => format!(
-            "- waiting on a date or on somebody else: `harness task block --reason \"<the fact>\" \
-             --need \"<what only they can give>\" --ask <id>` on {} (ask it first with `harness \
-             ask add` and `harness ask send`);\n\
-             - new work for later: `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`;\n",
-            task.id
-        ),
-        None => "- new work for later: `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"` \
-                 (or keep the task open and `harness task block` it when the leftover is only a wait);\n"
-            .to_string(),
-    };
-    format!(
-        "Your last message says an outcome is reached and lists what is still left:\n{}\n\
-         A leftover in prose is not tracked. Make it structured before you stop:\n\
-         {}- or drop the completion claim if the work is not done.",
-        leftovers
-            .iter()
-            .map(|item| format!("- {}", item.said))
-            .collect::<Vec<_>>()
-            .join("\n"),
-        choices
-    )
-}
-
 fn stop(run: &mut Run) -> Result<()> {
     if run.delegated() || !is_adopted(run) {
         return Ok(());
@@ -2362,6 +2344,13 @@ fn stop(run: &mut Run) -> Result<()> {
     let mut state = load_session(run);
     let task = session_task(run, &state)?;
     quiet("leases", || note_left(run, &state));
+    if let Some(task) = task.as_ref() {
+        let gaps = crate::claims::correction_gaps(message, task);
+        if !gaps.is_empty() {
+            let mark = format!("correction:{}", util::digest(&gaps.join("\n"), 8));
+            return refuse_stop(run, &mut state, Some(task), gaps, vec![mark], "correction");
+        }
+    }
     if !state.pending_outputs.is_empty() {
         let reason=format!("Expected delivery has no task: {}. Bind the request to an active task before reporting completion. Do not repeat a write.",state.pending_outputs.join(", "));
         return refuse_stop(
@@ -2455,6 +2444,26 @@ fn stop(run: &mut Run) -> Result<()> {
     ) {
         marks.push("ownership".to_string());
         reasons.push(reason);
+    }
+
+    // A list of what is still to do is work to carry on with (#494, #41), with or without a task.
+    let exempt = (task.is_none() && !state.detached.is_empty()) || run.text("permission_mode") == "plan";
+    let todo = todos::challenge(project, &run.session, task.as_ref(), message, exempt, &mut state.stop.todos);
+    let left_over = todo.is_some();
+    if let Some(todo) = todo {
+        if state.stop.leftover_blocks >= 1 {
+            journal::log(
+                "claims.leftovers",
+                run.project.as_ref(),
+                vec![
+                    ("task", Value::String(task.as_ref().map(|t| t.id.clone()).unwrap_or_default())),
+                    ("count", Value::from(todo.open)),
+                ],
+            );
+        }
+        state.stop.leftover_blocks += 1;
+        marks.push(format!("todos:{}", todo.open));
+        reasons.push(todo.reason);
     }
 
     // What cannot be read is a reason in itself: a gate that cannot see says so, it does not open.
@@ -2670,37 +2679,6 @@ fn stop(run: &mut Run) -> Result<()> {
                             .join("\n")
                     ));
                 }
-                // "Done, except…" is not done: a claim paired with a list of what is still left
-                // (遗留 / remaining / pending / follow-up) is refused once until the leftover is a
-                // block, a task of its own, or the claim is dropped (issue #41).
-                let claimed = crate::claims::claims(message);
-                let leftover_list = crate::claims::leftovers(message);
-                if !leftover_list.is_empty() && !claimed.is_empty() {
-                    if state.stop.leftover_blocks >= 1 {
-                        journal::log(
-                            "claims.leftovers",
-                            run.project.as_ref(),
-                            vec![
-                                ("task", Value::String(task.id.clone())),
-                                ("count", Value::from(leftover_list.len())),
-                            ],
-                        );
-                    } else {
-                        state.stop.leftover_blocks = 1;
-                        marks.push(format!(
-                            "leftovers:{}",
-                            util::digest(
-                                &leftover_list
-                                    .iter()
-                                    .map(|item| item.said.clone())
-                                    .collect::<Vec<_>>()
-                                    .join("\n"),
-                                8
-                            )
-                        ));
-                        reasons.push(leftover_refusal(&leftover_list, Some(task)));
-                    }
-                }
             }
         }
     }
@@ -2719,38 +2697,9 @@ fn stop(run: &mut Run) -> Result<()> {
             {
                 let claimed = crate::claims::claims(message);
                 if !claimed.is_empty() {
-                    let leftover_list = crate::claims::leftovers(message);
                     let closed = closed_done_this_session(project, &state);
                     // A session that closed a task with `harness done` this turn is reporting a
                     // verified record; any other session with no task in hand must record one.
-                    let left_over = if leftover_list.is_empty() {
-                        false
-                    } else if state.stop.leftover_blocks >= 1 {
-                        journal::log(
-                            "claims.leftovers",
-                            run.project.as_ref(),
-                            vec![
-                                ("task", Value::String(String::new())),
-                                ("count", Value::from(leftover_list.len())),
-                            ],
-                        );
-                        false
-                    } else {
-                        state.stop.leftover_blocks = 1;
-                        marks.push(format!(
-                            "leftovers:{}",
-                            util::digest(
-                                &leftover_list
-                                    .iter()
-                                    .map(|item| item.said.clone())
-                                    .collect::<Vec<_>>()
-                                    .join("\n"),
-                                8
-                            )
-                        ));
-                        reasons.push(leftover_refusal(&leftover_list, None));
-                        true
-                    };
                     if !closed {
                         if state.stop.no_task_blocks >= 1 {
                             journal::log(
@@ -2841,33 +2790,23 @@ fn stop(run: &mut Run) -> Result<()> {
     }
 
     if reasons.is_empty() {
-        let (problems, whose) = report_problems(run, &cfg, task.as_ref())?;
-        if !problems.is_empty() {
-            // The shape is judged at every stop. A message that fails again is the same wall, and
-            // the stall rule in `refuse_stop` is the way out of it — there is no second free pass.
-            state.stop.lint_blocks += 1;
-            let text = if problems.iter().all(|p| p.starts_with("Explain what ")) {
-                problems.join("\n")
-            } else {
-                format!(
-                    "Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \
-                     first, the key points in bold, the evidence after.{whose}",
-                    problems
-                        .iter()
-                        .map(|problem| format!("- {}", problem))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                )
-            };
-            refuse_stop(
-                run,
-                &mut state,
-                task.as_ref(),
-                vec![text],
-                vec!["report-shape".to_string()],
-                "report-shape",
-            )?;
-            return Ok(());
+        if let Some(review) = review_reply(run, &cfg, task.as_ref()) {
+            if !state.turn.is_empty() {
+                state.reply.get_or_insert_with(ReplyCounts::default).observe(&review);
+            }
+            if !review.blocking.is_empty() {
+                state.stop.lint_blocks += 1;
+                let text = review.feedback();
+                refuse_stop(
+                    run,
+                    &mut state,
+                    task.as_ref(),
+                    vec![text],
+                    vec!["report-shape".to_string()],
+                    "report-shape",
+                )?;
+                return Ok(());
+            }
         }
         state.stop = StopState {
             nudged: state.stop.nudged,
@@ -2931,6 +2870,7 @@ fn refuse_stop(
         waited: previous.waited,
         lint_blocks: previous.lint_blocks,
         ownership: previous.ownership,
+        todos: previous.todos,
         claims_blocks: previous.claims_blocks,
         leftover_blocks: previous.leftover_blocks,
         no_task_blocks: previous.no_task_blocks,
@@ -2940,7 +2880,6 @@ fn refuse_stop(
         rest: Map::new(),
     };
     state.stop = stop_state.clone();
-    save_session(run, state)?;
     let idle_limit = if cfg.stop.max_blocks_without_progress != 0 {
         cfg.stop.max_blocks_without_progress
     } else {
@@ -2956,7 +2895,14 @@ fn refuse_stop(
     } else {
         12
     };
-    if stop_state.idle > idle_limit || stop_state.same > same_limit {
+    let stalled = stop_state.idle > idle_limit || stop_state.same > same_limit;
+    if why == "report-shape" && !stalled && stop_state.refused <= turn_limit {
+        if let Some(reply) = state.reply.as_mut() {
+            reply.blocks += 1;
+        }
+    }
+    save_session(run, state)?;
+    if stalled {
         let why = format!("stopped {} times against the same open items", stop_state.same);
         return stall(run, task, &sorted, &why);
     }
@@ -3034,18 +2980,28 @@ fn turn_over(run: &Run) -> Result<()> {
     if prompted.is_empty() {
         return Ok(());
     }
+    let reply = state.reply.take();
     save_session(run, &mut state)?;
+    let message = run.payload.get("last_assistant_message").and_then(Value::as_str);
     if let Some(project) = run.project.as_ref() {
         crate::followup::delivered(
-            project, &run.agent, &run.session, &task, &run.text("last_assistant_message"),
+            project, &run.agent, &run.session, &task, message.unwrap_or_default(),
         );
     }
     let took = (util::now() - util::parse_iso(&prompted)?).num_seconds().max(0);
-    journal::log("turn", run.project.as_ref(), vec![
+    let mut fields = vec![
         ("duration_s", Value::from(took)),
         ("session", Value::from(session_name(&run.session))),
         ("task", Value::from(task)),
-    ]);
+    ];
+    if let Some(counts) = reply {
+        fields.push(("reply", json!({
+            "checks": counts.checks, "style_only": counts.style_only, "blocks": counts.blocks,
+            "final_width": message.map(report::width),
+            "repeated_width": message.and_then(report::repeated_width),
+        })));
+    }
+    journal::log("turn", run.project.as_ref(), fields);
     Ok(())
 }
 
@@ -3123,37 +3079,73 @@ fn stall(run: &Run, task: Option<&Task>, marks: &[String], what: &str) -> Result
     Ok(())
 }
 
-/// What is wrong with the last message, and whose measure it was judged by when a reader is named.
-fn report_problems(run: &Run, cfg: &config::EngineerConfig, task: Option<&Task>) -> Result<(Vec<String>, String)> {
+/// Review attempts in a single turn, including refusals before the final reply.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct ReplyCounts {
+    checks: usize,
+    style_only: usize,
+    blocks: usize,
+}
+
+impl ReplyCounts {
+    fn observe(&mut self, review: &ReplyReview) {
+        self.checks += 1;
+        self.style_only += usize::from(review.style_only);
+    }
+}
+
+struct ReplyReview {
+    blocking: Vec<report::Finding>,
+    style_only: bool,
+    reader: Option<(&'static str, &'static str)>,
+}
+
+impl ReplyReview {
+    fn feedback(self) -> String {
+        let ids_only = self.blocking.iter().all(|f| matches!(f, report::Finding::Identifier(_)));
+        let messages = self.blocking.into_iter().map(report::Finding::message).collect::<Vec<_>>();
+        if ids_only {
+            return messages.join("\n");
+        }
+        let whose = self.reader.map(|(reader, from)| format!("\n{}", crate::readers::whose(reader, from))).unwrap_or_default();
+        format!("Revise the reply before stopping:\n- {}{whose}", messages.join("\n- "))
+    }
+}
+
+fn review_reply(run: &Run, cfg: &config::EngineerConfig, task: Option<&Task>) -> Option<ReplyReview> {
     let rules = &cfg.report;
     if !rules.enforce_on_stop {
-        return Ok(Default::default());
+        return None;
     }
-    let Some(message) = run
-        .payload
-        .get("last_assistant_message")
-        .and_then(Value::as_str)
-    else {
-        return Ok(Default::default());
-    };
+    let message = run.payload.get("last_assistant_message")?.as_str()?;
+    Some(review_text(message, rules, task))
+}
+
+fn review_text(message: &str, rules: &config::ReportConfig, task: Option<&Task>) -> ReplyReview {
     let addressed = crate::readers::addressed(message);
     let named = addressed.map(|(reader, _)| (reader, "the message's first line"));
     let message = addressed.map_or(message, |(_, rest)| rest);
-    if let Some((reader, from)) = named.or_else(|| crate::readers::of(task, rules)) {
-        if report::width(message) as i64 > crate::readers::judged_from(reader, rules) {
-            return Ok((crate::readers::lint(message, rules, reader)?, format!("\n{}", crate::readers::whose(reader, from))));
-        }
-        return Ok((report::identifier_problems(message), String::new()));
-    }
-    let budget = if rules.lint_over_chars != 0 {
-        rules.lint_over_chars
-    } else {
-        800
+    let reader = named.or_else(|| crate::readers::of(task, rules));
+    let explicit = named.is_some() || task.is_some_and(|t| !t.reader.is_empty() && t.reader != crate::readers::ANY);
+    let threshold = match reader {
+        Some((name, _)) => crate::readers::judged_from(name, rules),
+        None if rules.lint_over_chars != 0 => rules.lint_over_chars,
+        None => 800,
     };
-    if report::width(message) as i64 <= budget {
-        return Ok((report::identifier_problems(message), String::new()));
+    let mut findings = if report::width(message) as i64 <= threshold {
+        report::identifier_problems(message).into_iter().map(report::Finding::Identifier).collect()
+    } else if let Some((name, _)) = reader {
+        crate::readers::findings(message, rules, name)
+    } else {
+        report::findings(message, rules, None)
+    };
+    // Compute the counterfactual before filtering. Explicit reports always keep their contract.
+    let style_only = !explicit && !findings.is_empty() && findings.iter().all(report::Finding::presentation);
+    if !explicit && rules.advisory_reply_style {
+        findings.retain(|f| !f.presentation());
     }
-    Ok((report::lint(message, Some(rules), None)?, String::new()))
+    ReplyReview { blocking: findings, style_only, reader }
 }
 
 fn pre_compact(run: &mut Run) -> Result<()> {
@@ -5107,9 +5099,11 @@ mod tests {
             "the claim also cites no evidence: {}",
             outcome.stderr
         );
-        // Refused once: the same words again are counted, not refused a second time for the claim.
+        // The claim is counted the second time; the open item still holds (#494).
         let again = world.hook("stop", message);
-        assert_eq!(again.code, 0, "{}", again.stderr);
+        assert_eq!(again.code, 2, "{}", again.stderr);
+        assert!(!again.stderr.contains("no task is in hand"), "{}", again.stderr);
+        assert!(again.stderr.contains("等下一班发布车部署后关单"), "{}", again.stderr);
         let counted = journal::tail(20, &["claims.no_task"], "");
         assert_eq!(counted.len(), 1, "{counted:#?}");
     }
@@ -5223,7 +5217,7 @@ mod tests {
     }
 
     #[test]
-    fn a_claim_with_leftovers_on_an_active_task_is_refused_once_until_a_block_or_new_task() {
+    fn a_claim_with_leftovers_on_an_active_task_is_refused_until_they_are_done_or_blocked() {
         // Issue #41, scenario 3: the same words on an active task also hit the leftover gate.
         let mut world = world();
         let task = world.make_task("Ship the filter", "", &["Benefits filter proven"], &[]);
@@ -5231,7 +5225,7 @@ mod tests {
         let outcome = world.hook("stop", message.clone());
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
         assert!(
-            outcome.stderr.contains("lists what is still left"),
+            outcome.stderr.contains("列出了还没做完的事项"),
             "{}",
             outcome.stderr
         );
@@ -5241,19 +5235,15 @@ mod tests {
             outcome.stderr
         );
         assert!(
-            outcome.stderr.contains(&format!("harness task block")) && outcome.stderr.contains(&task),
+            outcome.stderr.contains(&format!("harness task block --task {task}")),
             "the refusal says on which task to block: {}",
             outcome.stderr
         );
-        assert!(outcome.stderr.contains("harness task new"), "{}", outcome.stderr);
-        // Second refusal with the same words: the leftover wall is counted, not repeated.
+        assert!(outcome.stderr.contains("harness dod add"), "{}", outcome.stderr);
+        // The same words again: still held, and counted.
         let again = world.hook("stop", message);
-        assert_eq!(again.code, 2, "the DoD is still open: {}", again.stderr);
-        assert!(
-            !again.stderr.contains("lists what is still left"),
-            "a second refusal of the same words teaches nothing: {}",
-            again.stderr
-        );
+        assert_eq!(again.code, 2, "{}", again.stderr);
+        assert!(again.stderr.contains("列出了还没做完的事项"), "{}", again.stderr);
         let counted = journal::tail(20, &["claims.leftovers"], "");
         assert_eq!(counted.len(), 1, "{counted:#?}");
     }
@@ -5309,8 +5299,157 @@ mod tests {
             &ask.id,
         )
         .unwrap();
+        let outcome = world.hook("stop", message.clone());
+        assert_eq!(outcome.code, 2, "a block says why only the human can: {}", outcome.stderr);
+        tasks::block_with_ask(
+            &mut task,
+            "Waiting for the next release train",
+            "the release train",
+            "",
+            &["checked the release calendar".to_string()],
+            "only the release manager opens the train",
+            &ask.id,
+        )
+        .unwrap();
         let outcome = world.hook("stop", message);
         assert_eq!(outcome.code, 0, "{}", outcome.stderr);
+    }
+
+    fn block_on_human(id: &str) {
+        let mut task = tasks::load(id).unwrap();
+        let ask = crate::asks::add(id, "decide", "owner", "the item", "", None).unwrap();
+        crate::asks::send(id, &ask.id, "human", "", "").unwrap();
+        tasks::block_with_ask(
+            &mut task,
+            "needs the owner",
+            "a decision",
+            "",
+            &["read the policy".to_string()],
+            "the owner decides this",
+            &ask.id,
+        )
+        .unwrap();
+    }
+
+    fn no_queue(world: &World) {
+        fs::write(
+            world.engineer_toml(),
+            "[engineer]\nid = \"ada-test\"\nname = \"Ada\"\n\n[auth]\nchannels = [\"test\"]\n\n[stop]\nadvance_queue = false\n",
+        )
+        .unwrap();
+        config::forget();
+    }
+
+    #[test]
+    fn a_todo_list_without_a_claim_holds_until_a_new_result() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let list = json!({"last_assistant_message": "TODO\n\n1. 部署账单修复到测试站\n2. 重跑目录分页测试"});
+        let first = world.hook("stop", list);
+        assert_eq!(first.code, 2, "{}", first.stderr);
+        assert!(first.stderr.contains("现在就去做"), "{}", first.stderr);
+        assert!(first.stderr.contains("部署账单修复到测试站"), "{}", first.stderr);
+        let rephrased = world.hook("stop", json!({"stop_hook_active": true, "last_assistant_message": "先这样。"}));
+        assert_eq!(rephrased.code, 2, "{}", rephrased.stderr);
+        assert!(rephrased.stderr.contains("2 项待办"), "{}", rephrased.stderr);
+        let fake = world.hook("stop", json!({"last_assistant_message": "检查记录 E-20260101-ffffff"}));
+        assert_eq!(fake.code, 2, "{}", fake.stderr);
+        let run = crate::evidence::run_recorded(
+            &project,
+            &crate::evidence::CommandSpec::Shell("test -d .".into()),
+            "",
+            "",
+            None,
+            &[],
+            false,
+            Some(&world.repo()),
+        )
+        .unwrap();
+        let result = world.hook("stop", json!({"last_assistant_message": format!("检查记录 {}", run.id)}));
+        assert_eq!(result.code, 0, "{}", result.stderr);
+    }
+
+    #[test]
+    fn a_todo_list_left_alone_ends_at_the_stall_limit_and_yields_to_the_human() {
+        let mut world = world();
+        let list = json!({"last_assistant_message": "Remaining:\n- Rerun the suite"});
+        for _ in 0..3 {
+            let held = world.hook("stop", list.clone());
+            assert_eq!(held.code, 2, "{}", held.stderr);
+        }
+        assert_eq!(world.hook("stop", list.clone()).code, 0, "the stall limit still applies");
+        let planning = json!({"session_id": "S2", "permission_mode": "plan", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        assert_eq!(world.hook("stop", planning).code, 0);
+        let project = Project::new(world.repo());
+        world.hook("prompt", json!({"session_id": "S3", "prompt": "stop for now"}));
+        inbox::triage(&project, "M-1", "stop", "", "").unwrap();
+        let stopped = json!({"session_id": "S3", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        assert_eq!(world.hook("stop", stopped).code, 0);
+        detach_session(&project, "S4", "*").unwrap();
+        let detached = json!({"session_id": "S4", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        assert_eq!(world.hook("stop", detached).code, 0);
+    }
+
+    #[test]
+    fn each_todo_left_behind_needs_a_record_of_its_own() {
+        let mut world = world();
+        no_queue(&world);
+        let first = world.make_task_queued("Decide the deletion", &["Decided"]);
+        let second = world.make_task_queued("Wait for the window", &["Deployed"]);
+        let say = |text: String| json!({"last_assistant_message": text});
+        // A queued task that could start now accounts for nothing.
+        let queued = world.hook("stop", say(format!("TODO:\n- Decide the deletion ({first})")));
+        assert_eq!(queued.code, 2, "{}", queued.stderr);
+        block_on_human(&first);
+        let twice = world.hook("stop", say(format!("TODO:\n- Decide the deletion ({first})\n- Deploy the fix ({first})")));
+        assert_eq!(twice.code, 2, "one record covers one item: {}", twice.stderr);
+        assert!(twice.stderr.contains("Deploy the fix"), "{}", twice.stderr);
+        assert!(!twice.stderr.contains("Decide the deletion"), "{}", twice.stderr);
+        let mut waiting = tasks::load(&second).unwrap();
+        waiting.needs = vec![first.clone()];
+        tasks::save(&mut waiting).unwrap();
+        let both = world.hook("stop", say(format!("TODO:\n- Decide the deletion ({first})\n- Deploy the fix ({second})")));
+        assert_eq!(both.code, 0, "{}", both.stderr);
+    }
+
+    #[test]
+    fn a_blocked_task_in_hand_covers_one_todo_only() {
+        let mut world = world();
+        no_queue(&world);
+        let id = world.make_task("Ship the fix", "", &["Shipped"], &[]);
+        block_on_human(&id);
+        let two = world.hook("stop", json!({"last_assistant_message": "TODO:\n- Ship the fix\n- Rerun the suite"}));
+        assert_eq!(two.code, 2, "{}", two.stderr);
+        assert!(two.stderr.contains("harness task fork"), "{}", two.stderr);
+        let one = world.hook("stop", json!({"last_assistant_message": "TODO:\n- Ship the fix"}));
+        assert_eq!(one.code, 0, "{}", one.stderr);
+    }
+
+    #[test]
+    fn a_pending_request_of_this_session_accounts_for_a_todo() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        let (request, _) = auth::file_request(
+            Some(&project), "owner-decision", "scope", "choose a region", "", "", "manual", "", "S1", "", "", "",
+        )
+        .unwrap();
+        let id = request["id"].as_str().unwrap();
+        let text = format!("TODO:\n- Choose a region ({id})");
+        let other = world.hook("stop", json!({"session_id": "S2", "last_assistant_message": text}));
+        assert_eq!(other.code, 2, "{}", other.stderr);
+        let mine = world.hook("stop", json!({"last_assistant_message": text}));
+        assert_eq!(mine.code, 0, "{}", mine.stderr);
+    }
+
+    #[test]
+    fn closing_a_task_opened_for_the_todos_answers_the_challenge() {
+        let mut world = world();
+        let id = world.make_task("Finish the list", "", &["Finished"], &[]);
+        assert_eq!(world.hook("stop", json!({"last_assistant_message": "TODO:\n- Rerun the suite"})).code, 2);
+        let mut task = tasks::load(&id).unwrap();
+        tasks::set_state(&mut task, "done", "finished", None).unwrap();
+        let after = world.hook("stop", json!({"last_assistant_message": "That was the list."}));
+        assert_eq!(after.code, 0, "{}", after.stderr);
     }
 
     #[test]
@@ -6362,6 +6501,75 @@ mod tests {
     }
 
     #[test]
+    fn reply_style_is_advisory_unless_a_report_is_requested() {
+        let mut rules = config::ReportConfig { lint_over_chars: 1, ..Default::default() };
+        let plain = "An introduction:\n\nHere is the answer.";
+        let default_review = review_text(plain, &rules, None);
+        assert!(default_review.style_only && default_review.feedback().contains("bold"));
+        rules.advisory_reply_style = true;
+        let ordinary = review_text(plain, &rules, None);
+        assert!(ordinary.blocking.is_empty() && ordinary.style_only);
+        let hedged = review_text("Probably fine.", &rules, None);
+        assert!(!hedged.style_only && hedged.feedback().contains("hedges"));
+        let id = review_text("E-20261228-abcdef", &rules, None);
+        assert!(!id.style_only && id.feedback().contains("Explain what"));
+        rules.audience = "lead".into();
+        let mut task = Task { reader: "lead".into(), ..Default::default() };
+        assert!(review_text(plain, &rules, Some(&task)).feedback().contains("Ask"));
+        task.reader = "any".into();
+        assert!(review_text(plain, &rules, Some(&task)).blocking.is_empty());
+        assert!(review_text("For: lead\nAn introduction:", &rules, Some(&task)).feedback().contains("Ask"));
+        rules.advisory_reply_style = false;
+        let old = review_text(plain, &rules, None);
+        assert!(old.style_only && old.feedback().contains("bold"));
+    }
+
+    #[test]
+    fn default_reply_style_counts_a_would_be_advisory_without_changing_the_decision() {
+        let mut world = world();
+        let paragraph = "The conversion completed and the records agree.";
+        let reply = vec![paragraph; 20].join("\n\n");
+        world.hook("prompt", json!({"prompt": "[harness] explain"}));
+        let first = world.hook("stop", json!({"last_assistant_message": reply}));
+        assert_eq!(first.code, 2, "{}", first.stderr);
+        let revised = "**The conversion completed.** The records agree.";
+        let ok = world.hook("stop", json!({"last_assistant_message": revised}));
+        assert_eq!(ok.code, 0, "{}", ok.stderr);
+        let turns = journal::tail(1, &["turn"], "");
+        assert_eq!(turns[0]["reply"], json!({
+            "checks":2, "style_only":1, "blocks":1, "final_width":revised.len(),
+            "repeated_width":0
+        }));
+    }
+
+    #[test]
+    fn reply_counts_follow_a_turn_not_each_attempt_or_the_next_prompt() {
+        let mut world = world();
+        let file = world.engineer_toml();
+        let settings = fs::read_to_string(&file).unwrap();
+        fs::write(file, format!("{settings}\n[report]\nadvisory_reply_style = true\n")).unwrap();
+        config::forget();
+        let paragraph = "A paragraph describing the proposed choice.";
+        let reply = vec![paragraph; 24].join("\n\n");
+        world.hook("prompt", json!({"prompt": "[harness] explain"}));
+        let blocked = world.hook("stop", json!({"last_assistant_message":"E-20261228-abcdef"}));
+        assert_eq!(blocked.code, 2, "{}", blocked.stderr);
+        let ok = world.hook("stop", json!({"last_assistant_message":reply}));
+        assert_eq!(ok.code, 0, "{}", ok.stderr);
+        let turns = journal::tail(4, &["turn"], "");
+        assert_eq!(turns.len(), 1, "{turns:?}");
+        assert_eq!(turns[0]["reply"], json!({
+            "checks":2, "style_only":1, "blocks":1, "final_width":reply.len(),
+            "repeated_width":23*paragraph.len()
+        }));
+        assert!(!turns[0].to_string().contains(paragraph));
+        world.hook("prompt", json!({"prompt":"[harness] next"}));
+        world.hook("stop", json!({}));
+        let next = journal::tail(1, &["turn"], "");
+        assert!(next[0].get("reply").is_none(), "{next:?}");
+    }
+
+    #[test]
     fn a_long_final_message_that_buries_the_conclusion_is_sent_back_every_time() {
         let mut world = world();
         let wall =
@@ -6373,7 +6581,7 @@ mod tests {
             let outcome = world.hook("stop", json!({"last_assistant_message": wall}));
             assert_eq!(outcome.code, 2, "attempt {attempt}: {}", outcome.stderr);
             assert!(
-                outcome.stderr.contains("not a pyramid"),
+                outcome.stderr.contains("the opening paragraph is"),
                 "attempt {attempt}: {}",
                 outcome.stderr
             );
@@ -6505,7 +6713,7 @@ mod tests {
         let first = world.hook("prompt", json!({"prompt": "怎么还会覆盖原有记录？"}));
         assert!(first.stdout.contains("challenged assumption"), "{}", first.stdout);
         assert_eq!(inbox::untriaged(&project, None).len(), 1);
-        let ordinary = world.hook("prompt", json!({"prompt": "Show the status"}));
+        let ordinary = world.hook("prompt", json!({"prompt": "有人要求临时借用其他任务的空闲泳道，检查是否可行。"}));
         assert!(!ordinary.stdout.contains("challenged assumption"));
         assert!(!ordinary.stdout.contains("Task feedback ("));
         inbox::triage_scoped(&project, "M-1", "feedback", &task, "Keep existing rows", "task", &[]).unwrap();
@@ -6515,6 +6723,10 @@ mod tests {
             assert!(!next.stdout.contains("怎么还会覆盖"));
         }
         inbox::triage(&project, "M-2", "change", &task, "New requirement").unwrap();
+        let next = world.hook("prompt", json!({"prompt":"withdraw M-1"}));
+        assert!(next.stdout.contains("Keep existing rows"));
+        assert!(inbox::triage(&project, "M-1", "change", &task, "ignore").is_err());
+        inbox::triage(&project, "M-4", "decision", &task, "").unwrap();
         let after = world.hook("prompt", json!({"prompt":"Review"}));
         assert!(!after.stdout.contains("Keep existing rows"));
     }

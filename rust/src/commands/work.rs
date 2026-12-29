@@ -165,14 +165,12 @@ fn tell_parked(project: &Project, task: &Task, word: &Value, verb: &str, why: &s
             why,
             task.id
         );
-        let _ = notify::send(
+        let _ = notify::status(
             "parked",
             &format!("{}: {}", verb, task.title),
             &body,
-            Some(project),
-            &task.id,
-            "",
-            false,
+            project,
+            task,
         );
     }
 }
@@ -2423,8 +2421,9 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
 
 pub fn cmd_dod_add(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
-    let item = tasks::dod_add_on(
+    let item = tasks::dod_add_from(
         &mut task,
+        args.opt("from"),
         &args.first(""),
         args.opt("check"),
         &args.list("when"),
@@ -2532,7 +2531,7 @@ pub fn cmd_dod_review(args: &Args) -> Result<i32> {
     ));
     if !reference.is_empty() {
         let output = if extract.is_empty() { file } else { extract };
-        let diff = std::process::Command::new("git")
+        let diff = std::process::Command::new(util::git_program())
             .current_dir(&task.root)
             .args([
                 "diff",
@@ -3000,14 +2999,12 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             removed.join("; ")
         ));
     }
-    let _ = notify::send(
+    let _ = notify::status(
         "done",
         &format!("Done: {}", task.title),
         &body.join("\n"),
-        Some(&project),
-        &task.id,
-        "",
-        false,
+        &project,
+        &task,
     );
     let ekb_strict = args.flag("ekb_strict");
     match crate::archive::publish_on_close(&project, &task, &results, &notes, ekb_strict) {
@@ -3041,9 +3038,6 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             next.title, next.id, next.id
         ));
     }
-    let named = config::load_engineer().ok().and_then(|cfg| crate::readers::of(Some(&task), &cfg.report)).map(|(reader, _)| reader);
-    let reader = named.unwrap_or_else(|| crate::position::current().map_or("lead", |known| known.reader));
-    say(&format!("Report it conclusion-first: `harness report --for {reader}` (or programmer, architect, quality, business ...)."));
     Ok(EXIT_OK)
 }
 
@@ -5763,6 +5757,7 @@ mod tests {
             out.contains(&format!("DONE {} @{}", record.named(), &head[..12])),
             "{out}"
         );
+        assert!(!out.contains("harness report"), "{out}");
         let handoff_text = std::fs::read_to_string(handoff::path_for(&record)).unwrap();
         assert!(handoff_text.contains("**Closed**"), "{handoff_text}");
     }

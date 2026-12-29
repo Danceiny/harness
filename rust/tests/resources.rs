@@ -1,5 +1,5 @@
 //! Real binaries, one throwaway machine home, two independent working directories.
-use harness::util::TempDir;
+use harness::util::{self, TempDir};
 use serde_json::Value;
 use std::{
     fs,
@@ -901,6 +901,46 @@ fn a_dead_waiter_does_not_block_the_queue() {
     fs::write(home.join("release"), "").unwrap();
     assert!(holder.wait().unwrap().success());
     until("queued ran", 20, || queued.try_wait().unwrap().is_some());
+    assert!(queued.wait().unwrap().success());
+    assert!(home.join("queued").exists());
+}
+
+/// A job in line looks at the queue fifty times a second. While every look took the queue's lock, a lock that
+/// stayed taken for 15 seconds failed the job.
+#[test]
+fn a_job_in_line_leaves_the_queues_lock_to_others() {
+    let (tmp, fixture) = scratch("resource-lock-");
+    let home = tmp.path();
+    let queue = home.join("resources-v1/queue.json");
+    let start = |script: &str| {
+        cli(home)
+            .env("HARNESS_RESOURCE_PRESSURE_FILE", &fixture)
+            .args(["run", "--", "sh", "-c", script])
+            .spawn()
+            .unwrap()
+    };
+    let mut holder =
+        start("touch held; for n in $(seq 1 1200); do test -f release && exit 0; sleep 0.05; done");
+    until("held", 20, || home.join("held").exists());
+    let mut queued = start("touch queued");
+    until("the job is in line", 20, || {
+        parse_json(fs::read(&queue).unwrap()).unwrap()["waiters"][0]["pid"] == queued.id()
+    });
+    // It wrote that itself, and has the lock until it is done writing. Whoever asks for the lock after that
+    // makes its file again.
+    drop(util::locked(&queue, Duration::from_secs(20)).unwrap());
+    let asked = home.join("resources-v1/queue.json.lock");
+    fs::remove_file(&asked).unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(!asked.exists(), "asked for the lock, only to look");
+
+    // Its turn comes while somebody else has the lock: that is one more thing to wait for.
+    let lock = util::locked(&queue, Duration::ZERO).unwrap();
+    fs::write(home.join("release"), "").unwrap();
+    assert!(holder.wait().unwrap().success());
+    assert!(queued.try_wait().unwrap().is_none());
+    assert!(!home.join("queued").exists());
+    drop(lock);
     assert!(queued.wait().unwrap().success());
     assert!(home.join("queued").exists());
 }

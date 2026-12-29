@@ -12,6 +12,404 @@ All notable changes to this project are recorded here. The format follows
   asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and
   through a sealed offline mailbox otherwise. Shared follow-up facts and named services go over the same network.
   See [docs/team-network.md](docs/team-network.md).
+
+## [0.2.17] - 2026-12-29
+- **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**
+  `tools::tests::a_declaration_that_the_machine_lacks…` made a bare `TempDir`, which leaves
+  `HARNESS_HOME` pointing wherever it already pointed. Under `cargo test` that is whichever concurrent
+  test holds a `Home`, so its `tool.declare` record landed in the timeline test's machine, dated by the
+  real clock because `HARNESS_NOW` was not its own either. One record a year before that test's window
+  suppressed the leading `no data` row, and
+  `timeline::tests::records_with_different_zones_stand_in_one_order_with_their_sources` went red for a
+  defect it had no part in. The gate never saw it: `scripts/rust-test.sh` shards into 113 processes, and
+  the collision needs one. Caught by naming the writing thread from inside `journal::log`. Probed both
+  ways on a 3-second combination: red 3 of 3 before, green 5 of 5 after. A survey of the whole library
+  with the same instrument found 1045 homes written and **none written by two test threads**, so this
+  was the only one. `testutil::Home` now says at the point of choosing it why a `TempDir` will not do.
+- **The testing playbook names the empty result read as proof of absence.** Four times in one night a
+  probe that could not have matched was read as nothing to find: `grep -c '^not ok'` against a CI log
+  whose every line carries a timestamp (0 hits, while the failure sat at line 409, which produced a
+  wrong diagnosis that was nearly acted on); an exit code taken from the end of a pipe, twice; and a
+  suite of green tests run against a tree where the merge had silently failed. The page was at 5999 of
+  its 6000-character budget, so the line was paid for: the evidence sentence in the opening section no
+  longer repeats what steps 5 and 7 spell out, and step 6 no longer repeats the mocking anti-pattern
+  listed below it. Both cuts restate nothing the page loses. 5999 → 5976.
+- **The guidance says that `actor` and `merged_by` name a credential, not a person.** A session that
+  calls the GitHub API with the repository owner's credentials is recorded as the owner, so those
+  fields cannot tell a human who clicked from an agent that called, and the webhook marks `actor`
+  untrusted for that reason. Two sessions read one as a human's act on 2026-12-28, hours apart: the
+  second saw `merged_by` on a pull request the first had merged by API one second earlier. The first
+  correction stayed in one session's notes, which is why the second session could repeat it -- so it
+  is written where the repository carries it.
+- **The H3 page says where the product makes a worktree and when it leases it, and a test keeps the list honest (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `harness gc` now names the worktrees of its checkout that no lease covers, which raised the question the page could
+  not answer: of the worktrees harness itself makes, which are registered? Counted from `rust/src` outside test
+  modules, there are six places, and every scratch tree among them is leased — but two of them, `replay_one` in
+  `evolve/mod.rs` and `lane start` in `lanes.rs`, take the lease *after* `git worktree add` returns, where
+  `correct.rs`, `rsi_seeds.rs` and `rsi rollback` take it first and give it back if the add fails. The page lists all
+  six with what each makes and when its lease is taken, and `docs.rs` holds the list to the code:
+  `the_h3_page_names_every_place_the_product_makes_a_worktree` counts the sites and fails if the count changes or if
+  either language's page stops naming a file that makes one. Checked both ways: with `evolve/mod.rs` taken out of the
+  English page the test says `does not name evolve/mod.rs, which makes a worktree`, and with a seventh site added to
+  `rust/src` it says the places changed and prints them; it passes again with both undone.
+  **This is not a claim that anything was left behind.** The window at the two late-lease sites is between two calls
+  in one process; no test outside that process can see it, so it is an ordering argument and the page says so. Nothing
+  is known to have been left behind that way, and no code moved in this change. **It also corrects an earlier count of
+  mine**: a survey in this session said five sites and named three, having matched the message strings around the
+  call rather than its argument list, and so missed `correct.rs`, `rsi_seeds.rs` and `evolve/mod.rs` — two of which
+  are the ones that lease first. `make verify` is `unit tests: 2012 of 2012; parts: 113, 0 failed` on Linux. The two new tests are in
+  `rust/tests/docs.rs`, which the gate counts in `parts`, not in `unit tests`, so that line does not move.
+
+- **A failing `rec-08` replay now says why.** `replay.sh` prints the test summary through a filter that
+  keeps four line prefixes, and a failing case's traceback is in the lines right after its `not ok -`,
+  so the filter dropped it; the failure path's `tail -40` could not stand in, because a failure early in
+  the run is further from the end than any fixed number of lines. Measured on 2026-12-28 in CI: `not ok`
+  at line 409, the summary at 453, `tail -40` four lines short — `rec_08` went red on macOS with the
+  reason nowhere in the log (`Traceback` 0 times, `AssertionError` 0 times in the whole job). Reproduced
+  here on Linux by failing one case early, so this was never platform-specific. The failure path now
+  prints the whole file. Probed both ways: before, the reason appears 0 times; after, twice.
+
+- **CI's macOS answer on main can lag by hours, and that is now written down (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  The macOS job keeps one run at a time on main and lets only the newest commit wait, which was measured against
+  the alternative. The cost was not written anywhere. A commit displaced from the waiting place is cancelled,
+  so with merges about six minutes apart against a job that needs 32 to 60, a run of commits on main can hold
+  no completed macOS answer at all — on the one platform where the day's only real product defect could be
+  seen. Measured on 2026-12-28: of the last 100 completed CI runs on main, 46 were `cancelled`, 29 failed and
+  25 passed. The owner accepts the lag; what
+  changes is that `CONTRIBUTING.md` and the workflow now say a `cancelled` macOS check is neither a pass nor a
+  red, and that a pull request's own completed checks are to be read before it is merged. This claims nothing
+  about coverage: nothing runs more often, and a macOS-only defect can still reach main unseen. The same
+  displacement also makes the whole run read `cancelled` when every Linux job passed — four commits of main
+  read that way on the day — so the guidance adds: on main, read the jobs, not the run. And which side gets
+  an answer is not symmetric: a pull request's concurrency group is its own ref, so each has a waiting place,
+  while every commit of main shares one, so a pull request's answer arrives sooner and is the one to read
+  before merging.
+  **A sentence in this entry was wrong and the way it was wrong is the part worth keeping.** It said the last
+  ten commits of main *finished none* on macOS. Re-measured the same evening, seven of the last fifteen had a
+  completed green macOS check, four were `cancelled`, one failed, one had no run and two were still going.
+  The first reading was taken while several of those runs were still in flight: a count of what has finished
+  at this moment is not a count of what finishes. `CONTRIBUTING.md` now carries that distinction beside the
+  number, because the number will go stale and the distinction will not.
+
+  A pull request's head branch is not pushed to "update" it, either: that makes a new commit, GitHub starts
+  a new run and cancels the one being waited for, so the answer lands on a head nobody is merging. Merging
+  needs nothing pushed — it reads the pull request's own head — so push only when GitHub reports a conflict
+  it cannot resolve. Learnt the second time, after a macOS check read as complete and green, `main` merged
+  into the branch, and the merge taken at `mergeable_state: unstable`, which is GitHub saying a check has
+  not finished.
+
+- **The text loaded into every session no longer teaches the reader to send an evidence id in place of what the run printed (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `rust/data/skill/SKILL.md` said of `harness prove`: *“prints an evidence id: cite it instead of pasting logs.”*
+  An id names a record that lives on the machine that made it. Cited to someone who cannot read that machine — in
+  a pull request, an issue, a handoff — it is a serial number; on a machine given back when the session ends the
+  record is soon nowhere at all. Several sessions did exactly that today, in pull request bodies, and no reader can
+  resolve one of those ids. The line now reads *“cite it with the result line, not instead of it”*, which keeps what
+  it was for (do not paste whole logs) and drops what was wrong. A check holds it: the always-loaded text may not
+  say `instead of pasting`, `instead of the log` or `rather than pasting`. This is a rewording inside a budget with
+  48 characters to spare, not a new rule, and it makes no record reachable that was not reachable before.
+
+- **A merge that drops a changelog entry is a finding, not a quiet success (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  Every changelog check this repository had asks “is something here that should not be?” — the same entry
+  twice, an entry inside a dated section, the two languages disagreeing. None asked “is something gone that
+  should be?”. A merge resolved by taking one side whole — which is what a script that resolves the two
+  changelog conflicts does — drops the other side's entries and leaves a file that passes all three: nothing
+  is listed twice, nothing sits in a dated section, and because both languages lose the same line the two
+  files still agree. The change then ships with nothing in the changelog, which CONTRIBUTING.md requires.
+  `nothing_a_merge_joined_is_lost_from_the_changelog` (`rust/tests/changelog.rs`) asks the other question of
+  the merge the working tree stands on: `HEAD` and `MERGE_HEAD` while a merge is being resolved, `HEAD`'s
+  parents once it is committed — the tips #570 taught this file to find, not a second way of finding them.
+  An entry is known by the **bold title** its line opens with, and is reported when it stood under
+  `[Unreleased]` on a side, is nowhere in the merged file, and was not in the file at the merge base either.
+  The first condition allows a release, which moves an entry into a dated section rather than losing it. The
+  last is what makes the check usable: an entry both sides already had and the merge no longer has was taken
+  out by an edit somebody wrote, because no resolution of a conflict removes a line neither side touched.
+  Measured on Linux on 2026-12-28. Over the 500 most recent merges on `main`, the rule without the
+  merge-base condition reports 25 commits in `CHANGELOG.md` and 25 in `CHANGELOG.zh-CN.md`; with it, 2 and 3.
+  The 23 it drops are one thing — an entry reworded on one side, whose old title every later merge of `main`
+  saw go missing again. Of the 2 that remain in English, one is a **real drop that shipped**: `ee706e2d`
+  lost “Preview old Cargo test executables separately.” from both files, and `--cold-tests` is on the
+  binary's command line today with no changelog line anywhere. It is not restored here; that is a change to
+  the changelog, not this change.
+  The negative probe, run against this repository's own history: pointed at `ee706e2d` the check reports that
+  entry in both languages, naming the two parents, and is silent in both once the one bullet is put back. A
+  real `git clone --depth 1` is refused rather than answered: its boundary commit is grafted to no parents,
+  so a merge there reads as an ordinary commit and the check would pass having compared nothing.
+  **What this does not establish.** It cannot tell a deliberate removal from an accidental one in the case
+  that matters most — an entry the *other* side added in this very merge, taken out on purpose while
+  resolving, reads exactly like one the resolution lost; the escape is to commit the merge with the line and
+  remove it in a commit of its own on top. A reword during the resolution reads as a drop for the same
+  reason, at a measured one merge in 500 per file. Matching on the bold title says nothing about a body that
+  was mangled while the title survived, and a bullet with no bold title is matched on its whole text, where a
+  reflow reads as a drop. A commit written on top of a merge takes the merge out of `HEAD` and the check
+  stops asking. Nothing here sweeps history: the drop at `ee706e2d` was found by a one-off probe, not by the
+  gate. Octopus merges are read but not tested; this repository has none in the 500 scanned.
+
+- **A machine whose clock reads earlier than the records it already holds silently lost later work to earlier
+  work (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `peer.rs` used the clock here as the authority on which of two records is newer. Four places did it:
+  `apply` cut a peer's stamp down to the local clock (`item.stamp.at.min(now)`) and then compared *that* with
+  its own stored stamp, which is not cut down; `refresh` dated a change `now` whenever the record's own time
+  was not believable by that clock; and a removal was dated `now` too. On a machine whose clock reads earlier
+  than what it has already written — put right after running fast, back from a snapshot, or, in the unit tests,
+  pinned by another test's `HARNESS_NOW` — all three produce a time *before* the record being replaced. The
+  other side then rejects the newer record, the removal never lands, and the two machines stay apart for good:
+  no error, no message, `taken: 0`. Where the two times collapsed to the same value, the winner was decided by
+  `rev`, which is a digest of the content, so which edit survived depended on its text.
+  The fourth place is the one that falsified the comment the other three were written around. `refresh` took a
+  record's own `updated` unclamped the first time it saw it, so a file claiming the year 3000 sat in the index
+  at the year 3000 and beat every honest edit after it, for ever. That was already true on `main`, found by
+  looking for a counterexample to the fix rather than for more of the same bug.
+  Now the time a record says it was written is what decides, the clock here only bounds what is *kept* — on
+  first sight as well as from a peer, so a clock far ahead really does not sit in the index as a time nothing
+  later can beat — and no stamp is ever written at or before the one it replaces. Four tests cover the four
+  places; each fails if its own line is put back.
+  What the fix does **not** reach is written down rather than left implicit. `memory` records the second a record
+  was written in, not the millisecond, so two changes to one record inside the same second carry the same time and
+  the higher `rev` — a digest of the text — wins on both machines. They converge; which of the two they converge on
+  is arbitrary. `docs/concepts.md` promised "the later change of a record wins" without that qualification, in both
+  languages; it now says what the product actually keeps, and
+  `two_changes_inside_one_second_agree_but_not_on_who_was_later` asserts exactly that and no more. `records`/`apply` gained private `records_at`/`apply_at` taking the clock as an argument, so the
+  tests can say what this machine's clock reads without setting `HARNESS_NOW`, which is process-wide and would
+  pin the clock for every test running beside them.
+  **What this does not establish:** the gate was red on CI for `peer::tests::of_two_changes_the_later_one_stays`
+  (run 52376947456, job 162007295272, main `fc088526`). That test observing a pinned clock is measured — 148
+  sightings in 12 instrumented runs of its shard — and a clock an hour behind during `apply` reproduces that
+  run's output exactly, by hand. The two were never caught together in one unforced run: 155 runs of the test as
+  it stands (20 with its shard alone, 20 with four copies of the shard at once, 100 beside tests that pin the
+  clock, 15 under the full eight-shard gate load) produced no failure. So the CI failure is explained by
+  measurement at every step but the last one. `HARNESS_NOW` is pinned from 98 call sites in 26 files, so this is
+  a hazard for any test that reads the real clock, not for `peer` alone; that is not fixed here.
+- **The changelog line for `--cold-tests`, lost by a merge, is back (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `resource reclaim --cold-tests` is on the binary's command line (`rust/command-line.txt:215`) and shipped in
+  0.2.16, which was dated at 20:01 UTC on 2026-12-28, long after the work landed. Its entry never got there:
+  the merge `ee706e2d`, at 04:51 UTC the same day, resolved both changelogs by taking the side that did not
+  have it, and no check noticed — the ones that exist ask whether an entry is duplicated or has leaked into a
+  dated section, never whether one went missing. The original words are restored here verbatim from the
+  merge's own parent `20438556`:
+  *“Preview old Cargo test executables separately. The opt-in `--cold-tests` mode checks Cargo fingerprints,
+  merged linked worktrees, process activity and build locks before reclaiming debug test programs.”*
+  It stands under `[Unreleased]` rather than in 0.2.16's section, where the release that shipped it would put
+  it, because a dated section is fixed once it is dated. So what is new in the next release is the record, not
+  the feature. This claims no fix to the merge that dropped it and adds no check that would catch the next one.
+
+- **The refusal that sets aside a run from before the task says why, and the rule has a test (Refs [#435](https://github.com/Danceiny/harness/issues/435)).**
+  `claims::attestation` sets a cited run aside when `meta.started` is earlier than `task.created`, with the reason
+  `ran before this task existed`. That reason was written nowhere a reader could find it: not in `docs/`, not in
+  `rust/data/`, and not in the `attestation` doc comment, which explains the rules on either side of it — an agent's
+  word is not evidence, a run that did not pass supports nothing and a refusal after one names the run rather than the
+  quote (#435). So the refusal told the reader *what* had been set aside and left them to guess why it was worth the
+  re-run it costs. On 2026-12-28 it cost one: a session re-ran `make verify` for 294.8 s on a tree identical to the one
+  its first run had used, because that first run had started before it created the task record. Both runs returned
+  `unit tests: 2003 of 2003; parts: 113, 0 failed`. The rule itself is unchanged. The refusal now reads
+  `ran before this task existed: its result was already in hand when the item was written, so the item could have been
+  written to fit it`; the same reason is in the `attestation` doc comment and in the “Signing off” list of
+  `docs/fundamentals.md`, beside the failed-run rule it sits next to in the code. And the rule now has a test,
+  `claims::tests::a_run_that_started_before_the_task_existed_is_set_aside_and_says_why`: it records a green run that
+  is not a command which passes whatever the work is, creates a second task a second later, and holds that citing the
+  earlier run against the later task is refused with the reason — bare, and with the words quoted from the run's own
+  output, where the run and not the quote must be what is named. Both legs that have to stay standing are held too:
+  the same command run after the record is taken, and the earlier run still attests the task it was run under.
+  **This is not a claim that the rule is the right one.** The PR that carried this change puts the question to the
+  owner and does not answer it in code. What was established: a run records `head` and `dirty`, so “on the same
+  tree” is expressible — `upkeep::comparable` already spells it `dirty == Some(false) && !head.is_empty()` — but
+  only for a run on a clean committed tree, which a tree mid-task usually is not; and a Definition-of-Done item
+  carries no moment of its own (`at` stays empty until the item is attested, and `dod add` writes no history entry),
+  so `task.created` is the only anchor the record offers today. What was not established: how often the rule fires in
+  real use, how often it fires on a run that would have been sound, and what a same-tree rule would admit that the
+  time rule refuses. Measured on Linux, 2026-12-28: `make verify` is `unit tests: 2005 of 2005; parts: 113, 0 failed`,
+  one unit test more than before. On a shallow clone it is not —
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` refuses to run there rather than pass without looking,
+  which is that check working, not a finding about this change; `git fetch --unshallow` first.
+
+- **The worktree probe asserts the path git names, not its resolved form (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none` checked that `harness gc` prints the
+  resolved path of an unleased worktree. `gc` prints the path git recorded, which is the one `git worktree remove` takes.
+  It now asks git for the path each worktree goes by and asserts on that: the probe reads the string the product prints,
+  instead of a different string that happens to equal it. Checked by running the probe, with this wording, against main
+  as it stood before the change (`d77bcd57`): red there, green here — a test change has to stay a probe. The baseline is
+  named by commit, not as `origin/main`, which has since moved.
+  **An earlier version of this entry claimed the old wording "would have gone red on macOS, where the scratch tree sits
+  under a symlinked `/var`". That is wrong, and nothing here rests on it.** Two runs say so. The macOS job of the pull
+  request that added the probe passed it — its only failure was `retro::tests::hygiene_asks_for_a_decision_once_a_waiver_has_been_renewed_often`,
+  which this does not touch — and the probe carries no `target_os` gate while that job's gate line reads `N of N`, which
+  `scripts/rust-test.sh` prints only when every listed test ran. Then the mechanism itself was tried: with the scratch
+  tree reached through a symlink, `git worktree add` **records the resolved path**, so git's path and its resolved form
+  agree and the old wording passes there too. **There is therefore no known input on which the old wording fails**, and
+  this change is a clarity fix, not a repair and not a prevention. It stays because a probe should assert what the
+  product prints; the claim that it was saving a red should not have been made without running it.
+
+- **The H2 page says what an evidence id is worth to somebody who cannot read the record.**
+  Several cloud sessions did their work in a scratch `HARNESS_HOME` under `/tmp`, ran `harness prove`, and cited the
+  ids it printed — `E-20261228-3aeae0`, `E-20261228-8871e7` and a dozen more — in pull request bodies and issue
+  comments on GitHub, as the support for their claims. Those homes go when the container is given back, so a reader
+  of those pull requests cannot resolve one of them: what is left is a serial number attached to a claim, which is
+  close to the opposite of what evidence is for. Carrying a record off the machine was already built
+  (`harness evidence mirror`, `[mirror] target` in `engineer.toml`, off by default and set by the human) and this
+  page already documented it. What nothing said anywhere was the rule for the writer. H2's failure modes now carry
+  it, in both languages: an id written into a pull request, an issue or a handoff another machine opens is only as
+  good as the record's reach, and the line from the run — the command, the counts, the exit code — goes in instead
+  of the id, or beside it. `both_editions_of_h2_say_an_evidence_id_cited_elsewhere_is_worth_the_records_reach`
+  (`rust/tests/docs.rs`) holds both pages to it; with the bullet taken out of either page the test names that page
+  and fails.
+  **No warning was added to the product, and this is not a claim that none can be.** The candidate — warn when a
+  record is written in a home that will not outlive the session and no `[mirror] target` is set — needs an honest
+  signal for "this home is temporary", and none was found. A path test is wrong in both directions, measured on
+  2026-12-28 in a Linux container: a record written at `/home/user/exp-nontmp/home` is as unreachable as one under
+  `/tmp` and no `/tmp` test would fire on it, while `std::env::temp_dir()` (`rust/src/util.rs:696`) is where all 458
+  `Home::new(` scratch homes of this repository's own suite live, so such a test would fire on the whole gate. The
+  filesystem says nothing either: `stat -f -c %T /tmp /home/user /root` printed `ext2/ext3` for all three. Where
+  harness already tests for a temp directory (`rust/src/leases.rs:533`) being wrong means declining to delete; a
+  warning inverts that, and being wrong means crying wolf in somebody's real setup. The one fact harness does own —
+  the record is on this machine and nowhere else — is already wired into the one place it composes text for an
+  outside reader: `harness report lint --pr` answers a bare `E-…` on the `Evidence:` line with "include the result
+  and source in the PR alongside any local references" and exits 2. Nothing here measured how often that lint is
+  run, or whether a warning elsewhere would have changed what those sessions wrote.
+
+- **The session brief chooses which memories to show by the task in hand (Refs [#14](https://github.com/Danceiny/harness/issues/14), [#260](https://github.com/Danceiny/harness/issues/260)).**
+  The brief has four slots for memories and ordered them by type — feedback first, then project, then date — with the
+  task playing no part. M12's own case table had written down what that costs: five feedback notes and one pointer
+  that names the task, and the pointer is never shown. A memory nothing brings back when it matters is a file, not a
+  memory. `memory::for_brief` now takes what the task in hand is about — its title and its goal — and a memory whose
+  words the task names sorts ahead of the ones it does not, by how many of those words it carries; the rest keep the
+  old order. Words of three letters or fewer, and words almost every task uses (`make`, `work`, `should`, …), count
+  for nothing. With no task in hand the order is byte-for-byte what it was, which is what
+  `for_brief_keeps_its_old_order_when_there_is_no_task` holds.
+  **This is not a claim that the brief now shows the memory an engineer needed.** What the tests show is narrower: a
+  memory whose words the task names is shown. M12's two measures — how often the needed memory is in the brief, and
+  what share of shown lines a reviewer calls useless — still have no number, before or after. The list of words that
+  count for nothing is a judgement, not a measurement, and matching is containment, as `harness memory search`
+  counts it, so `page` matches `pagination`. Nor does this touch the row's other half: the OpenViking recall written
+  for the brief is still a function nothing calls, and connecting it would not take M12 off **partial** either,
+  because by the brief's own reading a capability that waits on configuration or on the agent choosing it is partial
+  — and whether a fact is written down at all remains the agent's choice.
+
+- **The release-section check reads both sides of a merge that is not committed yet (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` (`rust/tests/changelog.rs`) finds the commit that
+  dated the newest changelog section and compares that section with what the release wrote. It searched `HEAD`
+  alone. CONTRIBUTING.md tells a contributor whose branch is open across a release to merge `main`, resolve both
+  changelogs by hand and run the gate — and in that state the release commit is reachable from `MERGE_HEAD`, not
+  from `HEAD`, so the search found nothing and the check reported that "the section was never committed, or the
+  file was renamed", neither of which was true. Worse, that red was the same red a correct resolution and a wrong
+  one both got: the one state in which the entry it hunts is still cheap to move was the one state in which the
+  check could not tell them apart. It now searches the commits the working tree is built on, `MERGE_HEAD`
+  included, and when it still cannot answer it names the tips it read instead of guessing why. It does not search
+  `--all`: a changelog read out of a branch this tree does not reach says what that line of work released, not
+  this one.
+  **This is not a claim that this red was ever mistaken for a real finding on `main`**, that any release notes
+  were wrong because of it, or that the gate has no other state it mis-answers in. What was measured, on Linux on
+  2026-12-28: the gate was run with this repository stopped in exactly that state — `main` merged into a branch
+  that predated v0.2.16, both changelogs resolved as CONTRIBUTING.md says, nothing committed — and 1 of 113 parts
+  went red, this one; `git log -S'## [0.2.16] - 2026-12-28' HEAD` finds nothing where `HEAD MERGE_HEAD` finds the
+  release commit. Two new scratch-repository tests stop a repository in that state and run the check itself: with
+  `HEAD` alone both fail, the second of them because the check answers "cannot read history" where the entry is
+  in fact inside the dated section.
+
+- **M1: the prompt names the human's stated order only when that order is what holds a task back (Refs [#185](https://github.com/Danceiny/harness/issues/185), [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `order::moved` said "the human's order of <when> keeps it at N of M" whenever a task named in that order became
+  more pressing and had not passed anything — whether or not the order was the reason. With an outage ahead of it,
+  a task the order holds in exactly the place its own key gives it was told the human was holding it: a line that
+  invites the agent to ask the human to take back an order that is changing nothing. The board is now compared with
+  the board the sort alone would give, and the line is kept for a task that really does stand lower because of what
+  was said. The tasks are read once and sorted twice, so the hook does no extra file read.
+  Three of the six cases on the M1 page had never been run, and two of them stated an outcome the product does not
+  give: a stated order was written there as putting the named tasks ahead of everything, where the code,
+  `docs/concepts.md` and `order.rs` all put them in the places they already hold; and a quadrant crossing was
+  written as always announced, where `moved` reports what moved, so a task already at the top stays silent. Those
+  two cases were corrected to the code and the disagreement is written down as an open question for the owner.
+  Every case on that page is now a test of `order.rs`.
+  **This is not a claim that M1 is nearer to built.** Nothing yet makes an agent state a reason or a harm; the row
+  stays partial for the reason the brief's legend gives. It is not a claim that the "needless announcements"
+  measure is 0: one false line was removed, from one cause, and no line count was taken from a real session. The
+  held-back line still fires only on a quadrant that improves and not on a severity class that rises, and that gap
+  is untested either way; `hooks.rs` still keeps three move lines and drops the rest after the board has been
+  recorded as seen, so a fourth move is never reported. The cases were run as tests against scratch homes, not
+  replayed through the built binary.
+
+- **`harness retro --hygiene` matched a project by the spelling of its path, so macOS lost its own findings (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  Two places in `retro.rs` picked out a project's tasks with `task.root != project.root.to_string_lossy()`. On macOS a
+  directory under `/var/folders` is reached as `/private/var/folders` as well, so a project failed to match itself and
+  its tasks were skipped: no renewed-waiver finding, no attention-overload finding, for the project you asked about.
+  The gate's macOS job caught it where every Linux run of `make verify` stayed green. Both now compare project ids, the
+  way `debt.rs` already did, and the test reaches the same project through a symlink — it fails without the fix.
+
+- **Stop sends the agent back to finish its own to-do list (Refs [#494](https://github.com/Danceiny/harness/issues/494)).**
+  A final reply that ends on a "TODO", "Remaining" or "待办" list is refused until that work is done, with or
+  without a claim of success. Each item left behind cites a blocked task or a pending request on its own line.
+  Dropping the list without a new result does not end the check.
+
+- **`harness gc` reads the one book outside its own: the checkout's git worktrees (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  [#558](https://github.com/Danceiny/harness/pull/558) made `gc` name the three books it reclaims from — leases, expired
+  evidence, stale session records — because "Nothing to reclaim." had been read as a statement about the machine. The
+  wording was fixed; the blindness was not. On the day that landed, one session left two prunable worktrees behind and
+  another left fifteen, six gigabytes, and `gc` printed that same sentence at both. `CLAUDE.md` asks an agent to register
+  what it starts with `harness lease add`, and nobody registers a worktree, so `gc` could never learn of one.
+  `gc` now runs `git worktree list --porcelain` on the checkout it stands in and names every worktree no lease covers:
+  what it holds, and, when its directory is gone, that `git worktree prune` clears the record. It names them and stops
+  there. A worktree `gc` did not register carries no proof that it is not another session's checkout or the one somebody
+  is working in, and the brief's "register only on proof" is the reason harness kills nothing on a guess; the line it
+  prints says so, and offers `harness lease add worktree <path>` or `git worktree remove <path>` as the engineer's call,
+  not harness's.
+  **This is not a claim that the machine is clean once `gc` is quiet.** `gc` still cannot see a process, a container, a
+  scratch tree or anything else nobody leased, and it says that in as many words. It is not a claim that worktrees are
+  reclaimed: nothing is removed that was not removed before, and no measurement here says how much disk that would free.
+  The survey is in `harness gc`; the background `harness gc --auto` a hook starts is unchanged, so a hook stays quiet.
+  How it is known: two probes that fail on the product as it was and pass on the product as it is — a unit test
+  (`gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none`, which also asserts the worktree is
+  still there afterwards and that a leased one is not named) and a golden case replayed through the real binary
+  (`leases/gc-names-a-worktree-no-lease-covers`). The first draft of the survey was **silent** in that golden world,
+  because it asked for an adopted project and the corpus has none; it reads the checkout from git when there is no
+  project, and the golden case is what found that. Cost measured on this machine: a worktree of 20,001 files adds
+  about 37 ms to a `gc` run. A `node_modules/`-scale tree of hundreds of thousands of files was **not** measured.
+
+- **The RSI-012 pilots copy the build directory under the lock cargo itself takes (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  `experiments/rsi-012/pilot.py` and `round2/round2.py` each copied the repository's whole `target/` into a scratch tree
+  and ran `harness rsi reverify` against the copy. That directory is shared: `scripts/rust-test.sh` runs the gate's parts
+  four at a time, one of them (`rest`) runs `cargo test --workspace`, which writes here, and the script's own comment
+  records that a `cargo test -p harness` removes `target/debug/harness` and puts it back. A copy taken while cargo writes
+  is neither tree, and says nothing about it: what comes out, two minutes later, is a verifier verdict that reads as a
+  finding about the candidate. Cargo guards the directory with `debug/.cargo-lock`; a plain `shutil.copytree` ignores that
+  lock, which a probe shows directly — with the lock held, the old call copies and the new one refuses. The copy now takes
+  the lock, waits up to ten minutes, says out loud when it waited, and refuses with the condition named rather than copying
+  a tree that is being written.
+  **This is not a claim that it explains any particular red.** A `the_rsi012_tests_hold` and `the_rsi012_round2_tests_hold`
+  that failed on a verifier verdict of `reject`, then passed on the next run of the same tree, is what sent us looking;
+  nobody has reproduced a torn copy producing that verdict, and this change does not show that it did.
+  What is measured and written on the RSI-012 page: cargo 1.100.1 holds `debug/.cargo-lock`, `.cargo-build-lock` and
+  `.cargo-artifact-lock` for 99% of a 32.6 s rebuild, so the lock this takes does serialise the copy; truncating the
+  largest `debug/**/*.rlib` in the copy right after it is taken does not flip the verdict; and the copy is worth keeping,
+  because the same single test takes 91 s with it and 136 s without. **Six runs that bear on the question all ended
+  in `accept`** — three with the copy taken, lockless, while a `cargo build -p harness` held the lock and was recorded
+  as still running when the copy finished, and three with the copy damaged on purpose (largest `debug/**/*.rlib`
+  truncated by half; `debug/build` removed; `debug/incremental` removed). Three further runs started a build alongside
+  without forcing the overlap and recorded nothing about it, so they are not counted. Six runs in which a torn copy
+  did not turn the verdict is not a proof that none can; what they do show is that cargo rebuilds what it cannot use. Part of the reason is in the same runs: the copy takes 0.7–0.9 s, a
+  window under a second in a 90 s part. The lock stays anyway — it costs nothing when
+  nothing else is building. What stays untried is on the RSI-012 page.
+
+- **One target directory, whichever directory cargo is run from (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  The crate lives in `rust/` and `rust/.cargo/config.toml` sends its artefacts to `<root>/target`, where the `Makefile`,
+  `scripts/rust-test.sh`, the shell tests and every experiment run `target/debug/harness`. But cargo reads
+  `.cargo/config.toml` from the current directory upwards, not from the manifest, so a `cargo build --manifest-path
+  rust/Cargo.toml` started at the repository root went to `rust/target/` instead — a second tree, gitignored, that nothing
+  in this repository reads. You built, the scripts ran an older binary, and nothing went red. That is what it cost: an
+  engineer who had just changed the message `gc` prints ran the binary, saw the old message, and went looking for a second
+  code path in the source before finding the second tree. A `.cargo/config.toml` at the root now names the same
+  `target`, so the answer no longer depends on where you stood, and `rust/tests/build_layout.rs` asks cargo from the root,
+  from `rust/` and from a third directory and fails if they disagree — it failed on the first of those before this change.
+  Stale `rust/target/` trees from earlier builds are left alone: they are nobody's to delete from a test.
+
+- Completing a task no longer prompts for a report. With `advisory_reply_style` enabled, ordinary replies can omit report sections and bold emphasis or introduce the answer with a colon. Explicit reports and evidence checks retain their requirements. The turn journal counts repeated prose. Routine park and completion notifications deduplicate accepted deliveries. [Details](docs/concepts.md).
+- **`harness gc` says what it looked at (Refs #14).** It knows about leases, evidence and sessions and
+  nothing else, but it said "Nothing to reclaim." -- a sentence about the machine. An engineer read it that
+  way and left prunable git worktrees behind believing the opposite. It now names the three things it
+  checked and says that anything started without a lease is invisible to it.
+
+- **The gate's load-sensitive tests read what they test, not the wall clock (Refs #499).** A stop of a leased process is read from the naps its poll
+  takes (`lease release` hands the sleep to the test); the time two long-line authorization tests take is read as the CPU time of the thread that
+  does the work, which a busy machine cannot stretch; and the waits in the lanes tests count their own looks instead of seconds, so a loaded
+  machine gets the same number of them. Each went red under load on a product that had not changed. No test is deleted and no bound is raised:
+  `rsi compare`'s scripted agent keeps the 120 s budget it has had since #495, measured here under load.
+
 - **A heading over a block of statements is no longer deleted as a restatement, and a false alarm can be answered once (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `harness comments scan` made 3 findings on this repository's own 1,115 source files and 2 of them were wrong — `# build flags`
   above a call whose only matching words were inside `"--build-flag"`, and `// export refusals` above
@@ -117,6 +515,46 @@ All notable changes to this project are recorded here. The format follows
 - **Two machines of yours keep the same memory and lessons over the local network.** `harness peer pair` and `harness peer join`,
   once, in your own terminals; then `harness peer serve`, or `harness peer sync`. No server, the link is encrypted, and an
   unpaired machine is given nothing. Tested between two homes on one machine, not yet between two real ones.
+- **A gate waiting in line no longer fights for the queue's lock, or fails because of it.** Every waiting `make verify` or
+  `harness verify` used to rewrite the queue file under its lock five times a second, and one that could not get the
+  lock for 15 seconds ended with `another harness process holds …gate-slots.json.lock` before a single test ran. A
+  waiting gate now looks without the lock and writes a heartbeat every 20 seconds: on a busy 14-core Mac the lock was
+  taken 1% of the time instead of 85% with three gates in line, and 4% instead of 94% with twelve. A busy lock means
+  waiting longer; after 90 seconds of it the gate stops and names the lock
+  (→ [architecture](docs/architecture.md#heavy-gates-take-a-place-slot)).
+- **A slow `harness exchange sync` no longer fails the next one, or holds up whoever shares something.** A sync used to
+  hold the lock of `exchange.json` through every call of git, those that wait for the network included. A second sync on
+  the same machine ended after 15 seconds with `another harness process holds …exchange.json.lock`, and so did a
+  `harness memory share`. Git now works under a lock of its own, and the state file's is taken only to change it. With
+  four syncs at once on a busy 14-core Mac, and half a second added to every call of git, it was taken 1.5% of the time
+  instead of 99%, and all four finished where two or three used to fail. A sync that finds another one at work says that
+  it waits; after ten minutes it stops and names the lock
+  (→ [architecture](docs/architecture.md#the-exchanges-checkout-and-its-state-file-have-a-lock-each)).
+- **A job in line for `harness resource run` no longer fails because a lock is busy.** Every waiting job used to take the
+  queue's lock up to fifty times a second, only to look, and had to wait for whoever was sampling the host's pressure,
+  which takes a second or two on a busy Mac. After 15 seconds without one of the two locks it ended with
+  `another harness process holds …pressure.json.lock`, and its command never ran. A waiting job now looks without a lock,
+  and goes by the last sample while another one is taken. With twelve jobs in line on a busy 14-core Mac, and a second
+  added to every sample, all of them ran where ten used to fail. The queue's lock was taken 0% of the time instead of
+  11% to 19%. A busy lock means waiting longer; after 90 seconds of it the job stops and names the lock
+  (→ [architecture](docs/architecture.md#a-job-in-line-for-a-host-slot-looks-without-a-lock)).
+- **The hook before a tool call, the brief and a verdict ask git each question once.** On a busy machine starting git
+  takes far longer than what git then does, and harness put the same question to it again and again: where the top of
+  the repository is, up to ten times in one command. By git's own record, in a project that declares core paths, risk
+  levels and owners, `harness brief` starts git 19 times instead of 74, `harness dod check --no-run` 19 instead of 75,
+  the hook before `git push` 16 instead of 26, and the hook before `ls -la` once instead of 3 times. Before and after,
+  started at the same moment on a busy 14-core Mac: the hook before `ls -la` went from 0.17 s to 0.09 s, the hook before
+  `git push` from 2.0 s to 1.5 s, `harness brief` from 4.7 s to 2.1 s, and `harness dod check --no-run` from 4.4 s to
+  2.5 s. What each of them prints has not changed. `HEAD`, the index and the files are asked about again as soon as
+  harness has run anything that may have changed them, and a test holds how often each starts git
+  (→ [architecture](docs/architecture.md#one-binary-no-interpreter)).
+- **On a Mac, harness waits about a quarter as long for git.** `/usr/bin/git` there is Apple's forwarder, which looks up
+  the real git and then starts it: two program starts in every call, and every hook makes two or three calls. harness
+  now starts the git that `xcrun --find git` names, unless `PATH` has another one before `/usr/bin`. What a task changed
+  is also read through one git process, where every changed file used to cost at least one. Before and after at the
+  same moment, on a 14-core Mac that was running the full test suite: the hook before `ls -la` went from 3.3 s to 0.9 s,
+  `harness queue status` from 2.9 s to 0.8 s, and `harness dod check --no-run` with 20 changed test files from 101 s to
+  23 s (→ [architecture](docs/architecture.md#one-binary-no-interpreter)).
 
 ## [0.2.16] - 2026-12-28
 - New follow-ups survive a busy receipt writer. Session start retries pending refreshes with the original delivery ID. (Refs #528)
@@ -2203,7 +2641,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.16...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
+[0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14

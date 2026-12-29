@@ -7,6 +7,17 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The testing playbook names the refusal that proves nothing.** A test that takes "the command failed" as
+  "the command refused for the reason I meant" passes just as happily on a refusal about something else: a
+  test of mine accepted an exit code that came from `CLAUDECODE` being set, which says nothing about the
+  roster it was named for. The playbook's anti-patterns now carry `A refusal counted as the expected one →
+  assert the reason it gives, not that it failed`, beside its twin about an empty result read as proof of
+  absence. The page stays inside its 6000-byte budget, shown both ways: the longer wording I first wrote put
+  it at 6058 and `docs` went to 36 passed, 1 failed; at 5998 it is 37 passed, 0 failed.
+  - *This is not claiming* that a line was added for free. The page was at 5998 of 6000, so one line had to
+    go, and it is quoted verbatim in the pull request: `Weakening an assertion, adding a retry or a skip to
+    pass → fix the cause or report red`, whose rule is stated twice more on the same page, in step 8 and in
+    the checks.
 - **Naming the file you are touching does not stop someone merging your pull request while you gate
   it.** A session had named `rust/tests/team.rs` and was running the gate on its own pull request for
   it when another merged that pull request, spending the first session's remaining six minutes on a

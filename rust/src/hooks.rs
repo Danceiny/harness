@@ -849,6 +849,8 @@ fn session_name(session: &str) -> String {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 struct StopState {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    plan_question: bool,
     /// Digest of the open items: the same wall again?
     signature: String,
     same: i64,
@@ -1720,6 +1722,14 @@ fn pre_tool(run: &mut Run) -> Result<()> {
     } else {
         None
     };
+    if let Some(task) = task.as_ref().filter(|t| crate::plan::registered(t)) {
+        if crate::plan::implementation(task, &tool, &segments) {
+            if let Some(reason) = crate::plan::problem(task) {
+                run.refuse(&format!("{MARK} {reason}"));
+                return Ok(());
+            }
+        }
+    }
     let preview = weighed(
         run,
         &tool,
@@ -2537,6 +2547,17 @@ fn stop(run: &mut Run) -> Result<()> {
         }
     }
 
+    let asking = message.trim_end().ends_with("\n:::")
+        && message.lines().any(|line| {
+            let line = line.trim();
+            line == ":::question_for_user" || line.starts_with(":::question_for_user{")
+        });
+    // Defer the active-task reminder once for a host-confirmed planning question.
+    // Delivery, ownership, triage and existing refusals remain in force.
+    let choice = asking && !state.stop.plan_question && run.text("permission_mode") == "plan"
+        && task.as_ref().is_some_and(crate::plan::registered)
+        && crate::claims::claims(message).is_empty() && reasons.is_empty();
+
     if task
         .as_ref()
         .map(|task| task.state == "active")
@@ -2558,7 +2579,7 @@ fn stop(run: &mut Run) -> Result<()> {
         }
         let results = tasks::evaluate(&root, task, false)?;
         let open_items = tasks::gaps(&results);
-        if !open_items.is_empty() {
+        if !open_items.is_empty() && !choice {
             marks.extend(open_items.iter().map(|item| item.id.clone()));
             let mut lines = vec![format!(
                 "Task {} \"{}\" is not done — {}. Open Definition-of-Done items:",
@@ -2767,11 +2788,6 @@ fn stop(run: &mut Run) -> Result<()> {
 
     // A structured question yields to the human. Suppress only the unrelated
     // queue suggestion, never an outstanding refusal.
-    let asking = message.trim_end().ends_with("\n:::")
-        && message.lines().any(|line| {
-            let line = line.trim();
-            line == ":::question_for_user" || line.starts_with(":::question_for_user{")
-        });
     if reasons.is_empty() && cfg.stop.advance_queue && !state.stop.nudged && !asking {
         let (runnable, first) = next_in_queue(run, &state, task.as_ref())?;
         if let Some(first) = first {
@@ -2844,6 +2860,7 @@ fn stop(run: &mut Run) -> Result<()> {
         }
         state.stop = StopState {
             nudged: state.stop.nudged,
+            plan_question: state.stop.plan_question || choice,
             prompted: state.stop.prompted.clone(),
             ..StopState::default()
         };
@@ -2910,6 +2927,7 @@ fn refuse_stop(
         no_task_blocks: previous.no_task_blocks,
         prompted: previous.prompted,
         nudged: previous.nudged,
+        plan_question: previous.plan_question,
         refused: previous.refused + 1,
         rest: Map::new(),
     };
@@ -4915,6 +4933,21 @@ mod tests {
             );
             assert_eq!(tasks::load(&id).unwrap().dod.len(), count);
         }
+    }
+
+    #[test]
+    fn a_plan_question_needs_the_host_signal_and_yields_only_once() {
+        let mut world = world();
+        let id = world.make_task("Design a change", "", &["Test both cases"], &[]);
+        let mut task = tasks::load(&id).unwrap();
+        task.rest.insert("plan".into(), json!({"task_id":id,"rev":"missing"}));
+        tasks::save(&mut task).unwrap();
+        let question = ":::question_for_user{}\n### Which behavior?\n1. Keep the exception\n2. Reject it\n:::";
+        let event = json!({"permission_mode":"plan", "last_assistant_message":question});
+        let first = world.hook("stop", event.clone());
+        assert_eq!(first.code, 0, "{}", first.stderr);
+        assert_eq!(world.hook("stop", event).code, 2);
+        assert_eq!(world.hook("stop", json!({"last_assistant_message":question})).code, 2);
     }
 
     #[test]

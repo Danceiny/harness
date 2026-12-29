@@ -67,6 +67,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness task debt` | 把留到以后的事建成有期限、有代价说明的任务；有提交去掉代码里的标记后才能关闭。不带内容时，列出这里欠下的事 → [工程基本功](fundamentals.zh-CN.md#留到以后的事) |
 | `harness task improve` | 把以后要改进的做法建成有期限的任务 → [工程基本功](fundamentals.zh-CN.md#复盘) |
 | `harness task needs` | 写明一个任务要等另一个完成；对分叉使用时给兄弟分叉排先后并拒绝循环；`--drop` 取消 |
+| `harness plan show`、`harness plan save`、`harness plan review`、`harness plan check` | [读取、修订和独立复核同一份 Markdown 计划](planning.zh-CN.md) |
 | `harness task plan` | 拆解后的任务：谁承接什么、什么决定日期、哪里有风险、哪些块还在等谁；`--all` 汇总所有未关闭任务里需要你处理的 → [工程基本功](fundamentals.zh-CN.md#拆解) |
 | `harness task rollout` | 用一页说明这次发什么、还缺什么 → [工程基本功](fundamentals.zh-CN.md#上线之前) |
 | `harness task watch` | 留下一个任务，到期提醒查看上线效果 |

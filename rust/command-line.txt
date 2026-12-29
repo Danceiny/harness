@@ -189,6 +189,11 @@ peer pair
 peer remove	
 peer serve	--own
 peer sync	--at
+plan	
+plan check	--json --task -t
+plan review	--rev --task -t
+plan save	--author-evidence --base --case --reason --recover --requirements --stdin --task -t
+plan show	--json --task -t
 playbook	
 playbook add	--file --title --when
 playbook rm	

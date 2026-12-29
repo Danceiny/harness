@@ -36,6 +36,8 @@ harness integrate --remove     # take it all back out
 
 **doctor 的视角。** 只有工具自己的部件存在时（Claude Code 和 Codex 是 hook；仅有共享 `AGENTS.md` 块什么也没接入），该工具才算在该范围接入。缺少部件的接线会被报告为不完整并点名缺什么；harness 无法读取的文件是单独的警告。
 
+Codex 和 Claude Code 可参阅[共用一份任务计划](planning.zh-CN.md)。原生展示和独立复核的效果需在钩子测试之外单独验证。
+
 ## Hook 方言
 
 每个 hook 都是同一个程序 `harness hook <event> --agent <tool>`，说一种刻意很小的方言，让一套实现服务所有带 hook 的工具：

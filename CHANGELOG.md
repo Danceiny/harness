@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
+  from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to
+  whole seconds everywhere in harness, so two rechecks in the same second carried the same id, the
+  second was taken for the first and ran no check, and the hold stayed. With `HARNESS_NOW` pinned,
+  only the first recheck of a run ever ran. A count now tells them apart
+  ([#640](https://github.com/Danceiny/harness/issues/640)).
 - **A tripwire fixture was built while another case owned the process's `PATH`.** `make verify` was
   red on `main`, in 3 of 4 full runs: the force-push tripwire did not fire for the default branch,
   because the repository the fixture handed back had no `.git`. One case puts a `git` that never

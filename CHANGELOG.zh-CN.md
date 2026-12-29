@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **审计的 hold 没法靠重查解除。** `held(recheck)` 用日期、进程和 `util::now().timestamp_micros()`
+  拼出新一次审计的 id——可 `util::now` 在 harness 里一律截到整秒，于是同一秒内的两次重查带着同一个
+  id，第二次被当成第一次、一条检查都没跑，hold 就留在那里。`HARNESS_NOW` 钉住时钟时，一轮里只有
+  第一次重查真的跑过。现在用一个计数把它们区分开
+  （[#640](https://github.com/Danceiny/harness/issues/640)）。
 - **一个护栏用例的 fixture 是在别的用例占着进程级 `PATH` 时建起来的。** `main` 上的 `make verify`
   四轮红三轮：强推护栏对默认分支不触发，因为 fixture 交回的仓库根本没有 `.git`。有个用例会把一个
   **永不回答的 `git`** 放在 `PATH` 首位，并持着串行锁；而 `fixture()` 在拿那把锁之前就跑 `git init`，

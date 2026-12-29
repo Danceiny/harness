@@ -11,6 +11,11 @@
   `rustfmt rust/tests/distribution.rs`,**没有**用 `cargo fmt --all`。
   - *这不是在声称*关于这个文件所测内容的任何事。变的是断行位置,以及 rustfmt 把一次调用拆开时补上的尾随逗号:
     把两个版本里的空白和逗号全部去掉,它们是同一段文本。
+- **`make verify` 的 `fmt` 部分在 `main` 上是红的**，点名 `rust/tests/distribution.rs`——它不在
+  `scripts/fmt-debt.txt` 里，却有 44 行格式差异。现在按那个部分自己给出的那条命令格式化好了。
+- **契约 hold 只告诉人怎么「仅此一次」地批准它。** 那条消息只写了 `approve <ID:R> once`，而聊天
+  答复其实也接受 `always`（`auth::MODES`）。契约被改宽会挡住这个检出里的每一个任务，所以它唯一
+  宣传的那种答法，恰恰是下次还得再答一遍的那种；现在两种都写出来。
 - **发版可以在本机 Mac 和一台 Linux 主机上构建并发布，不再等 GitHub-hosted runner。** <!-- cli feature release-local -->
   `scripts/release-local.sh <commit>` 执行工作流 `what is released` 的检查（完整 ID、在 `main` 上、
   `v<Cargo 版本>` 尚未打标签、`check-patch.py`、分发测试），在本机构建两个 macOS 二进制（arm64 原生；

@@ -14,6 +14,13 @@ All notable changes to this project are recorded here. The format follows
   - *This is not claiming* anything about what the file tests. What changed is where the lines break, and the
     trailing commas rustfmt writes when it breaks a call apart: strip every space and comma from both versions
     and they are the same text.
+- **`make verify`'s `fmt` part was red on `main`**, naming `rust/tests/distribution.rs`, which is not
+  in `scripts/fmt-debt.txt` and had 44 lines of differences. It is formatted now, with the one
+  command the part's own message prescribes.
+- **A contract hold told the human only how to approve it once.** The message named
+  `approve <ID:R> once` and nothing else, although the chat answer takes `always` too
+  (`auth::MODES`). A weakened contract stops every task in the checkout, so the one answer it
+  advertised was the one that has to be given again; it now offers both.
 - **Releases build and publish from a Mac and one Linux host, without waiting for GitHub-hosted runners.** <!-- cli feature release-local -->
   `scripts/release-local.sh <commit>` runs the checks of the workflow's `what is released` job (full id,
   on `main`, `v<Cargo version>` untagged, `check-patch.py`, the distribution test), builds both macOS

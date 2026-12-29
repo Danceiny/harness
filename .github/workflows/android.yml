@@ -4,9 +4,9 @@ name: Android app
 on:
   push:
     branches: [main]
-    paths: ["apps/android/**", "apps/desktop/ui/**", "apps/desktop/src/phone.rs", ".github/workflows/android.yml"]
+    paths: ["apps/android/**", "apps/workbench/**", "apps/desktop/src/phone.rs", ".github/workflows/android.yml"]
   pull_request:
-    paths: ["apps/android/**", "apps/desktop/ui/**", "apps/desktop/src/phone.rs", ".github/workflows/android.yml"]
+    paths: ["apps/android/**", "apps/workbench/**", "apps/desktop/src/phone.rs", ".github/workflows/android.yml"]
 
 permissions:
   contents: read

@@ -236,22 +236,25 @@ pub fn forget_derived() {
     }
 }
 
+/// ``owner-repo`` out of a git remote's address: what a repository with that origin is called.
+pub fn id_of_origin(url: &str) -> Option<String> {
+    static ORIGIN: OnceLock<Regex> = OnceLock::new();
+    ORIGIN
+        .get_or_init(|| {
+            Regex::new(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$").expect("origin url pattern")
+        })
+        .captures(url)
+        .map(|found| util::slugify(&format!("{}-{}", &found[1], &found[2]), 60))
+}
+
 /// ``owner-repo`` from the origin URL, else the LayerFS project's name, else the directory name.
 pub fn derive_project_id(root: &Path) -> String {
     id_of(&gitdir::origin(root).unwrap_or_default(), root)
 }
 
 fn id_of(origin: &str, root: &Path) -> String {
-    static ORIGIN: OnceLock<Regex> = OnceLock::new();
-    if !origin.is_empty() {
-        let found = ORIGIN
-            .get_or_init(|| {
-                Regex::new(r"[:/]([^/:]+)/([^/]+?)(?:\.git)?/?$").expect("origin url pattern")
-            })
-            .captures(origin);
-        if let Some(found) = found {
-            return util::slugify(&format!("{}-{}", &found[1], &found[2]), 60);
-        }
+    if let Some(id) = id_of_origin(origin) {
+        return id;
     }
     if let Some(project) = crate::layerfs::project(root) {
         return util::slugify(&project, 60);
@@ -380,8 +383,18 @@ pub fn find_project(cwd: Option<&Path>) -> Option<Project> {
         .map(Path::to_path_buf)
         .or_else(|| std::env::current_dir().ok())
         .unwrap_or_else(|| PathBuf::from("."));
-    let start = util::realpath(&here);
+    project_at(&here)
+}
+
+/// [`find_project`] whatever `HARNESS_PROJECT` says: the project a directory belongs to by itself.
+pub fn project_at(here: &Path) -> Option<Project> {
+    let start = util::realpath(here);
     let boundary = util::git_toplevel(&start).map(|top| util::realpath(&top));
+    project_within(start, boundary)
+}
+
+/// The project of `start`, a real path, when the repository it is in is known: `boundary` is its top.
+pub fn project_within(start: PathBuf, boundary: Option<PathBuf>) -> Option<Project> {
     let mut current = start;
     loop {
         if current.join(PROJECT_DIR).join(PROJECT_CONFIG).is_file() && !holds_machine_home(&current)
@@ -475,6 +488,11 @@ pub fn evidence_dir(project_id: &str) -> PathBuf {
 /// in, so a session only answers for the messages addressed to its own work.
 pub fn inbox_file() -> PathBuf {
     home().join("inbox").join("inbox.jsonl")
+}
+
+/// The sessions harness has a record of: one directory per project, one file per session.
+pub fn sessions_dir() -> PathBuf {
+    home().join("sessions")
 }
 
 /// The accepted project contracts of the repository at `root`, one place per file: each checkout's

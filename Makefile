@@ -8,8 +8,12 @@ help: ## list the targets
 # part hides no other (with the documentation red, the corpus did not run at all).
 # The run takes a place gate slot through this checkout's own binary, the same queue
 # `harness verify` uses. A nested call (the slot already held) runs the tests directly.
+# Only bootstrap when the checkout lacks a queue-capable binary. Inside the slot,
+# cargo test --all-targets builds the current CLI before any test starts.
 verify: ## everything a change must pass (what CI runs)
-	cd rust && cargo build --quiet
+	@if ! target/debug/harness queue run --help >/dev/null 2>&1; then \
+	    cd rust && cargo build --quiet; \
+	fi
 	target/debug/harness queue run --label "make verify" -- $(MAKE) rust-test
 
 test: verify ## the same as verify

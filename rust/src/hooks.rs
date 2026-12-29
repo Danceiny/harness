@@ -835,8 +835,7 @@ fn quiet<T>(event: &str, function: impl FnOnce() -> Result<T>) -> Option<T> {
 /// needs is written into a repository now, so it lives in the home, one directory
 /// per project the engineer works in.
 fn session_file(project: &Project, session: &str) -> PathBuf {
-    paths::home()
-        .join("sessions")
+    paths::sessions_dir()
         .join(project.id())
         .join(format!("{}.json", session_name(session)))
 }
@@ -1107,7 +1106,20 @@ fn save_session(run: &Run, state: &mut SessionState) -> Result<()> {
     let Some(project) = run.project.as_ref() else {
         return Ok(());
     };
+    // One that came here from another directory never says that it starts, and its tool would stay unknown.
+    if state.agent.is_empty() {
+        state.agent = run.agent.clone();
+    }
     write_session_state(project, &run.session, state)
+}
+
+/// Where the tool writes the session down, when it says so. One that does not takes nothing back: an import may
+/// have found it.
+fn note_transcript(run: &Run, state: &mut SessionState) {
+    let told = run.text("transcript_path");
+    if !told.is_empty() {
+        state.transcript = told;
+    }
 }
 
 // --- events ----------------------------------------------------------------------------------
@@ -1130,7 +1142,7 @@ fn session_start(run: &mut Run) -> Result<()> {
             if state.started.is_empty() {
                 state.started = util::iso(util::now());
             }
-            state.transcript = run.text("transcript_path");
+            note_transcript(run, &mut state);
             state.model = run.text("model");
             state.source = run.text("source");
             state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
@@ -1164,7 +1176,7 @@ fn session_start(run: &mut Run) -> Result<()> {
     if state.started.is_empty() {
         state.started = util::iso(util::now());
     }
-    state.transcript = run.text("transcript_path");
+    note_transcript(run, &mut state);
     state.model = run.text("model");
     state.source = run.text("source");
     state.pane = std::env::var("ORCA_PANE_KEY").unwrap_or_default();
@@ -1249,8 +1261,8 @@ fn troubles(run: &Run, repairable_only: bool) -> Vec<String> {
     found
 }
 
-/// Why a line that looks like the human's decision is not taken as one, or None.
-fn chat_refusal(run: &Run, raw: &str, text: &str, alone: bool) -> Option<String> {
+/// Offer a chat reply only in a session where the prompt hook could accept it.
+pub(crate) fn chat_unavailable() -> Option<String> {
     let setting = config::load_engineer()
         .map(|config| config.auth.chat_approval)
         .unwrap_or(true);
@@ -1261,7 +1273,7 @@ fn chat_refusal(run: &Run, raw: &str, text: &str, alone: bool) -> Option<String>
                 .to_string(),
         );
     }
-    if run.driven() {
+    if std::env::var("HARNESS_DRIVEN").is_ok_and(|value| value == "1") {
         return Some(
             "This session is driven by a program, so its prompts are not taken as the human's \
              decisions."
@@ -1276,6 +1288,13 @@ fn chat_refusal(run: &Run, raw: &str, text: &str, alone: bool) -> Option<String>
                      not taken as the human's decision. They answer with `harness auth approve <id>` \
                      in a terminal."
             .to_string());
+    }
+    None
+}
+
+fn chat_refusal(raw: &str, text: &str, alone: bool) -> Option<String> {
+    if let Some(reason) = chat_unavailable() {
+        return Some(reason);
     }
     if !alone {
         // The human's words first: long notices would push them out of what is shown.
@@ -1300,9 +1319,18 @@ fn chat_refusal(run: &Run, raw: &str, text: &str, alone: bool) -> Option<String>
 fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String>) -> bool {
     let (decisions, alone) = auth::prompt_decisions(raw, text);
     if decisions.is_empty() {
+        // A copied Markdown example is still a quotation. Explain the syntax without
+        // ever passing the unquoted content to the decision path.
+        if let Some(line) = raw.trim().strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
+            if !line.contains(['\n', '\r', '`']) && auth::chat_decisions(line).1 {
+                notes.push(chat_unavailable().unwrap_or_else(|| {
+                    "No decision recorded. Tell the human to send the line alone as plain text without backticks if they intended to answer.".to_string()
+                }));
+            }
+        }
         return false;
     }
-    match chat_refusal(run, raw, text, alone) {
+    match chat_refusal(raw, text, alone) {
         Some(refusal) => {
             notes.push(refusal);
             false
@@ -1352,14 +1380,8 @@ fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String
                     Ok(outcome) => {
                         if approve {
                             let mut note = format!(
-                                "The human approved {}: you may now do it (once{}) — run the \
-                                 same thing again.",
-                                request_id,
-                                if auth::red(&outcome.request) {
-                                    ", within 30 minutes"
-                                } else {
-                                    ""
-                                }
+                                "The human approved {request_id}. {}",
+                                auth::retry_guidance(&outcome.request)
                             );
                             if let Some(grant) = outcome.grant.as_object() {
                                 note += &format!(
@@ -1430,6 +1452,13 @@ fn prompt(run: &mut Run) -> Result<()> {
     let mut notes: Vec<String> = Vec::new();
     let mut record: Option<Message> = None;
     if !own && !text.is_empty() {
+        if let Some(project) = &run.project {
+            crate::distillation::capture(
+                project, &run.agent, &run.session,
+                || session_task(run, &load_session(run)).ok().flatten().map_or_else(String::new, |t| t.id),
+                &run.payload, "prompt",
+            );
+        }
         let applied = apply_chat_decisions(run, &raw_text, &text, &mut notes);
         if !applied && crate::correction::challenged(&text) {
             notes.push(crate::correction::ADVICE.to_string());
@@ -1899,13 +1928,21 @@ fn refuse_until_answered(
                 "Request {} (scenario {}, scope {}) is waiting for the human; {}.",
                 ident, decision.scenario, decision.scope, told
             ),
-            format!(
-                "They approve by sending `{}` as a message of its own in this chat, or \
-             `harness auth {}` in a terminal. Once approved, run exactly the same thing \
-             again.",
-                auth::answer_for(request),
-                auth::answer_for(request)
-            ),
+            if chat_unavailable().is_some() {
+                format!(
+                    "Chat decisions are unavailable here. The human can run `harness auth {}` in their own terminal. Verify approval before retrying the exact command.",
+                    auth::answer_for(request)
+                )
+            } else if let Some(warning) = (run.agent == "codex")
+                .then(crate::integrations::codex_prompt_warning).flatten()
+            {
+                format!("Use a registered approval form if available. {warning}")
+            } else {
+                format!(
+                    "Use the current client's registered approval form if available. Otherwise the human can send this line alone in chat without backticks: {}\nVerify approval before retrying the exact command.",
+                    auth::answer_for(request)
+                )
+            },
             format!(
                 "Meanwhile continue with work that does not need it. {}",
                 waiting
@@ -2168,6 +2205,11 @@ fn post_tool(run: &mut Run) -> Result<()> {
         }
     }
     if !run.delegated() && matches!(tool.as_str(), "AskUserQuestion" | "AskQuestion") {
+        if let Some(project) = &run.project {
+            crate::distillation::capture(
+                project, &run.agent, &run.session, || state.turn_task.clone(), &run.payload, "structured",
+            );
+        }
         if let Some(answer) = extract_ask_user_answers(&run.payload) {
             let project = run.project.as_ref().expect("the project is found");
             if let Some(added) = inbox::add(project, &answer, &run.session, "ask-user-question")? {
@@ -2256,7 +2298,7 @@ fn task_owned_by_session(task: &Task, session: &str) -> bool {
 ///
 /// A focus pointer that went missing must not make an unfinished task look like no task. And a
 /// task focused in another checkout, claimed by another session, or detached from this session is
-/// never in hand here.
+/// never in hand here, but for the one this session itself moved out of this checkout.
 fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
     if !is_adopted(run) {
         return Ok(None);
@@ -2272,9 +2314,12 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
             && task_owned_by_session(task, &run.session)
             && !state.is_detached(&task.id)
     };
+    let moved = || {
+        crate::moves::taken_from(&root, &tasks::normalize_session(&run.session)).filter(|task| !state.is_detached(&task.id))
+    };
     let task = brief::task_in_hand_in(&root);
     if let Some(task) = task {
-        return Ok(belongs(&task).then_some(task));
+        return Ok(if belongs(&task) { Some(task) } else { moved() });
     }
     if !tasks::get_focus_in(&root).is_empty() {
         return Ok(None);
@@ -2283,10 +2328,10 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
         .into_iter()
         .filter(|other| other.state == "active" && belongs(other))
         .collect();
-    if active.len() == 1 {
-        Ok(active.into_iter().next())
-    } else {
-        Ok(None)
+    match active.len() {
+        0 => Ok(moved()),
+        1 => Ok(active.into_iter().next()),
+        _ => Ok(None),
     }
 }
 
@@ -2587,6 +2632,8 @@ fn stop(run: &mut Run) -> Result<()> {
                 util::truncate(&task.title, 60),
                 crate::clock::line(Some(brief::times_of(task)), None)?
             )];
+            // Work held to what others did in another checkout looks just like this.
+            lines.extend(run.project.as_ref().and_then(|project| crate::moves::hint(task, &project.root)));
             for item in open_items.iter().take(8) {
                 if item.id == core::ITEM {
                     lines.push(format!("- {} {} —", item.id, item.text));
@@ -3037,6 +3084,9 @@ fn turn_over(run: &Run) -> Result<()> {
     save_session(run, &mut state)?;
     let message = run.payload.get("last_assistant_message").and_then(Value::as_str);
     if let Some(project) = run.project.as_ref() {
+        crate::distillation::capture(
+            project, &run.agent, &run.session, || task.clone(), &run.payload, "answer",
+        );
         crate::followup::delivered(
             project, &run.agent, &run.session, &task, message.unwrap_or_default(),
         );
@@ -3271,10 +3321,8 @@ fn session_end(run: &mut Run) -> Result<()> {
             crate::leases::end_session(&session_name(&run.session))
         });
     }
-    let mut transcript = run.text("transcript_path");
-    if transcript.is_empty() {
-        transcript = state.transcript.clone();
-    }
+    note_transcript(run, &mut state);
+    let transcript = state.transcript.clone();
     let mut kept = String::new();
     let mut not_kept = String::new();
     if !transcript.is_empty() {
@@ -3295,17 +3343,23 @@ fn session_end(run: &mut Run) -> Result<()> {
             Ok(path) => kept = path,
             Err(why) => not_kept = why,
         }
-        state.kept_subagents.clear();
+        let mut subagents = Vec::new();
         for file in crate::usage::subagent_files(Path::new(&transcript)) {
             let agent = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
             let name = format!("{}-{agent}", session_name(if run.session.is_empty() { "session" } else { &run.session }));
             if let Ok(path) = evidence::keep_file(run.project.as_ref().expect("the project is found"), &file, &name)? {
-                state.kept_subagents.push(path);
+                subagents.push(path);
             }
+        }
+        if !subagents.is_empty() {
+            state.kept_subagents = subagents;
         }
     }
     state.ended = util::iso(util::now());
-    state.kept = kept.clone();
+    // Where the tool's own are gone by now, what was kept before stands.
+    if !kept.is_empty() {
+        state.kept = kept.clone();
+    }
     save_session(run, &mut state)?;
     if std::env::var("HARNESS_MIGRATE_TRANSCRIPTS").as_deref() == Ok("1") {
         if let Some(project) = run.project.as_ref() {
@@ -3322,6 +3376,26 @@ fn session_end(run: &mut Run) -> Result<()> {
     }
     journal::log("session.end", run.project.as_ref(), fields);
     Ok(())
+}
+
+/// Since when a thing that is new can be this session's work: since the human last spoke in it, in whichever
+/// repository, and since it started in this one. Not since it began alone: one taken up again after weeks would lay
+/// claim to all that was made in between, and what a session is said to have made is removed when it ends. None when
+/// that is not known: in a repository it came to from another one, and for a past session (`imported`) in which nobody
+/// has spoken since.
+fn at_work_since(session: &str, state: &SessionState) -> Option<util::Moment> {
+    if state.started.is_empty() {
+        return None;
+    }
+    let spoke = |record: PathBuf| {
+        let record = util::read_json(&record).ok().flatten()?;
+        util::parse_iso(record["stop"]["prompted"].as_str()?).ok()
+    };
+    let records = crate::sessions::records_named(session);
+    let spoken = records.into_iter().filter_map(spoke).max();
+    // Of a past session this is when it began, weeks ago.
+    let started = util::parse_iso(&state.started).ok();
+    spoken.max(started.filter(|_| !state.rest.contains_key("imported")))
 }
 
 /// Register what the command that just returned left running. What to tell the agent, if anything.
@@ -3345,8 +3419,10 @@ fn note_started(run: &Run, state: &SessionState, tool: &str) -> Result<Option<St
     // Where the process table takes a program to read, only a command that can leave something is worth it;
     // the end of the turn finds the rest.
     let look = !cfg!(target_os = "macos") || background || command.contains('&');
-    let mut made = if look { crate::reclaim::note_processes(&owner, background)? } else { Vec::new() };
-    let (more, unknown) = crate::reclaim::note_command(&owner, &segments, output, &state.started)?;
+    let made = if look { crate::reclaim::note_processes(&owner, background) } else { Ok(Vec::new()) };
+    let since = || at_work_since(&session, state);
+    let (more, unknown) = crate::reclaim::note_command(&owner, &segments, output, since)?;
+    let mut made = made?; // only now: what the command names is known without a look at the processes
     made.extend(more);
     let told = crate::reclaim::told(&made, &unknown);
     Ok((!told.is_empty()).then(|| format!("{MARK} {told}")))
@@ -4760,6 +4836,29 @@ mod tests {
             "nothing left to triage, nothing in hand: {}",
             outcome.stderr
         );
+    }
+
+    #[test]
+    fn backticks_prompt_for_plain_text_without_recording_a_decision() {
+        let mut world = world();
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        let request = planned_id();
+        for answer in [format!("approve {request} main"), format!("deny {request}")] {
+            let quoted = world.hook("prompt", json!({"prompt": format!("`{answer}`\n")}));
+            assert!(quoted.stdout.contains("without backticks"), "{}", quoted.stdout);
+            assert_eq!(auth::get_request(&request).unwrap()["state"], auth::PENDING);
+        }
+        for other in ["`hello`".to_string(), format!("Example:\n`deny {request}`")] {
+            let said = world.hook("prompt", json!({"prompt": other}));
+            assert!(!said.stdout.contains("without backticks"));
+        }
+        world.hook("prompt", json!({"prompt": format!("deny {request}")}));
+        assert_eq!(auth::get_request(&request).unwrap()["state"], "denied");
     }
 
     #[test]
@@ -6850,6 +6949,22 @@ mod tests {
         }
         }
         assert!(!first.stderr.contains(&approve), "{}", first.stderr);
+    }
+
+    #[test]
+    fn prefer_the_current_client_and_offer_the_terminal_when_chat_is_disabled() {
+        let mut world = world();
+        let merge = json!({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 123 -R example/example --squash"}});
+        let first = world.hook_as("pre-tool", merge.clone(), "codex", &[]);
+        let id = request_id();
+        assert!(first.stderr.contains("registered approval form"), "{}", first.stderr);
+        assert!(first.stderr.contains(&format!("without backticks: approve {id}")));
+        assert!(!first.stderr.contains("harness auth approve"));
+        fs::write(world.engineer_toml(), "[engineer]\nid = \"ada-test\"\n[auth]\nchat_approval = false\n").unwrap();
+        config::forget();
+        let disabled = world.hook_as("pre-tool", merge, "codex", &[]);
+        assert!(disabled.stderr.contains(&format!("harness auth approve {id}")), "{}", disabled.stderr);
+        assert!(!disabled.stderr.contains("alone in chat"));
     }
 
     #[test]

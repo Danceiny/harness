@@ -1,6 +1,6 @@
 [package]
 name = "harness-desktop"
-version = "0.1.0"
+version = "0.0.1"
 edition = "2021"
 description = "The acceptance desk: what waits for you, and what is really done."
 license = "MIT"

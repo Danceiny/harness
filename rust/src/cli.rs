@@ -634,6 +634,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "whoami", "Who this engineer is.", false, vec![], vec![]);
         entry(&mut all, "version", "Print the version.", false, vec![], vec![]);
 
+        entry(&mut all, "distill", "Handle one authorized question archive request from stdin, or drain the local outbox.", false, vec![flag("tick", "Retry pending events under the current grant.")], vec![]);
         entry(&mut all, "followup", "Answer from versioned evidence and deliver updates.", true, vec![], vec![]);
         entry(&mut all, "followup request", "Read one JSON request from stdin.", false, vec![], vec![]);
         entry(&mut all, "followup serve", "Handle one authenticated team request.", false, vec![], vec![]);
@@ -769,6 +770,9 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("harm", "now: damage is under way (say what with --why-urgent); possible: it is a risk").with_value_name("now|possible"),
                 opt("reader", "who reads the reports: lead, quality, programmer ... (default: [report] audience)").with_long("for").with_value_name("AUDIENCE"),
                 append("origin", "M-n", "the human message it came from").with_long("from"),
+                opt("from_session", "the past session it began in (`harness session list`); without --goal, its first request is the goal")
+                    .with_long("from-session")
+                    .with_value_name("ID"),
                 flag("no_focus", "queue it; keep the task in hand").with_long("no-focus"),
                 opt(
                     "layer",
@@ -932,6 +936,17 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![task_opt()],
             vec![],
+        );
+        entry(
+            &mut all,
+            "task move",
+            "Give a task to the checkout its work is in: a worktree of the same repository, measured from where its branch left the default branch.",
+            false,
+            vec![
+                flag("here", "to the checkout this command runs in"),
+                opt("why", "why what stays behind need not be checked here, for the record").with_value_name("REASON"),
+            ],
+            vec![text_opt("task", "a task id, or part of one; default: the one in hand")],
         );
         entry(
             &mut all,
@@ -1971,6 +1986,79 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("dir", "where to create or add the pack (default: .)"),
             ],
             vec![text("name", "the new pack id, lower-case with dashes")],
+        );
+
+        // --- sessions ---
+        let agents = || append("agent", "NAME", "only this tool's (repeatable): claude, codex, qoder, trae, workbuddy, cursor, dsh, zcode, grok, hermes");
+        entry(&mut all, "session", "The past sessions of the agent tools on this machine.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "session import",
+            "Bring the sessions the tools on this machine kept under harness. Safe to repeat.",
+            false,
+            vec![
+                agents(),
+                flag("dry_run", "say what is there and write nothing"),
+                // For the installer: with --dry-run, count files when looking closer takes longer than this.
+                ArgSpec { hide: true, ..int("within", "0", "") },
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "session list",
+            "The sessions of this repository, latest first; outside one, every session.",
+            false,
+            vec![
+                flag("all", "every project").with_short('a'),
+                opt("project", "this project's").with_value_name("ID"),
+                agents(),
+                flag("automated", "with the ones programs opened: subagents, automations, delegated work"),
+                int("limit", "20", "how many to show (0: all)"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "session show",
+            "One session: where it worked, where its transcript is, how to go on with it.",
+            false,
+            vec![flag("digest", "what a model would get of it: what you said and how each turn ended"), flag("json", "")],
+            vec![text("session", "its id, or enough of the start of it")],
+        );
+        entry(
+            &mut all,
+            "session forget",
+            "Drop what harness has of a session, never the tool's own files; the human's to do.",
+            false,
+            vec![flag("imported", "every session an import added and nobody went on with since")],
+            vec![words("sessions", "their ids, or enough of the start of each")],
+        );
+        entry(
+            &mut all,
+            "session distill",
+            "Have the scribe's model read digests of past sessions and propose what to remember. Asks first.",
+            false,
+            vec![
+                flag("all", "every project's sessions, not only this repository's").with_short('a'),
+                ArgSpec { default: Some("30d"), ..opt("since", "no older than this") }.with_value_name("AGO"),
+                flag("dry_run", "say what would be sent, how much and where to, and send nothing"),
+                flag("keep", "remember what it proposes without asking again"),
+            ],
+            vec![words("sessions", "their ids, or enough of the start of each; else what is new")],
+        );
+        entry(
+            &mut all,
+            "session keep",
+            "What the model proposed: list it, keep some, turn some down.",
+            false,
+            vec![
+                flag("drop", "turn them down instead"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![words("proposals", "K-n, or `all`")],
         );
 
         // --- memory ---
@@ -3951,8 +4039,9 @@ Start
 
 Work
   brief        where things stand: task, clock, open items, what waits for the human
+  distill      archive approved originals and validate advisory skills · --tick retries delivery
   followup     expand a previous answer or verify a new observation: request · stream · tick · serve
-  task         new · fork · inquire · relate · watch · suggest-context · writeback · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
+  task         new · fork · inquire · relate · watch · suggest-context · writeback · move · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   plan         one reviewed Markdown plan per task: show · save · review · check
   dod          the Definition of Done: list · add · rm · waive · attest · check
@@ -4007,6 +4096,7 @@ Think and delegate
   formal       TLA+/TLC skeleton: init · check
 
 Remember
+  session      the tools' past sessions on this machine: import · list · show · forget
   memory       add · list · show · rm · search · auto · candidates · confirm · drop
   mcp          serve: the brief and memory for a tool that speaks MCP
   lesson       add · list · promote · rm — a lesson that recurs becomes a check

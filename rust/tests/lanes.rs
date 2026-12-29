@@ -291,6 +291,9 @@ fn a_claim_is_not_a_result_and_a_block_is_passed_on() {
     assert!(told.contains("1 passes used; open:"), "{told}");
     assert!(told.contains("no key — needs: the API key"), "{told}");
     assert!(world.lane(&claim).is_dir() && world.lane(&block).is_dir());
+    // What a worker left open is checked where the worker did it, and not taken somewhere else.
+    let (moved, said) = world.try_sh(&format!("\"$HARNESS\" task move {claim} --here"));
+    assert!(!moved && said.contains("works in a lane"), "{said}");
 }
 
 #[test]

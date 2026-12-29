@@ -10,6 +10,7 @@
 |---|---|
 | [概念](concepts.zh-CN.md) · [English](concepts.md) | 想了解工程师、任务、完成标准、证据、时钟、交接、收件箱、模型分层、记忆和租约分别是什么，以及为什么存在 |
 | [记忆与同步规划](memory-sync-plan.zh-CN.md) · [English](memory-sync-plan.md) | 你想知道知识打算怎样自动积累、怎样传到另一台机器。只是规划，尚未实现 |
+| [从用户提问与反问中蒸馏团队能力](question-distillation/README.zh-CN.md) · [English](question-distillation/README.md) | 评审如何保留用户原话、还原决策链，以及如何验证团队从中学到的判断方法 |
 | [团队网络](team-network.zh-CN.md) · [English](team-network.md) | 你想让分散在各自机器上的小团队通过一张网络协作 |
 | [团队网络规划](team-network-plan.zh-CN.md) · [English](team-network-plan.md) | 你想知道这张网络是怎样设计的、测试到了哪一步 |
 | [任务 ID](task-ids.zh-CN.md) · [English](task-ids.md) | `task new` 如何生成可读 ID（项目 + 日期 + slug），以及如何解析引用 |
@@ -19,6 +20,7 @@
 | [何时给信息，何时控制](context.zh-CN.md) · [English](context.md) | 想决定哪些事自己留着、该告诉 Agent 什么、怎么知道给够了；附两次实测的结果 |
 | [场景规则包](auth-packs.zh-CN.md) · [English](auth-packs.md) | 现成的 `[[auth.rule]]` 规则包：SaaS、国内云、客户现场、硬件；样例、推荐与红线 |
 | [集成](integrations.zh-CN.md) · [English](integrations.md) | 使用某个 Agent 工具，想确切知道 harness 在那里的行为以及验证了什么 |
+| [过去的会话](sessions.zh-CN.md) · [English](sessions.md) | 想找回装 harness 之前做过的事：导入读什么、会话归到哪里、怎么接着做或删掉 |
 | [生态能力矩阵](ecosystem-capability-matrix.zh-CN.md) · [English](ecosystem-capability-matrix.md) | CC Switch 的 19 个工具：发现、调用、停止、证据、卸载，以及实际跑了什么 |
 | [桌面 app](desktop.zh-CN.md) · [English](desktop.md) | 想在一个窗口里看到什么在等你决定、什么真的做完了——预览版，需从源码构建 |
 | [Android app](android.zh-CN.md) · [English](android.md) | 想在手机上看到同样的内容，直接连你的电脑——预览版，需从源码构建 |

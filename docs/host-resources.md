@@ -152,8 +152,9 @@ Heavy jobs have priority `normal` (default) or `low` (and `interactive`). Their 
 normal, 100 low; 0 disables aging). The highest score that is eligible is admitted first; an
 ineligible waiter (pressure, parent budget) is skipped, not allowed to block others. `harness
 resource status` lists `waiters` in admission order with `priority`, `base_priority`,
-`effective_priority`, `waited_ms` and `waited_s`. A waiter whose process is gone (on Linux also a
-zombie) is dropped from the queue on the next probe or status call and never blocks it.
+`effective_priority`, `waited_ms` and `waited_s`. A waiter whose process is gone is dropped from the
+queue on the next probe or status call and never blocks it. A zombie is gone, and so is a process whose
+pid another one has now: a waiter is known by its pid and by when it started.
 
 ### Parent budget
 
@@ -235,7 +236,7 @@ All declared inputs and submodule states are computed once per evaluation pass a
 
 Two processes in the same checkout (two sessions, `harness verify`, `harness dod check`, `harness done`) that compute the same cache key at the same time do not both run the command:
 
-* The first **producer** writes an in-flight claim at `<engineer home>/projects/<project>/checkouts/<checkout>/inflight/<sealed key>.json` (pid, start, timeout, label, and the pids waiting on it). It runs the command — taking the place gate slot for `verify`, as before — and, on a pass, publishes the receipt to `dod-cache.json` before releasing the claim.
+* The first **producer** writes an in-flight claim at `<engineer home>/projects/<project>/checkouts/<checkout>/inflight/<sealed key>.json` (pid and when that process started, the claim's own start, timeout, label, and the pids waiting on it). It runs the command — taking the place gate slot for `verify`, as before — and, on a pass, publishes the receipt to `dod-cache.json` before releasing the claim.
 * A second process **joins in flight**: it waits on the claim and reuses the producer's evidence id when the receipt lands, with the detail `joined in flight: E-…`. A joiner takes no second place slot; if it already holds one for an earlier part of the same gate, it releases it while waiting.
 * A claim whose process is gone, or whose start is older than the command's timeout plus a short grace, is **stale** and is taken over. A producer that fails, exits non-zero, times out, or dies publishes no receipt, so its waiter takes the claim over and runs the command for itself; a failed run never becomes a pass for a waiter.
 * A waiter waits at most the command's timeout plus grace, so it never hangs forever. Joining applies to `harness verify` (whole and per part), `harness dod check`, `harness done` and the gate's parts.

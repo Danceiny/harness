@@ -38,7 +38,7 @@ server.registerTool('present_request', {
   description:'Show a pending harness request from any worktree of the pinned repository to the human once.',
   inputSchema:z.strictObject({id:z.string().regex(/^R-\d{8}-[0-9a-f]{6}$/)}),
 }, async ({id}) => {
-  const {state,via,once,next,unavailable,binding,chat} = await decide(id);
-  return {content:[{type:'text',text:JSON.stringify({id,state,via,once,next,unavailable,binding,chat})}]};
+  const {state,via,once,next,unavailable,binding,chat,expires,guidance} = await decide(id);
+  return {content:[{type:'text',text:JSON.stringify({id,state,via,once,next,unavailable,binding,chat,expires,guidance})}]};
 });
 await server.connect(new StdioServerTransport());

@@ -78,3 +78,61 @@ fn a_test_that_clears_the_environment_hands_the_patience_on() {
     assert!(seen > 0);
     assert!(without.is_empty(), "write `.env(\"HARNESS_PATIENCE\", \"600\")` after `{clears}` in {without:?}: a git that answers late is no finding");
 }
+
+#[test]
+fn timings_only_reorder_current_parts_and_keep_ties_stable() {
+    let dir = std::env::temp_dir().join(format!("gate-order-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let history = dir.join("times");
+    let parts = dir.join("parts");
+    fs::write(&history, "gone 999\na 2\nb 10\nc 10\nd invalid\n").unwrap();
+    fs::write(&parts, "new\na\nc\nb\nd\n").unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/rust-test.sh");
+    for (times, expected) in [
+        ("saved", "c\nb\na\nnew\nd\n"),
+        ("empty", "new\na\nc\nb\nd\n"),
+    ] {
+        if times == "empty" {
+            fs::write(&history, "").unwrap();
+        }
+        let out = Command::new("sh")
+            .arg(&script)
+            .arg("--schedule")
+            .arg(&history)
+            .arg(&parts)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, expected.as_bytes());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+/// An experiment that installs harness moves `HOME` as well as `HARNESS_HOME`, and the installer's
+/// own test is held to it. `HARNESS_HOME` moves the engineer home and nothing else: the agent tools
+/// are wired under `HOME`, so an install with `HARNESS_HOME` alone writes the real `~/.claude` —
+/// eight hooks, a skill and a `CLAUDE.md` section — and harness then refuses to take itself back
+/// out, which is the human's to do. A session following `AGENTS.md`, which prescribed
+/// `HARNESS_HOME` alone, landed in exactly that and could not undo it.
+#[test]
+fn an_installer_run_moves_the_whole_home() {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/installer.sh");
+    let text = fs::read_to_string(&script).expect("the installer's test is read");
+    let mut alone: Vec<&str> = Vec::new();
+    for line in text.lines() {
+        if !line.contains("HARNESS_HOME=") {
+            continue;
+        }
+        // `HARNESS_HOME=` holds `HOME=` inside it: take the longer name out before looking for the
+        // shorter one, or every line passes for the wrong reason.
+        if !line.replace("HARNESS_HOME=", " ").contains("HOME=") {
+            alone.push(line.trim());
+        }
+    }
+    assert!(
+        alone.is_empty(),
+        "{} moves HARNESS_HOME without moving HOME, so the install writes the real agent-tool settings:\n  {}",
+        script.display(),
+        alone.join("\n  ")
+    );
+}

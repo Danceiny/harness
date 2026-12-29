@@ -7,6 +7,135 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **What past sessions are worth remembering.** `harness session distill` has the scribe's model read digests of them <!-- cli feature session-distill -->
+  and propose lessons and memories; `harness session keep` is where you decide. It sends what you said and how each
+  turn ended, never the transcript, without what looks like a secret, and only after your yes, which is for that very
+  text. A proposal has to quote its session, or it is dropped. `harness session show <id> --digest` prints what would
+  go out (→ [past sessions](docs/sessions.md#what-they-are-worth-remembering)).
+
+- **A past session becomes a task.** `harness task new "<title>" --from-session <id>` starts one from work an old <!-- cli feature task-from-session -->
+  session left behind: the handoff names the session, and without `--goal` its first request is the goal, with what
+  looks like a secret taken out. `harness session show` prints the command, `-C` included when the session belongs to
+  another repository (→ [past sessions](docs/sessions.md#making-a-task-of-one)).
+
+- **What you did before harness, under harness.** `harness session import` finds the sessions that ten agent tools <!-- cli feature session-import -->
+  keep on this machine (Claude Code, Codex, Qoder, Trae CLI, WorkBuddy, Cursor, dsh, ZCode, Grok Build, Hermes),
+  places each with its repository and links its transcript, which is then still there when the tool has deleted its
+  own. `harness session list` finds one, `harness session show` says how to go on with it, `harness session forget`
+  drops it. The installer counts them and names the command: nothing comes in by itself, and nothing is sent.
+  `harness gc` now keeps a session's record as long as its transcript, where it used to delete it after 30 days, and
+  `harness gc --all` covers every project. The space it says it gave back no longer counts a file that another link
+  still holds, such as a transcript its tool has not deleted (→ [past sessions](docs/sessions.md)).
+
+- **A session taken up again no longer lays claim to older worktrees and containers.** After a `git worktree add` or a <!-- cli fix worktrees-made-before-the-last-message -->
+  `docker compose up -d` harness registers what the command made and removes it when the session ends. It took all that
+  was made since the session began for the session's own, so one taken up again after weeks could claim a worktree or a
+  container somebody made in between, when it ran such a command once more. Now only what was made after your last
+  message in the session counts (→ [leases and reclamation](docs/concepts.md#leases-and-reclamation)).
+
+- **Five waits in the team test now say what they last saw when they give up.** <!-- test team-waits-say-what-they-saw -->
+  Three tests in `rust/tests/team.rs` time out at the same helper — `a_named_service_is_reached_by_named_members_only`
+  waiting for the roster, `asks_and_replies_cross_machines_even_without_the_server` waiting for the reply, and
+  the announcement waits of `progress_announcements_and_messages_reach_the_team`. Each said only `waited for
+  <the thing>`, and by the time anyone reads that, the sandbox it was watching is gone, so every one of those
+  reds was unusable. A second helper, `until_seen`, reports the state it last read. Probed both ways on the
+  roster wait with a condition that cannot pass: before, `waited for the roster`; after, `waited for the
+  roster. last saw: ""`. `unit tests: 2177 of 2177; parts: 126, 0 failed`.
+  - *This is not claiming* that anything is fixed. No race is diagnosed here and none is closed; the rate is
+    what it was. This only makes the next red worth reading.
+  - *This is not claiming* that the family is understood. On this machine the whole file was red once in 40
+    runs before this change and not once in 45 runs after it, which at that rate says nothing either way:
+    45 clean runs are ordinary when roughly one run in 40 fails.
+  - *This is not claiming* the other sixteen waits in the file. They still say only what they waited for, and
+    converting one costs a reader nothing until it fails, so they are left until one does.
+- **An experiment that installs harness now moves `HOME` as well as `HARNESS_HOME`, and the
+  installer's own test is held to it.** `HARNESS_HOME` moves the engineer home and nothing else: the
+  agent tools are wired under `HOME`, so an install with `HARNESS_HOME` alone writes the real
+  `~/.claude` — eight hooks, a skill and a `CLAUDE.md` section — and harness then refuses to take
+  itself back out, which is the human's to do. `AGENTS.md` prescribed `HARNESS_HOME` alone, and a
+  session that followed it landed in exactly that and could not undo it.
+- **`tests/release-local.sh` reads only its own stub variables, so the gate's `verify` job passes on a runner.** <!-- test release-local-ignores-the-runner -->
+  The fixture's `source_job` fell back to the ambient `GITHUB_REF`, `GITHUB_REF_TYPE`, `GITHUB_REF_NAME`
+  and `GITHUB_SHA`, which GitHub sets on every job. On a runner the extracted `source` job then ran against
+  the runner's real commit and ref inside a sandbox repository that holds neither: `fatal: Not a valid object
+  name <sha>^{commit}`, and the job's fail-fast never named the workflow file the test waits for. The
+  overrides are now `STUB_REF`, `STUB_REF_TYPE`, `STUB_REF_NAME` and `STUB_SHA`, read from nowhere else.
+  - *This is not claiming* the test was wrong about the product. `release.yml` is untouched; what changed is
+    which environment the fixture lets in.
+  - *This is not claiming* it is the only red on `main`. It is the one that makes `verify (Linux)` exit 1
+    on `main` and on every branch taken from it.
+- **Install Harness Desktop v0.0.1 on Mac.** <!-- desktop feature desktop-release-channel -->
+  Apple silicon and Intel disk images include the CLI and ship with SHA-256 checksums. Desktop has its own version.
+- **Use the standalone workbench in Orca.** <!-- desktop feature orca-desk -->
+  Open Harness to see what needs you, expand project progress, inspect evidence and work with your team.
+  The plugin talks directly to the CLI. Harness Tools can install a private CLI without changing global settings.
+- **`make verify`'s `fmt` part was red on `main`**, naming `rust/tests/distribution.rs`, which is not
+  in `scripts/fmt-debt.txt` and had 44 lines of differences. It is formatted now, with the one
+  command the part's own message prescribes.
+- Codex approval prompts now point to `/hooks` when the installed prompt hook has no enabled trust record at its current position. Registered forms remain available.
+- **A contract hold told the human only how to approve it once.** The message named
+  `approve <ID:R> once` and nothing else, although the chat answer takes `always` too
+  (`auth::MODES`). A weakened contract stops every task in the checkout, so the one answer it
+  advertised was the one that has to be given again; it now offers both.
+- **Releases build and publish from a Mac and one Linux host, without waiting for GitHub-hosted runners.** <!-- cli feature release-local -->
+  `scripts/release-local.sh <commit>` runs the checks of the workflow's `what is released` job (full id,
+  on `main`, `v<Cargo version>` untagged, `check-patch.py`, the distribution test), builds both macOS
+  binaries on the Mac (arm64 natively; x86_64 cross-compiled with the `x86_64-apple-darwin` rust-std in
+  a temporary sysroot and started under Rosetta; `lipo` and `codesign --verify --strict` checked) and both
+  musl Linux binaries over ssh on the host named by `--linux-host` or `$RELEASE_LINUX_HOST` (in a
+  `/tmp/release-local.*` directory removed on exit), packs the same archives, `.sha256` files and
+  `SHA256SUMS` as `release.yml`, and unless `--no-publish` or `--dry-run`, makes the same release commit
+  with `scripts/release-tag.sh`, pushes the tag with the maintainer's credentials, and creates the
+  release with `scripts/release-publish.sh`, the previous-version notes logic shared with the workflow.
+  A verified archive in the work directory is reused. `release.yml`'s `what is released` now fails at
+  once when `.github/workflows` differs between the dispatched commit and `origin/main` (the workflow
+  token's tag push would be refused without `workflows` permission) and names `main`'s id and this
+  script as the two ways forward; its `release` job calls the shared scripts, and a tag push whose
+  release already exists builds nothing.
+- **Pilot for learning from verbatim questions.** <!-- cli feature question-distillation-pilot -->
+  The opt-in [pilot](docs/question-distillation/pilot.md) preserves distinct questions and their
+  decision context. It tests an evidence coverage check against independent cases, publishes
+  advice under separate grants and retires dependent versions on withdrawal. Capture defaults to off.
+- **Design for learning from user questions.** <!-- docs question-distillation -->
+  The [proposal](docs/question-distillation/README.md) covers verbatim questions and their decision
+  chains, access and withdrawal, asynchronous updates to knowledge, memory and skills, and offline
+  evaluation against the team. It includes 14 acceptance scenarios. Runtime behavior is unchanged.
+- **The memory test now has the shell say how much it ended up holding.** <!-- test memory-test-says-what-the-shell-holds -->
+  `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` was red on the macOS runner of the
+  merge of #644: the shell that is meant to hold about 21 MB was measured at 1,101,824 bytes, with
+  `unmeasured: false`, and the failure said only the reading. Two very different faults have that shape —
+  the shell never held the data, or the meter under-reports — and the message could not tell them apart.
+  The shell now prints the length of what it holds, the test reads that line before it measures, and it
+  fails there with that length if the shell is holding nothing. The reading's own failure quotes the length
+  too. On this Linux machine the same shell holds 21,950,464 bytes over three runs, so the premise is sound
+  here. Probed both ways: with a shell told to hold nothing, `the shell holds 0 bytes, so there is nothing
+  to measure`; restored, green. `unit tests: 2137 of 2137; parts: 125, 0 failed`.
+  - *This is not claiming* that the macOS failure is fixed, or that its cause is known. Nothing in the
+    measurement changed. This only makes the next macOS red say which half of the test is at fault.
+  - *This is not claiming* that the macOS reading was wrong. It may be right about a shell that held nothing.
+    That is the question the new line answers, and it cannot be answered from this machine.
+- **On an Intel Mac, the memory a process holds is no longer undercounted.** <!-- cli fix intel-mac-memory -->
+  With macOS 15 on Intel, the footprint the system reports left out memory that only one process still maps,
+  such as a shell's large variable: 20 MB of it read as under 1 MB. `harness gc` and the notice about a
+  shortage of memory now count it.
+- **The guard for a repository built outside the serial lock only covered one of the two builders.**
+  `util`'s own test fixtures run `git` through a helper of their own, so they bypassed it, and four
+  cases read `git` off the process-wide `PATH` without holding the lock — where another case puts a
+  `git` that never answers. The helper now requires the lock and no longer throws away git's status,
+  and the four cases take it (#638, #645).
+- **A force-push guard that read a silent git as an unprotected branch now protects it.** `is_protected`
+  asked git for the remote's default branch through `Context::git`, which turns "git did not answer in
+  time" into an empty answer — and an empty answer reads as "not the default branch". So on a repository
+  whose default branch the engineer does not list, `trunk` or `develop`, a named `git push --force origin
+  trunk` went through without a word whenever git took more than three seconds. The guard now reads
+  `Context::answer`, whose own documentation says a timeout means nothing is known, and protects the branch
+  until git answers. A bare force push was already stopped under the same silence; a named one is no safer.
+  Probed both ways: red with the old reading, green with this one. `unit tests: 2132 of 2132; parts: 124, 0 failed`.
+  - *This is not claiming* the rest of `Context::git` is sound. Every other caller still reads a timeout as
+    an empty answer, and each is its own question; only the force-push guard is changed here.
+  - *This is not claiming* that a slow git is now harmless. The guard asks more often while git is slow,
+    which is the direction an irreversible action should fail in, and that is the trade.
+- Registered Codex hosts can present complete intercepted commands. Approval prompts prefer the current client and explain malformed chat replies and retry deadlines.
 - **`harness --help` left out `desktop-team`, and two new test files cleared the environment without
   handing the patience on.** Both were red on `main`: `docs` held the overview to the command line
   and `gate_git_config` holds every test that calls `.env_clear()` to also set `HARNESS_PATIENCE`.
@@ -18,12 +147,45 @@ All notable changes to this project are recorded here. The format follows
   of half a second. The check of what a task still holds did the same, and so did `harness gc` and `harness
   doctor` for leases that are not due. A size is added up only where it is shown now.
 
+- **A gate that has died no longer holds its place slot because another program was given its pid.** <!-- cli fix slot-of-a-reused-pid -->
+  The slots knew a holder by its number alone. On one machine a gate that was gone for two days still held one of two
+  slots: the number had gone to a desktop program, and every other gate of that repository shared what was left. A
+  holder now writes down when it and its gate started, and one with the number and another start is somebody else.
+  What an older harness wrote needs no repair by hand: a process that started after the slot was taken did not take it,
+  and a process group with the number of its gate counts for one day after that. The line for `harness resource run`
+  had the same fault, and worse: a job that was killed while it waited could stand ahead of every later job on the
+  machine for as long as another program had its number. So had the claim on a check that is running, up to its
+  timeout. Where the system does not say when a process started, the number still decides. A gate that runs on after
+  its harness was killed keeps its slot, as before. New is that a harness which such a gate starts runs under that
+  slot. It used to wait for the slot that its own gate held, or to take a second one.
+
 - **A test repository built outside the serial lock now says so.** Three of the four cases today
   that were quick and steady alone and red in company had one shape: a case holding the lock
   changes something process-wide — `PATH` above all — while a case that takes no lock reads it.
   `testutil::repository` now requires the lock. Every caller already took it, so nothing changed
   for them; the next one fails at once, in its own words, instead of once in four runs as
   something else.
+- **A write that has begun is finished when an agent tool ends a hook, and the leases held no longer make hooks late (H3).**
+  One home had 22 files under temporary names such as `.leases.json.6720227d.61925.tmp`, nearly all of them complete: the
+  write was cut off before the file got its name, so the change in it was not made. Ten were lease books, each with one
+  registration that was lost; a later hook made up for seven. Agent tools end a hook that runs over its time limit, and the
+  hooks did, because they started one `ps` for each lease: with 150 leases, the hook after a command run in the background
+  took 28 to 43 seconds on a busy Mac and has ten. They ask once for all now. SIGTERM, SIGINT and SIGHUP wait until
+  the file has its name and, for a lease, until the journal has the line about it. When `ps` does not answer, as on
+  macOS in the sandbox Codex runs commands in, harness says that it cannot tell and keeps the lease; that used to read
+  as "the process is gone", and the lease of one that still ran could be dropped. SIGKILL still leaves the file, and
+  Codex sends it at once: `harness gc` deletes such files when their process is gone and they are over an hour old.
+  `harness gc --auto` does not (→ [concepts](docs/concepts.md#leases-and-reclamation)).
+- **A started task can go to the checkout its work is in.** <!-- cli feature task-move-checkout -->
+  A task made in the main checkout and worked on in a worktree was held to everything others merged meanwhile and
+  left uncommitted there: more than two thousand files in one case, and it could not close. `harness task move --here`,
+  run in the worktree, has it checked there, from the commit where its branch left the default branch. It is no way
+  around a check. It goes only to a checkout of the same repository and takes no commit from anybody. What the task was
+  measured from stays on its record. Files and commits that may be its own and no longer count are named, and take a
+  reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus`,
+  `harness dod check` and a refused stop now say when a task is checked in another checkout than yours
+  ([how it works](docs/concepts.md#task)).
+
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
   from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to

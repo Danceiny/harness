@@ -123,6 +123,10 @@ pub struct Task {
     pub workspace: String,
     /// Where every git repository under the root stood when the task began.
     pub baselines: Vec<Baseline>,
+    /// Every time the task was given to another checkout, with what it was measured from until then
+    /// ([`crate::moves`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<crate::moves::Move>,
     /// The checkout a fork is bound to, as [`paths::checkout`] names it: the checkout it was created
     /// in, and the one it moves to when it is taken up in another worktree of the same repository.
     /// Empty for tasks that are not forks, so other records stay byte for byte as they were.
@@ -150,6 +154,9 @@ pub struct Task {
     /// Task ids whose handoffs were stitched into this thread at creation (usually inquire).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub context_tasks: Vec<String>,
+    /// The past session the work began in, when the task was made from one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_session: Option<SourceSession>,
     /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org`,
     /// `platform` or `company` (P5–P10), as `docs/org-layers.md` names them. Empty means not stated (the readers
     /// in `brief` and `archive` treat an empty layer as `task`; the evidence quote reads it as `module`,
@@ -227,6 +234,28 @@ pub struct Task {
 impl PartialEq for Task {
     fn eq(&self, other: &Self) -> bool {
         serde_json::to_value(self).ok() == serde_json::to_value(other).ok()
+    }
+}
+
+/// A past session as a task names it: enough to find it, and nothing of what was said in it, because a
+/// task's record may end up in Git.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SourceSession {
+    /// The tool it was in, by the name `--agent` takes.
+    pub agent: String,
+    pub id: String,
+}
+
+impl SourceSession {
+    /// The session and how to read it: `Claude Code 3f2a… (harness session show 3f2a…)`.
+    pub fn line(&self) -> String {
+        format!(
+            "{} {} (`harness session show {}`)",
+            crate::sessions::title_of(&self.agent),
+            self.id,
+            crate::shell::quote(&self.id)
+        )
     }
 }
 
@@ -405,6 +434,7 @@ impl Default for Task {
             root: String::new(),
             workspace: String::new(),
             baselines: Vec::new(),
+            moves: Vec::new(),
             checkout: String::new(),
             cancel_reason: String::new(),
             parent: None,
@@ -413,6 +443,7 @@ impl Default for Task {
             lineage_kind: None,
             related: Vec::new(),
             context_tasks: Vec::new(),
+            from_session: None,
             layer: String::new(),
             session: String::new(),
             checks_review: None,
@@ -988,6 +1019,10 @@ pub struct Baseline {
     /// `git rev-parse HEAD^{tree}` — the committed tree the work is measured from.
     pub tree: String,
     pub branch: String,
+    /// The task had changed this repository in the checkout it came from: it is not untouched, however
+    /// it looks here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub begun: bool,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -1000,6 +1035,7 @@ impl Default for Baseline {
             head: String::new(),
             tree: String::new(),
             branch: String::new(),
+            begun: false,
             rest: Map::new(),
         }
     }
@@ -1428,6 +1464,9 @@ pub fn index_in(tasks_dir: &Path, task: &Task) {
     if !task.severity.is_empty() {
         entry["severity"] = json!(task.severity);
     }
+    if !task.moves.is_empty() {
+        entry["moved_from"] = json!(crate::moves::origins(task));
+    }
     let _ = util::update_json(&path, json!({}), util::DEFAULT_MODE, move |value| {
         if let Some(book) = value.as_object_mut() {
             book.insert(id, entry);
@@ -1719,10 +1758,20 @@ pub fn task_root(task: &Task) -> PathBuf {
     }
 }
 
+/// Whether any checkout has `task` in hand.
+pub(crate) fn in_hand(task: &Task) -> bool {
+    let records = fs::read_dir(paths::tasks_dir()).into_iter().flatten().flatten();
+    let named = records.map(|entry| entry.path()).filter(|path| {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        name == "focus" || (name.starts_with("focus-") && !name.ends_with(".lock"))
+    });
+    named.into_iter().any(|path| read_focus_text(&path).as_deref() == Some(task.id.as_str()))
+}
+
 /// Take `task` out of the focus of every checkout record that names it — the task's own
 /// checkout, the one this process is in, and any other — and out of the old single record. A
 /// focus that names another task is left exactly as it is.
-fn clear_focus_for(task: &Task) -> Result<()> {
+pub(crate) fn clear_focus_for(task: &Task) -> Result<()> {
     if let Ok(entries) = fs::read_dir(paths::tasks_dir()) {
         let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
         paths.sort();
@@ -1776,9 +1825,12 @@ pub(crate) fn move_to(task: &Task, root: &Path) -> Result<()> {
 pub fn resolve(reference: &str) -> Result<Task> {
     if reference.is_empty() {
         return focused().ok_or_else(|| {
-            HarnessError::new(
-                "no task in focus here: `harness task new \"...\"` or `harness task focus <id>`",
-            )
+            let none = "no task in focus here: `harness task new \"...\"` or `harness task focus <id>`";
+            // Made in the main checkout, looked for in the worktree the work is in.
+            match crate::moves::hint_without(&cwd_root()) {
+                Some(hint) => HarnessError::new(format!("{none}. {hint}")),
+                None => HarnessError::new(none),
+            }
         });
     }
     // An exact id already names the record. Reading hundreds of unrelated tasks to show
@@ -2949,6 +3001,7 @@ fn spawn_lineage(
         } else {
             parent.baselines.clone()
         },
+        moves: Vec::new(),
         checkout: if kind == LineageKind::Fork {
             paths::checkout(&current_root)
         } else {
@@ -2967,6 +3020,7 @@ fn spawn_lineage(
         ),
         related: Vec::new(),
         context_tasks: Vec::new(),
+        from_session: None,
         layer: parent.layer.clone(),
         session: if take_focus {
             current_session()
@@ -3323,6 +3377,7 @@ pub fn create(
         root: chosen.to_string_lossy().into_owned(),
         workspace: workspace_of(&chosen),
         baselines: baselines(&chosen),
+        moves: Vec::new(),
         checkout: String::new(),
         cancel_reason: String::new(),
         parent: None,
@@ -3331,6 +3386,7 @@ pub fn create(
         lineage_kind: None,
         related: Vec::new(),
         context_tasks: Vec::new(),
+        from_session: None,
         layer: String::new(),
         session: if take_focus {
             current_session()
@@ -4889,7 +4945,7 @@ fn walk_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>, visi
 ///
 /// Only a directory that holds `.git` — a repository's own directory, a worktree's or a submodule's
 /// file — can be one, and asking git about every directory of a large tree is what made this slow.
-fn is_repo_root(path: &Path) -> bool {
+pub(crate) fn is_repo_root(path: &Path) -> bool {
     if !path.join(".git").exists() {
         return false;
     }
@@ -4907,6 +4963,7 @@ fn baseline_record(repo: &Path, relative: &str) -> Baseline {
         head: util::git_head(repo),
         tree: if code == 0 { tree } else { String::new() },
         branch: util::git_branch(repo),
+        begun: false,
         rest: Map::new(),
     }
 }
@@ -5211,7 +5268,7 @@ impl<'a> Evaluation<'a> {
                 .unwrap_or_default();
             let content_id = util::git_content_id(&path, &exclude);
             // Left its baseline: the tree changed (committed or not), or its HEAD moved.
-            let moved = content_id != record.tree || util::git_head(&path) != record.head;
+            let moved = record.begun || content_id != record.tree || util::git_head(&path) != record.head;
             let repo_inputs = inputs_of(&path);
             repos.push(RepoState {
                 rel: record.path.clone(),
@@ -6870,20 +6927,44 @@ pub fn own_change(root: &Path, task: &Task) -> Result<Option<String>> {
     Ok(Some(text))
 }
 
-fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
-    let entries = match util::git_status(repo) {
-        None => {
-            return result(
-                id,
-                text,
-                "generic",
-                "fail",
-                "cannot read git status (run `git status`)",
-                "",
-            )
+/// Requests without an answer that hold this task: those of its checkout, and its own from the checkouts it
+/// was in before it moved. Those are found by the task: another branch can give the project another name.
+fn unanswered(project: &Project, task: &Task) -> Result<Vec<Value>> {
+    let mut found = auth::unanswered_for(Some(project))?;
+    if !task.moves.is_empty() {
+        let known: HashSet<String> = found.iter().map(|request| request["id"].to_string()).collect();
+        let mut own = auth::unanswered(None)?;
+        own.retain(|request| request["task"] == task.id && !known.contains(&request["id"].to_string()));
+        found.extend(own);
+    }
+    Ok(found)
+}
+
+/// Messages nobody has triaged that hold this task: those said in its checkout, and what its sessions were told in
+/// the checkouts it was in before it moved. A tool often keeps the session in the first of them. Where it is not
+/// known whom a message there was for, it holds the task if it was said before the task left.
+fn unheard(project: &Project, task: &Task, session: &str) -> Vec<inbox::Message> {
+    let mut found = inbox::untriaged(project, session_non_empty(session));
+    let asked = if session.is_empty() { &task.session } else { session };
+    let moved_by = task.moves.iter().map(|one| one.session.as_str());
+    let own: HashSet<String> =
+        moved_by.chain([asked]).filter(|name| !name.is_empty()).map(normalize_session).collect();
+    for one in task.moves.iter().filter(|one| one.was.root != task.root) {
+        let there = inbox::untriaged(&Project::new(Path::new(&one.was.root)), None);
+        for message in there {
+            let nobodys = own.is_empty() || message.session.is_empty();
+            let holds = own.contains(&normalize_session(&message.session)) || nobodys && message.at <= one.at;
+            if holds && !found.iter().any(|known| known.id == message.id) {
+                found.push(message);
+            }
         }
-        Some(entries) => entries,
-    };
+    }
+    found
+}
+
+/// The files of `repo` nobody committed, harness's own aside. None when git could not look.
+pub(crate) fn uncommitted(repo: &Path) -> Option<Vec<String>> {
+    let entries = util::git_status(repo)?;
     let state_dir = format!(
         "{}/",
         Project::new(repo)
@@ -6899,6 +6980,13 @@ fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
         }
         stray.push(entry.path);
     }
+    Some(stray)
+}
+
+fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
+    let Some(stray) = uncommitted(repo) else {
+        return result(id, text, "generic", "fail", "cannot read git status (run `git status`)", "");
+    };
     if stray.is_empty() {
         return result(id, text, "generic", "pass", "", "");
     }
@@ -7014,7 +7102,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             }
             "inbox" => {
                 // A session answers for the messages it was sent; what another session left shows in the brief.
-                let waiting = inbox::untriaged(&project, session_non_empty(&session));
+                let waiting = unheard(&project, task, &session);
                 results.push(if waiting.is_empty() {
                     result(item_id, text, "generic", "pass", "", "")
                 } else {
@@ -7036,7 +7124,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     )
                 });
             }
-            "approvals" => match auth::unanswered_for(Some(&project)) {
+            "approvals" => match unanswered(&project, task) {
                 Err(error) => results.push(result(
                     item_id,
                     text,
@@ -7335,9 +7423,16 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             continue;
         }
         let _ = leases::forget_gone(&project, &task.id);
+        let moved = !task.moves.is_empty();
+        let mut held = if moved {
+            // In the checkout it came from the project may have had another name.
+            let seen = leases::Processes::default();
+            leases::all_leases(None, &task.id)?.into_iter().filter(|lease| leases::alive(lease, &seen)).collect()
+        } else {
+            leases::held_for(&project, &task.id)?
+        };
         // What a hook registered goes with its session, not with the task: the worktree the work is in must
         // not have to be removed before the work can be finished.
-        let mut held = leases::held_for(&project, &task.id)?;
         held.retain(|lease| !lease.auto);
         results.push(if held.is_empty() {
             result(item_id, text, "generic", "pass", "", "")
@@ -7348,7 +7443,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 "generic",
                 "fail",
                 &format!(
-                    "still held: {} — `harness gc --task {}`",
+                    "still held: {} — `harness gc{} --task {}`",
                     held.iter()
                         .take(4)
                         .map(|lease| format!(
@@ -7358,6 +7453,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                         ))
                         .collect::<Vec<_>>()
                         .join(", "),
+                    if moved { " --all" } else { "" },
                     task.id
                 ),
                 "",
@@ -9301,6 +9397,7 @@ mod tests {
                 head: util::git_head(&root),
                 tree: util::git(&root, &["rev-parse", "HEAD^{tree}"]).1,
                 branch: "main".to_string(),
+                begun: false,
                 rest: Map::new(),
             }]
         );

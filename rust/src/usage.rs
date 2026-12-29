@@ -110,14 +110,19 @@ pub fn subagent_files(transcript: &Path) -> Vec<PathBuf> {
 
 fn sessions(project: &Project, since: &str) -> Vec<Session> {
     let mut found = Vec::new();
-    for entry in std::fs::read_dir(paths::home().join("sessions").join(project.id())).into_iter().flatten().flatten() {
-        let Ok(Some(state)) = util::read_json(&entry.path()) else { continue };
+    let entries = std::fs::read_dir(paths::home().join("sessions").join(project.id())).into_iter().flatten().flatten();
+    let paths: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+    // Side by side: an import may have put hundreds there.
+    let states = crate::sessions::sources::together(&paths, |path| util::read_json(path));
+    for (path, state) in paths.iter().zip(states) {
+        let Ok(Some(state)) = state else { continue };
         let text = |key: &str| state[key].as_str().unwrap_or_default().to_string();
         let ended = text("ended");
-        if !ended.is_empty() && ended.as_str() < since {
+        // What an import brought in is not harness's work, and to read it all takes minutes.
+        if (!ended.is_empty() && ended.as_str() < since) || crate::sessions::only_imported(&state) {
             continue;
         }
-        let Some(name) = entry.path().file_stem().map(|name| name.to_string_lossy().into_owned()) else { continue };
+        let Some(name) = path.file_stem().map(|name| name.to_string_lossy().into_owned()) else { continue };
         // The tool's own file has everything; the kept copies are for when it is gone.
         let live = PathBuf::from(text("transcript"));
         let mut transcripts = Vec::new();

@@ -436,7 +436,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
         bail!("the project's harness files are not committed, so a worktree does not have them: commit `.harness/` first");
     }
     if !lane.given && !leases::all_leases(None, "")?.iter().any(|lease| lease.reference == lane.worktree) {
-        leases::add_found(&tree, "worktree", &lane.worktree, &task.id, "lane", &mark(&task.id), "", Some(&front))?;
+        leases::add_found(&tree, "worktree", &lane.worktree, &task.id, "lane", &mark(&task.id), "", Some(&front), None)?;
     }
     tasks::move_to(task, &tree.root)?;
     put(&lane)?;
@@ -612,8 +612,9 @@ fn launch(lane: &Lane) -> Result<()> {
     Ok(())
 }
 
-/// What a front session has in its environment that is not true of its lanes.
-const FRONT_ONLY: [&str; 9] = [
+/// What a front session has in its environment that is not true of its lanes, nor of any client it starts that
+/// is not to be part of it.
+pub(crate) const FRONT_ONLY: [&str; 9] = [
     "HARNESS_SESSION",
     "HARNESS_PROJECT",
     "HARNESS_ENV",

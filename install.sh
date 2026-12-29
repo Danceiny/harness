@@ -469,6 +469,13 @@ if [ "$INTEGRATE" -eq 1 ]; then
     "$BIN/harness" integrate ||
       die "harness is installed, but not every agent tool was wired: fix what is named above, then run \`harness integrate\`"
   fi
+  # What the tools still hold from before. Counted here and read no further: bringing it in is one command,
+  # and the person's to run. Nothing to tell, or anything wrong, is no reason to say something or to stop.
+  PAST="$("$BIN/harness" session import --dry-run --within 10 2>/dev/null)" || PAST=""
+  if [ -n "$PAST" ]; then
+    step "Past sessions of these tools"
+    say "$PAST"
+  fi
 fi
 
 step "Checking"

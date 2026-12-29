@@ -61,6 +61,7 @@ test('real MCP stdio and CLI, simulated UI, temporary account only',async t=>{
     assert.equal((await call({id})).isError,true,'the wrong target approves nothing');
     assert.equal((await read()).state,'approved');
     assert.equal((await read()).once,true);
+    assert.ok(Number.isFinite(Date.parse((await read()).expires)));
     run(binary,request);
     assert.equal((await read()).state,'used');
     assert.equal(clicks,3);
@@ -286,3 +287,41 @@ for (const agent of ['codex', 'claude']) {
     assert.equal(read(4).state, 'used');
   });
 }
+
+test('a moved or disabled Codex prompt hook cannot be advertised as a chat fallback', t => {
+  const {cwd, env, check, read} = contractFixture(t);
+  const home = join(cwd, 'codex');
+  mkdirSync(home);
+  env.CODEX_HOME = home;
+  env.CODEX_THREAD_ID = 'fixture';
+  const hooks = join(home, 'hooks.json');
+  const group = command => ({hooks:[{type:'command', command}]});
+  writeFileSync(hooks, JSON.stringify({hooks:{UserPromptSubmit:[
+    group('other'), group('harness hook prompt --agent codex')
+  ]}}));
+  const trust = (slot, enabled) => writeFileSync(join(home, 'config.toml'),
+    '[hooks.state.' + JSON.stringify(hooks + ':user_prompt_submit:' + slot + ':0') + ']\n' +
+    'trusted_hash = "sha256:fixture"\nenabled = ' + enabled + '\n');
+  const merge = () => spawnSync(resolve(process.env.HARNESS_TEST_BINARY),
+    ['hook', 'pre-tool', '--agent', 'codex'], {cwd, env, encoding:'utf8',
+      input:JSON.stringify({session_id:'test', tool_name:'Bash',
+        tool_input:{command:'gh pr merge 123 -R example/example --squash'}})});
+  for (const [slot, enabled] of [[2,true],[1,false]]) {
+    trust(slot, enabled);
+    const card = read(3);
+    assert.equal(card.chat, undefined);
+    assert.match(card.guidance, /UserPromptSubmit/);
+    const blocked = merge();
+    assert.equal(blocked.status, 2);
+    assert.match(blocked.stderr, /UserPromptSubmit/);
+    assert.doesNotMatch(blocked.stderr, /approve R-/);
+    assert.match(check(), /\/hooks/);
+    delete env.CODEX_THREAD_ID;
+    assert.match(check(), /approve R-.* once/);
+    env.CODEX_THREAD_ID = 'fixture';
+  }
+  trust(1,true);
+  assert.match(merge().stderr, /without backticks: approve R-/);
+  assert.match(read(3).chat.approve, /^approve R-.* once$/);
+  assert.match(check(), /approve R-.* once/);
+});

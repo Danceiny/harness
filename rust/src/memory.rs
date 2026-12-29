@@ -604,7 +604,8 @@ pub fn lesson_cut(text: &str) -> Option<usize> {
     (whole > LESSON_CHARS).then_some(whole)
 }
 
-fn lesson_digest(text: &str) -> String {
+/// What two texts have in common that say the same in the same words, whatever the case and punctuation.
+pub(crate) fn digest_of(text: &str) -> String {
     static NON_WORD: OnceLock<Regex> = OnceLock::new();
     let lowered = text.to_lowercase();
     let spaced = NON_WORD
@@ -644,7 +645,7 @@ pub(crate) fn give_lesson(home: &Path, text: &str, project: &str, from: Origin) 
     // Identity is of the lesson as written, not as stored. The cap below takes the end, so two lessons
     // that share a long first half and differ only in the rule they carry would otherwise collapse into
     // one and be reported as a recurrence that never happened.
-    let digest = lesson_digest(text);
+    let digest = digest_of(text);
     let text = util::one_line(text, LESSON_CHARS);
     let path = home.join(paths::LESSONS);
     let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
@@ -688,7 +689,7 @@ pub(crate) fn drop_lesson(home: &Path, engineer: &str, lesson: &str) -> Result<O
 pub fn learn(text: &str, project_id: &str, same: &str, task: &str) -> Result<(Lesson, bool)> {
     // As in `give_lesson`: the digest is of the text as written, so that a cut at the cap cannot make
     // two different lessons one and manufacture the recurrence that `lesson promote` acts on.
-    let identity = lesson_digest(text);
+    let identity = digest_of(text);
     let text = util::one_line(text, LESSON_CHARS);
     let path = paths::lessons_file();
     let fresh: String;

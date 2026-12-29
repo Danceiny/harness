@@ -296,11 +296,18 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     let binding = util::digest(&action.to_string(), 64);
     let config = config::load_engineer()?;
     let pending = request["state"] == "pending";
+    // Never present a clipped command or a summary as a complete action.
+    let command = request["command"].as_str().unwrap_or_default();
+    let intercepted = request["origin"] == "tripwire"
+        && !auth::red(request)
+        && !command.trim().is_empty()
+        && !command.ends_with('…')
+        && request["fingerprint"] == auth::fingerprint(command);
     let unavailable = if !pending {
         None
     } else if !config.auth.chat_approval {
         Some("chat_disabled")
-    } else if request["origin"] != "declared" && !contract {
+    } else if request["origin"] != "declared" && !contract && !intercepted {
         Some("unsupported_origin")
     } else if crate::commands::is_agent() {
         Some("program_driven")
@@ -331,9 +338,16 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     });
     // Only the user can submit one of these as a new chat message. A selection on
     // a model-authored question never becomes a callback or a signed receipt.
-    if contract && matches!(unavailable, Some("channel_not_registered" | "outside_trusted_host"))
+    if request["state"] == "approved" {
+        card["expires"] = json!(auth::approval_deadline(request));
+    }
+    if (contract || intercepted) && matches!(unavailable, Some("channel_not_registered" | "outside_trusted_host"))
         && !auth::red(request)
     {
+        if let Some(warning) = crate::integrations::codex_prompt_warning() {
+            card["guidance"] = json!(warning);
+            return Ok(card);
+        }
         let id = text_of(request, "id");
         card["chat"] = json!({
             "approve":format!("approve {id} once"),
@@ -559,6 +573,20 @@ fn plan_help(request: &Value) {
     say(&format!("  {}", crate::hooks::plan_command(request)));
 }
 
+pub(crate) fn approval_route(answer: &str) {
+    if crate::hooks::chat_unavailable().is_none() {
+        if std::env::var_os("CODEX_THREAD_ID").is_some() {
+            if let Some(warning) = crate::integrations::codex_prompt_warning() {
+                say(&format!("  Use a registered approval form if available. {warning}"));
+                return;
+            }
+        }
+        say(&format!("  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: {answer}"));
+    } else {
+        say(&format!("  Chat unavailable. The human can run `harness auth {answer}` in their own terminal."));
+    }
+}
+
 pub(crate) fn approval_help(request: &Value) {
     if text_of(request, "state") == auth::NEEDS_PLAN {
         return plan_help(request);
@@ -575,9 +603,7 @@ pub(crate) fn approval_help(request: &Value) {
     } else if std::env::var_os("CODEX_THREAD_ID").is_some() {
         say(&format!("  Codex: read `harness auth codex {id}` from any checkout of this repository. Only a registered human-side host can present a button. A chat choice alone is not a receipt."));
     }
-    say(&format!(
-        "  approve: they send `{answer}` as a message of its own in the chat, or run `harness auth {answer}` in a terminal"
-    ));
+    approval_route(&answer);
     say("  then do exactly what was asked about; until then continue with work that does not need it");
     say(&format!(
         "  `harness auth wait {id} --timeout 15m` blocks until they answer"
@@ -589,7 +615,7 @@ fn report_wait(request: &Value) -> i32 {
     let state = text_of(request, "state");
     match state.as_str() {
         auth::NEEDS_PLAN => plan_help(request),
-        "approved" => say(&format!("Approved: {}. Do it now.", id)),
+        "approved" => say(&format!("Approved: {}. {}", id, auth::retry_guidance(request))),
         "denied" | "unconfirmed" => say(&format!(
             "Denied: {}. Do not do it; take another route.",
             id
@@ -933,6 +959,7 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
         auth::request_reach(&outcome.request),
         text_of(&outcome.request, "scope")
     ));
+    say(&auth::retry_guidance(&outcome.request));
     announce(&outcome);
     Ok(EXIT_OK)
 }
@@ -1326,7 +1353,7 @@ pub fn cmd_auth_policy(args: &Args) -> Result<i32> {
                 if threshold != 0 {
                     format!("standing after {} approvals", threshold)
                 } else {
-                    "always asks".to_string()
+                    "always asks (auto_after=0, approvals do not accumulate)".to_string()
                 }
             }
         };
@@ -2226,7 +2253,7 @@ pub fn cmd_tools(args: &Args) -> Result<i32> {
 }
 
 /// Whether `harness x` can put its question to a person in this terminal.
-fn asks_at_the_keyboard() -> bool {
+pub(crate) fn asks_at_the_keyboard() -> bool {
     auth::human_channel() == "tty"
         && std::env::var("HARNESS_DELEGATED")
             .unwrap_or_default()
@@ -2263,7 +2290,7 @@ pub(crate) fn authorized_quietly(project: &Project, requests: &[[String; 5]], fo
 }
 
 pub(crate) fn ask_for_operation(
-    project: &Project,
+    project: Option<&Project>,
     scenario: &str,
     scope: &str,
     what: &str,
@@ -2272,7 +2299,7 @@ pub(crate) fn ask_for_operation(
     focus: &str,
 ) -> Result<Option<i32>> {
     let (request, status) = file_request(
-        Some(project),
+        project,
         scenario,
         scope,
         what,
@@ -2327,7 +2354,7 @@ pub(crate) fn ask_for_operation(
                     Some(&shown),
                 )?);
                 file_request(
-                    Some(project),
+                    project,
                     &text_of(&request, "scenario"),
                     &text_of(&request, "scope"),
                     &text_of(&request, "what"),
@@ -2419,7 +2446,7 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
             }
         }
         for (Approval { scenario, scope }, rule) in &requires {
-            if let Some(code) = ask_for_operation(&project, scenario, scope, &what, &command, rule, &focus)? {
+            if let Some(code) = ask_for_operation(Some(&project), scenario, scope, &what, &command, rule, &focus)? {
                 return Ok(code);
             }
         }
@@ -3704,8 +3731,7 @@ pub fn cmd_lease_list(args: &Args) -> Result<i32> {
     if listed.is_empty() {
         say("Nothing is held. Register what you start: `harness lease add process <pid>`, `harness lease add path <dir>`.");
     }
-    for lease in &listed {
-        let info = leases::describe(lease);
+    for (lease, info) in &leases::describe_all(listed) {
         let when = if info.expired {
             "expired".to_string()
         } else {
@@ -3759,32 +3785,58 @@ pub fn cmd_lease_release(args: &Args) -> Result<i32> {
     Ok(if ok { EXIT_OK } else { EXIT_ERROR })
 }
 
-/// The session records of this project that nothing has touched for a month. The Python kept them
-/// under `<repo>/.harness/local/sessions`; session state lives in the engineer's home now.
-fn stale_sessions(project: &Project) -> Vec<PathBuf> {
-    let directory = paths::home().join("sessions").join(project.id());
-    let Ok(entries) = std::fs::read_dir(&directory) else {
-        return Vec::new();
+/// The files harness was killed over before it could give them their name ([`util::atomic_write`]), with their sizes.
+///
+/// Nobody runs under the number in the name any more, and nothing has touched the file for an hour: no write takes
+/// that long, and a process that is not to be seen may still run, in a container that shares the home. They are
+/// looked for in the whole machine home but for the other engineers' and the evidence, which goes when its own time
+/// is up. Links are not followed.
+///
+/// Eight directories are read at a time. Where a security product looks at every one that is opened, 430 of them took
+/// 18 seconds one after another and 3 this way.
+fn cut_off_writes() -> Vec<(PathBuf, u64)> {
+    let (home, engineers) = (paths::home(), crate::machine::engineers_dir());
+    let evidence = home.join("evidence");
+    let cutoff = util::now() - chrono::TimeDelta::hours(1);
+    let look = |directory: &PathBuf| {
+        let (mut below, mut left) = (Vec::new(), Vec::new());
+        for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
+            let Ok(kind) = entry.file_type() else { continue };
+            let path = entry.path();
+            if kind.is_dir() {
+                if path != evidence && (*directory != engineers || path == home) {
+                    below.push(path);
+                }
+                continue;
+            }
+            let writer = entry.file_name().to_str().and_then(util::writer_of).filter(|_| kind.is_file());
+            if writer.is_none_or(crate::lineage::alive) {
+                continue;
+            }
+            let Ok(meta) = entry.metadata() else { continue };
+            if meta.modified().is_ok_and(|at| at < cutoff.into()) {
+                left.push((path, meta.len()));
+            }
+        }
+        (below, left)
     };
-    let cutoff = util::now()
-        - chrono::TimeDelta::try_days(30).unwrap_or_else(|| {
-            chrono::TimeDelta::try_seconds(30 * 86400).expect("thirty days is a valid delta")
+    let mut found = Vec::new();
+    let mut level = vec![crate::machine::machine_home()];
+    while !level.is_empty() {
+        let looks: Vec<_> = std::thread::scope(|scope| {
+            let shares = level.chunks(level.len().div_ceil(8));
+            let readers: Vec<_> =
+                shares.map(|share| scope.spawn(|| share.iter().map(&look).collect::<Vec<_>>())).collect();
+            readers.into_iter().flat_map(|reader| reader.join().expect("reading a directory does not panic")).collect()
         });
-    entries
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.extension()
-                .is_some_and(|extension| extension == "json")
-        })
-        .filter(|path| {
-            path.metadata()
-                .ok()
-                .and_then(|meta| meta.modified().ok())
-                .map(|modified| modified < cutoff.into())
-                .unwrap_or(false)
-        })
-        .collect()
+        level.clear();
+        for (below, left) in looks {
+            level.extend(below);
+            found.extend(left);
+        }
+    }
+    found.sort();
+    found
 }
 
 pub fn cmd_queue_status(_args: &Args) -> Result<i32> {
@@ -3973,15 +4025,25 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     // that goes between the two.
     let processes = leases::all_leases(project.as_ref(), &task)?.iter().any(|lease| lease.kind == "process");
     let meter = processes.then(Meter::begin);
-    let due = leases::due(project.as_ref(), &task, args.flag("release_all"))?;
+    let seen = leases::Processes::default();
+    let due = leases::due(project.as_ref(), &task, args.flag("release_all"), &seen)?;
+    let unseen = seen.unseen();
+    if let Some(unseen) = &unseen {
+        say(unseen);
+    }
     let expired = if task.is_empty() {
         evidence::expired(project.as_ref().map(|project| project.id()).as_deref())?
     } else {
         Vec::new()
     };
-    let sessions = match project.as_ref() {
-        Some(project) if task.is_empty() => stale_sessions(project),
-        _ => Vec::new(),
+    let stale = |going: &[PathBuf]| {
+        crate::sessions::stale(project.as_ref().map(|project| project.id()).as_deref(), going)
+    };
+    let mut sessions = if task.is_empty() {
+        let going: Vec<PathBuf> = expired.iter().map(|(day, _)| day.clone()).collect();
+        stale(&going)?
+    } else {
+        Vec::new()
     };
     // The survey is about the checkout gc stands in, which `--all` widens the leases of but does
     // not move. `--task` narrows what is reclaimed, not what the repository holds.
@@ -3990,13 +4052,15 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         Some(root) => unleased_worktrees(&root),
         None => Vec::new(),
     };
-    if due.is_empty() && expired.is_empty() && sessions.is_empty() {
-        // Say what was looked at, not that the machine is clean. `gc` reclaims leases, evidence and
-        // session records, and nothing else: a temp tree or a process nobody registered is invisible
-        // to it. A bare "Nothing to reclaim." was read by an engineer as a statement about the
-        // machine, and they left prunable worktrees behind believing the opposite. Worktrees it now
-        // reads from git and names below, without touching them; the rest it still cannot see.
-        say("Nothing to reclaim: no lease is due, no evidence has expired, no session is stale.");
+    let cut_off = if task.is_empty() { cut_off_writes() } else { Vec::new() };
+    if due.is_empty() && expired.is_empty() && sessions.is_empty() && cut_off.is_empty() {
+        // Say what was looked at, not that the machine is clean. `gc` reclaims leases, evidence, session
+        // records and what writes that were cut off left behind, and nothing else: a temp tree or a
+        // process nobody registered is invisible to it. A bare "Nothing to reclaim." was read by an
+        // engineer as a statement about the machine, and they left prunable worktrees behind believing
+        // the opposite. Worktrees it now reads from git and names below, without touching them; the rest
+        // it still cannot see.
+        say("Nothing to reclaim: no lease is due, no evidence has expired, no session is stale, no write was cut off.");
         if unleased.is_empty() {
             say("That is what gc reclaims, and this repository's worktree list holds nothing outside a lease either.");
         } else {
@@ -4004,7 +4068,7 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         }
         say("A process, a container or a scratch tree nobody registered it still cannot see.");
         say_unleased(&unleased);
-        return Ok(EXIT_OK);
+        return Ok(if unseen.is_some() { EXIT_ERROR } else { EXIT_OK });
     }
     let running: Vec<u32> = due.iter().filter_map(running_pid).collect();
     let refused = if args.flag("dry_run") { leases::refusals(&due) } else { Vec::new() };
@@ -4053,22 +4117,47 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
             ));
         }
     }
+    if !sessions.is_empty() && !args.flag("dry_run") {
+        // To let go of all that takes its time, and somebody may have gone on with a session meanwhile.
+        let still = stale(&[])?;
+        sessions.retain(|path| still.contains(path));
+    }
     if !sessions.is_empty() {
         let size = || sessions.iter().map(|path| util::dir_size(path)).sum::<u64>();
         let before = size();
         if args.flag("dry_run") {
             freed.disk += before;
             say(&format!(
-                "would delete {} session record(s) older than 30 days",
+                "would delete {} session record(s) with no transcript left, untouched for 30 days",
                 sessions.len()
             ));
         } else {
-            for path in &sessions {
-                let _ = std::fs::remove_file(path);
-            }
+            crate::sessions::sweep(&sessions)?;
             freed.disk += before.saturating_sub(size());
             say(&format!("deleted {} old session record(s)", sessions.len()));
         }
+    }
+    if !cut_off.is_empty() {
+        let mut size = 0u64;
+        let mut deleted = 0;
+        for (path, bytes) in &cut_off {
+            if !args.flag("dry_run") {
+                if let Err(error) = std::fs::remove_file(path) {
+                    failures += 1;
+                    say(&format!("KEPT {}: {}", path.display(), error));
+                    continue;
+                }
+            }
+            size += bytes;
+            deleted += 1;
+        }
+        freed.disk += size;
+        say(&format!(
+            "{} {} file(s) of writes that were cut off ({})",
+            if args.flag("dry_run") { "would delete" } else { "deleted" },
+            deleted,
+            util::human_size(size)
+        ));
     }
     say(&freed.sentence(if args.flag("dry_run") { "Would reclaim" } else { "Reclaimed" }));
     if !args.flag("dry_run") {
@@ -4089,7 +4178,7 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     }
     // Last, so that what gc did and what it only looked at are never read as one list.
     say_unleased(&unleased);
-    Ok(if failures != 0 { EXIT_ERROR } else { EXIT_OK })
+    Ok(if failures != 0 || unseen.is_some() { EXIT_ERROR } else { EXIT_OK })
 }
 
 /// The process a lease holds, when it runs.
@@ -4822,6 +4911,9 @@ mod tests {
                 .expect("the recorded results"),
         )
         .unwrap();
+        // The lock first: the repository is built with the `PATH` of the process, and the working directory is
+        // process-wide too, and is put back before the lock is let go.
+        let mut home = Home::new("gates-golden-home-");
         let base = TempDir::new("gates-golden-").unwrap();
         let repo = base.path().join("proj");
         testutil::repository(&repo);
@@ -4832,8 +4924,6 @@ mod tests {
             .current_dir(&repo)
             .status();
         assert!(added.expect("git runs").success());
-        // The lock first: the working directory is process-wide too, and is put back before it is let go.
-        let mut home = Home::new("gates-golden-home-");
         let _cwd = CwdGuard(std::env::current_dir().unwrap());
         std::env::set_current_dir(&repo).unwrap();
         home.set_more("HARNESS_NOW", BASE_TIME);
@@ -5671,7 +5761,7 @@ mod command_tests {
             items.into_iter().find(|item| item.id == "leases").unwrap().status
         };
         let id = "e".repeat(64);
-        leases::add_found(&project, "container", &id, &made.id, "", "S1", "", None).unwrap();
+        leases::add_found(&project, "container", &id, &made.id, "", "S1", "", None, None).unwrap();
         assert_eq!(status(), "pass");
         leases::add(Some(&project), "container", &id, "", &made.id, "", "").unwrap();
         assert_eq!(status(), "fail", "one held on purpose does");
@@ -6029,6 +6119,24 @@ mod command_tests {
         assert_eq!(crate::contract::review(&Project::new(&sibling), "", "").unwrap()["state"], "ok");
         assert_eq!(auth::get_request(id).unwrap()["state"], "used");
         assert!(auth::grants(Some(&s.project())).unwrap().is_empty());
+    }
+
+    #[test]
+    fn intercepted_commands_require_a_complete_matching_command() {
+        let mut s = Sandbox::new("codex-intercept-");
+        let command = "gh pr merge 1 --squash";
+        let (mut request, _) = auth::file_request(
+            Some(&s.project()), "shared-change", "pull-request-merge:acme/shop",
+            command, command, "shared-change.pull-request-merge", "tripwire", "", "", "", "", "",
+        ).unwrap();
+        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["codex"])).unwrap();
+        let id = text_of(&request, "id");
+        let host = [("HARNESS_HUMAN_CHANNEL", "codex")];
+        s.run("auth codex", &[&id], &host).ends_with("intercepted", 3).says("host_choice").says(command);
+        for clipped in ["", "gh pr merge 2", "gh pr merge…"] {
+            request["command"] = json!(clipped);
+            assert_eq!(codex_card(&request, &s.project()).unwrap()["unavailable"], "unsupported_origin");
+        }
     }
 
     #[test]
@@ -6482,6 +6590,15 @@ mod command_tests {
             .run("auth show", &[&id], &[])
             .ends_with("show withdrawn", auth::EXIT_DENY)
             .says("Pushed a new branch instead");
+    }
+
+    #[test]
+    fn policy_explains_disabled_counting() {
+        let mut sandbox = Sandbox::new("gates-no-count-");
+        sandbox.policy("[defaults]\nauto_after = 0\n");
+        let listing = sandbox.ok("auth policy", &["auth", "policy"]);
+        assert!(listing.out.lines().any(|line| line.trim_start().starts_with("shared-change ")
+            && line.contains("auto_after=0, approvals do not accumulate")));
     }
 
     #[test]

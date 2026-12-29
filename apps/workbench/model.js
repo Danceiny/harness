@@ -160,3 +160,37 @@ export function otherBranch(task) {
 }
 
 export const summaryFits = text => [...text.trim().replace(/\s+/g, ' ')].length >= 8
+
+// An attestation is free text. One note can cite several independent runs.
+export function evidenceIds(note = '') {
+  if (/^E-[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/.test(note)) return [note]
+  return [...new Set(String(note).match(/(?<![a-zA-Z0-9_-])E-\d{8}-[a-f0-9]{6}(?![a-zA-Z0-9_-])/g) ?? [])]
+}
+
+// A check id ends in @<relative path> for a multi-repository task.
+// The empty suffix names the root. Keep each verdict and its evidence intact.
+export function repositoryChecks(items) {
+  const sections = [], groups = new Map()
+  for (const item of sorted(items)) {
+    const match = item.source === 'generic' && /^(verify|committed|pushed|untouched)@(.*)$/.exec(item.id)
+    if (!match) { sections.push({item}); continue }
+    const [,rule,path] = match
+    let group = groups.get(rule)
+    if (!group) {
+      group = {rule,rows:[],failed:0}
+      groups.set(rule,group)
+      sections.push(group)
+    }
+    group.rows.push({item,path})
+    if (item.status === 'fail') group.failed++
+  }
+  return sections
+}
+
+// A successful command describes one run. It never signs off a criterion.
+export function runOutcome(run,integrity) {
+  if (integrity.state==='altered') return 'altered'
+  if (run.timed_out) return 'timeout'
+  if (!Number.isInteger(run.exit_code)) return 'unknown'
+  return run.exit_code===0 ? 'passed' : 'failed'
+}

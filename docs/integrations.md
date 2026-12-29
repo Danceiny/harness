@@ -70,6 +70,9 @@ engineer under the same OS user needs `HARNESS_HOME` set in the environment thei
 from; the hooks inherit it from there. `harness setup` and `harness integrate` say so when the home in use is
 not `~/.harness`.
 
+**What a tool did before harness.** Ten tools keep past sessions that harness can bring in. Which ones, and what was
+verified for each, is on a page of its own: [past sessions](sessions.md#what-was-verified-for-each-tool).
+
 **Doctor's view.** A tool counts as wired at a scope only when its own piece is there (its hooks, for Claude
 Code and Codex; the shared `AGENTS.md` block alone wires nothing). A wiring with a piece missing is reported
 as incomplete, naming the piece; a file harness cannot read is a warning of its own.

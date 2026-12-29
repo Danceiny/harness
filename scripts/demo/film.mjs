@@ -11,7 +11,7 @@ const [recorded, out] = process.argv.slice(2)
 const story = JSON.parse(readFileSync(recorded, 'utf8'))
 const { said } = story
 const here = import.meta.dirname
-const PAGES = [here, join(here, '../../apps/android/app/src/main/assets'), join(here, '../../apps/desktop/ui')]
+const PAGES = [here, join(here, '../../apps/android/app/src/main/assets'), join(here, '../../apps/workbench')]
 const TYPES = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json' }
 // The columns of a terminal, and the record's number, are more than a picture has room for.
 const tight = text => text.replace(/ +/g, ' ').replace(/ \[E-[\w-]+\]/, '')

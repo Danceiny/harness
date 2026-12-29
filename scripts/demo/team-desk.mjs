@@ -13,7 +13,7 @@ try {
   const errors=[]
   p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)})
   p.on('console',m=>{if (m.type()==='error') console.error(m.text())})
-  await p.route('http://desk.test/**',r=>r.fulfill({path:process.cwd()+'/apps/desktop/ui/'+new URL(r.request().url()).pathname.slice(1)}))
+  await p.route('http://desk.test/**',r=>r.fulfill({path:process.cwd()+'/apps/workbench/'+new URL(r.request().url()).pathname.slice(1)}))
   await p.addInitScript(()=>{
     const base={state:'active',priority:'P1',created:'2026-12-28T10:00:00Z',root:'/work/store',branch:'main',acceptance:{tree:'deferred',items:[]}}
     const outcome='建设供应商能力 / 美团接入'
@@ -51,6 +51,17 @@ try {
   await click('nav-all')
   await key('enter-initiative').waitFor()
   await snap('overview')
+  assert.equal(await p.locator('.queue .task-filter, .queue .feed h3, .sheet .tag').count(),0)
+  assert.equal(await key('why-evidence').isVisible(),false)
+  assert.equal(await p.locator('.project-brief').count(),1)
+  const view=key('progress-view')
+  for (const category of ['mine','involved','claim','blocked','asks','closed','raw','all']) {
+    await view.selectOption(category)
+    assert.equal(await view.inputValue(),category)
+    if(category==='blocked') assert.equal(await p.locator('.checkrow').count(),1)
+    if(category==='raw') await key('row-open:T-fork').waitFor()
+  }
+  await key('project-questions').locator('summary').click()
   assert.equal(await key('why-evidence').getAttribute('aria-pressed'),'false')
   await click('why-evidence')
   await key('proof-open:T-fork').waitFor()
@@ -71,10 +82,12 @@ try {
   await key('output').waitFor()
   assert((await key('output').inputValue()).includes('T-api'))
   await click('close-text')
+  await click('nav-waiting')
   await click('capture')
   await key('field-title').fill('梳理第二批酒店名单')
   await click('submit-form')
   await key('row-open:T-new').waitFor()
+  assert.match(await p.locator('.qhead').textContent(),/工作台/)
   await click('claim_publish')
   await click('submit-form')
   await p.locator('.team-section h2').filter({hasText:'开放认领'}).waitFor()

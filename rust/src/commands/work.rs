@@ -1311,6 +1311,9 @@ pub fn cmd_task_writeback(args: &Args) -> Result<i32> {
 pub fn cmd_task_transfer(args: &Args) -> Result<i32> {
     let mut task = tasks::resolve(&args.first(""))?;
     let to = args.opt("to").to_string();
+    if to.trim().starts_with('@') {
+        return crate::commands::team::transfer(&task, to.trim());
+    }
     let owner = tasks::transfer(&mut task, &to)?;
     say(&format!(
         "Transferred {} to {} ({}) — owner now {}",

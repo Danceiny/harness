@@ -5,6 +5,10 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **小团队的各台机器可以通过一张网络协作（Refs [#549](https://github.com/Danceiny/harness/issues/549)）。**
+  `harness team server` 和 `harness team join` 搭起带签名名单的 EasyTier 覆盖网络。成员之间可以互发请示、进展汇总、
+  公告、消息并移交任务，能直连时直连，否则经过加密的离线邮箱。共享追问依据和指定的服务也走这张网络。
+  见 [docs/team-network.zh-CN.md](docs/team-network.zh-CN.md)。
 - **同一组里还有另一个测试会红,而且不是上面那个。** 上面那条 home 修复之后,那个三秒复现组合仍有
   2 轮(共 6 轮)红在 `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it`
   上;它不在 home 普查的范围里,因为它根本不写 journal。整库单进程跑了两轮、每轮 2024 个全过,没有出现它。
@@ -21,6 +25,7 @@
   用 `>` 比较来找最新的提交，而偏移量是按数字排而不是按时刻排，于是 `04:00+08:00` 会被读成比
   `04:00+00:00` 更新，实际却早一小时。现在用 `util::parse_iso` 解析、再用 `util::iso` 写回——
   本项目写时刻的那一种写法——两件事一并解决。
+
 ## [0.2.17] - 2026-12-29
 - **会驱动 journal 写入的测试现在自己持有 home，不会再去弄红别人。**
   `tools::tests::a_declaration_that_the_machine_lacks…` 建的是裸 `TempDir`，而那会让 `HARNESS_HOME`

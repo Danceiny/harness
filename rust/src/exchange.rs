@@ -125,7 +125,7 @@ struct Held {
 }
 
 /// The human's word that a release did well here.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 struct Vouch {
     version: String,
@@ -761,7 +761,27 @@ pub fn sync() -> Result<Vec<String>> {
         (state, taken)
     };
     said.extend(taken?);
-    publish(&checkout, &repository, &me, false)?;
+    let given = checkout.at.join(&me).join("given.json");
+    let before: Giving = load(&given).unwrap_or_default();
+    let pushed = publish(&checkout, &repository, &me, false)?;
+    if pushed && crate::team::State::joined(&paths::home()) {
+        let after: Giving = load(&given).unwrap_or_default();
+        let mut to: BTreeSet<String> = BTreeSet::new();
+        for given in after.given.iter().filter(|given| !before.given.contains(given)) {
+            to.extend(given.to.iter().cloned());
+        }
+        for gone in before.given.iter().filter(|gone| !after.given.contains(gone)) {
+            to.extend(gone.to.iter().cloned());
+        }
+        if before.vouch != after.vouch {
+            to.insert("all".to_string());
+        }
+        if !to.is_empty() {
+            let commit = git(&checkout.at, &["rev-parse", "HEAD"]).unwrap_or_default();
+            let to: Vec<String> = to.into_iter().collect();
+            let _ = crate::team::features::notice(&paths::home(), commit.trim(), &to);
+        }
+    }
     let others = peers.iter().filter(|peer| !foreign(&peer.org)).count();
     said.extend(waiters(&state, &peers));
     said.push(format!("Synced: {others} other(s) there, {} given, {} held.", state.given.len(), state.held.iter().filter(|held| !held.gone && !held.own).count()));

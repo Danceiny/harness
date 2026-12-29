@@ -552,6 +552,9 @@ fn deliver_to_engineer(task_id: &str, ask: &Ask, to: &str) -> Result<()> {
             ask.id
         );
     }
+    if to.starts_with('@') {
+        return crate::team::features::send_ask(&crate::paths::home(), task_id, ask, to);
+    }
     let target_home = crate::machine::engineer_home(to);
     if !target_home.join("engineer.toml").is_file() {
         bail!(
@@ -678,7 +681,7 @@ pub fn peer_pending() -> Vec<Ask> {
                     ..Ask::default()
                 });
             }
-            Some("reply") => {
+            Some("reply" | "withdraw") => {
                 let id = event.get("id").and_then(Value::as_str).unwrap_or("");
                 asks.retain(|ask| ask.id != id);
             }
@@ -721,6 +724,23 @@ pub fn reply(ask_id: &str, what: &str) -> Result<String> {
         .as_ref()
         .map(|sent| sent.reference.clone())
         .unwrap_or_default();
+    if from.starts_with('@') {
+        let home = crate::paths::home();
+        let event = util::read_jsonl(&peer_file(&home))
+            .into_iter()
+            .find(|event| {
+                event.get("ev").and_then(Value::as_str) == Some("ask")
+                    && event.get("id").and_then(Value::as_str) == Some(ask_id)
+            })
+            .unwrap_or_default();
+        let to = crate::team::features::reply_ask(&home, &event, &what)?;
+        let me = crate::machine::current()?;
+        util::append_jsonl(
+            &peer_file(&home),
+            &serde_json::json!({ "ev": "reply", "id": ask_id, "from": me, "what": what, "at": util::iso(util::now()) }),
+        )?;
+        return Ok(to);
+    }
     let sender_home = crate::machine::engineer_home(&from);
     if !sender_home.join("engineer.toml").is_file() {
         bail!("the engineer who asked (`{}`) is no longer on this machine", from);
@@ -974,6 +994,9 @@ pub fn withdraw(task_id: &str, ask_id: &str, why: &str) -> Result<Ask> {
         Ok(())
     })?;
     journal(task_id, "ask.withdraw", &gone, &why);
+    if gone.sent.as_ref().is_some_and(|sent| sent.channel == "engineer" && sent.reference.starts_with('@')) {
+        let _ = crate::team::features::withdraw_ask(&crate::paths::home(), task_id, ask_id);
+    }
     Ok(gone)
 }
 

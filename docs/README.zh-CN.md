@@ -10,6 +10,8 @@
 |---|---|
 | [概念](concepts.zh-CN.md) · [English](concepts.md) | 想了解工程师、任务、完成标准、证据、时钟、交接、收件箱、模型分层、记忆和租约分别是什么，以及为什么存在 |
 | [记忆与同步规划](memory-sync-plan.zh-CN.md) · [English](memory-sync-plan.md) | 你想知道知识打算怎样自动积累、怎样传到另一台机器。只是规划，尚未实现 |
+| [团队网络](team-network.zh-CN.md) · [English](team-network.md) | 你想让分散在各自机器上的小团队通过一张网络协作 |
+| [团队网络规划](team-network-plan.zh-CN.md) · [English](team-network-plan.md) | 你想知道这张网络是怎样设计的、测试到了哪一步 |
 | [任务 ID](task-ids.zh-CN.md) · [English](task-ids.md) | `task new` 如何生成可读 ID（项目 + 日期 + slug），以及如何解析引用 |
 | [任务脉络](task-lineage.zh-CN.md) · [English](task-lineage.md) | 分叉子任务、无限线程、回写父任务交接 |
 | [任务召回桥](task-recall-bridge.zh-CN.md) · [English](task-recall-bridge.md) | 面向多任务语义上下文的运行时 hook（JSON 子进程） |

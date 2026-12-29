@@ -1,0 +1,185 @@
+use serde_json::json;
+
+use super::seal::{Keys, Signed};
+use super::*;
+
+fn member(name: &str, keys: &Keys) -> Member {
+    Member {
+        name: name.into(),
+        link: keys.link_public.clone(),
+        sign: keys.sign_public.clone(),
+        addr: "127.0.0.1:1".into(),
+        org: String::new(),
+    }
+}
+
+fn scratch(name: &str) -> PathBuf {
+    let at = std::env::temp_dir().join(format!("harness-teamunit-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&at);
+    std::fs::create_dir_all(&at).unwrap();
+    at
+}
+
+#[test]
+fn a_sealed_message_opens_for_its_receiver_only() {
+    let (bob, cy) = (Keys::new().unwrap(), Keys::new().unwrap());
+    let plain = vec![7u8; 150_000];
+    let sealed = seal::seal(&bob.link_public, &plain).unwrap();
+    assert_eq!(seal::open(&bob.link, &sealed, 200_000).unwrap(), plain);
+    assert!(seal::open(&cy.link, &sealed, 200_000).is_err());
+    assert!(seal::open(&bob.link, &sealed, 1000).is_err());
+}
+
+#[test]
+fn a_message_is_bound_to_its_sender_and_receiver() {
+    let (ada, bob) = (Keys::new().unwrap(), Keys::new().unwrap());
+    let roster = Roster {
+        team: "t".into(),
+        version: 1,
+        expires: now() + DAY,
+        owner: "ada".into(),
+        members: vec![member("ada", &ada), member("bob", &bob)],
+    };
+    let envelope = Envelope::new("t", "ada", "bob", "ask", json!({ "what": "x" })).unwrap();
+    let signed = envelope.signed(&ada).unwrap();
+    assert_eq!(Envelope::open(&signed, &roster, "bob").unwrap(), envelope);
+    assert!(Envelope::open(&signed, &roster, "ada").is_err());
+    assert!(Envelope::open(&envelope.signed(&bob).unwrap(), &roster, "bob").is_err());
+    let changed = Signed {
+        body: signed.body.replace("\"x\"", "\"y\""),
+        sig: signed.sig.clone(),
+    };
+    assert!(Envelope::open(&changed, &roster, "bob").is_err());
+    let other = Roster {
+        team: "u".into(),
+        ..roster.clone()
+    };
+    assert!(Envelope::open(&signed, &other, "bob").is_err());
+    let large = Envelope::new("t", "ada", "bob", "ask", json!("x".repeat(MESSAGE))).unwrap();
+    assert!(large.signed(&ada).is_err());
+}
+
+#[test]
+fn an_older_roster_is_refused() {
+    let home = scratch("roster");
+    let (owner, bob) = (Keys::new().unwrap(), Keys::new().unwrap());
+    let state = State {
+        team: "t".into(),
+        name: "bob".into(),
+        keys: bob.clone(),
+        owner: owner.sign_public.clone(),
+        ..State::default()
+    };
+    save(&State::path(&home), &state).unwrap();
+    let mut roster = Roster {
+        team: "t".into(),
+        version: 2,
+        expires: now() + DAY,
+        owner: "ada".into(),
+        members: vec![member("ada", &owner), member("bob", &bob)],
+    };
+    let old = roster.signed(&owner).unwrap();
+    assert!(take_roster(&home, &state, &old).unwrap());
+    assert!(live_roster(&home, &state).is_ok());
+    roster.version = 3;
+    roster.members.pop();
+    assert!(take_roster(&home, &state, &roster.signed(&owner).unwrap()).unwrap());
+    assert!(!take_roster(&home, &state, &old).unwrap());
+    assert!(live_roster(&home, &state).is_err());
+    roster.version = 4;
+    assert!(take_roster(&home, &state, &roster.signed(&bob).unwrap()).is_err());
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn an_invitation_reads_back_and_expires() {
+    let keys = Keys::new().unwrap();
+    let mut invitation = Invitation {
+        team: "0123456789abcdef".into(),
+        name: "bob".into(),
+        hub_link: keys.link_public.clone(),
+        owner: keys.sign_public.clone(),
+        expires: now() + DAY,
+        ..Invitation::default()
+    };
+    assert_eq!(
+        Invitation::decode(&invitation.encode().unwrap())
+            .unwrap()
+            .name,
+        "bob"
+    );
+    invitation.expires = now() - 1;
+    assert!(Invitation::decode(&invitation.encode().unwrap()).is_err());
+}
+
+#[test]
+fn an_announcement_disappears_when_it_expires() {
+    let home = scratch("news");
+    let news = features::Announcement {
+        id: "a".into(),
+        from: "ada".into(),
+        title: "Freeze".into(),
+        expires: now() + 60,
+        ..Default::default()
+    };
+    let path = dir(&home).join("announcements.json");
+    save(&path, &vec![news.clone()]).unwrap();
+    assert_eq!(features::announcements(&home).len(), 1);
+    save(
+        &path,
+        &vec![features::Announcement {
+            expires: now() - 1,
+            ..news
+        }],
+    )
+    .unwrap();
+    assert!(features::announcements(&home).is_empty());
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn the_overlay_opens_the_team_port_only() {
+    let overlay = Overlay {
+        kind: overlay::EASYTIER.into(),
+        endpoint: "example.invalid:11010".into(),
+        pin: "pin".into(),
+        credential: "secret".into(),
+        socks: 2000,
+        rpc: 2001,
+        listen: 2002,
+        ..Overlay::default()
+    };
+    let config = overlay::member_config("t", "bob", "10.144.0.2:47392", &overlay, PORT);
+    let parsed: toml::Value = toml::from_str(&config).unwrap();
+    assert_eq!(parsed["tcp_whitelist"].as_array().unwrap().len(), 1);
+    assert_eq!(parsed["tcp_whitelist"][0].as_str(), Some("47392"));
+    assert_eq!(parsed["flags"]["no_tun"].as_bool(), Some(true));
+    let server = overlay::server_config(Path::new("/tmp/x"), "t", "s", "k", 11010);
+    let parsed: toml::Value = toml::from_str(&server).unwrap();
+    assert_eq!(parsed["flags"]["private_mode"].as_bool(), Some(true));
+    assert!(overlay::endpoint("bad host").is_err());
+}
+
+#[test]
+fn secrets_are_not_sent() {
+    assert!(
+        screened(&json!({ "text": "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA" })).is_err()
+    );
+    assert!(screened(&json!({ "text": "lunch tomorrow" })).is_ok());
+}
+
+#[test]
+fn the_listener_service_runs_peer_serve() {
+    let home = crate::testutil::Home::new("team-service");
+    let text = service::render(
+        &home.engineer(),
+        false,
+        Path::new("/opt/harness/bin/harness"),
+    )
+    .unwrap();
+    assert!(
+        text.contains("serve") && text.contains("HARNESS_HOME"),
+        "{text}"
+    );
+    assert!(service::path(&home.engineer(), false).starts_with(crate::paths::user_home()));
+}

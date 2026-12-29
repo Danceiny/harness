@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
+  `harness team server` and `harness team join` set up an EasyTier overlay network with a signed roster. Members send
+  asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and
+  through a sealed offline mailbox otherwise. Shared follow-up facts and named services go over the same network.
+  See [docs/team-network.md](docs/team-network.md).
 - **A different test still reddens that set, and it is not this one.** After the home fix above, the
   three-second combination that reproduced the timeline failure went red 2 of 6 rounds on
   `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it`, a test the
@@ -27,6 +32,7 @@ All notable changes to this project are recorded here. The format follows
   digits rather than by its instant, so `04:00+08:00` reads as newer than `04:00+00:00` while being an
   hour older. The timestamp is now parsed with `util::parse_iso` and written back with `util::iso`,
   the one way this project writes an instant, which settles both.
+
 ## [0.2.17] - 2026-12-29
 - **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**
   `tools::tests::a_declaration_that_the_machine_lacks…` made a bare `TempDir`, which leaves

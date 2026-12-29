@@ -4387,6 +4387,33 @@ pub fn transfer(task: &mut Task, to: &str) -> Result<String> {
     Ok(target_id)
 }
 
+/// Take a task off this engineer's board into `parked`, where nobody works on it.
+pub fn park(task: &Task, parked: &Path) -> Result<()> {
+    let source = task_dir(&task.id);
+    if !source.is_dir() {
+        bail!("{} has no record directory to move", task.id);
+    }
+    if parked.exists() {
+        bail!("{} is taken", parked.display());
+    }
+    move_dir(&source, parked)?;
+    clear_focus_for(task)?;
+    unindex_in(&paths::tasks_dir(), &task.id);
+    Ok(())
+}
+
+/// Put a parked task back on the board.
+pub fn unpark(task_id: &str, parked: &Path) -> Result<()> {
+    let target = task_dir(task_id);
+    if target.exists() {
+        bail!("{task_id} is on the board already");
+    }
+    fs::create_dir_all(paths::tasks_dir())?;
+    move_dir(parked, &target)?;
+    index_in(&paths::tasks_dir(), &load(task_id)?);
+    Ok(())
+}
+
 /// Move a directory tree; a rename when it is on the same filesystem, a copy and remove otherwise.
 fn move_dir(from: &Path, to: &Path) -> Result<()> {
     if fs::rename(from, to).is_ok() {

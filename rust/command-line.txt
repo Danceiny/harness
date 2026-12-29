@@ -187,7 +187,7 @@ peer join	--at
 peer list	
 peer pair	
 peer remove	
-peer serve	
+peer serve	--own
 peer sync	--at
 playbook	
 playbook add	--file --title --when
@@ -280,6 +280,33 @@ task watch	--in --task -t
 task writeback	--task -t
 task-recall	
 task-recall bridge	
+team	
+team accept	--root
+team allow	--off
+team announce	--for --text
+team announcements	
+team cancel	--force
+team follow	
+team followup	--as
+team invite	--org
+team join	--foreground --port
+team leave	
+team listen	--foreground
+team messages	
+team offer	--port --to
+team progress	--json --stale-after
+team publish	
+team refuse	
+team remove	
+team retract	
+team say	
+team server	--direct --followup --foreground --org --owner
+team status	
+team sync	
+team transfers	
+team transport	
+team unoffer	
+team use	--port
 template	
 testbed	
 testbed act	--param --task -t

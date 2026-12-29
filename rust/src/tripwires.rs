@@ -1590,44 +1590,25 @@ mod tests {
                 .unwrap_or_else(|| panic!("{command} went through"));
             assert_eq!(hit.target, "current-branch", "{command}");
         }
-        let tags = parse("git push upstream --tags", &format!("{dir_string}/repo"), None);
-        assert!(environments::foreign_push(tags.last().unwrap(), &context).is_none());
-        assert_eq!(context.unread.take(), ["whose repository this pushes to: git push upstream --tags"]);
-    }
-
-    /// Where git says nothing in time, the remote's default branch is not known. A named force push to a
-    /// branch the engineer does not list — a repository whose default is `trunk`, say — read as a push to
-    /// an unprotected branch and went through without a word.
-    #[test]
-    fn a_named_push_is_protected_while_git_says_nothing_of_the_default_branch() {
-        let (dir, dir_string, home) = fixture();
-        let bin = dir.path().join("bin");
-        std::fs::create_dir_all(&bin).expect("scratch bin");
-        std::fs::write(bin.join("git"), "#!/bin/sh\nexec sleep 600\n").expect("a git that hangs");
-        std::fs::set_permissions(
-            bin.join("git"),
-            std::os::unix::fs::PermissionsExt::from_mode(0o755),
-        )
-        .expect("chmod");
-        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
-        let env = testutil::Env::set(&[("HOME", home.as_str()), ("HARNESS_NOW", ""), ("PATH", &path)]);
-        let _limits = testutil::in_time_only(&env);
-        // `trunk` is on no list of this engineer's, so only the remote's default branch could protect it,
-        // and that is what git is not answering.
-        let context = Context::new(&dir_string, "", vec!["main".to_string()]);
-        let repo = format!("{dir_string}/repo");
+        // A named push to a branch this engineer does not list: only the remote's default branch could
+        // protect it, and that is what git is not answering. Reading that silence as an empty answer
+        // read it as "not the default branch" and let the push through.
+        let named = Context::new(&dir_string, "", vec!["main".to_string()]);
         assert!(
-            context.is_protected("trunk", &repo),
-            "a branch that git says nothing about is protected until it does"
+            named.is_protected("trunk", &format!("{dir_string}/repo")),
+            "a branch git says nothing about is protected until it does"
         );
         let hit = git_force_push(
-            parse("git push --force origin trunk", &repo, None)
+            parse("git push --force origin trunk", &format!("{dir_string}/repo"), None)
                 .last()
                 .unwrap(),
-            &context,
+            &named,
         )
         .expect("a named force push while git says nothing");
         assert_eq!(hit.target, "trunk");
+        let tags = parse("git push upstream --tags", &format!("{dir_string}/repo"), None);
+        assert!(environments::foreign_push(tags.last().unwrap(), &context).is_none());
+        assert_eq!(context.unread.take(), ["whose repository this pushes to: git push upstream --tags"]);
     }
 
     #[test]

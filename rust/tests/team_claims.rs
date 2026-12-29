@@ -24,6 +24,7 @@ fn listen(root: &Path, port: u16) -> Server {
         Command::new(env!("CARGO_BIN_EXE_harness"))
             .args(["peer", "serve"])
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("HARNESS_HOME", root)
             .env("HOME", root)
             .env("PATH", std::env::var_os("PATH").unwrap())

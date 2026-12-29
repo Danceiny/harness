@@ -10,6 +10,10 @@
   那个提交算起。它不能用来绕过检查：只能换到同一个仓库的检出，不接受任何人填的提交；原来从哪里算起，整份留在任务记录里；可能属于它自己、
   却不再计入的文件和提交会被点名，并且要写理由（`--why`）。交接、`harness dod check` 和 `harness done` 都会显示换过。你所在的检出不是任务
   检查的地方时，`harness task focus`、`harness dod check` 和停止被拒时的提示现在都会说明（[怎么用](docs/concepts.zh-CN.md#任务)）。
+- **`harness --help` 漏了 `desktop-team`，两个新测试文件清空环境却没把耐心传下去。** 两处在 `main`
+  上都是红的：`docs` 要求总览与命令行一致，`gate_git_config` 要求凡调用 `.env_clear()` 的测试都要
+  设上 `HARNESS_PATIENCE`。现在总览把这个桌面入口列在 bridges 一节、紧挨 `hook`，两个文件也把耐心
+  传下去了。
 - **`harness brief` 不再把每个租约占着的目录整个读一遍。** 它只需要说出有几个租约到期，却为此把每个租约占着的
   目录逐个文件加总大小，而每个会话都以它开头。在一台繁忙的 Mac 上，一个有 3823 个文件的检出登记为租约后，
   它从半秒变成 20 秒。检查任务还占着什么时也是这样，`harness gc` 和 `harness doctor` 查看没到期的租约时也是。

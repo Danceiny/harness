@@ -4044,6 +4044,7 @@ Bridges
   channel      deliver a notify event to a chat (used by [notify] command)
   archive      closed-task EKB: publish · check (lark-cli or [archive] command)
   hook         entry point for agent-tool hooks
+  desktop-team one structured team operation for the desktop app, from standard input
   self         path · update
 
 `harness <command> --help` explains a command. Docs: {docs}

@@ -16,6 +16,11 @@ All notable changes to this project are recorded here. The format follows
   reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus`,
   `harness dod check` and a refused stop now say when a task is checked in another checkout than yours
   ([how it works](docs/concepts.md#task)).
+- **`harness --help` left out `desktop-team`, and two new test files cleared the environment without
+  handing the patience on.** Both were red on `main`: `docs` held the overview to the command line
+  and `gate_git_config` holds every test that calls `.env_clear()` to also set `HARNESS_PATIENCE`.
+  The overview now lists the desktop entry point among the bridges, beside `hook`, and the two files
+  hand the patience on.
 - **`harness brief` no longer reads every file of every leased folder.** <!-- cli fix brief-does-not-size-leases -->
   It says how many leases have expired, and to know that it added up the size of everything each lease holds.
   Every session starts with a brief. On a busy Mac one leased checkout of 3,823 files made it 20 seconds instead

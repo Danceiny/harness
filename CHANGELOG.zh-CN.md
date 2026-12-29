@@ -5,7 +5,6 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
-
 - **`harness --help` 漏了 `desktop-team`，两个新测试文件清空环境却没把耐心传下去。** 两处在 `main`
   上都是红的：`docs` 要求总览与命令行一致，`gate_git_config` 要求凡调用 `.env_clear()` 的测试都要
   设上 `HARNESS_PATIENCE`。现在总览把这个桌面入口列在 bridges 一节、紧挨 `hook`，两个文件也把耐心
@@ -26,7 +25,6 @@
   SIGTERM、SIGINT 和 SIGHUP 会等到改名完成；登记或归还租约时，还会等到 journal 记下这一条。`ps` 没有回答时（例如 macOS 上，Codex 运行命令的沙箱里启动不了它），
   harness 说明不能确定，并保留租约；以前这会当成进程已经不在，可能删掉仍在运行的进程的租约。SIGKILL 仍会留下文件，而 Codex 直接发 SIGKILL：写入进程已经不在、文件超过一小时的，由 `harness gc` 删除，
   `harness gc --auto` 不删（→ [概念](docs/concepts.zh-CN.md#租约与回收)）。
-
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **审计的 hold 没法靠重查解除。** `held(recheck)` 用日期、进程和 `util::now().timestamp_micros()`
   拼出新一次审计的 id——可 `util::now` 在 harness 里一律截到整秒，于是同一秒内的两次重查带着同一个

@@ -1888,6 +1888,7 @@ mod tests {
 
     #[test]
     fn a_git_that_did_not_run_has_not_answered() {
+        let _env = Env::none();
         let (_dir, place) = repository();
         let _reading = Reading::begin();
         // There is no directory yet to run it in.

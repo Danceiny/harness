@@ -7,7 +7,6 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-
 - **`harness --help` left out `desktop-team`, and two new test files cleared the environment without
   handing the patience on.** Both were red on `main`: `docs` held the overview to the command line
   and `gate_git_config` holds every test that calls `.env_clear()` to also set `HARNESS_PATIENCE`.
@@ -36,7 +35,6 @@ All notable changes to this project are recorded here. The format follows
   as "the process is gone", and the lease of one that still ran could be dropped. SIGKILL still leaves the file, and
   Codex sends it at once: `harness gc` deletes such files when their process is gone and they are over an hour old.
   `harness gc --auto` does not (→ [concepts](docs/concepts.md#leases-and-reclamation)).
-
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
   from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to

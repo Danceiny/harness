@@ -11,7 +11,7 @@
   而同一份清单上它已经写着 `gone`。现在对 `path` 和 `worktree` 两种租约,cleanup 失败之后会多问一句
   ——东西还在吗——不在就归还,并说明原因:`cleanup command failed, and nothing is there to give back`。
   两个方向都探过:把这条回退关掉是红的,打开是绿的,而目录还在的租约在同一个测试里依旧被拒绝。
-  `unit tests: NNNN of NNNN; parts: 116, 0 failed`。
+  `unit tests: 2060 of 2060; parts: 116, 0 failed`。
   - *这不是在声称*进程或容器租约有任何改变:那两种「还在不在」不是文件系统能定的事,这次一行没动。
     也不是说 harness 会代替 cleanup 去删东西:只要路径还在,命令失败就依旧握着租约。
 - **被移出的成员无论从哪一头得知都会被拒,测试不再强求其中一种。**

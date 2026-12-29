@@ -15,7 +15,7 @@ All notable changes to this project are recorded here. The format follows
   `worktree` lease, a failed cleanup is now followed by one question — is it still there? — and the
   lease is released if it is not, saying so: `cleanup command failed, and nothing is there to give
   back`. Probed both ways: red with the fallback switched off, green with it, and a lease whose
-  directory is still there is still refused in the same test. `unit tests: NNNN of NNNN; parts: 116, 0 failed`.
+  directory is still there is still refused in the same test. `unit tests: 2060 of 2060; parts: 116, 0 failed`.
   - *This is not claiming* anything for a process or a container lease: whether one of those is gone
     is not a question the filesystem settles, and neither kind is touched. Nor does harness delete
     what the cleanup command was meant to deal with: while the path is there, a failed command still

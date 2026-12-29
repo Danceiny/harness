@@ -238,6 +238,11 @@ fn decide(
     Ok(())
 }
 
+#[tauri::command(async)]
+fn team(view: String, target: String) -> Result<String, Problem> {
+    harness::team(&binary()?, &view, &target)
+}
+
 #[tauri::command]
 fn phones(phones: State<Phones>) -> Value {
     phones.show()
@@ -446,6 +451,7 @@ fn main() {
             handoff,
             decide,
             phones,
+            team,
             phone_pair,
             phone_stop,
             phone_remove

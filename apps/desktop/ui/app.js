@@ -511,12 +511,69 @@ const txt = (value, cls = '') => el('span', { class: cls }, value)
 const cut = value => el('span', { class: 'cut', title: value }, value)
 const tool = (key, glyph, label, action, props = {}) => button(key, icon(glyph), action, { class: 'tool', title: label, 'aria-label': label, ...props })
 const captions = () => ({
-  impact: tr('效能复盘','Impact'), all: tr('任务追踪', 'Tasks'), waiting: tr('工作台', 'Inbox'), open: tr('进行中', 'In progress'),
+  team: tr('团队','Team'), impact: tr('效能复盘','Impact'), all: tr('任务追踪', 'Tasks'), waiting: tr('工作台', 'Inbox'), open: tr('进行中', 'In progress'),
   closed: tr('最近结束', 'Recently closed'), asks: tr('等待回复', 'Waiting on others'), project,
   blocked: tr('受阻任务', 'Blocked'), request: tr('审批请求', 'Approvals'), ask: tr('等待回复', 'Waiting on others'),
 })
 const reports = new Map()
 let impact, period = 7
+const team = { view:'status', target:'channel', draft:'channel' }
+
+async function loadTeam(view, sync = false) {
+  if (team.busy) return draw()
+  team.view = view
+  team.busy = true
+  team.error = team.text = team.notice = ''
+  const invoke = action => tauri.core.invoke('team',{view:action,target:team.target})
+  try {
+    draw()
+    if (sync) team.notice = await invoke('sync')
+    team.text = await invoke(view)
+  } catch (error) {
+    team.error = error?.kind === 'missing' ? tr('找不到 harness','harness is missing') : wrong(error)
+  } finally {
+    team.busy = false
+    if (section === 'team') draw()
+  }
+}
+
+function teamPage() {
+  const tabs = {
+    status:tr('成员','Members'), progress:tr('进度','Progress'),
+    announcements:tr('公告','Announcements'), messages:tr('消息','Messages'),
+    transfers:tr('任务交接','Transfers'),
+  }
+  const disabled = team.busy
+  const messages = team.view === 'messages'
+  const open = event => {
+    event.preventDefault()
+    if (disabled) return
+    const name = team.draft.trim() || 'channel'
+    team.target = name === 'channel' || name.startsWith('@') ? name : '@'+name
+    team.draft = team.target
+    loadTeam('messages')
+  }
+  return el('section',{class:'impact-page','data-row':'team-'+team.view+team.target},
+    el('div',{class:'impact-inner'},
+      el('header',{class:'impact-head'},
+        small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
+        el('h1',{},captions().team),
+        button('team-sync',tr('收发同步','Send & sync'),()=>loadTeam(team.view,true),{disabled}),
+        tool('team-refresh','sync',words().refresh,()=>loadTeam(team.view),{disabled})),
+      el('nav',{class:'range team-tabs'},Object.entries(tabs).map(([key,label])=>
+        button('team-'+key,label,()=>loadTeam(key),{disabled,'aria-pressed':String(team.view===key)}))),
+      messages && el('form',{class:'conversation',onsubmit:open},
+        el('input',{'data-key':'conversation',value:team.draft,disabled,
+          'aria-label':tr('频道或成员','Channel or member'),placeholder:'channel / @name',
+          oninput:e=>{team.draft=e.target.value}}),
+        el('button',{type:'submit',disabled},tr('查看','Open'))),
+      team.notice && el('p',{role:'status'},team.notice),
+      el('article',{class:'card team-report'},
+        el('h2',{},tabs[team.view],messages && ' · '+team.target),
+        disabled ? el('p',{class:'pending',role:'status'},txt('','spinner'),tr('正在读取…','Loading…')) :
+        team.error ? el('p',{role:'alert'},team.error) : el('div',{},team.text || tr('暂无记录','No records')))))
+}
+
 let showResults=false
 let picked = new Map(), onlyLate = false, batch = null
 function resetDesk() {
@@ -531,6 +588,7 @@ function select(name, folder = '') {
   section = name
   project = folder
   state.page = null
+  if (name === 'team') return loadTeam(team.view)
   if (name === 'impact') return loadImpact(period)
   draw()
 }
@@ -565,7 +623,7 @@ function sidebar(data) {
         navigate('open','circle'), navigate('asks','ask',data?.asks.length), navigate('closed','done')
       ] : [
         navigate('waiting','inbox',data && queue(data,'attention','','').length),
-        navigate('all','layers'), tauri && navigate('impact','chart')
+        navigate('all','layers'), tauri && navigate('team','team'), tauri && navigate('impact','chart')
       ]),
       projects.size > 0 && el('section', { class:'projects' }, el('h2', {},tr('项目','Projects')),
         [...projects].sort((a,b) => b[1]-a[1]).map(([name, total]) =>
@@ -943,13 +1001,13 @@ function paintDesk(view) {
   }
   if (!row && data && !showResults) { selected = ''; expanded = narrowDetail = false }
   const phone = state.page === PHONES
-  const dashboard = section === 'impact' && !phone
+  const dashboard = ['team','impact'].includes(section) && !phone
   const single = dashboard || phone || !data || !queue(data,'all','','','default').length
   const detailMode = narrow.matches ? narrowDetail : expanded
   document.body.className = ['desktop',drawer && 'drawer',!single && detailMode && 'reading',single && 'single'].filter(Boolean).join(' ')
   bar.replaceChildren(...drawn(sidebar(data)))
   bar.querySelector('.side-scroll').scrollTop = railTop
-  const full = dashboard ? impactPage() : phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) : single ? landing() : null
+  const full = dashboard ? (section === 'team' ? teamPage() : impactPage()) : phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) : single ? landing() : null
   view.replaceChildren(...drawn([
     drawer && small.matches && button('dismiss','',()=>{drawer=false;draw()},{class:'scrim','aria-label':words().back}),
     state.demo && guide(),
@@ -977,7 +1035,7 @@ function handleKey(event) {
     return
   }
   if (event.isComposing) return
-  if (section === 'impact' && state.page !== PHONES && !drawer) {
+  if (['team','impact'].includes(section) && state.page !== PHONES && !drawer) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==='k') {
       event.preventDefault(); select('all'); document.getElementById('lookup')?.select(); return
     }

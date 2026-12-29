@@ -344,3 +344,10 @@
 .accept textarea { display:block; box-sizing:border-box; width:100%; font:inherit; color:var(--text); background:var(--ground); border:1px solid var(--line); resize:vertical; border-radius:9px; padding:10px; margin:10px 0 12px; min-height:70px; }
 .accept footer { justify-content:flex-end; }
 @media(max-width:540px) { .acceptbar { padding:10px 12px; } }
+
+.team-tabs,.conversation { margin:20px 0; flex-wrap:wrap; }
+.team-tabs { width:fit-content; }
+.conversation { display:flex; gap:8px; }
+.conversation input { color:inherit; background:var(--soft); padding:7px 10px; border:0; border-radius:7px; }
+.team-report { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.65; }
+.team-report h2 { margin:0 0 12px; }

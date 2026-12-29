@@ -81,6 +81,20 @@ pub fn board(binary: &Path) -> Result<Value, Problem> {
     ask(binary, ANYWHERE, &["board", "--json"], "harness.board/v1")
 }
 
+/// Only explicit desktop actions. Leave membership and message permissions to the CLI.
+pub fn team(binary: &Path, view: &str, target: &str) -> Result<String, Problem> {
+    let args: &[&str] = match view {
+        "status" | "progress" | "announcements" | "transfers" | "sync" => &["team", view],
+        "messages" if target == "channel" || target.starts_with('@') => &["team", view, target],
+        _ => return Err(failed("Invalid team action or conversation")),
+    };
+    let reply = run(binary, ANYWHERE, args, None, None, None)?;
+    if !reply.success {
+        return Err(reply.problem());
+    }
+    Ok(reply.stdout.trim().to_owned())
+}
+
 const SYNC_GITHUB: &[&str] = &["task", "sync-github"];
 
 /// Only a confirmed change merits an immediate reread. Offline and older CLIs
@@ -512,6 +526,19 @@ mod tests {
             .status();
         assert!(written.unwrap().success());
         path
+    }
+
+    #[test]
+    fn team_limits_actions_and_passes_conversations_as_one_argument() {
+        let bin = cli("team", r#"printf '%s' "$# $*""#);
+        assert_eq!(
+            team(&bin, "messages", "@ada").unwrap(),
+            "3 team messages @ada"
+        );
+        assert_eq!(team(&bin, "status", "").unwrap(), "2 team status");
+        assert!(team(&bin, "messages", "--help").is_err());
+        assert!(team(&bin, "allow", "channel").is_err());
+        assert!(team(&bin, "leave", "").is_err());
     }
 
     #[test]

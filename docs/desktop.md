@@ -148,3 +148,9 @@ control of your screen, leave this off.
 | Linux (Ubuntu 24.04, virtual display) | The window against a real CLI and a scratch home: overview, task, evidence, copying, approving a red line, denying, the refusal of an app started by an agent, refresh after a change from outside, the example, a changed evidence record, and a missing, old and damaged source. The tray count and menu were read over D-Bus, not seen in a desktop |
 | macOS | Mounted both DMGs, copied the app and checked signatures. On Apple silicon, tested search, verdicts and handoff in a browser with the bundled CLI and 150 temporary tasks. |
 | Windows | Not supported |
+
+## Team
+
+After [joining a team](team-network.md), open **Team** to see members, shared progress, announcements and task transfers. In **Messages**, enter `channel` or a member such as `@bob`. The window can read only conversations allowed for non-terminal access. Granting access also lets agents read that conversation.
+
+Refresh reads local records. **Send & sync** sends queued items and fetches updates. Manage membership, permissions and transfer decisions in your terminal.

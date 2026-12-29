@@ -7,8 +7,18 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-
-## [0.2.17] - 2026-12-29
+- **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**
+  `tools::tests::a_declaration_that_the_machine_lacks…` made a bare `TempDir`, which leaves
+  `HARNESS_HOME` pointing wherever it already pointed. Under `cargo test` that is whichever concurrent
+  test holds a `Home`, so its `tool.declare` record landed in the timeline test's machine, dated by the
+  real clock because `HARNESS_NOW` was not its own either. One record a year before that test's window
+  suppressed the leading `no data` row, and
+  `timeline::tests::records_with_different_zones_stand_in_one_order_with_their_sources` went red for a
+  defect it had no part in. The gate never saw it: `scripts/rust-test.sh` shards into 113 processes, and
+  the collision needs one. Caught by naming the writing thread from inside `journal::log`. Probed both
+  ways on a 3-second combination: red 3 of 3 before, green 5 of 5 after. A survey of the whole library
+  with the same instrument found 1045 homes written and **none written by two test threads**, so this
+  was the only one. `testutil::Home` now says at the point of choosing it why a `TempDir` will not do.
 - **The testing playbook names the empty result read as proof of absence.** Four times in one night a
   probe that could not have matched was read as nothing to find: `grep -c '^not ok'` against a CI log
   whose every line carries a timestamp (0 hits, while the failure sat at line 409, which produced a
@@ -2624,8 +2634,7 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
-[0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.16...HEAD
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14

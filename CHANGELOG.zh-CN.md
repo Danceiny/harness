@@ -5,8 +5,16 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
-
-## [0.2.17] - 2026-12-29
+- **会驱动 journal 写入的测试现在自己持有 home，不会再去弄红别人。**
+  `tools::tests::a_declaration_that_the_machine_lacks…` 建的是裸 `TempDir`，而那会让 `HARNESS_HOME`
+  停在它原先指的地方——在 `cargo test` 下就是当时持有 `Home` 的那个并发测试。于是它那条 `tool.declare`
+  写进了 timeline 测试的机器，时间戳还是真实时钟（`HARNESS_NOW` 也不是它自己的）。一条早于窗口一年的
+  记录压掉了开头那行 `no data`，
+  `timeline::tests::records_with_different_zones_stand_in_one_order_with_their_sources`
+  就为一桩与它无关的缺陷判了红。门禁从来看不见：`scripts/rust-test.sh` 切成 113 个进程跑，而这次碰撞
+  需要同一个进程。抓法是在 `journal::log` 里打印写入线程名。双向探过一个 3 秒的组合：修前 3/3 红，
+  修后 5/5 绿。用同一个探针扫过整库：1045 个 home 收到写入，**没有一个被两个测试线程写过**，所以它是
+  唯一的一个。`testutil::Home` 现在在「该选哪个」的那一行说明了裸 `TempDir` 为什么不行。
 - **测试 playbook 写上了「空结果被当成不存在的证据」。** 一夜之间这族问题出现四次：对每行都带时间戳的
   CI 日志跑 `grep -c '^not ok'`（0 命中，而那次失败在第 409 行，由此得出一个险些被采信的错误诊断）；
   退出码取自管道末尾，两次；以及一整套绿测跑在一棵 `git merge` 其实失败了的树上。这一页当时是
@@ -1466,8 +1474,7 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.17...HEAD
-[0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.16...HEAD
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16
 [0.2.15]: https://github.com/Danceiny/harness/compare/v0.2.14...v0.2.15
 [0.2.14]: https://github.com/Danceiny/harness/compare/v0.2.13...v0.2.14

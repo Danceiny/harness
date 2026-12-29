@@ -62,6 +62,11 @@ impl Drop for Env {
 
 /// A scratch machine, with `HARNESS_HOME` pointing at it for as long as it lives. Its one engineer is
 /// the one every machine gets first; nothing is written there until a test writes it.
+///
+/// Use this, not a bare `TempDir`, for any test that calls a product path which journals or otherwise
+/// writes under the home. A `TempDir` leaves `HARNESS_HOME` pointing wherever it already pointed, which
+/// under `cargo test` is whichever concurrent test holds a `Home` — so the write lands in a stranger's
+/// machine, dated by the real clock, and reddens *that* test instead of this one.
 pub struct Home {
     pub dir: util::TempDir,
     _env: Env,

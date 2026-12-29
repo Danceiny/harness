@@ -253,7 +253,7 @@ fn publish(
     strict: bool,
     archive: &ArchiveConfig,
 ) -> Result<Option<Record>> {
-    if task.state != "done" && task.state != "cancelled" {
+    if !matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
         bail!("task {} is not closed ({})", task.id, task.state);
     }
     if !force {
@@ -493,6 +493,7 @@ fn run_shell(
 
     let mut child = Command::new("sh");
     child.arg("-c").arg(command);
+    child.env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN);
     for (key, value) in vars {
         child.env(key, value);
     }

@@ -12,6 +12,26 @@ All notable changes to this project are recorded here. The format follows
   asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and
   through a sealed offline mailbox otherwise. Shared follow-up facts and named services go over the same network.
   See [docs/team-network.md](docs/team-network.md).
+- **A different test still reddens that set, and it is not this one.** After the home fix above, the
+  three-second combination that reproduced the timeline failure went red 2 of 6 rounds on
+  `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it`, a test the
+  home survey does not cover because nothing about it writes a journal. Two whole-library runs in one
+  process, 2024 of 2024 each, did not show it. *This is not claiming* a cause, a frequency or that it
+  is concurrency at all: it is written down so the next single-process run is not read as proof that
+  one process is now deterministic.
+- **Accept and close a task from the desktop checklist (Refs #552).** <!-- desktop feature accept-and-close -->
+  Confirm or waive items, run the checks, update the handoff and close the task once every check holds.
+- **Desktop checks GitHub before closing linked tasks.** A merged pull request and completed issue can now be reconciled with local acceptance. <!-- desktop fix sync-closed-tasks -->
+
+- **git spells UTC two ways, and the upstream walk now reads the instant instead of the spelling.**
+  `evolve::queue` asks git for `%cI` and kept the string. git 2.43 writes `2026-12-20T04:00:00+00:00`
+  where newer git writes `…Z`, so
+  `evolve::queue::tests::the_upstream_walk_reports_a_merge_that_resolved_a_pin` failed on one machine
+  and passed in CI -- red 2 of 2 here on the commit before it was noticed, green there. Worse than the
+  spelling: these strings are compared with `>` to find the newest commit, and an offset sorts by its
+  digits rather than by its instant, so `04:00+08:00` reads as newer than `04:00+00:00` while being an
+  hour older. The timestamp is now parsed with `util::parse_iso` and written back with `util::iso`,
+  the one way this project writes an instant, which settles both.
 
 ## [0.2.17] - 2026-12-29
 - **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**

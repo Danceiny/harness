@@ -492,7 +492,7 @@ pub(crate) fn task_closed(lease: &Lease) -> bool {
     match util::read_json(&record) {
         Ok(Some(record)) => matches!(
             record.get("state").and_then(Value::as_str),
-            Some("done" | "cancelled")
+            Some("done" | "cancelled" | "integrated")
         ),
         _ => false,
     }

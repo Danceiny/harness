@@ -666,7 +666,7 @@ pub fn layer_score(layer: &str, moment: Option<Moment>) -> Result<LayerScore> {
             .count() as i64,
         closed: rows
             .iter()
-            .filter(|row| row.state == "done" || row.state == "cancelled")
+            .filter(|row| matches!(row.state.as_str(), "done" | "cancelled" | "integrated"))
             .count() as i64,
         decisions: rows.iter().map(|row| row.decisions).sum(),
         decision_budget: DECISION_BUDGET * rows.len() as i64,

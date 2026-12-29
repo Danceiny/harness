@@ -1027,7 +1027,7 @@ pub fn board() -> Result<Vec<(Task, Ask)>> {
     let mut out: Vec<(Task, Ask)> = Vec::new();
     for task in tasks::all_tasks()?
         .into_iter()
-        .filter(|task| task.state != "done" && task.state != "cancelled")
+        .filter(|task| !matches!(task.state.as_str(), "done" | "cancelled" | "integrated"))
     {
         for ask in open(&task.id)? {
             out.push((task.clone(), ask));

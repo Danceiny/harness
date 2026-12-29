@@ -16,6 +16,7 @@ pub mod packs;
 pub mod peer;
 pub mod poteto;
 pub mod project;
+mod relations;
 pub mod route;
 pub mod secret;
 pub mod team;
@@ -51,6 +52,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         .or_else(|| gates::dispatch(name, args))
         .or_else(|| evolve::dispatch(name, args))
         .or_else(|| route::dispatch(name, args))
+        .or_else(|| relations::dispatch(name, args))
         .or_else(|| memory::dispatch(name, args))
         .or_else(|| packs::dispatch(name, args))
         .or_else(|| session::dispatch(name, args))

@@ -95,26 +95,49 @@ impl Phones {
 
     /// Whose phones these are. Reads them the first time, and when the engineer changes.
     pub fn belong_to(&self, home: &Path) {
+        self.load_home(home, true);
+    }
+
+    /// Orca can inspect paired devices without competing with a running Mac app for its port.
+    pub fn inspect(&self, home: &Path) {
+        self.load_home(home, false);
+    }
+
+    fn load_home(&self, home: &Path, listen: bool) {
         let mut inner = self.lock();
-        if inner.home.as_deref() == Some(home) {
-            return;
+        let same = inner.home.as_deref() == Some(home);
+        if !same {
+            inner.home = Some(home.to_path_buf());
+            inner.pairing = None;
+            inner.trouble.clear();
         }
-        inner.home = Some(home.to_path_buf());
-        inner.pairing = None;
-        inner.trouble.clear();
-        inner.store = match load(&home.join(FILE)) {
-            Ok(store) => store,
+        Self::refresh(&mut inner);
+        if listen && !same {
+            self.listen(&mut inner);
+        }
+    }
+
+    // Both windows may be open. A device removed in either must stop being
+    // accepted by the process holding the listener, even before its next board read.
+    fn refresh(inner: &mut Inner) {
+        let Some(home) = &inner.home else { return };
+        match load(&home.join(FILE)) {
+            // The first pairing has an in-memory certificate until the phone joins.
+            Ok(None)
+                if inner.pairing.is_some()
+                    && inner.store.as_ref().is_some_and(|s| s.phones.is_empty()) => {}
+            Ok(store) => inner.store = store,
             Err(problem) => {
                 inner.trouble = problem;
-                None
+                inner.store = None;
             }
-        };
-        self.listen(&mut inner);
+        }
     }
 
     /// What the window shows.
     pub fn show(&self) -> Value {
-        let inner = self.lock();
+        let mut inner = self.lock();
+        Self::refresh(&mut inner);
         let phones = inner.store.iter().flat_map(|store| &store.phones);
         let pairing = inner
             .pairing
@@ -139,6 +162,7 @@ impl Phones {
     /// A new code, good for one phone and five minutes.
     pub fn pair(&self) -> Result<(), Problem> {
         let mut inner = self.lock();
+        Self::refresh(&mut inner);
         let Some(home) = inner.home.clone() else {
             return Err(failed(
                 "this needs a harness CLI that says where the engineer's directory is",
@@ -175,6 +199,11 @@ impl Phones {
 
     pub fn remove(&self, id: &str) -> Result<(), Problem> {
         let mut inner = self.lock();
+        let Some(home) = &inner.home else {
+            return Ok(());
+        };
+        let _update = super::exclusive(home, "desktop-phones.lock")?;
+        Self::refresh(&mut inner);
         let Some(mut store) = inner.store.clone() else {
             return Ok(());
         };
@@ -258,13 +287,16 @@ impl Phones {
     /// One question of a paired phone.
     fn reply(&self, asked: &Value) -> Value {
         let token = hash(asked["token"].as_str().unwrap_or_default().as_bytes());
-        let known = self.lock().store.as_ref().and_then(|store| {
-            store
-                .phones
+        let known = {
+            let mut inner = self.lock();
+            Self::refresh(&mut inner);
+            inner
+                .store
                 .iter()
+                .flat_map(|s| &s.phones)
                 .find(|phone| phone.token == token)
                 .map(|phone| phone.id.clone())
-        });
+        };
         let Some(id) = known else {
             return json!({"unpaired": true});
         };
@@ -331,6 +363,14 @@ impl Phones {
             if inner.pairing.as_ref().map(|pairing| &pairing.code) != Some(&code) {
                 return Ok(None);
             }
+            let Some(home) = &inner.home else {
+                return Ok(None);
+            };
+            let _update = match super::exclusive(home, "desktop-phones.lock") {
+                Ok(lock) => lock,
+                Err(problem) => return Ok(Some(json!({"problem": problem}))),
+            };
+            Self::refresh(&mut inner);
             let Some(mut store) = inner.store.clone() else {
                 return Ok(None);
             };
@@ -677,6 +717,13 @@ mod tests {
         assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
         let kept = std::fs::read_to_string(&file).unwrap();
         assert!(!kept.contains(token.as_str().unwrap()));
+        // An Orca panel can display saved pairings alongside the Mac app without
+        // taking over its port or generating a pairing code.
+        let panel = Phones::new(|_, _| Ok(Value::Null), || {});
+        panel.inspect(&home);
+        assert_eq!(panel.show()["phones"][0]["name"], "Pixel8");
+        assert_eq!(panel.show()["pairing"], Value::Null);
+        assert!(!panel.lock().listening);
         let later = desk(&home);
         assert_eq!(later.show()["phones"][0]["name"], "Pixel8");
         assert_eq!(ask(&later, &question)["ok"]["id"], "R-1");
@@ -687,6 +734,25 @@ mod tests {
         );
         assert_eq!(ask(&later, &question), json!({"unpaired": true}));
         assert!(!wanted(&later.lock()), "nothing listens for nobody");
+    }
+
+    #[test]
+    fn another_window_can_revoke_a_phone_while_the_first_is_open() {
+        let home = home("revoke");
+        let first = desk(&home);
+        offer(&first, "GOODGOODGOODGOOD");
+        let paired = pair(&first, "GOODGOODGOODGOOD", None).unwrap();
+        let request = json!({"token":paired["ok"]["token"],"ask":"echo","with":{"id":"R-1"}});
+        assert_eq!(first.reply(&request)["ok"]["id"], "R-1");
+        let panel = Phones::new(|_, _| Ok(Value::Null), || {});
+        panel.inspect(&home);
+        assert!(!panel.lock().listening);
+        let devices = panel.show();
+        panel
+            .remove(devices["phones"][0]["id"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(first.reply(&request), json!({"unpaired":true}));
+        assert!(!wanted(&first.lock()));
     }
 
     #[test]

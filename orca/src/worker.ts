@@ -1,9 +1,17 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { commands } from './commands'
+import { registerDesktop } from './desktop.mjs'
+
+let stopDesktop: (() => void) | undefined
+export function deactivate() {
+  stopDesktop?.()
+  stopDesktop = undefined
+}
 
 type Terminal = { terminalId: string }
 
 export default function activate(orca: OrcaWorkerApi) {
+  stopDesktop = registerDesktop(orca)
   // A panel can time out or be remounted while the host is still opening a tab.
   // Share the request until it resolves. Keep the tab id even if the shell renames it.
   const opening = new Map<string, Promise<Terminal>>()

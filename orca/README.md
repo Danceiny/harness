@@ -4,9 +4,24 @@
 
 ![Turn AI agents into an engineering team. Three robotic arms assemble one orange cube.](assets/cover.jpg)
 
+## Open your workbench in the sidebar
+
+1. [Install Harness Desktop v0.0.1](../docs/desktop.md) in Applications on the Mac running Orca. On a Linux host install the corresponding desktop executable at `~/.local/bin/harness-desktop`.
+2. Run these commands from the root of this source revision. Review the permissions and follow Orca's installation prompt. Community builds ship with the CLI. Older versions offer only terminal tools.
+
+```sh
+stage=$(mktemp -d)
+sh orca/package.sh "$stage/harness"
+orca plugin install "$stage/harness"
+```
+
+3. Open a workspace and choose **Harness** in the sidebar. Act on personal tasks, expand projects to inspect deliveries and evidence, claim work or read the team blackboard. Save any drafts before switching workspaces.
+
+The trusted Node worker runs as your OS user and talks to Desktop on the Orca host over a private pipe. Tasks and approvals use that host's Harness data and permissions. The plugin stores language and reading preferences. Switching to an SSH workspace does not copy your board to that machine. **Harness Tools** uses workspace read/write and terminal access to perform the actions below on the selected host. Check the destination before confirming.
+
 ## Two taps. One charge?
 
-Open **Harness → Run the double-charge demo** and confirm the temporary run. If the button is missing in your installed release, run this from the repository root on macOS or Linux with Git:
+Open **Harness Tools → Run the double-charge demo** and confirm the temporary run. If the button is missing in your installed release, run this from the repository root on macOS or Linux with Git:
 
 ```sh
 sh orca/handoff.sh --try
@@ -32,20 +47,22 @@ The [script](handoff.sh) uses your existing CLI. If missing, `--try` permits a t
 2. Switch agents in the same checkout using the same engineer home. Choose **Review handoff & evidence**. Ask “Which claim failed? Give me the evidence ID and one untested case.” Compare the answer with the terminal.
 3. After the fix, ask the second agent to run the original check again. Keep the regression test in the repository. Count how many times you had to restate the goal.
 
-This is how the [team principles](../docs/principles.md) show up in a review. The panel opens a terminal. It cannot read its output or approve a release.
+This is how the [team principles](../docs/principles.md) show up in a review. Harness Tools opens a terminal for this exercise.
 
 ## Install and start
 
-1. In Orca 1.4.248+ install **Harness** by Danceiny from Community Plugins. For a local checkout run `orca plugin install .` at the repository root. Review the trusted worker, workspace and terminal permissions. The worker uses workspace write access to focus the new terminal when supported.
-2. Open **Harness** in a trusted macOS or Linux workspace with a POSIX shell. Choose **Install full release** (curl, tar and SHA-256 tools) or **Build from source** (Git and Rust 1.85+). Both use the plugin's release tag. Check the host before confirming, including on SSH. If already installed, use **Check installation**.
+1. In Orca 1.4.248+ install **Harness** by Danceiny from Community Plugins. For a local checkout use the staging commands above. Review the trusted worker, workspace and terminal permissions. The worker uses workspace write access to focus the new terminal when supported.
+2. Open **Harness Tools** in a trusted macOS or Linux workspace with a POSIX shell. Choose **Install full release** (curl, tar and SHA-256 tools) or **Build from source** (Git and Rust 1.85+). Both use the plugin's release tag. Check the host before confirming, including on SSH. If already installed, use **Check installation**.
 3. Watch the new Harness terminal for the actual result. If it stays in the background, open its tab. A repeated install request returns to the same tab. Close it after a failed attempt before trying again. Setup installs the command, creates an engineer and wires detected agent tools for this OS user across projects. Add `~/.local/bin` to PATH, restart agents and review Codex hooks with `/hooks`.
 4. Choose **Initialize project** once per workspace root and review the generated files. **Open full CLI** shows all commands. **Resume work** runs `harness brief --resume` in a new terminal. It shows the current task, the last check and its evidence ID, the latest handoff and the next step. Include “Next: …” or “下一步…” in a checkpoint to leave a specific action. With an older CLI you get the handoff and a reminder to update.
 
 Try the [first act](../README.md#the-first-act) in a scratch checkout. Switch agents, then check whether you can resume without repeating the goal. Report missing context or installation problems in GitHub issues without private logs. No plugin telemetry.
 
-The worker runs fixed commands in fresh terminals and does not read their output. Removing the plugin leaves the CLI and project history intact. To remove the default installation and agent integrations, run `sh "$HOME/.local/share/harness/install.sh" --uninstall` yourself in a terminal on that host.
+Harness Tools runs fixed commands in new terminals without reading their output. Removing the plugin leaves the CLI and project history intact. To remove the default installation and agent integrations, run `sh "$HOME/.local/share/harness/install.sh" --uninstall` yourself in a terminal on that host.
 
 ## Release from the repository root
+
+On Mac, run `node orca/test-desktop.mjs /path/to/Harness.app` against a staged bundle. The test starts with an empty scratch home, captures a task and checkpoint, then reads Compact and the handoff after a restart.
 
 Use a single tag matching the Cargo package version, both plugin manifests and `orca/src/version.ts`. Update the installer digest in `orca/src/commands.ts` when install.sh changes. Mirror the skill from rust/data/skill into skills/harness as a regular file. The distribution test checks these invariants. Keep generated experiment binaries out of Git.
 

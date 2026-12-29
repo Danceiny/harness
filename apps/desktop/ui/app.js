@@ -7,14 +7,19 @@ import { WORDS } from './words.js'
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh'
 const SIGNS = { pass: '✓', fail: '✗', waived: '!', skip: '–', unchecked: '·', stale: '?' }
 const TONES = { accepted: 'good', ready: 'good', open: 'bad', blocked: 'warn', waived: 'warn' }
-// The window's own bridge, or the phone app's, which has the same shape.
-const tauri = window.__TAURI__
+// An Orca panel always uses its worker, even if the host is unavailable.
+// Only a standalone web preview falls back to the example.
+const panel = document.documentElement.hasAttribute('data-orca')
+  ? await (await import('./orca-panel.js')).orcaDesk(window.orca, workspaceChanged)
+  : null
+const tauri = panel ?? window.__TAURI__
+const storage = panel?.storage ?? window.localStorage
 const onPhone = tauri?.phone === true
 const CHANNEL = onPhone ? 'phone' : 'desktop'
 const PHONES = '#phones'
 
 const state = {
-  lang: (localStorage.getItem('lang') ?? navigator.language).startsWith('zh') ? 'zh' : 'en',
+  lang: (storage.getItem('lang') ?? panel?.locale ?? navigator.language).startsWith('zh') ? 'zh' : 'en',
   board: null, problem: null, readAt: '', page: null, demo: null, frame: 0,
   runs: {}, handoffs: {}, shown: new Set(),
   typed: {}, deciding: '', movedAt: 0,
@@ -65,7 +70,7 @@ function receive(reading) {
 }
 
 async function refresh() {
-  if (!tauri || refreshing) return
+  if (!tauri || refreshing || panel?.expired) return
   refreshing = true
   slow = false
   const timer = setTimeout(() => { slow = true; draw() }, 4000)
@@ -73,7 +78,7 @@ async function refresh() {
   try {
     receive(await tauri.core.invoke('board'))
   } catch (error) {
-    state.problem = { kind: 'failed', text: wrong(error) }
+    state.problem = { kind: error?.kind ?? 'failed', text: wrong(error) }
   } finally {
     clearTimeout(timer)
     refreshing = false
@@ -223,6 +228,7 @@ function stands(task) {
 
 let quiet
 function say(text) {
+  if (panel?.expired) return
   document.getElementById('said').textContent = text
   clearTimeout(quiet)
   if (text) quiet = setTimeout(() => say(''), 12_000)
@@ -406,6 +412,27 @@ function detail(task) {
 function trouble() {
   const w = words()
   const { kind, text } = state.problem
+  if (panel) {
+    const install = kind === 'missing' || kind === 'old'
+    const heading = {
+      missing: tr('先安装 Harness Desktop','Install Harness Desktop first'),
+      old: tr('请更新 Harness Desktop','Update Harness Desktop'),
+    }[kind] ?? tr('无法读取工作区','Could not load workspace')
+    const how = {
+      host: tr('请在 Orca 中打开 Harness 面板。','Open the Harness panel in Orca.'),
+      workspace: tr('请先在 Orca 中打开工作区，然后刷新。','Open a workspace in Orca, then refresh.'),
+      missing: tr('复制下方地址，在 Mac 上下载对应芯片的安装包。将 Harness 拖入「应用程序」并打开。','Copy the address below to download the disk image for your Mac. Drag Harness to Applications and open it.'),
+      old: tr('当前版本不支持此面板。请退出 Harness，下载新版并替换原应用，然后重新打开。','This version does not support the panel. Quit Harness, replace it with the new download, then reopen it.'),
+    }[kind] ?? tr('请确认 Harness Desktop 可以正常打开，然后刷新。','Check that Harness Desktop opens, then refresh.')
+    return el('article', { class:'card', role:'alert' },
+      el('h3', {}, heading),
+      el('p', {}, how),
+      install && el('textarea', { class:'release-url', readonly:true, rows:3, spellcheck:'false',
+        'aria-label':tr('下载地址','Download address'), onclick:event=>event.currentTarget.select() },
+        'https://github.com/Danceiny/harness/releases/tag/desktop-v0.0.1'),
+      el('p', {}, tr('也可切换到 Harness Tools 面板。','You can also switch to the Harness Tools panel.')),
+      !install && text && !['host','workspace'].includes(kind) && el('details', {}, el('summary', {}, tr('技术详情','Technical details')), el('pre', {}, text)))
+  }
   if (!onPhone && /board did not answer/.test(text)) return el('article', { class: 'card bad', role: 'alert' },
     el('h3', {}, tr('本机任务读取超时', 'Local tasks took too long to load')),
     el('p', {}, state.board ? w.stale : tr('尚未取得任务列表。请重试，或先查看示例。', 'No task list received. Retry or explore the example.')),
@@ -495,7 +522,7 @@ function go(id) {
 }
 
 const exampleButton = () => !state.demo && button('example', words().example, example)
-const languageButton = () => button('language', words().language, () => { state.lang = state.lang === 'zh' ? 'en' : 'zh'; localStorage.setItem('lang', state.lang); draw() })
+const languageButton = () => button('language', words().language, switchLanguage)
 
 /** What a narrow bar has no room for. */
 const phoneMenu = () => onPhone && !state.page && el('nav', { class: 'last' }, exampleButton(), languageButton(),
@@ -585,7 +612,7 @@ function sidebar(data) {
             () => select('project', name), { 'aria-current': project === name && state.page !== PHONES ? 'page' : undefined })))),
     el('div', { class:'side-end' },
       state.demo ? tauri && button('leave',[icon('back'),words().leave], () => { state.demo = null; forget(); select('waiting') }) :
-        [button('example',[icon('demo'),words().example],example),
+        [!panel && button('example',[icon('demo'),words().example],example),
          tauri && button('phones',[icon('phone'),words().phones.title], () => { drawer = false; expanded = false; go(PHONES) },
            { 'aria-current': state.page === PHONES ? 'page' : undefined })],
       button('language',[icon('language'), words().language],switchLanguage)),
@@ -972,16 +999,17 @@ function inspector(row) {
 function landing() {
   const busy = !state.problem && !board()
   const error = !state.demo && state.problem
+  const retry = panel && { missing:tr('安装后刷新','Refresh after installing'), old:tr('更新后刷新','Refresh after updating') }[error?.kind]
   return el('div',{class:'landing'},
     small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
     el('section',{},el('div',{class:'stack-art'},el('i'),el('i'),el('b',{},icon(error?'shield':'list',38))),
       error ? trouble() : [
         el('h1',{},busy ? slow ? tr('仍在读取本机任务','Still reading local tasks') : tr('正在读取工作区','Opening workspace') : tr('工作区已就绪','Your workspace is ready')),
-        el('p',{},busy ? tr('你可以先浏览示例，任务会在后台继续加载。','Explore an example while tasks load in the background.') :
+        (!busy || !panel) && el('p',{},busy ? tr('你可以先浏览示例，任务会在后台继续加载。','Explore an example while tasks load in the background.') :
           tr('在项目中创建 Harness 任务后，审批、验收和交接会出现在这里。','Create a Harness task in a project to see approvals, checks and handoffs here.')),
         busy && txt('','spinner')],
-      !error && !state.demo && button('preview',[icon('demo'),words().example],example,{class:'primary'}),
-      !busy && !/board did not answer/.test(error?.text) && tauri && !state.demo && button('refresh',[icon('sync'),words().refresh],refresh,{disabled:refreshing})))
+      !panel && !error && !state.demo && button('preview',[icon('demo'),words().example],example,{class:'primary'}),
+      !busy && (panel || !/board did not answer/.test(error?.text)) && tauri && !state.demo && button('refresh',[icon('sync'),retry || words().refresh],refresh,{disabled:refreshing,class:retry?'primary':undefined})))
 }
 function paintDesk(view) {
   const data = board()
@@ -1032,10 +1060,26 @@ function paintDesk(view) {
 }
 function switchLanguage() {
   state.lang = state.lang === 'zh' ? 'en' : 'zh'
-  localStorage.setItem('lang',state.lang)
+  storage.setItem('lang',state.lang)
   draw()
 }
+function workspaceChanged() {
+  clearTimeout(pendingRead)
+  for (const dialog of document.querySelectorAll('dialog')) {
+    if (dialog.open) dialog.close()
+    dialog.replaceChildren()
+  }
+  document.body.className = 'desktop single switched'
+  document.getElementById('bar').replaceChildren()
+  document.getElementById('said').replaceChildren()
+  document.getElementById('view').replaceChildren(el('div',{class:'landing'},
+    el('section',{role:'alert'},
+      el('h1',{},tr('工作区已切换','Workspace changed')),
+      el('p',{},tr('重新加载面板以查看当前工作区。','Reload the panel to see the current workspace.')),
+      button('reload-panel',tr('重新加载','Reload'),()=>location.reload(),{class:'primary'}))))
+}
 function handleKey(event) {
+  if (panel?.expired) return
   if (orca?.active() || accepting?.active() || collaboration?.active()) return
   if (onPhone) {
     if (event.key === 'Escape' && state.page) go(null)
@@ -1083,7 +1127,7 @@ function handleKey(event) {
 }
 
 function draw() {
-  if (composing) return
+  if (composing || panel?.expired) return
   const w = words()
   const held = document.activeElement?.dataset?.key
   const caret = document.activeElement?.selectionStart
@@ -1147,12 +1191,12 @@ const accepting = !onPhone ? (await import('./accept.js')).acceptPanel({
 }) : null
 const attention = !onPhone ? await import('./attention.js') : null
 const collaboration = tauri && !onPhone ? (await import('./team.js')).teamDesk({
-  el,button,tr,draw,say,wrong,refresh,board,openTask,select,live:()=>!state.demo,
+  el,button,tr,draw,say,wrong,refresh,board,openTask,select,live:()=>!state.demo && !panel?.expired,
   invoke:(cmd,args)=>tauri.core.invoke(cmd,args),
   menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
 }) : null
 const review = !onPhone ? (await import('./review.js')).reviewDesk({
-  el,button,tr,draw,board,openTask,select,clock,
+  el,button,tr,draw,board,openTask,select,clock,storage,
   inspect:(row,branch)=>{
     if (!row) return collaboration.capture(branch)()
     resetDesk(); raw=true; choose(row.key)
@@ -1178,19 +1222,26 @@ if (!onPhone) {
 }
 
 if (tauri) {
-  await tauri.event.listen('board', event => receive(event.payload))
-  await tauri.event.listen('phones', event => { state.phones = event.payload; draw() })
-  await tauri.event.listen('task', event => { if (state.demo) forget(); state.demo = null; openTask(event.payload) })
+  if (!panel) {
+    await tauri.event.listen('board', event => receive(event.payload))
+    await tauri.event.listen('phones', event => { state.phones = event.payload; draw() })
+    await tauri.event.listen('task', event => { if (state.demo) forget(); state.demo = null; openTask(event.payload) })
+    if (orca) await tauri.event.listen('open-task-link',followLink)
+  }
   draw()
-  if (orca) await tauri.event.listen('open-task-link',followLink)
   await refresh()
   if (collaboration) {
     collaboration.reload()
-    setInterval(()=>{if (!document.hidden && !state.demo) collaboration.reload()},30000)
+    setInterval(()=>{
+      if (document.hidden || state.demo || panel?.expired) return
+      if (panel) refresh()
+      collaboration.reload()
+    },30000)
   }
-  if (orca) await followLink()
+  if (orca && !panel) await followLink()
   // Time left goes on while nothing else changes; not under a selection the person is making.
   setInterval(() => {
+    if (panel?.expired) return
     if (state.page === PHONES) phones() // A code runs out by itself.
     else if (getSelection().isCollapsed) draw()
   }, 60_000)
@@ -1237,7 +1288,7 @@ function impactPage() {
     el('p',{class:'pending'},txt('','spinner'),tr('正在读取本机记录…','Reading local activity…')))
   const c=r.counts, usage=r.usage
   const num=n=>n.toLocaleString(state.lang)
-  const sec=Number(localStorage.getItem('seconds-per-decision')) || 30
+  const sec=Number(storage.getItem('seconds-per-decision')) || 30
   const saved=sec*c.automatic
   const time=saved<60 ? tr(saved+' 秒',saved+'s') : tr(Number((saved/60).toFixed(1))+' 分钟',Number((saved/60).toFixed(1))+' min')
   const metric=(label,value,note,symbol)=>el('div',{class:'metric'},
@@ -1280,7 +1331,7 @@ function impactPage() {
     el('section',{class:'report-notes'},
       el('h2',{},tr('统计口径','How this is calculated')),
       el('label',{},tr('每次人工审批用时','Time per decision'),
-        el('select',{'data-key':'duration',onchange:event=>{localStorage.setItem('seconds-per-decision',event.target.value);draw()}},
+        el('select',{'data-key':'duration',onchange:event=>{storage.setItem('seconds-per-decision',event.target.value);draw()}},
           [10,30,60,120].map(n=>el('option',{value:n,selected:n===sec},tr(n+' 秒',n+'s')))),
         tr('调整后只影响注意力估算。','Only affects the time estimate.')),
       el('p',{},tr('每次命中长期授权按少一次人工审批估算。按本机日志统计，图表以 UTC 自然日分组，首尾天可能不完整。','Each standing grant hit counts as one avoided decision. UTC days at the edges may be partial.')),

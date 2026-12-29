@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Install Harness Desktop v0.0.1 on Mac.** <!-- desktop feature desktop-release-channel -->
+  Apple silicon and Intel disk images include the CLI and ship with SHA-256 checksums. Desktop has its own version.
+- **Use the desktop workbench in Orca.** <!-- desktop feature orca-desk -->
+  Open Harness to see what needs you, expand project progress, inspect evidence and work with your team.
+  Setup and terminal actions remain available under Harness Tools.
 - **`make verify`'s `fmt` part was red on `main`**, naming `rust/tests/distribution.rs`, which is not
   in `scripts/fmt-debt.txt` and had 44 lines of differences. It is formatted now, with the one
   command the part's own message prescribes.

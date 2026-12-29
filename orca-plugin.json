@@ -4,7 +4,7 @@
   "name": "Harness",
   "version": "0.2.18",
   "license": "MIT",
-  "description": "Turn AI agents into an engineering team. Escalate exceptions with a recommendation, challenge claims with evidence and reuse lessons as team checks.",
+  "description": "Use the Harness Desktop workbench, projects, handoffs, evidence and team blackboard in Orca. Includes CLI setup tools.",
   "cover": {
     "path": "orca/assets/cover.jpg",
     "alt": "Three robotic arms build one cube. Escalate exceptions, challenge claims and reuse lessons. ByteStyle: Always Day 1. Mean review: proof over praise."
@@ -21,6 +21,13 @@
         "id": "harness",
         "title": "Harness",
         "icon": "blocks",
+        "entry": "apps/desktop/ui/orca-panel.html",
+        "ui": "html"
+      },
+      {
+        "id": "harness-tools",
+        "title": "Harness Tools",
+        "icon": "settings",
         "entry": "orca/src/panel.tsx",
         "ui": "components"
       }
@@ -35,6 +42,9 @@
     },
     {
       "kind": "terminal:send"
+    },
+    {
+      "kind": "storage:own"
     }
   ]
 }

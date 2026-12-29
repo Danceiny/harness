@@ -6,6 +6,7 @@
 mod harness;
 mod merge;
 mod orca;
+mod panel;
 mod phone;
 
 use std::sync::{mpsc, Mutex, MutexGuard};
@@ -55,7 +56,22 @@ fn binary() -> Result<std::path::PathBuf, Problem> {
 }
 
 fn read(app: &AppHandle) -> Reading {
-    let desk = app.state::<Desk>();
+    let reading = read_board(&app.state::<Desk>(), |waiting| show_waiting(app, waiting));
+    if let Some(home) = reading.home() {
+        app.state::<Phones>().belong_to(home);
+    }
+    reading
+}
+
+impl Reading {
+    fn home(&self) -> Option<&std::path::Path> {
+        self.board.as_ref()?["engineer"]["home"]
+            .as_str()
+            .map(AsRef::as_ref)
+    }
+}
+
+fn read_board(desk: &Desk, changed: impl FnOnce(&[(String, String)])) -> Reading {
     let mut shown = desk.lock();
     // Startup, focus and the webview can all request the same slow read. Join it,
     // including a failed read, instead of running a queue of identical CLI calls.
@@ -68,13 +84,10 @@ fn read(app: &AppHandle) -> Reading {
         Ok(board) => {
             let waiting = harness::waiting(&board);
             if shown.waiting.as_ref() != Some(&waiting) {
-                show_waiting(app, &waiting);
+                changed(&waiting);
                 shown.waiting = Some(waiting);
             }
             shown.board = board.clone();
-            if let Some(home) = board["engineer"]["home"].as_str() {
-                app.state::<Phones>().belong_to(home.as_ref());
-            }
             Reading {
                 board: Some(board),
                 problem: None,
@@ -100,11 +113,58 @@ fn impact(days: u32, usage: bool) -> Result<Value, Problem> {
     harness::impact(&binary()?, days, usage)
 }
 
+// The Mac app and each Orca panel are separate processes. Never queue a second
+// acceptance or delegation behind the first: an earlier selection may now be stale.
+fn exclusive(home: &std::path::Path, file: &str) -> Result<std::fs::File, Problem> {
+    if !home.is_absolute() {
+        return Err(harness::failed("Invalid engineer directory"));
+    }
+    let mut open = std::fs::OpenOptions::new();
+    open.create(true).truncate(false).write(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        open.mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        open.share_mode(0);
+    }
+    let lock = open
+        .open(home.join(file))
+        .map_err(|e| harness::failed(e.to_string()))?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: the descriptor stays open in the returned handle for the entire operation.
+        if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            return Err(harness::failed(
+                "Another window is already updating this account.",
+            ));
+        }
+    }
+    Ok(lock)
+}
+
+impl Shown {
+    fn hold_action(&self) -> Result<std::fs::File, Problem> {
+        let home = self.board["engineer"]["home"]
+            .as_str()
+            .ok_or_else(|| harness::failed("Refresh the board first."))?;
+        exclusive(home.as_ref(), "desktop-action.lock")
+    }
+}
+
 /// Desktop only. Recheck the selected block against the last good board and on disk.
 #[tauri::command(async)]
 fn continue_task(app: AppHandle, id: String, revision: String) -> Result<Value, Problem> {
-    {
-        let desk = app.state::<Desk>();
+    continue_shown(&app.state::<Desk>(), &id, &revision)
+}
+
+fn continue_shown(desk: &Desk, id: &str, revision: &str) -> Result<Value, Problem> {
+    let _action = {
         let shown = desk.lock();
         if shown
             .recent
@@ -124,21 +184,21 @@ fn continue_task(app: AppHandle, id: String, revision: String) -> Result<Value, 
                 "Task changed. Refresh and select it again.",
             ));
         }
-    }
-    let result = harness::continue_task(&binary()?, &id, &revision);
-    app.state::<Desk>().lock().recent = None;
+        shown.hold_action()?
+    };
+    let result = harness::continue_task(&binary()?, id, revision);
+    desk.lock().recent = None;
     result
 }
-
-/// One acceptance step at a time, so two windows' worth of clicks never run the same checks twice.
-static ACCEPTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Desktop only. The folder is the board's, never one the window names.
 #[tauri::command(async)]
 fn accept(app: AppHandle, step: harness::Step) -> Result<Value, Problem> {
-    use std::sync::atomic::Ordering;
-    let root = {
-        let desk = app.state::<Desk>();
+    accept_shown(&app.state::<Desk>(), step)
+}
+
+fn accept_shown(desk: &Desk, step: harness::Step) -> Result<Value, Problem> {
+    let (root, _action) = {
         let shown = desk.lock();
         if shown
             .recent
@@ -147,27 +207,28 @@ fn accept(app: AppHandle, step: harness::Step) -> Result<Value, Problem> {
         {
             return Err(harness::failed("Refresh the board first."));
         }
-        shown.board["open"]
+        let root = shown.board["open"]
             .as_array()
             .into_iter()
             .flatten()
             .find(|row| row["id"] == step.id)
             .and_then(|row| row["root"].as_str())
             .map(str::to_string)
-            .ok_or_else(|| harness::failed("Task changed. Refresh and select it again."))?
+            .ok_or_else(|| harness::failed("Task changed. Refresh and select it again."))?;
+        (root, shown.hold_action()?)
     };
-    if ACCEPTING.swap(true, Ordering::SeqCst) {
-        return Err(harness::failed("Another acceptance step is still running."));
-    }
     let result = binary().and_then(|binary| harness::accept(&binary, &root, &step));
-    ACCEPTING.store(false, Ordering::SeqCst);
-    app.state::<Desk>().lock().recent = None;
+    desk.lock().recent = None;
     result
 }
 
 #[tauri::command(async)]
 fn check_merge(app: AppHandle, id: String, revision: String, number: u32) -> Option<Value> {
-    let board = app.state::<Desk>().lock().board.clone();
+    lookup_shown(&app.state::<Desk>(), &id, &revision, number)
+}
+
+fn lookup_shown(desk: &Desk, id: &str, revision: &str, number: u32) -> Option<Value> {
+    let board = desk.lock().board.clone();
     let row = board["open"]
         .as_array()?
         .iter()
@@ -196,13 +257,34 @@ fn setup_approvals(app: AppHandle) -> Result<(), Problem> {
 }
 
 #[tauri::command(async)]
-fn evidence(id: String, root: String) -> Result<Value, Problem> {
-    harness::evidence(&binary()?, &root, &id)
+fn evidence(app: AppHandle, id: String, root: String) -> Result<Value, Problem> {
+    evidence_shown(&app.state::<Desk>(), &id, &root)
+}
+
+fn evidence_shown(desk: &Desk, id: &str, root: &str) -> Result<Value, Problem> {
+    {
+        let shown = desk.lock();
+        if shown
+            .recent
+            .as_ref()
+            .is_none_or(|(_, r)| r.problem.is_some())
+            || !std::path::Path::new(root).is_absolute()
+            || !harness::is_task_root(&shown.board, root)
+        {
+            return Err(harness::failed("not the folder of a task"));
+        }
+    }
+    harness::evidence(&binary()?, root, id)
 }
 
 #[tauri::command(async)]
-fn handoff(id: String) -> Result<Value, Problem> {
-    harness::handoff(&binary()?, &id)
+fn handoff(app: AppHandle, id: String) -> Result<Value, Problem> {
+    handoff_shown(&app.state::<Desk>(), &id)
+}
+
+fn handoff_shown(desk: &Desk, id: &str) -> Result<Value, Problem> {
+    on_board(desk, id, false).map_err(harness::failed)?;
+    harness::handoff(&binary()?, id)
 }
 
 /// A button of the window. What it may do is harness's to say: the red line's target, the request as it
@@ -215,19 +297,76 @@ fn decide(
     approve: bool,
     target: String,
 ) -> Result<(), Problem> {
-    harness::decide(&binary()?, harness::DESKTOP, &id, &digest, approve, &target)?;
-    app.state::<Desk>().lock().recent = None;
+    decide_shown(
+        &app.state::<Desk>(),
+        harness::DESKTOP,
+        &id,
+        &digest,
+        approve,
+        &target,
+    )
+}
+
+fn decide_shown(
+    desk: &Desk,
+    channel: &str,
+    id: &str,
+    digest: &str,
+    approve: bool,
+    target: &str,
+) -> Result<(), Problem> {
+    {
+        let shown = desk.lock();
+        if digest.is_empty()
+            || shown
+                .recent
+                .as_ref()
+                .is_none_or(|(_, r)| r.problem.is_some())
+            || !shown.board["requests"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|request| request["id"] == id && request["digest"] == digest)
+        {
+            return Err(harness::failed(
+                "Request changed. Refresh and select it again.",
+            ));
+        }
+    }
+    harness::decide(&binary()?, channel, id, digest, approve, target)?;
+    desk.lock().recent = None;
     Ok(())
 }
 
 #[tauri::command(async)]
 fn team(app: AppHandle, input: Value) -> Result<Value, Problem> {
-    let result = harness::team(&binary()?, &input)?;
-    if !matches!(
+    team_action(&app.state::<Desk>(), &input)
+}
+
+fn team_read(input: &Value) -> bool {
+    matches!(
         input["action"].as_str(),
-        Some("compact" | "snapshot" | "claim_list" | "wake_status" | "preview")
+        Some("compact" | "snapshot" | "claim_list" | "claim_verify" | "wake_status" | "preview")
+    )
+}
+
+fn team_action(desk: &Desk, input: &Value) -> Result<Value, Problem> {
+    if matches!(
+        input["action"].as_str(),
+        Some("checkpoint" | "compact" | "claim_publish" | "offer" | "pause_wake")
     ) {
-        app.state::<Desk>().lock().recent = None;
+        let id = input["task"].as_str().unwrap_or_default();
+        on_board(desk, id, true).map_err(harness::failed)?;
+    }
+    let result = harness::team(&binary()?, input)?;
+    if input["action"] == "enable" {
+        // The first confirmed action follows registration without an intervening board read.
+        // Its selection is still valid, but the next refresh must pick up the new channel.
+        if let Some((at, _)) = &mut desk.lock().recent {
+            *at -= Duration::from_secs(1);
+        }
+    } else if !team_read(input) {
+        desk.lock().recent = None;
     }
     Ok(result)
 }
@@ -257,20 +396,22 @@ fn phone_remove(phones: State<Phones>, id: String) -> Result<Value, Problem> {
 
 /// All a paired phone can ask: what the window can, with an answer under the phone's own name.
 fn for_phone(app: &AppHandle, ask: &str, with: &Value) -> Result<Value, Problem> {
+    phone_answer(&app.state::<Desk>(), || read(app), ask, with)
+}
+
+fn phone_answer(
+    desk: &Desk,
+    read: impl FnOnce() -> Reading,
+    ask: &str,
+    with: &Value,
+) -> Result<Value, Problem> {
     let text = |name: &str| with[name].as_str().unwrap_or_default();
     match ask {
-        "board" => Ok(json!(read(app))),
-        "handoff" => harness::handoff(&binary()?, text("id")),
-        "evidence" => {
-            // The CLI runs in this folder, and runs what is configured there: only a task's own.
-            let board = app.state::<Desk>().lock().board.clone();
-            match harness::is_task_root(&board, text("root")) {
-                true => harness::evidence(&binary()?, text("root"), text("id")),
-                false => Err(harness::failed("not the folder of a task")),
-            }
-        }
-        "decide" => harness::decide(
-            &binary()?,
+        "board" => Ok(json!(read())),
+        "handoff" => handoff_shown(desk, text("id")),
+        "evidence" => evidence_shown(desk, text("id"), text("root")),
+        "decide" => decide_shown(
+            desk,
             harness::PHONE,
             text("id"),
             text("digest"),
@@ -376,8 +517,7 @@ fn take_task_link(app: AppHandle) -> Option<String> {
     app.state::<TaskLink>().0.lock().ok()?.take()
 }
 
-fn on_board(app: &AppHandle, id: &str, open_only: bool) -> Result<String, String> {
-    let desk = app.state::<Desk>();
+fn on_board(desk: &Desk, id: &str, open_only: bool) -> Result<String, String> {
     let shown = desk.lock();
     if shown
         .recent
@@ -398,12 +538,12 @@ fn on_board(app: &AppHandle, id: &str, open_only: bool) -> Result<String, String
 
 #[tauri::command(async)]
 fn orca_chats(app: AppHandle, id: String) -> Result<Value, String> {
-    orca::list(&on_board(&app, &id, false)?)
+    orca::list(&on_board(&app.state::<Desk>(), &id, false)?)
 }
 
 #[tauri::command(async)]
 fn orca_read(app: AppHandle, id: String, session: String, tree: String) -> Result<Value, String> {
-    on_board(&app, &id, false)?;
+    on_board(&app.state::<Desk>(), &id, false)?;
     orca::read(&session, &tree)
 }
 
@@ -416,12 +556,31 @@ fn orca_send(
     text: String,
     direct: Option<bool>,
 ) -> Result<(), String> {
+    send_shown(&app.state::<Desk>(), &id, &session, &tree, &text, direct)
+}
+
+fn send_shown(
+    desk: &Desk,
+    id: &str,
+    session: &str,
+    tree: &str,
+    text: &str,
+    direct: Option<bool>,
+) -> Result<(), String> {
     let direct = direct.unwrap_or(false);
-    let root = on_board(&app, &id, direct)?;
-    orca::send(&session, &tree, &text, direct.then_some(root.as_str()))
+    let root = on_board(desk, id, direct)?;
+    orca::send(session, tree, text, direct.then_some(root.as_str()))
 }
 
 fn main() {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|arg| arg == "--orca-panel")
+    {
+        let _ = panel::serve();
+        return;
+    }
+
     tauri::Builder::default()
         .manage(Desk::default())
         .manage(TaskLink::default())

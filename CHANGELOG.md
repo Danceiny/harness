@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The first gate run in a fresh worktree is a build, and timing against it invents a win.** The
+  rule added here to run the gate in a worktree of its own creates the trap: that first run builds
+  before any part starts, a cost the wall clock carries and no part's duration shows. Measured on
+  2026-12-29 on four cores: 349s with 104s of it build, then 263s, 256s and 261s with 10s. A
+  reordering of the gate's parts measured against that first run looked like 93s, 27%; measured
+  against the second it does nothing, because the gate already packs at 96% of a perfect split. The
+  reordering was not opened as a pull request. `CONTRIBUTING.md` now says to time from the second run.
 - Release notes now check the comparison against the preceding published version before publication. This prevents earlier pull requests from appearing again.
 - **A removed member is refused whichever way it learns, and the test no longer demands one of them.**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` ended by asking a removed machine

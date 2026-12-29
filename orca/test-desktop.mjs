@@ -61,10 +61,14 @@ if (process.argv[3] !== '--scratch') {
     assert.ok((await board()).channels.includes('desktop'))
     const title = '核对 Orca 与 Desktop 的工作台'
     const next = '在另一入口展开项目并核对依据'
-    const {task} = await team({action:'capture',title,project:'Harness Desktop v0.0.1'})
+    const capture = {action:'capture',title,project:'Harness Desktop v0.0.1'}
+    const refused = await requestDesktop('team',{input:capture},'here')
+    assert.equal(refused.ok,false)
+    assert.deepEqual((await board()).open,[])
+    const {task} = await team({...capture,confirmed:true})
     assert.match(task,/^T-/)
     assert.equal((await board()).open[0].id,task)
-    await team({action:'checkpoint',task,message:'已在侧栏记录事项',next})
+    await team({action:'checkpoint',confirmed:true,task,message:'已在侧栏记录事项',next})
     close()
     assert.equal((await board()).open[0].id,task)
     const result = await team({action:'compact',task})

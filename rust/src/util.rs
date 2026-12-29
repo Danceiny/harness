@@ -895,16 +895,45 @@ fn capture_reading(
     extra_env: &[(String, String)],
     stdin: Stdio,
 ) -> Captured {
+    capture_with(argv, stdin, "", cwd, timeout, extra_env, &[])
+}
+
+/// [`capture`] for a child that is told what to do on its standard input, and nothing of `without`, which this
+/// process has in its environment.
+pub fn capture_fed(
+    argv: &[String],
+    input: &str,
+    cwd: &Path,
+    timeout: Duration,
+    extra_env: &[(String, String)],
+    without: &[&str],
+) -> (i32, String, String) {
+    capture_with(argv, Stdio::piped(), input, cwd, timeout, extra_env, without).text()
+}
+
+/// The child reads `stdin`; where that is a pipe, `input` is what comes through it.
+fn capture_with(
+    argv: &[String],
+    stdin: Stdio,
+    input: &str,
+    cwd: &Path,
+    timeout: Duration,
+    extra_env: &[(String, String)],
+    without: &[&str],
+) -> Captured {
     let mut command = Command::new(&argv[0]);
     command.args(&argv[1..]).current_dir(cwd).stdin(stdin);
     // A shell line somebody configured does not speak for the human who started harness.
     if matches!(argv[0].as_str(), "sh" | "/bin/sh") {
         command.env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN);
     }
+    for key in without {
+        command.env_remove(key);
+    }
     for (key, value) in extra_env {
         command.env(key, value);
     }
-    match run_timed(&mut command, timeout) {
+    match run_timed(&mut command, input.as_bytes().to_vec(), timeout) {
         Ok(captured) => captured,
         Err(why) => Captured {
             code: NOT_RUN,
@@ -951,8 +980,12 @@ fn next_step(step: Duration) -> Duration {
 
 /// Run `command` to the end, capturing both streams, or give up on it after `timeout`: [`run_timed_napping`]
 /// with the sleep it takes between looks.
-fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Captured, String> {
-    run_timed_napping(command, timeout, std::thread::sleep)
+fn run_timed(
+    command: &mut Command,
+    input: Vec<u8>,
+    timeout: Duration,
+) -> std::result::Result<Captured, String> {
+    run_timed_napping(command, input, timeout, std::thread::sleep)
 }
 
 /// [`run_timed`] with the sleep between two looks handed to the caller. The loop naps in no other way, so a
@@ -971,8 +1004,12 @@ fn run_timed(command: &mut Command, timeout: Duration) -> std::result::Result<Ca
 ///
 /// A hook that has to answer in time waits for no longer than it has ([`crate::deadline`]): what is cut
 /// off by that is remembered, so the gate it belongs to knows that it did not hear everything.
+///
+/// `input` is for a child whose standard input is a pipe; it reads at its own pace, so that is a thread's
+/// work too.
 fn run_timed_napping(
     command: &mut Command,
+    input: Vec<u8>,
     timeout: Duration,
     mut nap: impl FnMut(Duration),
 ) -> std::result::Result<Captured, String> {
@@ -991,6 +1028,10 @@ fn run_timed_napping(
         .map_err(|error| error.to_string())?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
+    if let Some(mut stdin) = child.stdin.take() {
+        // One that ends without reading it all has its reasons: its exit code tells.
+        std::thread::spawn(move || feed(&mut stdin, &input));
+    }
     let out = std::thread::spawn(move || drain(stdout));
     let err = std::thread::spawn(move || drain(stderr));
     let deadline = Instant::now() + timeout;
@@ -2094,7 +2135,7 @@ mod tests {
             let mut naps: Vec<Duration> = Vec::new();
             let mut command = Command::new("sleep");
             command.args(["600"]).stdin(Stdio::null());
-            let outcome = run_timed_napping(&mut command, budget, |nap| {
+            let outcome = run_timed_napping(&mut command, Vec::new(), budget, |nap| {
                 naps.push(nap);
                 std::thread::sleep(nap);
             });

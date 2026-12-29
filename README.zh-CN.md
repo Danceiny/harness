@@ -221,7 +221,7 @@ Seller 不是“研发写完代码再去发几条宣发帖”。它在 Builder �
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
 ```
 
-安装脚本会下载并校验适合本机的二进制（Apple Silicon / Intel Mac，x86_64 / arm64 Linux），链接 `~/.local/bin/harness`，创建工程师目录，自动接入检测到的 Agent 工具，并运行 `harness doctor`。
+安装脚本会下载并校验适合本机的二进制（Apple Silicon / Intel Mac，x86_64 / arm64 Linux），链接 `~/.local/bin/harness`，创建工程师目录，自动接入检测到的 Agent 工具，并运行 `harness doctor`。它还会数出各个工具里留着多少过去的会话：用 `harness session import` 收进来，之后就能查找、接着做（→ [过去的会话](docs/sessions.zh-CN.md)）。
 
 **第一次用，试试跨会话交接。** 在项目目录运行 `harness init`，重启 Agent 应用，新开一个会话。
 

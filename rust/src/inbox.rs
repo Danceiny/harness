@@ -101,7 +101,7 @@ fn said_here(dir: &str, project: &Project) -> bool {
 ///
 /// The log is replayed, not read: a triage event changes the message it names, and a torn line
 /// (a crash mid-append) costs only itself.
-fn replay(path: &Path) -> Vec<Message> {
+pub(crate) fn replay(path: &Path) -> Vec<Message> {
     let mut messages: Vec<Message> = Vec::new();
     // Where each id sits: a log grows for as long as the engineer lives, and a search per line would
     // make reading it quadratic.
@@ -366,7 +366,7 @@ pub fn triage(
     task: &str,
     note: &str,
 ) -> Result<Message> {
-    triage_scoped(project, ident, kind, task, note, "", &[])
+    triage_inner(project, ident, kind, task, note, "", &[], false)
 }
 
 /// Scope and all references are one replacement, recorded with the triage event.
@@ -378,6 +378,29 @@ pub fn triage_scoped(
     note: &str,
     scope: &str,
     rules: &[String],
+) -> Result<Message> {
+    triage_inner(project, ident, kind, task, note, scope, rules, false)
+}
+
+/// File the authorization answer the human typed in the chat as the decision it is.
+///
+/// A message that may carry a project rule is held back until it is triaged with a scope and a
+/// note. An answer the prompt hook read is one line and nothing else, so the human's own words
+/// cannot be a rule; what their chat client wrote around that line is not theirs, and does not
+/// hold the answer back (#404).
+pub fn triage_answer(project: &Project, ident: &str) -> Result<Message> {
+    triage_inner(project, ident, "decision", "", "authorization answer", "", &[], true)
+}
+
+fn triage_inner(
+    project: &Project,
+    ident: &str,
+    kind: &str,
+    task: &str,
+    note: &str,
+    scope: &str,
+    rules: &[String],
+    answer: bool,
 ) -> Result<Message> {
     if !KINDS.contains(&kind) {
         bail!("kind must be one of: {}", KINDS.join(", "));
@@ -404,7 +427,7 @@ pub fn triage_scoped(
         if prior.source == "manual" && matches!(kind, "stop" | "decision") {
             bail!("a manual summary cannot stand for a human decision or stop");
         }
-        if prior.rule_candidate && scope != "project" && kind != "stop"
+        if prior.rule_candidate && !answer && scope != "project" && kind != "stop"
             && (note.trim().is_empty() || (matches!(kind, "task" | "change" | "feedback" | "decision") && scope.is_empty()))
         {
             bail!("{ident}: {}", crate::rule_intake::ADVICE);

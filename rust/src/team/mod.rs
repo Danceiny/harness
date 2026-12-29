@@ -12,6 +12,7 @@ pub mod hub;
 pub mod migration;
 pub mod node;
 pub mod overlay;
+pub mod relations;
 pub mod seal;
 pub mod service;
 
@@ -197,7 +198,9 @@ fn is_zero(order: &u64) -> bool {
 }
 
 pub fn limit_of(kind: &str) -> usize {
-    if kind == "transfer.bundle" {
+    if kind == relations::KIND {
+        BUNDLE
+    } else if kind == "transfer.bundle" {
         BUNDLE + BUNDLE / 4
     } else {
         MESSAGE

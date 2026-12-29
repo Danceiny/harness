@@ -770,6 +770,9 @@ fn specs() -> &'static Vec<CmdSpec> {
                 opt("harm", "now: damage is under way (say what with --why-urgent); possible: it is a risk").with_value_name("now|possible"),
                 opt("reader", "who reads the reports: lead, quality, programmer ... (default: [report] audience)").with_long("for").with_value_name("AUDIENCE"),
                 append("origin", "M-n", "the human message it came from").with_long("from"),
+                opt("from_session", "the past session it began in (`harness session list`); without --goal, its first request is the goal")
+                    .with_long("from-session")
+                    .with_value_name("ID"),
                 flag("no_focus", "queue it; keep the task in hand").with_long("no-focus"),
                 opt(
                     "layer",
@@ -1984,6 +1987,139 @@ fn specs() -> &'static Vec<CmdSpec> {
             ],
             vec![text("name", "the new pack id, lower-case with dashes")],
         );
+
+        entry(
+            &mut all,
+            "govern",
+            "Local tasks and history: overview, enable, pause, tick, watch, scan, review, undo, history-*, retention-*.",
+            false,
+            vec![opt("request", "JSON object, or - for standard input"), flag("json", "compact JSON")],
+            vec![text("action", "use guide for actions and request formats")],
+        );
+
+        // --- sessions ---
+        let agents = || append("agent", "NAME", "only this tool's (repeatable): claude, codex, qoder, trae, workbuddy, cursor, dsh, zcode, grok, hermes");
+        entry(&mut all, "session", "The past sessions of the agent tools on this machine.", true, vec![], vec![]);
+        entry(
+            &mut all,
+            "session import",
+            "Bring the sessions the tools on this machine kept under harness. Safe to repeat.",
+            false,
+            vec![
+                agents(),
+                flag("dry_run", "say what is there and write nothing"),
+                // For the installer: with --dry-run, count files when looking closer takes longer than this.
+                ArgSpec { hide: true, ..int("within", "0", "") },
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "session list",
+            "The sessions of this repository, latest first; outside one, every session.",
+            false,
+            vec![
+                flag("all", "every project").with_short('a'),
+                opt("project", "this project's").with_value_name("ID"),
+                agents(),
+                flag("automated", "with the ones programs opened: subagents, automations, delegated work"),
+                int("limit", "20", "how many to show (0: all)"),
+                flag("json", ""),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "session show",
+            "One session: where it worked, where its transcript is, how to go on with it.",
+            false,
+            vec![flag("digest", "what a model would get of it: what you said and how each turn ended"), flag("json", "")],
+            vec![text("session", "its id, or enough of the start of it")],
+        );
+        entry(
+            &mut all,
+            "session forget",
+            "Drop what harness has of a session, never the tool's own files; the human's to do.",
+            false,
+            vec![flag("imported", "every session an import added and nobody went on with since")],
+            vec![words("sessions", "their ids, or enough of the start of each")],
+        );
+        entry(
+            &mut all,
+            "session distill",
+            "Have the scribe's model read digests of past sessions and propose what to remember. Asks first.",
+            false,
+            vec![
+                flag("all", "every project's sessions, not only this repository's").with_short('a'),
+                ArgSpec { default: Some("30d"), ..opt("since", "no older than this") }.with_value_name("AGO"),
+                flag("dry_run", "say what would be sent, how much and where to, and send nothing"),
+                flag("keep", "remember what it proposes without asking again"),
+            ],
+            vec![words("sessions", "their ids, or enough of the start of each; else what is new")],
+        );
+        entry(
+            &mut all,
+            "session keep",
+            "What the model proposed: list it, keep some, turn some down.",
+            false,
+            vec![
+                flag("drop", "turn them down instead"),
+                opt("said", "the human message that said so (an agent needs one)").with_long("from").with_value_name("M-n"),
+            ],
+            vec![words("proposals", "K-n, or `all`")],
+        );
+
+        // --- project relations ---
+        entry(&mut all, "relation", "Discover project relationships and follow an impact.", true, vec![], vec![]);
+        entry(&mut all, "relation scan", "Read local manifests and task references.", false, vec![task_opt()], vec![]);
+        entry(&mut all, "relation projects", "Stable identities for the current and known projects.", false, vec![], vec![]);
+        entry(&mut all, "relation list", "Look up permitted observations in this local view.", false, vec![
+            opt("target", "project identity (default: here)"), flag("all", "include unrelated projects"),
+            opt("query", "text in an endpoint, resource or description"),
+            opt("version", "exact consumer version"), opt("environment", "exact environment"),
+        ], vec![]);
+        entry(&mut all, "relation show", "Read an observation, including its local source if available.", false,
+            vec![required("id", "observation id")], vec![]);
+        entry(&mut all, "relation record", "Record a scoped observation from the current project.", false, vec![
+            required("target", "object project identity or unresolved reference"),
+            required("kind", "api, depends, owns, uses, history, related or other"),
+            required("evidence", "local source reference"), opt("component", "source component"),
+            opt("target_component", "component in the other project").with_long("target-component"),
+            opt("resource", "interface, field or other shared object"), opt("detail", "meaning or qualified conclusion"),
+            opt("version", "consumer version"), opt("environment", "environment observed"),
+            opt("confidence", "inferred (default), observed or confirmed"),
+            flag("share", "release summary to explicitly authorized recipients only"), task_opt(),
+        ], vec![]);
+        entry(&mut all, "relation withdraw", "Retract a local observation, preserving history.", false,
+            vec![required("id", "observation id")], vec![]);
+        entry(&mut all, "relation trace", "Inspect incoming dependencies, one demonstrated hop at a time.", false, vec![
+            opt("resource", "filter a changed field or endpoint"), opt("version", "consumer version"),
+            opt("environment", "environment"), task_opt(),
+        ], vec![]);
+        entry(&mut all, "relation assess", "Record impact and route a check or confirmed repair.", false, vec![
+            required("id", "incoming dependency id"), required("outcome", "unknown, check, clear, propagate, contract or runtime"),
+            required("version", "consumer version"), required("environment", "target environment"),
+            opt("evidence", "scoped local proof id"), opt("step", "which task step depends on the result"),
+            opt("goal", "specific behavior to check or change"), task_opt(),
+        ], vec![]);
+        entry(&mut all, "relation access", "Set a project grant for one teammate (human only).", false, vec![
+            required("target", "project identity"), required("member", "team member"),
+            required("mode", "view, share, both, work, all or off"),
+        ], vec![]);
+        entry(&mut all, "relation route", "Designate or freeze a project's receiving node (human only).", false, vec![
+            required("target", "receiving project identity"), required("member", "member name or freeze"),
+            required("epoch", "project routing generation"), opt("file", "receiver handoff file for export or import"),
+        ], vec![]);
+        entry(&mut all, "relation sync", "Refresh authorized views and retry pending work.", false, vec![], vec![]);
+        entry(&mut all, "relation waits", "Show received work or the steps waiting in a local task.", false, vec![task_opt()], vec![]);
+        entry(&mut all, "relation reply", "Return an authorized, scoped conclusion.", false, vec![
+            required("id", "incoming request"), required("version", "consumer version"),
+            required("environment", "target environment"), required("result", "permitted conclusion only"),
+            required("verdict", "clear, affected, fixed or unknown"),
+        ], vec![]);
+        entry(&mut all, "relation cancel", "Withdraw a pending request without claiming success.", false,
+            vec![required("id", "request id")], vec![]);
 
         // --- memory ---
         entry(
@@ -3497,6 +3633,19 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![flag("held", ""), flag("missed", ""), flag("unclear", ""), opt("saw", "what was seen, with its E-… or M-…")],
             vec![text("id", "B-1")],
         );
+        entry(&mut all, "issue", "Prepare, review and publish GitHub issues.", true, vec![], vec![]);
+        entry(&mut all, "issue generate", "Render GitHub forms and Agent rules.", false, vec![flag("check", "report drift without writing")], vec![]);
+        for (name, help) in [
+            ("issue draft", "Check the whole batch and save a private review packet."),
+            ("issue review", "Record a separate review of the exact packet."),
+            ("issue publish", "Recheck, request authorization and publish or resume."),
+        ] {
+            let mut options = vec![task_opt()];
+            if name == "issue review" {
+                options.push(opt("report", "review verdict and findings JSON"));
+            }
+            entry(&mut all, name, help, false, options, vec![text("batch", "batch JSON file")]);
+        }
         entry(&mut all, "hypothesis", "What may have caused it, and what is proven.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -3956,6 +4105,7 @@ Start
   engineer     the machine's engineers: list · add · default · remove
   worker       the worker record: init · show · use · deliver · check · migrate
   project      the engineer's projects: list · add · remove · use · current
+  relation     discover dependencies, assess impact and coordinate with project peers
   init         adopt the repository you are in
   integrate    wire harness into the agent tools on this machine
   doctor       check that everything is set up and healthy
@@ -3981,6 +4131,7 @@ Work
   ask          what the task needs from someone else: add · send · followup · reschedule · answer · list · board
   judge        what to ask yourself at a fork, seen from your layer, and what was answered: take
   bet          what was chosen and expected, and what came of it: add · settle · list
+  issue        generate GitHub forms · draft · review · publish a checked batch
   intake       draft a task from goal · done · evidence
   decision     micro-change ledger: show · record · resolve
 
@@ -4020,6 +4171,8 @@ Think and delegate
   formal       TLA+/TLC skeleton: init · check
 
 Remember
+  govern       shared task execution and local history: guide · overview · scan · review · undo
+  session      the tools' past sessions on this machine: import · list · show · forget
   memory       add · list · show · rm · search · auto · candidates · confirm · drop
   mcp          serve: the brief and memory for a tool that speaks MCP
   lesson       add · list · promote · rm — a lesson that recurs becomes a check

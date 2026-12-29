@@ -159,7 +159,7 @@ list_parts() {
     fi
     # The longest first, so that none of them is left to run alone at the end. Only the order: a name
     # that is gone is skipped, and every other test program follows.
-    slow="rsi012 org_x2 org03 org_x1 host_104 host_102 host_105 golden estimate eco_02 lanes rsi_005 positions judge"
+    slow="rsi012 org_x2 org03 org_x1 session_import host_104 host_102 host_105 golden estimate eco_02 lanes rsi_005 positions judge"
     for name in $slow; do [ ! -e "tests/$name.rs" ] || echo "$name"; done
     for file in tests/*.rs; do
         name=${file##*/}

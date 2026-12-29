@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::auth;
 use crate::bail;
@@ -34,8 +34,9 @@ use crate::memory;
 use crate::notify;
 use crate::openviking;
 use crate::paths::{self, Project};
+use crate::sessions;
 use crate::snapshot;
-use crate::tasks::{self, Task};
+use crate::tasks::{self, SourceSession, Task};
 use crate::util::{self, HarnessError, Result};
 
 const EXIT_OK: i32 = commands::EXIT_OK;
@@ -414,12 +415,17 @@ pub fn cmd_init(args: &Args) -> Result<i32> {
     // not make adoption fail.
     let project = Project::new(&root);
     let _ = commands::project::register_root(&root, &project.id(), "");
+    let _ = crate::relations::scan(&project, None);
     // The engineer takes the contract as written now; from here on, loosening it is the human's call.
     say("");
     say(
         "Next: review .harness/project.toml, commit it, and start work with `harness task new \
          \"<title>\" --due <when> --dod \"<acceptance>\"`.",
     );
+    let past = sessions::opened_by_people(&Project::new(root));
+    if past > 0 {
+        say(&format!("From before: {past} past session(s) of this repository, in `harness session list`."));
+    }
     Ok(EXIT_OK)
 }
 
@@ -772,6 +778,17 @@ fn cmd_task_sync_github(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// The past session `--from-session` names, when its work belongs here.
+fn source_session(wanted: &str, title: &str) -> Result<sessions::Session> {
+    let session = sessions::find(wanted)?;
+    if !sessions::belongs_here(&session) {
+        let instead = sessions::task_command(&session, title)
+            .map_or("run this in a checkout of it".to_string(), |command| format!("`{command}`"));
+        bail!("that session belongs to {}, not here: {instead}", session.project);
+    }
+    Ok(session)
+}
+
 pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let origin = args.list("origin");
@@ -794,11 +811,19 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let harm = tasks::normalize_harm(args.opt("harm"), &[&why_urgent, &severity_evidence])?;
     let reader = crate::readers::named(args.opt("reader"))?;
     let title = args.first("");
+    let session = match args.opt("from_session") {
+        "" => None,
+        wanted => Some(source_session(wanted, &title)?),
+    };
+    // What was asked for then, in a line. The record may end up in Git: no secret goes with it.
+    let asked = session.as_ref().filter(|_| args.opt("goal").is_empty()).map(|session| {
+        util::one_line(&sessions::redact::redact(&session.first_request()).0, 300)
+    });
     let mut task = tasks::create(
         &project.root,
         None,
         &title,
-        args.opt("goal"),
+        asked.as_deref().unwrap_or(args.opt("goal")),
         args.opt("due"),
         urgency(args),
         !args.flag("not_important"),
@@ -819,6 +844,10 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
             None
         },
     )?;
+    if let Some(session) = &session {
+        let source = SourceSession { agent: session.text("agent").to_string(), id: session.id() };
+        tasks::amend(&mut task, &format!("from session {}", source.id), &[("from_session", json!(source))])?;
+    }
     crate::hooks::bind_pending(&project, &mut task, expected)?;
     for spec in &task.expected {
         say(&format!("Expected: {spec}"));
@@ -896,6 +925,12 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
             Some(_) => say_it("--goal \"<for whom, what changes>\" --why-urgent \"<reason>\""),
         };
         say(&format!("  why: {why}{hint}"));
+    }
+    if let Some(source) = &task.from_session {
+        say(&format!("  from: {}", source.line()));
+    }
+    if asked.is_some_and(|asked| !asked.is_empty()) {
+        say(&format!("  goal: {} — its first request; `harness task edit --goal \"<why it matters>\"`", task.goal));
     }
     say(&format!(
         "  handoff: {}",
@@ -1714,13 +1749,16 @@ pub fn cmd_task_card(args: &Args) -> Result<i32> {
 pub fn cmd_task_show(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let task = tasks::resolve(args.positionals.first().map(String::as_str).unwrap_or(""))?;
+    let context = crate::governance::brief(&task, crate::brief::DEFAULT_MAX_CHARS);
     if args.flag("json") {
-        let value =
+        let mut value =
             serde_json::to_value(&task).map_err(|error| HarnessError::new(error.to_string()))?;
+        if !context.is_empty() { value["governance"] = json!(context); }
         say(&auth::python_json(&value, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
     say(&task.named());
+    for line in context { say(&line); }
     for spec in &task.expected {
         say(&format!("Expected: {spec}"));
     }
@@ -1752,6 +1790,9 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     }
     if !task.origin.is_empty() {
         say(&format!("From: {}", task.origin.join(", ")));
+    }
+    if let Some(session) = &task.from_session {
+        say(&format!("From session: {}", session.line()));
     }
     if let Some(parent) = &task.parent {
         say(&format!("Parent: {parent}"));
@@ -2991,6 +3032,12 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         bail!("{} is already {}", task.id, task.state);
     }
     let project = cwd_project();
+    let scope = Project::new(PathBuf::from(&task.root));
+    let gaps = crate::relations::impact::problems(&scope, &task)?;
+    if !gaps.is_empty() {
+        for gap in gaps { say(&gap); }
+        return Ok(EXIT_NOT_DONE);
+    }
     let mut files = crate::delivery::links(Path::new(&task.root), args.opt("summary"));
     files.extend(crate::expected::files(&task));
     files.sort();
@@ -3261,6 +3308,13 @@ pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
     }
     let path = handoff::checkpoint_with_next(&task, args.opt("message"), next)?;
     say(&format!("Noted in {}", project.relative(&path)));
+    let scope = Project::new(PathBuf::from(&task.root));
+    if scope.initialized() {
+        match crate::relations::checkpoint(&scope, &task) {
+            Ok(lines) => { for line in lines { say(&line); } }
+            Err(error) => say(&format!("Relation check deferred: {error}")),
+        }
+    }
     if let Some(step) = next {
         say(&format!(
             "Next: {}",

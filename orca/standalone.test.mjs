@@ -47,7 +47,7 @@ test('missing and old CLIs are explained and a later installation can be retried
   assert.equal(await read(),'old')
 })
 
-test('standalone CLI captures a task, refreshes, and reads Compact in a new worker', t=>{
+test('standalone CLI supports capture, Compact, reversible governance and explicit history promotion', t=>{
   const home=scratch(t)
   const folder=stage(home)
   const cli=resolve(process.env.TEST_HARNESS_CLI || join(root,'target/debug/harness'))
@@ -112,5 +112,60 @@ async function run() {
     assert.ok(result.brief.includes(title)&&result.brief.includes(next))
     assert.ok(await call('handoff',{id:task}))
     console.log('PASS CLI-only board, snapshot, capture, checkpoint, restart, Compact and handoff',task)
+
+    // A panel may view and undo an agent's decision, never submit a review.
+    const govern = (action,extra={})=>call('govern',{input:{action,...extra}})
+    assert.equal((await govern('overview')).enabled,false)
+    await govern('enable',{confirmed:true})
+    await call('board')
+    const {execFileSync}=await import('node:child_process')
+    const {HOME,HARNESS_HOME,HARNESS_UPDATE,PATH}=process.env
+    const cli=join(HOME,'.local/share/harness/orca/bin/harness')
+    const review = (action,input)=>JSON.parse(execFileSync(cli,['govern',action,'--request','-','--json'],
+      {cwd:'/',env:{HOME,HARNESS_HOME,HARNESS_UPDATE,PATH},input:JSON.stringify(input),encoding:'utf8'}))
+    const tasks=[task]
+    const {versions}=review('scan',{tasks})
+    const {id,revision}=review('review',{tasks,versions,kind:'compact',reason:'Preserve next step',text:next})
+    const overview=await govern('overview')
+    assert.equal(overview.stats.tasks,1)
+    assert.equal(overview.operations[0].text,next)
+    await assert.rejects(govern('review',{confirmed:true}),{kind:'failed'})
+    await assert.rejects(govern('undo',{id,revision:'stale',confirmed:true}),{kind:'failed'})
+    await call('board')
+    assert.equal((await govern('overview')).operations[0].active,true)
+    await govern('undo',{id,revision,confirmed:true})
+    assert.equal((await call('board')).board.open[0].id,task)
+    assert.equal((await govern('overview')).operations[0].active,false)
+
+    // A synthetic session from another project. The panel has no project path.
+    const cwd=join(HOME,'meters'), folder=join(engineer,'sessions/meters')
+    const quote='Check the meter reading again', seen='2026-01-01T00:00:00Z'
+    const transcript=join(HOME,'reading.jsonl')
+    mkdirSync(join(cwd,'.harness'),{recursive:true})
+    mkdirSync(folder,{recursive:true})
+    writeFileSync(join(cwd,'.harness/project.toml'),'[project]\nid="meters"\n')
+    writeFileSync(transcript,JSON.stringify({type:'user',timestamp:seen,message:{content:quote}})+'\n')
+    writeFileSync(join(folder,'reading.json'),JSON.stringify({agent:'claude',id:'reading',cwd,seen,transcript}))
+    review('history-scan',{import:false})
+    const [source]=review('history-list',{pending:true}).sources
+    const {receipt}=review('history-read',{...source,page:0})
+    review('history-review',{...source,receipts:[receipt],
+      items:[{turn:1,quote,title:'Check meter value',reason:'The original request remains open.'}]})
+    const [backlog]=(await govern('overview')).history.backlog
+    assert.equal(backlog.project,'meters')
+    assert.equal((await call('board')).board.open.length,1)
+    const chosen={id:backlog.id,revision:backlog.revision}
+    await assert.rejects(govern('history-promote',chosen),{kind:'failed'})
+    const promoted=await govern('history-promote',{...chosen,confirmed:true})
+    const added=(await call('board')).board.open.find(row=>row.id===promoted.task)
+    assert.equal(added.root,cwd)
+    assert.equal(added.state,'queued')
+    assert.deepEqual((await govern('overview')).history.backlog,[])
+    await govern('retention-preview',{confirmed:true})
+    await call('board')
+    assert.equal((await govern('overview')).retention.last_preview.eligible_days,0)
+    await govern('pause',{confirmed:true})
+    assert.equal((await govern('overview')).paused,true)
+    console.log('PASS panel governance, CLI review, stale selection, undo, promotion, preview and pause',id)
   } finally {stop()}
 }

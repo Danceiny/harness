@@ -10,7 +10,7 @@ accumulates by itself, every agent tool gets it, and machines on one local netwo
 | Need | Today | Missing |
 |---|---|---|
 | One store for all tools | Memory and lessons are files in the engineer home; Claude Code and Codex get them at the start of a session ([concepts](concepts.md#memory-and-lessons)) | Tools without hooks only get them when the model follows its instructions |
-| Accumulation | The agent writes with `harness memory add` and `harness lesson add`; switched on, harness also [writes candidates](concepts.md#memory-and-lessons) | Nothing from a conversation beyond corrections and checks |
+| Accumulation | The agent writes with `harness memory add` and `harness lesson add`; switched on, harness also [writes candidates](concepts.md#memory-and-lessons); asked to, a model [proposes from past sessions](sessions.md#what-they-are-worth-remembering) | Nothing by itself from a conversation, beyond corrections and checks |
 | Another machine | `harness exchange sync` through a private git repository, to give things to other engineers | Nothing runs by itself; no direct connection; not made for one person's two machines |
 
 ## Accumulating by itself

@@ -59,6 +59,7 @@ function stepArgs(step, root) {
 export function workbench(run) {
   let shown, generation = 0
   const continued = new Set()
+  const updating = new Map()
   const tasks = () => [...items(shown?.open), ...items(shown?.closed)]
   function task(id, open = false) {
     if (!named(id, 'T-')) throw invalid()
@@ -101,7 +102,7 @@ export function workbench(run) {
   }
 
   async function handoff(id) {
-    const result = await run(['handoff','--json','--task',id], {view:'detail',allowFailure:true})
+    const result = await run(['handoff','--json','--task',id], {view:'detail',allowFailure:true,timeoutMs:180000})
     return json(result, 'harness.handoff/v1')
   }
 
@@ -118,8 +119,37 @@ export function workbench(run) {
     return change(send)
   }
 
+  async function govern(input) {
+    const {action, id, revision} = input ?? {}
+    const write = action !== 'overview'
+    const token = value => typeof value === 'string' && /^[a-zA-Z0-9_.:-]{1,160}$/.test(value)
+    const argv = ['govern', action]
+    let request, count = write ? 2 : 1
+    switch (action) {
+      case 'overview': case 'enable': case 'pause': case 'tick': case 'retention-preview': break
+      case 'undo': case 'history-promote': case 'history-undo':
+        if (!token(id) || !id.startsWith(action === 'undo' ? 'G-' : 'H-') || !token(revision))
+          throw failed('Invalid governance selection.')
+        argv.push('--request', '-')
+        request = {id,revision}
+        count += 2
+        break
+      default: throw failed('Invalid governance operation.')
+    }
+    if (Object.keys(input).length !== count || (write && input.confirmed !== true))
+      throw failed('Invalid governance request.')
+    const send = async () => {
+      const doc = json(await run([...argv, '--json'], {input:request,channel:write ? 'desktop' : undefined,allowFailure:true}))
+      if (!doc || typeof doc !== 'object' || Array.isArray(doc) || (!write && doc.schema !== 1))
+        throw failed('Unexpected governance response.')
+      return doc
+    }
+    return write ? change(send) : send()
+  }
+
   async function accept(step) {
     const {root} = task(step?.id, true)
+    if (updating.has(step.id)) throw failed('Wait for the previous check to refresh.')
     const argv = stepArgs(step, root)
     const options = {cwd:root, channel:'desktop', shown:step.revision, allowFailure:true,
       timeoutMs:step.action === 'checkpoint' ? 60000 : 3600000}
@@ -139,13 +169,16 @@ export function workbench(run) {
         throw problem(result)
       }
       if (step.action !== 'done') {
-        // Update verdicts without executing any checks after a recorded step.
-        // A failed reread must not turn a successful write into a retry.
-        try {
+        // The CLI acknowledged the write. Let the caller show that now.
+        // The next detail read waits for the guarded, read-only verdict refresh.
+        const update = async () => {
           const next = (await handoff(step.id)).acceptance?.accept?.revision
           if (string(next)) await run(['-C',root,'dod','check','--no-run','--json','--task='+step.id],
-            {...options, shown:next})
-        } catch {}
+            {...options,shown:next,timeoutMs:180000})
+        }
+        // A failed refresh cannot turn an accepted write into a retry. A
+        // subsequent handoff always reads the authoritative CLI state.
+        updating.set(step.id,update().catch(()=>{}).finally(()=>updating.delete(step.id)))
       }
       return {ok:true, text}
     })
@@ -157,9 +190,15 @@ export function workbench(run) {
       case 'board': return board()
       case 'check_merge': case 'orca_chats': case 'orca_read': case 'orca_send':
         return links(command,args,shown)
-      case 'handoff': return handoff(task(id).id)
+      case 'handoff': {
+        task(id)
+        if (updating.has(id)) await updating.get(id)
+        return handoff(task(id).id)
+      }
       case 'evidence': {
-        if (!named(id, 'E-') || !string(root) || !isAbsolute(root) || !tasks().some(row => row.root === root))
+        if (!string(id) || !/^E-[a-zA-Z0-9]+(?:-[a-zA-Z0-9]+)*$/.test(id))
+          throw failed('Invalid evidence ID.')
+        if (!string(root) || !isAbsolute(root) || !tasks().some(row => row.root === root))
           throw failed('Not the folder of a displayed task.')
         const result = await run(['evidence','show',id,'--json'], {cwd:root,allowFailure:true})
         return json(result, 'harness.evidence/v1')
@@ -173,6 +212,7 @@ export function workbench(run) {
         return doc
       }
       case 'team': return team(args.input)
+      case 'govern': return govern(args.input)
       case 'setup_approvals':
         return change(async () => {
           if (process.platform !== 'darwin') throw failed(registration)

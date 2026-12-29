@@ -154,6 +154,9 @@ pub struct Task {
     /// Task ids whose handoffs were stitched into this thread at creation (usually inquire).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub context_tasks: Vec<String>,
+    /// The past session the work began in, when the task was made from one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_session: Option<SourceSession>,
     /// The lowest ownership layer that can own the fix: `task`, `module`, `system`, `cross_org`,
     /// `platform` or `company` (P5–P10), as `docs/org-layers.md` names them. Empty means not stated (the readers
     /// in `brief` and `archive` treat an empty layer as `task`; the evidence quote reads it as `module`,
@@ -231,6 +234,28 @@ pub struct Task {
 impl PartialEq for Task {
     fn eq(&self, other: &Self) -> bool {
         serde_json::to_value(self).ok() == serde_json::to_value(other).ok()
+    }
+}
+
+/// A past session as a task names it: enough to find it, and nothing of what was said in it, because a
+/// task's record may end up in Git.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SourceSession {
+    /// The tool it was in, by the name `--agent` takes.
+    pub agent: String,
+    pub id: String,
+}
+
+impl SourceSession {
+    /// The session and how to read it: `Claude Code 3f2a… (harness session show 3f2a…)`.
+    pub fn line(&self) -> String {
+        format!(
+            "{} {} (`harness session show {}`)",
+            crate::sessions::title_of(&self.agent),
+            self.id,
+            crate::shell::quote(&self.id)
+        )
     }
 }
 
@@ -418,6 +443,7 @@ impl Default for Task {
             lineage_kind: None,
             related: Vec::new(),
             context_tasks: Vec::new(),
+            from_session: None,
             layer: String::new(),
             session: String::new(),
             checks_review: None,
@@ -1338,6 +1364,7 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
     let path = task_dir(&task.id).join(TASK_FILE);
     let baseline = task.loaded.clone();
     let merged = {
+        let _activation = crate::governance::activating(task)?;
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
         let disk_record = util::read_json(&path)?;
         if task.state == "done" && baseline.as_ref().is_some_and(|old| old["state"] != "done")
@@ -1367,6 +1394,7 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
     *task = serde_json::from_value(merged.clone())
         .map_err(|error| HarnessError::new(format!("{}: {}", path.display(), error)))?;
     task.loaded = Some(merged);
+    crate::governance::event(&task.id);
     handoff::refresh(task)?;
     crate::plan::refresh_progress(task)?;
     index(task);
@@ -2457,7 +2485,7 @@ pub fn waiting_for(task: &Task, all: &[Task]) -> Vec<String> {
 /// Whether every task `task` needs is done: a waiting fork is not offered by the queue or the board's
 /// next pick until its dependencies are finished.
 pub fn is_ready(task: &Task, all: &[Task]) -> bool {
-    waiting_for(task, all).is_empty()
+    waiting_for(task, all).is_empty() && crate::governance::offered(task, all)
 }
 
 /// Bind a fork to the checkout at `root`: its root, branch, baseline and checkout digest move
@@ -2994,6 +3022,7 @@ fn spawn_lineage(
         ),
         related: Vec::new(),
         context_tasks: Vec::new(),
+        from_session: None,
         layer: parent.layer.clone(),
         session: if take_focus {
             current_session()
@@ -3279,6 +3308,54 @@ pub fn create(
     origin: &[&str],
     focus: Option<bool>,
 ) -> Result<Task> {
+    create_inner(cwd, root, title, goal, due, urgent, important, dod, checks, origin, focus, None)
+}
+
+/// Create queued work on behalf of a project's designated receiver. The caller has
+/// reserved this id on disk under the dispatch lock, before writing a task. Replaying
+/// must find the original task even if the task index or receipt was never written.
+pub(crate) fn create_reserved(
+    root: &Path,
+    task_id: &str,
+    dispatch: &str,
+    title: &str,
+    goal: &str,
+) -> Result<Task> {
+    if !crate::bundle::valid_task_id(task_id) || !task_id.starts_with("T-relation-") {
+        bail!("invalid reserved task id");
+    }
+    let marker = format!("relation-dispatch:{dispatch}");
+    if task_dir(task_id).join(TASK_FILE).try_exists()? {
+        let existing = load(task_id)?;
+        if existing.id != task_id || !existing.origin.contains(&marker)
+            || Path::new(&existing.root) != root
+        {
+            bail!("reserved task id belongs to different work");
+        }
+        handoff::refresh(&existing)?;
+        index(&existing);
+        return Ok(existing);
+    }
+    create_inner(root, Some(root), title, goal, "", None, true,
+        &["Verify the requested behavior in the specified environment and version."],
+        &[], &[&marker], Some(false), Some(task_id))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn create_inner(
+    cwd: &Path,
+    root: Option<&Path>,
+    title: &str,
+    goal: &str,
+    due: &str,
+    urgent: Option<bool>,
+    important: bool,
+    dod: &[&str],
+    checks: &[&str],
+    origin: &[&str],
+    focus: Option<bool>,
+    reserved: Option<&str>,
+) -> Result<Task> {
     let expected = crate::expected::infer(&format!("{title}\n{goal}\n{}", dod.join("\n")));
     let title = util::one_line(title, 160);
     if title.is_empty() {
@@ -3302,6 +3379,9 @@ pub fn create(
     while task_dir(&task_id).exists() {
         task_id = format!("{}-{}", base, suffix);
         suffix += 1;
+    }
+    if let Some(reserved) = reserved {
+        task_id = reserved.to_owned();
     }
     let current = focused_in(&chosen);
     let take_focus = focus.unwrap_or_else(|| {
@@ -3359,6 +3439,7 @@ pub fn create(
         lineage_kind: None,
         related: Vec::new(),
         context_tasks: Vec::new(),
+        from_session: None,
         layer: String::new(),
         session: if take_focus {
             current_session()
@@ -4665,6 +4746,7 @@ pub fn focus(task: &mut Task, reopen: &str) -> Result<()> {
 /// was in hand there is paused, not forgotten. Every other checkout keeps its own focus and its
 /// own task in hand.
 pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
+    crate::governance::admit(&task.id)?;
     paths::settled(root)?;
     paths::settled(Path::new(&task.root))?;
     if task.state == "done" || (matches!(task.state.as_str(), "cancelled" | "integrated") && reopen.is_empty()) {

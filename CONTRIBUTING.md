@@ -73,7 +73,7 @@ clean and drifted.
 
 ## Making a change
 
-- Open an issue first for anything that changes behaviour people rely on.
+- [Open an issue](docs/issues.md) first for anything that changes behaviour people rely on.
 - One change per pull request, with the reason in the description: what was wrong, what is true now, how you
   know.
 - Keep material measurements under `## Before / After` in the pull request body. Follow the

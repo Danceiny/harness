@@ -1,7 +1,7 @@
 // The acceptance desk. It draws what the harness CLI answered, and passes on the human's yes or no. Text from a
 // record only ever becomes a text node: a task title is not markup.
 import { icon } from './symbols.js'
-import { matching, pullNumber, selectableBlocks, queue, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
+import { runOutcome, evidenceIds, repositoryChecks, matching, pullNumber, selectableBlocks, queue, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
 import { WORDS } from './words.js'
 
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh'
@@ -44,11 +44,21 @@ async function ask(kind, id, root) {
   return tauri.core.invoke(kind, kind === 'handoff' ? { id } : { id, root })
 }
 
-const lastAcceptance = new Map()
-function receive(reading) {
+// Polls change the snapshot time even when no task changed. A time tick must
+// not reset the inspector, an expanded run or the keyboard's current target.
+const boardContent = value => JSON.stringify({...value,at:undefined})
+let readingBoard
+function receive(reading, force=false) {
+  const previous = state.board
+  const recovered = Boolean(state.problem)
   state.problem = reading.problem ?? null
   if (reading.board) {
-    if (state.board && state.board.at === reading.board.at && JSON.stringify(state.board) === JSON.stringify(reading.board)) return draw()
+    state.readAt = new Date().toISOString()
+    if (previous && !force && !recovered && !state.problem && boardContent(previous) === boardContent(reading.board)) {
+      const stamp = document.querySelector('.identity small')
+      if (stamp && !state.demo && stamp.textContent!==syncTime()) stamp.textContent = syncTime()
+      return
+    }
     const list = one => JSON.stringify(one?.requests.map(({ id, digest }) => [id, digest]))
     if (state.board && list(state.board) !== list(reading.board)) state.movedAt = performance.now()
     // A refresh may remove the selected task from the open list. Explain where it went
@@ -58,33 +68,54 @@ function receive(reading) {
       if (moved) say(tr(`「${moved.title}」已合并关单，可在「已结束」查看。`, `${moved.title} merged and closed. See Closed.`))
     }
     state.board = reading.board
-    state.readAt = new Date().toISOString()
+    // A failed first connection also leaves the team snapshot unavailable.
+    // Recover both views together instead of replacing an open task on the next tick.
+    if (recovered && !state.demo && !state.problem) collaboration?.reload(true)
     if (!state.demo) {
-      if (!onPhone) {
-        for (const [id, got] of Object.entries(state.handoffs)) if (got.acceptance) lastAcceptance.set(id, got.acceptance)
-        state.handoffs = {}
+      const id = state.page
+      const find = doc => id && doc && (doc.open.find(t=>t.id===id) || doc.closed.find(t=>t.id===id))
+      const old = find(previous), next = find(reading.board)
+      const sameOwner = previous && JSON.stringify(previous.engineer)===JSON.stringify(reading.board.engineer)
+      if (!sameOwner) {
+        forget()
+        if (section === 'governance') governance?.reload()
       }
-      else if (state.page && state.page !== PHONES) loadHandoff(state.page)
+      else {
+        // Keep at most the visible detail across snapshots. Never carry a
+        // revision into another checkout or across an open/closed transition.
+        for (const key of Object.keys(state.handoffs))
+          if (key!==id || !old || !next || old.root!==next.root || old.closed!==next.closed) delete state.handoffs[key]
+        if (next && state.handoffs[id] && (force || recovered || JSON.stringify(old)!==JSON.stringify(next)))
+          loadHandoff(id,true)
+      }
+      if (onPhone && id && id!==PHONES && !state.handoffs[id]) loadHandoff(id)
     }
   }
   draw()
 }
 
-async function refresh() {
-  if (!tauri || refreshing || panel?.expired) return
-  refreshing = true
-  slow = false
-  const timer = setTimeout(() => { slow = true; draw() }, 4000)
-  draw()
-  try {
-    receive(await tauri.core.invoke('board'))
-  } catch (error) {
-    state.problem = { kind: error?.kind ?? 'failed', text: wrong(error) }
-  } finally {
-    clearTimeout(timer)
-    refreshing = false
-    draw()
+async function refresh(mode) {
+  if (!tauri || panel?.expired) return
+  if (readingBoard) {
+    if (mode!=='write' && mode!=='restore') return readingBoard
+    await readingBoard
+    if (panel?.expired) return
   }
+  const quiet = mode==='poll' || mode==='restore'
+  refreshing = !quiet
+  slow = false
+  const timer = !state.board && setTimeout(() => { slow = true; draw() }, 4000)
+  if (!quiet && !state.board) draw()
+  const current = (async()=>{
+    let reading
+    try { reading = await tauri.core.invoke('board') }
+    catch (error) { reading = {problem:{ kind:error?.kind ?? 'failed', text:wrong(error) }} }
+    finally { clearTimeout(timer); refreshing=false }
+    if (!panel?.expired) receive(reading,!quiet)
+  })()
+  readingBoard=current
+  try { await current }
+  finally { if (current===readingBoard) readingBoard=undefined }
 }
 
 /** The desktop's side of pairing: every command answers with the whole list. */
@@ -125,7 +156,7 @@ async function leave() {
 // Every frame of the example is another moment: nothing read in one is true in the next.
 function forget() {
   Object.assign(state, { runs: {}, handoffs: {}, shown: new Set() })
-  lastAcceptance.clear()
+  governance?.reset()
 }
 
 async function decide(one, approve) {
@@ -144,7 +175,7 @@ async function decide(one, approve) {
     say(wrong(error))
   }
   state.deciding = ''
-  await refresh()
+  await refresh('write')
 }
 
 async function example() {
@@ -161,33 +192,47 @@ async function example() {
 
 const wrong = error => (error?.kind === 'old' ? words().old : String(error?.text ?? error))
 
-async function loadHandoff(id) {
+async function loadHandoff(id, replace=false) {
   const bucket = state.handoffs
-  const pending = {}
+  const old = bucket[id]
+  if (old?.reading && !replace) return
+  const pending = { ...(old?.text!==undefined ? old : {}), reading:true, problem:undefined }
   bucket[id] = pending
-  draw()
+  if (!replace) draw()
   try {
     const result = await ask('handoff', id)
-    if (bucket[id] === pending) bucket[id] = result
+    if (bucket[id] !== pending || bucket!==state.handoffs) return
+    bucket[id] = result
   } catch (error) {
-    if (bucket[id] === pending) bucket[id] = { problem: wrong(error) }
+    if (bucket[id] !== pending || bucket!==state.handoffs) return
+    bucket[id] = { ...pending, reading:false, problem:wrong(error) }
   }
-  draw()
+  if (state.page===id) draw()
 }
 
 // Read again each time it is opened: whether the record still matches its digest can change.
-async function toggleRun(id, root) {
-  if (state.shown.delete(id)) return draw()
+async function readRun(id, root, key) {
+  const runs = state.runs
+  const pending = runs[key] = {reading:true}
+  try {
+    const result = await ask('evidence', id, root)
+    if (runs[key]===pending) runs[key] = result
+  } catch (error) {
+    if (runs[key]===pending) runs[key] = {problem:wrong(error)}
+  }
+}
+
+async function toggleProof(key, refs, root) {
+  if (state.shown.delete(key)) return draw()
   const task = visible.find(t=>t.key===selected)
   if (!state.demo && !onPhone && task) review.memory().ask(task,'evidence')
-  state.shown.add(id)
+  state.shown.add(key)
+  // One click explains a criterion. Don't start an unbounded number of
+  // subprocesses for long machine-written notes.
+  const first = refs.slice(0,3).map(ref=>readRun(ref.id,root,ref.key))
   draw()
-  try {
-    state.runs[id] = await ask('evidence', id, root)
-  } catch (error) {
-    state.runs[id] = { problem: wrong(error) }
-  }
-  draw()
+  await Promise.all(first)
+  if (first.length && state.shown.has(key)) draw()
 }
 
 // --- drawing -------------------------------------------------------------------------------
@@ -336,49 +381,96 @@ function overview() {
   ]
 }
 
-function runBox(id) {
+function runBox(id, key, tree, root, number) {
   const w = words()
-  const run = state.runs[id]
-  if (!run) return el('div', { class: 'run dim' }, '…')
-  if (run.problem) return el('div', { class: 'run bad' }, run.problem)
+  const run = state.runs[key]
+  const prefix = tr('记录 '+number,'Run '+number)
+  const load = async()=>{
+    const result = readRun(id,root,key)
+    draw()
+    await result
+    draw()
+  }
+  if (!run) return el('div',{class:'run'},button('read-'+key,tr('查看','Read ')+prefix,load))
+  if (run.reading) return el('div', { class:'run dim', role:'status' }, tr('正在读取检查记录…','Reading the run…'))
+  if (run.problem) return el('div', { class:'run', role:'alert' },
+    prefix+' · '+tr('未能读取这次运行，无法核实结果。','Could not verify this run.'),
+    button('retry-'+key,tr('重试','Retry'),async()=>{
+      await refresh('restore')
+      if (state.runs[key]===run) await load()
+    }),
+    el('details',{},el('summary',{},tr('错误详情','Error details')),run.problem))
   const { evidence: made, integrity } = run
-  return el('div', { class: 'run' },
-    el('code', {}, made.command),
-    el('p', { class: 'dim' }, dot(
-      made.timed_out ? w.timedOut : w.exit(made.exit_code), w.took(made.duration_s), clock(made.started),
-      made.head && w.at(made.head.slice(0, 12)), made.dirty && w.dirty)),
-    el('p', { class: integrity.state === 'altered' ? 'bad' : 'dim' }, w.integrity[integrity.state] ?? integrity.state),
-    run.output ? el('pre', { tabindex: '0', 'data-key': `log-${id}` }, run.output) : el('p', { class: 'dim' }, w.noOutput),
-    run.output && !run.output_complete && el('p', { class: 'dim' }, `${w.cut} `, el('code', {}, `harness evidence show ${id} --log`)),
-    el('p', { class: 'id' }, id))
+  const outcome = runOutcome(made,integrity)
+  const heading = {
+    altered:tr('记录已改动，请勿采信','Record changed. Do not rely on it.'),
+    timeout:tr('运行超时','Run timed out'), failed:tr('当时运行失败','Run failed'),
+    passed:tr('当时运行成功','Run succeeded'), unknown:tr('没有明确的运行结果','Run outcome unknown'),
+  }[outcome]
+  const limit = tree==='changed' ? tr('此后代码有变动，需在当前版本重新核对。','Code has changed. Recheck the current version.') :
+    tree==='unknown' ? tr('无法核实是否适用于当前版本。','Could not confirm the revision.') : ''
+  return el('div', { class:'run' },
+    el('strong',{class:outcome==='passed' ? '' : 'bad'},prefix+' · '+heading),
+    txt(' · '+clock(made.started),'dim'),
+    outcome!=='altered' && limit && el('p',{},limit),
+    integrity.state!=='verified' && outcome!=='altered' && el('p',{class:'bad'},w.integrity[integrity.state] || tr('记录完整性未知','Record integrity unknown')),
+    el('details',{'data-key':'raw-'+key},
+      el('summary',{},tr('命令、版本和日志','Command, revision and log')),
+      el('code',{},made.command),
+      el('p',{class:'dim'},dot(made.timed_out ? w.timedOut : w.exit(made.exit_code), w.took(made.duration_s),
+        made.head && w.at(made.head.slice(0,12)), made.dirty && w.dirty)),
+      integrity.state==='verified' && el('p',{class:'dim'},w.integrity.verified),
+      run.output ? el('pre',{tabindex:'0','data-key':'log-'+key},run.output) : el('p',{class:'dim'},w.noOutput),
+      run.output && !run.output_complete && el('p',{class:'dim'},w.cut,' ',el('code',{},'harness evidence show '+id+' --log')),
+      el('p',{class:'id'},id)))
 }
 
-function itemRow(item, tree, root, acts) {
+function itemRow(item, tree, root, acts, label = item.text, taskId = state.page) {
   const w = words()
-  const how = verdict(item, tree)
-  const isRun = item.evidence.startsWith('E-')
-  const isShown = state.shown.has(item.evidence)
-  const run = isRun && button(`run-${item.id}`, isShown ? w.close : w.evidence, () => toggleRun(item.evidence, root), { 'aria-expanded': String(isShown) })
-  return el('li', { class: `item ${how}` },
-    el('span', { class: 'sign', 'aria-hidden': 'true' }, onPhone ? SIGNS[how] : icon(({ pass:'tick',fail:'close',skip:'minus',waived:'minus',stale:'history' })[how] || 'circle',13)),
-    el('div', {},
-      el('span', {}, item.text, el('span', { class: 'how' }, w.verdict[how])),
-      item.status === 'waived' && el('p', { class: 'dim' }, dot(item.why, item.waived_until && w.until(clock(item.waived_until)))),
-      !isRun && item.evidence && el('p', { class: 'dim' }, item.evidence),
+  const how = verdict(item,tree)
+  const ids = evidenceIds(item.evidence)
+  const key = JSON.stringify([root,taskId,item.id,ids])
+  const refs = ids.map(id=>({id,key:JSON.stringify([key,id])}))
+  const shown = state.shown.has(key)
+  const note = ids.length===1 && item.evidence===ids[0] ? '' : (item.evidence || '')
+  const explanation = ids.reduce((text,id,i)=>text.replaceAll(id,tr('记录 ','Run ')+(i+1)),note)
+  const actions = acts?.buttons || []
+  const review = actions.length>0 && how==='stale'
+  const hasProof = ids.length>0 || Boolean(note) || review
+  const caption = shown ? tr('收起依据','Hide evidence') :
+    ids.length ? tr('查看依据 · '+ids.length+' 次运行','View evidence · '+ids.length+(ids.length===1?' run':' runs')) :
+    note ? tr('查看核对说明','View review note') : tr('人工复核','Manual review')
+  const buttons = [
+    hasProof && button('run-'+item.id,caption,()=>toggleProof(key,refs,root),
+      {'aria-expanded':String(shown),'aria-label':caption+' · '+label}),
+    ...(!review ? actions : []),
+  ].filter(Boolean)
+  return el('li',{class:'item '+how},
+    el('span',{class:'sign','aria-hidden':'true'},onPhone ? SIGNS[how] : icon(({pass:'tick',fail:'close',skip:'minus',waived:'minus',stale:'history'})[how] || 'circle',13)),
+    el('div',{},
+      el('span',{title:label!==item.text ? item.text : undefined},label,el('span',{class:'how'},w.verdict[how])),
+      item.status==='waived' && el('p',{class:'dim'},dot(item.why,item.waived_until && w.until(clock(item.waived_until)))),
       acts?.notes),
-    acts?.buttons.length ? el('div', { class: 'itemactions' }, run, acts.buttons) : run,
-    isRun && isShown && runBox(item.evidence))
+    buttons.length>0 && el('div',{class:'itemactions'},buttons),
+    shown && explanation && el('p',{class:'run-note'},explanation),
+    shown && refs.map(({id,key},i)=>runBox(id,key,tree,root,i+1)),
+    shown && review && el('details',{class:'manual-review','data-key':'manual-'+item.id},
+      el('summary',{},tr('人工复核','Manual review')),
+      el('p',{class:'dim'},tr('请核对当前版本。旧记录只说明当时的情况。','Check this version before signing off. Prior runs describe earlier work.')),
+      el('div',{class:'itemactions'},actions)))
 }
 
 function handoffBox(id) {
   const w = words()
   const got = state.handoffs[id]
   if (!got || (!got.problem && got.text === undefined)) return el('p', { class: 'dim' }, tr('正在读取交接记录…', 'Reading handoff…'))
-  if (got.problem) return el('p', { class: 'bad' }, got.problem)
+  if (got.problem && got.text === undefined) return el('p', { class: 'bad' }, got.problem)
   if (!got.text) return el('p', { class: 'dim' }, w.noHandoff)
   const last = got.checkpoints?.at(-1) ?? ''
   const [at, ...note] = last.split(' ')
   return [
+    got.problem && el('p',{class:'revision-hint',role:'alert'},tr('更新失败，保留上次记录。','Refresh failed. Showing the last record.'),
+      button('retry-notes',tr('重试','Retry'),() => loadHandoff(id))),
     last && el('blockquote', {}, note.join(' '), el('footer', { class: 'dim' }, Number.isNaN(Date.parse(at)) ? at : clock(at))),
     el('details', { 'data-key': 'handoff' }, el('summary', {}, w.whole), el('pre', { tabindex: '0', 'data-key': 'handoff-text' }, got.text)),
   ]
@@ -538,6 +630,7 @@ const txt = (value, cls = '') => el('span', { class: cls }, value)
 const cut = value => el('span', { class: 'cut', title: value }, value)
 const tool = (key, glyph, label, action, props = {}) => button(key, icon(glyph), action, { class: 'tool', title: label, 'aria-label': label, ...props })
 const captions = () => ({
+  governance: tr('任务治理','Task governance'),
   bulletins:tr('黑板','Blackboard'), initiative:tr('项目','Projects'), shared:tr('团队协作','Shared work'), team: tr('团队设置','Team settings'), impact: tr('效能复盘','Impact'), all: tr('进展', 'Progress'), waiting: tr('工作台', 'Workbench'), open: tr('进行中', 'In progress'),
   closed: tr('最近结束', 'Recently closed'), asks: tr('等待回复', 'Waiting on others'), project,
   blocked: tr('受阻任务', 'Blocked'), request: tr('审批请求', 'Approvals'), ask: tr('等待回复', 'Waiting on others'),
@@ -549,6 +642,7 @@ let showResults=false
 let picked = new Map(), onlyLate = false, batch = null
 function resetDesk() {
   raw=false; teamFilter=''
+  governance?.cancel()
   review?.reset()
   picked.clear()
   onlyLate = false
@@ -563,6 +657,7 @@ function select(name, folder = '') {
   state.page = null
   if (!state.demo) collaboration?.reload()
   if (name === 'impact') return loadImpact(period)
+  if (name === 'governance') return governance.reload()
   draw()
 }
 function choose(key, reveal = true) {
@@ -577,6 +672,7 @@ function choose(key, reveal = true) {
   draw()
   if (reveal) document.querySelector('.ticket[aria-current]')?.scrollIntoView({ block: 'nearest' })
 }
+const syncTime = () => tr('已同步 ', 'Synced ') + new Date(state.readAt).toLocaleTimeString(state.lang, { hour:'2-digit', minute:'2-digit', hour12:false })
 function sidebar(data) {
   const c = captions()
   const navigate = (key, glyph, amount) => button('nav-' + key,
@@ -592,7 +688,7 @@ function sidebar(data) {
   }
   const name = data?.engineer.name || tr('本机', 'Local')
   const status = state.demo ? tr('示例模式', 'Example') : state.problem ? tr('读取失败', 'Read failed') :
-    refreshing || !data ? tr('正在读取', 'Reading') : tr('已同步 ', 'Synced ') + new Date(state.readAt).toLocaleTimeString(state.lang, { hour:'2-digit', minute:'2-digit', hour12:false })
+    !data ? tr('正在读取', 'Reading') : syncTime()
   return [
     el('div', { class: 'brand' }, el('img', { src:'mark.svg', width:32, height:32, alt:'' }), 'Harness',
       small.matches && tool('close-menu','close',tr('收起导航','Close navigation'), () => { drawer = false; draw() })),
@@ -602,7 +698,8 @@ function sidebar(data) {
         navigate('open','circle'), navigate('asks','ask',data?.asks.length), navigate('closed','done')
       ] : [
         navigate('waiting','inbox',data && desktopRows('attention').length),
-        navigate('all','layers'), tauri && navigate('bulletins','list'), tauri && navigate('team','team'), tauri && navigate('impact','chart')
+        navigate('all','layers'), tauri && navigate('bulletins','list'), tauri && navigate('team','team'), tauri && navigate('impact','chart'),
+        governance && navigate('governance','history')
       ]),
       projects.size > 0 && el('section', { class:'projects' }, el('h2', {},tr('项目','Projects')),
         [...projects].sort((a,b) => b[1]-a[1]).map(([name, total]) =>
@@ -871,9 +968,7 @@ function parts(label, glyph, value) {
 function inspected(task) {
   if (task.acceptance.tree !== 'deferred') return task
   const got = state.handoffs[task.id]
-  if (got?.acceptance) return { ...task, acceptance:got.acceptance }
-  const kept = !state.demo && !got?.problem && got?.text === undefined && lastAcceptance.get(task.id)
-  return kept ? { ...task, acceptance:kept, rereading:true } : task
+  return got?.acceptance ? { ...task, acceptance:got.acceptance, rereading:Boolean(got.reading), refreshFailed:Boolean(got.problem) } : task
 }
 function acceptance(task) {
   const w = words()
@@ -885,19 +980,51 @@ function acceptance(task) {
     el('div',{class:'issue'},el('p',{},got.problem || tr('没有取得验收记录','No checks received')),
       button('retry-check',tr('重试','Retry'),() => loadHandoff(task.id))) :
     el('div',{class:'pending'},txt('','spinner'),tr('正在核对工作区…','Checking working tree…'))
-  const {passed,total} = counts(task)
-  const own = sorted(items.filter(item => item.source !== 'generic'))
-  const generic = sorted(items.filter(item => item.source === 'generic'))
-  const list = entries => el('ul',{class:'items'},entries.map(item => itemRow(item,tree,task.root,accepting?.item(task,item))))
+  const own = sorted(items.filter(item => item.source !== 'generic' && item.source !== 'project'))
+  const generic = items.filter(item => item.source === 'generic' || item.source === 'project')
+  const row = (item,label) => itemRow(item,tree,task.root,accepting?.item(task,item),label,task.id)
+  const list = entries => el('ul',{class:'items'},entries.map(item => row(item)))
+  const names = {
+    verify:tr('项目验证','Project verification'), committed:tr('改动已提交','Committed changes'),
+    pushed:tr('远程分支包含当前提交','Remote branch contains commit'), untouched:tr('未改动的仓库','Unchanged repositories'),
+  }
+  const summary = n => n ? txt(tr(' · '+n+' 项未通过',' · '+n+' failed'),'bad') : null
+  const groupStatus = group => {
+    if (group.failed) return summary(group.failed)
+    const statuses = new Set(group.rows.map(({item})=>verdict(item,tree)))
+    if (statuses.size===1) return txt(' · '+w.verdict[[...statuses][0]],'dim')
+  }
+  const standards = () => el('ul',{class:'items'},repositoryChecks(generic).map(group=>{
+    if (group.item) return row(group.item)
+    return el('li',{class:'repo-rule'},el('details',{'data-key':'repos-'+group.rule},
+      el('summary',{},names[group.rule],tr(' · '+group.rows.length+' 个仓库',' · '+group.rows.length+' repositories'),groupStatus(group)),
+      el('ul',{class:'items'},group.rows.map(({item,path})=>row(item,path || tr('主仓库','Root repository'))))))
+  }))
+  const progress = entries => {
+    const total=entries.filter(i=>i.status!=='skip').length
+    const passed=entries.filter(i=>verdict(i,tree)==='pass').length
+    const stale=entries.filter(i=>verdict(i,tree)==='stale').length
+    return {passed,total,stale}
+  }
+  const {passed,total,stale} = progress(own.length ? own : generic)
+  const standard = progress(generic)
+  const failed = generic.filter(i=>verdict(i,tree)==='fail').length
+  const groupTitle=generic.some(i=>i.source==='project') ? tr('项目与通用检查','Project and standard checks') : w.standard
+  const title = own.length ? tr('任务验收','Task checks') : groupTitle
   return [
+    got?.problem && el('p',{class:'revision-hint',role:'alert'},tr('更新失败，保留上次记录。','Refresh failed. Showing the last record.'),
+      button('retry-check',tr('重试','Retry'),() => loadHandoff(task.id))),
     total > 0 && el('div',{class:'ratio'},
-      el('div',{},el('strong',{},tr('验收进度','Checks passed')),txt(passed + ' / ' + total)),
-      el('div',{class:'track'},items.filter(i=>i.status !== 'skip').map(i => el('i',{class:verdict(i,tree),title:i.text})))),
-    task.state !== 'integrated' && ['changed','unknown'].includes(tree) && el('p',{class:'issue'},stands(task)),
+      el('div',{},el('strong',{},title),txt(stale===total
+        ? tr(total+' 项需复核',total+' to recheck') : passed + ' / ' + total)),
+      el('progress',{value:passed,max:total,'aria-label':title})),
+    task.state !== 'integrated' && ['changed','unknown'].includes(tree) &&
+      el('p',{class:'revision-hint'},w.standing[tree](),tree==='changed' &&
+        tr('。先运行检查，再复核需要人工判断的项。','. Run checks, then review manual items.')),
     !items.length && el('p',{class:'dim'},task.state === 'integrated' ? tr('没有本地验收记录','No local checks recorded') : tr('还没有验收项','No checks recorded')),
     own.length > 0 && list(own),
-    generic.length > 0 && el('details',{'data-key':'standard',open:!own.length || generic.some(isOpen)},
-      el('summary',{},w.standard,' · ',generic.filter(i=>verdict(i,tree)==='pass').length,'/',generic.length),list(generic)),
+    generic.length>0 && (own.length ? el('details',{'data-key':'standard',class:'standard-checks'},
+      el('summary',{},groupTitle,' · ',standard.total, tr(' 项',' checks'),summary(failed)),standards()) : standards()),
   ]
 }
 function taskSummary(task) {
@@ -914,13 +1041,20 @@ function taskBody(task) {
     !task.closed && task.previous_block && task.block_revision && !state.demo && button('check-again',
       task.next_action==='check'?tr('检查并继续','Check and continue'):tr('检查原因','Check blockers'),
       ()=>continueSelected(task),{disabled:refreshing||!!state.problem||!!batch?.running}),
-    !task.closed && task.next_action && receipt(task,{status:task.next_action}),
+    !task.closed && task.next_action &&
+      !(task.next_action==='human' && blocked?.need) && receipt(task,{status:task.next_action}),
     task.last_attempt && el('details',{'data-key':'last-run'},el('summary',{},tr('上次处理结果','Previous result'),' · ',clock(task.last_attempt.at)),receipt(task,task.last_attempt)),
-    blocked && el('div',{class:'issue'},fields([[w.needs,task.next_action==='approval' ? '' : blocked.need],[w.reason,blocked.reason],[w.recommends,blocked.recommend]])),
+    blocked && el('section',{class:'decision-note'},
+      task.next_action!=='approval' && blocked.need && el('p',{},el('strong',{},w.needs),'　',blocked.need),
+      (blocked.reason || blocked.recommend) && el('details',{'data-key':'block-context',open:!blocked.need},
+        el('summary',{},tr('上次受阻原因与建议','Previous blocker and recommendation')),
+        fields([[w.reason,blocked.reason],[w.recommends,blocked.recommend]]))),
     !state.demo && collaboration?.controls(task,state.handoffs[task.id]),
-    task.goal && el('p',{class:'goal'},task.goal),
-    task.state === 'integrated' ? taskSummary(task) : task.summary && el('p',{class:'goal'},task.summary),
-    el('details',{'data-key':'workspace-details',open:!!state.demo || review.memory().prefer(task)==='evidence'},
+    task.state==='integrated' ? taskSummary(task) :
+      (task.goal || task.summary) && el('details',{'data-key':'task-goal'},
+        el('summary',{},tr('目标与说明','Goal and context')),
+        [...new Set([task.goal,task.summary].filter(Boolean))].map(value=>el('p',{class:'goal'},value))),
+    el('details',{'data-key':'workspace-details',open:!!state.demo},
       el('summary',{},tr('执行环境与优先级','Execution and priority')),
       !state.demo && !state.problem && orca?.controls(task),
       el('div',{class:'properties'},
@@ -957,8 +1091,10 @@ function backToList() {
   draw()
   document.querySelector('.ticket[aria-current]')?.focus()
 }
-function openTask(id) {
+function openTask(id, captured=false) {
+  const fromWorkbench = section==='waiting'
   resetDesk()
+  if (fromWorkbench && captured && board()?.open.some(t=>t.id===id && t.attention?.personal)) section='waiting'
   if (board()?.closed.some(t=>t.id===id)) section='closed'
   if (id) selected = (board()?.closed.some(t=>t.id === id) ? 'closed' : board()?.open.find(t=>t.id === id)?.blocked ? 'blocked' : 'open') + ':' + id
   state.page = null
@@ -993,7 +1129,7 @@ function inspector(row) {
           try { await navigator.clipboard.writeText(id); say(tr('编号已复制','ID copied')) } catch { say(id) }
         },{class:'copy-id',title:tr('复制编号','Copy ID')})),
       el('h1',{},row.title || row.what),
-      isTask && !state.demo && review.lead(row),
+      isTask && !state.demo && review.lead(row,tab==='notes' ? state.handoffs[row.id]?.checkpoints?.at(-1) : null),
       (isTask || row.kind==='shared') && !state.demo && review.questions(row,state.handoffs[row.id]),
       row.kind==='initiative' ? review.overview(row) : row.kind==='shared' ? collaboration.detail(row) : isTask ? taskBody(row) : requestBody(row))),
     isTask && tab === 'checks' && accepting?.bar(inspected(row)),
@@ -1021,6 +1157,8 @@ function paintDesk(view) {
   const railTop = bar.querySelector('.side-scroll')?.scrollTop || 0
   const feed = view.querySelector('.feed')
   const paper = view.querySelector('.paper, .impact-page')
+  const feedTop = feed?.scrollTop
+  const paperTop = paper?.scrollTop
   const previous = selected
   const source = state.demo ? section : section==='waiting'?'attention': ['all','project'].includes(section)?'tracking':section
   visible = state.demo ? queue(data,source,project,query,order) : desktopRows(source,{project,query,order,raw,selected,filter:teamFilter})
@@ -1040,13 +1178,15 @@ function paintDesk(view) {
   }
   if (!row && data && !showResults) { selected = ''; expanded = narrowDetail = false }
   const phone = state.page === PHONES
-  const dashboard = ['team','bulletins','impact'].includes(section) && !phone
+  const dashboard = ['team','bulletins','impact','governance'].includes(section) && !phone
   const single = dashboard || phone || !data || (state.demo && !queue(data,'all','','','default').length)
   const detailMode = narrow.matches ? narrowDetail : expanded
   document.body.className = ['desktop',drawer && 'drawer',!single && detailMode && 'reading',single && 'single'].filter(Boolean).join(' ')
   bar.replaceChildren(...drawn(sidebar(data)))
   bar.querySelector('.side-scroll').scrollTop = railTop
-  const full = dashboard ? (section === 'impact' ? impactPage() : collaboration.page(section==='bulletins')) : phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) : single ? landing() : null
+  const full = phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) :
+    section === 'governance' ? governance.page() : section === 'impact' ? impactPage() :
+    dashboard ? collaboration.page(section==='bulletins') : single ? landing() : null
   view.replaceChildren(...drawn([
     drawer && small.matches && button('dismiss','',()=>{drawer=false;draw()},{class:'scrim','aria-label':words().back}),
     state.demo && guide(),
@@ -1054,9 +1194,9 @@ function paintDesk(view) {
     full || [queuePane(),showResults && batch ? resultPane() : inspector(row)],
   ]))
   const list = view.querySelector('.feed')
-  if (list && feed?.dataset.scope===list.dataset.scope) list.scrollTop=feed.scrollTop
+  if (list && feed?.dataset.scope===list.dataset.scope) list.scrollTop=feedTop
   const next = view.querySelector('.paper, .impact-page')
-  if (next && paper?.dataset.row===next.dataset.row) next.scrollTop=paper.scrollTop
+  if (next && paper?.dataset.row===next.dataset.row) next.scrollTop=paperTop
   const active = !showResults && !single && row && ['open','closed','blocked'].includes(row.kind) && (!narrow.matches || narrowDetail) ? row.id : null
   if (!phone) state.page = active
   clearTimeout(pendingRead)
@@ -1090,7 +1230,7 @@ function handleKey(event) {
     return
   }
   if (event.isComposing) return
-  if (['team','bulletins','impact'].includes(section) && state.page !== PHONES && !drawer) {
+  if (['team','bulletins','impact','governance'].includes(section) && state.page !== PHONES && !drawer) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==='k') {
       event.preventDefault(); select('all'); document.getElementById('lookup')?.select(); return
     }
@@ -1133,6 +1273,8 @@ function handleKey(event) {
 function draw() {
   if (composing || panel?.expired) return
   const w = words()
+  const paper = document.querySelector('.paper')
+  const scroll = paper?.scrollTop
   const held = document.activeElement?.dataset?.key
   const caret = document.activeElement?.selectionStart
   // What the person unfolded and scrolled to, on this page only.
@@ -1168,6 +1310,10 @@ function draw() {
     if (open !== undefined) node.open = open
     node.scrollTop = top
   }
+  // Restore the scroll offset after details expand, not while the page
+  // is still shorter than it was when the user scrolled.
+  const nextPaper = view.querySelector('.paper')
+  if (paper && nextPaper && nextPaper.dataset.row === paper.dataset.row) nextPaper.scrollTop = scroll
   // A redraw must not take the keyboard away from the person.
   if (held) find(held)?.focus({ preventScroll: true })
   if (typeof caret === 'number') find(held)?.setSelectionRange?.(caret, caret)
@@ -1183,17 +1329,19 @@ const accepting = !onPhone ? (await import('./accept.js')).acceptPanel({
   review:id=>{select('waiting');choose('request:'+id)},
   settled:async(id,closed)=>{
     const said = document.getElementById('said').textContent
-    while (refreshing) await new Promise(resolve=>setTimeout(resolve,50))
-    await refresh()
-    const got = state.handoffs[id]
-    if (got?.acceptance) lastAcceptance.set(id, got.acceptance)
-    delete state.handoffs[id]
+    await refresh('write')
     if (closed && state.board?.closed.some(t=>t.id===id)) openTask(id)
     draw()
     if (said) say(said)
   },
 }) : null
 const attention = !onPhone ? await import('./attention.js') : null
+const governance = tauri && !onPhone ? (await import('./governance.js')).governDesk({
+  el,button,tr,draw,wrong,refresh,board,openTask,clock,
+  live:()=>!state.demo && !panel?.expired, stale:()=>!board() || !!state.problem,
+  invoke:input=>tauri.core.invoke('govern',{input}),
+  menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
+}) : null
 const collaboration = tauri && !onPhone ? (await import('./team.js')).teamDesk({
   el,button,tr,draw,say,wrong,refresh,board,openTask,select,live:()=>!state.demo && !panel?.expired,
   invoke:(cmd,args)=>tauri.core.invoke(cmd,args),
@@ -1201,6 +1349,13 @@ const collaboration = tauri && !onPhone ? (await import('./team.js')).teamDesk({
 }) : null
 const review = !onPhone ? (await import('./review.js')).reviewDesk({
   el,button,tr,draw,board,openTask,select,clock,storage,
+  showChecks:()=>{
+    tab='checks'
+    draw()
+    const target=document.querySelector('[data-key="tab-checks"]')
+    target?.focus({preventScroll:true})
+    target?.scrollIntoView({block:'start'})
+  },
   inspect:(row,branch)=>{
     if (!row) return collaboration.capture(branch)()
     resetDesk(); raw=true; choose(row.key)
@@ -1238,7 +1393,7 @@ if (tauri) {
     collaboration.reload()
     setInterval(()=>{
       if (document.hidden || state.demo || panel?.expired) return
-      if (panel) refresh()
+      if (panel && !accepting?.busy() && !collaboration.active() && !state.deciding) refresh('poll')
       collaboration.reload()
     },30000)
   }
@@ -1247,7 +1402,7 @@ if (tauri) {
   setInterval(() => {
     if (panel?.expired) return
     if (state.page === PHONES) phones() // A code runs out by itself.
-    else if (getSelection().isCollapsed) draw()
+    else if (!panel && !state.page && getSelection().isCollapsed) draw()
   }, 60_000)
 } else {
   await example()

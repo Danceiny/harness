@@ -42,7 +42,7 @@
 
 | 时机 | 做什么 | 需要什么证明 |
 |---|---|---|
-| 命令执行后 | 把后台进程、容器和工作树登记到手头任务 | 进程带有本会话的编号，或 `docker run -d` 打印了容器 id，或 compose 在命令所在目录列出该容器且它在会话开始后创建，或工作树由本会话创建 |
+| 命令执行后 | 把后台进程、容器和工作树登记到手头任务 | 进程带有本会话的编号，或 `docker run -d` 打印了容器 id，或 compose 在命令所在目录列出该容器且它在人最近一条消息之后创建，或工作树由本会话创建 |
 | 会话结束 | 在后台归还 hook 登记的东西 | 租约写明属于本会话 |
 | 会话崩溃 | 任何会话的下一次 hook 负责归还 | Agent 进程已经不在 |
 | 过期或任务已关闭 | 手工登记的也归还，路径和带清理命令的除外 | 租约本身 |
@@ -85,7 +85,8 @@
 | 删除和发信号的安全限制 | [leases.rs](../../rust/src/leases.rs) | `may_delete`、`stop_process`、`never_signalled`、`release_worktree` |
 | 进程祖先关系 | [lineage.rs](../../rust/src/lineage.rs) | `ancestors`、`proc_stat`、`alive` |
 | 拦住任务关闭的检查项 | [tasks.rs](../../rust/src/tasks.rs) | `held_for`、`forget_gone` |
-| 命令 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`、`would_release`、`stale_sessions` |
+| 命令 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`、`would_release` |
+| 原文已不在的会话记录 | [sessions/mod.rs](../../rust/src/sessions/mod.rs) | `stale` |
 | 进程用了多少、归还了多少 | [footprint.rs](../../rust/src/footprint.rs) | `Meter`、`Reading`、`Tally`、`once` |
 | 点名没有租约覆盖的东西 | [gates.rs](../../rust/src/commands/gates.rs) | `unleased_worktrees`、`standing_checkout`、`say_unleased` |
 | 命令执行后、停止时和会话结束时 | [hooks.rs](../../rust/src/hooks.rs) | `note_started`、`note_left`、`session_end` |

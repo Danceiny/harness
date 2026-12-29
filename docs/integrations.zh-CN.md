@@ -34,6 +34,8 @@ harness integrate --remove     # take it all back out
 
 **每个操作系统用户一位工程师**无需任何设置即可工作：hook 不指定工程师主目录，因此 hook 属于启动 Agent 工具的环境中 `HARNESS_HOME` 指向的那位，未设置时属于 `~/.harness`。同一操作系统用户下的第二位工程师需要在启动其 Agent 工具的环境中设置 `HARNESS_HOME`；hook 从那里继承。当使用的主目录不是 `~/.harness` 时，`harness setup` 和 `harness integrate` 会说明这一点。
 
+**工具在装 harness 之前做过的事。** 有十个工具留着 harness 能收进来的会话。是哪些、各自验证到什么程度，另有一页：[过去的会话](sessions.zh-CN.md#每个工具验证到什么程度)。
+
 **doctor 的视角。** 只有工具自己的部件存在时（Claude Code 和 Codex 是 hook；仅有共享 `AGENTS.md` 块什么也没接入），该工具才算在该范围接入。缺少部件的接线会被报告为不完整并点名缺什么；harness 无法读取的文件是单独的警告。
 
 Codex 和 Claude Code 可参阅[共用一份任务计划](planning.zh-CN.md)。原生展示和独立复核的效果需在钩子测试之外单独验证。

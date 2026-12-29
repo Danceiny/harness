@@ -10,7 +10,6 @@ All notable changes to this project are recorded here. The format follows
 - **Accept and close a task from the desktop checklist (Refs #552).** <!-- desktop feature accept-and-close -->
   Confirm or waive items, run the checks, update the handoff and close the task once every check holds.
 - **Desktop checks GitHub before closing linked tasks.** A merged pull request and completed issue can now be reconciled with local acceptance. <!-- desktop fix sync-closed-tasks -->
-- **Acceptance checks make fewer Git calls.** This reduces timeouts on busy Macs. <!-- cli fix acceptance-git-calls -->
 - **The testing playbook names the empty result read as proof of absence.** Four times in one night a
   probe that could not have matched was read as nothing to find: `grep -c '^not ok'` against a CI log
   whose every line carries a timestamp (0 hits, while the failure sat at line 409, which produced a

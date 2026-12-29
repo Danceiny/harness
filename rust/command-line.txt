@@ -56,6 +56,7 @@ decision record	--action --command --evidence --exit --note --verdict
 decision resolve	--note --verdict
 decision show	
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
+desktop-team	--foreground
 doctor	
 dod	
 dod add	--check --from --on --signer --task --when -t

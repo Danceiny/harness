@@ -17,6 +17,7 @@ use crate::tasks::{self, Item, Task, BUILTIN_ITEMS};
 use crate::util::{self, HarnessError, Moment, Result};
 
 pub(crate) mod accept;
+mod attention;
 pub mod impact;
 pub(crate) mod resume;
 
@@ -91,7 +92,16 @@ pub fn board_view(overview: bool) -> Result<Value> {
     let mut projects = std::collections::HashMap::new();
     let mut previous = std::collections::HashMap::new();
     let mut receipts = std::collections::HashMap::new();
+    let mut interests = std::collections::HashMap::<String, Vec<&str>>::new();
     if overview {
+        for question in crate::inbox::recent_questions() {
+            if let Some(topic) = attention::topic(&question.text) {
+                let entry = interests.entry(question.task).or_default();
+                if entry.len() < 8 {
+                    entry.push(topic);
+                }
+            }
+        }
         for event in crate::journal::tail(usize::MAX, &["task.new", "task.state", "desktop.result"], "") {
             if let Some(id) = event["task"].as_str() {
                 if event["kind"] == "desktop.result" {
@@ -117,6 +127,19 @@ pub fn board_view(overview: bool) -> Result<Value> {
             row["project_name"] = json!(name);
         }
         if overview {
+            let path = crate::paths::home().join("desktop-focus").join(format!("{}.json", task.id));
+            row["interests"] = json!(interests.get(&task.id));
+            row["layer"] = json!(task.layer);
+            row["escalation"] = json!(task.escalation);
+            if !task.id.contains(['/', '\\']) {
+                if let Ok(Some(focus)) = crate::util::read_json(&path) {
+                    row["attention"] = focus;
+                }
+            }
+            if let Some(parent) = &task.parent {
+                row["parent"] = json!(parent);
+                row["lineage_kind"] = json!(task.lineage_kind);
+            }
             resume::describe(task, &mut row, previous.get(&task.id), &unanswered, &waiting);
             if let Some(receipt) = receipts.get(&task.id) {
                 row["last_attempt"] = receipt.clone();
@@ -149,13 +172,35 @@ pub fn handoff(task: &Task) -> Result<Value> {
         .iter()
         .map(|line| line.trim_start_matches("- ").to_string())
         .collect();
-    Ok(json!({
+    let mut doc = json!({
         "schema": HANDOFF,
         "task": task.id,
         "path": path.to_string_lossy(),
         "checkpoints": notes,
         "text": text,
-    }))
+    });
+    if std::env::var("HARNESS_DESKTOP_VIEW").as_deref() == Ok("detail") {
+        doc["compact"] = compact(task, &text);
+    }
+    Ok(doc)
+}
+
+/// A read-only projection of the same durable handoff used by session resume.
+/// Do not truncate IDs or substitute the currently focused task for this one.
+fn compact(task: &Task, text: &str) -> Value {
+    let excerpt = |heading| handoff::section_excerpt_text(text, heading);
+    let latest = handoff::log_entries(text).pop();
+    let open: Vec<_> = task.dod.iter().filter(|item| item.status == "open")
+        .map(|item| json!({"id":item.id, "text":item.text})).collect();
+    json!({
+        "next": handoff::next_step_text(text),
+        "current": excerpt("## Current state"),
+        "decisions": excerpt("## Decisions"),
+        "references": excerpt("## References"),
+        "checkpoint": latest.as_deref().map(|value| value.trim_start_matches("- ")),
+        "plan": crate::plan::hint(task),
+        "open": open,
+    })
 }
 
 /// What waits for the human, one entry per question: a request, with the ids of those that ask the same in

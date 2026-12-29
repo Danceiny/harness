@@ -415,22 +415,19 @@ function trouble() {
   if (panel) {
     const install = kind === 'missing' || kind === 'old'
     const heading = {
-      missing: tr('先安装 Harness Desktop','Install Harness Desktop first'),
-      old: tr('请更新 Harness Desktop','Update Harness Desktop'),
+      missing: tr('先安装 Harness CLI','Install Harness CLI first'),
+      old: tr('请更新 Harness CLI','Update Harness CLI'),
     }[kind] ?? tr('无法读取工作区','Could not load workspace')
     const how = {
       host: tr('请在 Orca 中打开 Harness 面板。','Open the Harness panel in Orca.'),
       workspace: tr('请先在 Orca 中打开工作区，然后刷新。','Open a workspace in Orca, then refresh.'),
-      missing: tr('复制下方地址，在 Mac 上下载对应芯片的安装包。将 Harness 拖入「应用程序」并打开。','Copy the address below to download the disk image for your Mac. Drag Harness to Applications and open it.'),
-      old: tr('当前版本不支持此面板。请退出 Harness，下载新版并替换原应用，然后重新打开。','This version does not support the panel. Quit Harness, replace it with the new download, then reopen it.'),
-    }[kind] ?? tr('请确认 Harness Desktop 可以正常打开，然后刷新。','Check that Harness Desktop opens, then refresh.')
+      missing: tr('在本机工作区打开 Harness Tools，选择 Install workbench CLI。安装后回到这里刷新。',
+        'In a local workspace, open Harness Tools and choose Install workbench CLI. Then refresh this panel.'),
+      old: tr('请在本机工作区打开 Harness Tools，选择 Install workbench CLI，再回到这里刷新。','In a local workspace, open Harness Tools and choose Install workbench CLI. Then refresh.'),
+    }[kind] ?? tr('请在 Harness Tools 检查 CLI 安装后重试。','Check the CLI installation in Harness Tools and try again.')
     return el('article', { class:'card', role:'alert' },
       el('h3', {}, heading),
       el('p', {}, how),
-      install && el('textarea', { class:'release-url', readonly:true, rows:3, spellcheck:'false',
-        'aria-label':tr('下载地址','Download address'), onclick:event=>event.currentTarget.select() },
-        'https://github.com/Danceiny/harness/releases/tag/desktop-v0.0.1'),
-      el('p', {}, tr('也可切换到 Harness Tools 面板。','You can also switch to the Harness Tools panel.')),
       !install && text && !['host','workspace'].includes(kind) && el('details', {}, el('summary', {}, tr('技术详情','Technical details')), el('pre', {}, text)))
   }
   if (!onPhone && /board did not answer/.test(text)) return el('article', { class: 'card bad', role: 'alert' },
@@ -613,7 +610,7 @@ function sidebar(data) {
     el('div', { class:'side-end' },
       state.demo ? tauri && button('leave',[icon('back'),words().leave], () => { state.demo = null; forget(); select('waiting') }) :
         [!panel && button('example',[icon('demo'),words().example],example),
-         tauri && button('phones',[icon('phone'),words().phones.title], () => { drawer = false; expanded = false; go(PHONES) },
+         tauri && !panel && button('phones',[icon('phone'),words().phones.title], () => { drawer = false; expanded = false; go(PHONES) },
            { 'aria-current': state.page === PHONES ? 'page' : undefined })],
       button('language',[icon('language'), words().language],switchLanguage)),
     el('div', { class:'identity' }, txt([...name][0].toUpperCase(), 'avatar'),
@@ -1147,7 +1144,7 @@ function draw() {
       !onPhone && exampleButton(),
       state.demo && tauri && button('leave', w.leave, () => { state.demo = null; forget(); state.page = null; draw() }),
       tauri && !state.demo && button('refresh', w.refresh, refresh),
-      tauri && !state.demo && !onPhone && state.page !== PHONES && button('phones', w.phones.open, () => go(PHONES)),
+      tauri && !panel && !state.demo && !onPhone && state.page !== PHONES && button('phones', w.phones.open, () => go(PHONES)),
       !onPhone && languageButton()]))
     view.replaceChildren(...drawn([
       state.demo && guide(),

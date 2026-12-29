@@ -30,12 +30,6 @@ html.dark { color-scheme:dark; }
 .desktop.switched #bar { display:none; }
 .desktop .landing section { min-width:0; overflow-wrap:anywhere; }
 .desktop .landing pre { white-space:pre-wrap; }
-.desktop .release-url {
-  display:block; box-sizing:border-box; width:100%; padding:8px 10px; resize:none;
-  font:12px/1.5 var(--orca-font-mono,monospace); color:var(--text); background:var(--ground);
-  border:1px solid var(--line); border-radius:7px; overflow-wrap:anywhere; user-select:all;
-}
-
 @media (max-width:460px) {
   .desktop .qhead { padding:0 10px; gap:6px; min-height:48px; }
   .desktop .lookup { margin:0 10px 10px; }

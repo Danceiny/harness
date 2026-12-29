@@ -52,7 +52,7 @@ fn the_desktop_app_reads_the_schemas_the_binary_writes() {
     let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
     let (reader, demo) = (
         read("apps/desktop/src/harness.rs"),
-        read("apps/desktop/ui/demo.json"),
+        read("apps/workbench/demo.json"),
     );
     let snapshot = read("rust/src/snapshot.rs");
     for schema in [

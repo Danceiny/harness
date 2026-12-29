@@ -25,9 +25,9 @@ All notable changes to this project are recorded here. The format follows
     on `main` and on every branch taken from it.
 - **Install Harness Desktop v0.0.1 on Mac.** <!-- desktop feature desktop-release-channel -->
   Apple silicon and Intel disk images include the CLI and ship with SHA-256 checksums. Desktop has its own version.
-- **Use the desktop workbench in Orca.** <!-- desktop feature orca-desk -->
+- **Use the standalone workbench in Orca.** <!-- desktop feature orca-desk -->
   Open Harness to see what needs you, expand project progress, inspect evidence and work with your team.
-  Setup and terminal actions remain available under Harness Tools.
+  The plugin talks directly to the CLI. Harness Tools can install a private CLI without changing global settings.
 - **`make verify`'s `fmt` part was red on `main`**, naming `rust/tests/distribution.rs`, which is not
   in `scripts/fmt-debt.txt` and had 44 lines of differences. It is formatted now, with the one
   command the part's own message prescribes.

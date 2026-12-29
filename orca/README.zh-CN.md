@@ -6,18 +6,21 @@
 
 ## 在侧边栏打开工作台
 
-1. 在运行 Orca 的 Mac 上[安装 Harness Desktop v0.0.1](../docs/desktop.zh-CN.md#在-mac-上安装)，保留在「应用程序」中。Linux 主机需将同版的桌面程序安装到 `~/.local/bin/harness-desktop`。
-2. 从这版源码的仓库根目录运行下列命令，检查插件权限后按 Orca 提示确认安装。社区版与 CLI 一起发布，旧版只有终端工具。
+Orca 插件独立运行，只需本机 Harness CLI。Mac 和 Linux 都可以使用。安装插件后，打开本机工作区，在侧边栏选 **Harness**。
+
+1. 如果缺少 CLI 或现有版本没有团队命令，选 **Harness Tools → Install workbench CLI**。确认后会用 Git 和 Rust 从固定的源码版本构建，只安装到 `~/.local/share/harness/orca/bin`，保留全局 CLI 和 Agent 配置。回到 **Harness** 点刷新。
+2. 先看个人待办，或点「记一件事」。从「进展」展开项目、交付和依据，用 Compact 接续工作。「团队」可以认领事项和发布黑板公告。手机配对与常驻手机服务只在原生应用中提供。
+3. 插件沿用 CLI 的身份和权限。首次写入时按提示登记本机操作通道。CLI 把本机图形客户端的通道叫作 `desktop`。仅在信任同一系统账户下的本机程序时登记。
+
+插件的受信任 Node 工作进程直接调用 Orca 主机的 CLI。语言和阅读偏好保存在插件存储区。切换工作区前请保存草稿。切换到 SSH 工作区不会将本机工作台复制到远端。**Harness Tools** 的终端操作会在所选工作区执行，安装工作台 CLI 时请确认选中的是本机。
+
+从当前源码安装时，在仓库根目录运行以下命令，按提示检查权限后确认。
 
 ```sh
 stage=$(mktemp -d)
 sh orca/package.sh "$stage/harness"
 orca plugin install "$stage/harness"
 ```
-
-3. 打开工作区，在侧边栏选 **Harness**。从工作台处理待办，在「进展」里逐层展开项目、交付和依据，在「团队」里认领事项、查看黑板。第一次使用时可直接记一件事。切换工作区前请先保存草稿。
-
-插件以当前系统账户运行 Node 工作进程，通过私有管道调用这台主机上的 Desktop。任务和审批沿用本机 Harness 数据及权限。语言和阅读偏好保存在插件存储区。切到 SSH 工作区不会把工作台数据复制到远端。**Harness Tools** 用工作区读写和终端权限在所选主机上执行下面的操作，确认前请核对目标。
 
 ## 点两次，只扣一次款吗？
 
@@ -62,7 +65,7 @@ Harness Tools 在新终端中执行固定命令，不读取输出。移除插件
 
 ## 从仓库根目录发布
 
-在 Mac 上，用 `node orca/test-desktop.mjs /path/to/Harness.app` 检查待发布的应用。测试在临时目录中从空工作台开始，记录任务和检查点，重启后读取 Compact 和交接。
+用 `node --test orca/standalone.test.mjs` 验证独立插件包。测试在临时账户中从空工作台开始，记录任务和检查点，重启后读取 Compact 和交接。
 
 统一使用一个标签，版本号须与 Cargo 包、两个插件清单和 `orca/src/version.ts` 一致。install.sh 改动后，更新 `orca/src/commands.ts` 中的安装程序摘要。将 rust/data/skill 下的技能以普通文件的形式同步到 skills/harness。分发测试会检查这些条件。不要将实验生成的二进制文件提交到 Git。
 

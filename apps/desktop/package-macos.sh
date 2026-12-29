@@ -37,7 +37,6 @@ verify_app() {
   test "$(plutil -extract CFBundleShortVersionString raw "$info")" = "$version"
   test "$(plutil -extract CFBundleVersion raw "$info")" = "$build_number"
   test "$(plutil -extract HarnessRevision raw "$info")" = "$revision"
-  test "$(plutil -extract HarnessOrcaProtocol raw "$info")" = harness.orca/v1
   test "$(plutil -extract CFBundleExecutable raw "$info")" = harness-desktop
   for binary in harness harness-desktop; do
     test -x "$app/Contents/MacOS/$binary"

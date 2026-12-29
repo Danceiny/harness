@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { companion, error } from './companion.mjs'
+import { client, error } from './cli.mjs'
 
 const commands = new Set([
   'board','handoff','evidence','impact','team','accept','continue_task','decide','setup_approvals',
-  'check_merge','orca_chats','orca_read','orca_send','phones','phone_pair','phone_stop','phone_remove',
-  'take_task_link'
+  'check_merge','orca_chats','orca_read','orca_send'
 ])
 
 // Orca limits the number of objects, bytes and duration of each panel call.
@@ -13,7 +12,7 @@ const commands = new Set([
 const chunkSize = 120000
 async function collect(session, id) {
   const job = session.jobs.get(id)
-  if (!job) return error('Desktop result expired. Refresh before retrying.')
+  if (!job) return error('Harness result expired. Refresh before retrying.')
   let timer
   try {
     const result = await Promise.race([job.result, new Promise(resolve => {
@@ -36,7 +35,7 @@ async function collect(session, id) {
   } finally { clearTimeout(timer) }
 }
 
-export function registerDesktop(orca, make = companion) {
+export function registerPanel(orca, make = client) {
   const sessions = new Map()
   const dispose = id => {
     sessions.get(id)?.client.close()
@@ -60,7 +59,7 @@ export function registerDesktop(orca, make = companion) {
     orca.panels.post('harness.panel', {token}, {panel:id})
     return {ok:true}
   })
-  orca.panels.handle('harness.desktop', async (input, ctx) => {
+  orca.panels.handle('harness.workbench', async (input, ctx) => {
     const id = ctx.panel.id
     const session = sessions.get(id)
     if (!session || !input?.token || session.token !== input.token) return {reconnect:true}
@@ -69,11 +68,11 @@ export function registerDesktop(orca, make = companion) {
     let job = more
     if (!job) {
       if (!commands.has(command) || !args || typeof args !== 'object' || Array.isArray(args))
-        return error('Unknown Desktop operation.')
+        return error('Unknown Harness operation.')
       for (const [key, entry] of session.jobs) {
         if (entry.expires < Date.now()) session.jobs.delete(key)
       }
-      if (session.jobs.size >= 24) return error('Wait for pending Desktop operations.')
+      if (session.jobs.size >= 24) return error('Wait for pending Harness operations.')
       job = randomUUID()
       const result = Promise.resolve(session.client.call(command, args))
       session.jobs.set(job, {result, offset:0, expires:Date.now()+3700000})

@@ -6,18 +6,21 @@
 
 ## Open your workbench in the sidebar
 
-1. [Install Harness Desktop v0.0.1](../docs/desktop.md) in Applications on the Mac running Orca. On a Linux host install the corresponding desktop executable at `~/.local/bin/harness-desktop`.
-2. Run these commands from the root of this source revision. Review the permissions and follow Orca's installation prompt. Community builds ship with the CLI. Older versions offer only terminal tools.
+The Orca plugin runs independently with a local Harness CLI on macOS and Linux. Open a local workspace and choose **Harness** in the sidebar.
+
+1. If the CLI is missing or predates team operations, choose **Harness Tools → Install workbench CLI**. After confirmation, Git and Rust build a pinned revision into `~/.local/share/harness/orca/bin`. Your global CLI and agent settings stay intact. Return to **Harness** and refresh.
+2. Review personal tasks, capture a new one or expand project progress and evidence. Use Compact to resume, claim work or post on the team blackboard. Pairing and continuously serving Android phones remain native app features.
+3. The CLI owns identity and permissions. A first write may require registering the local graphical client channel, named `desktop` in the CLI. Register only if you trust local programs running as your OS user.
+
+The trusted Node worker calls the CLI directly on the Orca host. The plugin stores language and reading preferences. Save drafts before switching workspaces. SSH workspaces keep the board local. **Harness Tools** terminal actions run on the selected host, so select a local workspace for the workbench CLI.
+
+To install from this source revision, run the following at the repository root and review the permission prompt.
 
 ```sh
 stage=$(mktemp -d)
 sh orca/package.sh "$stage/harness"
 orca plugin install "$stage/harness"
 ```
-
-3. Open a workspace and choose **Harness** in the sidebar. Act on personal tasks, expand projects to inspect deliveries and evidence, claim work or read the team blackboard. Save any drafts before switching workspaces.
-
-The trusted Node worker runs as your OS user and talks to Desktop on the Orca host over a private pipe. Tasks and approvals use that host's Harness data and permissions. The plugin stores language and reading preferences. Switching to an SSH workspace does not copy your board to that machine. **Harness Tools** uses workspace read/write and terminal access to perform the actions below on the selected host. Check the destination before confirming.
 
 ## Two taps. One charge?
 
@@ -62,7 +65,7 @@ Harness Tools runs fixed commands in new terminals without reading their output.
 
 ## Release from the repository root
 
-On Mac, run `node orca/test-desktop.mjs /path/to/Harness.app` against a staged bundle. The test starts with an empty scratch home, captures a task and checkpoint, then reads Compact and the handoff after a restart.
+Run `node --test orca/standalone.test.mjs` to test the staged plugin in a scratch account with only the CLI, including task capture, a checkpoint, restart, Compact and handoff.
 
 Use a single tag matching the Cargo package version, both plugin manifests and `orca/src/version.ts`. Update the installer digest in `orca/src/commands.ts` when install.sh changes. Mirror the skill from rust/data/skill into skills/harness as a regular file. The distribution test checks these invariants. Keep generated experiment binaries out of Git.
 

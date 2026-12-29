@@ -1,8 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {registerDesktop} from './src/desktop.mjs'
-import {companion, installed} from './src/companion.mjs'
-import {requestDesktop} from '../apps/desktop/ui/orca-request.js'
+import {registerPanel} from './src/panel.mjs'
+import {requestWorkbench} from '../apps/workbench/orca-request.js'
 
 // Exercise both ends of Orca's bridge without a terminal or the user's home.
 function bridge(t, call) {
@@ -32,7 +31,7 @@ function bridge(t, call) {
       }
     }
   }
-  const close = registerDesktop(harness, () => ({call, close(){}}))
+  const close = registerPanel(harness, () => ({call, close(){}}))
   globalThis.window = {orca:{plugin}}
   t.after(() => { close(); delete globalThis.window })
   return {host, ctx, plugin, close}
@@ -46,8 +45,8 @@ test('the frame alone receives the session token and only named operations are a
   assert.equal((await plugin.request('harness.connect',input)).ok,false)
   ctx.panel.contributionId = 'harness'
   assert.deepEqual(await plugin.request('harness.connect',input),{ok:true})
-  assert.deepEqual(await plugin.request('harness.desktop',{...input,command:'decide',args:{}}),{reconnect:true})
-  assert.equal((await requestDesktop('exec',{},'a')).ok,false)
+  assert.deepEqual(await plugin.request('harness.workbench',{...input,command:'decide',args:{}}),{reconnect:true})
+  assert.equal((await requestWorkbench('exec',{},'a')).ok,false)
   assert.equal(writes,0)
 })
 
@@ -55,7 +54,7 @@ test('simultaneous cold reads, large unicode replies and one dispatch per action
   const big = '工作🙂'.repeat(160000)
   const calls = []
   bridge(t, (command,args) => { calls.push([command,args]); return {ok:true,value:command === 'board' ? big : 1} })
-  const results = await Promise.all([requestDesktop('board',undefined,'a'),requestDesktop('team',{operation:'read'},'a')])
+  const results = await Promise.all([requestWorkbench('board',undefined,'a'),requestWorkbench('team',{operation:'read'},'a')])
   assert.equal(results[0].value,big)
   assert.equal(results[1].value,1)
   assert.deepEqual(calls,[['board',{}],['team',{operation:'read'}]])
@@ -64,12 +63,12 @@ test('simultaneous cold reads, large unicode replies and one dispatch per action
 test('changing workspace hides in-flight data and prevents a stale write', async t => {
   let calls = 0
   const {host} = bridge(t, () => { calls++; host.workspaceId = 'b'; return {ok:true,value:'sensitive'} })
-  const result = await requestDesktop('board',{},'a')
+  const result = await requestWorkbench('board',{},'a')
   assert.equal(result.ok,false)
   assert.equal(result.value,undefined)
-  assert.equal((await requestDesktop('decide',{},'a')).ok,false)
+  assert.equal((await requestWorkbench('decide',{},'a')).ok,false)
   assert.equal(calls,1)
-  assert.equal((await requestDesktop('board',{},'b')).ok,true)
+  assert.equal((await requestWorkbench('board',{},'b')).ok,true)
 })
 
 test('a dropped continuation never replays an accepted operation', async t => {
@@ -80,15 +79,6 @@ test('a dropped continuation never replays an accepted operation', async t => {
     if (input.more) close()
     return request(name,input)
   }
-  await assert.rejects(requestDesktop('team',{},'a'),/restarted/)
+  await assert.rejects(requestWorkbench('team',{},'a'),/restarted/)
   assert.equal(writes,1)
-})
-
-test('a missing companion leaves setup available and is rechecked after installation', async () => {
-  let checks = 0
-  const client = companion(() => { checks++; return installed('/nonexistent','linux') })
-  assert.equal((await client.call('board',{})).error.kind,'missing')
-  assert.equal((await client.call('board',{})).error.kind,'missing')
-  assert.equal(checks,2)
-  client.close()
 })

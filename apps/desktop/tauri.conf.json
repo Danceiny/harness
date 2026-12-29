@@ -3,7 +3,7 @@
   "productName": "Harness",
   "version": "0.0.1",
   "identifier": "local.harness.desk",
-  "build": { "frontendDist": "ui" },
+  "build": { "frontendDist": "../workbench" },
   "app": {
     "withGlobalTauri": true,
     "windows": [

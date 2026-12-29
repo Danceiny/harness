@@ -1,7 +1,7 @@
 // An Orca frame has no durable DOM storage. Keep the desktop's synchronous
 // preference API, backing only its language, time setting and bounded reading
 // history (hashed identities, topics and revision hashes) with storage:own.
-import { requestDesktop } from './orca-request.js'
+import { requestWorkbench } from './orca-request.js'
 
 const preference = /^(lang|seconds-per-decision|attention\.1\.[a-z0-9]+)$/
 async function preferences(host) {
@@ -26,7 +26,7 @@ async function preferences(host) {
 
 // Never move a draft, a pending decision or an old reply into a newly focused
 // workspace. A new frame starts a fresh worker session, even after switching back.
-export async function orcaDesk(orca, onSwitch, request = requestDesktop) {
+export async function orcaDesk(orca, onSwitch, request = requestWorkbench) {
   const storage = await preferences(orca?.host)
   let workspaceId, expired = false
   function changed(context) {

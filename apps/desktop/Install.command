@@ -82,7 +82,6 @@ field CFBundlePackageType APPL
 field CFBundleIconFile Harness.icns
 field CFBundleShortVersionString "$version"
 field CFBundleVersion "$build_number"
-field HarnessOrcaProtocol harness.orca/v1
 field HarnessRevision "$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 codesign --force --sign - "$contents/MacOS/harness"
 codesign --force --sign - "$bundle"

@@ -18,7 +18,7 @@ try {
     if (path==='/') return route.fulfill({contentType:'text/html',body:
       '<style>body{margin:0}iframe{display:block;width:100vw;height:100vh;border:none}</style><iframe sandbox="allow-scripts" src="orca-panel.html"></iframe>'})
     if (!/^\/[a-z0-9.-]+\.(html|js|css|svg)$/.test(path)) return route.abort()
-    return route.fulfill({path:process.cwd()+'/apps/desktop/ui'+path,headers:{'access-control-allow-origin':'*'}})
+    return route.fulfill({path:process.cwd()+'/apps/workbench'+path,headers:{'access-control-allow-origin':'*'}})
   })
   await page.addInitScript(()=>{
     if (window.top===window) return
@@ -47,7 +47,7 @@ try {
             scenario.connected=true
             return {ok:true}
           }
-          if(name!=='harness.desktop'||token!=='test-session') throw Error('wrong session')
+          if(name!=='harness.workbench'||token!=='test-session') throw Error('wrong session')
           const {input,id}=args
           scenario.calls.push(input?.action||command)
           if(scenario.problem) return {ok:false,error:{kind:scenario.problem,text:'Runtime unavailable'}}
@@ -88,17 +88,15 @@ try {
   assert.equal(await frame.evaluate(()=>scenario.connected),false)
   await frame.evaluate(()=>{ scenario.context={workspaceId:'test-workspace'} })
   await click('refresh')
-  await frame.getByText('先安装 Harness Desktop').waitFor()
+  await frame.getByText('先安装 Harness CLI').waitFor()
   await frame.getByText('安装后刷新').waitFor()
-  const address=frame.getByLabel('下载地址')
-  assert.equal(await address.inputValue(),'https://github.com/Danceiny/harness/releases/tag/desktop-v0.0.1')
-  await address.click()
-  assert(await address.evaluate(el=>el.selectionStart===0 && el.selectionEnd===el.value.length))
+  await frame.getByText(/Harness Tools.*Install workbench CLI/).waitFor()
+  assert.doesNotMatch(await frame.locator('body').innerText(), /Harness Desktop|\.dmg|Harness[.]app/)
   assert.equal(await key('example').count(),0)
   await snap('missing')
   await frame.evaluate(()=>{ scenario.problem='old' })
   await click('refresh')
-  await frame.getByText('请更新 Harness Desktop').waitFor()
+  await frame.getByText('请更新 Harness CLI').waitFor()
   await frame.getByText('更新后刷新').waitFor()
   await frame.evaluate(()=>{ scenario.problem=null })
   await click('refresh')
@@ -108,7 +106,7 @@ try {
   await click('submit-form')
   assert.equal(await frame.evaluate(()=>scenario.calls.includes('capture')),false)
   await key('field-title').fill('Inspect the panel')
-  await key('field-project').fill('Harness / Desktop')
+  await key('field-project').fill('Harness / Orca')
   await snap('capture')
   await click('submit-form')
   await key('compact').waitFor()
@@ -152,7 +150,7 @@ try {
   assert.equal(calls.includes('announce'),false)
   assert.equal(prefs['desk.lang'],'en')
   assert.match(JSON.stringify(prefs),/delivery/)
-  assert.doesNotMatch(JSON.stringify(prefs),/Inspect the panel|Harness|Desktop|Draft only|T-test|Private brief|test-session/)
+  assert.doesNotMatch(JSON.stringify(prefs),/Inspect the panel|Harness|Harness|Draft only|T-test|Private brief|test-session/)
   await frame.evaluate(()=>{ scenario.switch({context:{workspaceId:'other'}}) })
   await key('reload-panel').waitFor()
   assert.equal(await frame.locator('dialog[open]').count(),0)

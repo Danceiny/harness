@@ -10,14 +10,14 @@ function connect(plugin, workspaceId) {
   let timer
   return plugin.request('harness.connect', {workspaceId}, {timeoutMs:30000})
     .then(reply => {
-      if (!reply?.ok) throw reply?.error || Error('Desktop connection failed')
+      if (!reply?.ok) throw reply?.error || Error('Harness connection failed')
       return Promise.race([token, new Promise((_,reject) => {
         timer = setTimeout(() => reject(Error('Open the Harness panel again.')), 8000)
       })])
     }).finally(() => { clearTimeout(timer); subscription?.dispose?.() })
 }
 
-export async function requestDesktop(command, args, workspaceId) {
+export async function requestWorkbench(command, args, workspaceId) {
   const plugin = window.orca.plugin
   for (let attempt = 0; attempt < 2; attempt++) {
     if (!session || session.workspaceId !== workspaceId || session.plugin !== plugin)
@@ -26,7 +26,7 @@ export async function requestDesktop(command, args, workspaceId) {
     let token
     try { token = await active.connecting }
     catch (e) { if (active === session) session = undefined; throw e }
-    const request = input => plugin.request('harness.desktop', {token,workspaceId,...input}, {timeoutMs:120000})
+    const request = input => plugin.request('harness.workbench', {token,workspaceId,...input}, {timeoutMs:120000})
     let reply = await request({command, args:args ?? {}})
     if (reply?.reconnect) {
       if (active === session) session = undefined
@@ -36,7 +36,7 @@ export async function requestDesktop(command, args, workspaceId) {
     while (reply?.more) {
       text += reply.chunk ?? ''
       reply = await request({more:reply.more})
-      if (reply?.reconnect) throw Error('Desktop restarted. Refresh to verify the result.')
+      if (reply?.reconnect) throw Error('Harness restarted. Refresh to verify the result.')
     }
     return typeof reply?.chunk === 'string' ? JSON.parse(text+reply.chunk) : reply
   }

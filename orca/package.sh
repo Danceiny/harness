@@ -6,14 +6,14 @@ set -eu
 mkdir "$1"
 dest=$(cd "$1" && pwd -P)
 cd "$(dirname "$0")/.."
-mkdir -p "$dest/orca/src" "$dest/apps/desktop/ui"
+mkdir -p "$dest/orca/src" "$dest/apps/workbench"
 cp orca-plugin.json LICENSE "$dest/"
 cp -R orca/assets "$dest/orca/"
 for file in orca/src/*.ts orca/src/*.tsx orca/src/*.mjs; do
   case "$file" in *.test.*) continue;; esac
   cp "$file" "$dest/orca/src/"
 done
-for file in apps/desktop/ui/*.js apps/desktop/ui/*.css apps/desktop/ui/*.json \
-            apps/desktop/ui/*.svg apps/desktop/ui/orca-panel.html; do
-  cp "$file" "$dest/apps/desktop/ui/"
+for file in apps/workbench/*.js apps/workbench/*.css apps/workbench/*.json \
+            apps/workbench/*.svg apps/workbench/orca-panel.html; do
+  cp "$file" "$dest/apps/workbench/"
 done

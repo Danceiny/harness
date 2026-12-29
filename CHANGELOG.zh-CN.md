@@ -19,8 +19,8 @@
   - *这不是在声称*这是 `main` 上唯一的红。它是让 `verify (Linux)` 在 `main` 以及任何从它拉出的分支上退出 1 的那一个。
 - **Harness Desktop v0.0.1 在 Mac 上可直接安装。** <!-- desktop feature desktop-release-channel -->
   Apple 芯片和 Intel 各有一份 DMG，内置 CLI，附 SHA-256 校验值。桌面版独立编号。
-- **在 Orca 侧边栏使用桌面工作台。** <!-- desktop feature orca-desk -->
-  打开 Harness 即可查看需要你处理的事、展开项目进展、追溯依据和参与团队协作。安装和终端操作保留在 Harness Tools。
+- **在 Orca 侧边栏独立使用工作台。** <!-- desktop feature orca-desk -->
+  打开 Harness 即可查看需要你处理的事、展开项目进展、追溯依据和参与团队协作。插件直接调用 CLI。Harness Tools 可单独安装兼容的 CLI，保留全局配置。
 - **`make verify` 的 `fmt` 部分在 `main` 上是红的**，点名 `rust/tests/distribution.rs`——它不在
   `scripts/fmt-debt.txt` 里，却有 44 行格式差异。现在按那个部分自己给出的那条命令格式化好了。
 - **契约 hold 只告诉人怎么「仅此一次」地批准它。** 那条消息只写了 `approve <ID:R> once`，而聊天

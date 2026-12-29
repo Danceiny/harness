@@ -7,6 +7,35 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **CI's macOS answer on main can lag by hours, and that is now written down (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
+  The macOS job keeps one run at a time on main and lets only the newest commit wait, which was measured against
+  the alternative. The cost was not written anywhere. A commit displaced from the waiting place is cancelled,
+  so with merges about six minutes apart against a job that needs 32 to 60, a run of commits on main can hold
+  no completed macOS answer at all — on the one platform where the day's only real product defect could be
+  seen. Measured on 2026-12-28: of the last 100 completed CI runs on main, 46 were `cancelled`, 29 failed and
+  25 passed. The owner accepts the lag; what
+  changes is that `CONTRIBUTING.md` and the workflow now say a `cancelled` macOS check is neither a pass nor a
+  red, and that a pull request's own completed checks are to be read before it is merged. This claims nothing
+  about coverage: nothing runs more often, and a macOS-only defect can still reach main unseen. The same
+  displacement also makes the whole run read `cancelled` when every Linux job passed — four commits of main
+  read that way on the day — so the guidance adds: on main, read the jobs, not the run. And which side gets
+  an answer is not symmetric: a pull request's concurrency group is its own ref, so each has a waiting place,
+  while every commit of main shares one, so a pull request's answer arrives sooner and is the one to read
+  before merging.
+  **A sentence in this entry was wrong and the way it was wrong is the part worth keeping.** It said the last
+  ten commits of main *finished none* on macOS. Re-measured the same evening, seven of the last fifteen had a
+  completed green macOS check, four were `cancelled`, one failed, one had no run and two were still going.
+  The first reading was taken while several of those runs were still in flight: a count of what has finished
+  at this moment is not a count of what finishes. `CONTRIBUTING.md` now carries that distinction beside the
+  number, because the number will go stale and the distinction will not.
+
+  A pull request's head branch is not pushed to "update" it, either: that makes a new commit, GitHub starts
+  a new run and cancels the one being waited for, so the answer lands on a head nobody is merging. Merging
+  needs nothing pushed — it reads the pull request's own head — so push only when GitHub reports a conflict
+  it cannot resolve. Learnt the second time, after a macOS check read as complete and green, `main` merged
+  into the branch, and the merge taken at `mergeable_state: unstable`, which is GitHub saying a check has
+  not finished.
+
 - **The text loaded into every session no longer teaches the reader to send an evidence id in place of what the run printed (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `rust/data/skill/SKILL.md` said of `harness prove`: *“prints an evidence id: cite it instead of pasting logs.”*
   An id names a record that lives on the machine that made it. Cited to someone who cannot read that machine — in

@@ -14,6 +14,67 @@ use crate::journal;
 use crate::paths::Project;
 use crate::util::{self, Result};
 
+/// A retry of the same task status only needs one acknowledgement from this channel.
+/// This is deliberately opt-in. Requests, reminders and escalations still use `send`.
+/// A receipt means the command accepted the event, not that a person read it.
+pub(crate) fn status(
+    kind: &str,
+    title: &str,
+    body: &str,
+    project: &Project,
+    task: &crate::tasks::Task,
+) -> Result<bool> {
+    let deliver = || send(kind, title, body, Some(project), &task.id, "", false);
+    let engineer = config::load_engineer()?;
+    let command = engineer.notify.command.trim();
+    if command.is_empty()
+        || task.id.is_empty()
+        || !matches!(kind, "parked" | "done")
+        || crate::fundamentals::is_incident(task)
+        || crate::tasks::is_urgent(task, None)
+    {
+        return deliver();
+    }
+
+    // One replaceable receipt per destination and task. Never store the command or message.
+    let scope = serde_json::json!([engineer.engineer.id, project.id(), task.id, command, kind]);
+    let path = crate::paths::home()
+        .join("notify")
+        .join(util::digest(&scope.to_string(), 64));
+    // Repeating "pause" appends a paused -> paused note. Taking the task back up and
+    // pausing it again is a new transition, even with the same words in the same second.
+    let repeat = format!("{} -> {}", task.state, task.state);
+    let prefix = format!("{repeat}: ");
+    let revision = task
+        .history
+        .iter()
+        .rposition(|entry| entry.what != repeat && !entry.what.starts_with(&prefix));
+    let event = serde_json::json!([task.created, task.state, revision, title, body]);
+    let receipt = util::digest(&event.to_string(), 64);
+
+    // Serialize only this destination's deliveries. If state is unavailable, prefer
+    // a possible repeat to losing an update. A failed attempt never stamps the receipt.
+    let Ok(_guard) = util::locked(&path, util::LOCK_TIMEOUT) else {
+        return deliver();
+    };
+    if std::fs::read_to_string(&path).is_ok_and(|saved| saved == receipt) {
+        journal::log(
+            "notify.duplicate",
+            Some(project),
+            vec![
+                ("event", Value::String(kind.into())),
+                ("task", Value::String(task.id.clone())),
+            ],
+        );
+        return Ok(true);
+    }
+    let accepted = deliver()?;
+    if accepted {
+        let _ = util::atomic_write(&path, &receipt, 0o600);
+    }
+    Ok(accepted)
+}
+
 /// Deliver one event; returns true when a channel accepted it.
 pub fn send(
     kind: &str,
@@ -181,6 +242,113 @@ mod tests {
             fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
         }
         path.to_string_lossy().into_owned()
+    }
+
+    fn channel(home: &Home, command: &str) {
+        fs::create_dir_all(home.engineer()).unwrap();
+        fs::write(
+            home.engineer().join("engineer.toml"),
+            format!("[notify]\ncommand = {command:?}\n"),
+        )
+        .unwrap();
+        config::forget();
+    }
+
+    #[test]
+    fn status_retries_failures_and_only_combines_acknowledged_repeats() {
+        use crate::tasks::{HistoryEntry, Task};
+        let home = Home::new("notify-status-");
+        let project = Project::named(home.dir.path(), "shop");
+        let log = home.dir.path().join("called");
+        let command = format!(
+            "cat >/dev/null; test -f '{}' && rc=0 || rc=1; echo sent >> '{}'; exit $rc",
+            log.display(),
+            log.display()
+        );
+        channel(&home, &command);
+        let mut task = Task {
+            id: "T-order".into(),
+            state: "paused".into(),
+            ..Default::default()
+        };
+        let send_status = |task: &Task, project: &Project| {
+            status("parked", "Order", "human message", project, task).unwrap()
+        };
+        assert!(!send_status(&task, &project));
+        assert!(send_status(&task, &project));
+        task.history.push(HistoryEntry {
+            what: "paused -> paused: unchanged".into(),
+            ..Default::default()
+        });
+        assert!(send_status(&task, &project));
+        assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 2);
+        let record = journal::tail(1, &["notify.duplicate"], "shop")
+            .pop()
+            .unwrap();
+        assert_eq!(record["event"], "parked");
+        assert!(record.get("body").is_none());
+
+        task.history.push(HistoryEntry {
+            what: "paused -> active".into(),
+            ..Default::default()
+        });
+        task.history.push(HistoryEntry {
+            what: "active -> paused".into(),
+            ..Default::default()
+        });
+        assert!(send_status(&task, &project));
+        assert!(send_status(
+            &task,
+            &Project::named(home.dir.path(), "other")
+        ));
+        channel(&home, &format!("true; {command}"));
+        assert!(send_status(&task, &project));
+        assert!(status("parked", "Order", "new message", &project, &task).unwrap());
+        assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 6);
+        for file in fs::read_dir(home.engineer().join("notify")).unwrap() {
+            let text = fs::read_to_string(file.unwrap().path()).unwrap();
+            assert!(
+                text.is_empty()
+                    || (text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit()))
+            );
+        }
+    }
+
+    #[test]
+    fn concurrent_closures_share_a_receipt_but_incidents_and_urgent_work_always_reach_the_channel()
+    {
+        let home = Home::new("notify-race-");
+        let log = home.dir.path().join("called");
+        channel(
+            &home,
+            &format!("cat >/dev/null; echo sent >> '{}'", log.display()),
+        );
+        let mut task = crate::tasks::Task {
+            id: "T-order".into(),
+            state: "done".into(),
+            ..Default::default()
+        };
+        let announce = |task: &crate::tasks::Task| {
+            let project = Project::named(".", "shop");
+            assert!(status("done", "Order", "verified", &project, task).unwrap());
+        };
+        std::thread::scope(|threads| {
+            threads.spawn(|| announce(&task));
+            announce(&task);
+        });
+        assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 1);
+        task.severity = "incident".into();
+        announce(&task);
+        announce(&task);
+        task.severity.clear();
+        task.urgent = Some(true);
+        announce(&task);
+        // A deadline can make the task urgent without an explicit flag.
+        task.urgent = None;
+        task.deadline = Some(util::iso(util::now()));
+        announce(&task);
+        announce(&task);
+        assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 6);
     }
 
     #[test]

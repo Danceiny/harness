@@ -28,11 +28,8 @@ Out of scope: who the reader is (X2), and whether a claim of done is true (A11).
 
 - `stop` judges shape last. Open items, untriaged messages and unsupported claims come first, so an agent fixes the
   work before the wording.
-- A message up to 800 display units (`lint_over_chars`; a Chinese character counts two) is checked only for ids
-  nobody explained, such as a bare ticket number.
-- A longer message gets the full `lint`: opening of at most 200 units, no opening that ends in a colon, no hedging in
-  it ("probably", "基本完成"), paragraphs of at most 600, 6000 in all, one to five bold points. Lists, tables and
-  quotes count only toward the total. Code fences are left out.
+- With no reader, the default threshold for long-form checks is over 800 display units. Short replies still get the identifier check.
+- Long replies retain limits on lead, paragraph, total and highlights, plus hedging checks. Missing bold, an introductory colon or a missing default reader section still block by default. With `advisory_reply_style` enabled, they only block when a task or message names a reader.
 - A failed message is refused at every stop. After three refusals with no work in between the fourth stop passes, the
   human is notified, and an active task becomes stalled.
 - `harness report lint <file>` runs the full check on any text, however short.
@@ -67,10 +64,10 @@ What must stay true:
 | Part | File | Symbols |
 |---|---|---|
 | Shape check, opening, width, id check | [report.rs](../../rust/src/report.rs) | `lint`, `lead_of`, `width`, `identifier_problems` |
-| Gate at the stop | [hooks.rs](../../rust/src/hooks.rs) | `report_problems`, `report-shape`, `refuse_stop` |
+| Gate at the stop | [hooks.rs](../../rust/src/hooks.rs) | `review_reply`, `report-shape`, `refuse_stop` |
 | Limits | [config.rs](../../rust/src/config.rs) | `ReportConfig`, `lint_over_chars`, `lead_max_chars` |
 | Command | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_report` |
-| Rule loaded into every session | [contract.md](../../rust/data/contract.md) | `harness report --for <audience>` |
+| Rule loaded into every session | [contract.md](../../rust/data/contract.md) | `Answer first.` |
 | Method | [expression.md](../../rust/data/playbooks/expression.md) | `harness report lint` |
 
 ### What is left
@@ -93,7 +90,7 @@ Confirm in live sessions which tools hand the final message to the stop hook. Do
 
 | Case | Expected |
 |---|---|
-| 1000 units of narration in one paragraph, nothing bold | Refused, naming the long opening and the missing key point |
+| 1000 units of narration in one paragraph, nothing bold | Refused for the long opening. Bold text remains required by default |
 | The same text rewritten: short opening, one bold point, short layers | Passes |
 | A 160-unit narration, nothing bold | Passes the gate; `harness report lint` refuses it |
 | A short answer with a bare interface number | Refused, asking for the name |

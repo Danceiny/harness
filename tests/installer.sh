@@ -172,14 +172,17 @@ grep -q "Orca" "$D/install.out" && fail "--agents wires a tool that was not name
 [ -f "$D/home/.agents/skills/harness/SKILL.md" ] || fail "the shared skill was not written"
 skill="$D/home/.agents/skills/harness/SKILL.md"
 rule="Name things first, then add useful IDs in parentheses."
+reply="Add only what helps the reader understand or act."
+grep -Fq "$reply" "$skill" || fail "new installations lack the short reply rule"
 grep -Fq "$rule" "$skill" || fail "new installations lack the ID rule"
 cmp "$REPO/rust/data/skill/SKILL.md" "$REPO/skills/harness/SKILL.md" || fail "plugin skill differs from CLI"
 # Simulate an older managed installation, preserving the installer's ownership mark.
-sed '/Name things first/d' "$skill" > "$skill.old"
+sed -e '/Name things first/d' -e '/Add only what helps/d' "$skill" > "$skill.old"
 mv "$skill.old" "$skill"
 install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --no-setup --agents agents ||
   { cat "$D/install.out"; fail "updating the managed skill"; }
 grep -Fq "$rule" "$skill" || fail "upgrading did not refresh the ID rule"
+grep -Fq "$reply" "$skill" || fail "upgrading did not refresh the short reply rule"
 ok "--agents installs and refreshes the shared ID rule"
 
 D="$(fresh agents-injection)"; release "$D/rel"

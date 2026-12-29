@@ -379,6 +379,7 @@ All notable changes to this project are recorded here. The format follows
   from `rust/` and from a third directory and fails if they disagree — it failed on the first of those before this change.
   Stale `rust/target/` trees from earlier builds are left alone: they are nobody's to delete from a test.
 
+- Completing a task no longer prompts for a report. With `advisory_reply_style` enabled, ordinary replies can omit report sections and bold emphasis or introduce the answer with a colon. Explicit reports and evidence checks retain their requirements. The turn journal counts repeated prose. Routine park and completion notifications deduplicate accepted deliveries. [Details](docs/concepts.md).
 - **`harness gc` says what it looked at (Refs #14).** It knows about leases, evidence and sessions and
   nothing else, but it said "Nothing to reclaim." -- a sentence about the machine. An engineer read it that
   way and left prunable git worktrees behind believing the opposite. It now names the three things it

@@ -48,11 +48,15 @@ impl Place {
 
     /// Set the engineer's usual reader.
     fn usual(&self, reader: &str) {
+        self.report_settings(&format!("audience = \"{reader}\""));
+    }
+
+    fn report_settings(&self, settings: &str) {
         let homes = std::iter::once(self.0.join("home")).chain(std::fs::read_dir(self.0.join("home/engineers")).into_iter().flatten().flatten().map(|home| home.path()));
         let file = homes.map(|home| home.join("engineer.toml")).find(|file| file.exists()).expect("engineer.toml");
         let text = std::fs::read_to_string(&file).unwrap_or_default();
         assert!(!text.contains("[report]"), "{text}");
-        std::fs::write(&file, format!("{text}\n[report]\naudience = \"{reader}\"\n")).unwrap();
+        std::fs::write(&file, format!("{text}\n[report]\n{settings}\n")).unwrap();
     }
 
     /// What the stop hook says to a last message; empty when it lets the turn end. Each in a session of its own.
@@ -109,6 +113,24 @@ fn the_stop_judges_for_the_reader_somebody_named_and_says_whose() {
     assert_eq!(place.stop("other", &format!("For: programmer\n\n{long}")), "");
     has(&place.stop("quality", &format!("For: qa\n\n{}", report(1000, ""))), &["Failure and rollback", "reader `quality`", "the message's first line"]);
     assert_eq!(place.stop("short", "Refunds are rounded per line."), "", "a short answer is an answer");
+}
+
+#[test]
+fn advisory_style_only_relaxes_ordinary_replies() {
+    let place = Place::new("reply");
+    place.report_settings("audience = \"lead\"\nadvisory_reply_style = true");
+    let missing = report(400, "").replace("**", "");
+    assert_eq!(place.stop("ordinary", &missing), "");
+    let formal = format!("For: lead\n{missing}");
+    has(&place.stop("formal", &formal), &["Ask", "bold"]);
+    place.write("draft.md", &missing);
+    let (ok, text) = place.any(&["report", "lint", "draft.md"]);
+    assert!(!ok);
+    has(&text, &["Ask", "bold"]);
+    let id = place.stop("mixed", &format!("{missing}\n\nE-20261228-123abc"));
+    has(&id, &["Explain what"]);
+    assert!(!id.contains("bold") && !id.contains("Ask"), "{id}");
+    has(&place.stop("budget", &report(800, "")), &["the budget is 600"]);
 }
 
 #[test]

@@ -1277,6 +1277,29 @@ fn what_is_always_loaded_stays_within_its_budget() {
     }
 }
 
+/// An evidence id is a name for a record that lives on the machine that made it. Cited to someone
+/// who cannot read that machine — in a pull request, an issue, a handoff — it is a serial number,
+/// and on a machine given back when the session ends the record is soon nowhere at all. The text
+/// that is loaded into every session must not be the thing that teaches the reader to send the id
+/// in place of what the run printed (#14).
+#[test]
+fn what_is_always_loaded_never_sends_an_id_in_place_of_the_output() {
+    for (file, _) in ALWAYS_LOADED_BUDGET {
+        let text = read(&root().join(file));
+        for forbidden in [
+            "instead of pasting",
+            "instead of the log",
+            "rather than pasting",
+        ] {
+            assert!(
+                !text.contains(forbidden),
+                "{file} says {forbidden:?}: an evidence id stands for a record the reader cannot \
+                 open, so it is cited with the line the run printed, never in place of it"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_playbook_is_one_page() {
     let mut pages: Vec<PathBuf> = std::fs::read_dir(root().join("rust/data/playbooks"))

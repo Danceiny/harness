@@ -439,6 +439,18 @@ pub(crate) fn process_alive(lease: &Lease) -> bool {
     !started.is_empty() && Some(&started) == lease.started.as_ref()
 }
 
+/// What the lease names is still there. Its size is not asked for: that reads every file of a folder.
+pub(crate) fn alive(lease: &Lease) -> bool {
+    match lease.kind.as_str() {
+        "process" => process_alive(lease),
+        "path" | "worktree" => {
+            let path = Path::new(&lease.reference);
+            path.exists() || path.is_symlink()
+        }
+        _ => true,
+    }
+}
+
 /// What the lease holds right now: is it still there, how big, is it due.
 pub fn describe(lease: &Lease) -> LeaseInfo {
     let mut info = LeaseInfo::default();
@@ -454,7 +466,7 @@ pub fn describe(lease: &Lease) -> LeaseInfo {
         }
         "path" | "worktree" => {
             let path = Path::new(&lease.reference);
-            info.alive = path.exists() || path.is_symlink();
+            info.alive = alive(lease);
             if info.alive {
                 let size = if path.is_dir() && !path.is_symlink() {
                     util::dir_size(path)
@@ -508,12 +520,11 @@ pub fn due(
 ) -> Result<Vec<(Lease, LeaseInfo, String)>> {
     let mut out = Vec::new();
     for lease in all_leases(project, task)? {
-        let info = describe(&lease);
         let reason = if everything || !task.is_empty() {
             "released on request".to_string()
-        } else if !info.alive {
+        } else if !alive(&lease) {
             "already gone".to_string()
-        } else if info.expired {
+        } else if expired(&lease) {
             let expires = util::parse_iso(&lease.expires)?;
             format!("expired {} ago", util::human_delta(util::now() - expires))
         } else if task_closed(&lease) {
@@ -522,6 +533,7 @@ pub fn due(
             crate::reclaim::over(&lease).unwrap_or_default()
         };
         if !reason.is_empty() {
+            let info = describe(&lease);
             out.push((lease, info, reason));
         }
     }
@@ -946,7 +958,7 @@ fn release_napping(
 pub fn held_for(project: &Project, task_id: &str) -> Result<Vec<Lease>> {
     Ok(all_leases(Some(project), task_id)?
         .into_iter()
-        .filter(|lease| describe(lease).alive)
+        .filter(alive)
         .collect())
 }
 
@@ -954,7 +966,7 @@ pub fn held_for(project: &Project, task_id: &str) -> Result<Vec<Lease>> {
 pub fn forget_gone(project: &Project, task_id: &str) -> Result<()> {
     let stale: Vec<String> = all_leases(Some(project), task_id)?
         .into_iter()
-        .filter(|lease| !describe(lease).alive)
+        .filter(|lease| !alive(lease))
         .map(|lease| lease.id)
         .collect();
     if stale.is_empty() {
@@ -1359,6 +1371,31 @@ mod tests {
         forget_gone(&project, "T-1").unwrap();
         assert_eq!(listed(&project), vec![kept.id.clone()]);
         assert!(!listed(&project).contains(&lost.id));
+    }
+
+    #[test]
+    fn only_a_lease_to_give_back_has_what_it_holds_added_up() {
+        let (_home, repo, project) = sandbox("leases-");
+        make_task(&repo, "T-1", "active");
+        at("2026-01-01T00:00:00Z");
+        for (folder, ttl) in [("old", "1h"), ("new", "5h")] {
+            tree(&repo, folder, 10);
+            add(Some(&project), "path", folder, ttl, "T-1", "", "").unwrap();
+        }
+        at("2026-01-01T02:00:00Z");
+        let sized = util::SIZED.get();
+        assert_eq!(held_for(&project, "T-1").unwrap().len(), 2);
+        forget_gone(&project, "T-1").unwrap();
+        assert_eq!(util::SIZED.get(), sized, "whether something is still there does not take its size");
+        let due = due(Some(&project), "", false).unwrap();
+        assert_eq!(
+            due.iter()
+                .map(|(_lease, info, reason)| (info.size, reason.as_str()))
+                .collect::<Vec<_>>(),
+            [(Some(10), "expired 1h ago")]
+        );
+        assert_eq!(util::SIZED.get(), sized + 1, "the one that is not due is left alone");
+        at("");
     }
 
     // --- giving paths back ---------------------------------------------------------------------

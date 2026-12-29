@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness brief` no longer reads every file of every leased folder.** It says how many leases have expired,
+  and to know that it added up the size of everything each lease holds. Every session starts with a brief. On a
+  busy Mac one leased checkout of 3,823 files made it 20 seconds instead of half a second. The check of what a
+  task still holds did the same, and so did `harness gc` and `harness doctor` for leases that are not due. A size
+  is added up only where it is shown now.
 - **Two sessions fixed the same two defects, hours apart, each after a full gate.** A bare `TempDir`
   in `tools.rs` was found and fixed twice (#591, #597), and git's two spellings of UTC in
   `evolve/queue.rs` twice (#598, #601); one of each pair was thrown away. `CONTRIBUTING.md` now asks

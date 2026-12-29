@@ -28,9 +28,14 @@ pub fn golden_dir() -> PathBuf {
 /// This checkout's root, which the normalizer writes as `<REPO>`: `harness doctor` may name
 /// `<repo>/bin/harness`.
 pub fn repo_dir() -> String {
+    // `CARGO_MANIFEST_DIR` is `<checkout>/rust`, so one step up is the checkout. A second step gave
+    // the directory that holds it, and the normalizer then wrote that directory as `<REPO>`. From
+    // `/home/user/harness` that is `/home/user`, which never appears in a case's output, so it cost
+    // nothing. From a checkout at `/tmp/<name>` it is `/tmp`, and the leases cases name literal
+    // paths under `$ROOT/tmp`: five of them normalized to `<ROOT><REPO>/wt` and failed, on `main`,
+    // because of where the checkout sat on disk.
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
-        .and_then(Path::parent)
         .map(|root| root.to_string_lossy().into_owned())
         .unwrap_or_default()
 }

@@ -5,6 +5,15 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **golden 的归一化把检出的父目录写成了 `<REPO>`，于是门禁结果取决于检出在磁盘上的位置。**
+  `support::repo_dir` 从 `CARGO_MANIFEST_DIR` 往上走了两层，而它是 `<checkout>/rust`，一层就已经是检出，
+  第二层是装着检出的那个目录。从 `/home/user/harness` 看那是 `/home/user`，从不出现在用例输出里，
+  所以不花代价；从 `/tmp/<name>` 这样的检出看那是 `/tmp`，而 leases 的用例写的是 `$ROOT/tmp` 下的
+  字面路径：`<ROOT>/tmp/wt` 被归一化成 `<ROOT><REPO>/wt`，十八个里红了五个，就在 `main` 上。
+  是一个会话按这里昨天新增的「给门禁一个自己的 worktree」把 worktree 开在那里时撞到的。两头都探过：
+  `/home/user/harness` 修前修后都是 13/13，`/tmp/g1` 修前 13/18、修后 13/13。
+  - *这不是在声称* `<REPO>` 此前没被用到。它只是被绑到了一个没有任何用例会写到的目录上，
+    所以直到某个检出的父目录恰好是用例会写到的目录，才有人注意到。
 - **新 worktree 里的第一次门禁运行是一次构建，拿它当基线会凭空造出一个「改进」。** 这里刚加的
   「门禁跑在自己的 worktree 里」那条规则正好制造了这个陷阱：第一次运行会在任何 part 开始前先构建，
   这笔开销由 wall clock 承担、任何 part 的时长里都看不到。2026-12-29 四核实测：349 秒那次里有 104 秒

@@ -7,6 +7,20 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The memory test now has the shell say how much it ended up holding.** <!-- test memory-test-says-what-the-shell-holds -->
+  `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` was red on the macOS runner of the
+  merge of #644: the shell that is meant to hold about 21 MB was measured at 1,101,824 bytes, with
+  `unmeasured: false`, and the failure said only the reading. Two very different faults have that shape —
+  the shell never held the data, or the meter under-reports — and the message could not tell them apart.
+  The shell now prints the length of what it holds, the test reads that line before it measures, and it
+  fails there with that length if the shell is holding nothing. The reading's own failure quotes the length
+  too. On this Linux machine the same shell holds 21,950,464 bytes over three runs, so the premise is sound
+  here. Probed both ways: with a shell told to hold nothing, `the shell holds 0 bytes, so there is nothing
+  to measure`; restored, green. `unit tests: 2136 of 2136; parts: 125, 0 failed`.
+  - *This is not claiming* that the macOS failure is fixed, or that its cause is known. Nothing in the
+    measurement changed. This only makes the next macOS red say which half of the test is at fault.
+  - *This is not claiming* that the macOS reading was wrong. It may be right about a shell that held nothing.
+    That is the question the new line answers, and it cannot be answered from this machine.
 - **On an Intel Mac, the memory a process holds is no longer undercounted.** <!-- cli fix intel-mac-memory -->
   With macOS 15 on Intel, the footprint the system reports left out memory that only one process still maps,
   such as a shell's large variable: 20 MB of it read as under 1 MB. `harness gc` and the notice about a

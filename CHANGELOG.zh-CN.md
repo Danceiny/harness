@@ -5,6 +5,18 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **内存测试现在让那个 shell 自己说出它最终持有了多少。** <!-- test memory-test-says-what-the-shell-holds -->
+  `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` 在 #644 合并提交的 macOS 机器上红了:
+  那个本该持有约 21 MB 的 shell 被测成 1,101,824 字节,而且 `unmeasured: false`,失败信息里只有这个读数。
+  **两种截然不同的毛病长成同一个样子**——要么 shell 根本没把数据装进去,要么度量在少报——而那条消息分不开它们。
+  现在 shell 会打印自己持有的字节数,测试在度量之前先读这一行,**如果 shell 什么都没装,就在那里失败并报出这个数**;
+  读数本身失败时也会带上它。在这台 Linux 机器上,同一个 shell 三轮都持有 21,950,464 字节,所以前提在这里是成立的。
+  两个方向都探过:让 shell 什么都不装时,`the shell holds 0 bytes, so there is nothing to measure`;恢复后转绿。
+  `unit tests: 2136 of 2136; parts: 125, 0 failed`。
+  - *这不是在声称* macOS 那次失败已经修好,或者它的原因已经知道。度量本身一个字都没改。
+    这只让下一次 macOS 变红能说出是测试的哪一半出了问题。
+  - *这不是在声称* macOS 那个读数是错的。它可能对一个什么都没装的 shell 报得完全正确。
+    **那正是这一行要回答的问题,而它在这台机器上回答不了。**
 - **Intel Mac 上不再少算进程占用的内存。**
   在 Intel 的 macOS 15 上，系统报告的内存占用会漏掉只剩一个进程映射的写时复制内存，例如 shell 里的大变量：20 MB 只报出不到 1 MB。现在 `harness gc` 和内存紧张提醒会把它算进去。
 - **「建仓不持串行锁就报错」那道护栏只盖住了两个建仓入口中的一个。** `util` 的测试夹具自带一个跑

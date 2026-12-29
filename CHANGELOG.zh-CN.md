@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **同一组里还有另一个测试会红,而且不是上面那个。** 上面那条 home 修复之后,那个三秒复现组合仍有
+  2 轮(共 6 轮)红在 `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it`
+  上;它不在 home 普查的范围里,因为它根本不写 journal。整库单进程跑了两轮、每轮 2024 个全过,没有出现它。
+  *这不是在声称*原因、频率,也不是在声称它属于并发问题:写下来只是为了让下一次单进程全绿不被读成
+  「单进程从此确定」。
 - **在桌面端验收清单里验收并关闭任务（Refs #552）。**
   可以逐项确认或豁免、运行检查、补交接记录，全部检查通过后关闭任务。
 - **桌面版自动核对关联任务的 GitHub 状态。** 拉取请求合并、议题完成后，结合本地验收结果同步任务状态。

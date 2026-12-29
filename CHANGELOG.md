@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A different test still reddens that set, and it is not this one.** After the home fix above, the
+  three-second combination that reproduced the timeline failure went red 2 of 6 rounds on
+  `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it`, a test the
+  home survey does not cover because nothing about it writes a journal. Two whole-library runs in one
+  process, 2024 of 2024 each, did not show it. *This is not claiming* a cause, a frequency or that it
+  is concurrency at all: it is written down so the next single-process run is not read as proof that
+  one process is now deterministic.
 - **Accept and close a task from the desktop checklist (Refs #552).** <!-- desktop feature accept-and-close -->
   Confirm or waive items, run the checks, update the handoff and close the task once every check holds.
 - **Desktop checks GitHub before closing linked tasks.** A merged pull request and completed issue can now be reconciled with local acceptance. <!-- desktop fix sync-closed-tasks -->

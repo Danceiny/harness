@@ -89,7 +89,7 @@ fn unsettled(
     linked: Option<&Task>,
     all: &[Task],
     items: Vec<Leftover>,
-) -> Vec<Leftover> {
+) -> (Vec<Leftover>, Vec<String>) {
     let requests = if items.iter().any(|item| item.text.contains("R-")) {
         // A request records a wait, never permission. Keep the checkout filter, but
         // look in the bound task's own checkout for work reported from a sibling.
@@ -133,7 +133,12 @@ fn unsettled(
     if open.len() == 1 && task.is_some_and(|t| blocked(t) && !spent.contains(&t.id.as_str())) {
         open.clear();
     }
-    open
+    let waits = spent
+        .into_iter()
+        .filter(|id| id.starts_with("R-"))
+        .map(str::to_owned)
+        .collect();
+    (open, waits)
 }
 
 /// A report can refer to work in a sibling checkout without taking it over.
@@ -286,6 +291,7 @@ fn unanswered(gap: &Gap, zh: bool) -> String {
 
 /// Hold a stop that leaves work listed. `exempt` is the caller's own reason to stand down:
 /// a detached session or a planning mode.
+/// On success, share just the request IDs matched one-to-one to open actions.
 pub(super) fn challenge(
     project: &Project,
     session: &str,
@@ -294,10 +300,10 @@ pub(super) fn challenge(
     message: &str,
     exempt: bool,
     prior: &mut Option<Gap>,
-) -> Option<Challenge> {
+) -> Result<Vec<String>, Challenge> {
     let items = listed(message);
     if items.is_empty() && prior.is_none() {
-        return None;
+        return Ok(Vec::new());
     }
     let spoken = inbox::messages(project)
         .into_iter()
@@ -310,7 +316,7 @@ pub(super) fn challenge(
         || task.is_some_and(|t| matches!(t.state.as_str(), "paused" | "cancelled"))
     {
         *prior = None;
-        return None;
+        return Ok(Vec::new());
     }
     let reporting = if task.is_none() {
         reporting_task(project, session, turn_message, spoken.as_ref())
@@ -328,21 +334,36 @@ pub(super) fn challenge(
         .collect();
     let zh = chinese(message);
     if items.is_empty() {
-        let gap = prior.as_ref()?;
+        let Some(gap) = prior.as_ref() else {
+            return Ok(Vec::new());
+        };
         if proven(project, session, task, &all, gap, linked, message) || closed(session, &all, gap)
         {
             *prior = None;
-            return None;
+            return Ok(Vec::new());
         }
-        return Some(Challenge {
+        return Err(Challenge {
             reason: unanswered(gap, zh),
             open: gap.count,
         });
     }
-    let open = unsettled(project, session, task, reporting.as_ref(), &all, items);
+    let count = items.len();
+    let (open, waits) = unsettled(project, session, task, reporting.as_ref(), &all, items);
     if open.is_empty() {
+        // A shortened list of approvals cannot silently drop a previous obligation.
+        if let Some(gap) = prior
+            .as_ref()
+            .filter(|gap| !waits.is_empty() && count < gap.count)
+        {
+            if !proven(project, session, task, &all, gap, linked, message) {
+                return Err(Challenge {
+                    reason: unanswered(gap, zh),
+                    open: gap.count,
+                });
+            }
+        }
         *prior = None;
-        return None;
+        return Ok(waits);
     }
     let gap = prior.get_or_insert_with(|| {
         let since = util::iso(util::now());
@@ -366,7 +387,7 @@ pub(super) fn challenge(
             gap.task = task.id.clone();
         }
     }
-    Some(Challenge {
+    Err(Challenge {
         reason: refusal(&open, task, &gap.linked, zh),
         open: open.len(),
     })

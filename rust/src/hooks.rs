@@ -2674,17 +2674,6 @@ fn stop(run: &mut Run) -> Result<()> {
     // Even an agent that says nothing about success can give the work back to the
     // human. Check before the active-task branch, including blocked and taskless turns.
     let project = run.project.as_ref().expect("adopted above");
-    if let Some(reason) = ownership::challenge(
-        project,
-        &run.session,
-        task.as_ref(),
-        message,
-        &mut state.stop.ownership,
-    ) {
-        marks.push("ownership".to_string());
-        reasons.push(reason);
-    }
-
     // A list of what is still to do is work to carry on with (#494, #41), with or without a task.
     let exempt = (task.is_none() && !state.detached.is_empty()) || run.text("permission_mode") == "plan";
     let todo = todos::challenge(
@@ -2696,6 +2685,19 @@ fn stop(run: &mut Run) -> Result<()> {
         exempt,
         &mut state.stop.todos,
     );
+    if let Some(reason) = ownership::challenge(
+        project,
+        &run.session,
+        task.as_ref(),
+        message,
+        todo.as_deref().unwrap_or_default(),
+        &mut state.stop.ownership,
+    ) {
+        marks.push("ownership".to_string());
+        reasons.push(reason);
+    }
+
+    let todo = todo.err();
     let left_over = todo.is_some();
     if let Some(todo) = todo {
         if state.stop.leftover_blocks >= 1 {
@@ -5977,6 +5979,9 @@ mod tests {
             ("withdrawn", withdrawn),
             ("unknown", "R-20000101-ffffff".to_string()),
             ("claim", index.clone()),
+            ("dropped", index.clone()),
+            ("delegate", index.clone()),
+            ("extra", index.clone()),
             ("valid", index),
         ];
         for (n, (sid, last)) in cases.iter().enumerate() {
@@ -5987,10 +5992,16 @@ mod tests {
             assert_eq!(first.code, 2, "{}", first.stderr);
             let verb = if *sid == "claim" { "已合并" } else { "合并" };
             let reply = format!("**三项操作需要授权，均为 TODO。**\n\n1. {verb} PR（{merge}）。\n2. 本机安装（{install}）。\n3. 建立索引（{last}）。");
+            let reply = match *sid {
+                "dropped" => reply.lines().take(4).collect::<Vec<_>>().join("\n"),
+                "delegate" => format!("{reply}\n请你手动部署。"),
+                "extra" => format!("{reply}\n另外需要授权（R-20000101-abcdef）。"),
+                _ => reply,
+            };
             let retry = world.hook("stop", json!({"session_id":sid, "stop_hook_active":true,
                 "last_assistant_message":reply}));
             assert_eq!(retry.code, if *sid == "valid" { 0 } else { 2 }, "{sid}: {}", retry.stderr);
-            if *sid != "claim" && *sid != "valid" {
+            if !matches!(*sid, "claim" | "valid" | "dropped" | "extra" | "delegate") {
                 assert!(retry.stderr.contains("建立索引"), "{sid}: {}", retry.stderr);
                 assert!(!retry.stderr.contains("本机安装"), "{sid}: {}", retry.stderr);
             }

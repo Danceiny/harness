@@ -5,6 +5,13 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`rec-08` replay 判红时现在会说出原因。** `replay.sh` 打印测试摘要时过了一道只保留四种行前缀的筛子，
+  而失败用例的 traceback 就在它那行 `not ok -` 后面，于是被整段筛掉；失败分支的 `tail -40` 顶替不了它——
+  靠前的失败离末尾比任何固定行数都远。2026-12-28 在 CI 上实测：`not ok` 在第 409 行，摘要在第 453 行，
+  `tail -40` 差 4 行够不着，于是 `rec_08` 在 macOS 上红了，而原因整份日志里都没有（`Traceback` 0 次、
+  `AssertionError` 0 次）。在本机 Linux 上把一个靠前的用例改失败即可复现，**所以它从来不是平台专有的**。
+  失败分支改为打印整份文件。双向探过：修复前原因出现 0 次，修复后 2 次。
+
 - **CI 在 main 上的 macOS 结果可能滞后数小时，这件事现在写下来了（Refs [#14](https://github.com/Danceiny/harness/issues/14)）。**
   macOS 作业在 main 上一次只跑一个、只让最新的提交排队，这是和另一种做法比较过的：每个提交都跑时，60 次里有
   但它的代价没有写在任何地方。被挤出排队位的提交会被取消，于是在合并间隔

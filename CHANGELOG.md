@@ -7,6 +7,15 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A failing `rec-08` replay now says why.** `replay.sh` prints the test summary through a filter that
+  keeps four line prefixes, and a failing case's traceback is in the lines right after its `not ok -`,
+  so the filter dropped it; the failure path's `tail -40` could not stand in, because a failure early in
+  the run is further from the end than any fixed number of lines. Measured on 2026-12-28 in CI: `not ok`
+  at line 409, the summary at 453, `tail -40` four lines short — `rec_08` went red on macOS with the
+  reason nowhere in the log (`Traceback` 0 times, `AssertionError` 0 times in the whole job). Reproduced
+  here on Linux by failing one case early, so this was never platform-specific. The failure path now
+  prints the whole file. Probed both ways: before, the reason appears 0 times; after, twice.
+
 - **CI's macOS answer on main can lag by hours, and that is now written down (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   The macOS job keeps one run at a time on main and lets only the newest commit wait, which was measured against
   the alternative. The cost was not written anywhere. A commit displaced from the waiting place is cancelled,

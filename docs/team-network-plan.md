@@ -67,8 +67,9 @@ harness sets up, because its documentation describes what a one-step setup needs
 - Inbound traffic can be limited to listed ports, and outbound traffic goes through a local SOCKS5 proxy.
 - Releases are published for macOS and Linux on x86-64 and ARM.
 
-EasyTier 2.7.2 was run with harness on one Mac, with a server and two members in separate homes: the two
-members connected directly, kept talking after the server stopped, and could not reach another local port.
+EasyTier 2.7.2 was run with harness on three real machines, each on its own network: a server and two members
+behind NAT. The two members connected directly, kept talking after the server stopped, and could not reach each
+other's other local ports. What else was tried is under [phases](#phases).
 Headscale with Tailscale clients in userspace mode remains the fallback. The overlay sits behind a small
 interface of harness's own, so that change touches the setup and not the messages.
 
@@ -82,7 +83,7 @@ own machines, which stays as it is.
 
 | Part of `peer.rs` | Today | For the team |
 |---|---|---|
-| Frames and `Link` | Noise over TCP, at most 8 MiB | Reused unchanged |
+| Frames and `Link` | Noise over TCP, at most 8 MiB | Reused, with room for 16 MiB to carry a task bundle |
 | `shake` | Always uses the key in `peers/identity.json` | Takes the key to use; the team uses its own, and the handshake is bound to the team's id |
 | Connection kinds | `harness-peer-1 pair` and `sync` | New kinds under `harness-team-1` for joining, delivering and fetching; the team port answers only these |
 | `known` | The keys in `peers/paired.json` | The keys on the current roster |
@@ -316,8 +317,27 @@ Each is its own pull request or a few, and is done only when its check has been 
 
 All seven phases are built. `rust/tests/team.rs` runs their checks through the real binary between separate
 homes on one machine, connected directly on `127.0.0.1`. `tests/followup-team-network.py` runs the cases of
-`tests/followup-team.py` over the network. Not yet run: two real machines on different networks, registering
-the service with `launchd` or `systemd`, and measuring the server's limits.
+`tests/followup-team.py` over the network.
+
+On 2026-12-29 the network was run once by hand on three real machines on separate networks, with debug builds
+of `e7b3649d` and temporary homes. The server was a Linux x86-64 VPS with a public address; the members were an
+arm64 Mac and another Linux x86-64 VPS, both behind NAT. Every step ran without administrator rights.
+
+- Setup and joining worked with one command each. The members reached each other directly at 240–310 ms. After a
+  member restarted, the path went through the server for a while and then became direct again.
+- An ask and its reply crossed between the members, and again after the server was stopped. An ask to an absent
+  member waited sealed on the server and arrived when that member came back.
+- Progress summaries, an announcement, a private and a channel message, a task transfer and an offered service
+  crossed between the members. Other local ports of the other member and of the server could not be reached.
+- After the server was restarted, the members reached it again. A third member, on the same Mac, was removed and
+  dropped off the network.
+- `harness team listen on` registered the listener with `launchd` on the Mac and `systemd --user` on the VPS. A
+  listener killed on either was started again. `harness team leave` removed the service and what setup created.
+- With two members, harness and EasyTier together held about 58 MiB on the server and 67 MiB on the Linux member.
+
+Not yet run: notices of the exchange and the follow-up transport across real networks (both only on one
+machine), the server itself as a service of the operating system, and a load test of the server's limits or of
+a team of ten.
 
 ## Decisions for the owner
 

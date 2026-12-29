@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **团队网络规划记下了三台真机上的一次运行（Refs [#549](https://github.com/Danceiny/harness/issues/549)）。**
+  [docs/team-network-plan.zh-CN.md](docs/team-network-plan.zh-CN.md#分期) 写明了在不同网络的机器之间跑通了哪些，以及哪些检查还没有运行。
 - **两个会话相隔数小时修了同样的两个缺陷，各自都花掉一整轮门禁。** `tools.rs` 里的裸 `TempDir` 被修了
   两次（#591、#597），git 对 UTC 的两种拼法也被修了两次（#598、#601）；每一对里都有一个被丢弃。
   `CONTRIBUTING.md` 现在要求会话点名自己要开始动的文件或测试、不必等回复，并且不碰别人点过名的。

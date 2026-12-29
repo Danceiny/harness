@@ -7,7 +7,6 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-<<<<<<< HEAD
 - **The team test that read a summary it had just stamped now waits for the stamp to stick, and both of
   its waits say what they saw.** `progress_announcements_and_messages_reach_the_team` is red about once in
   three or four rounds when the file's seven tests run together, which is how the gate runs them; alone it
@@ -27,7 +26,6 @@ All notable changes to this project are recorded here. The format follows
   - *This is not claiming* that either race is new. On the file as `origin/main` has it, with the hang
     budget cut to 25 seconds so a hang names itself, 24 rounds gave 17 green, 4 red on the stale assertion
     and 3 red on the withdrawal. The gate on this branch: `unit tests: 2093 of 2093; parts: 118, 0 failed`.
-=======
 
 ## [0.2.18] - 2026-12-29
 - **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
@@ -36,7 +34,6 @@ All notable changes to this project are recorded here. The format follows
   dated section holds -- and a conflict block is none of those, so all three passed it. The gate now
   sweeps every tracked file for the two angled markers, which never mean anything else. `=======` is
   deliberately not looked for: a line of equals signs is how Markdown underlines a heading.
->>>>>>> origin/main
 - **A failing command behind a pipe was sealed as a run that passed.** `harness prove -- sh -c 'exit
   7'` sealed `FAIL(7)`; the same failure as `exit 7 | tail` sealed `PASS`, because a pipeline exits
   with its last stage's status by POSIX rule. The verdict is unchanged -- the record now says where

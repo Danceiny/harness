@@ -24,6 +24,7 @@ use crate::leases;
 use crate::levels::{self, Layer};
 use crate::paths::Project;
 use crate::tasks::{self, Task};
+use crate::update;
 use crate::util::{self, Moment, Result};
 
 pub const MARK: &str = "[harness]";
@@ -96,6 +97,23 @@ pub fn identity_text(engineer: config::Identity) -> String {
         text += &format!("; reports to people in {}", engineer.language);
     }
     text
+}
+
+/// The line a session gets when the harness it runs is older than the checkout it works in.
+///
+/// The binary that writes the brief is the one the session runs: the hooks are wired to the binary
+/// that installed them, and `harness brief` is that binary. What it cannot know is the version of some
+/// other `harness` further along `PATH`; `harness doctor` names the one that is there.
+///
+/// Nothing is said when the checkout says nothing, when the versions are the same, or when the binary is
+/// the newer one. A session that is told its tool is behind is told what is behind it: both versions, and
+/// what the difference may cost. Nothing is blocked and nothing is asked of anybody.
+pub fn stale_line(project: &Project) -> Option<String> {
+    let (mine, theirs) = update::behind_checkout(Some(crate::VERSION), &project.root)?;
+    Some(format!(
+        "Stale harness: you are running {mine}, this checkout is {theirs} — it may lack behaviour merged since \
+         (CHANGELOG.md); say which version you ran."
+    ))
 }
 
 /// The first thing written under "Next steps" in the handoff, if anyone wrote one. The handoff
@@ -593,6 +611,11 @@ fn render_default_brief(
         .map(|age| format!(" · the human last spoke {} ago", util::human_delta(age)))
         .unwrap_or_default();
     head.push(format!("Now: {}{}.", util::local_stamp(moment), spoke));
+    // The head is kept whatever the budget says, so a harness that is behind the checkout is named
+    // in every brief: a session that reads it knows what its own tool does not know yet.
+    if let Some(line) = stale_line(project) {
+        head.push(line);
+    }
     if !crate::commands::is_agent() {
         let lanes = crate::lanes::summary(project);
         if !lanes.is_empty() {
@@ -919,6 +942,9 @@ fn render_trimmed_brief(
         .map(|age| format!(" · the human last spoke {} ago", util::human_delta(age)))
         .unwrap_or_default();
     head.push(format!("Now: {}{}.", util::local_stamp(moment), spoke));
+    if let Some(line) = stale_line(project) {
+        head.push(line);
+    }
 
     let mut must: Vec<String> = Vec::new();
     let mut optional: Vec<String> = Vec::new();
@@ -1900,6 +1926,51 @@ mod tests {
             "{}",
             brief
         );
+    }
+
+    /// A checkout that says what version its harness is at.
+    fn harness_checkout(world: &World, version: &str) {
+        let repo = world.dir.path().join("repo");
+        fs::create_dir_all(repo.join("rust")).unwrap();
+        fs::write(
+            repo.join("rust").join("Cargo.toml"),
+            format!("[package]\nname = \"harness\"\nversion = \"{version}\"\n"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_harness_older_than_the_checkout_is_named_in_the_brief() {
+        let world = world();
+        harness_checkout(&world, "99.0.0");
+        for mode in BRIEF_MODES {
+            let brief = session_brief_mode(&world.project(), "", mode).unwrap();
+            assert!(
+                brief.contains(&format!("you are running {}", crate::VERSION)),
+                "{brief}"
+            );
+            assert!(brief.contains("this checkout is 99.0.0"), "{brief}");
+        }
+    }
+
+    #[test]
+    fn a_harness_at_the_version_of_the_checkout_is_not_named_in_the_brief() {
+        let world = world();
+        harness_checkout(&world, crate::VERSION);
+        for mode in BRIEF_MODES {
+            let brief = session_brief_mode(&world.project(), "", mode).unwrap();
+            assert!(!brief.contains("Stale harness"), "{brief}");
+        }
+    }
+
+    #[test]
+    fn a_harness_newer_than_the_checkout_is_not_named_in_the_brief() {
+        let world = world();
+        harness_checkout(&world, "0.0.1");
+        for mode in BRIEF_MODES {
+            let brief = session_brief_mode(&world.project(), "", mode).unwrap();
+            assert!(!brief.contains("Stale harness"), "{brief}");
+        }
     }
 
     #[test]

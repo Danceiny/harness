@@ -192,6 +192,34 @@ pub fn run(project: Option<&Project>) -> Report {
         ),
     }
 
+    // Which binary this is: the version it was built at, and where it sits. A session runs this one,
+    // so the doctor says it here too -- the path tells an installed release from a checkout's build.
+    let here = std::env::current_exe().ok().map(|path| util::realpath(&path));
+    report.add(
+        OK,
+        format!(
+            "this binary: harness {}{}",
+            crate::VERSION,
+            here.as_ref()
+                .map(|path| format!(" at {}", path.display()))
+                .unwrap_or_default()
+        ),
+        "",
+    );
+    // And whether it is behind the checkout it is run in. A binary that is behind says so in the
+    // session brief too; here it is where a human looks.
+    if let Some((mine, theirs)) = project
+        .and_then(|project| crate::update::behind_checkout(Some(crate::VERSION), &project.root))
+    {
+        report.add(
+            WARN,
+            format!(
+                "this binary ({mine}) is older than this checkout ({theirs}): it may lack behaviour merged since"
+            ),
+            "build this checkout's binary and install it, or run the build in rust/target",
+        );
+    }
+
     if let Some((well, text, fix)) = crate::update::health() {
         report.add(if well { OK } else { WARN }, text, fix);
     }

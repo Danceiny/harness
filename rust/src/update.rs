@@ -917,9 +917,105 @@ pub fn health() -> Option<(bool, String, String)> {
     ))
 }
 
+// --- the checkout ahead of the binary that is speaking ---------------------------------------------------
+
+/// The version the checkout at `root` says its harness has, or nothing when there is no harness checkout there.
+///
+/// The manifest is the checkout's own word about itself: `rust/Cargo.toml` names the package `harness`
+/// and the version it is at. A checkout that says nothing -- no manifest, another project's manifest, one
+/// that does not parse -- is compared with nothing: a version read out of the wrong file would name a
+/// difference that is not there.
+pub fn checkout_version(root: &Path) -> Option<String> {
+    let manifest = root.join("rust").join("Cargo.toml");
+    let text = fs::read_to_string(&manifest).ok()?;
+    let table = config::parse_toml(&manifest, &text).ok()?;
+    let package = table.get("package")?;
+    if package.get("name")?.as_str()? != "harness" {
+        return None;
+    }
+    let version = package.get("version")?.as_str()?.trim().to_string();
+    (!version.is_empty()).then_some(version)
+}
+
+/// The two versions, when the harness that is speaking is older than the checkout it is in.
+///
+/// `installed` is the version of the binary that is speaking, when it is known; `root` is the checkout
+/// the session works in. Nothing is said when the installed version is not known, when the checkout says
+/// nothing, or when the two versions are the same or the binary is the newer one: a session that hears
+/// nothing has nothing to act on, and a difference that is not there is worse than no difference.
+///
+/// A version that is not three plain numbers -- a prerelease, a text with words in it -- is not compared:
+/// the order of two of those is a matter of opinion, and this answers with facts.
+pub fn behind_checkout(installed: Option<&str>, root: &Path) -> Option<(String, String)> {
+    let installed = installed?.trim();
+    let checkout = checkout_version(root)?;
+    let (mine, theirs) = (stable(installed)?, stable(&checkout)?);
+    (mine < theirs).then(|| (installed.to_string(), checkout))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::util::TempDir;
+
+    /// A checkout that says what version its harness is at.
+    fn checkout(version: &str) -> TempDir {
+        let dir = TempDir::new("update-checkout").expect("scratch directory");
+        fs::create_dir_all(dir.path().join("rust")).unwrap();
+        fs::write(
+            dir.path().join("rust").join("Cargo.toml"),
+            format!("[package]\nname = \"harness\"\nversion = \"{version}\"\n"),
+        )
+        .unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_binary_older_than_the_checkout_names_both_versions() {
+        let dir = checkout("0.2.19");
+        let (mine, theirs) = behind_checkout(Some("0.2.18"), dir.path())
+            .expect("the binary is behind the checkout");
+        assert_eq!(mine, "0.2.18");
+        assert_eq!(theirs, "0.2.19");
+    }
+
+    #[test]
+    fn a_binary_at_the_version_of_the_checkout_is_not_named() {
+        let dir = checkout("0.2.18");
+        assert!(behind_checkout(Some("0.2.18"), dir.path()).is_none());
+    }
+
+    #[test]
+    fn a_binary_newer_than_the_checkout_is_not_named() {
+        let dir = checkout("0.2.17");
+        assert!(behind_checkout(Some("0.2.18"), dir.path()).is_none());
+    }
+
+    #[test]
+    fn a_checkout_that_says_nothing_is_compared_with_nothing() {
+        let dir = TempDir::new("update-checkout").expect("scratch directory");
+        assert!(behind_checkout(Some("0.2.18"), dir.path()).is_none());
+        // Another project's manifest is not this checkout's word about itself.
+        fs::create_dir_all(dir.path().join("rust")).unwrap();
+        fs::write(
+            dir.path().join("rust").join("Cargo.toml"),
+            "[package]\nname = \"another-project\"\nversion = \"9.9.9\"\n",
+        )
+        .unwrap();
+        assert!(behind_checkout(Some("0.2.18"), dir.path()).is_none());
+    }
+
+    #[test]
+    fn a_binary_that_is_not_there_is_compared_with_nothing() {
+        let dir = checkout("0.2.19");
+        assert!(behind_checkout(None, dir.path()).is_none());
+    }
+
+    #[test]
+    fn a_version_that_is_not_three_plain_numbers_is_not_compared() {
+        let dir = checkout("0.2.19-rc.1");
+        assert!(behind_checkout(Some("0.2.18"), dir.path()).is_none());
+    }
 
     #[test]
     fn only_three_numbers_are_a_stable_version() {

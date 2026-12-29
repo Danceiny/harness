@@ -495,7 +495,20 @@ fn progress_announcements_and_messages_reach_the_team() {
     );
 
     bob.does(&["team", "publish", "off"]);
-    until("the withdrawal", || sources(&ada).len() == 2);
+    let end = Instant::now() + HANGS;
+    loop {
+        let seen = sources(&ada);
+        if seen.len() == 2 {
+            break;
+        }
+        assert!(
+            Instant::now() < end,
+            "the withdrawal left {} sources. last read: {}",
+            seen.len(),
+            serde_json::to_string(&seen).unwrap()
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
 
     let said = ada.does(&[
         "team",

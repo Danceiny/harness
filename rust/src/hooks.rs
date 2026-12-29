@@ -931,6 +931,9 @@ struct SessionState {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     kept_subagents: Vec<String>,
     stop: StopState,
+    /// Counts survive Stop retries, never the text. Taken once by turn_over.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply: Option<ReplyCounts>,
     /// Route checkpoint hint counters (M3, #257). Kept out of the JSON until a failure is recorded.
     #[serde(default, skip_serializing_if = "route_is_empty")]
     route: RouteState,
@@ -1474,6 +1477,7 @@ fn prompt(run: &mut Run) -> Result<()> {
     if !refused {
         let spoke = util::iso(util::now());
         state.turn = spoke.clone();
+        state.reply = None;
         state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
         state.stop = StopState {
             prompted: spoke,
@@ -2786,33 +2790,23 @@ fn stop(run: &mut Run) -> Result<()> {
     }
 
     if reasons.is_empty() {
-        let (problems, whose) = report_problems(run, &cfg, task.as_ref())?;
-        if !problems.is_empty() {
-            // The shape is judged at every stop. A message that fails again is the same wall, and
-            // the stall rule in `refuse_stop` is the way out of it — there is no second free pass.
-            state.stop.lint_blocks += 1;
-            let text = if problems.iter().all(|p| p.starts_with("Explain what ")) {
-                problems.join("\n")
-            } else {
-                format!(
-                    "Rewrite your last message before you stop — it is not a pyramid:\n{}\nConclusion \
-                     first, the key points in bold, the evidence after.{whose}",
-                    problems
-                        .iter()
-                        .map(|problem| format!("- {}", problem))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                )
-            };
-            refuse_stop(
-                run,
-                &mut state,
-                task.as_ref(),
-                vec![text],
-                vec!["report-shape".to_string()],
-                "report-shape",
-            )?;
-            return Ok(());
+        if let Some(review) = review_reply(run, &cfg, task.as_ref()) {
+            if !state.turn.is_empty() {
+                state.reply.get_or_insert_with(ReplyCounts::default).observe(&review);
+            }
+            if !review.blocking.is_empty() {
+                state.stop.lint_blocks += 1;
+                let text = review.feedback();
+                refuse_stop(
+                    run,
+                    &mut state,
+                    task.as_ref(),
+                    vec![text],
+                    vec!["report-shape".to_string()],
+                    "report-shape",
+                )?;
+                return Ok(());
+            }
         }
         state.stop = StopState {
             nudged: state.stop.nudged,
@@ -2886,7 +2880,6 @@ fn refuse_stop(
         rest: Map::new(),
     };
     state.stop = stop_state.clone();
-    save_session(run, state)?;
     let idle_limit = if cfg.stop.max_blocks_without_progress != 0 {
         cfg.stop.max_blocks_without_progress
     } else {
@@ -2902,7 +2895,14 @@ fn refuse_stop(
     } else {
         12
     };
-    if stop_state.idle > idle_limit || stop_state.same > same_limit {
+    let stalled = stop_state.idle > idle_limit || stop_state.same > same_limit;
+    if why == "report-shape" && !stalled && stop_state.refused <= turn_limit {
+        if let Some(reply) = state.reply.as_mut() {
+            reply.blocks += 1;
+        }
+    }
+    save_session(run, state)?;
+    if stalled {
         let why = format!("stopped {} times against the same open items", stop_state.same);
         return stall(run, task, &sorted, &why);
     }
@@ -2980,18 +2980,28 @@ fn turn_over(run: &Run) -> Result<()> {
     if prompted.is_empty() {
         return Ok(());
     }
+    let reply = state.reply.take();
     save_session(run, &mut state)?;
+    let message = run.payload.get("last_assistant_message").and_then(Value::as_str);
     if let Some(project) = run.project.as_ref() {
         crate::followup::delivered(
-            project, &run.agent, &run.session, &task, &run.text("last_assistant_message"),
+            project, &run.agent, &run.session, &task, message.unwrap_or_default(),
         );
     }
     let took = (util::now() - util::parse_iso(&prompted)?).num_seconds().max(0);
-    journal::log("turn", run.project.as_ref(), vec![
+    let mut fields = vec![
         ("duration_s", Value::from(took)),
         ("session", Value::from(session_name(&run.session))),
         ("task", Value::from(task)),
-    ]);
+    ];
+    if let Some(counts) = reply {
+        fields.push(("reply", json!({
+            "checks": counts.checks, "style_only": counts.style_only, "blocks": counts.blocks,
+            "final_width": message.map(report::width),
+            "repeated_width": message.and_then(report::repeated_width),
+        })));
+    }
+    journal::log("turn", run.project.as_ref(), fields);
     Ok(())
 }
 
@@ -3069,37 +3079,73 @@ fn stall(run: &Run, task: Option<&Task>, marks: &[String], what: &str) -> Result
     Ok(())
 }
 
-/// What is wrong with the last message, and whose measure it was judged by when a reader is named.
-fn report_problems(run: &Run, cfg: &config::EngineerConfig, task: Option<&Task>) -> Result<(Vec<String>, String)> {
+/// Review attempts in a single turn, including refusals before the final reply.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct ReplyCounts {
+    checks: usize,
+    style_only: usize,
+    blocks: usize,
+}
+
+impl ReplyCounts {
+    fn observe(&mut self, review: &ReplyReview) {
+        self.checks += 1;
+        self.style_only += usize::from(review.style_only);
+    }
+}
+
+struct ReplyReview {
+    blocking: Vec<report::Finding>,
+    style_only: bool,
+    reader: Option<(&'static str, &'static str)>,
+}
+
+impl ReplyReview {
+    fn feedback(self) -> String {
+        let ids_only = self.blocking.iter().all(|f| matches!(f, report::Finding::Identifier(_)));
+        let messages = self.blocking.into_iter().map(report::Finding::message).collect::<Vec<_>>();
+        if ids_only {
+            return messages.join("\n");
+        }
+        let whose = self.reader.map(|(reader, from)| format!("\n{}", crate::readers::whose(reader, from))).unwrap_or_default();
+        format!("Revise the reply before stopping:\n- {}{whose}", messages.join("\n- "))
+    }
+}
+
+fn review_reply(run: &Run, cfg: &config::EngineerConfig, task: Option<&Task>) -> Option<ReplyReview> {
     let rules = &cfg.report;
     if !rules.enforce_on_stop {
-        return Ok(Default::default());
+        return None;
     }
-    let Some(message) = run
-        .payload
-        .get("last_assistant_message")
-        .and_then(Value::as_str)
-    else {
-        return Ok(Default::default());
-    };
+    let message = run.payload.get("last_assistant_message")?.as_str()?;
+    Some(review_text(message, rules, task))
+}
+
+fn review_text(message: &str, rules: &config::ReportConfig, task: Option<&Task>) -> ReplyReview {
     let addressed = crate::readers::addressed(message);
     let named = addressed.map(|(reader, _)| (reader, "the message's first line"));
     let message = addressed.map_or(message, |(_, rest)| rest);
-    if let Some((reader, from)) = named.or_else(|| crate::readers::of(task, rules)) {
-        if report::width(message) as i64 > crate::readers::judged_from(reader, rules) {
-            return Ok((crate::readers::lint(message, rules, reader)?, format!("\n{}", crate::readers::whose(reader, from))));
-        }
-        return Ok((report::identifier_problems(message), String::new()));
-    }
-    let budget = if rules.lint_over_chars != 0 {
-        rules.lint_over_chars
-    } else {
-        800
+    let reader = named.or_else(|| crate::readers::of(task, rules));
+    let explicit = named.is_some() || task.is_some_and(|t| !t.reader.is_empty() && t.reader != crate::readers::ANY);
+    let threshold = match reader {
+        Some((name, _)) => crate::readers::judged_from(name, rules),
+        None if rules.lint_over_chars != 0 => rules.lint_over_chars,
+        None => 800,
     };
-    if report::width(message) as i64 <= budget {
-        return Ok((report::identifier_problems(message), String::new()));
+    let mut findings = if report::width(message) as i64 <= threshold {
+        report::identifier_problems(message).into_iter().map(report::Finding::Identifier).collect()
+    } else if let Some((name, _)) = reader {
+        crate::readers::findings(message, rules, name)
+    } else {
+        report::findings(message, rules, None)
+    };
+    // Compute the counterfactual before filtering. Explicit reports always keep their contract.
+    let style_only = !explicit && !findings.is_empty() && findings.iter().all(report::Finding::presentation);
+    if !explicit && rules.advisory_reply_style {
+        findings.retain(|f| !f.presentation());
     }
-    Ok((report::lint(message, Some(rules), None)?, String::new()))
+    ReplyReview { blocking: findings, style_only, reader }
 }
 
 fn pre_compact(run: &mut Run) -> Result<()> {
@@ -6455,6 +6501,75 @@ mod tests {
     }
 
     #[test]
+    fn reply_style_is_advisory_unless_a_report_is_requested() {
+        let mut rules = config::ReportConfig { lint_over_chars: 1, ..Default::default() };
+        let plain = "An introduction:\n\nHere is the answer.";
+        let default_review = review_text(plain, &rules, None);
+        assert!(default_review.style_only && default_review.feedback().contains("bold"));
+        rules.advisory_reply_style = true;
+        let ordinary = review_text(plain, &rules, None);
+        assert!(ordinary.blocking.is_empty() && ordinary.style_only);
+        let hedged = review_text("Probably fine.", &rules, None);
+        assert!(!hedged.style_only && hedged.feedback().contains("hedges"));
+        let id = review_text("E-20261228-abcdef", &rules, None);
+        assert!(!id.style_only && id.feedback().contains("Explain what"));
+        rules.audience = "lead".into();
+        let mut task = Task { reader: "lead".into(), ..Default::default() };
+        assert!(review_text(plain, &rules, Some(&task)).feedback().contains("Ask"));
+        task.reader = "any".into();
+        assert!(review_text(plain, &rules, Some(&task)).blocking.is_empty());
+        assert!(review_text("For: lead\nAn introduction:", &rules, Some(&task)).feedback().contains("Ask"));
+        rules.advisory_reply_style = false;
+        let old = review_text(plain, &rules, None);
+        assert!(old.style_only && old.feedback().contains("bold"));
+    }
+
+    #[test]
+    fn default_reply_style_counts_a_would_be_advisory_without_changing_the_decision() {
+        let mut world = world();
+        let paragraph = "The conversion completed and the records agree.";
+        let reply = vec![paragraph; 20].join("\n\n");
+        world.hook("prompt", json!({"prompt": "[harness] explain"}));
+        let first = world.hook("stop", json!({"last_assistant_message": reply}));
+        assert_eq!(first.code, 2, "{}", first.stderr);
+        let revised = "**The conversion completed.** The records agree.";
+        let ok = world.hook("stop", json!({"last_assistant_message": revised}));
+        assert_eq!(ok.code, 0, "{}", ok.stderr);
+        let turns = journal::tail(1, &["turn"], "");
+        assert_eq!(turns[0]["reply"], json!({
+            "checks":2, "style_only":1, "blocks":1, "final_width":revised.len(),
+            "repeated_width":0
+        }));
+    }
+
+    #[test]
+    fn reply_counts_follow_a_turn_not_each_attempt_or_the_next_prompt() {
+        let mut world = world();
+        let file = world.engineer_toml();
+        let settings = fs::read_to_string(&file).unwrap();
+        fs::write(file, format!("{settings}\n[report]\nadvisory_reply_style = true\n")).unwrap();
+        config::forget();
+        let paragraph = "A paragraph describing the proposed choice.";
+        let reply = vec![paragraph; 24].join("\n\n");
+        world.hook("prompt", json!({"prompt": "[harness] explain"}));
+        let blocked = world.hook("stop", json!({"last_assistant_message":"E-20261228-abcdef"}));
+        assert_eq!(blocked.code, 2, "{}", blocked.stderr);
+        let ok = world.hook("stop", json!({"last_assistant_message":reply}));
+        assert_eq!(ok.code, 0, "{}", ok.stderr);
+        let turns = journal::tail(4, &["turn"], "");
+        assert_eq!(turns.len(), 1, "{turns:?}");
+        assert_eq!(turns[0]["reply"], json!({
+            "checks":2, "style_only":1, "blocks":1, "final_width":reply.len(),
+            "repeated_width":23*paragraph.len()
+        }));
+        assert!(!turns[0].to_string().contains(paragraph));
+        world.hook("prompt", json!({"prompt":"[harness] next"}));
+        world.hook("stop", json!({}));
+        let next = journal::tail(1, &["turn"], "");
+        assert!(next[0].get("reply").is_none(), "{next:?}");
+    }
+
+    #[test]
     fn a_long_final_message_that_buries_the_conclusion_is_sent_back_every_time() {
         let mut world = world();
         let wall =
@@ -6466,7 +6581,7 @@ mod tests {
             let outcome = world.hook("stop", json!({"last_assistant_message": wall}));
             assert_eq!(outcome.code, 2, "attempt {attempt}: {}", outcome.stderr);
             assert!(
-                outcome.stderr.contains("not a pyramid"),
+                outcome.stderr.contains("the opening paragraph is"),
                 "attempt {attempt}: {}",
                 outcome.stderr
             );

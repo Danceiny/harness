@@ -92,13 +92,20 @@ pub fn brief_line(task: Option<&Task>, cfg: &ReportConfig) -> Option<String> {
 
 /// Problems with a report for `reader`: the shape within their budget, and what they need that is not there.
 pub fn lint(text: &str, cfg: &ReportConfig, reader: &str) -> Result<Vec<String>> {
-    let mut problems = report::lint(text, Some(cfg), Some(report::budget_of(reader)))?;
+    Ok(findings(text, cfg, reader).into_iter().map(report::Finding::message).collect())
+}
+
+pub(crate) fn findings(text: &str, cfg: &ReportConfig, reader: &str) -> Vec<report::Finding> {
+    let mut problems = report::findings(text, cfg, Some(report::budget_of(reader)));
     if !text.trim().is_empty() {
         problems.extend(missing(text, reader).into_iter().map(|(name, asks)| {
-            format!("nothing for what the {reader} needs under \"{name}\" — {}. If there is nothing, say so in a line", asks.trim_end_matches('.'))
+            report::Finding::MissingSection(format!(
+                "nothing for what the {reader} needs under \"{name}\" — {}. If there is nothing, say so in a line",
+                asks.trim_end_matches('.')
+            ))
         }));
     }
-    Ok(problems)
+    problems
 }
 
 fn words() -> &'static Vec<Regex> {

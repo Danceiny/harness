@@ -7,26 +7,25 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- **One test wrote its journal into another test's home, and the gate could not see it.** `declare`
-  journals through `journal::log`, which writes to whatever `HARNESS_HOME` names at that moment;
-  `tools::tests::a_declaration_that_the_machine_lacks_is_reported_by_doctor_and_the_brief` took a bare
-  scratch directory and no home, so while a neighbour's home was installed in the process the record
-  landed there, stamped with the real clock because a home installs an empty `HARNESS_NOW`. In
-  `timeline::tests::records_with_different_zones_stand_in_one_order_with_their_sources` that record
-  sits a year before the window the test draws, the leading "no data" row for the events track
-  disappears, and the table comes out eleven rows instead of twelve. The test now takes a home of its
-  own. Caught in the act: in a failing round the test's own journal held
-  `{"ts":"2026-12-29T02:45:09Z","kind":"tool.declare",...}` beside its own two records at
-  `2027-01-10T01:50:00Z`. The two tests side by side failed 8 of 8 before and 0 of 8 after. The gate
-  shards the suite across processes, 114 of them, so it never ran the two in one process and stayed
-  green throughout: `unit tests: 2025 of 2025; parts: 114, 0 failed`.
-  - *This is not claiming* that this was the only such test. 162 places in `src` make a scratch
-    directory in a test; I checked the one the caught record named and did not survey the rest. It is
-    also not claiming the suite is now deterministic in one process: after the fix, the small set that
-    reproduces it went red 2 of 6 rounds on a different test,
-    `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it`, which I did
-    not investigate. And it is not claiming the gate should change; whether it adds a single-process
-    run is the owner's call.
+- **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**
+  `tools::tests::a_declaration_that_the_machine_lacks…` made a bare `TempDir`, which leaves
+  `HARNESS_HOME` pointing wherever it already pointed. Under `cargo test` that is whichever concurrent
+  test holds a `Home`, so its `tool.declare` record landed in the timeline test's machine, dated by the
+  real clock because `HARNESS_NOW` was not its own either. One record a year before that test's window
+  suppressed the leading `no data` row, and
+  `timeline::tests::records_with_different_zones_stand_in_one_order_with_their_sources` went red for a
+  defect it had no part in. The gate never saw it: `scripts/rust-test.sh` shards into 113 processes, and
+  the collision needs one. Caught by naming the writing thread from inside `journal::log`. Probed both
+  ways on a 3-second combination: red 3 of 3 before, green 5 of 5 after. A survey of the whole library
+  with the same instrument found 1045 homes written and **none written by two test threads**, so this
+  was the only one. `testutil::Home` now says at the point of choosing it why a `TempDir` will not do.
+- **A different test still reddens that set, and it is not this one.** After the home fix above, the
+  three-second combination that reproduced the timeline failure went red 2 of 6 rounds on
+  `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it`, a test the
+  home survey does not cover because nothing about it writes a journal. Two whole-library runs in one
+  process, 2024 of 2024 each, did not show it. *This is not claiming* a cause, a frequency or that it
+  is concurrency at all: it is written down so the next single-process run is not read as proof that
+  one process is now deterministic.
 - **The testing playbook names the empty result read as proof of absence.** Four times in one night a
   probe that could not have matched was read as nothing to find: `grep -c '^not ok'` against a CI log
   whose every line carries a timestamp (0 hits, while the failure sat at line 409, which produced a
@@ -399,6 +398,7 @@ All notable changes to this project are recorded here. The format follows
   from `rust/` and from a third directory and fails if they disagree — it failed on the first of those before this change.
   Stale `rust/target/` trees from earlier builds are left alone: they are nobody's to delete from a test.
 
+- Completing a task no longer prompts for a report. With `advisory_reply_style` enabled, ordinary replies can omit report sections and bold emphasis or introduce the answer with a colon. Explicit reports and evidence checks retain their requirements. The turn journal counts repeated prose. Routine park and completion notifications deduplicate accepted deliveries. [Details](docs/concepts.md).
 - **`harness gc` says what it looked at (Refs #14).** It knows about leases, evidence and sessions and
   nothing else, but it said "Nothing to reclaim." -- a sentence about the machine. An engineer read it that
   way and left prunable git worktrees behind believing the opposite. It now names the three things it

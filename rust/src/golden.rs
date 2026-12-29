@@ -294,9 +294,8 @@ pub mod decided {
         out = drop_lines(&out, r"^  Asks: ");
         // M14: how the repository builds, tests and deploys is learned once and kept as tools.
         out = drop_lines(&out, r"^Tool: ");
-        // A closed task hands over the next one and asks for the report (the stop gate's queue).
+        // A closed task hands over the next one (the stop gate's queue).
         out = drop_lines(&out, r"^  Next by priority: ");
-        out = drop_lines(&out, r"^  Report it conclusion-first: ");
         // ZCode's hooks are documented, not a contract only: its row says so, and what it wires
         // changed with that.
         out = drop_lines(&out, r"(?m)^zcode +\[\w+\] +ZCode\n +[^\n]*");

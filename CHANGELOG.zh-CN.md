@@ -5,22 +5,21 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
-- **一个测试把自己的 journal 写进了别的测试的 home,而门禁看不见。** `declare` 经 `journal::log` 落盘,
-  而 `journal::log` 写的是那一刻 `HARNESS_HOME` 指向的地方;
-  `tools::tests::a_declaration_that_the_machine_lacks_is_reported_by_doctor_and_the_brief`
-  只开了一个裸的临时目录、没有自己的 home,于是当进程里装着邻居的 home 时,这条记录就落进了邻居家;
-  时间戳是真实时钟,因为 home 安装的 `HARNESS_NOW` 是空的。落到
-  `timeline::tests::records_with_different_zones_stand_in_one_order_with_their_sources` 身上,
-  这条记录比它画的窗口早了一年,`events` 轨的首个「无数据」行因此消失,表从十二行变成十一行。
-  现在这个测试有自己的 home。现行抓到的样子:失败那一轮它自己的 journal 里是
-  `{"ts":"2026-12-29T02:45:09Z","kind":"tool.declare",...}`,旁边才是它自己那两条
-  `2027-01-10T01:50:00Z`。两个测试并排跑,修前 8 轮红 8 轮,修后 8 轮全过。门禁把测试切成 114 片
-  分进程跑,从来没让这两个进同一个进程,所以一路是绿的:`unit tests: 2025 of 2025; parts: 114, 0 failed`。
-  - *这不是在声称*这是唯一一个这样的测试。`src` 里有 162 处在测试中开临时目录,我只查了那条记录指名的
-    那一个,其余没有普查。也不是在声称整套测试在单进程下已经确定:修完之后,那组小复现里有 2 轮(共 6 轮)
-    红在另一个测试
-    `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it` 上,我没有去查它。
-    更不是在声称门禁该改;要不要加一趟单进程运行,是所有者的决定。
+- **会驱动 journal 写入的测试现在自己持有 home，不会再去弄红别人。**
+  `tools::tests::a_declaration_that_the_machine_lacks…` 建的是裸 `TempDir`，而那会让 `HARNESS_HOME`
+  停在它原先指的地方——在 `cargo test` 下就是当时持有 `Home` 的那个并发测试。于是它那条 `tool.declare`
+  写进了 timeline 测试的机器，时间戳还是真实时钟（`HARNESS_NOW` 也不是它自己的）。一条早于窗口一年的
+  记录压掉了开头那行 `no data`，
+  `timeline::tests::records_with_different_zones_stand_in_one_order_with_their_sources`
+  就为一桩与它无关的缺陷判了红。门禁从来看不见：`scripts/rust-test.sh` 切成 113 个进程跑，而这次碰撞
+  需要同一个进程。抓法是在 `journal::log` 里打印写入线程名。双向探过一个 3 秒的组合：修前 3/3 红，
+  修后 5/5 绿。用同一个探针扫过整库：1045 个 home 收到写入，**没有一个被两个测试线程写过**，所以它是
+  唯一的一个。`testutil::Home` 现在在「该选哪个」的那一行说明了裸 `TempDir` 为什么不行。
+- **同一组里还有另一个测试会红,而且不是上面那个。** 上面那条 home 修复之后,那个三秒复现组合仍有
+  2 轮(共 6 轮)红在 `task_recall::tests::a_bridge_answering_with_more_than_a_pipeful_is_not_killed_for_it`
+  上;它不在 home 普查的范围里,因为它根本不写 journal。整库单进程跑了两轮、每轮 2024 个全过,没有出现它。
+  *这不是在声称*原因、频率,也不是在声称它属于并发问题:写下来只是为了让下一次单进程全绿不被读成
+  「单进程从此确定」。
 - **测试 playbook 写上了「空结果被当成不存在的证据」。** 一夜之间这族问题出现四次：对每行都带时间戳的
   CI 日志跑 `grep -c '^not ok'`（0 命中，而那次失败在第 409 行，由此得出一个险些被采信的错误诊断）；
   退出码取自管道末尾，两次；以及一整套绿测跑在一棵 `git merge` 其实失败了的树上。这一页当时是
@@ -312,6 +311,7 @@
   `rust/tests/build_layout.rs` 分别从根目录、`rust/` 和第三个目录问 cargo，不一致就失败——改动之前，它在第一个目录上就失败。
   此前构建留下的 `rust/target/` 旧树不动：那不是一个测试该去删的东西。
 
+- 任务完成后不再默认推荐报告模板。可开启 `advisory_reply_style`，让普通回答不因缺少加粗、开头以冒号结尾或缺默认报告栏目被要求重写。正式报告和证据核验保持原要求。回合日志统计重复段落，普通暂停与完成通知按渠道去重。[配置与说明](docs/concepts.zh-CN.md)。
 - **`harness gc` 说出它看了什么（Refs #14）。** 它只知道租约、证据和会话，却说「Nothing to reclaim.」——
   一句关于机器的话。一位工程师正是这样读的，于是留下了可 prune 的 git worktree 还以为已经干净。现在它点明
   自己查过的那三样，并说明任何没有租约的东西它都看不见。

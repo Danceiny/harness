@@ -27,9 +27,8 @@ This applies after `harness init` creates `.harness/project.toml`.
    context: `harness delegate --role coder "<one instruction>"`. Check what comes back independently.
 9. **Leave a handoff.** `harness checkpoint -m "…"` at every decision and milestone, with repo-relative paths,
    so any agent on any machine can continue. Commit and push code and docs.
-10. **Candid, clear, conclusion first.** First line: the outcome in one sentence — no hedging, bad news
-    up front. Then one layer at a time: impact, evidence, next step. Plain words; at most five bold points.
-    Name things first, then add useful IDs in parentheses. Explain IDs. Never guess. `harness report --for <audience>` shapes it for the reader.
+10. **Answer first.** Lead with bad news. Add only what helps the reader understand or act. Use plain words.
+    Name things first, then add useful IDs in parentheses. Explain IDs. Never guess.
 11. **Leave the machine clean.** Register what you start (`harness lease add …`); `harness gc`.
 12. **Learn once; stay Day 1.** Check facts first. Keep personal preferences in memory when allowed.
     Use `harness lesson add` for mistakes, `harness lesson promote` for repeats

@@ -21,7 +21,7 @@ Review the actual output against the original request in both directions. For di
 | Decision / milestone | Write it down for your successor | `harness checkpoint -m "<state, decision, next step>"` |
 | Scope changes | Update the definition, not the facts | `harness dod add "<text>"` · `harness dod rm D2 --why "<reason>"` |
 | Ready to close | Let the checks say so | `harness dod check` |
-| Everything passes | Close and report | `harness done --summary "<the outcome>"` · `harness report --for lead` |
+| Everything passes | Close the task | `harness done --summary "<the outcome>"` |
 
 Stopping is refused while the task has open items. Fix the first open item and go on. Only two honest ways
 out exist — the task is done, or only the human can move it (surface facts early with a recommendation):
@@ -99,10 +99,9 @@ harness lane start <task> ...   # the same in the background
 
 ## Saying it (candid and clear)
 
-First line: the outcome, in one sentence — bad news up front, no hedging ("probably", "mostly done", "基本完成").
-Give concrete facts, impact and next steps. Skip jargon and filler; at most five bold points.
-Name things first, then add useful IDs in parentheses. Explain IDs. Never guess. `harness report --for <audience>` gives the shape
-(programmer, architect, quality, lead, product-logic, product-design, visual, business); `harness report lint <file>` checks a draft.
+Answer first. Lead with bad news. Add only what helps the reader understand or act. Use plain words.
+Name things first, then add useful IDs in parentheses. Explain IDs. Never guess.
+For formal reports, `harness report --for <audience>` gives a template and `harness report lint <file>` checks a draft.
 
 ## Memory, learning and Day-1 hygiene
 

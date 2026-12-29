@@ -69,11 +69,18 @@ pub fn held(project: &Project, tree: &str, command: &str, recheck: bool) -> Resu
         if expected != util::digest(&format!("{checks:?}"), 64) {
             bail!("restore the original audit inventory before rechecking")
         }
+        // The count is what makes this one its own. `util::now` is truncated to whole seconds
+        // everywhere in harness, and `HARNESS_NOW` can pin it outright, so two rechecks a second
+        // apart -- or every recheck of a pinned run -- would otherwise carry the same id, and the
+        // second would find the first's report concluded and do nothing, leaving the hold that the
+        // inventory now passes (#640).
+        static RECHECKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let id = format!(
-            "{}-recheck-{}-{}",
+            "{}-recheck-{}-{}-{}",
             day(),
             std::process::id(),
-            util::now().timestamp_micros()
+            util::now().timestamp_micros(),
+            RECHECKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         );
         audit(project, &store, &commands, tree, &id)?;
     }

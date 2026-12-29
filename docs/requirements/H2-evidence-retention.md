@@ -104,6 +104,11 @@ carries the original chain lines and its own digest of what was sent, and says w
   Running the checks again is the way out.
 - **The disk is lost.** Without a mirror the records go with it; with one, the restored copy verifies against its
   `MIRROR.json` but a redacted file no longer matches the original chain.
+- **An evidence id is cited where the record cannot be read.** An id written into a pull request, an issue or a
+  handoff another machine opens is only as good as the record's reach: with no `[mirror] target` the record is on
+  this machine and nowhere else, and on a machine that is given back when the session ends it is soon nowhere at
+  all. The reader is left a serial number. Quote the line from the run — the command, the counts, the exit code —
+  instead of naming the id, or as well as naming it.
 - **The mirror redacts shapes, not meaning.** Private keys, common API tokens and mainland China phone and ID
   numbers are replaced; names, addresses, other secrets and arbitrary personal data are not.
 - **Session transcripts are not sealed.** They link to files the agent tool still writes.

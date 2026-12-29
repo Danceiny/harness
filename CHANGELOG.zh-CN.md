@@ -146,6 +146,25 @@
   同样通过。**因此没有任何已知输入能让旧写法失败**，这次改动是把话说清楚，既不是修复也不是预防。它保留下来，是因为探针本就
   该断言产品打印的东西；而「它救下了一次红」这句话，不该在没跑过之前就说出口。
 
+- **H2 页写明了一个证据 id 对读不到记录的人值多少。**
+  有几个云端会话在 `/tmp` 下的临时 `HARNESS_HOME` 里干活，跑了 `harness prove`，然后把它打印的 id
+  ——`E-20261228-3aeae0`、`E-20261228-8871e7`，还有十几个——写进 GitHub 上的拉取请求正文和 issue 评论，当作自己结论的依据。
+  这些 home 随容器回收一起没了，所以那些拉取请求的读者一个都解析不出来：剩下的只是一个贴在结论上的编号，这和证据要做的事几乎相反。
+  把记录带出本机的能力早就建好了（`harness evidence mirror`、`engineer.toml` 里的 `[mirror] target`，默认关闭、由人设置），
+  本页也早就写了它。从来没有人写下来的，是给写的人的那条规矩。现在 H2 的失效情形里有了，两种语言都有：写进拉取请求、issue，
+  或别的机器会打开的交接里的 id，只值它那条记录能走多远；要把运行里的那一行——命令、数目、退出码——抄进去，代替 id，或者和 id 一起给。
+  `both_editions_of_h2_say_an_evidence_id_cited_elsewhere_is_worth_the_records_reach`（`rust/tests/docs.rs`）守住两页；
+  把任一页的那条删掉，测试会指名那一页并失败。
+  **没有往产品里加任何告警，这也不是在说加不了。** 那个候选方案——记录写进一个活不过本次会话的 home、又没设 `[mirror] target` 时告警
+  ——需要一个诚实的「这个 home 是临时的」信号，而没有找到。按路径判断两头都错，2026-12-28 在 Linux 容器里测到：写在
+  `/home/user/exp-nontmp/home` 的记录和 `/tmp` 下的一样取不回来，而任何 `/tmp` 判断都不会对它开口；另一头，
+  `std::env::temp_dir()`（`rust/src/util.rs:696`）正是本仓自己那 458 处 `Home::new(` 临时 home 的所在，这种判断会对整条门禁开口。
+  文件系统也说明不了什么：`stat -f -c %T /tmp /home/user /root` 三个都打印 `ext2/ext3`。harness 现有的临时目录判断
+  （`rust/src/leases.rs:533`）判错了只是不删；告警把这件事反过来，判错就是在别人真实的环境里狼来了。harness 真正掌握的那个事实
+  ——记录只在本机、别处没有——已经接在它唯一一处为外部读者组织文字的地方：`harness report lint --pr` 对 `Evidence:` 行上光秃秃的
+  `E-…` 回答 "include the result and source in the PR alongside any local references"，并以 2 退出。这里没有测过那条 lint 多久被跑一次，
+  也没有测过换个地方告警能不能改变那几个会话写下的东西。
+
 - **会话简报按手头任务挑选要显示哪几条记忆（Refs [#14](https://github.com/Danceiny/harness/issues/14)、[#260](https://github.com/Danceiny/harness/issues/260)）。**
   简报给记忆留了四个位置，过去只按类型排——反馈最先，然后项目，然后日期——手头任务完全不参与。M12 自己的用例表早就写下了
   代价：五条反馈加一条写有任务名的线索，这条线索永远不会显示。到了该用的时候没有任何机制把它取回来的东西，是文件，不是记忆。

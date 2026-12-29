@@ -940,7 +940,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![
                 flag("here", "to the checkout this command runs in"),
-                opt("why", "why what is left behind in the old checkout need not count, for the record").with_value_name("REASON"),
+                opt("why", "why what stays behind need not be checked here, for the record").with_value_name("REASON"),
             ],
             vec![text_opt("task", "a task id, or part of one; default: the one in hand")],
         );

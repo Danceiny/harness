@@ -782,6 +782,10 @@ fn commits_left(
 /// The commits that came to be in this very checkout since `began`, as its own log of HEAD tells them from those
 /// a pull, a merge or a checkout brought. None when there is no such log.
 fn made_in(repo: &Path, began: i64) -> Option<BTreeSet<String>> {
+    // Asked to show a log that is not there, git shows the branch's: every checkout writes to that one.
+    if util::git_ask(repo, &["reflog", "exists", "HEAD"]).0 != 0 {
+        return None;
+    }
     let words = [
         "reflog",
         "show",

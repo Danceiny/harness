@@ -1,0 +1,30 @@
+name: Mac disk images
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, codex/mac-desktop-setup]
+    paths: ["apps/desktop/**", ".github/workflows/desktop-dmg.yml"]
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+    # As in release.yml, avoid the long queue for native Arm runners.
+    runs-on: macos-15-intel
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: python3 scripts/check-patch.py HEAD desktop
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustup target add "$CARGO_BUILD_TARGET"
+      - run: apps/desktop/package-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Harness-${{ matrix.target }}
+          path: apps/desktop/dist/*
+          if-no-files-found: error

@@ -779,6 +779,10 @@ fn capture_reading(
 ) -> Captured {
     let mut command = Command::new(&argv[0]);
     command.args(&argv[1..]).current_dir(cwd).stdin(stdin);
+    // A shell line somebody configured does not speak for the human who started harness.
+    if matches!(argv[0].as_str(), "sh" | "/bin/sh") {
+        command.env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN);
+    }
     for (key, value) in extra_env {
         command.env(key, value);
     }

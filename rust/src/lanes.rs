@@ -302,7 +302,7 @@ pub fn news(root: &Path) -> Result<Vec<String>> {
 /// The worktree of a closed task is due: what is committed stays on its branch, and a worktree with
 /// anything else in it is kept by the rules for giving back ([`crate::reclaim`]).
 fn settle(lane: &Lane) -> Result<()> {
-    let closed = tasks::load(&lane.task).is_ok_and(|task| matches!(task.state.as_str(), "done" | "cancelled"));
+    let closed = tasks::load(&lane.task).is_ok_and(|task| matches!(task.state.as_str(), "done" | "cancelled" | "integrated"));
     if closed && !alive(lane) && (lane.phase == ENDED && lane.open.is_empty()) {
         leases::end_session(&mark(&lane.task))?;
     }
@@ -328,7 +328,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
     {
         bail!("this session is a worker itself: only the front session starts lanes");
     }
-    if matches!(task.state.as_str(), "done" | "cancelled" | "blocked") {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated" | "blocked") {
         bail!("{} is {}: a lane needs a task that can be worked on", task.id, task.state);
     }
     if !task.workspace.is_empty() {
@@ -794,7 +794,7 @@ fn work(lane: &Lane, say: &mut dyn FnMut(&str)) -> Result<String> {
     }
     let project = Project::new(lane.root());
     let mut task = tasks::load(&lane.task)?;
-    if matches!(task.state.as_str(), "done" | "cancelled" | "blocked") {
+    if matches!(task.state.as_str(), "done" | "cancelled" | "integrated" | "blocked") {
         return Ok(format!("task is {}", task.state));
     }
     tasks::focus_in(&project.root, &mut task, "")?;

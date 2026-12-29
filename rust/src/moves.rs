@@ -87,7 +87,8 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
-fn short(commit: &str) -> &str {
+/// A commit as the lines about a move show it.
+pub fn short(commit: &str) -> &str {
     &commit[..commit.len().min(12)]
 }
 
@@ -708,57 +709,55 @@ fn commits_left(out: &mut Behind, old: &Baseline, repo: &Path, here: &Path, star
     if old.head.is_empty() {
         return;
     }
-    // Where the old checkout stood. When it is gone, its branch still says, if that is there.
-    let (at, head) = if util::git_toplevel(repo).is_some() {
-        (repo, util::git_head(repo))
-    } else {
-        let tip = format!("refs/heads/{}^{{commit}}", old.branch);
-        let (code, tip, _) = util::git_ask(here, &["rev-parse", "--verify", "--quiet", &tip]);
-        (here, if code == 0 { tip } else { String::new() })
+    // Where the old checkout stands, and the branch the task was on: that still says what was done when the
+    // checkout is gone, or went on to another branch.
+    let stands = util::git_toplevel(repo).is_some();
+    let at = if stands { repo } else { here };
+    let mut tips = vec![branch_ref(at, &format!("refs/heads/{}", old.branch)).unwrap_or_default()];
+    if stands {
+        tips.push(util::git_head(repo));
+    }
+    let tips: Vec<&str> = tips
+        .iter()
+        .map(String::as_str)
+        .filter(|tip| !tip.is_empty())
+        .collect();
+    let since = format!("^{}", old.head);
+    let work = |at: &Path, tips: &[&str], but: &[&str]| match tips {
+        [] => Some(Vec::new()),
+        tips => commits(at, &[&["--no-merges"], tips, but].concat()),
     };
-    let work = |at: &Path, from: &str, to: &str, but: &[&str]| {
-        let range = format!("{from}..{to}");
-        commits(at, &[&["--no-merges", range.as_str()][..], but].concat())
-    };
-    let counted = match head.as_str() {
-        "" => Some(Vec::new()),
-        head => work(at, &old.head, head, &[]),
-    };
-    let Some(counted) = counted else {
+    let Some(counted) = work(at, &tips, &[&since]) else {
         let (at, since) = (at.display(), short(&old.head));
         out.left.push(format!(
             "what was committed in {at} since {since}, which git cannot tell"
         ));
         return;
     };
-    let still = start.and_then(|start| work(here, start, "HEAD", &[]));
+    let still = start.and_then(|start| work(here, &["HEAD"], &[&format!("^{start}")]));
     let still: BTreeSet<String> = still.into_iter().flatten().collect();
+    // What came to be here meanwhile, seen in the old checkout or not.
+    let came = work(here, &["HEAD"], &[&since]).unwrap_or_default();
     // What nobody else has: it is on no default branch.
     let shared = trunk(at).map(|trunk| format!("^{trunk}"));
-    let open = shared.and_then(|shared| work(at, &old.head, &head, &[&shared]));
-    let mut own: BTreeSet<String> = open
-        .unwrap_or_else(|| counted.clone())
-        .into_iter()
-        .collect();
-    // What was made in one of the two checkouts, and merged from there since.
-    own.extend(made_in(at).unwrap_or_else(|| counted.clone()));
-    own.extend(made_in(here).unwrap_or_default());
+    let open = shared.and_then(|shared| work(at, &tips, &[&since, &shared]));
+    let mut own: BTreeSet<&String> = BTreeSet::new();
+    let open = open.unwrap_or_else(|| counted.clone());
+    // What was made in one of the two checkouts, and merged from there since. Without a log to tell, all of it.
+    let there = made_in(at).unwrap_or_else(|| counted.clone());
+    let meanwhile = made_in(here).unwrap_or_else(|| came.clone());
+    own.extend(open.iter().chain(&there).chain(&meanwhile));
+    let gone = |commit: &&String| !still.contains(*commit);
     let (mine, others): (Vec<&String>, Vec<&String>) = counted
         .iter()
-        .filter(|commit| !still.contains(*commit))
-        .partition(|commit| own.contains(*commit));
+        .filter(gone)
+        .partition(|commit| own.contains(commit));
     out.others += others.len();
-    let mut lines = subjects(at, &mine);
-    // Made here, and never seen in the old checkout.
-    let came = work(here, &old.head, "HEAD", &[]).unwrap_or_default();
     let known: BTreeSet<&String> = counted.iter().collect();
-    let came: Vec<&String> = came
-        .iter()
-        .filter(|commit| {
-            own.contains(*commit) && !still.contains(*commit) && !known.contains(commit)
-        })
-        .collect();
-    lines.extend(subjects(here, &came));
+    let new = came.iter().filter(gone);
+    let new = new.filter(|commit| own.contains(commit) && !known.contains(commit));
+    let mut lines = subjects(at, &mine);
+    lines.extend(subjects(here, &new.collect::<Vec<_>>()));
     out.left
         .extend(lines.into_iter().map(|line| match old.path.as_str() {
             "" => format!("commit {line}"),
@@ -917,7 +916,7 @@ pub fn hint_without(cwd: &Path) -> Option<String> {
     let near = nearby(cwd);
     (!near.is_empty()).then(|| {
         format!(
-            "In hand in its other checkouts:\n{}\nIs the work here? `harness task move <id> --here`",
+            "In hand in the other checkouts of this repository:\n{}\nIs the work here? `harness task move <id> --here`",
             listed(&near)
         )
     })
@@ -1159,6 +1158,27 @@ mod tests {
             "theirs (not committed)",
         ];
         assert_eq!((left, others), (lines(&named), 1));
+    }
+
+    #[test]
+    fn a_branch_that_was_left_still_names_what_was_done_on_it() {
+        let lab = Lab::new();
+        let feat = lab.worktree("feat", "feat");
+        let task = lab.task(&feat);
+        lab.commit("feat", "own");
+        // Squashed, the default branch has the change and not the commit.
+        lab.git("main", "merge -q --squash feat");
+        lab.git("main", "commit -q -m squashed");
+        lab.git("main", "push -q");
+        lab.git("feat", "switch -q --no-track -c next origin/main");
+        assert_eq!(lab.left(&task, &feat), (lines(&["commit own"]), 1));
+        // Nor does it help to call another branch the default one: what was made here is still named.
+        lab.git("feat", "switch -q feat");
+        lab.git("feat", "push -q origin feat:decoy");
+        fs::create_dir_all(feat.join(".harness")).unwrap();
+        let settings = "[project]\nid = \"demo\"\nbase = \"decoy\"\n";
+        fs::write(feat.join(".harness/project.toml"), settings).unwrap();
+        assert_eq!(lab.left(&task, &feat), (lines(&["commit own"]), 0));
     }
 
     #[test]

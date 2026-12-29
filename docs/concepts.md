@@ -360,8 +360,8 @@ harness task move --here
 
 From then on the task is checked there, and only what its branch changed counts. Its state stays as it is; one
 in hand is in hand in that checkout and in no other. The session that moved it cannot stop in the old checkout
-either while the task is open. `harness task focus` and `harness dod check` tell you when a task is checked in
-another checkout than the one you are in.
+either while the task is open. `harness task focus`, `harness dod check` and a refused stop say when a task is
+checked in another checkout than the one you are in.
 
 Moving a task is no way around a check:
 

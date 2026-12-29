@@ -14,8 +14,8 @@ All notable changes to this project are recorded here. The format follows
   run in the worktree, has it checked there, from the commit where its branch left the default branch. It is no way
   around a check. It goes only to a checkout of the same repository and takes no commit from anybody. What the task was
   measured from stays on its record. Files and commits that may be its own and no longer count are named, and take a
-  reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus` and
-  `harness dod check` now say when a task is checked in another checkout than yours
+  reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus`,
+  `harness dod check` and a refused stop now say when a task is checked in another checkout than yours
   ([how it works](docs/concepts.md#task)).
 - **An entry the v0.2.18 release did not carry stood inside its dated section.** The branch that
   added it was open across the release, and the merge put its unreleased entry into

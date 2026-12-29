@@ -210,7 +210,7 @@ harness task new "Add retry to the payment client" --due 3h \
 harness task move --here
 ```
 
-之后任务就在这棵工作树里检查，只算它那条分支上的改动。任务的状态不变；在手的任务从此只在这个检出里在手。任务没关之前，换检出的那个会话在旧检出里也不能停下。你所在的检出不是任务检查的地方时，`harness task focus` 和 `harness dod check` 会告诉你。
+之后任务就在这棵工作树里检查，只算它那条分支上的改动。任务的状态不变；在手的任务从此只在这个检出里在手。任务没关之前，换检出的那个会话在旧检出里也不能停下。你所在的检出不是任务检查的地方时，`harness task focus`、`harness dod check` 和停止被拒时的提示都会说明。
 
 换检出不能用来绕过检查：
 

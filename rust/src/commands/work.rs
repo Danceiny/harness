@@ -1333,7 +1333,7 @@ pub fn cmd_task_move(args: &Args) -> Result<i32> {
         say(&format!(
             "{} is in this checkout already, counted from {}: nothing changed",
             task.named(),
-            util::truncate(&task.base, 12)
+            crate::moves::short(&task.base)
         ));
         return Ok(EXIT_OK);
     }

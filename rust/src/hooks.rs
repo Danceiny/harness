@@ -2256,7 +2256,7 @@ fn task_owned_by_session(task: &Task, session: &str) -> bool {
 ///
 /// A focus pointer that went missing must not make an unfinished task look like no task. And a
 /// task focused in another checkout, claimed by another session, or detached from this session is
-/// never in hand here.
+/// never in hand here, but for the one this session itself moved out of this checkout.
 fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
     if !is_adopted(run) {
         return Ok(None);
@@ -2272,7 +2272,6 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
             && task_owned_by_session(task, &run.session)
             && !state.is_detached(&task.id)
     };
-    // A task the session moved to another checkout is still its own to finish, wherever it stops.
     let moved = || {
         crate::moves::taken_from(&root, &tasks::normalize_session(&run.session)).filter(|task| !state.is_detached(&task.id))
     };
@@ -2591,6 +2590,8 @@ fn stop(run: &mut Run) -> Result<()> {
                 util::truncate(&task.title, 60),
                 crate::clock::line(Some(brief::times_of(task)), None)?
             )];
+            // Work held to what others did in another checkout looks just like this.
+            lines.extend(run.project.as_ref().and_then(|project| crate::moves::hint(task, &project.root)));
             for item in open_items.iter().take(8) {
                 if item.id == core::ITEM {
                     lines.push(format!("- {} {} —", item.id, item.text));

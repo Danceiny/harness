@@ -441,6 +441,8 @@ fn the_session_that_moved_its_task_is_still_held_by_it_where_it_stops() {
         let said = said(&stopped);
         assert_eq!(stopped.status.code(), Some(2), "in {cwd}: {said}");
         assert!(said.contains(&task), "in {cwd}: {said}");
+        let away = format!("It is checked in {}", world.at("feat").display());
+        assert_eq!(said.contains(&away), cwd == "repo", "in {cwd}: {said}");
     }
     let other = world.stop("s2", "repo");
     assert_eq!(other.status.code(), Some(0), "{}", self::said(&other));

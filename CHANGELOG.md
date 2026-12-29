@@ -8,7 +8,10 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 
-## [0.2.18] - 2026-12-29
+## [0.2.18] - 2026-12-29 <!-- refolded 1 -->
+- **Turning off `harness team publish` now always withdraws your progress summary.** <!-- cli fix team-withdrawal-stays -->
+  A summary the team listener was preparing could replace the withdrawal in the outbox, and a summary
+  delivered late could bring it back. Preparing and withdrawing now take turns, and each receiver keeps the latest.
 - **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
   carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The
   three release-conflict checks read the file's structure -- sections, headings, which entries a

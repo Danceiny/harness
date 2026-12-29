@@ -7,15 +7,27 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- **A started task can go to the checkout its work is in.** <!-- cli feature task-move-checkout -->
-  A task made in the main checkout and worked on in a worktree was held to everything others merged meanwhile and
-  left uncommitted there: more than two thousand files in one case, and it could not close. `harness task move --here`,
-  run in the worktree, has it checked there, from the commit where its branch left the default branch. It is no way
-  around a check. It goes only to a checkout of the same repository and takes no commit from anybody. What the task was
-  measured from stays on its record. Files and commits that may be its own and no longer count are named, and take a
-  reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus`,
-  `harness dod check` and a refused stop now say when a task is checked in another checkout than yours
-  ([how it works](docs/concepts.md#task)).
+- **On an Intel Mac, the memory a process holds is no longer undercounted.** <!-- cli fix intel-mac-memory -->
+  With macOS 15 on Intel, the footprint the system reports left out memory that only one process still maps,
+  such as a shell's large variable: 20 MB of it read as under 1 MB. `harness gc` and the notice about a
+  shortage of memory now count it.
+- **The guard for a repository built outside the serial lock only covered one of the two builders.**
+  `util`'s own test fixtures run `git` through a helper of their own, so they bypassed it, and four
+  cases read `git` off the process-wide `PATH` without holding the lock — where another case puts a
+  `git` that never answers. The helper now requires the lock and no longer throws away git's status,
+  and the four cases take it (#638, #645).
+- **A force-push guard that read a silent git as an unprotected branch now protects it.** `is_protected`
+  asked git for the remote's default branch through `Context::git`, which turns "git did not answer in
+  time" into an empty answer — and an empty answer reads as "not the default branch". So on a repository
+  whose default branch the engineer does not list, `trunk` or `develop`, a named `git push --force origin
+  trunk` went through without a word whenever git took more than three seconds. The guard now reads
+  `Context::answer`, whose own documentation says a timeout means nothing is known, and protects the branch
+  until git answers. A bare force push was already stopped under the same silence; a named one is no safer.
+  Probed both ways: red with the old reading, green with this one. `unit tests: 2132 of 2132; parts: 124, 0 failed`.
+  - *This is not claiming* the rest of `Context::git` is sound. Every other caller still reads a timeout as
+    an empty answer, and each is its own question; only the force-push guard is changed here.
+  - *This is not claiming* that a slow git is now harmless. The guard asks more often while git is slow,
+    which is the direction an irreversible action should fail in, and that is the trade.
 - **`harness --help` left out `desktop-team`, and two new test files cleared the environment without
   handing the patience on.** Both were red on `main`: `docs` held the overview to the command line
   and `gate_git_config` holds every test that calls `.env_clear()` to also set `HARNESS_PATIENCE`.
@@ -44,6 +56,16 @@ All notable changes to this project are recorded here. The format follows
   as "the process is gone", and the lease of one that still ran could be dropped. SIGKILL still leaves the file, and
   Codex sends it at once: `harness gc` deletes such files when their process is gone and they are over an hour old.
   `harness gc --auto` does not (→ [concepts](docs/concepts.md#leases-and-reclamation)).
+- **A started task can go to the checkout its work is in.** <!-- cli feature task-move-checkout -->
+  A task made in the main checkout and worked on in a worktree was held to everything others merged meanwhile and
+  left uncommitted there: more than two thousand files in one case, and it could not close. `harness task move --here`,
+  run in the worktree, has it checked there, from the commit where its branch left the default branch. It is no way
+  around a check. It goes only to a checkout of the same repository and takes no commit from anybody. What the task was
+  measured from stays on its record. Files and commits that may be its own and no longer count are named, and take a
+  reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus`,
+  `harness dod check` and a refused stop now say when a task is checked in another checkout than yours
+  ([how it works](docs/concepts.md#task)).
+
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
   from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to

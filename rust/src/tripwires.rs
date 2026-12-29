@@ -204,10 +204,16 @@ impl<'a> Context<'a> {
         if directory.is_empty() {
             return false;
         }
-        let default = self.git(
+        // Where git does not answer in time, the remote's default branch is not known, and `git`
+        // would report that as an empty answer — which reads as "not the default branch" and waves
+        // an irreversible push through. A guard that knows nothing protects: a bare force push is
+        // already stopped under the same silence, and a named one is no safer.
+        let Some(default) = self.answer(
             directory,
             &["symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"],
-        );
+        ) else {
+            return true;
+        };
         !default.is_empty() && default.splitn(2, '/').last() == Some(branch)
     }
 }
@@ -1584,6 +1590,14 @@ mod tests {
                 .unwrap_or_else(|| panic!("{command} went through"));
             assert_eq!(hit.target, "current-branch", "{command}");
         }
+        // A named push to a branch this engineer does not list: only the remote's default branch could
+        // protect it, and that is what git is not answering. Reading that silence as an empty answer
+        // read it as "not the default branch" and let the push through.
+        let named = Context::new(&dir_string, "", vec!["main".to_string()]);
+        assert!(
+            named.is_protected("trunk", &format!("{dir_string}/repo")),
+            "a branch git says nothing about is protected until it does"
+        );
         let tags = parse("git push upstream --tags", &format!("{dir_string}/repo"), None);
         assert!(environments::foreign_push(tags.last().unwrap(), &context).is_none());
         assert_eq!(context.unread.take(), ["whose repository this pushes to: git push upstream --tags"]);

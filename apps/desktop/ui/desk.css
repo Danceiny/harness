@@ -315,9 +315,6 @@
 .orca .orca-status.bad{color:var(--bad)}
 .orca footer .primary{float:right;background:var(--accent);color:var(--paper);padding:7px 15px;font-weight:590}
 .desktop .orca footer .primary:hover:not(:disabled){background:var(--accent);filter:brightness(1.1)}
-.desktop .range.task-filter{display:flex;flex:none;align-self:stretch;margin:0 14px 9px}
-.desktop .range.task-filter button{flex:1;white-space:nowrap;padding:5px 3px;font-size:12px}
-.desktop .queue .task-filter button[aria-pressed=true]{background:var(--paper)}
 .desktop .orca .chat-target strong{font-size:13px}
 @media(max-width:540px){.desktop .actions{padding:0 10px;gap:5px}.orca .chat-quick{gap:3px}.orca .chat-quick button{padding:5px 7px}}
 
@@ -386,3 +383,13 @@
 .outcome-link > span:last-child { flex-shrink:0; }
 .desktop .quiet { text-align:center; }
 .desktop .quiet > button { width:max-content; margin:3px auto; }
+
+.desktop .lookup .progress-view { flex:none; max-width:42%; font:inherit; font-size:12px; padding:1px 0 1px 7px;
+  color:var(--dim); background:transparent; border:none; border-left:1px solid var(--line); border-radius:0; cursor:pointer; }
+.desktop .queue .project-brief { grid-template-columns:minmax(0,1fr); padding:14px 12px; }
+.project-brief .minor { font-size:12.5px; margin-top:5px; }
+.desktop .ticket.project-brief::before { left:12px; }
+.desktop .sheet .next-commitment { margin:12px 0 20px; line-height:1.6; color:var(--dim); }
+.desktop .sheet .next-commitment strong { font-weight:550; color:var(--text); margin-right:8px; }
+.desktop .sheet .dig-deeper { border-top:1px solid var(--line); padding:14px 0 0; margin-top:22px; }
+.desktop .sheet .dig-deeper summary { color:var(--dim); font-size:13px; }

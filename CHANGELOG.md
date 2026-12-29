@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The guidance says that `actor` and `merged_by` name a credential, not a person.** A session that
+  calls the GitHub API with the repository owner's credentials is recorded as the owner, so those
+  fields cannot tell a human who clicked from an agent that called, and the webhook marks `actor`
+  untrusted for that reason. Two sessions read one as a human's act on 2026-12-28, hours apart: the
+  second saw `merged_by` on a pull request the first had merged by API one second earlier. The first
+  correction stayed in one session's notes, which is why the second session could repeat it -- so it
+  is written where the repository carries it.
 - **The H3 page says where the product makes a worktree and when it leases it, and a test keeps the list honest (Refs [#14](https://github.com/Danceiny/harness/issues/14)).**
   `harness gc` now names the worktrees of its checkout that no lease covers, which raised the question the page could
   not answer: of the worktrees harness itself makes, which are registered? Counted from `rust/src` outside test

@@ -372,14 +372,17 @@ Moving a task is no way around a check:
   branch itself the work starts where the task began.
 - **What the task was measured from stays on its record**, whole (`moves` in `task.json`): directory, branch,
   start, and the baseline of every repository below it.
-- **What no longer counts is named, and takes a reason**: `--why "<whose it is, or where it was merged>"`. That is
-  files nobody committed in the old checkout, and commits: those made in either of the two since the task began,
-  merged or not, as long as some branch has them, and those of the old one that the default branch does not have. A
-  commit you brought over with a cherry-pick or a rebase counts here and is not named. Commits that others landed are
-  only counted: those the default branch has, and that git's log of the checkout says came in, with a pull for example.
-  If that log does not go back to where the task began, or another branch is the default one now, that is named too.
-  harness cannot tell when one of the others' commits was made for this task in a third checkout, or is the squash of
-  a branch that is deleted.
+- **What no longer counts is named, and takes a reason**: `--why "<whose it is, or where it was merged>"`. That is:
+  - files nobody committed in the old checkout;
+  - commits made in either of the two since the task began, merged or not, as long as some branch has them;
+  - commits of the old checkout that the default branch does not have;
+  - what git cannot tell: when its log of a checkout does not go back to where the task began, or when another
+    branch is the default one now.
+
+  A commit you brought over with a cherry-pick or a rebase counts here and is not named. What others landed is only
+  counted: commits that the default branch has and that git's log of the checkout says came in, with a pull for
+  example. harness cannot tell when one of those was made for this task in a third checkout, or is the squash of a
+  branch that is deleted.
 - **What is still open goes with it**: the task's requests that nobody has answered, its leases, and what its session
   was told in the old checkout and has not triaged.
 - **It shows.** The handoff, `harness dod check` (also with `--json`, and of a closed task), `harness task show`,

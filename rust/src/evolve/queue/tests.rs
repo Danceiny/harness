@@ -505,3 +505,214 @@ fn summary_counts_what_is_shown() {
     assert!(line.contains("stall 1"), "{line}");
     assert!(line.contains("rejected 0 suppressed"), "{line}");
 }
+
+// --- the upstream walk: one log per range ------------------------------------------------------------
+
+/// Commit what is staged at a fixed time, so `newest` does not depend on how fast the test runs.
+fn commit_at(repo: &std::path::Path, when: &str, message: &str) {
+    let (code, _out, err) = util::capture(
+        &util::strings(&[
+            "git",
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+            "commit",
+            "-q",
+            "-m",
+            message,
+        ]),
+        repo,
+        util::GIT_TIMEOUT,
+        &[
+            ("GIT_COMMITTER_DATE".to_string(), when.to_string()),
+            ("GIT_AUTHOR_DATE".to_string(), when.to_string()),
+        ],
+    );
+    assert_eq!(code, 0, "commit {message:?} failed: {err}");
+}
+
+fn head_of(repo: &std::path::Path) -> String {
+    let (_, sha, _) = util::git(repo, &["rev-parse", "HEAD"]);
+    sha.trim().to_string()
+}
+
+fn write_and_add(repo: &std::path::Path, path: &str, body: &str) {
+    let full = repo.join(path);
+    std::fs::create_dir_all(full.parent().expect("a parent")).unwrap();
+    std::fs::write(full, body).unwrap();
+    testutil::git(repo, &["git", "add", "-A"]);
+}
+
+/// The range a task's repository holds: filler commits that touch nothing upstream, two that move an
+/// upstream pin on either side of a fork, and the merge that resolves it.
+struct Range {
+    world: World,
+    side: String,
+    pin: String,
+    merge: String,
+    fillers: usize,
+}
+
+fn range(prefix: &str) -> Range {
+    let world = world(prefix);
+    let repo = world.repo.clone();
+    let fillers = 4;
+    // A fork, so the merge below has to resolve the pin and shows up in a combined diff.
+    testutil::git(&repo, &["git", "checkout", "-q", "-b", "side"]);
+    write_and_add(&repo, "rust/data/pin", "side\n");
+    commit_at(&repo, "2026-12-20T01:00:00+00:00", "pin, on the side");
+    let side = head_of(&repo);
+    testutil::git(&repo, &["git", "checkout", "-q", "main"]);
+    for n in 0..fillers {
+        write_and_add(&repo, &format!("notes-{n}.txt"), "nothing upstream\n");
+        commit_at(&repo, &format!("2026-12-20T02:{n:02}:00+00:00"), "notes");
+    }
+    write_and_add(&repo, "rust/data/pin", "main\n");
+    commit_at(&repo, "2026-12-20T03:00:00+00:00", "pin, on main");
+    let pin = head_of(&repo);
+    // Conflicts, on purpose: git leaves the merge for the commit below to make.
+    testutil::git(
+        &repo,
+        &[
+            "git",
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.invalid",
+            "merge",
+            "--no-commit",
+            "side",
+        ],
+    );
+    write_and_add(&repo, "rust/data/pin", "resolved\n");
+    commit_at(&repo, "2026-12-20T04:00:00+00:00", "merge the side in");
+    let merge = head_of(&repo);
+    let (_, parents, _) = util::git(&repo, &["rev-list", "--parents", "-n", "1", "HEAD"]);
+    assert_eq!(
+        parents.split_whitespace().count(),
+        3,
+        "the test needs a real merge commit, got {parents:?}"
+    );
+    Range {
+        world,
+        side,
+        pin,
+        merge,
+        fillers,
+    }
+}
+
+#[test]
+fn the_upstream_walk_starts_one_git_log_for_a_range_not_one_show_a_commit() {
+    let mut range = range("queue-upstream-cost-");
+    let repo = range.world.repo.clone();
+    let base = range.world.task.base.clone();
+    let log = testutil::counting_git(&mut range.world._home);
+    // Everything the scratch repository and the task cost is already spent.
+    std::fs::write(&log, "").unwrap();
+
+    let seen = upstream_changes();
+
+    let calls = testutil::git_calls(&log, &repo);
+    assert!(!calls.is_empty(), "the shim saw no git at all");
+    let shows = testutil::git_calls_of(&calls, "show");
+    assert!(
+        shows.is_empty(),
+        "the walk went back to a git show per commit: {shows:#?}"
+    );
+    let walks = testutil::git_calls_of(&calls, "log");
+    assert_eq!(walks.len(), 1, "one log for the range, not {walks:#?}");
+    assert!(
+        calls.len() <= 8,
+        "a range of {} commits cost {} git processes, so the walk still grows with the range: {calls:#?}",
+        range.fillers + 3,
+        calls.len()
+    );
+    // And it still read the range: the walk is cheap, not skipped.
+    let change = seen
+        .iter()
+        .find(|change| change.task == range.world.task.id)
+        .unwrap_or_else(|| panic!("the task's own range, in {seen:#?}"));
+    assert_eq!(change.base, base);
+}
+
+#[test]
+fn the_upstream_walk_reports_a_merge_that_resolved_a_pin() {
+    let range = range("queue-upstream-merge-");
+    let seen = upstream_changes();
+    let change = seen
+        .iter()
+        .find(|change| change.task == range.world.task.id)
+        .unwrap_or_else(|| panic!("the task's own range, in {seen:#?}"));
+    assert_eq!(change.files, vec!["rust/data/pin".to_string()]);
+    let mut commits = change.commits.clone();
+    commits.sort();
+    let mut want = vec![range.merge.clone(), range.pin.clone(), range.side.clone()];
+    want.sort();
+    // A plain `git log --name-only` prints nothing for a merge, so the merge would go missing here.
+    assert_eq!(
+        commits, want,
+        "the pin's own commits and the merge that resolved it, and none of the {} fillers",
+        range.fillers
+    );
+    assert_eq!(change.newest, "2026-12-20T04:00:00Z", "the merge is the newest of them");
+}
+
+#[test]
+fn tasks_that_share_a_repository_and_a_range_are_asked_about_once() {
+    let mut range = range("queue-upstream-shared-");
+    let repo = range.world.repo.clone();
+    let base = range.world.task.base.clone();
+    // Three more tasks cut from the same commit, in the same repository. Each keeps its own record,
+    // but the repository and the range behind them are one question, asked once.
+    let mut sharing = vec![range.world.task.id.clone()];
+    for n in 0..3 {
+        let mut extra = tasks::create(
+            &repo,
+            None,
+            &format!("Share the range {n}"),
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
+        extra.base = base.clone();
+        tasks::save(&mut extra).unwrap();
+        sharing.push(extra.id.clone());
+    }
+    let log = testutil::counting_git(&mut range.world._home);
+    std::fs::write(&log, "").unwrap();
+
+    let seen = upstream_changes();
+
+    let mine: Vec<&UpstreamChange> = seen
+        .iter()
+        .filter(|change| sharing.contains(&change.task))
+        .collect();
+    assert_eq!(
+        mine.len(),
+        4,
+        "every task keeps its own record, however shared the range: {seen:#?}"
+    );
+    let calls = testutil::git_calls(&log, &repo);
+    for subcommand in ["log", "diff", "cat-file"] {
+        let made = testutil::git_calls_of(&calls, subcommand);
+        assert_eq!(
+            made.len(),
+            1,
+            "four tasks on one range cost {} git {subcommand} calls: {made:#?}",
+            made.len()
+        );
+    }
+    assert!(
+        calls.len() <= 8,
+        "four tasks on one repository cost {} git processes, so the walk still grows with the tasks: {calls:#?}",
+        calls.len()
+    );
+}

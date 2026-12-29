@@ -4,7 +4,8 @@
 
 **Status: a plan, nothing has run.** This page states how each figure is counted, where it comes from and what
 cannot be measured, before any run: the first acceptance item of [#199](https://github.com/Danceiny/harness/issues/199).
-The runs use a paid model, so they wait for the owner's answers under [Before anything runs](#before-anything-runs).
+The runs use a paid model; the owner's answers under [Before anything runs](#before-anything-runs) are settled, and the
+control arm is what the first run now waits on.
 
 ## The question
 
@@ -101,12 +102,25 @@ run that hits either stays in the denominator.
 
 ## Before anything runs
 
-1. **Which model, through which endpoint, paid by whom.** This session's own model endpoint is not used for the
-   experiment; an endpoint and key are needed from you, through the environment's secret settings, never pasted in chat.
-2. **The total spending cap**, and the cap per run.
-3. **Whether to measure minutes of human intervention.** That needs you to answer requests in some runs, timed by your
-   replies. Without it, only unanswered requests are reported.
-4. **Merging the control side for `rsi compare` first.**
+The owner settled all four on 2026-12-28, in
+[#199](https://github.com/Danceiny/harness/issues/199): nothing below waits on an answer any more.
+
+1. **Which model, through which endpoint, paid by whom.** **Haiku 5.5**, for all 20 main runs; the model is not
+   re-picked from the trial runs. This session's own model endpoint is not used for the experiment; the endpoint and key
+   come from the owner through the environment's secret settings, never pasted in chat and never in this repository.
+2. **The total spending cap**, and the cap per run. **150 USD in total, 5 USD a run**, as a hard `--max-budget-usd`. The
+   work stops to ask the owner before the total is reached; a run that hits its own cap stays in the denominator.
+3. **Whether to measure minutes of human intervention.** **Measured, on 2 runs a side**, timed by the owner's replies.
+   The other 16 runs stay unattended, so they stay comparable to each other, and unanswered requests are reported for
+   every run.
+4. **Merging the control side for `rsi compare` first.** **Yes**: its own pull request, with tests, lands before any run
+   of this experiment.
+
+**A risk written down before the runs, which does not reopen the first decision.** This task changes Rust and has to
+pass a 72-line hidden acceptance, so Haiku 5.5 may fail on both sides — done right 0/5 either way — and then the 20 runs
+show no difference at all. The rule stated at the top applies: where a difference lies inside the spread of either side,
+the report gives both sides' figures and claims no improvement. This is recorded beforehand rather than kept as a reason
+to change the model midway.
 
 ## Where the results go
 

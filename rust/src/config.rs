@@ -1521,6 +1521,8 @@ pub fn problem() -> String {
 pub fn forget() {
     CACHE.with(|cache| cache.borrow_mut().clear());
     PROBLEMS.with(|problems| problems.borrow_mut().clear());
+    // The id derived from a repository is cached beside the configuration that would have named it.
+    crate::paths::forget_derived();
 }
 
 pub fn load_engineer() -> Result<EngineerConfig> {

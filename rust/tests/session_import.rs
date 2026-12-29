@@ -1205,6 +1205,19 @@ fn a_worktree_from_before_she_went_on_with_a_session_is_not_its_to_remove() {
     let said = json!({"transcript_path": transcript, "prompt": "Go on in a worktree"});
     world.hook("prompt", CLAUDE, said);
     worktree("its");
+    // Both in the second she spoke in: one before her word, one after it.
+    let mut record = read(&world.record(CLAUDE));
+    let spoke = record["prompted_ns"].as_i64().expect("a precise prompt");
+    let second = spoke - spoke.rem_euclid(1_000_000_000);
+    let at = |ms: i64| second + ms * 1_000_000;
+    record["prompted_ns"] = json!(at(500));
+    fs::write(world.record(CLAUDE), record.to_string()).unwrap();
+    for (name, ms) in [("hers", 100), ("its", 900)] {
+        let git = world.user(&format!("work/{name}/.git"));
+        let file = fs::File::options().write(true).open(git).unwrap();
+        file.set_modified(chrono::DateTime::from_timestamp_nanos(at(ms)).into())
+            .unwrap();
+    }
     assert!(tried("its") && !tried("hers"));
 }
 

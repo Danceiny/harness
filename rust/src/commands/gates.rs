@@ -2620,14 +2620,10 @@ pub fn cmd_lesson_add(args: &Args) -> Result<i32> {
     let text = args.positionals.join(" ").trim().to_string();
     let (lesson, recurred) = crate::memory::learn(&text, &project_id, args.opt("same"), &focus)?;
     if recurred {
-        say(&format!(
-            "{} came back (seen {} times): a lesson that returns becomes a check.",
-            lesson.id, lesson.count
-        ));
-        say(&format!(
-            "  `harness lesson promote {} --check \"<command that fails when it happens>\"`",
-            lesson.id
-        ));
+        say(&format!("{} came back (seen {} times).", lesson.id, lesson.count));
+        for step in lesson.advice() {
+            say(&format!("  {step}"));
+        }
     } else {
         say(&format!(
             "{} noted. If it happens again: `harness lesson add --same {}`.",
@@ -5745,7 +5741,10 @@ mod command_tests {
                 "lesson add",
                 &["lesson", "add", "--same", "L-1", "Again: docs not regenerated"],
             )
-            .says("L-1 came back (seen 2 times)");
+            .says("L-1 came back (seen 2 times)")
+            // Not every return is a missing check: a rule nobody had in front of them is put there.
+            .says("If the rule was not in front of whoever made the mistake, write it where the work starts (`AGENTS.md`")
+            .says("If it was, words did not hold: make it a check, `harness lesson promote L-1 --check");
         sandbox
             .ok(
                 "lesson promote",

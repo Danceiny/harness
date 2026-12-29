@@ -13,7 +13,7 @@ Review the actual output against the original request in both directions. For di
 
 | Moment | Do | Command |
 |---|---|---|
-| Work arrives | Make it a task and say what done means | `harness task new "<title>" --due 4h --dod "<acceptance>" --check "<text> :: <command>"` |
+| Work arrives | Make it a task: why, and what done means | `harness task new "<title>" --goal "<why>" --due 4h --dod "<acceptance>" --check "<text> :: <command>"` |
 | Before starting | Read the handoff; load the method that fits | `harness handoff` · `harness playbook <name>` |
 | Someone else decides | Ask, say what you do meanwhile, go on | `harness ask add "<question>" --who <decider> --default "<choice>"` |
 | Users are harmed now | Stop it first, find the cause later | `harness incident "<what>" --fact "<proof>"` |
@@ -106,13 +106,13 @@ For formal reports, `harness report --for <audience>` gives a template and `harn
 ## Memory, learning and Day-1 hygiene
 
 Check facts first. With permission, save personal preferences or pointers via `harness memory add`
-(`harness memory search` recalls them). Record mistakes with `harness lesson add`; repeats use `--same L-n`
-and become checks via `harness lesson promote L-n --check "<command>"`. Guard against bureaucracy and dead
-rules with `harness retro --hygiene`.
+(`harness memory search` recalls them). Record mistakes with `harness lesson add`; repeats use `--same L-n`:
+write the rule where the work starts if it was out of sight, else `harness lesson promote L-n --check "<command>"`.
+Guard against bureaucracy and dead rules with `harness retro --hygiene`.
 
 ## Method
 
-`harness playbook` lists one-page playbooks: priority, leadership, business and technical architecture,
-call chains, timeline and root cause, testing, coding, long-term thinking, authorization, expression,
-Definition of Done, token efficiency, the super-agent front desk, time sense, environments. Load the one
-that fits before you start; do not load them all.
+`harness playbook` lists one-page playbooks: priority, leadership, context, business and technical
+architecture, call chains, timeline and root cause, testing, coding, long-term thinking, authorization,
+expression, Definition of Done, token efficiency, the super-agent front desk, time sense, environments.
+Load the one that fits before you start, not all of them.

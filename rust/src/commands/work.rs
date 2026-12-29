@@ -822,12 +822,16 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     if !task.severity.is_empty() {
         say(&format!("  severity: {}", tasks::severity_text(&task)));
     }
+    // Without `-t` a command is about the task in hand, and a queued one is not that.
+    let which = if task.state == "active" { String::new() } else { format!(" -t {}", task.id) };
     let why = tasks::why_text(&task, None);
     if !why.is_empty() {
-        let hint = if why.contains("no reason given") {
-            " — say it: `harness task edit --why-important \"<reason>\"` (or --why-urgent)"
-        } else {
-            ""
+        let say_it = |fields: &str| format!(" — say it: `harness task edit{which} {fields}`");
+        let hint = match why.split_once("no reason given for ").map(|(_, missing)| missing) {
+            None => String::new(),
+            Some("important") => say_it("--goal \"<for whom, what changes>\"") + " (or --why-important)",
+            Some("urgent") => say_it("--why-urgent \"<reason>\""),
+            Some(_) => say_it("--goal \"<for whom, what changes>\" --why-urgent \"<reason>\""),
         };
         say(&format!("  why: {why}{hint}"));
     }
@@ -836,9 +840,9 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         project.relative(&handoff::path_for(&task))
     ));
     if task.dod.is_empty() {
-        say(
-            "  acceptance: none yet — `harness dod add \"<what must be true>\" [--check \"<command>\"]`",
-        );
+        say(&format!(
+            "  acceptance: none yet — `harness dod add{which} \"<what must be true>\" [--check \"<command>\"]`"
+        ));
     } else {
         for item in &task.dod {
             say(&format!(
@@ -853,10 +857,11 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
             ));
         }
     }
+    let advice = clock::guidance(state.mode).first().copied().unwrap_or("");
     say(&format!(
         "  {} mode: {}",
         state.mode.as_str(),
-        clock::guidance(state.mode).first().copied().unwrap_or("")
+        advice.replace("`harness task due`", &format!("`harness task due{which}`"))
     ));
     say_if_dates_slip(args.opt("due"));
     let mut told = None;
@@ -2431,7 +2436,8 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
         ));
     }
     if task.dod.is_empty() {
-        say("  none yet — `harness dod add \"<what must be true>\" [--check \"<command>\"]`");
+        let which = if args.opt("task").is_empty() { String::new() } else { format!(" -t {}", task.id) };
+        say(&format!("  none yet — `harness dod add{which} \"<what must be true>\" [--check \"<command>\"]`"));
     }
     Ok(EXIT_OK)
 }
@@ -5422,6 +5428,32 @@ mod tests {
         .0
         .expect_err("a check item is decided by running");
         assert!(check_refused.message.contains("--check item"), "{}", check_refused.message);
+    }
+
+    /// What a hint prints is typed next, as it stands. Without the id it would change the task in hand.
+    #[test]
+    fn test_the_hints_for_a_queued_task_change_that_task_and_no_other() {
+        let mut home = Home::new("work-task-hint-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let root = working_repo(&home, "repo");
+        let in_hand = task_id_from(&cli_in(&root, &["task", "new", "Add retry", "--goal", "nobody pays twice"]));
+        let before = tasks::load(&in_hand).unwrap();
+        let said = cli_in(&root, &["task", "new", "Tidy the export"]);
+        let add = format!("`harness dod add -t {} ", task_id_from(&said));
+        assert!(said.contains(&format!("`harness task due -t {}`", task_id_from(&said))), "{said}");
+        assert!(cli_in(&root, &["dod", "list", "-t", &task_id_from(&said)]).contains(&add), "{add}");
+        for hint in ["say it: `harness ", "none yet — `harness "] {
+            let typed = said.split(hint).nth(1).and_then(|rest| rest.split('`').next()).expect(&said);
+            let (words, rest) = typed.split_once('"').expect(typed);
+            let mut words: Vec<&str> = words.split_whitespace().collect();
+            words.push(rest.split('"').next().unwrap());
+            cli_in(&root, &words);
+        }
+        let queued = tasks::load(&task_id_from(&said)).unwrap();
+        assert_eq!((queued.goal.as_str(), queued.dod.len()), ("<for whom, what changes>", 1), "{said}");
+        let after = tasks::load(&in_hand).unwrap();
+        assert_eq!((after.goal, after.dod.len()), (before.goal, before.dod.len()), "{said}");
     }
 
     #[test]

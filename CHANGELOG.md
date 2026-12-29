@@ -44,6 +44,35 @@ All notable changes to this project are recorded here. The format follows
   against the second it does nothing, because the gate already packs at 96% of a perfect split. The
   reordering was not opened as a pull request. `CONTRIBUTING.md` now says to time from the second run.
 - Release notes now check the comparison against the preceding published version before publication. This prevents earlier pull requests from appearing again.
+- **When to inform and when to control, written down, with what was measured.** <!-- cli feature inform-or-control -->
+  [A page](docs/context.md) says which steps keep an approval (those that cannot be undone, or reach others at once),
+  which are judged by their result, what to do with the approvals there are, what to tell whoever does the rest, and
+  how to see that it was enough. `harness playbook context` is the one-page form an agent loads. Two experiments on
+  one owner's real decisions settled what went in. A page of project background gained 0.9 points (CTX-01; 90%
+  interval −9.3 to +12.0), the list of what the owner had decided before 5.0 (CTX-02; −12.5 to +22.5; −6.7 with a
+  stronger model). Neither reached the gain set before the run, so harness gets a field for neither. On the 17
+  questions without a precedent the list gained 7.4 (+1.5 to +14.7); that is a hint, not a finding.
+- **Agents are told to ask before they change real data in use, backup or not.** <!-- cli fix data-in-use-asks -->
+  The playbook `authorization` let an agent go on once a restore had been tried. While somebody is using the data it now
+  says to ask first (`data-loss`): they meet the damage before the restore does. Data nobody uses stays as it was. What
+  harness stops by itself has not changed: it [does not see](docs/authorization.md#what-it-does-not-catch) what a script
+  changes.
+- **A task that does not say why is named before the work starts.** <!-- cli feature missing-reason-named -->
+  Of 34 tasks opened in [one repository](https://github.com/Danceiny/gotry/pull/735) in eight days, 16 said why.
+  `harness brief` now shows the reason of the task in hand: its goal, else what makes it important or urgent, else the
+  reason of the task it is part of. Where there is nothing beyond the title, it says so, and asks for the owner's words
+  rather than an invented reason. The work order of `harness delegate` carries the same reason; without one it tells
+  the seat to take the way that is easier to undo. It also asks for a line `CHOSE` in the reply: what the order left
+  open and the seat decided. The contract and the skill show `--goal "<why>"` where a task is opened, and a goal counts
+  as the reason for `important`, unless it is the title once more.
+- **A mistake that comes back is not at once a missing check.** <!-- cli fix repeated-mistake-asks-first -->
+  The first question is whether the rule was in front of whoever made it. `harness lesson add --same`, the session
+  brief and `harness retro` used to ask for a check at once. If the rule was out of sight, they now say to write it
+  where the work starts. A check is for words that did not hold.
+- **The hints after `harness task new` name the task when it is not the one in hand.** <!-- cli fix hints-name-the-task -->
+  So does `harness dod list -t`. `harness task edit --why-important`, `harness dod add` and `harness task due` were
+  printed without an id: typed for a task that was only queued, they put its reason, its acceptance and its date on
+  another one.
 - **A removed member is refused whichever way it learns, and the test no longer demands one of them.**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` ended by asking a removed machine
   to open the forward again and requiring exit 0 from it. Both outcomes are the property the test is

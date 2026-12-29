@@ -16,6 +16,7 @@
 | [任务脉络](task-lineage.zh-CN.md) · [English](task-lineage.md) | 分叉子任务、无限线程、回写父任务交接 |
 | [任务召回桥](task-recall-bridge.zh-CN.md) · [English](task-recall-bridge.md) | 面向多任务语义上下文的运行时 hook（JSON 子进程） |
 | [授权](authorization.zh-CN.md) · [English](authorization.md) | 想了解什么会问、什么不问、长期授权如何呈现，以及如何调整策略 |
+| [何时给信息，何时控制](context.zh-CN.md) · [English](context.md) | 想决定哪些事自己留着、该告诉 Agent 什么、怎么知道给够了；附两次实测的结果 |
 | [场景规则包](auth-packs.zh-CN.md) · [English](auth-packs.md) | 现成的 `[[auth.rule]]` 规则包：SaaS、国内云、客户现场、硬件；样例、推荐与红线 |
 | [集成](integrations.zh-CN.md) · [English](integrations.md) | 使用某个 Agent 工具，想确切知道 harness 在那里的行为以及验证了什么 |
 | [生态能力矩阵](ecosystem-capability-matrix.zh-CN.md) · [English](ecosystem-capability-matrix.md) | CC Switch 的 19 个工具：发现、调用、停止、证据、卸载，以及实际跑了什么 |

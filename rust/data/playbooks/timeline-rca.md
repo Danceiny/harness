@@ -22,7 +22,7 @@ Build one ordered timeline before you hold a theory. Treat every candidate cause
 8. **Trace to the root**: keep asking why until you reach a cause in your control (code, config, process) whose removal prevents the whole class. Stop when (a) a confirmed cause explains the start, the end and the scope (why these users or nodes and not others), or (b) the time box ends; then report what is confirmed, what is unknown, and the next check. Under `## Root cause` cite the confirmed hypothesis (`H2`), or write `Unknown:`; `harness report lint` refuses a cause that is open or refuted. Produces: root-cause statement with its evidence level.
 9. **Fix and prove**: the regression test fails before the fix and passes after, both runs through `harness prove`, the second on the final tree. Produces: two evidence ids.
 10. **Sweep for siblings**: search the codebase for the same pattern (the same missing timeout, query shape or API misuse); fix each or file it. Produces: sibling list with status.
-11. **Record the lesson**: `harness lesson add "<what happened; the rule that prevents it>"`. If `harness lesson list` already shows it, mark the recurrence (`harness lesson add --same <L-id>`) and make it a check: `harness lesson promote <L-id> --check "<command that fails when it happens>"`. What needs work gets an owner and a date: `harness task improve "<what will be different>" --in 14d`. Produces: lesson id, promoted check or improvement task.
+11. **Record the lesson**: `harness lesson add "<what happened; the rule that prevents it>"`. If `harness lesson list` already shows it, mark the recurrence (`harness lesson add --same <L-id>`). The rule was in front of whoever did it: make it a check, `harness lesson promote <L-id> --check "<command that fails when it happens>"`. It was not: write it where the work starts. What needs work gets an owner and a date: `harness task improve "<what will be different>" --in 14d`. Produces: lesson id, rule in its place, promoted check or improvement task.
 12. **Report conclusion first**: impact (who, how much, how long), root cause with its evidence level, fix, siblings, open unknowns. Produces: RCA text.
 
 ## Checks
@@ -32,7 +32,7 @@ Build one ordered timeline before you hold a theory. Treat every candidate cause
 - Is every claim labelled confirmed, inferred, unknown or ruled out?
 - Does a test reproduce the failure, failing without the fix and passing with it?
 - Did I search for the same pattern elsewhere?
-- Is the lesson recorded, and promoted if it recurred?
+- Is the lesson recorded, and its rule in place or made a check if it recurred?
 
 ## Anti-patterns
 - Theory first, then hunting for supporting logs → build the timeline first.

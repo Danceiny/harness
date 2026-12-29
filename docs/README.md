@@ -16,6 +16,7 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 | [Task lineage](task-lineage.md) · [中文](task-lineage.zh-CN.md) | Fork sub-tasks, unlimited threads, writeback into the parent handoff |
 | [Task recall bridge](task-recall-bridge.md) · [中文](task-recall-bridge.zh-CN.md) | Runtime hook for semantic multi-task context (JSON subprocess) |
 | [Authorization](authorization.md) · [中文](authorization.zh-CN.md) | You want to know what is asked, what is not, how standing grants appear, and how to tune the policy |
+| [When to inform, when to control](context.md) · [中文](context.zh-CN.md) | You are deciding what to keep for yourself, what to tell your agents, and whether it was enough; with what two experiments measured |
 | [Scenario rule packs](auth-packs.md) · [中文](auth-packs.zh-CN.md) | Ready-made `[[auth.rule]]` packs for SaaS, China cloud, customer on-site and hardware work: samples, recommendation, red lines |
 | [Integrations](integrations.md) · [中文](integrations.zh-CN.md) | You use a particular agent tool and want to know exactly what harness does there, and what was verified |
 | [Ecosystem capability matrix](ecosystem-capability-matrix.md) · [中文](ecosystem-capability-matrix.zh-CN.md) | CC Switch's 19 tools: discover, invoke, stop, evidence, uninstall, and what was actually run |

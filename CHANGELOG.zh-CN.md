@@ -5,6 +5,10 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **「建仓不持串行锁就报错」那道护栏只盖住了两个建仓入口中的一个。** `util` 的测试夹具自带一个跑
+  `git` 的辅助函数，于是绕了过去：有四个用例不持锁就从进程级 `PATH` 上读 `git`，而另一个用例会往那里
+  放一个永不应答的 `git`。现在这个辅助函数也要求持锁、且不再丢弃 git 的退出码，四个用例都把锁取上了
+  （#638、#645）。
 - **`harness --help` 漏了 `desktop-team`，两个新测试文件清空环境却没把耐心传下去。** 两处在 `main`
   上都是红的：`docs` 要求总览与命令行一致，`gate_git_config` 要求凡调用 `.env_clear()` 的测试都要
   设上 `HARNESS_PATIENCE`。现在总览把这个桌面入口列在 bridges 一节、紧挨 `hook`，两个文件也把耐心

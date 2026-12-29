@@ -1511,8 +1511,21 @@ mod tests {
         parse_iso(text).unwrap()
     }
 
+    /// Runs a command a fixture is built out of, and says so at once when it did not succeed. A
+    /// thrown-away failure hands back a directory that is not a repository, and the case that uses
+    /// it then fails somewhere else entirely, about something else (#638).
     fn run(parts: &[&str], dir: &Path) {
-        capture(&strings(parts), dir, GIT_TIMEOUT, &[]);
+        testutil::serialised("running git in a fixture");
+        let (code, _out, err) = capture(&strings(parts), dir, GIT_TIMEOUT, &[]);
+        assert_eq!(
+            code,
+            0,
+            "the test fixture's `{}` in {} ended {}: {}",
+            parts.join(" "),
+            dir.display(),
+            code,
+            err.trim()
+        );
     }
 
     #[test]
@@ -1747,6 +1760,9 @@ mod tests {
 
     #[test]
     fn many_files_are_read_through_one_git_as_one_by_one() {
+        // Takes the serial lock: these read `git` off the process-wide `PATH`, which another
+        // case replaces with one that never answers (#638).
+        let _env = Env::none();
         let dir = TempDir::new("util-files-").unwrap();
         run(&["git", "init", "-q"], dir.path());
         let app = dir.path().join("app");
@@ -1787,6 +1803,7 @@ mod tests {
 
     /// A repository with one commit in a scratch directory, by its real path.
     fn repository() -> (TempDir, PathBuf) {
+        testutil::serialised("building a repository");
         let dir = TempDir::new("util-git-").unwrap();
         let place = realpath(dir.path()).join("place");
         testutil::repository(&place);
@@ -1799,6 +1816,9 @@ mod tests {
 
     #[test]
     fn a_git_that_did_not_run_has_not_answered() {
+        // Takes the serial lock: these read `git` off the process-wide `PATH`, which another
+        // case replaces with one that never answers (#638).
+        let _env = Env::none();
         let (_dir, place) = repository();
         let _reading = Reading::begin();
         // There is no directory yet to run it in.
@@ -1871,6 +1891,9 @@ mod tests {
 
     #[test]
     fn git_reads_a_repository() {
+        // Takes the serial lock: these read `git` off the process-wide `PATH`, which another
+        // case replaces with one that never answers (#638).
+        let _env = Env::none();
         let dir = TempDir::new("util-").unwrap();
         run(&["git", "init", "-q"], dir.path());
         run(
@@ -2019,6 +2042,9 @@ mod tests {
 
     #[test]
     fn an_edit_of_the_same_length_in_the_second_of_the_index_is_an_edit() {
+        // Takes the serial lock: these read `git` off the process-wide `PATH`, which another
+        // case replaces with one that never answers (#638).
+        let _env = Env::none();
         let dir = TempDir::new("util-racy-").unwrap();
         run(&["git", "init", "-q"], dir.path());
         let file = dir.path().join("code.txt");

@@ -5,6 +5,15 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **强推护栏原本把「git 没吭声」读成「这个分支不受保护」,现在会保护它。** `is_protected` 通过 `Context::git`
+  去问远端的默认分支,而那个函数把「git 没有及时回答」压成空答案——空答案又读作「不是默认分支」。于是在一个
+  默认分支不在工程师清单里的仓库上(比如 `trunk` 或 `develop`),只要 git 超过三秒,`git push --force origin
+  trunk` 就一声不响地放行。现在它改读 `Context::answer`——那个函数自己的文档就写着超时意味着「什么都不知道」
+  ——并在 git 回答之前保护该分支。同样的沉默下,裸的强推本来就会被拦住,点名的那种并不更安全。
+  两个方向都探过:旧读法红、这个读法绿。`unit tests: 2132 of 2132; parts: 124, 0 failed`。
+  - *这不是在声称* `Context::git` 的其余调用方都没问题。其它每一处仍然把超时读成空答案,每一处都是自己的问题;
+    这里只改了强推护栏这一个。
+  - *这不是在声称*慢 git 从此无害。git 慢的时候护栏会多问几次,而这正是一个不可撤销的动作该倒向的方向,这是代价。
 - **`harness --help` 漏了 `desktop-team`，两个新测试文件清空环境却没把耐心传下去。** 两处在 `main`
   上都是红的：`docs` 要求总览与命令行一致，`gate_git_config` 要求凡调用 `.env_clear()` 的测试都要
   设上 `HARNESS_PATIENCE`。现在总览把这个桌面入口列在 bridges 一节、紧挨 `hook`，两个文件也把耐心

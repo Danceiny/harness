@@ -3562,6 +3562,10 @@ fn in_another_home() -> bool {
     util::realpath(&machine::machine_home()) != util::realpath(&paths::user_home().join(".harness"))
 }
 
+fn cmd_distill(args: &Args) -> Result<i32> {
+    crate::distillation::command(&commands::project()?, args.flag("tick"))
+}
+
 fn cmd_followup_request(args: &Args) -> Result<i32> {
     crate::followup::request(args)
 }
@@ -3588,6 +3592,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "doctor" => cmd_doctor,
         "whoami" => cmd_whoami,
         "version" => cmd_version,
+        "distill" => cmd_distill,
         "followup request" => cmd_followup_request,
         "followup serve" => cmd_followup_serve,
         "followup stream" => cmd_followup_stream,

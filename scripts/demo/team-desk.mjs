@@ -13,7 +13,7 @@ try {
   const errors=[]
   p.on('pageerror',e=>{errors.push(e.message);console.error(e.stack)})
   p.on('console',m=>{if (m.type()==='error') console.error(m.text())})
-  await p.route('http://desk.test/**',r=>r.fulfill({path:process.cwd()+'/apps/desktop/ui/'+new URL(r.request().url()).pathname.slice(1)}))
+  await p.route('http://desk.test/**',r=>r.fulfill({path:process.cwd()+'/apps/workbench/'+new URL(r.request().url()).pathname.slice(1)}))
   await p.addInitScript(()=>{
     const base={state:'active',priority:'P1',created:'2026-12-28T10:00:00Z',root:'/work/store',branch:'main',acceptance:{tree:'deferred',items:[]}}
     const outcome='建设供应商能力 / 美团接入'

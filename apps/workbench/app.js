@@ -7,14 +7,19 @@ import { WORDS } from './words.js'
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh'
 const SIGNS = { pass: '✓', fail: '✗', waived: '!', skip: '–', unchecked: '·', stale: '?' }
 const TONES = { accepted: 'good', ready: 'good', open: 'bad', blocked: 'warn', waived: 'warn' }
-// The window's own bridge, or the phone app's, which has the same shape.
-const tauri = window.__TAURI__
+// An Orca panel always uses its worker, even if the host is unavailable.
+// Only a standalone web preview falls back to the example.
+const panel = document.documentElement.hasAttribute('data-orca')
+  ? await (await import('./orca-panel.js')).orcaDesk(window.orca, workspaceChanged)
+  : null
+const tauri = panel ?? window.__TAURI__
+const storage = panel?.storage ?? window.localStorage
 const onPhone = tauri?.phone === true
 const CHANNEL = onPhone ? 'phone' : 'desktop'
 const PHONES = '#phones'
 
 const state = {
-  lang: (localStorage.getItem('lang') ?? navigator.language).startsWith('zh') ? 'zh' : 'en',
+  lang: (storage.getItem('lang') ?? panel?.locale ?? navigator.language).startsWith('zh') ? 'zh' : 'en',
   board: null, problem: null, readAt: '', page: null, demo: null, frame: 0,
   runs: {}, handoffs: {}, shown: new Set(),
   typed: {}, deciding: '', movedAt: 0,
@@ -35,7 +40,8 @@ async function ask(kind, id, root) {
     if (!found) throw new Error(id)
     return found
   }
-  return tauri.core.invoke(kind, { id, root })
+  // Orca validates JSON before dispatch. Handoff has no workspace argument.
+  return tauri.core.invoke(kind, kind === 'handoff' ? { id } : { id, root })
 }
 
 const lastAcceptance = new Map()
@@ -65,7 +71,7 @@ function receive(reading) {
 }
 
 async function refresh() {
-  if (!tauri || refreshing) return
+  if (!tauri || refreshing || panel?.expired) return
   refreshing = true
   slow = false
   const timer = setTimeout(() => { slow = true; draw() }, 4000)
@@ -73,7 +79,7 @@ async function refresh() {
   try {
     receive(await tauri.core.invoke('board'))
   } catch (error) {
-    state.problem = { kind: 'failed', text: wrong(error) }
+    state.problem = { kind: error?.kind ?? 'failed', text: wrong(error) }
   } finally {
     clearTimeout(timer)
     refreshing = false
@@ -223,6 +229,7 @@ function stands(task) {
 
 let quiet
 function say(text) {
+  if (panel?.expired) return
   document.getElementById('said').textContent = text
   clearTimeout(quiet)
   if (text) quiet = setTimeout(() => say(''), 12_000)
@@ -369,7 +376,7 @@ function handoffBox(id) {
   if (!got || (!got.problem && got.text === undefined)) return el('p', { class: 'dim' }, tr('正在读取交接记录…', 'Reading handoff…'))
   if (got.problem) return el('p', { class: 'bad' }, got.problem)
   if (!got.text) return el('p', { class: 'dim' }, w.noHandoff)
-  const last = got.checkpoints.at(-1) ?? ''
+  const last = got.checkpoints?.at(-1) ?? ''
   const [at, ...note] = last.split(' ')
   return [
     last && el('blockquote', {}, note.join(' '), el('footer', { class: 'dim' }, Number.isNaN(Date.parse(at)) ? at : clock(at))),
@@ -406,6 +413,24 @@ function detail(task) {
 function trouble() {
   const w = words()
   const { kind, text } = state.problem
+  if (panel) {
+    const install = kind === 'missing' || kind === 'old'
+    const heading = {
+      missing: tr('先安装 Harness CLI','Install Harness CLI first'),
+      old: tr('请更新 Harness CLI','Update Harness CLI'),
+    }[kind] ?? tr('无法读取工作区','Could not load workspace')
+    const how = {
+      host: tr('请在 Orca 中打开 Harness 面板。','Open the Harness panel in Orca.'),
+      workspace: tr('请先在 Orca 中打开工作区，然后刷新。','Open a workspace in Orca, then refresh.'),
+      missing: tr('在本机工作区打开 Harness Tools，选择 Install workbench CLI。安装后回到这里刷新。',
+        'In a local workspace, open Harness Tools and choose Install workbench CLI. Then refresh this panel.'),
+      old: tr('请在本机工作区打开 Harness Tools，选择 Install workbench CLI，再回到这里刷新。','In a local workspace, open Harness Tools and choose Install workbench CLI. Then refresh.'),
+    }[kind] ?? tr('请在 Harness Tools 检查 CLI 安装后重试。','Check the CLI installation in Harness Tools and try again.')
+    return el('article', { class:'card', role:'alert' },
+      el('h3', {}, heading),
+      el('p', {}, how),
+      !install && text && !['host','workspace'].includes(kind) && el('details', {}, el('summary', {}, tr('技术详情','Technical details')), el('pre', {}, text)))
+  }
   if (!onPhone && /board did not answer/.test(text)) return el('article', { class: 'card bad', role: 'alert' },
     el('h3', {}, tr('本机任务读取超时', 'Local tasks took too long to load')),
     el('p', {}, state.board ? w.stale : tr('尚未取得任务列表。请重试，或先查看示例。', 'No task list received. Retry or explore the example.')),
@@ -495,7 +520,7 @@ function go(id) {
 }
 
 const exampleButton = () => !state.demo && button('example', words().example, example)
-const languageButton = () => button('language', words().language, () => { state.lang = state.lang === 'zh' ? 'en' : 'zh'; localStorage.setItem('lang', state.lang); draw() })
+const languageButton = () => button('language', words().language, switchLanguage)
 
 /** What a narrow bar has no room for. */
 const phoneMenu = () => onPhone && !state.page && el('nav', { class: 'last' }, exampleButton(), languageButton(),
@@ -585,8 +610,8 @@ function sidebar(data) {
             () => select('project', name), { 'aria-current': project === name && state.page !== PHONES ? 'page' : undefined })))),
     el('div', { class:'side-end' },
       state.demo ? tauri && button('leave',[icon('back'),words().leave], () => { state.demo = null; forget(); select('waiting') }) :
-        [button('example',[icon('demo'),words().example],example),
-         tauri && button('phones',[icon('phone'),words().phones.title], () => { drawer = false; expanded = false; go(PHONES) },
+        [!panel && button('example',[icon('demo'),words().example],example),
+         tauri && !panel && button('phones',[icon('phone'),words().phones.title], () => { drawer = false; expanded = false; go(PHONES) },
            { 'aria-current': state.page === PHONES ? 'page' : undefined })],
       button('language',[icon('language'), words().language],switchLanguage)),
     el('div', { class:'identity' }, txt([...name][0].toUpperCase(), 'avatar'),
@@ -595,11 +620,20 @@ function sidebar(data) {
 }
 function statusOf(row) {
   if (row.kind !== 'open') return row.kind
-  return ['paused','stalled'].includes(row.state) ? 'paused' : 'open'
+  return ['queued','paused','stalled'].includes(row.state) ? row.state : 'open'
+}
+function blocker(row) {
+  if (row.kind !== 'blocked') return
+  return ({
+    approval:tr('待审批','Review needed'), waiting:tr('等待回复','Waiting for reply'),
+    missing:tr('找不到项目目录','Folder missing'), human:tr('需要你确认','Needs your input'),
+    check:tr('可交给 Agent 核实','Agent can check'),
+  })[row.next_action] || tr('受阻','Blocked')
 }
 function statusIcon(row) {
   const name = statusOf(row)
-  const shape = { initiative:'folder', shared:'team', request:'shield', blocked:'blocked', paused:'blocked', ask:'ask', closed:row.state === 'integrated' ? 'branch' : row.state === 'cancelled' ? 'stop' : 'done' }[name]
+  const obstacle = {waiting:'circle',missing:'folder',check:'sync',human:'ask',approval:'shield'}
+  const shape = { initiative:'folder', shared:'team', request:'shield', blocked:obstacle[row.next_action] || 'flag', paused:'blocked', stalled:'flag', queued:'circle', ask:'ask', closed:row.state === 'integrated' ? 'branch' : row.state === 'cancelled' ? 'stop' : 'done' }[name]
   return txt(shape ? icon(shape,16) : el('i'), 'status ' + name)
 }
 function dateLabel(iso, time = false) {
@@ -645,6 +679,7 @@ function queueItem(row) {
   const deadline = attention.due(row)
   const late = !row.closed && deadline && minutesBetween(now(),deadline)<0
   const priority = row.priority
+  const reason = section !== 'blocked' && blocker(row)
   const date = order === 'recent' ? row.closed || row.updated || row.created : row.closed || deadline
   const glyph = date && date === deadline
   return button('row-' + row.key, [
@@ -653,15 +688,11 @@ function queueItem(row) {
       el('div', { class:'subject', title:name },name),
       el('div', { class:'minor' },
         row.state === 'integrated' ? txt(tr('已合并','Merged')) : priority && txt(priority,'rank ' + priority),
-        row.name && cut(row.name),
+        reason ? cut(reason) : row.name && cut(row.name),
         row.kind==='initiative' && txt(row.items.length+' '+tr('项','items')),
         row.steps?.length>0 && txt('+'+row.steps.length),
         date && txt([glyph && icon('calendar',12), dateLabel(date)], late && glyph ? 'when bad' : 'when')),
-      section==='blocked' && el('div',{class:'next-hint'},({
-        approval:tr('等你审批','Review needed'),waiting:tr('等待回复','Waiting for an answer'),
-        missing:tr('找不到项目文件夹','Project folder missing'),human:tr('需要你确认','Needs your input'),
-        check:tr('可交给 Agent 核实','Agent can check')
-      })[row.next_action])),
+      section==='blocked' && el('div',{class:'next-hint'},blocker(row))),
   ], () => choose(row.key, false), { class:'ticket', 'aria-current': selected === row.key ? 'true' : undefined })
 }
 function blockTools() {
@@ -941,10 +972,10 @@ function inspector(row) {
       tr('选择左侧事项查看详情','Select an item for details'))
   const pos = visible.indexOf(row)
   const kind = statusOf(row)
-  const labels = { ...captions(), paused:tr('已暂停','Paused'),
+  const labels = { ...captions(), paused:tr('已暂停','Paused'), queued:tr('待开始','Queued'), stalled:tr('进展停滞','Stalled'),
     closed:row.state === 'integrated' ? tr('GitHub 已合并','Merged on GitHub') :
       row.state === 'cancelled' ? tr('已取消','Cancelled') : tr('已结束','Closed'),
-    blocked:tr('受阻','Blocked'), request:tr('待审批','Approval') }
+    blocked:blocker(row), request:tr('待审批','Approval') }
   const isTask = ['open','closed','blocked'].includes(row.kind)
   const id = row.id
   const focusLabel = expanded ? tr('退出专注阅读','Leave focus mode') : tr('专注阅读','Focus mode')
@@ -972,16 +1003,17 @@ function inspector(row) {
 function landing() {
   const busy = !state.problem && !board()
   const error = !state.demo && state.problem
+  const retry = panel && { missing:tr('安装后刷新','Refresh after installing'), old:tr('更新后刷新','Refresh after updating') }[error?.kind]
   return el('div',{class:'landing'},
     small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
     el('section',{},el('div',{class:'stack-art'},el('i'),el('i'),el('b',{},icon(error?'shield':'list',38))),
       error ? trouble() : [
         el('h1',{},busy ? slow ? tr('仍在读取本机任务','Still reading local tasks') : tr('正在读取工作区','Opening workspace') : tr('工作区已就绪','Your workspace is ready')),
-        el('p',{},busy ? tr('你可以先浏览示例，任务会在后台继续加载。','Explore an example while tasks load in the background.') :
+        (!busy || !panel) && el('p',{},busy ? tr('你可以先浏览示例，任务会在后台继续加载。','Explore an example while tasks load in the background.') :
           tr('在项目中创建 Harness 任务后，审批、验收和交接会出现在这里。','Create a Harness task in a project to see approvals, checks and handoffs here.')),
         busy && txt('','spinner')],
-      !error && !state.demo && button('preview',[icon('demo'),words().example],example,{class:'primary'}),
-      !busy && !/board did not answer/.test(error?.text) && tauri && !state.demo && button('refresh',[icon('sync'),words().refresh],refresh,{disabled:refreshing})))
+      !panel && !error && !state.demo && button('preview',[icon('demo'),words().example],example,{class:'primary'}),
+      !busy && (panel || !/board did not answer/.test(error?.text)) && tauri && !state.demo && button('refresh',[icon('sync'),retry || words().refresh],refresh,{disabled:refreshing,class:retry?'primary':undefined})))
 }
 function paintDesk(view) {
   const data = board()
@@ -1032,10 +1064,26 @@ function paintDesk(view) {
 }
 function switchLanguage() {
   state.lang = state.lang === 'zh' ? 'en' : 'zh'
-  localStorage.setItem('lang',state.lang)
+  storage.setItem('lang',state.lang)
   draw()
 }
+function workspaceChanged() {
+  clearTimeout(pendingRead)
+  for (const dialog of document.querySelectorAll('dialog')) {
+    if (dialog.open) dialog.close()
+    dialog.replaceChildren()
+  }
+  document.body.className = 'desktop single switched'
+  document.getElementById('bar').replaceChildren()
+  document.getElementById('said').replaceChildren()
+  document.getElementById('view').replaceChildren(el('div',{class:'landing'},
+    el('section',{role:'alert'},
+      el('h1',{},tr('工作区已切换','Workspace changed')),
+      el('p',{},tr('重新加载面板以查看当前工作区。','Reload the panel to see the current workspace.')),
+      button('reload-panel',tr('重新加载','Reload'),()=>location.reload(),{class:'primary'}))))
+}
 function handleKey(event) {
+  if (panel?.expired) return
   if (orca?.active() || accepting?.active() || collaboration?.active()) return
   if (onPhone) {
     if (event.key === 'Escape' && state.page) go(null)
@@ -1083,7 +1131,7 @@ function handleKey(event) {
 }
 
 function draw() {
-  if (composing) return
+  if (composing || panel?.expired) return
   const w = words()
   const held = document.activeElement?.dataset?.key
   const caret = document.activeElement?.selectionStart
@@ -1103,7 +1151,7 @@ function draw() {
       !onPhone && exampleButton(),
       state.demo && tauri && button('leave', w.leave, () => { state.demo = null; forget(); state.page = null; draw() }),
       tauri && !state.demo && button('refresh', w.refresh, refresh),
-      tauri && !state.demo && !onPhone && state.page !== PHONES && button('phones', w.phones.open, () => go(PHONES)),
+      tauri && !panel && !state.demo && !onPhone && state.page !== PHONES && button('phones', w.phones.open, () => go(PHONES)),
       !onPhone && languageButton()]))
     view.replaceChildren(...drawn([
       state.demo && guide(),
@@ -1147,12 +1195,12 @@ const accepting = !onPhone ? (await import('./accept.js')).acceptPanel({
 }) : null
 const attention = !onPhone ? await import('./attention.js') : null
 const collaboration = tauri && !onPhone ? (await import('./team.js')).teamDesk({
-  el,button,tr,draw,say,wrong,refresh,board,openTask,select,live:()=>!state.demo,
+  el,button,tr,draw,say,wrong,refresh,board,openTask,select,live:()=>!state.demo && !panel?.expired,
   invoke:(cmd,args)=>tauri.core.invoke(cmd,args),
   menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
 }) : null
 const review = !onPhone ? (await import('./review.js')).reviewDesk({
-  el,button,tr,draw,board,openTask,select,clock,
+  el,button,tr,draw,board,openTask,select,clock,storage,
   inspect:(row,branch)=>{
     if (!row) return collaboration.capture(branch)()
     resetDesk(); raw=true; choose(row.key)
@@ -1178,19 +1226,26 @@ if (!onPhone) {
 }
 
 if (tauri) {
-  await tauri.event.listen('board', event => receive(event.payload))
-  await tauri.event.listen('phones', event => { state.phones = event.payload; draw() })
-  await tauri.event.listen('task', event => { if (state.demo) forget(); state.demo = null; openTask(event.payload) })
+  if (!panel) {
+    await tauri.event.listen('board', event => receive(event.payload))
+    await tauri.event.listen('phones', event => { state.phones = event.payload; draw() })
+    await tauri.event.listen('task', event => { if (state.demo) forget(); state.demo = null; openTask(event.payload) })
+    if (orca) await tauri.event.listen('open-task-link',followLink)
+  }
   draw()
-  if (orca) await tauri.event.listen('open-task-link',followLink)
   await refresh()
   if (collaboration) {
     collaboration.reload()
-    setInterval(()=>{if (!document.hidden && !state.demo) collaboration.reload()},30000)
+    setInterval(()=>{
+      if (document.hidden || state.demo || panel?.expired) return
+      if (panel) refresh()
+      collaboration.reload()
+    },30000)
   }
-  if (orca) await followLink()
+  if (orca && !panel) await followLink()
   // Time left goes on while nothing else changes; not under a selection the person is making.
   setInterval(() => {
+    if (panel?.expired) return
     if (state.page === PHONES) phones() // A code runs out by itself.
     else if (getSelection().isCollapsed) draw()
   }, 60_000)
@@ -1237,7 +1292,7 @@ function impactPage() {
     el('p',{class:'pending'},txt('','spinner'),tr('正在读取本机记录…','Reading local activity…')))
   const c=r.counts, usage=r.usage
   const num=n=>n.toLocaleString(state.lang)
-  const sec=Number(localStorage.getItem('seconds-per-decision')) || 30
+  const sec=Number(storage.getItem('seconds-per-decision')) || 30
   const saved=sec*c.automatic
   const time=saved<60 ? tr(saved+' 秒',saved+'s') : tr(Number((saved/60).toFixed(1))+' 分钟',Number((saved/60).toFixed(1))+' min')
   const metric=(label,value,note,symbol)=>el('div',{class:'metric'},
@@ -1280,7 +1335,7 @@ function impactPage() {
     el('section',{class:'report-notes'},
       el('h2',{},tr('统计口径','How this is calculated')),
       el('label',{},tr('每次人工审批用时','Time per decision'),
-        el('select',{'data-key':'duration',onchange:event=>{localStorage.setItem('seconds-per-decision',event.target.value);draw()}},
+        el('select',{'data-key':'duration',onchange:event=>{storage.setItem('seconds-per-decision',event.target.value);draw()}},
           [10,30,60,120].map(n=>el('option',{value:n,selected:n===sec},tr(n+' 秒',n+'s')))),
         tr('调整后只影响注意力估算。','Only affects the time estimate.')),
       el('p',{},tr('每次命中长期授权按少一次人工审批估算。按本机日志统计，图表以 UTC 自然日分组，首尾天可能不完整。','Each standing grant hit counts as one avoided decision. UTC days at the edges may be partial.')),

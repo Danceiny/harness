@@ -344,6 +344,10 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     if (contract || intercepted) && matches!(unavailable, Some("channel_not_registered" | "outside_trusted_host"))
         && !auth::red(request)
     {
+        if let Some(warning) = crate::integrations::codex_prompt_warning() {
+            card["guidance"] = json!(warning);
+            return Ok(card);
+        }
         let id = text_of(request, "id");
         card["chat"] = json!({
             "approve":format!("approve {id} once"),
@@ -571,6 +575,12 @@ fn plan_help(request: &Value) {
 
 pub(crate) fn approval_route(answer: &str) {
     if crate::hooks::chat_unavailable().is_none() {
+        if std::env::var_os("CODEX_THREAD_ID").is_some() {
+            if let Some(warning) = crate::integrations::codex_prompt_warning() {
+                say(&format!("  Use a registered approval form if available. {warning}"));
+                return;
+            }
+        }
         say(&format!("  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: {answer}"));
     } else {
         say(&format!("  Chat unavailable. The human can run `harness auth {answer}` in their own terminal."));

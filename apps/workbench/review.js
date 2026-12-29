@@ -2,13 +2,13 @@ import { attentionMemory, initiative, pathOf, due, commitment, concern, conclusi
 
 // An explicit drill-down is a question. Rendering, scrolling, refresh and
 // automatic selection must never train the view or acknowledge decisions.
-export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,clock}) {
+export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,clock,storage}) {
   let engineer,history,question
   function memory() {
     const current=JSON.stringify([board()?.engineer.id,board()?.engineer.home])
     if (current!==engineer) {
       engineer=current
-      history=attentionMemory(localStorage,board()?.engineer)
+      history=attentionMemory(storage,board()?.engineer)
       question=null
     }
     return history

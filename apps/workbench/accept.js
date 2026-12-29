@@ -21,6 +21,25 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
     return Boolean(running) || (!demo && (stale || task.rereading || !task.acceptance.accept?.revision))
   }
 
+  // Sandboxed panels cannot use window.confirm. Escape or a workspace switch
+  // must cancel the choice, just like dismissing the native prompt.
+  function confirmBranch(question) {
+    if (!document.documentElement.hasAttribute('data-orca')) return confirm(question)
+    const dialog = el('dialog', { class:'accept', 'aria-label':tr('核对分支','Check branch') },
+      el('p', {}, question),
+      el('footer', {},
+        button('branch-cancel', tr('取消','Cancel'), () => dialog.close()),
+        button('branch-continue', tr('继续','Continue'), () => dialog.close('continue'), { class:'primary' })))
+    document.body.append(dialog)
+    return new Promise(resolve => {
+      dialog.addEventListener('close', () => {
+        dialog.remove()
+        resolve(dialog.returnValue === 'continue')
+      }, { once:true })
+      dialog.showModal()
+    })
+  }
+
   async function perform(task, action, extra = {}) {
     const { demo, pretend, stale, staleText } = context()
     if (demo) { say(pretend); return true }
@@ -29,7 +48,7 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
     const branch = otherBranch(task)
     const seen = JSON.stringify([task.id, branch])
     if (branch && !branches.has(seen)) {
-      if (!confirm(tr(`当前分支是 ${branch}，任务记录的分支是 ${task.branch}。仍要在当前分支上继续吗？`,
+      if (!await confirmBranch(tr(`当前分支是 ${branch}，任务记录的分支是 ${task.branch}。仍要在当前分支上继续吗？`,
         `This folder is on ${branch}, and the task was recorded on ${task.branch}. Continue on ${branch}?`))) return false
       branches.add(seen)
     }

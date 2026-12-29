@@ -10,6 +10,7 @@
 |---|---|
 | [概念](concepts.zh-CN.md) · [English](concepts.md) | 想了解工程师、任务、完成标准、证据、时钟、交接、收件箱、模型分层、记忆和租约分别是什么，以及为什么存在 |
 | [记忆与同步规划](memory-sync-plan.zh-CN.md) · [English](memory-sync-plan.md) | 你想知道知识打算怎样自动积累、怎样传到另一台机器。只是规划，尚未实现 |
+| [从用户提问与反问中蒸馏团队能力](question-distillation/README.zh-CN.md) · [English](question-distillation/README.md) | 评审如何保留用户原话、还原决策链，以及如何验证团队从中学到的判断方法 |
 | [团队网络](team-network.zh-CN.md) · [English](team-network.md) | 你想让分散在各自机器上的小团队通过一张网络协作 |
 | [团队网络规划](team-network-plan.zh-CN.md) · [English](team-network-plan.md) | 你想知道这张网络是怎样设计的、测试到了哪一步 |
 | [任务 ID](task-ids.zh-CN.md) · [English](task-ids.md) | `task new` 如何生成可读 ID（项目 + 日期 + slug），以及如何解析引用 |

@@ -23,7 +23,7 @@ macOS 和 Linux 上都是单个静态二进制。不主动开启就没有常驻�
 
 **先看再装。** 在本仓库根目录运行 `sh orca/handoff.sh --try`，它会在临时目录里用真实 CLI 重放一个付款 bug；没装 CLI 时会临时下载并校验演示版。无需模型或账号。
 
-**喜欢用窗口？** [桌面 app](docs/desktop.zh-CN.md) 和 [Android app](docs/android.zh-CN.md) 会显示什么在等你、什么真的做完了。两个都是预览版。[在 Mac 上安装](docs/desktop.zh-CN.md#在-mac-上安装)。用 Orca 的话，可以用[侧边栏](orca/README.md)。
+**喜欢用窗口？** [安装 Harness Desktop v0.0.1](docs/desktop.zh-CN.md#在-mac-上安装)，管理项目、任务和团队黑板。也可以在 [Orca 侧边栏](orca/README.zh-CN.md)打开同一份工作台。[Android app](docs/android.zh-CN.md) 仍为预览版。
 
 [第一幕](#第一幕) · [我们要走到哪](#我们要走到哪) · [今天能跑什么](#今天能跑起来什么与正在建什么) · [安装](#安装) · [支持的工具](#支持的工具) · [文档](docs/README.zh-CN.md)
 

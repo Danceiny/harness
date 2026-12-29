@@ -20,6 +20,50 @@ All notable changes to this project are recorded here. The format follows
   of an answer after it had been decided and lost the note saying so; an answer the hook read is now filed as the
   decision it is, and the agent is not sent looking for a rule. The message of that day, as the session transcript
   holds it, is one test; forged answers quoted in every position of a block are another.
+- **Five waits in the team test now say what they last saw when they give up.** <!-- test team-waits-say-what-they-saw -->
+  Three tests in `rust/tests/team.rs` time out at the same helper — `a_named_service_is_reached_by_named_members_only`
+  waiting for the roster, `asks_and_replies_cross_machines_even_without_the_server` waiting for the reply, and
+  the announcement waits of `progress_announcements_and_messages_reach_the_team`. Each said only `waited for
+  <the thing>`, and by the time anyone reads that, the sandbox it was watching is gone, so every one of those
+  reds was unusable. A second helper, `until_seen`, reports the state it last read. Probed both ways on the
+  roster wait with a condition that cannot pass: before, `waited for the roster`; after, `waited for the
+  roster. last saw: ""`. `unit tests: 2177 of 2177; parts: 126, 0 failed`.
+  - *This is not claiming* that anything is fixed. No race is diagnosed here and none is closed; the rate is
+    what it was. This only makes the next red worth reading.
+  - *This is not claiming* that the family is understood. On this machine the whole file was red once in 40
+    runs before this change and not once in 45 runs after it, which at that rate says nothing either way:
+    45 clean runs are ordinary when roughly one run in 40 fails.
+  - *This is not claiming* the other sixteen waits in the file. They still say only what they waited for, and
+    converting one costs a reader nothing until it fails, so they are left until one does.
+- **An experiment that installs harness now moves `HOME` as well as `HARNESS_HOME`, and the
+  installer's own test is held to it.** `HARNESS_HOME` moves the engineer home and nothing else: the
+  agent tools are wired under `HOME`, so an install with `HARNESS_HOME` alone writes the real
+  `~/.claude` — eight hooks, a skill and a `CLAUDE.md` section — and harness then refuses to take
+  itself back out, which is the human's to do. `AGENTS.md` prescribed `HARNESS_HOME` alone, and a
+  session that followed it landed in exactly that and could not undo it.
+- **`tests/release-local.sh` reads only its own stub variables, so the gate's `verify` job passes on a runner.** <!-- test release-local-ignores-the-runner -->
+  The fixture's `source_job` fell back to the ambient `GITHUB_REF`, `GITHUB_REF_TYPE`, `GITHUB_REF_NAME`
+  and `GITHUB_SHA`, which GitHub sets on every job. On a runner the extracted `source` job then ran against
+  the runner's real commit and ref inside a sandbox repository that holds neither: `fatal: Not a valid object
+  name <sha>^{commit}`, and the job's fail-fast never named the workflow file the test waits for. The
+  overrides are now `STUB_REF`, `STUB_REF_TYPE`, `STUB_REF_NAME` and `STUB_SHA`, read from nowhere else.
+  - *This is not claiming* the test was wrong about the product. `release.yml` is untouched; what changed is
+    which environment the fixture lets in.
+  - *This is not claiming* it is the only red on `main`. It is the one that makes `verify (Linux)` exit 1
+    on `main` and on every branch taken from it.
+- **Install Harness Desktop v0.0.1 on Mac.** <!-- desktop feature desktop-release-channel -->
+  Apple silicon and Intel disk images include the CLI and ship with SHA-256 checksums. Desktop has its own version.
+- **Use the standalone workbench in Orca.** <!-- desktop feature orca-desk -->
+  Open Harness to see what needs you, expand project progress, inspect evidence and work with your team.
+  The plugin talks directly to the CLI. Harness Tools can install a private CLI without changing global settings.
+- **`make verify`'s `fmt` part was red on `main`**, naming `rust/tests/distribution.rs`, which is not
+  in `scripts/fmt-debt.txt` and had 44 lines of differences. It is formatted now, with the one
+  command the part's own message prescribes.
+- Codex approval prompts now point to `/hooks` when the installed prompt hook has no enabled trust record at its current position. Registered forms remain available.
+- **A contract hold told the human only how to approve it once.** The message named
+  `approve <ID:R> once` and nothing else, although the chat answer takes `always` too
+  (`auth::MODES`). A weakened contract stops every task in the checkout, so the one answer it
+  advertised was the one that has to be given again; it now offers both.
 - **Releases build and publish from a Mac and one Linux host, without waiting for GitHub-hosted runners.** <!-- cli feature release-local -->
   `scripts/release-local.sh <commit>` runs the checks of the workflow's `what is released` job (full id,
   on `main`, `v<Cargo version>` untagged, `check-patch.py`, the distribution test), builds both macOS
@@ -35,6 +79,14 @@ All notable changes to this project are recorded here. The format follows
   token's tag push would be refused without `workflows` permission) and names `main`'s id and this
   script as the two ways forward; its `release` job calls the shared scripts, and a tag push whose
   release already exists builds nothing.
+- **Pilot for learning from verbatim questions.** <!-- cli feature question-distillation-pilot -->
+  The opt-in [pilot](docs/question-distillation/pilot.md) preserves distinct questions and their
+  decision context. It tests an evidence coverage check against independent cases, publishes
+  advice under separate grants and retires dependent versions on withdrawal. Capture defaults to off.
+- **Design for learning from user questions.** <!-- docs question-distillation -->
+  The [proposal](docs/question-distillation/README.md) covers verbatim questions and their decision
+  chains, access and withdrawal, asynchronous updates to knowledge, memory and skills, and offline
+  evaluation against the team. It includes 14 acceptance scenarios. Runtime behavior is unchanged.
 - **The memory test now has the shell say how much it ended up holding.** <!-- test memory-test-says-what-the-shell-holds -->
   `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` was red on the macOS runner of the
   merge of #644: the shell that is meant to hold about 21 MB was measured at 1,101,824 bytes, with

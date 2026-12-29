@@ -4,19 +4,23 @@
 
 ## 在 Mac 上安装
 
-预览版已内置 CLI。安装时无需终端或开发工具。
+[Harness Desktop v0.0.1](https://github.com/Danceiny/harness/releases/tag/desktop-v0.0.1) 已内置 CLI。安装时无需登录 GitHub，也无需打开终端或安装开发工具。
 
-1. 在苹果菜单  →「关于本机」查看芯片。登录 GitHub，打开 [Mac 安装包构建记录](https://github.com/Danceiny/harness/actions/workflows/desktop-dmg.yml?query=branch%3Amain)中 `main` 分支最新的一次，在页面下方的 **Artifacts** 中按芯片下载 ZIP。如果还在排队或构建，需等对应的安装包生成后才能下载。
-   - **Apple 芯片（M 系列）** 选 `Harness-aarch64-apple-darwin`。
-   - **Intel** 选 `Harness-x86_64-apple-darwin`。
-2. 解压下载的 ZIP，打开里面的 DMG，把 **Harness** 拖到 **Applications（应用程序）**，然后推出磁盘映像。
-3. 按 ⌘ 空格，输入 Harness，按回车打开。还没有任务时，可以点「看一个示例」。
+1. 在苹果菜单  →「关于本机」查看芯片，下载对应的磁盘映像。
+   - **Apple 芯片（M 系列）** · [Harness-arm64.dmg](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-arm64.dmg) · [SHA-256 校验值](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-arm64.dmg.sha256)
+   - **Intel** · [Harness-x86_64.dmg](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-x86_64.dmg) · [SHA-256 校验值](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-x86_64.dmg.sha256)
+2. 打开 DMG，把 **Harness** 拖到 **Applications（应用程序）**，然后推出磁盘映像。
+3. 在「应用程序」中打开 **Harness**。点「看一个示例」熟悉界面，或点「记一件事」写下自己的第一个任务。
 
-关闭窗口后，点 Dock 图标或从菜单栏重新打开。按 ⌘Q 完全退出。更新时先退出，再拖入新版并选择「替换」。卸载时将应用移到废纸篓，任务记录会保留。
+使用 Orca 时，可在[侧边栏](../orca/README.zh-CN.md)打开同一份工作台。
+
+**从预览版 0.5.2 升级？** 正式版从 0.0.1 开始编号。先按 ⌘Q 退出 Harness，再将新版拖到原安装位置，选择「替换」。从源码安装的应用通常在 `~/Applications`。原有任务会保留，聚焦搜索时也能避免出现两个应用。
+
+关闭窗口后，点 Dock 图标或从菜单栏重新打开。卸载时将应用移到废纸篓，任务记录会保留。
 
 ### 首次打开时提示「无法验证开发者」怎么办？
 
-预览版尚未经过 Apple 公证。如果系统提示无法验证开发者，或 Apple 无法检查 Harness 是否包含恶意软件，只有在确认安装包来自上方下载链接且未被篡改时，才继续操作。
+此版本使用本机临时签名，尚未经过 Apple 公证。如果系统提示无法验证开发者，或 Apple 无法检查 Harness 是否包含恶意软件，只有在确认安装包来自上方下载链接且未被篡改时，才继续操作。
 
 1. 关闭提示框。打开苹果菜单  → **系统设置** → **隐私与安全性**。
 2. 向下滚动到「安全性」，找到提到 **Harness** 的提示，点 **仍要打开**。
@@ -42,7 +46,7 @@
 
 同步后可在「已结束」里查看。GitHub 已交付与本地验收通过分开记录。同步不会执行验收命令、发送消息、修改 GitHub 或清理工作区。若还有后续工作，可用 `harness task focus <id>` 重新接手。
 
-**查看任务进展**（Mac 预览版 0.5.2 起）。打开任务时，Harness 自动检测本机 Orca CLI 并按工作目录匹配聊天。点「问进展」只读已有记录，不发送消息，也不会启动 Agent。最近的提问还没有回复时，窗口会把此前的答复标为「上次回复」。如果最近 100 条记录中没有文字回复，会直接说明。
+**查看任务进展**。打开任务时，Harness 自动检测本机 Orca CLI 并按工作目录匹配聊天。点「问进展」只读已有记录，不发送消息，也不会启动 Agent。最近的提问还没有回复时，窗口会把此前的答复标为「上次回复」。如果最近 100 条记录中没有文字回复，会直接说明。
 
 打开「任务进展」或「查看对话」时，回复会自动刷新。处理期间或等待回复时，每次读取完成约 5 秒后再读一次，其他时候约 12 秒。关闭窗口会停止刷新。会话匹配不唯一时，请先选择并核对会话。未检测到 CLI 时，安装并启动 Orca 后点「重新检测」。
 

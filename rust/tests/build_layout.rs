@@ -75,3 +75,41 @@ fn the_gate_still_runs_the_binary_from_that_place() {
         "the Makefile no longer runs target/debug/harness; build_layout.rs is now checking the wrong place"
     );
 }
+
+#[test]
+fn a_warm_gate_waits_for_admission_before_building() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("gate-admission-{}", std::process::id()));
+    fs::create_dir_all(dir.join("target/debug")).unwrap();
+    fs::create_dir_all(dir.join("rust")).unwrap();
+    fs::copy(root().join("Makefile"), dir.join("Makefile")).unwrap();
+    for (name, script) in [
+        ("cargo", "echo build >> ../trace; exit 1"),
+        (
+            "target/debug/harness",
+            "if [ \"$3\" = --help ]; then exit 0; fi\necho queued >> trace; exit 1",
+        ),
+    ] {
+        let path = dir.join(name);
+        fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let mut path = vec![dir.clone()];
+    path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap()));
+    let mut make = Command::new("make");
+    make.current_dir(&dir)
+        .env_remove("MAKEFLAGS")
+        .env_remove("MFLAGS")
+        .env("PATH", std::env::join_paths(path).unwrap())
+        .arg("verify");
+    assert!(!make.output().unwrap().status.success());
+    assert_eq!(fs::read_to_string(dir.join("trace")).unwrap(), "queued\n");
+    fs::remove_file(dir.join("target/debug/harness")).unwrap();
+    assert!(!make.output().unwrap().status.success());
+    assert_eq!(
+        fs::read_to_string(dir.join("trace")).unwrap(),
+        "queued\nbuild\n"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

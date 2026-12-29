@@ -52,7 +52,7 @@ fn the_desktop_app_reads_the_schemas_the_binary_writes() {
     let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
     let (reader, demo) = (
         read("apps/desktop/src/harness.rs"),
-        read("apps/desktop/ui/demo.json"),
+        read("apps/workbench/demo.json"),
     );
     let snapshot = read("rust/src/snapshot.rs");
     for schema in [
@@ -78,7 +78,10 @@ fn release_notes_start_at_the_previous_version() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let workflow = fs::read_to_string(root.join(".github/workflows/release.yml")).unwrap();
     let step = workflow.split("- name: The release\n").nth(1).unwrap();
-    let run_lines: Vec<&str> = step.lines().skip_while(|line| !line.trim_start().starts_with("run:")).collect();
+    let run_lines: Vec<&str> = step
+        .lines()
+        .skip_while(|line| !line.trim_start().starts_with("run:"))
+        .collect();
     let script: String = match run_lines.first().copied() {
         Some(line) if line.trim_end().ends_with('|') => run_lines[1..]
             .iter()
@@ -114,10 +117,18 @@ gh() {
 }
 "#;
         fs::create_dir_all(dir.path().join("dist")).unwrap();
-        fs::write(dir.path().join("dist/harness-v0.2.10-aarch64-apple-darwin.tar.gz"), b"x").unwrap();
+        fs::write(
+            dir.path()
+                .join("dist/harness-v0.2.10-aarch64-apple-darwin.tar.gz"),
+            b"x",
+        )
+        .unwrap();
         fs::write(dir.path().join("dist/SHA256SUMS"), b"").unwrap();
-        fs::copy(root.join("scripts/release-publish.sh"), dir.path().join("release-publish.sh"))
-            .unwrap();
+        fs::copy(
+            root.join("scripts/release-publish.sh"),
+            dir.path().join("release-publish.sh"),
+        )
+        .unwrap();
         std::process::Command::new("bash")
             .current_dir(dir.path())
             .args(["-ec", &(stand_in.to_owned() + &shared)])
@@ -133,7 +144,8 @@ gh() {
     assert!(good.status.success(), "{good:?}");
     assert!(String::from_utf8_lossy(&good.stderr).contains("previous_tag_name=v0.2.9 "));
     assert!(String::from_utf8_lossy(&good.stdout).contains("--notes-file release-notes.md"));
-    assert!(String::from_utf8_lossy(&good.stdout).contains("harness-v0.2.10-aarch64-apple-darwin.tar.gz"));
+    assert!(String::from_utf8_lossy(&good.stdout)
+        .contains("harness-v0.2.10-aarch64-apple-darwin.tar.gz"));
     let wrong = run("v0.2.10", versions, "v0.2.6...v0.2.10");
     assert!(!wrong.status.success() && wrong.stdout.is_empty());
     let first = run("v0.1.0", "", "");

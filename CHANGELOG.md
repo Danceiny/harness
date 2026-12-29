@@ -7,7 +7,40 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The team test that read a summary it had just stamped now waits for the stamp to stick, and both of
+  its waits say what they saw.** `progress_announcements_and_messages_reach_the_team` is red about once in
+  three or four rounds when the file's seven tests run together, which is how the gate runs them; alone it
+  passes every time. There are two separate races behind that, and this change settles one of them.
+  - *The stale step, fixed here.* Stopping a member does not unsend what it published a moment earlier: a
+    summary still in flight lands in the reader's home after the test edits `summaries/cy.json`, restores a
+    fresh `generated_at`, and the next line reads a summary that is not stale. The step now writes the
+    stamp until the read agrees. What is asserted is unchanged: a summary stamped 2020 is reported stale.
+  - *The withdrawal step, not fixed here.* After `team publish off`, the reader is expected to be left with
+    two sources. In about one round in eight it keeps three, and the third does not go away: the withdrawn
+    member's `bob.json` was still there, with its original `generated_at`, for the whole wait. That wait now
+    reports what it last read instead of only `waited for the withdrawal`. On the gate's real budget it
+    costs ten minutes before it goes red.
+  - *This is not claiming* a product defect in the first case: delivering a summary published before the
+    sender stopped is correct, and the race belonged to the test. The second case looks like one — a
+    withdrawal that leaves the summary in place — but it is reported, not diagnosed.
+  - *This is not claiming* that either race is new. On the file as `origin/main` has it, with the hang
+    budget cut to 25 seconds so a hang names itself, 24 rounds gave 17 green, 4 red on the stale assertion
+    and 3 red on the withdrawal. The gate on this branch: `unit tests: 2093 of 2093; parts: 118, 0 failed`.
 
+- **The golden case for the coding playbook was not re-recorded when a line was added to it.**
+  `make verify` was red on `main`: `report/playbook-show` records what `harness playbook coding`
+  prints, and the anti-pattern line about `| tail` changed it. The line reached `main` without a
+  gate, swept into an unrelated commit from an uncommitted working tree.
+- **An entry the v0.2.18 release did not carry stood inside its dated section.** The branch that
+  added it was open across the release, and the merge put its unreleased entry into
+  `## [0.2.18] - 2026-12-29`, where it read as something that version shipped. `make verify` was red
+  on `main` for it. Moved back to `[Unreleased]`, where the work is.
+- **Keep one [plan](docs/planning.md) per complex task ([#611](https://github.com/Danceiny/harness/issues/611)).** A new host sees the current decisions and checks. A changed rule retires the review. Progress alone preserves it. Project guidance is opt-in.
+- **The coding playbook names the pipe that hides what matters.** In one day it cost three separate
+  things: a merge whose output was read through `| tail -3`, so a second conflicted file went unseen
+  and its markers were committed; `harness prove` sealing `exit 7 | tail` as a pass, because a
+  pipeline exits with its last stage's status ([#472](https://github.com/Danceiny/harness/issues/472));
+  and a gate run piped to `tail` that ended 0 while a part had failed.
 ## [0.2.18] - 2026-12-29
 - **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
   carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The
@@ -111,7 +144,6 @@ All notable changes to this project are recorded here. The format follows
     in `team::live_roster` is the behaviour the test is named for. Nor is it established why CI turned
     red at `921d56b9` when the same test passed at `3d53135d` with the same test code; on the machine
     here it fails at both, so the timing that decides it is not the merge.
-- **Keep one [plan](docs/planning.md) per complex task ([#611](https://github.com/Danceiny/harness/issues/611)).** A new host sees the current decisions and checks. A changed rule retires the review. Progress alone preserves it. Project guidance is opt-in.
 - **The team network plan records a run on three real machines (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
   [docs/team-network-plan.md](docs/team-network-plan.md#phases) says what crossed between machines on separate networks
   and which checks have still not been run.

@@ -5,6 +5,18 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **发版可以在本机 Mac 和一台 Linux 主机上构建并发布，不再等 GitHub-hosted runner。** <!-- cli feature release-local -->
+  `scripts/release-local.sh <commit>` 执行工作流 `what is released` 的检查（完整 ID、在 `main` 上、
+  `v<Cargo 版本>` 尚未打标签、`check-patch.py`、分发测试），在本机构建两个 macOS 二进制（arm64 原生；
+  x86_64 用临时 sysroot 里的 `x86_64-apple-darwin` rust-std 交叉编译并在 Rosetta 下启动；检查 `lipo`
+  和 `codesign --verify --strict`），通过 ssh 在 `--linux-host` 或 `$RELEASE_LINUX_HOST` 指定的主机上构建两个
+  musl Linux 二进制（只用 `/tmp/release-local.*` 目录，结束时删除），按 `release.yml` 相同的格式打包
+  归档、`.sha256` 和 `SHA256SUMS`；除非指定 `--no-publish` 或 `--dry-run`，还会用 `scripts/release-tag.sh`
+  生成同样的发布子提交，用维护者自己的凭据推标签，并用与工作流共用的 `scripts/release-publish.sh`
+  （上一版本说明逻辑）创建 release。工作目录里已校验的归档会被复用。`release.yml` 的 `what is released`
+  在派发提交与 `origin/main` 的 `.github/workflows` 不同时立即失败（工作流令牌推标签会因缺少 `workflows`
+  权限被拒），并给出用 `main` 的 ID 重新派发或改用本脚本两条路；它的 `release` job 调用共享脚本，
+  已存在 release 的标签推送不再构建任何东西。
 - **内存测试现在让那个 shell 自己说出它最终持有了多少。** <!-- test memory-test-says-what-the-shell-holds -->
   `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` 在 #644 合并提交的 macOS 机器上红了:
   那个本该持有约 21 MB 的 shell 被测成 1,101,824 字节,而且 `unmeasured: false`,失败信息里只有这个读数。

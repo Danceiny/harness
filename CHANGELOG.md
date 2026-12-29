@@ -7,6 +7,21 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Releases build and publish from a Mac and one Linux host, without waiting for GitHub-hosted runners.** <!-- cli feature release-local -->
+  `scripts/release-local.sh <commit>` runs the checks of the workflow's `what is released` job (full id,
+  on `main`, `v<Cargo version>` untagged, `check-patch.py`, the distribution test), builds both macOS
+  binaries on the Mac (arm64 natively; x86_64 cross-compiled with the `x86_64-apple-darwin` rust-std in
+  a temporary sysroot and started under Rosetta; `lipo` and `codesign --verify --strict` checked) and both
+  musl Linux binaries over ssh on the host named by `--linux-host` or `$RELEASE_LINUX_HOST` (in a
+  `/tmp/release-local.*` directory removed on exit), packs the same archives, `.sha256` files and
+  `SHA256SUMS` as `release.yml`, and unless `--no-publish` or `--dry-run`, makes the same release commit
+  with `scripts/release-tag.sh`, pushes the tag with the maintainer's credentials, and creates the
+  release with `scripts/release-publish.sh`, the previous-version notes logic shared with the workflow.
+  A verified archive in the work directory is reused. `release.yml`'s `what is released` now fails at
+  once when `.github/workflows` differs between the dispatched commit and `origin/main` (the workflow
+  token's tag push would be refused without `workflows` permission) and names `main`'s id and this
+  script as the two ways forward; its `release` job calls the shared scripts, and a tag push whose
+  release already exists builds nothing.
 - **The memory test now has the shell say how much it ended up holding.** <!-- test memory-test-says-what-the-shell-holds -->
   `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` was red on the macOS runner of the
   merge of #644: the shell that is meant to hold about 21 MB was measured at 1,101,824 bytes, with

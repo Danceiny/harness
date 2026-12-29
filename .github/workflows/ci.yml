@@ -35,6 +35,8 @@ jobs:
         run: |
           sh tests/orca-release-tree.sh
           sh tests/orca-install.sh
+      - name: Check the local release path and the release workflow's checks
+        run: sh tests/release-local.sh
       - name: Check the declared toolchains (generated from .harness/tools.toml)
         run: ./.harness/tools/check
       - name: make verify

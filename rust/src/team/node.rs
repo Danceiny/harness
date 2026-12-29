@@ -583,7 +583,17 @@ pub fn queue_until(home: &Path, to: &str, kind: &str, body: Value, until: i64) -
     if kind != "transfer.bundle" {
         screened(&body)?;
     }
-    let envelope = Envelope::new(&state.team, &state.name, &member.name, kind, body)?;
+    let mut envelope = Envelope::new(&state.team, &state.name, &member.name, kind, body)?;
+    if matches!(kind, "summary" | "unpublish") {
+        envelope.order = edit(&dir(home).join("summary-order.json"), |last: &mut u64| {
+            let clock = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or_default();
+            *last = clock.max(*last + 1);
+            Ok(*last)
+        })?;
+    }
     let signed = envelope.signed(&state.keys)?;
     if matches!(kind, "summary" | "unpublish") {
         for old in outgoing(home) {
@@ -709,6 +719,10 @@ pub fn flush(home: &Path) -> Result<Vec<String>> {
     let mut server = true;
     let mut trouble = Vec::new();
     for mut out in outgoing(home) {
+        // Replaced or dropped while an earlier one was being sent.
+        if !out_path(home, &out.id).exists() {
+            continue;
+        }
         let Some(to) = roster.member(&out.to) else {
             drop_outgoing(home, &out.id);
             continue;

@@ -7,6 +7,27 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
+- **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
+  from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to
+  whole seconds everywhere in harness, so two rechecks in the same second carried the same id, the
+  second was taken for the first and ran no check, and the hold stayed. With `HARNESS_NOW` pinned,
+  only the first recheck of a run ever ran. A count now tells them apart
+  ([#640](https://github.com/Danceiny/harness/issues/640)).
+- **Turning off `harness team publish` now always withdraws your progress summary.** <!-- cli fix team-withdrawal-stays -->
+  A summary the team listener was preparing could replace the withdrawal in the outbox, and a summary
+  delivered late could bring it back. Preparing and withdrawing now take turns, and each receiver keeps the latest.
+- **Two tests of the gate no longer fail on what the machine does beside them.** The memory test held
+  20 MB of one repeated character and was measured at 1 to 8 MB on the macOS runner; it now holds
+  random bytes. The push tests made their repository before they held the environment, where another
+  test's stand-in for git could leave it unmade.
+- **A tripwire fixture was built while another case owned the process's `PATH`.** `make verify` was
+  red on `main`, in 3 of 4 full runs: the force-push tripwire did not fire for the default branch,
+  because the repository the fixture handed back had no `.git`. One case puts a `git` that never
+  answers first on `PATH`, holding the serial lock; `fixture()` ran `git init` before taking that
+  lock, met that `git`, waited out the timeout, and the status was thrown away. The fixture now
+  builds the repository under the lock, and `testutil::repository` no longer discards git's status.
 - **The team test that read a summary it had just stamped now waits for the stamp to stick, and both of
   its waits say what they saw.** `progress_announcements_and_messages_reach_the_team` is red about once in
   three or four rounds when the file's seven tests run together, which is how the gate runs them; alone it
@@ -41,7 +62,6 @@ All notable changes to this project are recorded here. The format follows
   and its markers were committed; `harness prove` sealing `exit 7 | tail` as a pass, because a
   pipeline exits with its last stage's status ([#472](https://github.com/Danceiny/harness/issues/472));
   and a gate run piped to `tail` that ended 0 while a part had failed.
-## [0.2.18] - 2026-12-29
 - **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
   carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The
   three release-conflict checks read the file's structure -- sections, headings, which entries a

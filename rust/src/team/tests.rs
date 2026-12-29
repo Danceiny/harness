@@ -226,3 +226,73 @@ fn claim_deadline_is_a_reminder_and_a_park_invalidates_old_acceptances() {
     assert!(call(&replacement, "claim_verify", &claimed, 42).is_err());
     assert!(call(&bob, "claim_verify", &claimed, 1000).is_err());
 }
+
+fn summary_of(name: &str) -> serde_json::Value {
+    json!({
+        "schema": crate::summary::SCHEMA,
+        "kind": crate::summary::KIND_ENGINEER,
+        "engineer": { "id": name },
+        "generated_at": "2026-12-29T00:00:00Z",
+    })
+}
+
+#[test]
+fn a_summary_prepared_before_a_withdrawal_does_not_replace_it() {
+    let home = scratch("withdrawn");
+    let (ada, bob) = (Keys::new().unwrap(), Keys::new().unwrap());
+    let state = State {
+        team: "t".into(),
+        name: "bob".into(),
+        keys: bob.clone(),
+        owner: ada.sign_public.clone(),
+        hub: "127.0.0.1:1".into(),
+        overlay: Overlay {
+            kind: overlay::DIRECT.into(),
+            ..Overlay::default()
+        },
+        settings: Settings {
+            publish: true,
+            ..Settings::default()
+        },
+        ..State::default()
+    };
+    save(&State::path(&home), &state).unwrap();
+    let roster = Roster {
+        team: "t".into(),
+        version: 1,
+        expires: now() + DAY,
+        owner: "ada".into(),
+        members: vec![member("ada", &ada), member("bob", &bob)],
+    };
+    take_roster(&home, &state, &roster.signed(&ada).unwrap()).unwrap();
+    features::republish(&home, Some(summary_of("bob")), 1).unwrap();
+    assert_eq!(node::outgoing(&home)[0].kind, "summary");
+    features::publish(&home, false).unwrap();
+    features::republish(&home, Some(summary_of("bob")), 1).unwrap();
+    let waiting: Vec<String> = node::outgoing(&home).into_iter().map(|o| o.kind).collect();
+    assert_eq!(waiting, ["unpublish"]);
+    let _ = std::fs::remove_dir_all(home);
+}
+
+#[test]
+fn a_late_summary_does_not_undo_a_withdrawal() {
+    let home = scratch("late-summary");
+    let bob = Keys::new().unwrap();
+    let from = member("bob", &bob);
+    let state = State::default();
+    let sent = |kind: &str, order: u64, body| {
+        let mut envelope = Envelope::new("t", "bob", "ada", kind, body).unwrap();
+        envelope.order = order;
+        features::take(&home, &state, &from, &envelope).unwrap();
+    };
+    let held = dir(&home).join("summaries/bob.json");
+    sent("summary", 1, summary_of("bob"));
+    assert!(held.is_file());
+    sent("unpublish", 3, json!({}));
+    sent("summary", 2, summary_of("bob"));
+    assert!(!held.exists());
+    sent("summary", 5, summary_of("bob"));
+    sent("unpublish", 4, json!({}));
+    assert!(held.is_file());
+    let _ = std::fs::remove_dir_all(home);
+}

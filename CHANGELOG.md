@@ -16,7 +16,7 @@ All notable changes to this project are recorded here. The format follows
   fails there with that length if the shell is holding nothing. The reading's own failure quotes the length
   too. On this Linux machine the same shell holds 21,950,464 bytes over three runs, so the premise is sound
   here. Probed both ways: with a shell told to hold nothing, `the shell holds 0 bytes, so there is nothing
-  to measure`; restored, green. `unit tests: 2136 of 2136; parts: 125, 0 failed`.
+  to measure`; restored, green. `unit tests: 2137 of 2137; parts: 125, 0 failed`.
   - *This is not claiming* that the macOS failure is fixed, or that its cause is known. Nothing in the
     measurement changed. This only makes the next macOS red say which half of the test is at fault.
   - *This is not claiming* that the macOS reading was wrong. It may be right about a shell that held nothing.

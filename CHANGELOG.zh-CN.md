@@ -12,7 +12,7 @@
   现在 shell 会打印自己持有的字节数,测试在度量之前先读这一行,**如果 shell 什么都没装,就在那里失败并报出这个数**;
   读数本身失败时也会带上它。在这台 Linux 机器上,同一个 shell 三轮都持有 21,950,464 字节,所以前提在这里是成立的。
   两个方向都探过:让 shell 什么都不装时,`the shell holds 0 bytes, so there is nothing to measure`;恢复后转绿。
-  `unit tests: 2136 of 2136; parts: 125, 0 failed`。
+  `unit tests: 2137 of 2137; parts: 125, 0 failed`。
   - *这不是在声称* macOS 那次失败已经修好,或者它的原因已经知道。度量本身一个字都没改。
     这只让下一次 macOS 变红能说出是测试的哪一半出了问题。
   - *这不是在声称* macOS 那个读数是错的。它可能对一个什么都没装的 shell 报得完全正确。

@@ -492,7 +492,7 @@ pub(crate) fn task_closed(lease: &Lease) -> bool {
     match util::read_json(&record) {
         Ok(Some(record)) => matches!(
             record.get("state").and_then(Value::as_str),
-            Some("done" | "cancelled")
+            Some("done" | "cancelled" | "integrated")
         ),
         _ => false,
     }
@@ -614,10 +614,19 @@ fn same(one: &(u32, String)) -> bool {
 
 /// Stop the leased pid and what it started — unless the number has moved on to someone else.
 pub(crate) fn stop_family(pid: u32, started: &str) -> (bool, String) {
-    stop_process(&Lease { reference: pid.to_string(), started: Some(started.to_string()), ..Lease::default() })
+    stop_process(
+        &Lease { reference: pid.to_string(), started: Some(started.to_string()), ..Lease::default() },
+        std::thread::sleep,
+    )
 }
 
-fn stop_process(lease: &Lease) -> (bool, String) {
+/// The sleep the poll takes between two looks at the process it signalled.
+const STOP_STEP: Duration = Duration::from_millis(100);
+
+/// `nap` is the sleep the poll takes between two looks, handed to the caller: the poll naps in no other way, so a test
+/// that passes one which notes what it was given reads the stop itself. What a clock says stopping a process cost is
+/// mostly what the machine was doing while `ps` answered some twenty questions about it (#499).
+fn stop_process(lease: &Lease, mut nap: impl FnMut(Duration)) -> (bool, String) {
     let Ok(pid) = lease.reference.parse::<libc::pid_t>() else {
         return (false, format!("{} is not a process id", lease.reference));
     };
@@ -667,7 +676,7 @@ fn stop_process(lease: &Lease) -> (bool, String) {
             if !family.iter().any(same) {
                 return (true, "stopped".to_string());
             }
-            std::thread::sleep(Duration::from_millis(100));
+            nap(STOP_STEP);
         }
     }
     (false, format!("pid {} did not stop", pid))
@@ -878,6 +887,15 @@ fn release_container(reference: &str) -> (bool, String) {
 /// A lease of a task that ran its own cleanup command is given back by that
 /// command; a path is removed only where [`may_delete`] allows it.
 pub fn release(lease_id: &str, project: Option<&Project>) -> Result<(bool, String, u64)> {
+    release_napping(lease_id, project, std::thread::sleep)
+}
+
+/// [`release`] with the sleep the poll takes between two looks at a process handed to the caller; see [`stop_process`].
+fn release_napping(
+    lease_id: &str,
+    project: Option<&Project>,
+    nap: impl FnMut(Duration),
+) -> Result<(bool, String, u64)> {
     let lease = get(lease_id)?;
     let kind = lease.kind.clone();
     let reference = lease.reference.clone();
@@ -886,7 +904,7 @@ pub fn release(lease_id: &str, project: Option<&Project>) -> Result<(bool, Strin
         cleanup_command(&lease, project)?
     } else {
         match kind.as_str() {
-            "process" => stop_process(&lease),
+            "process" => stop_process(&lease, nap),
             "path" => release_path(&lease, &mut freed),
             "worktree" => release_worktree(&lease, &mut freed),
             "container" => release_container(&reference),
@@ -1524,11 +1542,31 @@ mod tests {
             "",
         )
         .unwrap();
-        let started = Instant::now();
-        let (ok, message, _freed) = release(&lease.id, None).unwrap();
+        // How long the stop took is read from the poll's own naps and not from a clock. A clock says what the machine
+        // was doing while `stop_process` asked `ps`, some twenty times, who this pid is and who its ancestors are: at
+        // load 400 that took 10 s, and the 5 s this once allowed went red on a product that had not changed (#499).
+        // The poll naps in no other way than by handing the sleep to the closure below, so what that closure is given
+        // is every sleep the stop takes: the step it is on, and never more of them than half the grace of one signal
+        // allows — a stop that slept through more of it than that is not looking for a process that is already gone.
+        let mut naps: Vec<StdDuration> = Vec::new();
+        let (ok, message, _freed) = release_napping(&lease.id, None, |nap| {
+            naps.push(nap);
+            std::thread::sleep(nap);
+        })
+        .unwrap();
         assert!(ok, "{}", message);
         assert_eq!(message, "stopped");
-        assert!(started.elapsed() < StdDuration::from_secs(5));
+        assert!(
+            naps.iter().all(|nap| *nap == STOP_STEP),
+            "the stop slept {naps:?}, more than the step its poll is on"
+        );
+        let allowed = (StdDuration::from_secs(5).as_millis() / STOP_STEP.as_millis() / 2) as usize;
+        assert!(
+            naps.len() <= allowed,
+            "the stop slept {naps:?}: {} naps, where half the grace of one signal allows {allowed} — \
+             it is waiting for a process that is already gone",
+            naps.len()
+        );
         let until = Instant::now() + StdDuration::from_secs(2);
         while running(sleeper.pid()) && Instant::now() < until {
             std::thread::sleep(StdDuration::from_millis(50));

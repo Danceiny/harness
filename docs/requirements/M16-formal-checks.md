@@ -4,15 +4,16 @@
 
 | | |
 |---|---|
-| Status | **partial** |
+| Status | **built** |
 | Release | 0.4 |
 | Tracked by | [#264](https://github.com/Danceiny/harness/issues/264) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `0491cb0`, 2026-12-24; closed on `rsi/264-formal-checks`, 2026-12-27 |
 
-**harness can run the TLA+ model checker, but its starting file does not parse and an empty model passes.** The file
-`harness formal init` writes is refused by TLC for every name except `spec`. A model with no property to check
-comes back green. The plan is to fix the starting file, and to accept a green run only when a deliberately broken
-variant was seen to fail.
+**A green formal check now means something.** `harness formal init` writes a model whose module name matches its
+file name for any legal name, a broken variant that must violate the property, and a configuration. `harness formal
+check` refuses a configuration with no invariant or property, treats a parse error as a failure, and passes only
+when the model holds and the broken variant violates a property. The suggestion matches whole words, and a real state
+machine of harness runs under TLC in its own CI job.
 
 ## Requirement and scope
 
@@ -23,15 +24,35 @@ Out of scope: proving that the code matches the model, other provers, and shippi
 
 ## Design
 
-### How it works today
+### How it works
 
-- `harness formal init` writes a model, a configuration and a README under `.harness/formal/<name>/`.
-- `harness formal check` runs `tlc` from PATH and returns its exit code. With no `tlc` it says so and exits 1. Naming the
-  tool in `.harness/tools.toml` lets `harness doctor` report it, but does not put it on PATH.
-- `harness intake` prints a suggestion when the goal contains a word such as "retry" or "race". It looks for letters, so
-  "trace view" triggers it too.
-- The playbook asks for a broken variant first. Nothing checks that there was one.
-- No gate knows about formal checks. A project can add the command as a `[[dod.item]]` with `when` globs.
+- `harness formal init <name>` writes, under `.harness/formal/<name>/`:
+  - `<module>.tla`, a small model with one invariant `Bound`; `<module>` is the slug with `-` replaced by `_`, and
+    prefixed `m_` when it starts with a digit or is a TLA+ keyword, keeping the module identifier conventional
+    (`retry-queue` → `retry_queue`, `9lives` → `m_9lives`, `module` → `m_module`); the module name always equals
+    the file stem, which TLC requires;
+  - `<module>_broken.tla`, the same model with a `Next` that reaches `x = 3` and violates `Bound`;
+  - `<module>.cfg`, naming `SPECIFICATION Spec` and `INVARIANT Bound`;
+  - `README.md` with the files and how to run them.
+- `harness formal check <name>` reads the config, refuses it when no `INVARIANT`/`INVARIANTS`/`PROPERTY`/`PROPERTIES`
+  names anything (comments are ignored), and refuses a directory with no broken variant. It then runs `tlc` twice,
+  once on the model and once on the broken variant, each with its own temporary `-metadir` so nothing is written into
+  the repository. A model passes only when its run exits 0 with no error and the broken variant exits with a property
+  violation (TLC exits 10–14, or its output says a property was violated or a deadlock was reached). Exit 150/151 or a
+  parse/semantic message is a parse error: it fails the check and is never read as a violation. A missing `tlc` is
+  named and exits 1; it never passes silently.
+- A spec from before this change (`spec.tla`, `spec.cfg`, `spec_broken.tla`) is still found when the named file does
+  not exist, so old directories keep working once their broken variant is added.
+- `harness intake` prints a suggestion when the goal or DoD contains one of the trigger words as a whole word
+  (`race` does not match `trace`, `retrying` does not match `retry`; `state machine`, `exactly-once` and
+  `distributed lock` match as the phrases they are).
+- The repository carries one real state machine of harness under `.harness/formal/authorization-request/`: the states
+  of an authorization request (`needs-plan`, `pending`, `approved`, `denied`, `used`, `withdrawn`, `expired`,
+  `unconfirmed`) with `TypeOK` and `AtMostOnce` (`spent <= 1`). Its broken variant lets `Spend` fire from `used`, so
+  `AtMostOnce` fails.
+- The CI job `formal` in `.github/workflows/ci.yml` downloads a pinned `tla2tools.jar` (v1.7.4, SHA-256 checked),
+  exposes a `tlc` wrapper on PATH, and runs `harness formal check authorization-request` on the committed model.
+- The playbook asks for the broken variant to stay in the directory, not to be restored after one look.
 
 ### Target
 
@@ -43,12 +64,6 @@ run = "harness formal check delivery"
 when = ["src/queue/**"]
 ```
 
-1. The starting file is a small model that parses, has one property, and comes with a broken variant beside it.
-2. `harness formal check` runs both. It passes when the real model holds and the broken one violates its property. A
-   parse error in the broken one is not a violation.
-3. A model with no invariant and no temporal property is refused with a sentence that says so.
-4. The suggestion matches whole words.
-
 ### Decisions and alternatives
 
 | Decision | Alternative | Why |
@@ -56,16 +71,21 @@ when = ["src/queue/**"]
 | Use TLC as it is | Write a checker | It exists, is maintained, and is what the published material describes |
 | Attach it through the project's own checks | A new gate in the kernel | `when` globs already choose the changes it applies to |
 | Keep the broken variant as a file | Trust a sentence that it was tried | It runs again every time, so a weakened property shows |
+| Treat a parse error as failure, never as a violation | Read any non-zero exit as a caught fault | A broken variant that does not parse proves nothing about the property |
+| Refuse a config with no property | Let TLC report success on an empty check | An empty model passing is exactly the false green this issue removed |
+| Match whole words | Substring search | `trace` is not `race` |
 | Off by default | Require it when the goal says "retry" | A word in a goal is a poor reason to block a task |
 
 ### Failure modes
 
 - **The model is right and the code is not.** The check cannot see that. The report says which model held, never
   that the code is verified.
-- **The state space is too large.** The run hits its time limit and counts as failed. The model gets smaller
-  constants, and the README says which.
-- **TLC is missing on a colleague's machine.** The item fails with a message that names the tool. It does not pass
+- **The state space is too large.** One TLC run is bounded at 300 seconds; a timeout exits 127 and counts as failed.
+  The model gets smaller constants, and the README says which.
+- **TLC is missing on a colleague's machine.** The check fails with a message that names the tool. It does not pass
   silently.
+- **The broken variant is weakened along with the model.** The check still passes, but the variant is a file in the
+  diff and a reviewer can see it; the broken variant is meant to stay small and fixed.
 
 ## Implementation
 
@@ -73,19 +93,18 @@ when = ["src/queue/**"]
 
 | Part | File | Symbols |
 |---|---|---|
-| Starting file, run, word list | [formal.rs](../../rust/src/formal.rs) | `init`, `check`, `suggested`, `find_tlc` |
+| Starting files, config check, run, verdict, word list | [formal.rs](../../rust/src/formal.rs) | `init`, `check`, `module_name`, `cfg_properties`, `suggested`, `find_tlc`, `classify`, `judge` |
 | Commands | [poteto.rs](../../rust/src/commands/poteto.rs) | `cmd_formal_init`, `cmd_formal_check` |
 | Suggestion at intake | [intake.rs](../../rust/src/intake.rs) | `crate::formal::suggested` |
-| Method | [formal.md](../../rust/data/playbooks/formal.md) | `Break it once.` |
+| Real state machine and its broken variant | [authorization_request.tla](../../.harness/formal/authorization-request/authorization_request.tla) | `AtMostOnce`, `TypeOK` |
+| CI job with real TLC | [ci.yml](../../.github/workflows/ci.yml) | `formal` |
+| Method | [formal.md](../../rust/data/playbooks/formal.md) | `Keep the broken variant.` |
+| End-to-end tests with a fake `tlc` | [tests/formal.rs](../../rust/tests/formal.rs) | `check_passes_when_the_model_holds_and_the_broken_variant_violates` |
 
 ### What is left
 
-1. Fix the starting file. TLC needs the module name to equal the file name, and a name with a hyphen is not legal.
-   Done when a fresh model runs under a real TLC for the name `retry-queue`.
-2. The broken variant and the refusal of an empty model. Done when the cases below pass.
-3. Whole-word matching. Done when "trace view" gives no suggestion and "race condition" does.
-4. Try it on one real state machine of harness, for instance the states of an authorization request. Done when a model
-   and its broken variant are in the repository and run in a job that has TLC.
+Nothing for #264's acceptance. The remaining limit is that no task outside this repository has yet used a model
+through a `[[dod.item]]`.
 
 ## Evaluation
 
@@ -101,29 +120,41 @@ when = ["src/queue/**"]
 
 | Case | Expected |
 |---|---|
-| `harness formal init retry-queue`, then check | Parses (today a parse error) |
+| `harness formal init retry-queue`, then check | Parses and passes with the broken variant violating `Bound` |
+| `harness formal init 9lives` / `module` / `payment-client` | Module name matches the file (`m_9lives`, `m_module`, `payment_client`) and passes |
 | The model delivers at most once | Pass |
-| The same model allows a second delivery | Fail, naming the property (works today) |
-| A model whose state never changes and that has no property | Refused (today exit 0) |
-| Negative: the goal "fix the trace view" | No suggestion (today there is one) |
+| The same model allows a second delivery | Fail, naming the property |
+| A model whose config names no invariant or property | Refused before TLC runs (exit 1) |
+| A broken variant with a parse error | Fail: a parse error is not a property violation |
+| A model that violates its own property | Fail |
+| A broken variant that passes | Fail: the property catches nothing |
+| Negative: the goal "fix the trace view" | No suggestion |
+| Positive: the goal "fix a race condition" | Suggestion |
 
 ### What was run
 
-On 2026-12-24 at `0491cb0`, on Linux, the three unit tests of `formal` passed. None of them starts TLC.
+On 2026-12-27 on macOS (arm64, Java 8), with the built binary and TLC 2.19 from `tla2tools.jar` v1.7.4 (SHA-256
+`936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88`):
 
-The built binary was then run with TLC 2.19 in a scratch repository:
+- `harness formal init retry-queue`, `9lives`, `module`, `payment-client`, then `harness formal check` on each: exit
+  0; the model held and the broken variant exited 12 with `Invariant Bound is violated`.
+- `harness formal check authorization-request` on the committed model: exit 0; `authorization_request.tla` held (8
+  distinct states) and `authorization_request_broken.tla` exited 12 with `Invariant AtMostOnce is violated`.
+- A config naming no property: refused, exit 1, before TLC ran. A broken variant edited to have a syntax error: exit 1
+  with "a parse error is not a property violation".
+- `harness intake "Fix the trace view"` gave no formal suggestion; `harness intake "Fix the race condition"` did.
+- The unit tests of `formal` (11) and the end-to-end tests in `rust/tests/formal.rs` (7, with a fake `tlc`) passed.
 
-- the file written for `retry-queue` gave a parse error, exit 150;
-- the untouched file written for `spec` passed, exit 0, with nothing to check;
-- a small at-most-once model passed, exit 0. With a wrong bound it failed with "Invariant AtMostOnce is violated",
-  exit 12.
+On 2026-12-27 the `formal` CI job ran on GitHub Actions (run 52186710062): it downloaded and checksum-verified
+tla2tools.jar v1.7.4, then `harness formal check authorization-request` exited 0 (`authorization_request.tla` held,
+`authorization_request_broken.tla` exit 12) and a fresh `formal init retry-queue` / `formal check retry-queue` exited 0.
 
 ### What this cannot show
 
-No real task has used a model yet, so there is no sign of how many faults it finds or what it costs. The three models
-above are toys.
+No task outside this repository has used a model yet, and the models are small (8 distinct states for the authorization
+request, 3 for the generated skeleton).
 
 ## Open questions
 
-- Which job carries TLC in CI? It needs Java. Proposed: a separate job that runs only when a model changes, so that
-  `make verify` keeps its short list of needs.
+- None open for M16. Whether the `formal` CI job should run on every change or only when `.harness/formal/**` or
+  `rust/src/formal.rs` changes is a cost choice; it is cheap enough today to run on every pull request.

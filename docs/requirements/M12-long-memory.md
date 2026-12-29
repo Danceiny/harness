@@ -7,12 +7,14 @@
 | Status | **partial** |
 | Release | not scheduled |
 | Tracked by | [#260](https://github.com/Danceiny/harness/issues/260) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `0491cb0`, 2026-12-24; the brief's own recall again at `d77bcd5`, 2026-12-28 |
 
-**What is written down survives, and the start of a session shows it without being asked. The semantic half does not
-reach the brief.** Facts live in files and up to four of them are shown each time. The recall through OpenViking
-that the documentation promises for the brief exists as a function nothing calls. It works only when an agent runs
-a search. The plan is to connect it, or to stop promising it.
+**What is written down survives, the start of a session shows it without being asked, and since 2026-12-28 what it
+shows is chosen by the task in hand. The semantic half still does not reach the brief.** Facts live in files and up
+to four of them are shown each time; a memory whose words the task names now comes first, so a pointer is no longer
+buried under four feedback notes. The recall through OpenViking that the documentation promises for the brief is
+still a function nothing calls: it works only when an agent runs a search. The plan is to connect it, or to stop
+promising it.
 
 ## Requirement and scope
 
@@ -29,9 +31,11 @@ Out of scope: rules that every contributor must follow. Those go into the reposi
 
 - `harness memory add` writes one private Markdown file per fact in the engineer's home. It has a type (`user`,
   `feedback`, `project`, `reference`) and a scope, one project or everywhere.
-- The brief at session start shows at most four memories, 480 characters in all, each cut to 150. The order is by type,
-  feedback first, then by project and date. The task in hand plays no part, so with four feedback
-  notes a pointer is never shown.
+- The brief at session start shows at most four memories, 480 characters in all, each cut to 150. A memory whose
+  words the task in hand names — its title and its goal — comes first, by how many of those words it carries; the
+  rest keep the old order, by type, feedback first, then by project and date. A word of three letters or fewer, and
+  a word almost every task uses (`make`, `work`, `should`, …), count for nothing. With no task in hand the order is
+  exactly what it was.
 - `harness memory search` counts how often the query's words occur. With OpenViking configured it adds that server's
   hits. A new fact is also sent there, and closing a task leaves a case record.
 - A rule that belongs to the team is refused as a memory until the repository holds it. This part is a gate.
@@ -52,7 +56,7 @@ Out of scope: rules that every contributor must follow. Those go into the reposi
 |---|---|---|
 | Files stay the source of truth | Store only in OpenViking | They travel with the engineer and need no server |
 | Connect the existing recall | Delete it and correct the documents | It is written and tested. If the measure below shows no gain, deleting is right |
-| Rank local memories by type and date for now | Rank them with a model | The brief runs in a hook. Matching the task's words is the next cheap step if recall is poor |
+| Match the task's words, then fall back to type and date | Rank them with a model | The brief runs in a hook: this costs one pass over the memory files and no network. The cheap step named here on 2026-12-24 was taken on 2026-12-28 |
 
 ### Failure modes
 
@@ -69,10 +73,11 @@ Out of scope: rules that every contributor must follow. Those go into the reposi
 | Part | File | Symbols |
 |---|---|---|
 | Facts, search, the brief's lines | [memory.rs](../../rust/src/memory.rs) | `remember`, `search`, `for_brief`, `BRIEF_ORDER` |
+| Choosing by the task in hand | [memory.rs](../../rust/src/memory.rs) | `words_worth_matching`, `about_score`, `SAYS_NOTHING` |
 | Lessons | [memory.rs](../../rust/src/memory.rs) | `learn`, `promote`, `for_brief_lessons` |
 | Refusing a team rule as a memory | [memory.rs](../../rust/src/commands/memory.rs) | `cmd_memory_add`, `rule_intake::candidate` |
 | Evidence that a rule is in Git | [project_rules.rs](../../rust/src/project_rules.rs) | `verify` |
-| Where the brief places them | [brief.rs](../../rust/src/brief.rs) | `for_brief`, `for_brief_lessons` |
+| Where the brief places them, and what it says the task is about | [brief.rs](../../rust/src/brief.rs) | `for_brief`, `for_brief_lessons`, `about` |
 | OpenViking bridge, with the unused recall | [openviking.rs](../../rust/src/bridge/openviking.rs) | `find`, `remember`, `capture_task`, `recall_for_brief` |
 | Reserved Mem0 backend | [mem0.rs](../../rust/src/mem0.rs) | `requested` |
 
@@ -81,7 +86,10 @@ Out of scope: rules that every contributor must follow. Those go into the reposi
 1. Call the recall from the session brief. Done when a stand-in server receives one search per session start and its
    hit appears in the brief.
 2. Make the live probe a round trip. Done when it fails against a server that is healthy but stores nothing.
-3. Measure whether the shown memories are the needed ones, then decide on ranking.
+3. Measure whether the shown memories are the needed ones. Word matching is in; whether it finds the needed memory
+   often enough, and what it crowds out, is still unmeasured. Done when the first two measures below have a number.
+
+Whether a fact is worth keeping is the agent's choice either way, so none of the three takes this row to built.
 
 ## Evaluation
 
@@ -100,7 +108,7 @@ Out of scope: rules that every contributor must follow. Those go into the reposi
 | OpenViking is up and holds a fact about the task | One extra line in the brief |
 | The server hangs | The brief appears after the limit, with the local lines |
 | `recall_in_brief = false` | No request leaves the machine |
-| Five feedback notes and one pointer that names the task | The pointer is shown (today it is not) |
+| Five feedback notes and one pointer that names the task | The pointer is shown |
 | Negative: "Team rule: always update export examples." as a memory | Refused, with the reason |
 
 ### What was run
@@ -112,10 +120,22 @@ The built binary was also run in a scratch home against a stand-in server. Addin
 server and printed its hit. Starting a session, and `harness brief`, sent no request, and the hit was not in the
 brief. With the server stopped, the brief still showed the files.
 
+On 2026-12-28 at `d77bcd5`, on Linux, 4 cores. The case above was first written as a failing test against the
+session brief itself, in both brief modes: with five feedback notes in front of it, the pointer that names the task
+was absent from the brief. It passes now. Taking the task back out of either of the brief's two calls — the default
+mode and the trimmed one — makes it fail again, so the test holds the wiring and not only the ranking.
+`make verify` was green before the change, at 1971 of 1971 unit tests across 113 parts.
+
 ### What this cannot show
 
 No real OpenViking server was used, so the quality of its recall is unknown. How often a needed memory is missing
-from the brief has never been measured. A private memory an agent tool keeps for itself is invisible to harness.
+from the brief has never been measured, before or after the change of 2026-12-28: the tests show that a memory the
+task names is shown, not that the memory an engineer needed was. What word matching crowds out is likewise
+unmeasured, and the list of words that count for nothing is a judgement, not a measurement. Matching is on
+containment, as `search` counts it, so a long word contains a shorter one: `page` matches `pagination`. A private
+memory an agent tool keeps for itself is invisible to harness. A memory still has to be written down by the agent,
+and still reaches another machine only when an engineer passes it on (`harness memory share`): there is no
+background sync for it, the same decision [A6](A6-workspace-sync.md) records for task records.
 
 ## Open questions
 

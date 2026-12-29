@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "harness"
-version = "0.2.13"
+version = "0.2.16"
 edition = "2021"
 rust-version = "1.85"
 description = "An engineer that finishes the job: Definition of Done, evidence, authorization, a clock and a handoff for any coding agent."
@@ -37,6 +37,9 @@ unicode-width = "0.2"
 clap = { version = "4", features = ["derive"] }
 toml_edit = "0.25"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+# The encrypted link between one human's own machines (`peer`): the Noise protocol, in Rust, with only the
+# primitives the one pattern needs.
+snow = { version = "=0.10.0", default-features = false, features = ["default-resolver", "use-curve25519", "use-chacha20poly1305", "use-blake2", "use-getrandom"] }
 
 [profile.dev]
 debug = 0

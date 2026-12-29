@@ -13,7 +13,8 @@ models that without forcing either "one giant task" or "unrelated new tasks".
 | **Parent** | Narrative anchor, product DoD, human-visible commitment | Parent's own `harness done` |
 | **Fork** | Derived session/thread — spike, investigation, delegate run | Fork's narrower DoD; **writeback** to parent |
 
-Parents stay **open** while forks run. Closing a fork does **not** close the parent.
+Parents stay **open** while forks run. Closing a fork does **not** close the parent — and the parent cannot
+close while any fork is unsettled: its `forks` DoD item fails and names each open fork.
 
 ## Fork
 
@@ -24,10 +25,19 @@ harness task fork "Spike circuit breaker library" \
   --dod "Conclusion in handoff with evidence id"
 ```
 
-- Same `root`, `baselines`, and branch family as the parent; `base` is pinned at fork time.
+- Same repository as the parent; created in a sibling worktree, the fork binds to that checkout (`root`, `branch`,
+  `checkout`, baselines) and its changes are measured from where it began there. `base` is pinned at fork time.
 - **Lighter DoD** — only what this thread must prove.
 - Default: **focus moves to the fork**; parent becomes `paused`. Use `--no-focus` to queue the fork.
 - Registered on the parent as `forks[]`; child has `parent`.
+- **Dependencies:** `--after <fork-id>` (repeatable) or `harness task needs <fork> -t <earlier-fork>` orders a fork
+  after sibling forks. A link that would close a circle is refused and the circle is named. A fork whose
+  dependencies are not done yet does not take focus, is not offered by the queue or the board's next pick, and the
+  board shows what it waits for (`waiting for: …`).
+- **Settling:** a fork is settled by `done`, or by `cancelled` with a written reason (`harness task cancel <fork> --why
+  "<reason>"`); the reason is written into the parent's handoff. Cancelled without a reason does not settle it.
+- **Carrying it:** `harness task export <parent> --with-forks` carries the open forks with their handoffs, asks and
+  evidence; `harness task import` places them in the receiving home, re-pointed at the local checkout.
 
 ### Fork ids (recall)
 

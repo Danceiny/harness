@@ -26,8 +26,8 @@ use crate::paths::{self, Project};
 use crate::rules::Rule;
 use crate::util::{self, HarnessError, Result};
 
-/// Verification trails are kept at least three months.
-pub const EVIDENCE_FLOOR_DAYS: i64 = 90;
+/// Verification trails are kept at least 100 days: three calendar months can last 92 days, so 90 falls short.
+pub const EVIDENCE_FLOOR_DAYS: i64 = 100;
 
 const ENGINEER_TABLES: &[&str] = &[
     "engineer",
@@ -42,6 +42,7 @@ const ENGINEER_TABLES: &[&str] = &[
     "lanes",
     "auth",
     "stop",
+    "route",
     "memory",
     "loopx",
     "inbox",
@@ -54,7 +55,7 @@ const ENGINEER_TABLES: &[&str] = &[
 const PROJECT_TABLES: &[&str] = &[
     "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks",
     "org", "packs", "owners", "priority", "delivery", "risk", "lanes", "secrets", "audit",
-    "time",
+    "time", "evidence",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -271,12 +272,16 @@ impl Default for ArchiveLarkConfig {
 #[serde(default)]
 pub struct Retention {
     pub evidence_days: i64,
+    /// The value the file stated when it was below the floor and was raised to it; not written back.
+    #[serde(skip)]
+    pub raised_from: Option<i64>,
 }
 
 impl Default for Retention {
     fn default() -> Self {
         Self {
             evidence_days: EVIDENCE_FLOOR_DAYS,
+            raised_from: None,
         }
     }
 }
@@ -383,6 +388,32 @@ impl Default for AuthConfig {
     }
 }
 
+/// The route checkpoint hint (M3, #257): a note, never a refusal, when one command keeps failing
+/// without the tree changing or when a long stretch goes by without a checkpoint.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RouteConfig {
+    /// Emit the hint at all. Off turns the counters and the note off; nothing is blocked either way.
+    pub enabled: bool,
+    /// Consecutive failures of the same normalized command, with no tree change in between, before one note.
+    pub same_command_failures: i64,
+    /// Share of the time left at the last checkpoint that may pass before the note fires.
+    pub checkpoint_fraction: f64,
+    /// Floor of that interval in minutes, so a short deadline does not ask for a note every few minutes.
+    pub min_minutes: i64,
+}
+
+impl Default for RouteConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            same_command_failures: 3,
+            checkpoint_fraction: 0.25,
+            min_minutes: 30,
+        }
+    }
+}
+
 /// The stop gate, and the way out of a wall the agent cannot get past.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -439,6 +470,9 @@ pub struct MemoryConfig {
     pub backend: String,
     pub recall_in_brief: bool,
     pub recall_limit: i64,
+    /// Whether harness writes candidates down by itself. The human switches it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub auto: bool,
     pub openviking: OpenVikingConfig,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
@@ -450,6 +484,7 @@ impl Default for MemoryConfig {
             backend: "auto".to_string(),
             recall_in_brief: true,
             recall_limit: 3,
+            auto: false,
             openviking: OpenVikingConfig::default(),
             rest: Map::new(),
         }
@@ -594,6 +629,8 @@ pub struct EngineerConfig {
     pub auth: AuthConfig,
     pub environments: Environments,
     pub stop: StopConfig,
+    /// Route checkpoint hint (M3, #257): a note when one command keeps failing or a checkpoint is overdue.
+    pub route: RouteConfig,
     pub memory: MemoryConfig,
     pub loopx: LoopxConfig,
     pub inbox: InboxConfig,
@@ -683,6 +720,7 @@ impl Default for EngineerConfig {
             resources: Resources::default(),
             lanes: Lanes::default(),
             stop: StopConfig::default(),
+            route: RouteConfig::default(),
             memory: MemoryConfig::default(),
             // placeholders filled below — profiles default empty
             profiles: Vec::new(),
@@ -1032,6 +1070,21 @@ pub struct CoreConfig {
     /// matches one is a dependency of the path: an import of a client package, a call that leaves
     /// the process, a queue it publishes to.
     pub dependency: Vec<String>,
+    /// Globs of request paths that owe a call chain (M6) and nothing else: a change under one
+    /// carries its hop table, and no dependency line of theirs is put to a person (H7). The answer
+    /// to "may a path ask for a chain without asking about dependencies": yes, declared here, in
+    /// the one table the contract already protects — taking a glob out of this list is a weakening
+    /// like any other, so what a project promised to describe it cannot quietly stop describing.
+    pub chain: Vec<String>,
+}
+
+/// The `[evidence]` table: what a recorded gate or check keeps with its record (H2, #265).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EvidenceConfig {
+    /// Globs against a file's path from the repository's root: a file matching one that was written
+    /// during a gate or check run is kept with the record. `!` in front leaves files out again.
+    pub artifacts: Vec<String>,
 }
 
 /// Problem domains this repository participates in (shared across repos).
@@ -1233,6 +1286,9 @@ pub struct ProjectConfig {
     pub state: StateConfig,
     pub sync: SyncConfig,
     pub core: CoreConfig,
+    /// `[evidence]`: artifact paths whose files a gate or check run keeps when written during it.
+    #[serde(default, skip_serializing_if = "EvidenceConfig::unset")]
+    pub evidence: EvidenceConfig,
     #[serde(default)]
     pub domains: DomainsConfig,
     #[serde(default)]
@@ -1394,6 +1450,12 @@ impl LanesConfig {
     }
 }
 
+impl EvidenceConfig {
+    fn unset(&self) -> bool {
+        self.artifacts.is_empty()
+    }
+}
+
 impl Default for ProjectConfig {
     fn default() -> Self {
         Self {
@@ -1407,6 +1469,7 @@ impl Default for ProjectConfig {
             state: StateConfig::default(),
             sync: SyncConfig::default(),
             core: CoreConfig::default(),
+            evidence: EvidenceConfig::default(),
             domains: DomainsConfig::default(),
             stacks: StacksConfig::default(),
             org: OrgConfig::default(),
@@ -1482,9 +1545,55 @@ pub fn load_engineer() -> Result<EngineerConfig> {
             }
         }
     });
-    let config = loaded?.config;
+    let mut config = loaded?.config;
+    // A file written under the old 90-day floor is raised once, in place, with a journal note; a
+    // lenient read (a hook) leaves the file alone.
+    if let Some(from) = config.retention.raised_from {
+        if !LENIENT.with(|cell| cell.get()) {
+            let _ = migrate_retention(&path);
+            // The file now states the floor; this process still says what it was raised from.
+            config.retention.raised_from = Some(from);
+        }
+    }
     CACHE.with(|cache| cache.borrow_mut().insert(path, config.clone()));
     Ok(config)
+}
+
+/// Raise a written `evidence_days` below the floor to it, keeping every other line as the human
+/// wrote it, and journal what was raised. False when the file no longer states a value below the floor
+/// or cannot be edited safely.
+fn migrate_retention(path: &Path) -> bool {
+    let Ok(_guard) = util::locked(path, util::LOCK_TIMEOUT) else {
+        return false;
+    };
+    let written = fs::read_to_string(path)
+        .ok()
+        .and_then(|text| toml_object(&text, ENGINEER_TABLES).ok())
+        .and_then(|raw| {
+            raw.get("retention")
+                .and_then(|table| table.get("evidence_days"))
+                .and_then(Value::as_i64)
+        });
+    let Some(days) = written.filter(|days| *days < EVIDENCE_FLOOR_DAYS) else {
+        return false;
+    };
+    if set_value(path, "retention", "evidence_days", &Value::from(EVIDENCE_FLOOR_DAYS)).is_err() {
+        return false;
+    }
+    crate::journal::log(
+        "retention.raised",
+        None,
+        vec![
+            ("from", Value::from(days)),
+            ("to", Value::from(EVIDENCE_FLOOR_DAYS)),
+        ],
+    );
+    eprintln!(
+        "harness: raised [retention] evidence_days from {days} to {EVIDENCE_FLOOR_DAYS} in {} \
+         (three calendar months can last 92 days)",
+        path.display()
+    );
+    true
 }
 
 /// The identity an engineer's file states, whoever this process is. Lenient: the roster lists an
@@ -1555,7 +1664,10 @@ fn finish(mut config: EngineerConfig) -> EngineerConfig {
             config.engineer.name = id;
         }
     }
-    config.retention.evidence_days = config.retention.evidence_days.max(EVIDENCE_FLOOR_DAYS);
+    if config.retention.evidence_days < EVIDENCE_FLOOR_DAYS {
+        config.retention.raised_from = Some(config.retention.evidence_days);
+        config.retention.evidence_days = EVIDENCE_FLOOR_DAYS;
+    }
     config
 }
 
@@ -1825,9 +1937,9 @@ pub fn engineer_toml(identity: &Identity) -> String {
         "[notify]".to_string(),
         "command = \"\"".to_string(),
         String::new(),
-        "# Verification evidence is kept at least 90 days; raise it if you need more.".to_string(),
+        "# Verification evidence is kept at least 100 days; raise it if you need more.".to_string(),
         "[retention]".to_string(),
-        "evidence_days = 90".to_string(),
+        "evidence_days = 100".to_string(),
         String::new(),
         "# Long-term memory: the files under memory/ always; an OpenViking server too when".to_string(),
         "# one is configured (backend = \"auto\" finds the `ov` CLI's config by itself).".to_string(),
@@ -2124,5 +2236,93 @@ mod tests {
             .contains("engineer.toml"));
         fs::remove_file(&path).unwrap();
         assert!(read_engineer(&path, false).unwrap().problem.is_empty());
+    }
+
+    #[test]
+    fn the_retention_floor_is_one_hundred_days_and_a_written_ninety_is_raised() {
+        assert_eq!(EVIDENCE_FLOOR_DAYS, 100);
+        let scratch = util::TempDir::new("config-floor-").unwrap();
+        let path = scratch.path().join("engineer.toml");
+        write(&path, "[retention]\nevidence_days = 90\n");
+        let mut merged = serde_json::to_value(EngineerConfig::default()).unwrap();
+        let raw = toml_object(&fs::read_to_string(&path).unwrap(), ENGINEER_TABLES).unwrap();
+        deep_merge(&mut merged, &Value::Object(raw));
+        let raised = finish(serde_json::from_value(merged).unwrap());
+        assert_eq!(raised.retention.evidence_days, EVIDENCE_FLOOR_DAYS);
+        assert_eq!(raised.retention.raised_from, Some(90));
+        // A value already at or above the floor is kept as written and not marked as raised.
+        for days in [100, 365] {
+            write(&path, &format!("[retention]\nevidence_days = {days}\n"));
+            let mut merged = serde_json::to_value(EngineerConfig::default()).unwrap();
+            let raw = toml_object(&fs::read_to_string(&path).unwrap(), ENGINEER_TABLES).unwrap();
+            deep_merge(&mut merged, &Value::Object(raw));
+            let kept = finish(serde_json::from_value(merged).unwrap());
+            assert_eq!(kept.retention.evidence_days, days);
+            assert_eq!(kept.retention.raised_from, None);
+        }
+    }
+
+    #[test]
+    fn loading_an_engineer_file_raises_a_written_ninety_in_place_and_journals_it() {
+        let _home = crate::testutil::Home::new("config-raise-");
+        let path = paths::engineer_config();
+        write(
+            &path,
+            "# keep this comment\n[engineer]\nid = \"ada\"\n\n[retention]\n# raise it if you need more\nevidence_days = 90\n",
+        );
+        forget();
+        let config = load_engineer().unwrap();
+        assert_eq!(config.retention.evidence_days, EVIDENCE_FLOOR_DAYS);
+        assert_eq!(config.retention.raised_from, Some(90));
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains("evidence_days = 100"), "{text}");
+        assert!(!text.contains("evidence_days = 90"), "{text}");
+        assert!(text.contains("# keep this comment") && text.contains("# raise it if you need more"), "{text}");
+        let logged = crate::journal::tail(10, &["retention.raised"], "");
+        assert_eq!(logged.len(), 1, "{logged:?}");
+        assert_eq!(logged[0]["from"], 90);
+        assert_eq!(logged[0]["to"], 100);
+        // Read again: the file is now at the floor, so nothing is raised or journaled a second time.
+        forget();
+        let again = load_engineer().unwrap();
+        assert_eq!(again.retention.evidence_days, EVIDENCE_FLOOR_DAYS);
+        assert_eq!(again.retention.raised_from, None);
+        assert_eq!(crate::journal::tail(10, &["retention.raised"], "").len(), 1);
+    }
+
+    #[test]
+    fn a_lenient_read_does_not_rewrite_a_low_retention() {
+        let _home = crate::testutil::Home::new("config-raise-lenient-");
+        let path = paths::engineer_config();
+        write(&path, "[engineer]\nid = \"ada\"\n\n[retention]\nevidence_days = 90\n");
+        forget();
+        let previous = lenient(true);
+        let config = load_engineer().unwrap();
+        lenient(previous);
+        assert_eq!(config.retention.evidence_days, EVIDENCE_FLOOR_DAYS);
+        assert_eq!(config.retention.raised_from, Some(90));
+        assert!(fs::read_to_string(&path).unwrap().contains("evidence_days = 90"));
+        assert!(crate::journal::tail(10, &["retention.raised"], "").is_empty());
+    }
+
+    #[test]
+    fn a_project_lists_declared_artifact_paths_under_evidence() {
+        let scratch = util::TempDir::new("config-artifacts-").unwrap();
+        let repo = scratch.path().join("repo");
+        write(
+            &repo.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n\n[evidence]\nartifacts = [\"dist/**\", \"!dist/tmp/**\", \"reports/report.html\"]\n",
+        );
+        let config = load_project(&Project::new(&repo)).unwrap();
+        assert_eq!(
+            config.evidence.artifacts,
+            vec!["dist/**".to_string(), "!dist/tmp/**".to_string(), "reports/report.html".to_string()]
+        );
+        // A project file written before [evidence] existed loads with none declared.
+        write(&repo.join(".harness/project.toml"), "[project]\nid = \"old\"\n");
+        assert!(load_project(&Project::new(&repo)).unwrap().evidence.artifacts.is_empty());
+        // Written as a plain value, the settings-table check catches it.
+        write(&repo.join(".harness/project.toml"), "evidence = \"dist/**\"\n");
+        assert!(load_project(&Project::new(&repo)).is_err());
     }
 }

@@ -88,15 +88,15 @@ impl Changed {
 /// The repositories this task changed.
 fn repositories(root: &Path, task: &Task) -> Vec<Changed> {
     let mut out = Vec::new();
-    for relative in tasks::repo_paths(root) {
-        let repo = root.join(&relative);
+    for path in tasks::repo_paths(root) {
+        let repo = root.join(&path);
         let base = task
             .baselines
             .iter()
-            .find(|known| known.path == relative)
+            .find(|known| known.path == path)
             .map(|known| known.head.clone())
             .filter(|head| !head.is_empty())
-            .or_else(|| relative.is_empty().then(|| task.base.clone()))
+            .or_else(|| path.is_empty().then(|| task.base.clone()))
             .unwrap_or_default();
         // A repository with no commit when the task began has nothing to compare with.
         if base.is_empty() {
@@ -105,7 +105,7 @@ fn repositories(root: &Path, task: &Task) -> Vec<Changed> {
         let base = crate::core::ancestor(&repo, &base);
         let files = changed(&repo, &base);
         if !files.is_empty() {
-            out.push(Changed { repo, path: relative, base, files });
+            out.push(Changed { repo, path, base, files });
         }
     }
     out
@@ -188,11 +188,11 @@ pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
     for one in repositories(root, task) {
         let gate = tasks::gate_for(&one.repo)?;
         let (low, high) = crate::contract::risk(&Project::new(&one.repo));
-        let gate_files = scripts::MAKEFILES.iter().chain(&["package.json"]).map(|s| s.to_string()).collect::<Vec<_>>();
-        let names = one.files.iter().filter(|file| may_test(file)).chain(&gate_files);
-        let read = RefCell::new(all_held_at(&one.repo, &one.base, names));
-        // The gate and the risk levels ask for the same few makefiles, so each is read once as well.
-        let before = |file: &str| read.borrow_mut().entry(file.to_string()).or_insert_with(|| held_at(&one.repo, &one.base, file)).clone();
+        // The gate and the risk levels ask for the same few makefiles, there or not: they are read with the tests.
+        let makefiles: Vec<String> = scripts::MAKEFILES.iter().chain(&["package.json"]).map(|name| name.to_string()).collect();
+        let files = one.files.iter().filter(|file| may_test(file)).chain(&makefiles);
+        let read = RefCell::new(all_held_at(&one.repo, &one.base, files));
+        let before = |file: &str| read.borrow_mut().entry(file.to_string()).or_insert_with(|| util::git_file_at(&one.repo, &one.base, file)).clone();
         for command in std::iter::once(&gate).chain(&low.run).chain(&high.run) {
             for (name, now) in gate_changes(&one.repo, &before, None, command)? {
                 let changed = format!(": {} changed", one.label(&name));
@@ -269,7 +269,7 @@ fn changed(repo: &Path, base: &str) -> Vec<String> {
         vec!["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--relative", base],
         vec!["ls-files", "-z", "--others", "--exclude-standard"],
     ] {
-        let (code, out, _) = util::git(repo, &args);
+        let (code, out, _) = util::git_ask(repo, &args);
         if code == 0 {
             files.extend(out.split('\0').filter(|path| !path.is_empty()).map(String::from));
         }
@@ -277,18 +277,13 @@ fn changed(repo: &Path, base: &str) -> Vec<String> {
     files.into_iter().collect()
 }
 
-fn held_at(repo: &Path, base: &str, file: &str) -> Option<String> {
-    let (code, out, _) = util::git(repo, &["show", &format!("{base}:./{file}")]);
-    (code == 0).then_some(out)
-}
-
-/// [`held_at`] for each of `files`, through one git where that can be.
-fn all_held_at<'a>(repo: &Path, base: &str, files: impl Iterator<Item = &'a String>) -> HashMap<String, Option<String>> {
+/// Each of `files` as `base` holds it, through one git where that can be.
+pub(crate) fn all_held_at<'a>(repo: &Path, base: &str, files: impl Iterator<Item = &'a String>) -> HashMap<String, Option<String>> {
     let files: Vec<&str> = files.map(String::as_str).collect();
     let read = util::git_files_at(repo, base, &files);
     let held = |file: &str| match &read {
         Some(read) => read.get(file).cloned(),
-        None => held_at(repo, base, file),
+        None => util::git_file_at(repo, base, file),
     };
     files.iter().map(|file| (file.to_string(), held(file))).collect()
 }

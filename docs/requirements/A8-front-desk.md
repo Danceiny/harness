@@ -7,12 +7,12 @@
 | Status | **partial** |
 | Release | 0.3 |
 | Tracked by | [#194](https://github.com/Danceiny/harness/issues/194), [#103](https://github.com/Danceiny/harness/issues/103) |
-| Read against | `0491cb0`, 2026-12-24 |
+| Read against | `3420c56e` and this change, 2026-12-28 |
 
 **No message gets lost, and the front session can hand tasks to background lanes.** Every message is logged and must be
 classified before a turn ends. `harness lane start` gives each task a worktree and a headless agent, queues what exceeds
-the limit and reports what the checks say. What the human said about a task is still not shown when it is taken up again,
-and no live agent or real Orca has run a lane yet.
+the limit and reports what the checks say. Taking a task up again prints what the human said about it, what holds for
+the whole task first. No live agent or real Orca has run a lane yet.
 
 ## Requirement and scope
 
@@ -37,12 +37,14 @@ Out of scope: which task comes first ([M1](M1-priority.md)), order between parts
   `[lanes] limit` of the project lowers it, and the human changes it while lanes run (`harness lane limit`).
 - **Limits that exist.** At most two gates of one repository run at once by default. `harness resource run` queues heavy
   commands by pressure and priority.
-- **The gap in recall.** `for_task_in` finds the messages of a task. The closing check and the record use it; the
-  brief, the handoff and the switch to a task do not.
+- **Recall.** `harness task focus` prints the messages of the task (`recall_lines`): those that hold for the whole
+  task first (a `decision` or `feedback` triaged with `--scope task` or `--scope project`), then the other decisions,
+  then the newest ten of the rest, each part oldest first. The session brief names what holds in one line
+  (`holds_line`). The handoff does not list them.
 
 ### Target
 
-Dispatch is built as described here; recall is not.
+Dispatch and recall are built as described here.
 
 **Dispatch.** For each independent task the front desk prepares a lane and starts the existing loop in it:
 
@@ -85,6 +87,7 @@ A constraint ("never call the supplier twice") is a decision that stays valid un
 | Part | File | Symbols |
 |---|---|---|
 | Message log and triage | [inbox.rs](../../rust/src/inbox.rs) | `add`, `triage_scoped`, `untriaged`, `for_task_in` |
+| Recall when a task is taken up | [inbox.rs](../../rust/src/inbox.rs), [work.rs](../../rust/src/commands/work.rs), [brief.rs](../../rust/src/brief.rs) | `lasting`, `recall`, `recall_lines`, `cmd_task_focus`, `holds_line` |
 | One task per checkout | [tasks.rs](../../rust/src/tasks.rs) | `focus_in`, `focused_in`, `in_checkout` |
 | Which session owns a task | [hooks.rs](../../rust/src/hooks.rs) | `session_task`, `task_owned_by_session`, `background_waits` |
 | Lanes | [lanes.rs](../../rust/src/lanes.rs) | `start`, `run`, `turn`, `set_limit`, `standing`, `news` |
@@ -94,8 +97,7 @@ A constraint ("never call the supplier twice") is a decision that stays valid un
 
 ### What is left
 
-1. Print a task's messages when it is taken up. Small, useful alone. Done when a constraint given 50 messages ago is shown.
-2. A lane with a live agent and with a real Orca. Done when both are recorded with their versions.
+1. A lane with a live agent and with a real Orca. Done when both are recorded with their versions.
 
 ## Evaluation
 
@@ -116,7 +118,7 @@ A constraint ("never call the supplier twice") is a decision that stays valid un
 | A worker says "done", its gate is red | Reported as not done, with the open item |
 | Three tasks, limit two | The third is queued and says why |
 | A worker is killed with uncommitted changes | Interrupted. The worktree is kept and can be continued |
-| The human returns to a task after a day | Its messages come first, the constraint on top |
+| The human returns to a task after a day | Its messages come first, the constraint on top. Holds: a constraint given 50 messages before is the first line |
 | Negative: "how far is the export?" | Answered from the record. No new lane, no new task |
 
 ### What was run
@@ -126,6 +128,11 @@ On 2026-12-24, at `0491cb0` on Linux: the tests of `inbox` (25), `place_slots` (
 built binary. An earlier result shows that parallel checking pays off: on 2026-12-21 two worktrees ran the full gate at the same
 time in 10.66–11.63 minutes, where the second one in a series waited about 10 minutes first, three runs each
 ([RSI-006](../../experiments/rsi-006/measurement.md)).
+
+On 2026-12-28, `test_taking_a_task_up_again_shows_what_the_human_said_holds_first`: a decision triaged with
+`--scope task`, then 50 changes; after another task was taken up and this one taken up again, `harness task focus`
+printed the decision first, then the newest ten changes and a count of the forty older ones, and the session brief
+named the decision.
 
 The dispatch cases above, except the last two, are tests ([lanes.rs](../../rust/tests/lanes.rs)): the real binary, real
 worktrees and processes, and a script in place of the agent.

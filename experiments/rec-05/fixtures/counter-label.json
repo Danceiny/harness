@@ -1,0 +1,39 @@
+{
+  "name": "counter-label",
+  "provenance": {
+    "kind": "synthetic",
+    "note": "the request labelled P0 is the one with less harm; ordering by label would dispatch it first, and freezing the damage when the request arrived would keep the wrong order after the harm is cleared"
+  },
+  "events": [
+    {"seq": 1, "at": "2026-01-05T08:00:00Z", "id": "e1", "kind": "request", "origin": "synthetic", "task": "T-1", "what": "a", "scope": {"item": "1"}, "priority": "P0"},
+    {"seq": 2, "at": "2026-01-05T08:01:00Z", "id": "e2", "kind": "request", "origin": "synthetic", "task": "T-2", "what": "b", "scope": {"item": "2"}, "priority": "P3"},
+    {"seq": 3, "at": "2026-01-05T08:02:00Z", "id": "e3", "kind": "harm", "origin": "synthetic", "task": "T-2", "severity": 4},
+    {"seq": 4, "at": "2026-01-05T08:03:00Z", "id": "e4", "kind": "harm", "origin": "synthetic", "task": "T-1", "severity": 1},
+    {"seq": 5, "at": "2026-01-05T08:10:00Z", "id": "e5", "kind": "cleared", "origin": "synthetic", "task": "T-2"}
+  ],
+  "steps": [
+    {
+      "after": 4,
+      "expect": {
+        "dispatch": [
+          {"key": "b:item=2", "rank": 1, "damage": 4, "waiting": 120},
+          {"key": "a:item=1", "rank": 2, "damage": 1, "waiting": 180}
+        ],
+        "units": {
+          "a:item=1": {"requests": [{"event": "e1", "task": "T-1", "status": "active", "priority": "P0", "requires": [], "seq": 1, "at": "2026-01-05T08:00:00Z"}], "ahead": {"key": "b:item=2", "because": "more-damage"}}
+        }
+      }
+    }
+  ],
+  "expect": {
+    "counts": {"events": 5, "accepted": 5, "rejected": 0, "units": 2, "ready": 2, "dispatch": 2, "deferred": 0},
+    "dispatch": [
+      {"key": "a:item=1", "rank": 1, "lane": "damage", "damage": 1, "waiting": 600},
+      {"key": "b:item=2", "rank": 2, "lane": "damage", "damage": 0, "waiting": 540}
+    ],
+    "units": {
+      "a:item=1": {"behind": {"key": "b:item=2", "because": "more-damage"}},
+      "b:item=2": {"ahead": {"key": "a:item=1", "because": "more-damage"}, "damage": {"total": 0, "direct": 0, "inherited": 0, "sources": [], "no_harm": ["T-2"]}}
+    }
+  }
+}

@@ -1705,7 +1705,7 @@ const AUTHORITY_FILES: [&str; 8] = [
     "phones.json",
     "exchange.json",
 ];
-const AUTHORITY_DIRS: [&str; 4] = ["journal", "evidence", "contracts", "audit"];
+const AUTHORITY_DIRS: [&str; 5] = ["journal", "evidence", "contracts", "audit", "peers"];
 const HUMAN_VERBS: [(&str, &str); 9] = [
     ("auth", "approve"),
     ("auth", "channel"),
@@ -2138,6 +2138,12 @@ fn human_only(segment: &Segment) -> Option<String> {
     if HUMAN_VERBS.contains(&(first, second))
         || (first == "auth" && second == "policy" && in_words(&words, "--edit"))
     {
+        return Some(ONLY_HUMAN.to_string());
+    }
+    if first == "peer" && matches!(second, "pair" | "join" | "serve" | "remove") {
+        return Some("Which machines share what you know, and opening a port for them, is the human's to do.".to_string());
+    }
+    if first == "memory" && second == "auto" && verbs.len() > 2 {
         return Some(ONLY_HUMAN.to_string());
     }
     if first == "setup" && in_words(&words, "--force") {
@@ -2732,6 +2738,27 @@ pub fn scope_reach(scenario: &str, scope: &str) -> String {
     }
 }
 
+/// What a yes to this request covers, in words.
+pub fn request_reach(request: &Value) -> String {
+    if text_field(request, "origin") != CONTRACT {
+        return scope_reach(text_field(request, "scenario"), text_field(request, "scope"));
+    }
+    let checkouts = if shared(request) { "every checkout that waits with this question" } else { "this checkout" };
+    format!("only this change to the contract, in {checkouts}")
+}
+
+/// Why a request asks, as the human reads it. When one answer settles it in several checkouts, that is said too.
+pub fn reason_of(request: &Value) -> String {
+    let reason = text_field(request, "reason");
+    if shared(request) {
+        format!("{reason}; one answer settles it for every checkout that waits with this same question")
+    } else {
+        reason.to_string()
+    }
+}
+
+/// The origin of a question about the project's contract ([`crate::contract`]).
+const CONTRACT: &str = "contract";
 /// The origin of a request that asks the human to declare an incident, and of a grant that holds
 /// only during one: a harness that does not know the word matches neither.
 pub const INCIDENT: &str = "incident";
@@ -3806,6 +3833,25 @@ pub fn file_request(
     )
 }
 
+/// [`file_request`] for a change to the project's contract. `mark` names the question by its words, and `facts`
+/// says in full what `what` cuts short: nobody can agree to half a sentence.
+#[allow(clippy::too_many_arguments)]
+pub fn file_contract(
+    project: &Project,
+    scenario: &str,
+    scope: &str,
+    what: &str,
+    facts: &[String],
+    reason: &str,
+    mark: &str,
+    task: &str,
+    session: &str,
+) -> Result<(Value, String)> {
+    file_with(
+        Some(project), scenario, scope, what, "", CONTRACT, CONTRACT, task, session, "", reason, mark, facts, "", true,
+    )
+}
+
 /// [`file_request`] for an action that needs more than one yes: files what is missing, and leaves a yes
 /// that is already there unspent. Spending the first while the second is still open would ask for ever.
 #[allow(clippy::too_many_arguments)]
@@ -4154,11 +4200,21 @@ fn file_with(
     }
     let status = state_of(&fresh).to_string();
     // A native prompt is already in front of the human; a red line without a plan is not worth their time.
-    if (!existing || newly_asked) && status == PENDING && origin != "native" {
-        tell_human(&policy, &mut fresh, project)?;
+    if status == PENDING && origin != "native" && (!existing || newly_asked || fresh.get(TOLD_WITH).is_some()) {
+        // Told through another checkout's request: one message is enough, for as long as that one waits too.
+        let through = pending(project)?
+            .into_iter()
+            .find(|other| other.get("notified") == Some(&Value::Bool(true)) && same_question(other, &fresh));
+        match through {
+            Some(other) => record_told(&mut fresh, false, text_field(&other, "id"))?,
+            None => tell_human(&policy, &mut fresh, project)?,
+        }
     }
     Ok((fresh, status))
 }
+
+/// The request through which the human was told of this one, when several checkouts ask the same.
+const TOLD_WITH: &str = "told_with";
 
 /// How an unanswered request waits: a red line, and a change on another machine, first need a plan.
 fn waits_as(level: &str, remote: &str, planned: bool) -> &'static str {
@@ -4183,7 +4239,10 @@ fn tell_human(policy: &Policy, request: &mut Value, project: Option<&Project>) -
     let answer = answer_for(request);
     let detail = plan_lines(request);
     let (kind, detail) = if detail.is_empty() {
-        ("Approval needed", String::new())
+        let whole = in_full(request);
+        let why = if field("origin") == CONTRACT { format!("\n\n{}", reason_of(request)) } else { String::new() };
+        let whole = if whole.is_empty() { String::new() } else { format!("\n\n{}", whole.join("\n")) };
+        ("Approval needed", whole + &why)
     } else {
         let kind = if red(request) { "Red line" } else { "Change on another machine" };
         (kind, format!("\n\n{}", detail.join("\n")))
@@ -4201,25 +4260,41 @@ fn tell_human(policy: &Policy, request: &mut Value, project: Option<&Project>) -
         &ident,
         true,
     )?;
-    request["notified"] = Value::Bool(notified);
+    // One that was told through another keeps that mark until a message of its own arrives: the next look tries again.
     if notified {
-        util::update_json(
-            &paths::auth_state(),
-            empty_state(),
-            util::PRIVATE_MODE,
-            |state| {
-                if let Some(request) = state
-                    .get_mut("requests")
-                    .and_then(Value::as_object_mut)
-                    .and_then(|requests| requests.get_mut(&ident))
-                {
-                    request["notified"] = Value::Bool(true);
-                }
-                Ok(())
-            },
-        )?;
+        record_told(request, true, "")?;
     }
     Ok(())
+}
+
+/// Write down how the human was told of a request: by a message of its own, or `through` another one.
+fn record_told(request: &mut Value, notified: bool, through: &str) -> Result<()> {
+    let ident = text_field(request, "id").to_string();
+    let record = |request: &mut Value| {
+        request["notified"] = Value::Bool(notified);
+        if !through.is_empty() {
+            request[TOLD_WITH] = Value::String(through.to_string());
+        } else if let Some(fields) = request.as_object_mut() {
+            fields.remove(TOLD_WITH);
+        }
+    };
+    record(request);
+    util::update_json(
+        &paths::auth_state(),
+        empty_state(),
+        util::PRIVATE_MODE,
+        |state| {
+            if let Some(request) = state
+                .get_mut("requests")
+                .and_then(Value::as_object_mut)
+                .and_then(|requests| requests.get_mut(&ident))
+            {
+                record(request);
+            }
+            Ok(())
+        },
+    )
+    .map(|_| ())
 }
 
 // --- a red line's plan ------------------------------------------------------------------------
@@ -4303,6 +4378,20 @@ pub fn plan_lines(request: &Value) -> Vec<String> {
             name.replace('_', "-"),
             tail
         ));
+    }
+    lines
+}
+
+/// Every change a question about the contract asks for, when its one line had to cut them short.
+pub fn in_full(request: &Value) -> Vec<String> {
+    let facts = request.get("facts").and_then(Value::as_array).filter(|_| text_field(request, "origin") == CONTRACT);
+    let mut lines: Vec<String> = facts
+        .into_iter()
+        .flatten()
+        .map(|fact| format!("  - {}", fact.as_str().unwrap_or_default()))
+        .collect();
+    if !lines.is_empty() {
+        lines.insert(0, "In full:".to_string());
     }
     lines
 }
@@ -4448,6 +4537,8 @@ pub struct Outcome {
     pub grant: Value,
     pub streak: i64,
     pub threshold: i64,
+    /// The other requests that asked this very question, settled by the same answer ([`same_question`]).
+    pub also: Vec<String>,
 }
 
 impl Outcome {
@@ -4457,7 +4548,17 @@ impl Outcome {
             ("grant", self.grant.clone()),
             ("streak", Value::from(self.streak)),
             ("threshold", Value::from(self.threshold)),
+            ("also", Value::from(self.also.clone())),
         ])
+    }
+
+    /// What to add to the answer when it settled the same question elsewhere; empty when it did not.
+    pub fn also_text(&self) -> String {
+        match self.also.len() {
+            0 => String::new(),
+            1 => "The same question from another checkout is settled with it.".to_string(),
+            more => format!("The same question from {more} other checkouts is settled with it."),
+        }
     }
 }
 
@@ -4496,6 +4597,7 @@ pub(crate) fn decide_checked(
         grant: Value::Null,
         streak: 0,
         threshold: 0,
+        also: Vec::new(),
     };
     let mut recorded: Option<(String, String, String)> = None;
     {
@@ -4538,7 +4640,7 @@ pub(crate) fn decide_checked(
                     );
                 }
                 if state_name != PENDING && state_name != NEEDS_PLAN {
-                    bail!("request {} is already {}", request_id, state_name);
+                    bail!("request {} is already {}{}", request_id, state_name, asked_as(state, &request_id));
                 }
                 if displayed.is_some_and(|old| old != &state["requests"][request_id.as_str()]) {
                     return Err(HarnessError::refused("request changed while answering; read it again"));
@@ -4566,18 +4668,8 @@ pub(crate) fn decide_checked(
                     );
                 }
                 // During a change freeze a yes is an emergency exception: it must say why, it is
-                // single-use, and it never becomes a standing grant. The window ends by its own
-                // `until`, so a request filed during it is ordinary again after that moment.
-                let frozen: Option<Value> = state["requests"][request_id.as_str()]
-                    .get("freeze")
-                    .filter(|marker| {
-                        marker
-                            .get("until")
-                            .and_then(Value::as_str)
-                            .and_then(|text| util::parse_iso(text).ok())
-                            .is_some_and(|until| util::now() < until)
-                    })
-                    .cloned();
+                // single-use, and it never becomes a standing grant.
+                let frozen = frozen(&state["requests"][request_id.as_str()]).cloned();
                 if approve && frozen.is_some() && note.trim().is_empty() {
                     let until = frozen
                         .as_ref()
@@ -4720,6 +4812,10 @@ pub(crate) fn decide_checked(
                     }
                 }
                 outcome.request = state["requests"][request_id.as_str()].clone();
+                // On a red line since it was asked: whoever answers has named the target of this one alone.
+                if !red {
+                    outcome.also = answer_the_same(state, &outcome.request);
+                }
                 recorded = Some((scenario, scope, project));
                 Ok(())
             },
@@ -4743,6 +4839,9 @@ pub(crate) fn decide_checked(
     if !emergency.is_empty() {
         fields.push(("emergency", Value::Bool(true)));
         fields.push(("note", Value::String(emergency)));
+    }
+    if !outcome.also.is_empty() {
+        fields.push(("also", Value::from(outcome.also.clone())));
     }
     journal::log(
         if approve {
@@ -4826,6 +4925,88 @@ pub(crate) fn decide_checked(
         )?;
     }
     Ok(outcome)
+}
+
+/// The change freeze a request was filed in, while it lasts: after the window's `until` it is ordinary again.
+fn frozen(request: &Value) -> Option<&Value> {
+    request.get("freeze").filter(|marker| {
+        let until = marker.get("until").and_then(Value::as_str).and_then(|text| util::parse_iso(text).ok());
+        until.is_some_and(|until| util::now() < until)
+    })
+}
+
+/// Whether one answer to this request settles it for every checkout that waits with the same question.
+///
+/// Only a contract asks the same question twice: what it asks about is text, the same wherever it is read. A push or
+/// a message asked for in two checkouts is two actions. A red line is approved by naming its target, and a change
+/// freeze by saying why this one cannot wait: each of those needs a yes of its own.
+fn shared(request: &Value) -> bool {
+    text_field(request, "origin") == CONTRACT && !red(request) && frozen(request).is_none()
+}
+
+/// Whether two requests put the very same question to the human: every word they read is the same. The scope names
+/// the words as the file has them, so two that only look alike on a screen are two questions.
+pub fn same_question(one: &Value, other: &Value) -> bool {
+    let said = ["project", "scenario", "scope", "what", "facts"];
+    shared(one) && shared(other) && said.iter().all(|name| one.get(*name) == other.get(*name))
+}
+
+/// Give the answer `request` has just got to every other checkout that waits with the same question now.
+/// Each keeps a record of its own, and spends it itself. One that asks later is a new question. Returns their ids.
+fn answer_the_same(state: &mut Value, request: &Value) -> Vec<String> {
+    let mut also = Vec::new();
+    let Some(requests) = state.get_mut("requests").and_then(Value::as_object_mut) else {
+        return also;
+    };
+    for (ident, other) in requests.iter_mut() {
+        if state_of(other) != PENDING || !same_question(request, other) {
+            continue;
+        }
+        for name in ["state", "decided", "via", "by", "once", "note"] {
+            if let Some(value) = request.get(name) {
+                other[name] = value.clone();
+            }
+        }
+        also.push(ident.clone());
+    }
+    also
+}
+
+/// How many requests an answer in the journal settled: its own, and the same question from other checkouts.
+pub fn settled(answer: &Value) -> usize {
+    1 + answer.get("also").and_then(Value::as_array).map_or(0, Vec::len)
+}
+
+/// `; the same question waits as R-…`, for the answer to a request that is over while another checkout still
+/// asks: whoever answers has only the id they were told.
+fn asked_as(state: &Value, ident: &str) -> String {
+    let requests = state["requests"].as_object();
+    requests
+        .into_iter()
+        .flat_map(|requests| requests.iter())
+        .find(|(_, other)| state_of(other) == PENDING && same_question(&state["requests"][ident], other))
+        .map_or(String::new(), |(other, _)| format!("; the same question waits as {other}"))
+}
+
+/// Requests as the human should meet them: every question once, oldest first, with the ids of the
+/// requests that ask the same ([`same_question`]).
+pub fn questions(requests: Vec<Value>) -> Vec<(Value, Vec<String>)> {
+    let mut asked: Vec<(Value, Vec<String>)> = Vec::new();
+    for request in requests {
+        match asked.iter_mut().find(|(first, _)| same_question(first, &request)) {
+            Some((_, also)) => also.push(text_field(&request, "id").to_string()),
+            None => asked.push((request, Vec::new())),
+        }
+    }
+    asked
+}
+
+/// `; asked by 9 checkouts, one answer settles it`, after a question that several checkouts ask.
+pub fn asked_by(also: &[String]) -> String {
+    match also.len() {
+        0 => String::new(),
+        more => format!("; asked by {} checkouts, one answer settles it", more + 1),
+    }
 }
 
 /// The asker no longer needs the answer: it took a route that can be undone.
@@ -4913,11 +5094,13 @@ pub fn withdraw(request_id: &str, why: &str) -> Result<Value> {
             ("why", Value::String(why.clone())),
         ],
     );
-    if was_asked {
-        // the human was asked: tell them the question is gone, so nobody approves a stale one
+    if was_asked && !pending(None)?.iter().any(|other| same_question(other, &request)) {
+        // the human was asked: tell them the question is gone, so nobody approves a stale one. They know it by the
+        // request it was told through.
+        let known = Some(text_field(&request, TOLD_WITH)).filter(|through| !through.is_empty()).unwrap_or(request_id);
         let told = notify::send(
             "approval",
-            &format!("No longer needed: {}", request_id),
+            &format!("No longer needed: {}", known),
             &format!(
                 "{}\n\n{}Withdrawn — {}",
                 request.get("what").and_then(Value::as_str).unwrap_or(""),
@@ -6033,6 +6216,18 @@ mod tests {
         let work = dir.path().join("work");
         fs::create_dir_all(&work).expect("scratch work directory");
         (dir, work)
+    }
+
+    /// The CPU time this thread has used so far. What a clock says a long line costs is mostly what the machine was
+    /// doing meanwhile: a thread held off the CPU spends that wait in no code of its own, so at load 400 the reading
+    /// of a long message took 70 s on the clock for the 2 s of work it does alone (#499). CPU time is the work
+    /// itself, whatever the load — and this thread's own, so the tests running beside it in this process add
+    /// nothing to it.
+    fn cpu_spent() -> Duration {
+        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        // SAFETY: `ts` is a valid out-pointer for the call.
+        unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+        Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
     }
 
     /// What the gate would say about one command line, outside any repository.
@@ -7663,7 +7858,7 @@ mod tests {
     fn a_very_long_command_is_weighed_quickly() {
         let _home = Home::new("auth-long-");
         let (_dir, work) = work_dir("auth-long-");
-        let started = Instant::now();
+        let started = cpu_spent();
         for command in [
             format!(
                 "git add {}",
@@ -7689,10 +7884,10 @@ mod tests {
                 command.len()
             );
         }
+        let spent = cpu_spent() - started;
         assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "the long commands took {:?}",
-            started.elapsed()
+            spent < Duration::from_secs(10),
+            "the long commands took {spent:?} of CPU"
         );
         assert_eq!(
             decide_at(&work, &format!("echo {} ; npm publish", "c".repeat(200000))).rule,
@@ -9921,11 +10116,13 @@ mod tests {
         assert!(count(notice).0.is_empty());
     }
 
-    /// The prompt hook reads every message: the pattern giving up on a long one must not hang it.
+    /// The prompt hook reads every message: the pattern giving up on a long one must not hang it. The bound is on
+    /// the CPU time the reading takes, not on a clock, which at load 400 said 70 s for the 2 s this takes alone
+    /// (#499).
     #[test]
     fn a_long_message_is_read_quickly_and_decides_nothing() {
         let yes = "approve R-20261217-ab12cd";
-        let started = std::time::Instant::now();
+        let started = cpu_spent();
         for text in [
             "\n".repeat(20_000),
             "<a-b>\n".repeat(50_000),
@@ -9938,7 +10135,8 @@ mod tests {
                 assert!(beside_the_answer(&text).chars().count() <= 203);
             }
         }
-        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
+        let spent = cpu_spent() - started;
+        assert!(spent.as_secs() < 20, "the long messages took {spent:?} of CPU");
     }
 
     #[test]

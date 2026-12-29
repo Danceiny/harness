@@ -486,15 +486,15 @@ pub fn of_task(task: &Task) -> Result<String> {
     if changed.is_none() {
         unseen.push("which files changed: git could not tell where the change began".to_string());
     }
-    for relative in tasks::repo_paths(&root) {
-        let repo = root.join(&relative);
+    for within in tasks::repo_paths(&root) {
+        let repo = root.join(&within);
         let base = tasks::change_base(&repo, task);
         let Some(mut held) = (!base.is_empty()).then(|| files(&repo, &base, None)).flatten() else { continue };
         hot.extend(worn(&repo, &base, &held));
         said.extend(subjects(&repo, &base, "HEAD").unwrap_or_default().0.into_iter().map(|subject| format!("commit: {subject}")));
-        if !relative.is_empty() {
+        if !within.is_empty() {
             for path in held.iter_mut().flat_map(|file| [&mut file.path, &mut file.from]).filter(|path| !path.is_empty()) {
-                *path = format!("{}/{path}", relative);
+                *path = format!("{within}/{path}");
             }
         }
         found.extend(held);

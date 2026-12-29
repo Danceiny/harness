@@ -13,12 +13,13 @@
 - **“做完了”要查过才算。** 你说清楚怎样算做完，由一条命令来证明。没通过，Agent 就得回去接着干。
 - **不能撤销的事等你决定。** 强制推送 main、删除生产库的表，都会先拦下，等你批准或拒绝。日常的改代码、跑测试直接执行，不来打扰你。
 - **下一场会话知道从哪接着做。** 还剩什么、试过什么、拿什么证明，都存在普通文件里，不在聊天记录里。
+- **换工具，记忆不丢。** 让它记住的事、它记下的错误属于你，不属于某个工具：同一台机器上，Claude Code 和 Codex 开工时拿到的是同一份。开启后它还会自己记下你的纠正；你的两台机器[配对](docs/concepts.zh-CN.md#你自己的几台机器)后，运行 `harness peer serve` 期间在局域网内保持一致。
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh
 ```
 
-macOS 和 Linux 上都是单个静态二进制。没有常驻服务，没有数据库，不需要账号。[安装程序做了什么，以及其他装法](#安装)。
+macOS 和 Linux 上都是单个静态二进制。不主动开启就没有常驻服务；没有数据库，不需要账号。[安装程序做了什么，以及其他装法](#安装)。
 
 **先看再装。** 在本仓库根目录运行 `sh orca/handoff.sh --try`，它会在临时目录里用真实 CLI 重放一个付款 bug；没装 CLI 时会临时下载并校验演示版。无需模型或账号。
 
@@ -197,7 +198,7 @@ Seller 不是“研发写完代码再去发几条宣发帖”。它在 Builder �
 
 **0.2 今天装上就能跑的内核（工程席位）：**
 
-- **完成标准（DoD）与证据链。** 每个任务自带通用检查项（写明验收、消息归类、交接文档最新、验证通过、已提交、已推送、无遗留进程与临时资源）加上项目项和任务项。每一项只能由命令退出码、带证据编号的声明或写明理由的豁免来判定（`harness verify`、`harness prove`、`harness dod check`）。代码未改动时复用已通过的结果；证据至少保留 90 天。→ [docs/concepts.zh-CN.md](docs/concepts.zh-CN.md)
+- **完成标准（DoD）与证据链。** 每个任务自带通用检查项（写明验收、消息归类、交接文档最新、验证通过、已提交、已推送、无遗留进程与临时资源）加上项目项和任务项。每一项只能由命令退出码、带证据编号的声明或写明理由的豁免来判定（`harness verify`、`harness prove`、`harness dod check`）。代码未改动时复用已通过的结果；证据至少保留 100 天。→ [docs/concepts.zh-CN.md](docs/concepts.zh-CN.md)
 - **基于可逆性的授权闸门。** 只问一个问题：*这一步能撤销吗？* 能撤销的静默放行；不能撤销的，以及会改动他人正在使用的东西的，归入八类场景（`money`、`external-message`、`data-loss`、`exposure`、`publish`、`access`、`shared-change`、`owner-decision`）并等待人类批准。Agent 进程树无法替人批准。同一项目、同一范围的操作连续批准三次，转为可随时撤回的长期授权；付款、数据丢失、暴露、发布和权限变更每次都问。→ [docs/authorization.zh-CN.md](docs/authorization.zh-CN.md)
 - **时钟与可迁移交接。** 按截止时间自动切入时间模式（`blitz`、`sprint`、`standard`、`deep`），约束并行度、验证深度和等待授权的耐心。`harness checkpoint` 把状态、决定和下一步写进 `HANDOFF.md`，换会话、换模型、换工具、换机器都不用从头交代。
 - **模型分层与前台。** 配置里把角色映射到模型层级；`harness delegate` 把有边界的工单交给快模型，返回结果记为待核实的证据，而不是既成证明。没有 stop hook 的工具用 `harness drive` 从外部兜住循环。人类消息全量入档归类，Agent 不能自行暂停或取消任务。

@@ -352,7 +352,7 @@ fn export_tree(repo: &Path, sha: &str, directory: &Path, tag: &str) -> Result<St
     )?;
     // `git archive` streams a tar of the commit's tree with no `.git` and no later commits; `tar -x`
     // unpacks it. Nothing is fetched or checked out from a repository the candidate could have written.
-    let archive = Command::new("git")
+    let archive = Command::new(util::git_program())
         .args(["-C", &repo.to_string_lossy(), "archive", "--format=tar", sha])
         .output()
         .map_err(|error| HarnessError::new(format!("cannot run git archive: {error}")))?;
@@ -445,6 +445,291 @@ fn main_worktree_of(root: &Path) -> PathBuf {
         }
     }
     root.to_path_buf()
+}
+
+/// The golden corpus at `sha` in `repo`, as a directory of its own under `out_root`:
+/// `base-golden/` exported with `git archive` from the base commit only — the candidate's own copy
+/// is never read. A repository whose base commit holds no `rust/tests/golden/cases/` has no
+/// corpus to replay; `Ok(None)` says so, and the caller records that as no corpus run.
+fn export_base_golden(repo: &Path, sha: &str, out_root: &Path) -> Result<Option<PathBuf>> {
+    let (has, _, _) = util::git(repo, &["cat-file", "-e", &format!("{sha}:{}/cases", crate::golden::CORPUS_DIR)]);
+    if has != 0 {
+        return Ok(None);
+    }
+    let dir = out_root.join("base-golden");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir)
+        .map_err(|error| HarnessError::new(format!("cannot create {}: {error}", dir.display())))?;
+    let lease = leases::add(
+        None,
+        "path",
+        &dir.to_string_lossy(),
+        "1h",
+        "",
+        "",
+        "rsi reverify: base golden corpus export",
+    )?;
+    let archive = Command::new(util::git_program())
+        .args(["-C", &repo.to_string_lossy(), "archive", "--format=tar", sha, "--", crate::golden::CORPUS_DIR])
+        .output()
+        .map_err(|error| HarnessError::new(format!("cannot run git archive: {error}")))?;
+    if !archive.status.success() {
+        let _ = leases::release(&lease.id, None);
+        bail!(
+            "git archive {sha} {}/ failed: {}",
+            crate::golden::CORPUS_DIR,
+            util::one_line(&String::from_utf8_lossy(&archive.stderr), 200)
+        );
+    }
+    let mut child = Command::new("tar")
+        .args(["-x", "-C", &dir.to_string_lossy()])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|error| HarnessError::new(format!("cannot run tar: {error}")))?;
+    let bytes = archive.stdout;
+    let feeder = child.stdin.take().map(|mut stdin| std::thread::spawn(move || util::feed(&mut stdin, &bytes)));
+    let output = child.wait_with_output().map_err(|error| HarnessError::new(format!("tar failed: {error}")))?;
+    if let Some(handle) = feeder {
+        let _ = handle.join();
+    }
+    if !output.status.success() {
+        let _ = leases::release(&lease.id, None);
+        bail!(
+            "tar -x into {} failed: {}",
+            dir.display(),
+            util::one_line(&String::from_utf8_lossy(&output.stderr), 200)
+        );
+    }
+    let corpus = dir.join(crate::golden::CORPUS_DIR);
+    if !corpus.join("cases").is_dir() {
+        let _ = fs::remove_dir_all(&dir);
+        let _ = leases::release(&lease.id, None);
+        bail!("the base commit's {} was exported but has no cases/", crate::golden::CORPUS_DIR);
+    }
+    // The canonicalized path is what the replay normalizer replaces, so `<ROOT>` and whatever the
+    // binary prints agree whether or not the scratch root is a symlink (macOS's /tmp is one).
+    Ok(Some(util::realpath(&corpus)))
+}
+
+/// The golden corpus as the report carries it: what ran, what changed and how the candidate
+/// declared its changes. `decision` is `pass`, `reject` or `inconclusive` — the last when a case
+/// could not run (the verdict is then insufficient evidence, never accept).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct CorpusReport {
+    /// `base` (the base commit's corpus was replayed) or `none` (the base commit holds no corpus).
+    pub status: String,
+    #[serde(default)]
+    pub base_sha: String,
+    #[serde(default)]
+    pub areas: Vec<String>,
+    #[serde(default)]
+    pub total: usize,
+    #[serde(default)]
+    pub same: usize,
+    #[serde(default)]
+    pub declared_changed: usize,
+    #[serde(default)]
+    pub undeclared_changed: usize,
+    #[serde(default)]
+    pub declared_unchanged: usize,
+    #[serde(default)]
+    pub not_run: usize,
+    /// Cases named in `source.expected_changes` that match no recorded case id.
+    #[serde(default)]
+    pub unknown_declared: Vec<String>,
+    #[serde(default)]
+    pub undeclared: Vec<String>,
+    #[serde(default)]
+    pub unchanged_declared: Vec<String>,
+    #[serde(default)]
+    pub missing: Vec<String>,
+    #[serde(default)]
+    pub declared: Vec<String>,
+    #[serde(default)]
+    pub binary_sha256: String,
+    #[serde(default)]
+    pub seconds: f64,
+    /// `pass`, `reject`, `inconclusive` or `not-applicable`.
+    pub decision: String,
+    #[serde(default)]
+    pub reasons: Vec<String>,
+}
+
+/// Replay the base commit's golden corpus against `candidate_bin` (or `external_bin`, when given)
+/// and compare what changed with `declared` (the candidate's `source.expected_changes`).
+#[allow(clippy::too_many_arguments)]
+fn replay_golden(
+    base_sha: &str,
+    declared: &[String],
+    candidate_bin: &Path,
+    external_bin: Option<&Path>,
+    corpus: Option<&Path>,
+    repo: &Path,
+    base_binary_sha256: &str,
+) -> CorpusReport {
+    let binary = external_bin.unwrap_or(candidate_bin);
+    let binary_text = binary.to_string_lossy().into_owned();
+    let binary_sha256 = fs::read(binary)
+        .map(|bytes| {
+            use sha2::Digest as _;
+            sha2::Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+        })
+        .unwrap_or_default();
+    let mut report = CorpusReport {
+        status: "base".to_string(),
+        base_sha: base_sha.to_string(),
+        declared: declared.to_vec(),
+        binary_sha256,
+        ..CorpusReport::default()
+    };
+    let Some(corpus) = corpus else {
+        report.status = "none".to_string();
+        report.decision = "not-applicable".to_string();
+        report.reasons.push(format!(
+            "the base commit holds no {}/cases/, so there is no corpus to replay",
+            crate::golden::CORPUS_DIR
+        ));
+        // A declaration with no corpus behind it cannot be checked: say so rather than pass it.
+        if !declared.is_empty() {
+            report.unknown_declared = declared.to_vec();
+            report.decision = "reject".to_string();
+            report.reasons.push(format!(
+                "the candidate declares {} expected case change(s) but the base commit holds no corpus to check them against",
+                declared.len()
+            ));
+        }
+        return report;
+    };
+    // A corpus case runs the binary in a scratch seat built from that binary and nothing else:
+    // its outcome is a function of the binary alone. So a candidate that compiles to the very
+    // bytes the base compiles to cannot change a recorded case, and replaying hundreds of them
+    // would only re-measure the base against its own recording. Say that, and keep the shas that
+    // say it. (`--candidate-bin` names a binary from outside, which is never the base's.)
+    if external_bin.is_none()
+        && !base_binary_sha256.is_empty()
+        && base_binary_sha256 == report.binary_sha256
+    {
+        report.status = "same-binary".to_string();
+        if declared.is_empty() {
+            report.decision = "pass".to_string();
+            report.reasons.push(format!(
+                "the candidate compiles to the base's own binary ({}), so no recorded case can change",
+                &base_binary_sha256[..base_binary_sha256.len().min(12)]
+            ));
+        } else {
+            // Declaring a case change that the binary cannot produce is a contradiction. The ids
+            // are not unknown — the corpus is there and may well hold them — so they go where what
+            // is true of them says: declared, and not changed.
+            report.declared_unchanged = declared.len();
+            report.unchanged_declared = declared.to_vec();
+            report.decision = "reject".to_string();
+            report.reasons.push(format!(
+                "the candidate declares {} expected case change(s) but compiles to the base's own binary ({}), which cannot change any case",
+                declared.len(),
+                &base_binary_sha256[..base_binary_sha256.len().min(12)]
+            ));
+        }
+        return report;
+    }
+    let started = Instant::now();
+    let run = match crate::golden::replay_corpus(corpus, &binary_text, &repo.to_string_lossy()) {
+        Ok(run) => run,
+        Err(error) => {
+            report.status = "base".to_string();
+            report.decision = "inconclusive".to_string();
+            report.reasons.push(format!("the golden corpus could not be replayed: {error}"));
+            return report;
+        }
+    };
+    report.seconds = (started.elapsed().as_secs_f64() * 100.0).round() / 100.0;
+    report.areas = run.areas.clone();
+    report.total = run.outcomes.len();
+    let match_declared = |id: &str| {
+        declared.iter().any(|pattern| pattern == "*" || util::glob_match(id, pattern))
+    };
+    let mut matched: BTreeSet<usize> = BTreeSet::new();
+    for (index, declared_id) in declared.iter().enumerate() {
+        let any = run.outcomes.iter().any(|outcome| {
+            declared_id == "*" || util::glob_match(&outcome.id, declared_id) || outcome.id == *declared_id
+        });
+        if any {
+            matched.insert(index);
+        } else {
+            report.unknown_declared.push(declared_id.clone());
+        }
+    }
+    for outcome in &run.outcomes {
+        let want_change = match_declared(&outcome.id);
+        match outcome.status {
+            crate::golden::CaseStatus::Same => {
+                report.same += 1;
+                if want_change {
+                    report.declared_unchanged += 1;
+                    report.unchanged_declared.push(outcome.id.clone());
+                }
+            }
+            crate::golden::CaseStatus::Changed => {
+                if want_change {
+                    report.declared_changed += 1;
+                } else {
+                    report.undeclared_changed += 1;
+                    report.undeclared.push(outcome.id.clone());
+                }
+            }
+            crate::golden::CaseStatus::NotRun => {
+                report.not_run += 1;
+                report.missing.push(outcome.id.clone());
+            }
+        }
+    }
+    let refused = !report.undeclared.is_empty()
+        || !report.unchanged_declared.is_empty()
+        || !report.unknown_declared.is_empty();
+    if refused {
+        report.decision = "reject".to_string();
+        if !report.undeclared.is_empty() {
+            report.reasons.push(format!(
+                "{} case(s) changed without being declared in source.expected_changes: {}",
+                report.undeclared.len(),
+                util::one_line(&report.undeclared.join(", "), 400)
+            ));
+        }
+        if !report.unchanged_declared.is_empty() {
+            report.reasons.push(format!(
+                "{} declared case(s) did not change: {}",
+                report.unchanged_declared.len(),
+                util::one_line(&report.unchanged_declared.join(", "), 400)
+            ));
+        }
+        if !report.unknown_declared.is_empty() {
+            report.reasons.push(format!(
+                "{} declared case(s) match no case in the base corpus: {}",
+                report.unknown_declared.len(),
+                util::one_line(&report.unknown_declared.join(", "), 400)
+            ));
+        }
+    }
+    if report.not_run > 0 {
+        if !refused {
+            report.decision = "inconclusive".to_string();
+        }
+        report.reasons.push(format!(
+            "{} case(s) did not run, so the corpus covers {}/{}: {}",
+            report.not_run,
+            report.total - report.not_run,
+            report.total,
+            util::one_line(&report.missing.join(", "), 300)
+        ));
+    } else if !refused {
+        report.decision = "pass".to_string();
+        report.reasons.push(format!(
+            "golden corpus: {} case(s) replayed against candidate binary, {} same, {} changed as declared",
+            report.total, report.same, report.declared_changed
+        ));
+    }
+    report
 }
 
 /// Every file under `dir`, as paths relative to it.
@@ -583,12 +868,71 @@ struct WorldEnv {
 /// A short temporary root for scratch worlds. The brief prints the path of the handoff file, so
 /// a long path (macOS's per-user temp directory is ~90 characters) would eat the very budget the
 /// checks measure; `/tmp` keeps the world paths short. Falls back to the system temp dir.
+///
+/// Picking the root also clears what earlier runs left there: a reverify that was killed between
+/// making a world and dropping it leaves the whole world behind — an exported tree and a target
+/// directory, gigabytes of it — and a disk that fills up fails later runs for no reason of their
+/// own. Only roots whose process is gone are removed, so runs beside each other keep theirs.
 fn short_temp_root() -> PathBuf {
+    let root = pick_temp_root();
+    // A measurement makes a world per point per arm per repeat, and every one of them asks for
+    // this root. What earlier runs left is the same question each time, so it is asked once.
+    static SWEPT: std::sync::Once = std::sync::Once::new();
+    SWEPT.call_once(|| {
+        sweep_stale_worlds_in(&root);
+    });
+    root
+}
+
+/// Picks the root without touching what is already in it, so that a test can ask which directory
+/// a run would use without clearing another run's worlds out of the machine's real `/tmp`.
+fn pick_temp_root() -> PathBuf {
     let short = PathBuf::from("/tmp");
-    if short.is_dir() && fs::create_dir_all(short.join(format!("rsi-rv-{}", std::process::id()))).is_ok() {
-        return short;
+    // The probe writes a world-shaped name and removes it again: a root that cannot be written is
+    // no use, and a probe left behind is one more directory for the next run to clear.
+    let probe = short.join(format!("rsi-rv-{}-probe", std::process::id()));
+    let writable = short.is_dir() && fs::create_dir_all(&probe).is_ok();
+    let _ = fs::remove_dir(&probe);
+    if writable { short } else { std::env::temp_dir() }
+}
+
+/// Removes the scratch worlds of reverify runs whose process is gone. Only a directory directly
+/// under `base` whose name a reverify writes (`rsi-rv-<pid>` or `rsi-rv-<pid>-<rest>`) is a
+/// candidate, and one whose process still answers is left alone.
+///
+/// The pid has to be one this machine could have given out: `kill` takes a signed pid, where a
+/// value of zero or below asks about a whole process group instead of one process, so a directory
+/// named for something outside `1..=i32::MAX` is left where it is rather than asked about wrongly.
+fn sweep_stale_worlds_in(base: &Path) -> Vec<PathBuf> {
+    let mut removed = Vec::new();
+    let Ok(entries) = fs::read_dir(base) else {
+        return removed;
+    };
+    for entry in entries.flatten() {
+        if !entry.file_type().map(|kind| kind.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(rest) = name.strip_prefix("rsi-rv-") else {
+            continue;
+        };
+        let digits = rest.split('-').next().unwrap_or("");
+        if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(pid) = digits.parse::<u32>() else { continue };
+        if pid == 0 || pid > i32::MAX as u32 {
+            continue;
+        }
+        if pid == std::process::id() || crate::lineage::alive(pid) {
+            continue;
+        }
+        let path = entry.path();
+        if fs::remove_dir_all(&path).is_ok() {
+            removed.push(path);
+        }
     }
-    std::env::temp_dir()
+    removed
 }
 
 impl WorldEnv {
@@ -1072,6 +1416,26 @@ pub struct Verdict {
     pub evidence: Vec<String>,
 }
 
+/// The proposer-side view of the golden replay: counts and the step's decision, without case id
+/// lists. (The case ids are public — they are in the base commit's corpus — but the summary is
+/// the aggregate shape the proposer already sees.)
+pub fn golden_summary(golden: Option<&Value>) -> Value {
+    let Some(golden) = golden else {
+        return Value::Null;
+    };
+    let field = |name: &str| golden.get(name).cloned().unwrap_or(Value::Null);
+    json!({
+        "status": field("status"),
+        "total": field("total"),
+        "same": field("same"),
+        "declared_changed": field("declared_changed"),
+        "undeclared_changed": field("undeclared_changed"),
+        "declared_unchanged": field("declared_unchanged"),
+        "not_run": field("not_run"),
+        "decision": field("decision"),
+    })
+}
+
 /// Build the proposer-side summary: **no hidden ids, no hidden scripts, no assertion text, no
 /// hidden seed paths** — counts, fold id, mean quality/noise/cost and the verdict only.
 pub fn proposer_summary(report: &Value) -> Value {
@@ -1110,6 +1474,7 @@ pub fn proposer_summary(report: &Value) -> Value {
         "noise": report.get("noise").cloned().unwrap_or(Value::Null),
         "extra_cost": report.get("extra_cost").cloned().unwrap_or(Value::Null),
         "screens": screens,
+        "golden": golden_summary(report.get("golden")),
         "verdict": {"decision": decision},
         "rotation": report.get("rotation").cloned().unwrap_or(Value::Null),
         "note": "Proposer-side summary: counts, aggregate quality/noise/cost and the verdict only. \
@@ -1427,6 +1792,31 @@ fn decide(
     }
 }
 
+/// Fold the corpus replay into the verdict:
+/// * a changed case nobody declared, a declared case that did not change, or a declaration
+///   matching no case makes the verdict `reject`, whatever was measured;
+/// * a case that did not run (or a corpus that could not be replayed) makes it
+///   `insufficient-evidence` unless it is already a reject;
+/// * a pass leaves the measured decision as it was.
+fn apply_golden(verdict: &mut Verdict, golden: &CorpusReport) {
+    match golden.decision.as_str() {
+        "reject" => {
+            verdict.decision = "reject".to_string();
+            verdict.reasons.extend(golden.reasons.iter().cloned());
+        }
+        "inconclusive" => {
+            if verdict.decision != "reject" {
+                verdict.decision = "insufficient-evidence".to_string();
+            }
+            verdict.reasons.extend(golden.reasons.iter().cloned());
+        }
+        "pass" => {
+            verdict.reasons.extend(golden.reasons.iter().cloned());
+        }
+        _ => {}
+    }
+}
+
 /// One point the verifier's spec names for the fold that ran: what the measurement had to cover.
 /// The adoption gate requires a resolving, intact record for each of these on both arms of every
 /// repeat, so a report cannot claim a fold it only partly measured.
@@ -1438,7 +1828,7 @@ pub struct CoveredPoint {
 }
 
 /// Everything `harness rsi reverify` did for one candidate.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ReverifyReport {
     pub candidate_id: String,
     /// Who proposed the candidate: the manifest's `host`.
@@ -1477,6 +1867,11 @@ pub struct ReverifyReport {
     pub rotation_uses: usize,
     /// The fold's point inventory, from the verifier's spec.
     pub coverage: Vec<CoveredPoint>,
+    /// The base commit's golden corpus replayed against the candidate binary, with the cases the
+    /// candidate declared in `source.expected_changes`. Present on every report written by
+    /// `harness rsi reverify`; `none` on reports from before #259.
+    #[serde(default)]
+    pub golden: CorpusReport,
     pub path: String,
     pub summary_path: String,
 }
@@ -1540,6 +1935,7 @@ impl ReverifyReport {
                 "spec_sha256": self.spec_sha256,
                 "points": self.coverage,
             },
+            "golden": self.golden,
             "path": self.path,
             "summary_path": self.summary_path,
         })
@@ -1555,6 +1951,9 @@ pub struct ReverifyOptions {
     pub force_fold: String,
     pub rsi_dir: String,
     pub target_dir: String,
+    /// An external harness binary to replay the golden corpus against, instead of the candidate
+    /// binary built from the candidate tree. The holdout checks still run on the built binaries.
+    pub candidate_binary: String,
 }
 
 /// Reverification of one candidate directory against the verifier's holdout spec.
@@ -1715,6 +2114,40 @@ pub fn reverify(
             }
         };
 
+    // The base commit's golden corpus, replayed against the candidate binary (or an external
+    // binary given with `--candidate-bin`). Exported from `source.base_sha` only: a candidate may
+    // not touch `rust/tests/**` and its own copy is never read. Runs once per candidate, after the
+    // cheaper screens, not once per repeat.
+    let candidate_override: Option<PathBuf> = if options.candidate_binary.trim().is_empty() {
+        None
+    } else {
+        Some(util::realpath(&paths::expand_user(options.candidate_binary.trim())))
+    };
+    if let Some(binary) = &candidate_override {
+        if !binary.is_file() {
+            remove_tree(&base_tree, &base_lease);
+            remove_tree(&candidate_tree, &candidate_lease);
+            bail!("--candidate-bin {}: no such binary", binary.display());
+        }
+    }
+    let golden = match export_base_golden(&repo, &source.base_sha, &out_root) {
+        Ok(corpus) => replay_golden(
+            &source.base_sha,
+            &source.expected_changes,
+            &candidate_bin,
+            candidate_override.as_deref(),
+            corpus.as_deref(),
+            &repo,
+            &base_binary_sha256,
+        ),
+        Err(error) => {
+            remove_tree(&base_tree, &base_lease);
+            remove_tree(&candidate_tree, &candidate_lease);
+            return Err(error);
+        }
+    };
+    let _ = fs::remove_dir_all(out_root.join("base-golden"));
+
     // What every kept point run is declared to be about: this candidate's binding and this fold.
     // The adoption gate reads it back out of the records, so a report cannot borrow another
     // candidate's runs.
@@ -1763,7 +2196,8 @@ pub fn reverify(
         },
     };
 
-    let verdict = decide(&fold_report, &screens, min_gain, spec.min_repeats, true, &rollback);
+    let mut verdict = decide(&fold_report, &screens, min_gain, spec.min_repeats, true, &rollback);
+    apply_golden(&mut verdict, &golden);
     let next_fold = record_use(&spec, &fold)?;
     let rotation_uses = load_usage()?.uses.get(&fold.id).copied().unwrap_or(1);
 
@@ -1812,6 +2246,7 @@ pub fn reverify(
                 kind: "check".to_string(),
             }))
             .collect(),
+        golden,
         path: report_path.to_string_lossy().into_owned(),
         summary_path: summary_path.to_string_lossy().into_owned(),
     };
@@ -2584,6 +3019,28 @@ pub fn render_report(report: &ReverifyReport) -> Vec<String> {
             .collect::<Vec<_>>()
             .join(", ")
     ));
+    if report.golden.status == "base" {
+        lines.push(format!(
+            "  golden corpus: {} of {} case(s) same, {} changed as declared, {} changed undeclared, {} declared-unchanged, {} not run — {}",
+            report.golden.same,
+            report.golden.total,
+            report.golden.declared_changed,
+            report.golden.undeclared_changed,
+            report.golden.declared_unchanged,
+            report.golden.not_run,
+            report.golden.decision
+        ));
+    } else if report.golden.status == "same-binary" {
+        lines.push(format!(
+            "  golden corpus: not replayed — the candidate compiles to the base's own binary, so no recorded case can change ({})",
+            report.golden.decision
+        ));
+    } else if report.golden.status == "none" {
+        lines.push(format!(
+            "  golden corpus: none at the base commit ({})",
+            report.golden.decision
+        ));
+    }
     lines.push(format!(
         "  report: {} · proposer summary: {} · next fold: {} (fold used {} time(s))",
         report.path, report.summary_path, report.next_fold, report.rotation_uses
@@ -3018,6 +3475,7 @@ mod tests {
             next_fold: "fold-a".to_string(),
             rotation_uses: 1,
             coverage: vec![CoveredPoint { id: "c1".to_string(), kind: "check".to_string() }],
+            golden: CorpusReport::default(),
             path: "/tmp/r.json".to_string(),
             summary_path: "/tmp/s.json".to_string(),
         };
@@ -3028,6 +3486,34 @@ mod tests {
         ] {
             assert!(text.contains(needle), "missing {needle}: {text}");
         }
+    }
+
+    /// Every status the corpus can report gets a line of its own: a reader of the terminal report
+    /// is never left guessing whether the corpus ran.
+    #[test]
+    fn render_report_names_the_corpus_whatever_its_status() {
+        let line_for = |status: &str, decision: &str| -> String {
+            let report = ReverifyReport {
+                golden: CorpusReport {
+                    status: status.to_string(),
+                    decision: decision.to_string(),
+                    ..CorpusReport::default()
+                },
+                rollback: restored_rollback(),
+                ..ReverifyReport::default()
+            };
+            render_report(&report)
+                .into_iter()
+                .find(|line| line.trim_start().starts_with("golden corpus:"))
+                .unwrap_or_else(|| panic!("no golden corpus line for status {status:?}"))
+        };
+        assert!(line_for("base", "pass").contains("case(s) same"));
+        assert!(line_for("none", "not-applicable").contains("none at the base commit"));
+        let same = line_for("same-binary", "pass");
+        assert!(same.contains("not replayed"), "{same}");
+        assert!(same.contains("the base's own binary"), "{same}");
+        // The reject side says so too, rather than dropping the line.
+        assert!(line_for("same-binary", "reject").contains("reject"));
     }
 
     #[test]
@@ -3378,6 +3864,48 @@ mod tests {
             .expect_err("an empty evidence list must be refused")
             .message;
         assert!(error.contains("leaves out"), "{error}");
+    }
+
+    /// A reverify that was killed leaves its world behind; the next run clears it, and leaves the
+    /// worlds of runs that are still going.
+    #[test]
+    fn stale_worlds_are_swept_and_live_ones_are_kept() {
+        let tmp = TempDir::new("rsi-rv-sweep-").unwrap();
+        let base = tmp.path();
+        let mine = base.join(format!("rsi-rv-{}-wabc", std::process::id()));
+        // pid 1 is always on the table. For the dead one, ask which pid is free rather than name
+        // one: a pid past the machine's maximum answers "no such process", and searching down from
+        // the largest pid `kill` accepts keeps the fixture inside what the sweep will consider.
+        let live = base.join("rsi-rv-1-wdef");
+        let dead_pid = (1..=i32::MAX as u32)
+            .rev()
+            .find(|pid| !crate::lineage::alive(*pid))
+            .expect("no pid on this machine is free");
+        let dead = base.join(format!("rsi-rv-{dead_pid}-wghi"));
+        // `kill` takes a signed pid, so a value past i32::MAX wraps into a question about a whole
+        // process group. A name carrying one is not a pid this machine ever gave out, and asking
+        // about it would be asking about something else entirely, so it is not a candidate.
+        let wrapped = base.join("rsi-rv-4294967294-wxyz");
+        let other = base.join("harness-rust-test.XYZ");
+        for dir in [&mine, &live, &dead, &wrapped, &other] {
+            fs::create_dir_all(dir.join("home")).unwrap();
+        }
+        let removed = sweep_stale_worlds_in(base);
+        assert_eq!(removed, vec![dead.clone()], "only the dead run's world is removed");
+        assert!(!dead.exists(), "the dead run's world is gone");
+        assert!(mine.is_dir(), "this run's own world is kept");
+        assert!(live.is_dir(), "a running reverify's world is kept");
+        assert!(wrapped.is_dir(), "a pid past what kill takes is not asked about at all");
+        assert!(other.is_dir(), "a directory that is not a reverify world is left alone");
+    }
+
+    /// Picking the scratch root leaves no probe directory behind.
+    #[test]
+    fn choosing_the_temp_root_leaves_no_probe_directory() {
+        let root = pick_temp_root();
+        assert!(root.is_dir(), "{} is not a directory", root.display());
+        let probe = root.join(format!("rsi-rv-{}-probe", std::process::id()));
+        assert!(!probe.exists(), "{} was left behind", probe.display());
     }
 
     #[test]

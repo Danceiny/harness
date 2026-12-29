@@ -2,8 +2,8 @@
 
 [简体中文](architecture.zh-CN.md)
 
-harness is a command-line program and a set of plain files. There is no daemon, no database and no network
-service of its own. An installed release looks for a newer one while it is used, in a process that ends when it has
+harness is a command-line program and a set of plain files. There is no database, and no daemon or network
+service unless the human starts one: `harness peer serve` ([your own machines](concepts.md#your-own-machines)). An installed release looks for a newer one while it is used, in a process that ends when it has
 (→ [updates](updates.md)). This page explains how the parts fit and why they are built this way.
 
 See [host resources](host-resources.md) for optional, machine-local admission and scratch ownership;
@@ -82,6 +82,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `handoff` | The handoff document and its portability check |
 | `inbox` | The human's messages and their triage |
 | `boundaries` | Drafts owner areas and architecture checks; runs a rule on its samples first |
+| `comments` | Scans comments that restate the code below (whole comment, whole statement, strings and Markdown skipped); another session or the human applies deletions and the text is recorded; kept and replaced outcomes; precision and recall on a labelled sample |
 | `review` | The facts of somebody else's change on one page, from git and the record; runs nothing, signs nothing |
 | `chain`, `chain_python` | Checks the call chain in a handoff: cells, times, retries; draws it, and drafts it from Python code |
 | `judge` | The question at a fork of the work, by layer (`data/judgement/`), with the facts on record, and the calls taken, only ever added to |
@@ -93,6 +94,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `hooks` | The event handlers behind `harness hook` |
 | `route` | Tiers, work orders, `delegate`, `drive` |
 | `memory` | Memory files, lessons and their promotion |
+| `candidates` | What is written down by itself, kept apart until confirmed |
 | `lanes` | Tasks worked on in the background, one worktree each: turn, process, standing, news |
 | `leases`, `reclaim` | What tasks start, finding it, and giving it back |
 | `integrations`, `bootstrap`, `doctor` | Wiring agent tools; setup and init; health checks |
@@ -125,12 +127,23 @@ cross-machine views are only as fresh as the last `git push`.
 
 **Decision.** harness is one Rust binary, built for macOS and Linux (arm64 and x86_64) and downloaded by
 `install.sh`, which checks its checksum. It needs nothing on the machine it runs on. The crates it depends on
-are few and ordinary (serde, regex, clap, toml, chrono); each is a choice, said in the pull request that adds
+are few and ordinary (serde, regex, clap, toml, chrono, and snow for the encrypted link between paired machines); each is a choice, said in the pull request that adds
 it.
 
 **Why.** "One command to install, works for years" does not survive a dependency tree, and it does not survive
 an interpreter that has to be there. It also keeps hook start-up fast: a hook runs on every tool call, and a
 compiled binary starts in about 4 ms where the Python kernel took 77–132 ms.
+
+The other cost of a hook is git: on a busy machine, starting it takes far longer than what it then does. So the hook
+before a tool call, the brief and a verdict ask git each question once, and `rust/tests/git_starts.rs` holds how often
+each starts it. Where a directory is in git (the top, the common directory, the checkout's own git directory) is one
+question, and its answer stands for as long as the same repository is found from there: a run that lasts sees one that is
+made, removed or replaced. `HEAD`, the index and the files change, so what git says of them is kept only while the work
+writes to no repository — for a verdict, until its checks may run — and is dropped as soon as harness runs another command.
+
+On a Mac `/usr/bin/git` is Apple's forwarder: it looks up the developer tools in use and starts the git in there, a second
+program start each time. harness starts that git itself, the one `xcrun --find git` names. A git that comes before
+`/usr/bin` in `PATH` is still the one that runs.
 
 **Cost.** A release is built for each platform (`.github/workflows/release.yml`), and a machine with another
 one builds from source with the Rust toolchain.
@@ -185,7 +198,9 @@ integrated terminal descends from the process that runs the hooks is taken for t
 engineer home, in one file per place (`contracts/<place>.json`) with a record per checkout. Every write is
 a locked merge, so two checkouts accepting at once both keep their record; a place-level record from older
 builds seeds only its own checkout (its recorded root, or the main checkout). A later change that demands
-less is a question for the human in that checkout; one that demands more applies there. Authorization
+less is a question for the human in that checkout; one that demands more applies there. A question is
+named by its words, which say what gives way and what takes its place, not by the whole file, so an added check does
+not ask it again; and checkouts that wait with the same question share one answer. Authorization
 requests record the checkout they came from: the human's list stays project-wide, the stop gate's
 `approvals` item and contract review look only at the calling checkout, and the three-approval count and
 the standing grant stay per place (the repository and its worktrees), because the grant covers every
@@ -201,9 +216,10 @@ of those records are taken at once; looser ones are the same question. Otherwise
 cheapest way around the memory: weaken the file there, and its first sight is a clean one.
 
 **Cost.** The first contract seen in each place is trusted. Review it before adopting a repository you
-did not write. A copy of a repository at another path is another place. A weakening is asked per checkout,
-except where a sibling's human already took those terms, and an old place-level record is seeded into one
-checkout only.
+did not write. A copy of a repository at another path is another place. An answer settles the checkouts that wait
+at that moment and no later one, so a checkout with accepted terms of its own that comes to the same change next
+week asks again: an answer that stood for later questions would outlive the human's change of mind, a freeze window
+and a red line set since. An old place-level record is seeded into one checkout only.
 
 ### A LayerFS Workspace is named by its Branch
 
@@ -301,6 +317,11 @@ it keeps a third heavy gate from piling on, and it does not serialize verify for
 dies and the group is gone, the next status or admission reclaims the slot. A waiter that stops heartbeating
 past the TTL is dropped.
 
+A waiter looks at the queue five times a second without the lock, and takes the lock only to join, to take a slot
+and for a heartbeat every 20 seconds. When every look was a write under the lock, three waiters kept it taken 85%
+of the time and twelve 94%, and a gate that could not get it for 15 seconds failed without running a test. A busy
+lock now means waiting longer. After 90 seconds of it the gate stops and names the lock.
+
 ### Shared records are merged under a lock
 
 **Decision.** Tasks, evidence, memory and the engineer identity stay one copy in the engineer home. Focus and
@@ -314,6 +335,36 @@ overwrite another's focus or verdicts.
 
 **Cost.** A writer waits up to the lock timeout when another process holds the same file. Readers stay
 lock-free because files are replaced atomically.
+
+### The exchange's checkout and its state file have a lock each
+
+**Decision.** Git works in `exchange/`, the checkout of the repository shared with other machines, under a lock of
+its own, one process at a time. `exchange.json` says what is passed on and what was taken in. Its lock is held only
+to read the file, change it and write it back, never while git runs. Whoever needs both takes the checkout's first.
+A second `harness exchange sync` says that it waits. After ten minutes it stops and names the lock.
+
+**Why.** One lock used to cover both through a whole sync: a dozen calls of git, some of which wait for the network.
+With four syncs at once and half a second added to every call, it was taken more than 99% of the time. Two or three
+of the four gave up after 15 seconds, and so did a `harness memory share` beside them. Now the state file's lock is
+taken 1.5% of the time, all four finish, and the share takes less than a second.
+
+**Cost.** The state can change while git runs, so a sync reads it again before it writes down what it took in and
+before every push. What is taken back after that last look still goes out, and the next sync removes it.
+
+### A job in line for a host slot looks without a lock
+
+**Decision.** A job that waits in `harness resource run` looks at the queue every 20 milliseconds without the queue's
+lock. It takes the lock only to join, to change its record or to take a slot, and under it decides again. One process
+at a time samples the host's pressure, and the jobs in line go by the last sample meanwhile. A busy lock means waiting
+longer. After 90 seconds of it the job stops and names the lock.
+
+**Why.** Every look used to take both locks, and a job that went without one of them for 15 seconds failed. On a busy
+Mac a sample can take a second or two. With twelve jobs in line and a second added to every sample, the pressure's lock
+was taken 99% of the time, and ten of the twelve failed without having run their commands. Now all twelve run. The
+queue's lock, which was taken 11% to 19% of the time without the added second, is free as long as nothing changes.
+
+**Cost.** Every decision is made twice, since what a look said can be out of date a moment later. A job in line may go
+by a pressure sample that is seconds old.
 
 ### A task is put down on the human's word
 
@@ -344,6 +395,15 @@ for a taskless request). For a capability gap, link the sent ask, name the actua
 and explain `--why-human`. A failed probe can show a barrier. Only a passing check can support a result.
 Existing acceptance and approval rules still apply. Phrase matching cannot establish whether a command
 is appropriate. The hook never approves, spends a grant or runs that command.
+
+A final reply that lists what is still to do ("TODO", "Remaining", "待办", "遗留") is sent back to do
+that work, whether or not it claims success and whether or not a task is in hand (#494). An item may stay
+only when its own line cites a record of this checkout: a task blocked on a sent ask with `--why-human`,
+a pending or denied request of this task or session, a task the human holds, or one waiting on such a
+task. One record covers one item. A queued task that could start now covers none. The turn remembers
+only when the list was challenged and how long it was; a later reply without the list has to cite a
+passing run made since or follow a task closed since. A human's stop, a question with no task, a paused
+task, a detached session and a host's plan mode are left alone. The stall limit still ends the loop.
 
 ### Fail open
 

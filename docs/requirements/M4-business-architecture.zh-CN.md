@@ -7,7 +7,7 @@
 | 状态 | **部分** |
 | 版本 | 0.4 |
 | 跟踪 | [#186](https://github.com/Danceiny/harness/issues/186)、[#258](https://github.com/Danceiny/harness/issues/258) |
-| 核对基准 | `e9b8b17` 加上 #186 的改动，2026-12-24 |
+| 核对基准 | `e9b8b17` 加上 #186 与 #258 的改动，2026-12-27 |
 
 **项目声明归属后就有闸门；harness 会帮着写声明，声明也不能悄悄拿掉。**
 改动跨了两个已声明的负责人时，交接里要有写满每一格的对照表才能收尾。还缺的是使用经验：没有真实团队用过，不知道它会白问多少次。
@@ -22,13 +22,14 @@
 
 ### 现在怎么工作
 
-- `.harness/project.toml` 可以用 `[[owners.area]]` 声明区域：一个负责人，加一条或多条路径 glob。没有声明就什么都不问。
+- `.harness/project.toml` 可以用 `[[owners.area]]` 声明区域：一个负责人，加一条或多条路径 glob。`path` 可以写单个 glob 或列表。没有声明就什么都不问。
 - 没有声明时 `harness doctor` 会说明。`harness bootstrap --boundaries` 从 CODEOWNERS 起草区域，不写任何文件，由人核对后写入。
   它会略去把所有文件都归给一个团队的那一行，并列出互相重叠的区域。
 - `evaluate` 拿任务开始以来改过的文件和这些区域比对。涉及两个以上负责人时，`owners` 项不通过，
   直到交接的 `## Owner map` 下有一张表，并为每个负责人写了一行。
-- 每行五格都要填。只写 `unknown` 算没填，`unknown: ask finance` 算填了。
-- 区域是合约条款。删除或修改要问人，得到同意之前已接受的区域继续有效；新增立即生效。
+- 每行五格都要填。空格、只写 `unknown`、或写了 `unknown:` 后面没有内容，都算没填；`unknown: ask finance`、`未知：问财务` 算填了。判定结果会指出每个没填的格：在第几行（表头下方从 1 数起）、哪一列，负责人一格为空的行也一样点名。
+- 只有表格才算对照表：`## Owner map` 下的列表或普通文字不会被读取，因为对照表要的是每一格。代码注释也这样写明。
+- 区域是合约条款。删除或修改要问人，得到同意之前已接受的区域继续有效；新增立即生效。同一个负责人由两个区域命名（已接受的区域和待批准的修改）只算一次，改动仍然只跨一次。
 - 没有区域覆盖的改动文件会列在判定结果里。只提示，不拦截。
 
 ### 目标方案
@@ -91,8 +92,10 @@ path = ["payments/**"]
 |---|---|
 | 同时改了 `payments/` 和 `infra/`，没有对照表 | `owners` 不通过，并指出两个负责人 |
 | 同样的改动，每个负责人都有完整的一行 | `owners` 通过 |
-| 同样的改动，每行只填了负责人 | 不通过，并指出哪些格是空的 |
+| 同样的改动，每行只填了负责人 | 不通过，并指出哪些格是空的，每一格写明第几行哪一列 |
 | 同样的改动，同时从项目文件里删掉 `infra/` 区域 | 旧区域继续有效，并产生一条请求 |
+| 某一格只写 `unknown` | 不通过并指出该格；`unknown: <怎么查清>` 通过 |
+| 新增一个区域 | 立即生效，不产生请求 |
 | 只改了 `payments/` | 通过，不要求对照表 |
 | 没有声明任何区域 | 不出现 `owners` 项 |
 
@@ -102,6 +105,14 @@ path = ["payments/**"]
 `an_owner_map_with_open_cells_is_no_map_and_uncovered_files_are_named`、
 `owner_areas_and_the_samples_of_a_rule_are_part_of_the_contract` 和
 `areas_are_drafted_from_codeowners_and_read_back_as_areas`。
+
+2026-12-27 在 macOS 上，`rust/tests/owners.rs` 在独立的临时主目录里运行构建好的程序，覆盖 #258 的四条验收：
+删除区域、改负责人或改 glob 时旧区域继续有效并产生一条合约请求；新增区域立即生效、不产生请求；
+空格、只写 `unknown`、或负责人一格为空时不通过并指出第几行哪一列，`unknown: ask finance` 算填了；
+标题下写列表不算对照表；没有声明区域的项目不出现 `owners` 项。单元测试
+`every_open_owner_map_cell_is_named_with_its_row_and_a_bare_unknown_is_open`、
+`every_change_to_an_area_or_its_removal_keeps_the_old_one_and_asks_once` 和
+`a_project_without_areas_keeps_no_owners_term_and_is_asked_nothing` 在进程内覆盖同样的规则。
 
 本仓库现在声明了两个区域：`core` 和 `desktop`。在临时克隆里重放 [PR #295](https://github.com/Danceiny/harness/pull/295)
 的改动，它同时涉及两者，构建好的程序拒绝收尾并指出了双方。最近 60 次合并中有 2 次跨越这两个区域。

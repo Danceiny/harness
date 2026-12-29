@@ -58,8 +58,10 @@ Cargo, Go and Rust test environment overrides win. Child defaults are CARGO_BUIL
 GOMAXPROCS and RUST_TEST_THREADS. A Node build must map HARNESS_RESOURCE_JOBS to its own
 worker setting. There is no universal Node worker switch. Neither CPU nor memory is hard-capped.
 
-* **Admission.** Probe numbered local files with nonblocking exclusive flock and retry after
-  20 ms. Keep the descriptor in the supervisor and across exec in the child. The kernel releases
+* **Admission.** Whoever has the exclusive flock on a numbered local file has the slot. A job in line
+  looks every 20 ms and takes the queue's lock only to write
+  ([why](architecture.md#a-job-in-line-for-a-host-slot-looks-without-a-lock)). Keep the
+  descriptor in the supervisor and across exec in the child. The kernel releases
   it at last close. Descendants retaining it can prolong a slot. A child closing inherited fds
   loses backup protection if its supervisor dies. Cancel the foreground process group together.
   A nested wrapper in the same home is rejected. Heavy waiters are queued by priority and wait age
@@ -122,7 +124,8 @@ stored in `$HARNESS_HOME/resources-v1/pressure.json` with `changed_at`, `changed
 and the current `pending` target, so a replay can assert that a single spike did not flip the
 level. `HARNESS_RESOURCE_PRESSURE_INTERVAL_MS` (default 250 ms) throttles re-sampling: admission
 probes and `harness resource status` reuse a fresh sample. Status samples once per call when the
-state file is missing. Pressure **only reduces heavy admission**; it never kills or pauses a
+state file is missing. One process samples at a time. On a busy machine that can take seconds, and
+the jobs in line go by the last recorded level meanwhile. Pressure **only reduces heavy admission**; it never kills or pauses a
 running job.
 
 ### Interactive reserve, priority and aging
@@ -561,3 +564,30 @@ are checked with lsof (including shells), then three existing Cargo locks must b
 without waiting. Missing evidence skips the checkout. These checks do not detect a dormant
 agent with no open handles or coordinate tools bypassing Cargo. Use only on idle checkouts.
 Reported bytes are logical file sizes, not physical space saved.
+
+### Old Cargo test executables
+
+Use `harness resource reclaim --path target --cold-tests` for a separate preview.
+Invoke the executable with its working directory set to an idle linked checkout from outside it.
+Apply only after confirming the checkout has been retired. Adding `--apply` rescans it.
+Do not combine this mode with `--cold-deps`.
+
+The checkout must be clean and unlocked with HEAD included in the local origin/main reference.
+A command referencing the checkout, an open handle, a working directory inside it, or
+missing process information prevents cleanup. All files in debug/deps must be at least
+24 hours old. The directory timestamp alone can change during library cleanup.
+Only single-link executables matching a test fingerprint, rustc output rule and native
+binary header qualify. Cargo locks are taken without waiting. Normal programs, release
+files and build scripts stay. Cargo rebuilds the tests when needed.
+Process checks are snapshots. An idle agent with no visible reference or a future direct
+invocation cannot be detected. Never schedule this for shared or active checkouts.
+
+### Older project libraries
+
+Preview with `harness resource reclaim --path target --cold-project` from outside a retired
+linked worktree, using that checkout as the child process working directory. Use one mode
+per invocation. Adding `--apply` repeats the checks. The same Git, process, age and Cargo
+lock guards as for test programs apply. A local src/lib.rs output rule and a matching
+library fingerprint must identify both the rlib and rmeta. Keep the newest complete
+generation of each crate, ties, hard links, and pairs matching a top-level library size.
+Keep fingerprints and sources. Rebuilding a previous configuration may recompile the library.

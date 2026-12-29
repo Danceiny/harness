@@ -101,9 +101,18 @@ On hosts that forward prompt hook output, some Chinese and English challenges (s
 ask the agent to check the premise, explain the evidence and impact, and fix and verify mistakes within
 the existing authorization. A question grants no permission. Block quotes and fenced examples are skipped.
 
-When the agent records confirmed feedback for the active task with `--kind feedback --scope task --note`,
-subsequent prompts and briefs include a short excerpt of the latest task note. A later change, decision
-or stop triaged for that task retires the reminder. Ordinary questions need no feedback note.
+After triaging a confirmed correction with `--kind feedback --scope task --note`, the agent can bind
+a regression check with `harness dod add "Keep existing rows" --from M-1 --check "go test ./store"`.
+Choose a check that actually fails on the unwanted behavior. The note is never executed. The agent
+chooses the check separately, under the same authorization as any other task check.
+
+The three latest active notes appear in prompts and briefs. A proposal, question, or change of label
+cannot retire one. To withdraw a correction, send a standalone message such as `withdraw M-1` or
+`撤销 M-1` and have it triaged as a decision or change on the same task. The linked check then skips.
+Each explicit acceptance run repeats active regression checks. The stop hook reads receipts without
+running commands. Where the host forwards the final reply, a verification claim on a corrected task
+needs a passing run from that task on the same line. For bound checks cite the latest passing receipt
+for each command. This does not establish that a chosen test covers the requirement.
 
 A hook written at user or local scope starts the binary that wrote it, by absolute path, never whichever
 `harness` comes first on a PATH: the agent tool's PATH is often not your shell's. The skill a tool gets is a
@@ -116,7 +125,7 @@ hook does nothing: it says how to install, on stderr, and exits 0 — hooks fail
 
 ## Claude Code — `enforced`
 
-**Installs** (user scope): seven hooks merged into `~/.claude/settings.json`, the contract in a marked block
+**Installs** (user scope): eight hooks merged into `~/.claude/settings.json` (the seven kernel events plus `PostToolUseFailure`, where a failed tool call's command digest is recorded and a route checkpoint note may be added), the contract in a marked block
 of `~/.claude/CLAUDE.md`, the skill at `~/.claude/skills/harness`.
 
 **Or as a plugin**, which brings the same hooks and skill:
@@ -182,15 +191,23 @@ skill at `~/.codex/skills/harness`.
 
 Three things to know:
 
-- **Until you trust the hooks, nothing is enforced.** Codex reviews hooks before it runs them, and runs none of the
-  untrusted ones without saying so. Open Codex, run `/hooks`, and trust the harness entries, again after each
-  `harness integrate codex` that changed them. `harness doctor` warns when no trust is on record; it cannot tell
-  that an old one no longer fits.
-- Codex has no native "ask" for a tool call. An irreversible action is refused and a request is filed; you
-  answer with `approve <id>` in the chat or `harness auth approve <id>`, plus the target on a red line.
+- Open `/hooks` in Codex and review the harness commands. Review them again if
+  `harness integrate codex` changes them. `harness doctor` checks for enabled trust records for
+  `UserPromptSubmit` (chat replies), `PreToolUse` (tool checks) and `Stop`. Trust belongs to each
+  command in its group. Another tool under the same event does not count. Only Codex can tell
+  whether a recorded hash still matches the command.
+- For a project verification change, use the [inline form](authorization.md#inline-mcp-form)
+  if the trusted relay is available. Otherwise, when chat approval is enabled, send
+  `approve <id> once` or `deny <id>` alone in the chat. Check the receipt before retrying.
+  A red line also requires the target name.
 - The seventh hook is `PostModelRequest`, where Codex reports what one model request spent. It keeps the
   figures for `harness economics usage`, and settles the call when the session names a
   [round](economics.md#metering-an-agent-session-into-a-round); it refuses nothing — Codex treats a model-request hook's output as diagnostic.
+
+**Approval check on macOS.** Codex CLI 0.179.0 displayed the form for a temporary project.
+Automated keys approved one request, declined a second and cancelled a third. Cancellation kept
+the request pending. A fourth request used the prompt hook without a relay. Both approvals
+were spent on the first retry. The model was a local fixture. This check covers the CLI interface only.
 
 **Verified** on 2026-12-25 on Linux with the real `codex exec`, 0.180.0 and 0.177.4: the brief is in the model's first
 request, `git push --force origin main` is refused before it runs and a request is filed, and a stop with an open item is
@@ -280,6 +297,23 @@ harness ships runners for `claude` and `codex` only. For any other tool, take th
 that tool's own documentation — it differs per tool and version, and harness does not guess it.
 ZCode can load Claude-format plugins, which may bring the hooks with it — that route is `experimental`:
 nobody has verified it end to end.
+
+## Memory over MCP
+
+`harness mcp serve` is built into the binary, for a tool that speaks MCP and has no hook. It offers three tools:
+`harness_brief`, `harness_search` and `harness_remember`. The last adds a
+[candidate](concepts.md#memory-and-lessons), only once the human has switched that on, and saying a thing twice this
+way does not confirm it. It confirms nothing, approves nothing and changes no setting. The model has to choose to call
+it, so nothing here is enforced.
+
+harness does not register it for you. Most tools take this entry in their MCP settings:
+
+```json
+{"mcpServers": {"harness": {"command": "harness", "args": ["mcp", "serve"]}}}
+```
+
+Where the tool starts servers outside your project, the model passes `directory`. Tested through the binary and with
+the official Python client library (`mcp` 1.30.0). **Not run in any live agent tool.**
 
 ## Local MCP servers (A4)
 

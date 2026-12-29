@@ -146,9 +146,14 @@ fn decide(
 // --- authorization ----------------------------------------------------------------------------
 
 fn request_line(request: &Value) -> String {
+    request_within(request, 90)
+}
+
+/// One request on a line, with as much of what it asks as fits in `width` characters.
+fn request_within(request: &Value, width: usize) -> String {
     let base = format!(
         "{} ({}) [{}] {}/{}",
-        util::one_line(&text_of(request, "what"), 90),
+        util::one_line(&text_of(request, "what"), width),
         text_of(request, "id"),
         text_of(request, "state"),
         text_of(request, "scenario"),
@@ -196,8 +201,10 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
         },
         states,
     )?;
+    // What waits is a list of questions; everything asked is a record, and a record leaves nothing out.
     if args.flag("json") {
-        let requests = listed.iter().map(snapshot::request).collect();
+        let requests =
+            if args.flag("all") { listed.iter().map(snapshot::request).collect() } else { snapshot::questions(listed) };
         return say_json(snapshot::REQUESTS, vec![("requests", Value::Array(requests))]);
     }
     if listed.is_empty() {
@@ -206,11 +213,17 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
             if args.flag("all") { "" } else { "pending " }
         ));
     }
-    for request in &listed {
+    let shown = if args.flag("all") {
+        listed.into_iter().map(|request| (request, Vec::new())).collect()
+    } else {
+        auth::questions(listed)
+    };
+    for (request, also) in &shown {
         say(&format!(
-            "{} — covers {}",
+            "{} — covers {}{}",
             request_line(request),
-            auth::scope_reach(&text_of(request, "scenario"), &text_of(request, "scope"))
+            auth::request_reach(request),
+            auth::asked_by(also)
         ));
     }
     Ok(EXIT_OK)
@@ -466,7 +479,7 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
         say_json(snapshot::REQUEST, vec![("request", snapshot::request(&request))])?;
         return Ok(auth::exit_code(&text_of(&request, "state")));
     }
-    say(&request_line(&request));
+    say(&request_within(&request, usize::MAX));
     let task = text_of(&request, "task");
     say(&format!(
         "Project: {}{}",
@@ -477,7 +490,7 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
             format!("  task: {}", tasks::named_reference(&task))
         }
     ));
-    let reason = text_of(&request, "reason");
+    let reason = auth::reason_of(&request);
     if !reason.is_empty() {
         say(&format!("Why it asks: {}", reason));
     }
@@ -485,7 +498,7 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
     if !command.is_empty() {
         say(&format!("Command: {}", command));
     }
-    for line in auth::plan_lines(&request) {
+    for line in auth::plan_lines(&request).into_iter().chain(auth::in_full(&request)) {
         say(&line);
     }
     say(&format!(
@@ -756,6 +769,9 @@ fn announce(outcome: &Outcome) {
             freeze, emergency
         ));
     }
+    if !outcome.also.is_empty() {
+        say(&outcome.also_text());
+    }
     if outcome.grant.is_object() {
         let grant = &outcome.grant;
         say(&format!(
@@ -883,14 +899,10 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
         util::one_line(&text_of(&outcome.request, "what"), 100),
         args.first("")
     ));
-    let (scenario, scope) = (
-        text_of(&outcome.request, "scenario"),
-        text_of(&outcome.request, "scope"),
-    );
     say(&format!(
         "It covers {} (scope {}).",
-        auth::scope_reach(&scenario, &scope),
-        scope
+        auth::request_reach(&outcome.request),
+        text_of(&outcome.request, "scope")
     ));
     announce(&outcome);
     Ok(EXIT_OK)
@@ -915,6 +927,9 @@ pub fn cmd_auth_deny(args: &Args) -> Result<i32> {
         util::one_line(&text_of(&outcome.request, "what"), 100),
         args.first("")
     ));
+    if !outcome.also.is_empty() {
+        say(&outcome.also_text());
+    }
     Ok(EXIT_OK)
 }
 
@@ -3154,7 +3169,7 @@ pub fn cmd_rsi_compare(args: &Args) -> Result<i32> {
 pub fn cmd_rsi_reverify(args: &Args) -> Result<i32> {
     let dir = args.first("");
     if dir.is_empty() {
-        bail!("usage: harness rsi reverify <dir> --spec <holdout.json> [--repeats N] [--out DIR] [--json]");
+        bail!("usage: harness rsi reverify <dir> --spec <holdout.json> [--repeats N] [--out DIR] [--json] [--candidate-bin PATH]");
     }
     let spec = args.opt("spec").trim();
     if spec.is_empty() {
@@ -3167,6 +3182,7 @@ pub fn cmd_rsi_reverify(args: &Args) -> Result<i32> {
         force_fold: args.opt("fold").to_string(),
         rsi_dir: args.opt("rsi").to_string(),
         target_dir: args.opt("target_dir").to_string(),
+        candidate_binary: args.opt("candidate_bin").to_string(),
     };
     let report = crate::rsi_reverify::reverify(
         Path::new(&dir),
@@ -3767,6 +3783,146 @@ pub fn cmd_queue_run(args: &Args) -> Result<i32> {
     crate::place_slots::run_command(&project.root, &label, &command)
 }
 
+/// The checkout `gc` is standing in: the project's root when there is one, else the repository the
+/// current directory belongs to.
+///
+/// Not the project alone. `gc` runs, and reclaims leases, outside an adopted project — the whole
+/// golden corpus is such a world, and the first draft of this survey was silent there because it
+/// asked for a `Project` and got `None`. A checkout nobody has run `harness init` in still collects
+/// worktrees, and is still the checkout whose worktrees the engineer wants named.
+fn standing_checkout(project: Option<&Project>) -> Option<PathBuf> {
+    match project {
+        Some(project) => Some(project.root.clone()),
+        None => util::git_toplevel(&std::env::current_dir().ok()?),
+    }
+}
+
+/// A worktree of this checkout's repository that no lease covers.
+struct Unleased {
+    /// The path as git records it: the word `git worktree remove` takes.
+    shown: String,
+    /// What it occupies, or `None` when the directory is no longer there.
+    size: Option<u64>,
+    /// Why git says the record is stale, when it says so.
+    prunable: String,
+    /// Why somebody locked it, when they did; `locked` alone when they gave no reason.
+    locked: Option<String>,
+}
+
+/// The worktrees of this checkout's repository that no lease covers.
+///
+/// `gc` reclaims three books — leases, expired evidence, stale session records — and knew of
+/// nothing outside them. A worktree an engineer or an agent tool made by hand is in none of them,
+/// so `gc` printed "Nothing to reclaim" beside two prunable worktrees in one session and fifteen,
+/// six gigabytes, in another. #558 made `gc` say which books it reads; saying it does not make the
+/// worktrees visible. git keeps a book of its own, and that one `gc` can read.
+///
+/// Reading is the whole of it. `gc` removes a worktree only through a lease, where the session is
+/// known to have made it and `release_worktree` has shown nothing uncommitted would go with it. A
+/// worktree nobody registered carries neither proof: it may be another session's checkout, or the
+/// one somebody is working in right now. The brief's "register only on proof" is why `gc` names
+/// these and stops there — a sweeper that guessed would eventually take the wrong one, and that
+/// costs more than every worktree it would ever collect.
+///
+/// Whether the directory is gone is read from the filesystem, not from git's `prunable` line,
+/// which older gits do not print; the line is used for its reason when git offers one.
+fn unleased_worktrees(root: &Path) -> Vec<Unleased> {
+    let (code, listing, _) = util::git(root, &["worktree", "list", "--porcelain"]);
+    if code != 0 {
+        return Vec::new();
+    }
+    let held: Vec<PathBuf> = leases::all_leases(None, "")
+        .unwrap_or_default()
+        .iter()
+        .filter(|lease| matches!(lease.kind.as_str(), "worktree" | "path"))
+        .map(|lease| util::realpath(Path::new(&lease.reference)))
+        .collect();
+    let here = util::realpath(root);
+    let mut records: Vec<(String, Vec<String>)> = Vec::new();
+    for line in listing.lines() {
+        match line.strip_prefix("worktree ") {
+            Some(path) => records.push((path.to_string(), Vec::new())),
+            None if line.trim().is_empty() => {}
+            None => {
+                if let Some(last) = records.last_mut() {
+                    last.1.push(line.to_string());
+                }
+            }
+        }
+    }
+    let mut found = Vec::new();
+    // git prints the main worktree first: that is the repository, not something left behind.
+    for (shown, flags) in records.into_iter().skip(1) {
+        let path = PathBuf::from(&shown);
+        let real = util::realpath(&path);
+        if real == here || held.contains(&real) {
+            continue;
+        }
+        let gone = !path.is_dir();
+        found.push(Unleased {
+            size: if gone { None } else { Some(util::dir_size(&path)) },
+            // The common case says so in harness's own words. git's `prunable` reason is taken only
+            // for a record it calls stale while the directory is still there, which is rare and has
+            // no other explanation to give; its wording is git's, and changes between gits.
+            prunable: if gone {
+                "its directory is gone".to_string()
+            } else {
+                flags
+                    .iter()
+                    .find_map(|flag| flag.strip_prefix("prunable "))
+                    .unwrap_or_default()
+                    .to_string()
+            },
+            locked: flags.iter().find_map(|flag| match flag.as_str() {
+                "locked" => Some(String::new()),
+                rest => rest.strip_prefix("locked ").map(str::to_string),
+            }),
+            shown,
+        });
+    }
+    found
+}
+
+/// Name them, and say plainly that naming is all `gc` does with them.
+fn say_unleased(found: &[Unleased]) {
+    if found.is_empty() {
+        return;
+    }
+    let total: u64 = found.iter().filter_map(|tree| tree.size).sum();
+    say(&format!(
+        "{} {} of this repository {} outside every lease{}. gc does not touch {}:",
+        found.len(),
+        if found.len() == 1 { "worktree" } else { "worktrees" },
+        if found.len() == 1 { "is" } else { "are" },
+        // A stale record holds nothing; a "0 B" on the headline would read as a measurement.
+        if total == 0 {
+            String::new()
+        } else {
+            format!(", {}", util::human_size(total))
+        },
+        if found.len() == 1 { "it" } else { "them" },
+    ));
+    for tree in found {
+        let mut notes = Vec::new();
+        if let Some(size) = tree.size {
+            notes.push(util::human_size(size));
+        }
+        if !tree.prunable.is_empty() {
+            notes.push(format!(
+                "{}, so `git worktree prune` clears the record",
+                tree.prunable
+            ));
+        }
+        match tree.locked.as_deref() {
+            Some("") => notes.push("locked".to_string()),
+            Some(reason) => notes.push(format!("locked: {reason}")),
+            None => {}
+        }
+        say(&format!("  {} ({})", tree.shown, notes.join("; ")));
+    }
+    say("Hold one with `harness lease add worktree <path>`, or remove it yourself with `git worktree remove <path>`.");
+}
+
 pub fn cmd_gc(args: &Args) -> Result<i32> {
     if args.flag("auto") {
         if args.flag("dry_run") || args.flag("release_all") || !args.opt("task").is_empty() {
@@ -3798,8 +3954,27 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         Some(project) if task.is_empty() => stale_sessions(project),
         _ => Vec::new(),
     };
+    // The survey is about the checkout gc stands in, which `--all` widens the leases of but does
+    // not move. `--task` narrows what is reclaimed, not what the repository holds.
+    let elsewhere = if args.flag("all") { maybe_project() } else { None };
+    let unleased = match standing_checkout(project.as_ref().or(elsewhere.as_ref())) {
+        Some(root) => unleased_worktrees(&root),
+        None => Vec::new(),
+    };
     if due.is_empty() && expired.is_empty() && sessions.is_empty() {
-        say("Nothing to reclaim.");
+        // Say what was looked at, not that the machine is clean. `gc` reclaims leases, evidence and
+        // session records, and nothing else: a temp tree or a process nobody registered is invisible
+        // to it. A bare "Nothing to reclaim." was read by an engineer as a statement about the
+        // machine, and they left prunable worktrees behind believing the opposite. Worktrees it now
+        // reads from git and names below, without touching them; the rest it still cannot see.
+        say("Nothing to reclaim: no lease is due, no evidence has expired, no session is stale.");
+        if unleased.is_empty() {
+            say("That is what gc reclaims, and this repository's worktree list holds nothing outside a lease either.");
+        } else {
+            say("That is what gc reclaims.");
+        }
+        say("A process, a container or a scratch tree nobody registered it still cannot see.");
+        say_unleased(&unleased);
         return Ok(EXIT_OK);
     }
     let mut freed = 0u64;
@@ -3864,9 +4039,12 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
                 ("freed", json!(freed)),
                 ("leases", json!(due.len())),
                 ("failures", json!(failures)),
+                ("unleased_worktrees", json!(unleased.len())),
             ],
         );
     }
+    // Last, so that what gc did and what it only looked at are never read as one list.
+    say_unleased(&unleased);
     Ok(if failures != 0 { EXIT_ERROR } else { EXIT_OK })
 }
 
@@ -5353,8 +5531,66 @@ mod command_tests {
         assert_eq!(status(), "fail", "one held on purpose does");
     }
 
+    /// The capability gap #558 only described in words: `gc` knows leases, evidence and sessions,
+    /// so a worktree nobody leased was invisible to it. Two sessions left prunable worktrees and a
+    /// third left fifteen of them, 6 GB, and `gc` printed "Nothing to reclaim" at all three.
+    ///
+    /// `gc` now reads the checkout's own worktree list and names what no lease covers. It names
+    /// them; it does not remove them, because a worktree it did not register may be somebody
+    /// else's work in progress — the brief's "register only on proof" cuts both ways.
     #[test]
-    fn gc_keeps_evidence_for_ninety_days_whatever_the_configuration_says() {
+    fn gc_names_the_worktrees_of_this_checkout_that_no_lease_covers_and_removes_none() {
+        let mut sandbox = Sandbox::new("gates-gc-unleased-");
+        let project = sandbox.project();
+        // What a session leaves behind: a worktree nobody registered.
+        let forgotten = sandbox.sibling_worktree("forgotten");
+        // One held on purpose. A registered worktree is accounted for and must not be named again.
+        let held = sandbox.sibling_worktree("held");
+        leases::add(Some(&project), "worktree", held.to_str().unwrap(), "30d", "", "", "").unwrap();
+        // One whose directory is gone and whose record git still keeps: `git worktree prune`.
+        let stale = sandbox.sibling_worktree("stale");
+        // The path each one goes by in git's own book, which is the path `gc` prints and the one
+        // `git worktree remove` takes. Asked of git rather than built here: on macOS the scratch
+        // tree sits under a symlinked `/var`, so git's path and its resolved form differ, and a
+        // test that asserted the resolved one would fail there on a product that works.
+        let listed = |name: &str| -> String {
+            let (code, out, _) = util::git(&project.root, &["worktree", "list", "--porcelain"]);
+            assert_eq!(code, 0, "git would not list the worktrees");
+            out.lines()
+                .filter_map(|line| line.strip_prefix("worktree "))
+                .find(|path| Path::new(path).file_name().is_some_and(|last| last == name))
+                .unwrap_or_else(|| panic!("git does not list a worktree {name}:\n{out}"))
+                .to_string()
+        };
+        let (shown_forgotten, shown_held, shown_stale) =
+            (listed("forgotten"), listed("held"), listed("stale"));
+        fs::remove_dir_all(&stale).unwrap();
+
+        let out = sandbox.ok("gc", &["gc"]).out;
+        assert!(
+            out.contains(&shown_forgotten),
+            "gc did not name the worktree no lease covers:\n{out}"
+        );
+        assert!(
+            out.contains(&shown_stale) && out.contains("git worktree prune"),
+            "gc did not name the record whose directory is gone, or how to clear it:\n{out}"
+        );
+        assert!(
+            !out.contains(&shown_held),
+            "gc named a worktree that is under a lease as unaccounted for:\n{out}"
+        );
+        assert!(
+            forgotten.is_dir(),
+            "gc removed a worktree it does not hold: it may be somebody else's work"
+        );
+        assert!(
+            leases::all_leases(None, "").unwrap().len() == 1,
+            "gc invented a lease for what it only looked at"
+        );
+    }
+
+    #[test]
+    fn gc_keeps_evidence_for_hundred_days_whatever_the_configuration_says() {
         let mut sandbox = Sandbox::new("gates-gc-floor-");
         config::set_value(
             &paths::engineer_config(),
@@ -5370,21 +5606,49 @@ mod command_tests {
             .and_then(|entry| entry.get("id").and_then(Value::as_str))
             .unwrap()
             .to_string();
-        sandbox.at("2026-03-25T00:00:00Z"); // 83 days later
+        sandbox.at("2026-04-05T00:00:00Z"); // 94 days later: inside the 100-day floor
         sandbox
             .ok("gc", &["gc"])
             .says("Nothing to reclaim");
         assert!(
             evidence::locate(&sandbox.project(), &evidence_id).is_some(),
-            "83 days is inside the ninety-day floor"
+            "94 days is inside the hundred-day floor"
         );
-        sandbox.at("2026-04-05T00:00:00Z"); // 94 days later
+        sandbox.at("2026-04-20T00:00:00Z"); // 109 days later
         let outcome = sandbox.ok("gc", &["gc"]);
         assert!(
             evidence::locate(&sandbox.project(), &evidence_id).is_none(),
-            "94 days is past the floor"
+            "109 days is past the floor"
         );
         outcome.says("evidence");
+    }
+
+    #[test]
+    fn a_written_ninety_is_raised_to_one_hundred_on_load() {
+        let mut sandbox = Sandbox::new("gates-gc-raise-");
+        config::set_value(
+            &paths::engineer_config(),
+            "retention",
+            "evidence_days",
+            &json!(90),
+        )
+        .unwrap();
+        config::forget();
+        sandbox.at("2026-01-01T00:00:00Z");
+        sandbox.ok("verify", &["verify"]).says("PASS");
+        let evidence_id = evidence::entries(&sandbox.project(), 0, "")
+            .last()
+            .and_then(|entry| entry.get("id").and_then(Value::as_str))
+            .unwrap()
+            .to_string();
+        // 95 days later: a written 90 would have deleted it; the raised floor keeps it.
+        sandbox.at("2026-04-06T00:00:00Z");
+        sandbox.ok("gc", &["gc"]).says("Nothing to reclaim");
+        assert!(evidence::locate(&sandbox.project(), &evidence_id).is_some());
+        // The file now states 100.
+        assert!(std::fs::read_to_string(paths::engineer_config())
+            .unwrap()
+            .contains("evidence_days = 100"));
     }
 
     #[test]
@@ -5860,6 +6124,71 @@ mod command_tests {
             main_card["binding"],
             util::digest(&main_card["action"].to_string(), 64)
         );
+    }
+
+    #[test]
+    fn a_question_from_several_checkouts_is_shown_once_and_answered_once() {
+        let mut s = Sandbox::new("same-question-");
+        let gate = |root: &Path, verify: &str| {
+            fs::create_dir_all(root.join(".harness")).unwrap();
+            let text = format!("[project]\nid = \"demo\"\n\n[gates]\nverify = \"{verify}\"\n");
+            fs::write(root.join(".harness/project.toml"), text).unwrap();
+            crate::contract::review(&Project::new(root), "", "").unwrap()["request"].as_str().unwrap().to_string()
+        };
+        let mut roots = vec![s.repo.clone()];
+        for name in ["second", "third"] {
+            let root = s.repo.parent().unwrap().join(name);
+            testutil::git(&s.repo, &["git", "worktree", "add", "-q", root.to_str().unwrap(), "-b", name]);
+            roots.push(root);
+        }
+        for root in &roots {
+            gate(root, "make test");
+        }
+        let mut asked = vec![gate(&roots[0], "true"), gate(&roots[1], "true")];
+        let early = snapshot::board().unwrap()["requests"][0].clone();
+        asked.push(gate(&roots[2], "true"));
+        let once = "; asked by 3 checkouts, one answer settles it";
+        let reach = "only this change to the contract, in every checkout that waits with this question";
+
+        // One request is shown with every word it asks, and with what a yes reaches.
+        s.run("auth show", &[&asked[0]], &[])
+            .ends_with("auth show", auth::EXIT_ASK)
+            .says("Weaken the project contract in .harness/project.toml: verification gate `make test` -> `true` (R-")
+            .says("one answer settles it for every checkout that waits with this same question");
+        let list = s.run("auth list", &[], &[]);
+        assert_eq!(list.out.matches("R-").count(), 1, "{}", list.out);
+        assert!(list.out.contains(&format!("covers {reach}{once}")), "{}", list.out);
+        let every = s.run("auth list", &["--all"], &[]);
+        assert!(asked.iter().all(|id| every.out.contains(id)) && !every.out.contains(once), "{}", every.out);
+        let project = s.project();
+        let brief = crate::brief::session_brief(&project, "startup").unwrap();
+        assert!(brief.contains(&format!("({}) [owner-decision{once}]", asked[0])), "{brief}");
+        assert!(!brief.contains(&asked[1]), "{brief}");
+        let line = crate::brief::prompt_line(&project, None, &[], false, "").unwrap();
+        assert!(line.contains(once) && !line.contains(&asked[1]), "{line}");
+        // The panel takes this project's questions from the board's to say how many wait elsewhere.
+        let listed = |s: &mut Sandbox, args: &[&str]| -> Vec<Value> {
+            let out = s.run("auth list", args, &[]).out;
+            serde_json::from_str::<Value>(&out).unwrap()["requests"].as_array().unwrap().clone()
+        };
+        let cards = snapshot::board().unwrap()["requests"].as_array().unwrap().clone();
+        assert_eq!((cards.len(), cards[0]["also"].as_array().unwrap().len()), (1, 2));
+        assert_eq!(listed(&mut s, &["--json"]), cards);
+        assert_eq!(listed(&mut s, &["--all", "--json"]).len(), 3);
+
+        // A screen that was read when two asked still counts: a third with the same question is no news.
+        let (digest, desk) = (early["digest"].as_str().unwrap(), [("HARNESS_HUMAN_CHANNEL", "desktop")]);
+        assert!(early["reason"].as_str().unwrap().contains("one answer settles it for every checkout that waits"));
+        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["test", "desktop"])).unwrap();
+        s.run("auth approve", &[&asked[0], "--once", "--shown", digest], &desk)
+            .ends_with("auth approve", EXIT_OK)
+            .says(&format!("It covers {reach} (scope contract#"))
+            .says("The same question from 2 other checkouts is settled with it.");
+        assert!(auth::pending(None).unwrap().is_empty());
+        for (root, id) in roots.iter().zip(&asked) {
+            assert_eq!(gate(root, "true"), "", "nothing is open any more");
+            assert_eq!(auth::get_request(id).unwrap()["state"], "used");
+        }
     }
 
     #[test]

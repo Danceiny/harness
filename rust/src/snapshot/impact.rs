@@ -41,15 +41,23 @@ pub fn report(days: i64, include_usage: bool) -> Result<Value> {
         daily.insert(date.format("%Y-%m-%d").to_string(), Counts::default());
     }
     for event in journal::all() {
-        let Ok(at) = util::parse_iso(event["ts"].as_str().unwrap_or_default()) else { continue };
-        if at < since || at > now { continue }
-        if let Some(id) = event["project"].as_str().filter(|id| {
-            !id.is_empty() && *id != "." && *id != ".." && !id.contains(['/', '\\'])
-        }) {
+        let Ok(at) = util::parse_iso(event["ts"].as_str().unwrap_or_default()) else {
+            continue;
+        };
+        if at < since || at > now {
+            continue;
+        }
+        if let Some(id) = event["project"]
+            .as_str()
+            .filter(|id| !id.is_empty() && *id != "." && *id != ".." && !id.contains(['/', '\\']))
+        {
             projects.insert(id.to_string());
         }
         total.add(&event);
-        daily.entry(at.format("%Y-%m-%d").to_string()).or_default().add(&event);
+        daily
+            .entry(at.format("%Y-%m-%d").to_string())
+            .or_default()
+            .add(&event);
     }
     let mut result = json!({"schema":"harness.impact/v1", "at":util::iso(now),
         "days":days, "counts":total, "daily":daily});
@@ -82,10 +90,26 @@ mod tests {
     #[test]
     fn only_standing_grant_hits_avoid_an_approval() {
         let mut counts = Counts::default();
-        for kind in ["auth.auto", "auth.use", "auth.request", "auth.approve", "auth.denied",
-                     "auth.deny", "auth.withdraw", "auth.promote"] {
+        for kind in [
+            "auth.auto",
+            "auth.use",
+            "auth.request",
+            "auth.approve",
+            "auth.denied",
+            "auth.deny",
+            "auth.withdraw",
+            "auth.promote",
+        ] {
             counts.add(&json!({"kind":kind, "what":"test一下"}));
         }
-        assert_eq!((counts.automatic, counts.requests, counts.decisions, counts.prompt_estimate), (1,1,2,3));
+        assert_eq!(
+            (
+                counts.automatic,
+                counts.requests,
+                counts.decisions,
+                counts.prompt_estimate
+            ),
+            (1, 1, 2, 3)
+        );
     }
 }

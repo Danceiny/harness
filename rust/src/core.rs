@@ -57,6 +57,8 @@ const LINE: usize = 200;
 pub struct Rule {
     /// Globs against a file's path from the root of the project whose contract this is.
     pub paths: Vec<String>,
+    /// Globs of paths that owe a call chain and no dependency question (`[core] chain`).
+    pub chain: Vec<String>,
     /// Each pattern, and what evaluates it. `None` when it does not compile, or sets a flag that ends before the
     /// pattern does and so may see less than it was written to see — and then every line
     /// counts, because a wire that cannot be evaluated must not wave a change on.
@@ -65,7 +67,7 @@ pub struct Rule {
 
 impl Rule {
     pub fn load(config: &CoreConfig) -> Rule {
-        Rule::from(&config.path, &config.dependency)
+        Rule::from(&config.path, &config.dependency, &config.chain)
     }
 
     /// The rule the gates use: what the contract says now, on top of everything the contract this
@@ -85,16 +87,16 @@ impl Rule {
                 })
                 .unwrap_or_default()
         };
-        Rule::from(&list("paths"), &list("patterns"))
+        Rule::from(&list("paths"), &list("patterns"), &list("chain"))
     }
 
-    fn from(paths: &[String], patterns: &[String]) -> Rule {
+    fn from(paths: &[String], patterns: &[String], chain: &[String]) -> Rule {
+        let globs = |globs: &[String]| -> Vec<String> {
+            globs.iter().map(|glob| glob.trim().to_string()).filter(|glob| !glob.is_empty()).collect()
+        };
         Rule {
-            paths: paths
-                .iter()
-                .map(|glob| glob.trim().to_string())
-                .filter(|glob| !glob.is_empty())
-                .collect(),
+            paths: globs(paths),
+            chain: globs(chain),
             dependencies: patterns
                 .iter()
                 .filter_map(|pattern| {
@@ -114,9 +116,16 @@ impl Rule {
         !self.paths.is_empty() && !self.dependencies.is_empty()
     }
 
-    /// Whether `file` — a path from the project's root — is under a core path.
+    /// Whether `file` — a path from the project's root — is under a core path: the paths whose
+    /// dependencies are the human's decision. `[core] chain` is deliberately not here, so a path
+    /// that owes only a chain never puts a dependency line to a person.
     pub fn is_core(&self, file: &str) -> bool {
         self.paths.iter().any(|glob| util::glob_match(file, glob))
+    }
+
+    /// Whether `file` is on a declared request path at all: a core path, or one of `[core] chain`.
+    pub fn is_request_path(&self, file: &str) -> bool {
+        self.is_core(file) || self.chain.iter().any(|glob| util::glob_match(file, glob))
     }
 
     /// The pattern that makes `line` a dependency of a core path, when one does.
@@ -514,8 +523,10 @@ pub fn unapproved(task: &Task) -> Result<Vec<Owed>, util::HarnessError> {
     Ok(out)
 }
 
-/// The code under a core path that the task changed, each file from the root of its project. Its tests
-/// and its prose are not on the path a request takes.
+/// The code on a declared request path that the task changed, each file from the root of its project:
+/// the `[core]` paths and the paths of `[core] chain`. Its tests and its prose are not on the path a
+/// request takes. This is what the call chain is owed for (M6); the dependency question (H7) reads
+/// `[core] path` alone.
 pub fn touched(task: &Task) -> Vec<String> {
     let mut out = Vec::new();
     for one in governed(task) {
@@ -526,7 +537,7 @@ pub fn touched(task: &Task) -> Vec<String> {
             files
                 .iter()
                 .map(|file| join(&one.prefix, file))
-                .filter(|file| one.rule.is_core(file))
+                .filter(|file| one.rule.is_request_path(file))
                 .filter(|file| !crate::loosened::is_test(file) && !crate::fundamentals::is_prose(file)),
         );
     }
@@ -545,15 +556,15 @@ struct Governed {
 fn governed(task: &Task) -> Vec<Governed> {
     let root = PathBuf::from(&task.root);
     let mut out = Vec::new();
-    for relative in tasks::repo_paths(&root) {
-        let repo = root.join(&relative);
+    for path in tasks::repo_paths(&root) {
+        let repo = root.join(&path);
         let Some(project) = crate::paths::find_project(Some(&repo)) else {
             continue;
         };
         // What the contract says now and what the accepted one still demands. A file that cannot be
         // read leaves the accepted rule in force; the stop's own reasons name the file.
         let rule = Rule::in_force(&crate::contract::in_force(&project));
-        if rule.paths.is_empty() {
+        if rule.paths.is_empty() && rule.chain.is_empty() {
             continue;
         }
         let prefix = project.relative(&repo);
@@ -564,12 +575,12 @@ fn governed(task: &Task) -> Vec<Governed> {
         let base = task
             .baselines
             .iter()
-            .find(|record| record.path == relative)
+            .find(|record| record.path == path)
             .map(|record| record.head.clone())
             .filter(|head| !head.is_empty())
             .or_else(|| {
                 // The root repository also remembers where the work started.
-                (relative.is_empty() && !task.base.is_empty()).then(|| task.base.clone())
+                (path.is_empty() && !task.base.is_empty()).then(|| task.base.clone())
             })
             .filter(|base| !base.is_empty())
             .map(|base| ancestor(&repo, &base))
@@ -582,7 +593,7 @@ fn governed(task: &Task) -> Vec<Governed> {
 /// The commit the change is read from: where `base` and the branch last agreed, so a rebase onto
 /// new work does not make that work look like this task's.
 pub(crate) fn ancestor(repo: &Path, base: &str) -> String {
-    let (code, out, _) = util::git(repo, &["merge-base", base, "HEAD"]);
+    let (code, out, _) = util::git_ask(repo, &["merge-base", base, "HEAD"]);
     if code == 0 && !out.is_empty() {
         out
     } else {
@@ -598,34 +609,18 @@ pub(crate) fn ancestor(repo: &Path, base: &str) -> String {
 /// is asked about nowhere.
 fn owed_in(repo: &Path, base: &str, rule: &Rule, prefix: &str) -> Vec<Change> {
     let mut files = changed_files(repo, base);
+    files.retain(|file| rule.is_core(&join(prefix, file)));
     files.sort();
     files.dedup();
+    // A file the change brought held nothing then; one it took away holds nothing now.
+    let mut held = if base.is_empty() { HashMap::new() } else { crate::loosened::all_held_at(repo, base, files.iter()) };
     let mut out = Vec::new();
     for file in files {
-        let full = join(prefix, &file);
-        if !rule.is_core(&full) {
-            continue;
-        }
-        // A file the change brought held nothing then; one it took away holds nothing now.
-        let before = if base.is_empty() {
-            String::new()
-        } else {
-            held_at(repo, base, &file)
-        };
+        let before = held.remove(&file).flatten().unwrap_or_default();
         let after = fs::read_to_string(repo.join(&file)).unwrap_or_default();
-        out.extend(held_lines(rule, &full, &before, &after));
+        out.extend(held_lines(rule, &join(prefix, &file), &before, &after));
     }
     out
-}
-
-/// A file as it stood at `base`; empty when it was not there, or is not text.
-fn held_at(repo: &Path, base: &str, file: &str) -> String {
-    let (code, out, _) = util::git(repo, &["show", &format!("{base}:{file}")]);
-    if code == 0 {
-        out
-    } else {
-        String::new()
-    }
 }
 
 /// The files the change touches since `base`, the working tree and what it brought included. An
@@ -638,7 +633,7 @@ fn changed_files(repo: &Path, base: &str) -> Vec<String> {
             .collect::<Vec<_>>()
     };
     let (code, untracked, _) =
-        util::git(repo, &["ls-files", "-z", "--others", "--exclude-standard"]);
+        util::git_ask(repo, &["ls-files", "-z", "--others", "--exclude-standard"]);
     let mut files = if code == 0 {
         split(&untracked)
     } else {
@@ -646,13 +641,13 @@ fn changed_files(repo: &Path, base: &str) -> Vec<String> {
     };
     if !base.is_empty() {
         let (code, tracked, _) =
-            util::git(repo, &["diff", "--name-only", "-z", "--no-renames", base]);
+            util::git_ask(repo, &["diff", "--name-only", "-z", "--no-renames", base]);
         if code == 0 {
             files.extend(split(&tracked));
             return files;
         }
     }
-    let (_, all, _) = util::git(repo, &["ls-files", "-z", "--cached"]);
+    let (_, all, _) = util::git_ask(repo, &["ls-files", "-z", "--cached"]);
     files.extend(split(&all));
     files
 }
@@ -1110,6 +1105,25 @@ mod tests {
     }
 
     const ORDER: &str = "package order\n\nfunc price() float64 {\n";
+
+    #[test]
+    fn a_long_change_of_a_core_path_starts_no_more_git_than_a_short_one() {
+        let shop = shop();
+        let starts = |files: usize| {
+            for at in 0..files {
+                fs::write(shop.repo.join(format!("src/order{at}.go")), format!("{ORDER}\treturn client.New(\"{at}\")\n}}\n")).unwrap();
+            }
+            let mut owed = 0;
+            let asked = testutil::asked_of_git(shop._home.env(), &shop.repo, || {
+                owed = unapproved(&shop.task).unwrap().iter().map(|owed| owed.changes.len()).sum();
+            });
+            assert_eq!(owed, files);
+            asked.len()
+        };
+        let short = starts(1);
+        assert!(short > 0);
+        assert_eq!(starts(9), short);
+    }
 
     #[test]
     fn what_a_shell_wrote_is_judged_at_the_stop_until_the_human_says_yes() {

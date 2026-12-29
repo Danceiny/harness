@@ -64,7 +64,6 @@ rust/src/correct.rs
 rust/src/data.rs
 rust/src/debt.rs
 rust/src/decisions.rs
-rust/src/doctor.rs
 rust/src/economics.rs
 rust/src/economics/ledger.rs
 rust/src/economics/ledger/tests.rs
@@ -86,12 +85,10 @@ rust/src/hooks.rs
 rust/src/hypotheses.rs
 rust/src/inbox.rs
 rust/src/intake.rs
-rust/src/integrations.rs
 rust/src/interrogate.rs
 rust/src/journal.rs
 rust/src/judge/answers.rs
 rust/src/judge/calls.rs
-rust/src/judge/facts.rs
 rust/src/judge/mod.rs
 rust/src/lanes.rs
 rust/src/layerfs.rs
@@ -161,11 +158,9 @@ rust/tests/architecture.rs
 rust/tests/att_01.rs
 rust/tests/att_02.rs
 rust/tests/bets.rs
-rust/tests/changelog.rs
 rust/tests/child_stdin.rs
 rust/tests/comments.rs
 rust/tests/debt.rs
-rust/tests/docs.rs
 rust/tests/eco_02.rs
 rust/tests/estimate.rs
 rust/tests/exchange.rs
@@ -210,7 +205,6 @@ rust/tests/sell07.rs
 rust/tests/sell08.rs
 rust/tests/share.rs
 rust/tests/snapshot.rs
-rust/tests/support/mod.rs
 rust/tests/takeover.rs
 rust/tests/taste.rs
 rust/tests/testbed_compose.rs

@@ -30,7 +30,7 @@
   Partition 3 — two homes only
   ┌─────────────────────────┐     ┌──────────────────────────┐
   │ Danceiny/harness (通用)  │     │ org pack git @ rev (组织) │
-  │ embed + templates       │     │ pack sync → ~/.harness/…  │
+  │ embed + templates       │     │ harness packs sync → …    │
   └───────────┬─────────────┘     └────────────┬─────────────┘
               └──────── brief: harness data ────┴─ org ids ──► site
 ```
@@ -58,12 +58,27 @@ rust/data/
 |---------|-----------|
 | **固定（Pin）** | `project.toml` 的 `[packs] remote` + `rev` |
 | **物化（Materialize）** | `~/.harness/packs/org/<project-id>/<rev>/`（检出缓存） |
-| **同步（Sync）** | pack sync 命令计划在 0.5；在那之前手动检出组织 pack |
+| **同步（Sync）** | `harness packs sync` —— 按 `[packs] remote` 与 `[packs] rev` 取到 `~/.harness/packs/org/<project-id>/<rev>/`，只读、不含 `.git`；离线或远程不可达时用已有副本并说明；同步失败不影响任务继续 |
 | **索引（Index）** | 组织远程里的 `manifest.toml` |
-| **查看（Inspect）** | pack 根目录的 manifest：`manifest.toml` 列出每个 pack 的 id、kind、scope 和 path |
-| **创建（Create）** | `harness template pack-repo`（以及 domain 和 stack 模板），手工填写；creator 命令计划在 0.5 |
+| **查看（Inspect）** | `harness packs list` 与 `harness packs show <name>`；pack 根目录的 `manifest.toml` 列出每个 pack 的 id、kind、scope 和 path |
+| **创建（Create）** | `harness packs new <name>` —— 从随附的 domain / stack 模板生成最小 pack，并用 `harness packs check` 检查；仓库模板（`harness template pack-repo`）仍可用于手工起步 |
 | **演化（Evolve）** | `evolve keep --kind …` → **组织 pack** 工作树（不是 harness 仓库） |
-| **健康（Health）** | `harness doctor`——pin 可解析、manifest 合法 |
+| **健康（Health）** | `harness packs check [<dir>]` 与 `harness doctor`——固定版本的副本已同步、manifest 合法、声明的 id 能解析 |
+
+### 组织 pack 命令
+
+| 命令 | 做什么 |
+|---|---|
+| `harness packs sync` | 按 `[packs] remote` 与 `[packs] rev` 把组织 pack 取到工程师主目录（`packs/org/<project-id>/<rev>/`），去掉 `.git`，把整棵树设为只读。`--offline` 用已有副本并说明；`--rev` / `--remote` 可一次性取另一个版本。pack 根目录的 `tools.toml` 是组织的操作（[H1](requirements/H1-operations-catalogue.zh-CN.md)）：同步固定版本后，它给契约加的要求生效，删掉的要求等人决定。 |
+| `harness packs list` | 列出固定版本副本里的每个 pack（id、kind、scope、path、extends），并标出本项目声明的 id。 |
+| `harness packs show <name>` | 一个 pack 的正文与 bindings；不带名字时显示 manifest。 |
+| `harness packs check <dir>` | 检查 `manifest.toml` 与每个正文：编号唯一、类型、范围和路径与内容一致、front matter 一致、bindings 形态、没有孤儿目录、**不携带授权表或授权文件**（只允许 `[org]`、`[[pack]]` 和五个正文键）。 |
+| `harness packs new <name>` | 从随附模板创建最小 pack（或向已有组织 pack 追加一个），并用同一套检查验证结果。 |
+
+简报只加载项目在 `[domains].ids` 和 `[stacks].ids` 里声明的 pack（custom domain 还会带上它
+`extends` 的 shared domain），作为可选的 `Org pack <id> [kind]: ...` 行放在 `[brief] max_chars`
+预算内。未同步的固定版本或无效的 manifest 不加载任何内容，只加一行说明；组织 pack 永远不能放宽
+授权——它不声明规则、工具或授权，固定版本副本缺失或无效时 `harness doctor` 报失败。
 
 产品仓库只声明 id——永远不要把 pack 树 vendor 进 `docs/`：
 

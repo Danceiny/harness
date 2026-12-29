@@ -679,45 +679,127 @@ pub const OWNER_MAP: &str = "## Owner map";
 /// The columns of an owner map.
 const OWNER_MAP_CELLS: [&str; 5] = ["behavior", "owner", "consumers", "decider", "evidence"];
 
-/// The rows of a handoff's owner map, or `None` when the handoff has no such section. Only a table is a map.
-fn owner_map(task: &Task) -> Option<Vec<Vec<String>>> {
+/// One data row of a handoff's owner map: its row number in the table (1 is the first row after
+/// the header and separator, the same row a person counts) and its cells as written.
+struct OwnerMapRow {
+    row: usize,
+    cells: Vec<String>,
+}
+
+/// The rows of a handoff's owner map, or `None` when the handoff has no such section. Only a
+/// table is a map: a bullet list or prose under the heading is not read, even though a list
+/// might name the owners — every cell is what the map is for.
+fn owner_map(task: &Task) -> Option<Vec<OwnerMapRow>> {
     let text = fs::read_to_string(path_for(task)).ok()?;
     let body = &text[heading_at(&text, OWNER_MAP)? + OWNER_MAP.len()..];
-    let mut rows = Vec::new();
+    let mut rows: Vec<OwnerMapRow> = Vec::new();
     for line in body.lines().take_while(|line| !line.starts_with("## ")).map(str::trim) {
+        // A line without a pipe is prose under the heading, not a row.
+        if !line.contains('|') {
+            continue;
+        }
         let inner = line.strip_prefix('|').unwrap_or(line);
         let inner = inner.strip_suffix('|').unwrap_or(inner);
         let cells: Vec<String> = inner.split('|').map(|cell| cell.trim().to_string()).collect();
-        let rule = cells.iter().all(|cell| cell.chars().all(|c| matches!(c, '-' | ':')));
-        if cells.len() < 2 || rule || cells[1].is_empty() || cells[1].eq_ignore_ascii_case("owner") {
+        let rule = cells.iter().any(|cell| !cell.is_empty())
+            && cells.iter().all(|cell| cell.chars().all(|c| matches!(c, '-' | ':')));
+        // The header names its second column `owner`, and the separator is dashes and colons.
+        // A line that starts with a pipe is a row however many cells it has; a line that does
+        // not is a row only when it has the two cells a row needs (so prose with one `|` is not).
+        if rule || cells.get(1).is_some_and(|cell| cell.eq_ignore_ascii_case("owner")) {
             continue;
         }
-        rows.push(cells);
+        if !line.starts_with('|') && cells.len() < 2 {
+            continue;
+        }
+        rows.push(OwnerMapRow { row: rows.len() + 1, cells });
     }
     Some(rows)
 }
 
 /// The owners a handoff's owner map names, or `None` when the handoff has no such section.
+/// Rows whose owner cell is blank name nobody (their blank is reported by [`owner_map_gaps`]).
 pub fn owner_map_names(task: &Task) -> Option<Vec<String>> {
-    Some(owner_map(task)?.into_iter().map(|mut row| row.swap_remove(1)).collect())
+    Some(
+        owner_map(task)?
+            .into_iter()
+            .filter_map(|row| row.cells.get(1).cloned())
+            .filter(|owner| !owner.is_empty())
+            .collect(),
+    )
 }
 
-/// The rows of the owner map that say too little: the owner, and the cells left open.
-pub fn owner_map_gaps(task: &Task) -> Vec<(String, Vec<&'static str>)> {
-    let open = |cell: &str| {
-        let bare = cell.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
-        matches!(bare.as_str(), "" | "unknown" | "tbd" | "todo" | "未知" | "待定")
-    };
-    let gaps = |row: &Vec<String>| {
-        OWNER_MAP_CELLS
+/// One row of a handoff's owner map that says too little: where it is (the table row, counting
+/// from 1 after the header, and the owner it names — empty when the owner cell is blank) and the
+/// columns left open.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OwnerMapGap {
+    pub row: usize,
+    pub owner: String,
+    pub cells: Vec<&'static str>,
+}
+
+impl OwnerMapGap {
+    /// The owner this row names, or the plain words for a row that leaves its owner cell open.
+    pub fn who(&self) -> String {
+        if self.owner.is_empty() {
+            "a row with no owner".to_string()
+        } else {
+            self.owner.clone()
+        }
+    }
+}
+
+/// A cell that says nothing: blank or punctuation only, or a placeholder word (`unknown`, `tbd`,
+/// `todo`, `未知`, `待定`) on its own or followed only by punctuation. A placeholder followed by
+/// how to find out — `unknown: ask finance`, `未知：问财务` — says enough and is not open.
+fn open_cell(cell: &str) -> bool {
+    let trimmed = cell.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let bare = trimmed.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    if matches!(bare.as_str(), "" | "unknown" | "tbd" | "todo" | "未知" | "待定") {
+        return true;
+    }
+    let lower = trimmed.to_lowercase();
+    for marker in ["unknown", "tbd", "todo", "未知", "待定"] {
+        let Some(rest) = lower.strip_prefix(marker) else {
+            continue;
+        };
+        // A word that merely begins with the marker (`unknowns`) is not a placeholder with an
+        // explanation after it; it says no more than the bare placeholder.
+        let separated = rest.starts_with(char::is_whitespace)
+            || rest.starts_with([':', '：', '-', '—', '(', '（', '[']);
+        if !separated {
+            return true;
+        }
+        let explained = rest.trim_start().trim_start_matches([':', '：', '-', '—', '(', '（', '[']);
+        return explained.trim_matches(|c: char| !c.is_alphanumeric()).is_empty();
+    }
+    false
+}
+
+/// The rows of the owner map that say too little: where each is, and the cells left open. Every
+/// row is checked — a row with no owner is no less a row than one with an owner.
+pub fn owner_map_gaps(task: &Task) -> Vec<OwnerMapGap> {
+    let mut gaps = Vec::new();
+    for row in owner_map(task).unwrap_or_default() {
+        let open: Vec<&'static str> = OWNER_MAP_CELLS
             .iter()
             .enumerate()
-            .filter(|(at, _)| row.get(*at).is_none_or(|cell| open(cell)))
+            .filter(|(at, _)| row.cells.get(*at).is_none_or(|cell| open_cell(cell)))
             .map(|(_, name)| *name)
-            .collect::<Vec<_>>()
-    };
-    let rows = owner_map(task).unwrap_or_default();
-    rows.iter().map(|row| (row[1].clone(), gaps(row))).filter(|(_, cells)| !cells.is_empty()).collect()
+            .collect();
+        if !open.is_empty() {
+            gaps.push(OwnerMapGap {
+                row: row.row,
+                owner: row.cells.get(1).cloned().unwrap_or_default(),
+                cells: open,
+            });
+        }
+    }
+    gaps
 }
 
 /// The prose under one `##` heading until the next heading (or end of file).
@@ -1134,6 +1216,22 @@ pub fn put_down_problems(root: &Path, task: &Task) -> Vec<String> {
     )]
 }
 
+/// What a handoff must answer when the work is left for someone else — a task paused or blocked, not
+/// done: the step the next agent takes first. Empty when there is one, or when there is no handoff at
+/// all (`check` says that).
+pub fn missing_next_step(task: &Task) -> Option<String> {
+    let path = path_for(task);
+    let text = std::fs::read_to_string(&path).ok()?;
+    if !next_step_text(&text).is_empty() {
+        return None;
+    }
+    Some(format!(
+        "the handoff names no next step for whoever takes the task up: run `harness checkpoint -m \"<state>\" \
+         --next \"<the first thing to do>\"` ({})",
+        home_relative(&path),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1375,6 +1473,52 @@ mod tests {
             "**Goal (## Owner map)**\n\n| retries | ghost | nobody | nobody | E-0 |\n\n**Goal**",
         );
         assert_eq!(owner_map_names(&world.task), None);
+    }
+
+    #[test]
+    fn every_open_owner_map_cell_is_named_with_its_row_and_a_bare_unknown_is_open() {
+        let world = World::new();
+        let map = |body: &str| {
+            let mut text = world.text();
+            let at = text.find("\n## ").expect("a following section");
+            text.insert_str(at, &format!("\n{OWNER_MAP}\n\n{body}\n"));
+            fs::write(world.path(), text).unwrap();
+        };
+        map(
+            "| behavior | owner | consumers | decider | evidence |\n\
+             |---|---|---|---|---|\n\
+             | charge | payments | platform | lead | E-1 |\n\
+             | queue | platform | unknown | | E-2 |\n\
+             |  |  | payments | lead | E-3 |",
+        );
+        assert_eq!(
+            owner_map_gaps(&world.task),
+            vec![
+                OwnerMapGap { row: 2, owner: "platform".into(), cells: vec!["consumers", "decider"] },
+                OwnerMapGap { row: 3, owner: String::new(), cells: vec!["behavior", "owner"] },
+            ]
+        );
+        // Explained, an unknown fills the cell; a placeholder followed by nothing does not.
+        for (cell, open) in [
+            ("unknown: ask finance", false),
+            ("未知：问财务", false),
+            ("TBD - check the roster", false),
+            ("unknown:", true),
+            ("unknown", true),
+            ("unknowns", true),
+            ("-", true),
+            ("", true),
+        ] {
+            map(&format!(
+                "| behavior | owner | consumers | decider | evidence |\n|---|---|---|---|---|\n\
+                 | charge | payments | {cell} | lead | E-1 |\n| queue | platform | payments | lead | E-2 |"
+            ));
+            let gaps = owner_map_gaps(&world.task);
+            assert_eq!(gaps.len(), usize::from(open), "{cell:?}: {gaps:?}");
+            if open {
+                assert_eq!(gaps[0].cells, vec!["consumers"], "{cell:?}");
+            }
+        }
     }
 
     #[test]

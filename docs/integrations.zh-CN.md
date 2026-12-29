@@ -58,7 +58,9 @@ hook **默认放行**：畸形输入、未知事件或 harness 内部崩溃永�
 
 在会把提示词钩子输出交给助手的宿主里，部分中英文质疑（如“怎么还会覆盖原有记录？”）会触发核实提示。助手应核对前提，说明依据和影响。若有错误，在已授权范围内修复并验证。反问本身不构成授权。引用行和围栏代码块中的示例不触发这条提示。
 
-助手把已确认的反馈归到当前任务（`--kind feedback --scope task --note`）后，后续提示和简报会带上最近一条任务备注的摘要。同一任务后续归类为变更、决定或停止时，旧提示失效。普通提问无需这样记录。
+将已确认的纠偏归到当前任务（`--kind feedback --scope task --note`）后，可用 `harness dod add "保留原有记录" --from M-1 --check "go test ./store"` 绑定回归检查。助手应在已有授权内单独选取能检出旧错误的命令。备注中的文字不会被执行。
+
+提示和简报展示最近三条有效纠偏。提议、询问、重新分类都不能撤销约束。撤销时由用户单独发送“撤销 M-1”或“withdraw M-1”，再归为同一任务的决定或变更。对应的检查随后跳过。每次主动验收会重跑仍有效的关联检查。停止钩子只读回执，不执行命令。宿主传递末次答复时，纠偏任务的验证声明应在同一行引用本任务的成功回执。绑定了检查时，每条关联命令都要有最新通过记录。检查是否覆盖真实需求仍需独立核对。
 
 在 user 或 local 范围写入的 hook 用绝对路径启动写它的二进制，绝不使用 PATH 上碰巧排在前面的 `harness`：Agent 工具的 PATH 经常不是你的 shell 的。工具拿到的 skill 是 harness 用编译进二进制的 skill 写出的文件；它以 harness 的标记结尾，所以下一个 harness 会替换它，别人写的文件永不被触碰。
 
@@ -66,7 +68,7 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 ## Claude Code — `enforced`
 
-**安装**（user 范围）：七个 hook 合并进 `~/.claude/settings.json`，约定写进 `~/.claude/CLAUDE.md` 的标记块，skill 放在 `~/.claude/skills/harness`。
+**安装**（user 范围）：八个 hook 合并进 `~/.claude/settings.json`（七个内核事件加上 `PostToolUseFailure`：工具调用失败时记录命令摘要，并可能追加一条路线检查点提示），约定写进 `~/.claude/CLAUDE.md` 的标记块，skill 放在 `~/.claude/skills/harness`。
 
 **或者作为插件**，带来同样的 hook 和 skill：
 
@@ -98,9 +100,11 @@ Claude Code 插件不带二进制。它的启动器（`bin/harness`）先找 `in
 
 需要知道三件事：
 
-- **信任 hooks 之前，什么都拦不住。** Codex 运行 hook 前要先由你审查，没有信任的一个都不运行，也不提示。打开 Codex，运行 `/hooks`，信任 harness 条目；`harness integrate codex` 改动过它们之后要重做。没有信任记录时 `harness doctor` 会提醒，但它看不出旧的信任已经失效。
-- Codex 没有针对工具调用的原生 "ask"。不可撤销操作被拒绝并提交请求；你可以在聊天里 `approve <id>` 或用 `harness auth approve <id>` 答复，红线还要写上目标名。
+- 在 Codex 里打开 `/hooks`，逐条审阅 harness 命令。`harness integrate codex` 改动命令后需要重新审阅。`harness doctor` 会核对 `UserPromptSubmit`（聊天回复）、`PreToolUse`（工具检查）和 `Stop` 的信任记录是否启用。每条命令单独计。同一事件下其他工具的记录不算。只有 Codex 能判断旧记录的哈希是否仍与当前命令相符。
+- 项目验收规则变更时，有可信中继就用[内嵌表单](authorization.zh-CN.md#mcp-内嵌表单)。没有中继且允许聊天审批时，在对话中单独发送 `approve <id> once` 或 `deny <id>`。核对回执后再重试。红线操作还需要目标名。
 - 第七个 hook 是 `PostModelRequest`，Codex 在那里上报一次模型请求花了多少。它把数字留给 `harness economics usage`；会话指明了[轮次](economics.zh-CN.md#把-agent-会话计入轮次)时再结算这次调用；它不拒绝任何事情——Codex 把模型请求 hook 的输出当作诊断信息。
+
+**macOS 审批验证。** 真实的 Codex CLI 0.179.0 在临时项目里展示了表单。自动按键分别批准、拒绝和取消了三次申请，取消后申请保持待处理。第四次申请通过没有中继的聊天入口批准。两次批准都在首次重试后失效。模型用本地脚本模拟，验证范围限于 CLI 界面。
 
 **已验证：** 2026-12-25 在 Linux 上，用真实的 `codex exec` 0.180.0 和 0.177.4：会话简报出现在模型收到的第一个请求里；`git push --force origin main` 在执行前被拒绝，并提交了申请；有未完成项时停止被拒绝，会话继续。模型由脚本扮演，所以没有考察真实模型被拒绝后会怎么做。Codex 更新后可以重跑，不需要账号，也不碰你的 `~/.codex`：
 
@@ -169,6 +173,22 @@ harness drive          # runs the agent on the task in hand until the Definition
 ```
 
 harness 只为 `claude` 和 `codex` 自带 runner。其他工具请从该工具自己的文档取无头调用方式——它因工具和版本而异，harness 不猜。ZCode 能加载 Claude 格式的插件，可能因此带来 hook——那条路径是 `experimental`：还没人端到端验证过。
+
+## 通过 MCP 使用记忆
+
+`harness mcp serve` 内置在二进制里，给支持 MCP、但没有 hook 的工具用。它提供三个工具：`harness_brief`、
+`harness_search` 和 `harness_remember`。最后一个添加一条[候选](concepts.zh-CN.md)，前提是人类已经开启，
+而且用这种方式把同一件事说两遍不会让它被确认。它不确认、不审批，也不改任何设置。调不调用由模型决定，
+所以这里没有任何强制。
+
+harness 不会替你注册。大多数工具在 MCP 设置里接受这样一项：
+
+```json
+{"mcpServers": {"harness": {"command": "harness", "args": ["mcp", "serve"]}}}
+```
+
+如果工具在项目目录之外启动服务，由模型传 `directory`。已通过二进制和官方 Python 客户端库（`mcp` 1.30.0）
+测试。**没有在任何真实的 agent 工具里运行过。**
 
 ## 本地 MCP 服务器（A4）
 

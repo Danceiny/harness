@@ -76,7 +76,40 @@ clean and drifted.
 - Keep material measurements under `## Before / After` in the pull request body. Follow the
   [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and release notes.
   Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
-- `make verify` must pass; CI runs it on Linux, and runs the installer's tests.
+- `make verify` must pass. CI runs it on Linux for every commit, and on macOS for one at a time: on main only
+  the newest commit waits for the macOS runner, so on a day of many merges main can go hours with no
+  completed macOS answer. That lag is accepted — Apple Silicon runners are few. Measured on 2026-12-28:
+  of the last 100 completed CI runs on main, 46 were `cancelled`, 29 failed and 25 passed. Two things
+  follow. A `cancelled` macOS check is neither a
+  pass nor a red: it means nobody looked. And **read a pull request's completed checks before merging it**,
+  because a gate you ran on Linux cannot see a defect that only macOS has — on 2026-12-28 a path
+  comparison that macOS resolves two ways went in 369 seconds after its macOS check had finished red.
+- A pull request has a waiting place of its own; every commit on main shares one. So a pull request's
+  macOS answer arrives sooner and is the one to read before merging. It is not the only one there is:
+  measured on 2026-12-28, of the last fifteen commits on main seven had a completed green macOS check,
+  four were `cancelled`, one failed, one had no run and two were still going.
+- That last sentence replaced a wrong one, and the way it was wrong is worth more than the number. It
+  had said the last ten commits of main *finished none* — written from a reading taken while several of
+  those runs were still in flight. A count of what has finished at this moment is not a count of what
+  finishes. Say which you measured, and re-read before you write a number down as a property of the
+  system rather than a state of it.
+- Which is why you do not touch a pull request's head branch to "update" it. Pushing `main` into the head
+  makes a new commit, and GitHub starts a new run and cancels the one you were waiting for: the answer you
+  wanted arrives, if it arrives, on a head you are no longer merging. Merging needs nothing pushed — the
+  merge reads the pull request's own head — so push only when GitHub reports a conflict it cannot resolve.
+  This was learnt the second time: a macOS check read as complete and green, then `main` merged into the
+  branch, then merged at `mergeable_state: unstable`, which is GitHub saying a check has not finished.
+- On main, read the **jobs**, not the run. A displaced macOS job makes the whole run read `cancelled`
+  even when every Linux job passed: on 2026-12-28 four commits of main read `cancelled` with all five
+  Linux jobs green. The run's conclusion on main carries no information; the jobs do.
+- **`actor`, `merged_by` and the other account fields name a credential, not a person.** A session that
+  calls the GitHub API with the repository owner's credentials is recorded as the owner, so those fields
+  cannot tell a human who clicked from an agent that called. Do not read one as confirmation that a
+  person decided something, and do not write "the owner merged it" from a `merged_by`. Check what made
+  the change: your own call's return value, the timestamps, the commit it produced. Learnt twice on
+  2026-12-28, in two sessions hours apart -- the second read `merged_by: Danceiny` on a pull request the
+  first had merged by API, one second earlier, and recorded it as the owner's own act. The webhook marks
+  `actor` untrusted for the same reason.
 - Add a line under `[Unreleased]` in `CHANGELOG.md` and `CHANGELOG.zh-CN.md`.
 - Keep the version for small fixes. Each patch increment needs at least **10 distinct features or bug fixes**
   since that product's previous version change. Count the CLI and desktop separately. Count each outcome
@@ -94,12 +127,32 @@ clean and drifted.
   `[Unreleased]` list and put your own line back on top of it: keeping both sides of the conflict copies the
   released entries back under `[Unreleased]`, where they are a second time. Check where your own line ended
   up, too: the merge can put it *inside* the dated section, where it reads as something that version shipped.
-- Three checks hold that: `no_changelog_entry_is_listed_twice` (`rust/tests/docs.rs`) catches the same entry
-  twice in one section and a released entry copied back under `[Unreleased]`, both from the file alone; and
+  And check that it is still there at all: a resolution that takes one side whole drops the other side's
+  entries, and loses no other trace — nothing is listed twice, nothing sits where it should not, and if both
+  languages lose the same line the two files still agree with each other.
+- The same trap waits in any table a merge conflicts in. `docs/cli.md` has one row per command and
+  `docs/design-brief.md` one per requirement, with a count table summarising them: keeping both sides
+  copies a row both branches edited, and the counts then disagree with the rows they count. Resolve a
+  table row by row — keep the side that differs from the merge base, which is the side that changed it
+  — and let the counts follow the rows, not one branch's copy of them. Beware the mirror mistake: a
+  command legitimately appears in more than one table, so a repeated row is not by itself a duplicate.
+  `every_requirement_of_the_brief_has_a_page_that_agrees_with_it` (`rust/tests/docs.rs`) catches the
+  brief's, and prints both the counts and the rows, which is the fastest way to see what you did.
+- Four checks hold that: `no_changelog_entry_is_listed_twice` (`rust/tests/docs.rs`) catches the same entry
+  twice in one section and a released entry copied back under `[Unreleased]`, both from the file alone;
   `nothing_was_added_to_the_newest_release_after_it_was_dated` (`rust/tests/changelog.rs`) catches a line
-  merged into the newest dated section, by reading what that release commit wrote there. The last one needs
-  the repository's history and refuses to answer from a shallow clone. It re-checks only the newest dated
-  section, which is the one an open branch conflicts against.
+  merged into the newest dated section, by reading what that release commit wrote there; and
+  `nothing_a_merge_joined_is_lost_from_the_changelog` (`rust/tests/changelog.rs`) catches a line the merge
+  dropped, by reading what stood under `[Unreleased]` on each side of it. The last two need the repository's
+  history and refuse to answer from a shallow clone. Both read the commits this working tree is built on —
+  `HEAD`, and `MERGE_HEAD` while a merge is still being resolved — so you get the answer at the moment
+  described above, before the merge is committed.
+- The dropped-entry check knows an entry by the **bold title** the line opens with, and reports one only if
+  it was not already in the file at the merge base: an entry both sides had and the merge no longer has was
+  taken out by an edit somebody wrote, not lost by the resolution. So it cannot tell a *new* entry you drop
+  on purpose from one you drop by accident, and a reword during the resolution reads as a drop too. If that
+  is what you meant, commit the merge with the line in it and make the removal or the reword a commit of its
+  own on top, where it is a decision a reader can see.
 
 ## Adding an integration
 

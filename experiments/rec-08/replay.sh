@@ -24,7 +24,12 @@ grep -E "^(ok - |not ok - |skip - |rec08 tests: )" "$TESTS_OUT" || true
 TESTS_LINE="$(grep '^rec08 tests: ' "$TESTS_OUT" | tail -1 || true)"
 if [ -z "$TESTS_LINE" ] || ! printf '%s' "$TESTS_LINE" | grep -qE 'rec08 tests: ([0-9]+)/\1 passed'; then
   echo "rec08-replay-failed reason=tests" >&2
-  tail -40 "$TESTS_OUT" >&2 || true
+  # The whole file, not its tail. The summary above keeps only four line prefixes, so a failing
+  # case's traceback -- the lines printed right after its "not ok -" -- never reaches the log. A
+  # tail cannot stand in for it: a failure early in the run is further from the end than any fixed
+  # number of lines. Measured on 2026-12-28, in CI and again here: "not ok" at line 409, the
+  # summary at 453, and `tail -40` four lines short, so rec_08 went red with no reason anywhere.
+  cat "$TESTS_OUT" >&2 || true
   exit 1
 fi
 TESTS_COUNT="$(printf '%s' "$TESTS_LINE" | sed -E 's/.*rec08 tests: ([0-9]+)\/([0-9]+) passed.*/\1\/\2/')"

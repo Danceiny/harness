@@ -1,0 +1,336 @@
+{
+  "schema": "harness.comments.labelled/v1",
+  "description": "Labelled comment samples for `harness comments score`: restatement=true means a reader calls the comment a restatement of the code below it. 33 come from Python 3.12's standard library (textwrap, json, shutil); 23 are hand-written cases from M15 and #263.",
+  "samples": [
+    {
+      "path": "samples/textwrap.py",
+      "source": "# Hardcode the recognized whitespace characters to the US-ASCII\n# whitespace characters.  The main reason for doing this is that\n# some Unicode spaces (like \\u00a0) are non-breaking whitespaces.\n_whitespace = '\\t\\n\\x0b\\x0c\\r '\n",
+      "restatement": false,
+      "note": "reason: why the whitespace set is US-ASCII"
+    },
+    {
+      "path": "samples/textwrap.py",
+      "source": "            # hyphenated word\n              -(?: (?<=%(lt)s{2}-) | (?<=%(lt)s-%(lt)s-))\n              (?= %(lt)s -? %(lt)s)\n            | # end of word\n              (?=%(ws)s|\\Z)\n            | # em-dash\n              (?<=%(wp)s) (?=-{2,}\\w)\n            )\n        )''' % {'wp': word_punct, 'lt': letter,\n",
+      "restatement": false,
+      "note": "label inside a regex"
+    },
+    {
+      "path": "samples/textwrap.py",
+      "source": "    # XXX this is not locale- or charset-aware -- string.lowercase\n    # is US-ASCII only (and therefore English-only)\n    sentence_end_re = re.compile(r'[a-z]'             # lowercase letter\n                                 r'[\\.\\!\\?]'          # sentence-ending punct.\n                                 r'[\\\"\\']?'           # optional end-of-quote\n                                 r'\\Z')               # end of chunk\n",
+      "restatement": false,
+      "note": "caveat: not locale-aware"
+    },
+    {
+      "path": "samples/textwrap.py",
+      "source": "                # break after last hyphen, but only if there are\n                # non-hyphens before it\n                hyphen = chunk.rfind('-', 0, space_left)\n                if hyphen > 0 and any(c != '-' for c in chunk[:hyphen]):\n                    end = hyphen + 1\n            cur_line.append(chunk[:end])\n            reversed_chunks[-1] = chunk[end:]\n",
+      "restatement": true,
+      "note": "restates the hyphen condition"
+    },
+    {
+      "path": "samples/textwrap.py",
+      "source": "            # Start the list of chunks that will make up the current line.\n            # cur_len is just the length of all the chunks in cur_line.\n            cur_line = []\n            cur_len = 0\n",
+      "restatement": true,
+      "note": "restates cur_line/cur_len"
+    },
+    {
+      "path": "samples/textwrap.py",
+      "source": "            # Maximum width for this line.\n            width = self.width - len(indent)\n",
+      "restatement": true,
+      "note": "restates width"
+    },
+    {
+      "path": "samples/textwrap.py",
+      "source": "                # Can at least squeeze this chunk onto the current line.\n                if cur_len + l <= width:\n                    cur_line.append(chunks.pop())\n                    cur_len += l\n",
+      "restatement": true,
+      "note": "restates the fit condition"
+    },
+    {
+      "path": "samples/textwrap.py",
+      "source": "                # Nope, this line is full.\n                else:\n                    break\n",
+      "restatement": true,
+      "note": "restates else: break"
+    },
+    {
+      "path": "samples/textwrap.py",
+      "source": "            # The current line is full, and the next chunk is too big to\n            # fit on *any* line (not just this one).\n            if chunks and len(chunks[-1]) > width:\n                self._handle_long_word(chunks, cur_line, cur_len, width)\n                cur_len = sum(map(len, cur_line))\n",
+      "restatement": true,
+      "note": "restates the long-word condition"
+    },
+    {
+      "path": "samples/json/decoder.py",
+      "source": "    # Note that this exception is used from _json\n    def __init__(self, msg, doc, pos):\n        lineno = doc.count('\\n', 0, pos) + 1\n        colno = pos - doc.rfind('\\n', 0, pos)\n        errmsg = '%s: line %d column %d (char %d)' % (msg, lineno, colno, pos)\n        ValueError.__init__(self, errmsg)\n        self.msg = msg\n        self.doc = doc\n        self.pos = pos\n",
+      "restatement": false,
+      "note": "adds a caller fact"
+    },
+    {
+      "path": "samples/json/decoder.py",
+      "source": "        # If not a unicode escape sequence, must be in the lookup table\n        if esc != 'u':\n            try:\n                char = _b[esc]\n            except KeyError:\n                msg = \"Invalid \\\\escape: {0!r}\".format(esc)\n                raise JSONDecodeError(msg, s, end)\n            end += 1\n        else:\n",
+      "restatement": true,
+      "note": "restates if esc != 'u'"
+    },
+    {
+      "path": "samples/json/decoder.py",
+      "source": "# Use speedup if available\nscanstring = c_scanstring or py_scanstring\n",
+      "restatement": false,
+      "note": "reason: speedup"
+    },
+    {
+      "path": "samples/json/decoder.py",
+      "source": "    # Backwards compatibility\n    if memo is None:\n        memo = {}\n    memo_get = memo.setdefault\n    # Use a slice to prevent IndexError from being raised, the following\n    # check will raise a more specific ValueError if the string is empty\n    nextchar = s[end:end + 1]\n    # Normally we expect nextchar == '\"'\n    if nextchar != '\"':\n",
+      "restatement": false,
+      "note": "reason: backwards compatibility"
+    },
+    {
+      "path": "samples/json/decoder.py",
+      "source": "    # Use a slice to prevent IndexError from being raised, the following\n    # check will raise a more specific ValueError if the string is empty\n    nextchar = s[end:end + 1]\n    # Normally we expect nextchar == '\"'\n    if nextchar != '\"':\n        if nextchar in _ws:\n            end = _w(s, end).end()\n            nextchar = s[end:end + 1]\n        # Trivial empty object\n        if nextchar == '}':\n",
+      "restatement": false,
+      "note": "reason: prevent IndexError"
+    },
+    {
+      "path": "samples/json/decoder.py",
+      "source": "    # Look-ahead for trivial empty array\n    if nextchar == ']':\n        return values, end + 1\n    _append = values.append\n    while True:\n        try:\n            value, end = scan_once(s, end)\n        except StopIteration as err:\n            raise JSONDecodeError(\"Expecting value\", s, err.value) from None\n",
+      "restatement": true,
+      "note": "restates look-ahead for empty array"
+    },
+    {
+      "path": "samples/json/decoder.py",
+      "source": "        # To skip some function call overhead we optimize the fast paths where\n        # the JSON key separator is \": \" or just \":\".\n        if s[end:end + 1] != ':':\n            end = _w(s, end).end()\n            if s[end:end + 1] != ':':\n                raise JSONDecodeError(\"Expecting ':' delimiter\", s, end)\n        end += 1\n",
+      "restatement": false,
+      "note": "reason: skip function call overhead"
+    },
+    {
+      "path": "samples/json/encoder.py",
+      "source": "                # Let the base class default method raise the TypeError\n                return super().default(o)\n",
+      "restatement": true,
+      "note": "restates super().default"
+    },
+    {
+      "path": "samples/json/encoder.py",
+      "source": "        # This is for extremely simple cases and benchmarks.\n        if isinstance(o, str):\n            if self.ensure_ascii:\n                return encode_basestring_ascii(o)\n            else:\n                return encode_basestring(o)\n        # This doesn't pass the iterator directly to ''.join() because the\n        # exceptions aren't as detailed.  The list call should be roughly\n        # equivalent to the PySequence_Fast that ''.join() would do.\n",
+      "restatement": false,
+      "note": "reason: simple cases and benchmarks"
+    },
+    {
+      "path": "samples/json/encoder.py",
+      "source": "        # This doesn't pass the iterator directly to ''.join() because the\n        # exceptions aren't as detailed.  The list call should be roughly\n        # equivalent to the PySequence_Fast that ''.join() would do.\n        chunks = self.iterencode(o, _one_shot=True)\n        if not isinstance(chunks, (list, tuple)):\n            chunks = list(chunks)\n        return ''.join(chunks)\n",
+      "restatement": false,
+      "note": "reason: exceptions less detailed"
+    },
+    {
+      "path": "samples/json/encoder.py",
+      "source": "        ## HACK: hand-optimized bytecode; turn globals into locals\n        ValueError=ValueError,\n        dict=dict,\n        float=float,\n        id=id,\n        int=int,\n        isinstance=isinstance,\n        list=list,\n        str=str,\n",
+      "restatement": false,
+      "note": "hack marker"
+    },
+    {
+      "path": "samples/json/encoder.py",
+      "source": "                # Subclasses of int/float may override __repr__, but we still\n                # want to encode them as integers/floats in JSON. One example\n                # within the standard library is IntEnum.\n                yield buf + _intstr(value)\n            elif isinstance(value, float):\n                # see comment above for int\n                yield buf + _floatstr(value)\n            else:\n                yield buf\n                if isinstance(value, (list, tuple)):\n                    chunks = _iterencode_list(value, _current_indent_level)\n",
+      "restatement": false,
+      "note": "reason: subclasses may override __repr__"
+    },
+    {
+      "path": "samples/json/encoder.py",
+      "source": "                # see comment above for int\n                yield buf + _floatstr(value)\n            else:\n                yield buf\n                if isinstance(value, (list, tuple)):\n                    chunks = _iterencode_list(value, _current_indent_level)\n                elif isinstance(value, dict):\n                    chunks = _iterencode_dict(value, _current_indent_level)\n                else:\n",
+      "restatement": false,
+      "note": "reference to another comment"
+    },
+    {
+      "path": "samples/json/encoder.py",
+      "source": "            # JavaScript is weakly typed for these, so it makes sense to\n            # also allow them.  Many encoders seem to do something like this.\n            elif isinstance(key, float):\n                # see comment for int/float in _make_iterencode\n                key = _floatstr(key)\n            elif key is True:\n                key = 'true'\n            elif key is False:\n                key = 'false'\n            elif key is None:\n",
+      "restatement": false,
+      "note": "reason: JavaScript weakly typed"
+    },
+    {
+      "path": "samples/shutil.py",
+      "source": "# This should never be removed, see rationale in:\n# https://bugs.python.org/issue43743#msg393429\n_USE_CP_SENDFILE = hasattr(os, \"sendfile\") and sys.platform.startswith(\"linux\")\n_HAS_FCOPYFILE = posix and hasattr(posix, \"_fcopyfile\")  # macOS\n",
+      "restatement": false,
+      "note": "link to rationale"
+    },
+    {
+      "path": "samples/shutil.py",
+      "source": "# CMD defaults in Windows 10\n_WIN_DEFAULT_PATHEXT = \".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC\"\n",
+      "restatement": false,
+      "note": "adds Windows 10 fact"
+    },
+    {
+      "path": "samples/shutil.py",
+      "source": "    # Hopefully the whole file will be copied in a single call.\n    # sendfile() is called in a loop 'till EOF is reached (0 return)\n    # so a bufsize smaller or bigger than the actual file size\n    # should not make any difference, also in case the file content\n    # changes while being copied.\n    try:\n        blocksize = max(os.fstat(infd).st_size, 2 ** 23)  # min 8MiB\n    except OSError:\n        blocksize = 2 ** 27  # 128MiB\n    # On 32-bit architectures truncate to 1GiB to avoid OverflowError,\n    # see bpo-38319.\n    if sys.maxsize < 2 ** 32:\n        blocksize = min(blocksize, 2 ** 30)\n",
+      "restatement": false,
+      "note": "explains sendfile loop"
+    },
+    {
+      "path": "samples/shutil.py",
+      "source": "    # On 32-bit architectures truncate to 1GiB to avoid OverflowError,\n    # see bpo-38319.\n    if sys.maxsize < 2 ** 32:\n        blocksize = min(blocksize, 2 ** 30)\n",
+      "restatement": false,
+      "note": "reason: avoid OverflowError, bpo-38319"
+    },
+    {
+      "path": "samples/shutil.py",
+      "source": "            # Give up on first call and if no data was copied.\n            if offset == 0 and os.lseek(outfd, 0, os.SEEK_CUR) == 0:\n                raise _GiveupOnFastCopy(err)\n",
+      "restatement": true,
+      "note": "restates the give-up condition"
+    },
+    {
+      "path": "samples/shutil.py",
+      "source": "    # Localize variable access to minimize overhead.\n    fsrc_readinto = fsrc.readinto\n    fdst_write = fdst.write\n    with memoryview(bytearray(length)) as mv:\n        while True:\n            n = fsrc_readinto(mv)\n            if not n:\n                break\n            elif n < length:\n",
+      "restatement": false,
+      "note": "reason: localize variable access"
+    },
+    {
+      "path": "samples/shutil.py",
+      "source": "    # Localize variable access to minimize overhead.\n    fsrc_read = fsrc.read\n    fdst_write = fdst.write\n    while buf := fsrc_read(length):\n        fdst_write(buf)\n",
+      "restatement": false,
+      "note": "reason: localize variable access"
+    },
+    {
+      "path": "samples/shutil.py",
+      "source": "    # All other platforms: check for same pathname.\n    return (os.path.normcase(os.path.abspath(src)) ==\n            os.path.normcase(os.path.abspath(dst)))\n",
+      "restatement": false,
+      "note": "platform label"
+    },
+    {
+      "path": "samples/shutil.py",
+      "source": "    # follow symlinks (aka don't not follow symlinks)\n    follow = follow_symlinks or not (_islink(src) and os.path.islink(dst))\n    if follow:\n        # use the real function if it exists\n        def lookup(name):\n            return getattr(os, name, _nop)\n    else:\n        # use the real function only if it exists\n        # *and* it supports follow_symlinks\n",
+      "restatement": true,
+      "note": "restates follow_symlinks expression"
+    },
+    {
+      "path": "samples/shutil.py",
+      "source": "            # Issue 43219, raise a less confusing exception\n            except IsADirectoryError as e:\n                if not os.path.exists(dst):\n                    raise FileNotFoundError(f'Directory does not exist: {dst}') from e\n                else:\n                    raise\n",
+      "restatement": false,
+      "note": "issue id 43219"
+    },
+    {
+      "path": "a.py",
+      "source": "# Set the offset\n  # offset: the supplier counts from one\noffset = 1\n",
+      "restatement": false,
+      "note": "two-line reason comment, continuation indented"
+    },
+    {
+      "path": "a.py",
+      "source": "# Set the offset\n#\n# because the supplier counts from one\noffset = 1\n",
+      "restatement": false,
+      "note": "two-line reason comment across a blank comment line"
+    },
+    {
+      "path": "a.py",
+      "source": "# Set the offset\n# the supplier counts from one\noffset = 1\n",
+      "restatement": false,
+      "note": "two-line reason comment"
+    },
+    {
+      "path": "a.py",
+      "source": "text = \"\"\"\n# Update orders\nupdate orders\n\"\"\"\n",
+      "restatement": false,
+      "note": "a # line inside a triple-quoted string"
+    },
+    {
+      "path": "a.yml",
+      "source": "script: |\n  # Update orders\n  update orders\n",
+      "restatement": false,
+      "note": "a # line inside a YAML block scalar"
+    },
+    {
+      "path": "a.sh",
+      "source": "MSG=\"hello\n# Update orders\nupdate orders\"\n",
+      "restatement": false,
+      "note": "a # line inside a shell string"
+    },
+    {
+      "path": "README.md",
+      "source": "# Create a project\nCreate a project with init.\n",
+      "restatement": false,
+      "note": "Markdown heading"
+    },
+    {
+      "path": "a.py",
+      "source": "# Create users\n\nusers = []\n",
+      "restatement": false,
+      "note": "heading over a blank line"
+    },
+    {
+      "path": "a.py",
+      "source": "# Update orders\nupdate orders()\n",
+      "restatement": true,
+      "note": "plain restatement"
+    },
+    {
+      "path": "a.rs",
+      "source": "// Increment the counter\ncounter += 1;\n",
+      "restatement": true,
+      "note": "plain restatement"
+    },
+    {
+      "path": "a.rs",
+      "source": "// Create the refund service\nconst refundService = new RefundService();\n",
+      "restatement": true,
+      "note": "restatement with a name in camelCase"
+    },
+    {
+      "path": "a.sql",
+      "source": "-- Get the orders\nSELECT * FROM orders;\n",
+      "restatement": true,
+      "note": "restatement in SQL"
+    },
+    {
+      "path": "a.py",
+      "source": "# TODO\nx = 1\n",
+      "restatement": true,
+      "note": "empty TODO marker"
+    },
+    {
+      "path": "a.ts",
+      "source": "// 更新订单\norder.update()\n",
+      "restatement": true,
+      "note": "restatement in another language"
+    },
+    {
+      "path": "a.py",
+      "source": "# Set the offset\noffset = 1\n",
+      "restatement": true,
+      "note": "plain restatement"
+    },
+    {
+      "path": "a.py",
+      "source": "# Set after 14:00 because the supplier resets at noon\nreset_at = time(14)\n",
+      "restatement": false,
+      "note": "number and reason"
+    },
+    {
+      "path": "a.py",
+      "source": "# Create the order only once\norder = create_order()\n",
+      "restatement": false,
+      "note": "condition the code does not state"
+    },
+    {
+      "path": "a.ts",
+      "source": "// Create the refund service\nconst refundService = new RefundService();\n",
+      "restatement": true,
+      "note": "restatement with a name in camelCase"
+    },
+    {
+      "path": "a.py",
+      "source": "# Add users?\nusers.add(user)\n",
+      "restatement": false,
+      "note": "question, not a restatement"
+    },
+    {
+      "path": "a.py",
+      "source": "# --- add users ---\nusers.add(user)\n",
+      "restatement": false,
+      "note": "section rule"
+    },
+    {
+      "path": "a.rs",
+      "source": "/// Returns the order.\nfn order() {}\n",
+      "restatement": false,
+      "note": "documentation comment"
+    },
+    {
+      "path": "a.go",
+      "source": "//export Set\nfunc Set() {}\n",
+      "restatement": false,
+      "note": "tool directive"
+    }
+  ]
+}

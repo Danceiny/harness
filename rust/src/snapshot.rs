@@ -87,7 +87,7 @@ pub fn board_view(overview: bool) -> Result<Value> {
     // A worktree is a checkout, not a project. Use the identity recorded at creation,
     // even after the checkout was removed. Never spawn Git for each row.
     let unanswered = if overview { auth::unanswered(None)? } else { auth::pending(None)? };
-    let requests: Vec<Value> = unanswered.iter().filter(|r| r["state"] == auth::PENDING).map(request).collect();
+    let requests = questions(unanswered.iter().filter(|r| r["state"] == auth::PENDING).cloned().collect());
     let mut projects = std::collections::HashMap::new();
     let mut previous = std::collections::HashMap::new();
     let mut receipts = std::collections::HashMap::new();
@@ -112,7 +112,7 @@ pub fn board_view(overview: bool) -> Result<Value> {
         }
     }
     let entry = |task: &&Task| {
-        let mut row = task_entry(task, moment, overview);
+        let mut row = task_entry(task, &everything, moment, overview);
         if let Some(name) = projects.get(&task.id) {
             row["project_name"] = json!(name);
         }
@@ -158,6 +158,19 @@ pub fn handoff(task: &Task) -> Result<Value> {
     }))
 }
 
+/// What waits for the human, one entry per question: a request, with the ids of those that ask the same in
+/// `also`. How many ask is left out of the digest: another one is no news, and one answer settles them all.
+pub fn questions(waiting: Vec<Value>) -> Vec<Value> {
+    let entry = |(first, also): (Value, Vec<String>)| {
+        let mut card = request(&first);
+        if !also.is_empty() {
+            card["also"] = json!(also);
+        }
+        card
+    };
+    auth::questions(waiting).into_iter().map(entry).collect()
+}
+
 /// One authorization request as a reader sees it: the fields a decision needs, and none of the
 /// matching state (fingerprint, session) the gate keeps beside them.
 pub fn request(record: &Value) -> Value {
@@ -169,6 +182,7 @@ pub fn request(record: &Value) -> Value {
     ] {
         out[key] = json!(record.get(key).and_then(Value::as_str).unwrap_or(""));
     }
+    out["reason"] = json!(auth::reason_of(record));
     // Who answered, from the channel that carried it; a record from before approvers were kept
     // (answered, yet no `by`) reads as unverified, never guessed (#234).
     if out["by"].as_str().unwrap_or("").is_empty() && !out["via"].as_str().unwrap_or("").is_empty() {
@@ -183,8 +197,9 @@ pub fn request(record: &Value) -> Value {
     out
 }
 
-fn task_entry(task: &Task, moment: Moment, overview: bool) -> Value {
+fn task_entry(task: &Task, all: &[Task], moment: Moment, overview: bool) -> Value {
     let root = Path::new(&task.root);
+    let waiting = tasks::waiting_for(task, all);
     json!({
         "id": task.id,
         "title": task.title,
@@ -203,6 +218,7 @@ fn task_entry(task: &Task, moment: Moment, overview: bool) -> Value {
         "closed": task.closed,
         "summary": task.summary,
         "blocked": task.blocked,
+        "waiting_for": waiting,
         "acceptance": if task.closed.is_some() { closed_acceptance(task) } else if overview { json!({"tree": "deferred", "items": []}) } else { open_acceptance(task, moment) },
     })
 }

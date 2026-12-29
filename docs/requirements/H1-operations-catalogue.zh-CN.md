@@ -7,12 +7,13 @@
 | 状态 | **部分** |
 | 版本 | 0.5 |
 | 跟踪 | [#184](https://github.com/Danceiny/harness/issues/184)，分发方式见 [#28](https://github.com/Danceiny/harness/issues/28) 和 [#159](https://github.com/Danceiny/harness/issues/159) |
-| 核对基准 | `0491cb0`，2026-12-24 |
+| 核对基准 | `0491cb0`，2026-12-24；pack 里的操作文件于 2026-12-28 加入 |
 
 **操作可以登记、查找、预演、授权和留痕，范围是组织、一个工程师或一个仓库。**
 审批要求在通过 `harness x` 执行时有效，直接输入条目里的命令也有效。
-还没做的：组织文件靠 pack 自己的检出到位，harness 还不负责同步和固定版本（[#272](https://github.com/Danceiny/harness/issues/272)）；
-也还没有接入过真实组织的命令行。
+组织 pack 现在由 harness 同步并固定版本，由 `harness packs check` 与 `harness doctor` 检查（[#272](https://github.com/Danceiny/harness/issues/272)）；
+pack 里带的 `tools.toml` 从固定版本的同步副本读取。新版本加的审批要求立刻生效；去掉的要求在 `harness packs sync` 时显示出来，
+人接受之前仍然有效。还没有接入过真实组织的命令行。
 
 ## 需求与范围
 
@@ -26,6 +27,11 @@
 ### 现在怎么工作
 
 - `[tools.<name>]` 可以写在组织的文件、工程师的 `engineer.toml` 或仓库的 `.harness/project.toml` 里。组织文件由 `engineer.toml` 的 `[org] tools` 指明。
+  项目固定的组织 pack（`[packs]`）也可以带一份，放在根目录的 `tools.toml`，列出时标为 `organization pack`：它从固定版本的同步副本读取，
+  这个版本没在本机同步时，对它一无所知。
+- pack 里的操作要求的审批，以及不用审批的 `dry_run`，以各自的键写进契约。`harness packs sync` 会复核契约：新版本加的立刻记下；
+  去掉一项审批、或换了预演方式的，交给人决定，和仓库改自己的文件一样。答复之前沿用已接受的审批和随它接受的预演。
+  固定的版本没在本机同步时什么都不变：已接受的照旧有效，也不挡任何任务。
 - 执行什么，按项目、工程师、组织的顺序，靠前的优先。`scenario` 累加：下级只能增加，不能去掉。
 - `harness tools` 列出全部条目，标明来自哪一级、遮住了谁、需要什么批准、怎么预演和回滚。发布条目没有 `rollback`、`rollback` 指向不存在的条目、
   `kind` 或字段名写错，都会给出警告。`--json` 供其他程序读取。
@@ -58,6 +64,7 @@ rollback = "rollback-api"   # 另一个条目的名称
 ### 失效情形
 
 - **组织文件缺失或读不了。** 沿用上次读到的内容，`harness doctor` 会指出。
+- **固定的版本没同步，或它的 `tools.toml` 解析不了。** 对它一无所知，契约沿用为 pack 接受过的内容。`harness packs check` 会指出解析错误。
 - **两个条目的 `run` 相同**，审批要求却不同。两项都生效。
 - **直接敲的命令写法不同**，例如选项顺序变了。匹配不上。内置规则仍会检查，文档写明了这个限制。一个 `run` 里有几条命令时也一样，`harness tools` 会警告。
 
@@ -67,17 +74,18 @@ rollback = "rollback-api"   # 另一个条目的名称
 
 | 部分 | 文件 | 符号 |
 |---|---|---|
-| 合并三级文件，生成绊线 | [catalogue.rs](../../rust/src/catalogue.rs) | `entries`、`rules` |
+| 合并各级文件，生成绊线 | [catalogue.rs](../../rust/src/catalogue.rs) | `entries`、`rules`、`pack_tools` |
+| 找到并检查 pack 里的操作文件 | [org_packs.rs](../../rust/src/org_packs.rs) | `pinned_tools`、`TOOLS_FILE`、`validate` |
 | 列出、执行 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_tools`、`cmd_x` |
 | 条目 | [config.rs](../../rust/src/config.rs) | `pub struct Tool`、`dry_run`、`rollback` |
 | 闸门 | [auth.rs](../../rust/src/auth.rs) | `inspect`、`gate`、`file_unspent` |
-| 已接受的审批和预演 | [contract.rs](../../rust/src/contract.rs) | `operation_approvals`、`rehearsals` |
+| 已接受的审批和预演 | [contract.rs](../../rust/src/contract.rs) | `operation_approvals`、`rehearsals`、`pack_approvals`、`pack_rehearsals` |
+| 同步之后的复核 | [packs.rs](../../rust/src/commands/packs.rs) | `cmd_packs_sync` |
 | 方法 | [environment.md](../../rust/data/playbooks/environment.md) | `harness tools` |
 
 ### 剩余工作
 
-1. 组织文件随 pack 同步并固定版本（[#272](https://github.com/Danceiny/harness/issues/272)）。完成标准：新版本随 pack 的 `rev` 到来，去掉的审批要求在生效前先显示出来。
-2. 接入一个真实组织的命令行，看还缺哪些字段。
+1. 接入一个真实组织的命令行，看还缺哪些字段。
 
 ## 评测
 
@@ -101,6 +109,10 @@ rollback = "rollback-api"   # 另一个条目的名称
 | 仓库把稍改过的真实命令声明为 `dry_run` | 询问，直到人接受这处改动 |
 | 发布条目没有 `rollback` | 列出时给出警告 |
 | 反例：读日志的条目，没有 `scenario` | 立即执行并留下记录 |
+| pack 新版本加了一项审批 | 立刻生效，不询问 |
+| pack 新版本去掉一项审批，或换了预演命令 | `harness packs sync` 时显示并询问；人接受之前仍然有效 |
+| 固定的版本没在本机同步 | 为 pack 接受过的照旧有效；不询问，不挡任务 |
+| pack 的 `tools.toml` 声明了 `[tools.<name>]` 以外的表，或解析不了 | `harness packs check` 不通过 |
 
 ### 已经跑过什么
 
@@ -118,9 +130,19 @@ rollback = "rollback-api"   # 另一个条目的名称
 预演回滚，并在一次批准后发布一次。上面的用例都有覆盖，在这里或在单元测试里。组织文件有 50 个条目时，release 构建的
 pre-tool hook 中位耗时是 47.9 和 47.3 毫秒，没有条目时是 46.6 和 47.3 毫秒（两轮，每种各 200 次）。
 
+2026-12-28 在 Linux 上，带着读取 pack 操作文件的改动：`make verify` 全部 Rust 测试通过。
+`contract::tests::what_the_organization_pack_drops_is_asked_and_what_it_adds_holds_at_once` 走过三个已同步的版本和一个未同步的：
+新增的要求不问就生效；去掉的审批和换掉的预演都被点名并继续询问；未在本机同步的版本什么都不改变；人接受之后去掉的那项才放下。
+用真实二进制跑的 `the_organizations_operations_arrive_with_the_pinned_pack_and_a_dropped_approval_waits_for_the_human`
+（[org_packs_272.rs](../../rust/tests/org_packs_272.rs)）从本地 git 远程同步两个打了标签的版本：`harness tools` 把这个操作列为
+`organization pack` 并带着它的审批；第二次 `harness packs sync` 点名去掉的那项审批并提交了问题；`harness tools` 仍显示它要询问。
+`harness packs check` 让带着合规 `tools.toml` 的 pack 通过，解析不了或声明了别的表的不通过。写这个测试时发现了设计里的一个漏洞：
+契约只由会复核它的命令记下，所以一个版本加上、下一个版本又去掉的审批，如果中间什么都没复核，就从没被接受过，会悄悄丢掉。
+现在 `harness packs sync` 自己会复核契约。
+
 ### 说明不了什么
 
-还没有接入过任何组织的命令行，所以说明不了这些字段是否合适。样例也不会碰真实的生产系统。
+还没有接入过任何组织的命令行，所以说明不了这些字段是否合适。样例也不会碰真实的生产系统。pack 的 `tools.toml` 是从本地 git 远程同步的，不是组织托管的仓库。
 
 ## 待决问题
 

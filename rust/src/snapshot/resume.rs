@@ -63,7 +63,10 @@ pub(super) fn describe(
         return;
     };
     let root = Path::new(&task.root);
-    let reason = if requests.iter().any(|r| r["task"] == task.id && r["state"] == auth::NEEDS_PLAN) {
+    let reason = if requests
+        .iter()
+        .any(|r| r["task"] == task.id && r["state"] == auth::NEEDS_PLAN)
+    {
         "human"
     } else if requests.iter().any(|r| r["task"] == task.id) {
         "approval"

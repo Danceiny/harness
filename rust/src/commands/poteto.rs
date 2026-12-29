@@ -3,6 +3,8 @@
 //! LoopX status / version-ok live in [`super::loopx`].
 use std::path::PathBuf;
 
+use serde_json::Value;
+
 use crate::bail;
 use crate::cli::Args;
 use crate::commands::{maybe_project, project, say, EXIT_ERROR, EXIT_OK};
@@ -71,7 +73,7 @@ pub fn cmd_decision_resolve(args: &Args) -> Result<i32> {
 pub fn cmd_comments_scan(args: &Args) -> Result<i32> {
     let path = args.first("");
     if args.flag("changed") {
-        return scan_changed(&path);
+        return scan_changed(&path, args.flag("all"));
     }
     if path.is_empty() {
         bail!("name the file, `harness comments scan <file>`, or `--changed`");
@@ -79,19 +81,30 @@ pub fn cmd_comments_scan(args: &Args) -> Result<i32> {
     let source = std::fs::read_to_string(&path).map_err(|error| {
         crate::util::HarnessError::new(format!("{path}: {error}"))
     })?;
-    let problems = comments::problems(&path, &source)?;
-    if problems.is_empty() {
+    let found = comments::scan(&path, &source)?;
+    let total = found.len();
+    let found = match args.flag("all") {
+        true => found,
+        false => comments::unsettled(maybe_project().as_ref(), &path, found),
+    };
+    if found.is_empty() {
         say("comments: clean");
+        if total > 0 {
+            say(&format!("{total} already answered in the record; `--all` shows them again."));
+        }
         return Ok(EXIT_OK);
     }
-    for line in problems {
-        say(&line);
+    for finding in &found {
+        say(&comments::shown(&path, finding));
+    }
+    if total > found.len() {
+        say(&format!("{} more already answered in the record; `--all` shows them too.", total - found.len()));
     }
     Ok(EXIT_ERROR)
 }
 
 /// The comments this change added, in every file or in `only`. A file nobody can read as text is left out.
-fn scan_changed(only: &str) -> Result<i32> {
+fn scan_changed(only: &str, all: bool) -> Result<i32> {
     let root = project()?.root;
     let base = crate::paths::Project::new(&root).config().map(|config| config.project.base.clone()).unwrap_or_default();
     let edited = match tasks::focused_in(&root) {
@@ -100,15 +113,34 @@ fn scan_changed(only: &str) -> Result<i32> {
     };
     let mut lines = Vec::new();
     for (path, before, now) in edited.iter().filter(|(path, ..)| only.is_empty() || path == only) {
-        lines.extend(comments::scan_added(path, before.as_deref(), now)?.iter().map(|found| comments::shown(path, found)));
+        let found = comments::scan_added(path, before.as_deref(), now)?;
+        let found = match all {
+            true => found,
+            false => comments::unsettled(maybe_project().as_ref(), path, found),
+        };
+        lines.extend(found.iter().map(|found| comments::shown(path, found)));
     }
     if lines.is_empty() {
         say("comments: clean");
         return Ok(EXIT_OK);
     }
     lines.iter().for_each(|line| say(line));
-    say("Each only repeats the line below it: delete it, or say what the code cannot.");
+    say("Each only repeats the code below it: delete it, or say what the code cannot.");
     Ok(EXIT_ERROR)
+}
+
+/// The task named with `--task`, or the task in hand when none is named. `None` when there is none.
+fn comments_task(args: &Args) -> Result<Option<tasks::Task>> {
+    let named = args.opt("task");
+    if named.is_empty() {
+        return Ok(tasks::focused());
+    }
+    Ok(Some(tasks::resolve(named)?))
+}
+
+/// Whether this process is the human at their own terminal or a chat bridge they listed.
+fn comments_human() -> bool {
+    !crate::commands::is_agent() && !crate::auth::human_channel().is_empty()
 }
 
 pub fn cmd_comments_apply(args: &Args) -> Result<i32> {
@@ -116,9 +148,13 @@ pub fn cmd_comments_apply(args: &Args) -> Result<i32> {
     if path.is_empty() {
         bail!("name the file: `harness comments apply <file>`");
     }
+    let task = comments_task(args)?;
+    let by = comments::reviewer(task.as_ref(), comments_human())?;
     let source = std::fs::read_to_string(&path).map_err(|error| {
         crate::util::HarnessError::new(format!("{path}: {error}"))
     })?;
+    let project = maybe_project();
+    let task_id = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
     let (next, removed) = comments::apply_line_deletions(&path, &source)?;
     if removed == 0 {
         say("comments: nothing to delete");
@@ -127,7 +163,134 @@ pub fn cmd_comments_apply(args: &Args) -> Result<i32> {
     std::fs::write(&path, next).map_err(|error| {
         crate::util::HarnessError::new(format!("{path}: {error}"))
     })?;
-    say(&format!("comments: removed {removed} line(s) from {path}"));
+    let records = comments::record_deleted(&path, &source, project.as_ref(), &by, &task_id)?;
+    say(&format!("comments: removed {removed} line(s) from {path} (by {by})"));
+    for record in &records {
+        say(&format!("  recorded deleted {}:{}: {}", record.file, record.line, record.text));
+    }
+    if let Some(project) = project.as_ref() {
+        say(&format!("Record: {}", comments::ledger_path(Some(project)).display()));
+    }
+    Ok(EXIT_OK)
+}
+
+/// The 1-based line number given as the second positional.
+fn comments_line(args: &Args) -> Result<usize> {
+    let raw = args.positionals.get(1).cloned().unwrap_or_default();
+    let line = raw.trim().parse::<usize>().map_err(|_| {
+        crate::util::HarnessError::new(format!("name the line the comment starts on: `harness comments keep|replace <file> <line>` (got {raw:?})"))
+    })?;
+    if line == 0 {
+        bail!("line numbers start at 1");
+    }
+    Ok(line)
+}
+
+pub fn cmd_comments_keep(args: &Args) -> Result<i32> {
+    let path = args.first("");
+    if path.is_empty() {
+        bail!("name the file: `harness comments keep <file> <line> --because \"<why>\"`");
+    }
+    let line = comments_line(args)?;
+    let source = std::fs::read_to_string(&path).map_err(|error| {
+        crate::util::HarnessError::new(format!("{path}: {error}"))
+    })?;
+    let project = maybe_project();
+    let task = comments_task(args)?;
+    let by = comments::actor(comments_human());
+    let task_id = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
+    let record = comments::keep(&path, &source, line, args.opt("because"), project.as_ref(), &by, &task_id)?;
+    say(&format!("comments: {}", comments::shown_record(&record)));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_comments_replace(args: &Args) -> Result<i32> {
+    let path = args.first("");
+    if path.is_empty() {
+        bail!("name the file: `harness comments replace <file> <line> --check \"<cmd with {{path}}>\" --bad <file> --good <file>`");
+    }
+    let line = comments_line(args)?;
+    let source = std::fs::read_to_string(&path).map_err(|error| {
+        crate::util::HarnessError::new(format!("{path}: {error}"))
+    })?;
+    let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let proof = comments::prove_check(args.opt("check"), &PathBuf::from(args.opt("bad")), &PathBuf::from(args.opt("good")), &cwd)?;
+    let project = maybe_project();
+    let task = comments_task(args)?;
+    let by = comments::actor(comments_human());
+    let task_id = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
+    let record = comments::replace(&path, &source, line, proof, args.opt("because"), project.as_ref(), &by, &task_id)?;
+    say(&format!("comments: {}", comments::shown_record(&record)));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_comments_report(args: &Args) -> Result<i32> {
+    let project = maybe_project();
+    let task = comments_task(args)?;
+    let task_id = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
+    let records: Vec<comments::Record> = comments::records(project.as_ref())
+        .into_iter()
+        .filter(|record| task_id.is_empty() || record.task.is_empty() || record.task == task_id)
+        .collect();
+    if args.flag("json") {
+        let payload: Vec<Value> = records
+            .iter()
+            .map(|record| serde_json::to_value(record).unwrap_or(Value::Null))
+            .collect();
+        say(&serde_json::to_string_pretty(&Value::Array(payload)).unwrap_or_else(|_| "[]".to_string()));
+        return Ok(EXIT_OK);
+    }
+    if records.is_empty() {
+        say("comments: no recorded outcomes");
+        return Ok(EXIT_OK);
+    }
+    let count = |outcome: &str| records.iter().filter(|record| record.outcome == outcome).count();
+    for record in &records {
+        say(&comments::shown_record(record));
+    }
+    say(&format!(
+        "comments: deleted {}, kept {}, replaced {}",
+        count("deleted"),
+        count("kept"),
+        count("replaced")
+    ));
+    Ok(EXIT_OK)
+}
+
+pub fn cmd_comments_score(args: &Args) -> Result<i32> {
+    let path = args.first("");
+    if path.is_empty() {
+        bail!("name the labelled sample file: `harness comments score <samples.json>`");
+    }
+    let samples = comments::load_labelled(&PathBuf::from(&path))?;
+    let score = comments::score(&samples)?;
+    if args.flag("misses") {
+        let misses = comments::misses(&samples);
+        if args.flag("json") {
+            let value = serde_json::json!({
+                "score": comments::score_json(&score),
+                "gates": comments::by_gate(&misses).into_iter().map(|(gate, count)| serde_json::json!({"gate": gate, "count": count})).collect::<Vec<_>>(),
+                "missed": misses.iter().filter(|miss| miss.kind == "missed").count(),
+                "stopped_by_overlap": comments::stopped_by_overlap(&misses),
+            });
+            say(&serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_string()));
+            return Ok(EXIT_OK);
+        }
+        for miss in &misses {
+            say(&comments::shown_miss(miss));
+        }
+        for (gate, count) in comments::by_gate(&misses) {
+            say(&format!("{count:>3}  {gate}"));
+        }
+        let stopped = comments::stopped_by_overlap(&misses);
+        let missed = misses.iter().filter(|miss| miss.kind == "missed").count();
+        say(&format!("{stopped} of {missed} missed restatements are stopped by word overlap too: a wider gate cannot reach them."));
+    }
+    if args.flag("json") {
+        say(&serde_json::to_string_pretty(&comments::score_json(&score)).unwrap_or_else(|_| "{}".to_string()));
+        return Ok(EXIT_OK);
+    }
+    say(&comments::shown_score(&score));
     Ok(EXIT_OK)
 }
 
@@ -142,22 +305,37 @@ pub fn cmd_formal_check(args: &Args) -> Result<i32> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let result = formal::check(&cwd, &args.first(""))?;
     say(&format!(
-        "formal {} via {}: exit {}",
-        result.name, result.checker, result.exit_code
+        "formal {} via {}: {}",
+        result.name, result.checker, result.reason
     ));
-    if !result.stdout.is_empty() {
-        print!("{}", result.stdout);
+    for run in [&result.main, &result.broken] {
+        say(&format!(
+            "  {} {}: exit {} ({})",
+            run.label,
+            run.file,
+            run.exit_code,
+            run.verdict.as_str()
+        ));
+        if !run.stdout.is_empty() {
+            print!("{}", run.stdout);
+        }
+        if !run.stderr.is_empty() {
+            eprint!("{}", run.stderr);
+        }
     }
-    if !result.stderr.is_empty() {
-        eprint!("{}", result.stderr);
-    }
-    Ok(result.exit_code)
+    Ok(if result.passed { EXIT_OK } else { EXIT_ERROR })
 }
 
 pub fn cmd_chain(args: &Args) -> Result<i32> {
     if !args.opt("from").is_empty() {
         say(&crate::chain::draft(&project()?.root, args.opt("from"))?);
         return Ok(EXIT_OK);
+    }
+    if !args.opt("against").is_empty() {
+        let task = resolve_task(args)?;
+        let (said, right) = crate::chain::against(&task, &project()?.root, args.opt("against"))?;
+        say(&said);
+        return Ok(if right { EXIT_OK } else { crate::commands::EXIT_NOT_DONE });
     }
     let task = resolve_task(args)?;
     let Some((drawn, right)) = crate::chain::render(&task) else {
@@ -282,6 +460,10 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "decision resolve" => cmd_decision_resolve,
         "comments scan" => cmd_comments_scan,
         "comments apply" => cmd_comments_apply,
+        "comments keep" => cmd_comments_keep,
+        "comments replace" => cmd_comments_replace,
+        "comments report" => cmd_comments_report,
+        "comments score" => cmd_comments_score,
         "formal init" => cmd_formal_init,
         "formal check" => cmd_formal_check,
         "chain" => cmd_chain,

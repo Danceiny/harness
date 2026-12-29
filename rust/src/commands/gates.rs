@@ -2503,14 +2503,15 @@ fn report_facts(
         record: crate::requirements::record(task),
     };
     facts.record.extend(crate::requirements::waiting(task));
-    let base = tasks::change_base(&project.root, task);
-    if !base.is_empty() {
-        let reference = format!("{}...HEAD", base);
+    let mut stats = Vec::new();
+    for piece in crate::own_change::pieces(&project.root, task).iter().filter(|piece| !piece.from.is_empty()) {
+        let reference = format!("{}...{}", piece.from, piece.to.as_deref().unwrap_or("HEAD"));
         let (code, stat, _err) = util::git(&project.root, &["diff", "--shortstat", &reference]);
         if code == 0 && !stat.trim().is_empty() {
-            facts.change = Some(stat.trim().to_string());
+            stats.push(stat.trim().to_string());
         }
     }
+    facts.change = (!stats.is_empty()).then(|| stats.join("; "));
     Ok(facts)
 }
 

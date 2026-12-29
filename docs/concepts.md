@@ -213,7 +213,7 @@ path = ["payments/**", "migrations/**"]   # when any of these changed,
 run = ["make e2e", "make migrate-dry"]    # these run on top of the gate
 ```
 
-The level comes from what changed since the task began, committed or not. One file outside `low` and the gate
+The level comes from what the task changed, committed or not. One file outside `low` and the gate
 runs; one file in `high` and the task has a `risk` item. What is at stake counts too: a task whose severity is
 above the ladder's lowest class is never low-risk, and one at layer `system` or above is high-risk. A project
 that declares no level is verified as before.

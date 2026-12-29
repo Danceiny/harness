@@ -4940,8 +4940,22 @@ fn baseline_record(repo: &Path, relative: &str) -> Baseline {
     }
 }
 
+/// Where the task began in `repo`, as its record has it. Empty when it has nothing on that.
+pub fn began_at(repo: &Path, task: &Task) -> String {
+    task.baselines
+        .iter()
+        .find(|record| {
+            let candidate = Path::new(&task.root).join(&record.path);
+            util::realpath(&candidate) == util::realpath(repo)
+        })
+        .map(|record| record.head.clone())
+        .filter(|head| !head.is_empty())
+        .unwrap_or_else(|| task.base.clone())
+}
+
 /// The commit a task's change is measured from in `repo`: where the branch left the default branch,
-/// or, when that point has no distance left to `HEAD`, where the task began.
+/// or, when that point has no distance left to `HEAD`, where the task began. Once the default branch has
+/// taken the work in, [`crate::own_change::pieces`] tells it from what others merged, as far as that can be told.
 ///
 /// Either alone goes blind. On the default branch, pushed work leaves the branch point on `HEAD`,
 /// where it shows nothing, and only the task's own starting point still does. Everywhere else the
@@ -4954,16 +4968,7 @@ pub fn change_base(repo: &Path, task: &Task) -> String {
         .map(|config| config.project.base.clone())
         .unwrap_or_default();
     let branch_point = util::git_base(repo, &configured);
-    let start = task
-        .baselines
-        .iter()
-        .find(|record| {
-            let candidate = Path::new(&task.root).join(&record.path);
-            util::realpath(&candidate) == util::realpath(repo)
-        })
-        .map(|record| record.head.clone())
-        .filter(|head| !head.is_empty())
-        .unwrap_or_else(|| task.base.clone());
+    let start = began_at(repo, task);
     if start.is_empty() || branch_point.is_empty() || start == branch_point {
         return if start.is_empty() {
             branch_point
@@ -5076,7 +5081,7 @@ pub fn least_over(root: &Path, task: &Task, left: f64) -> Result<Option<f64>> {
     if gate.is_empty() || most <= left {
         return Ok(None);
     }
-    let risk = crate::risk::of(&project, task, || util::git_changed_files(root, &change_base(root, task)));
+    let risk = crate::risk::of(&project, task, || crate::own_change::files(root, task));
     let (owes_gate, others) = match risk.as_ref().map(|risk| risk.level) {
         Some(crate::risk::Level::Low) => (false, risk.map(|risk| risk.run).unwrap_or_default()),
         Some(crate::risk::Level::High) => (true, risk.map(|risk| risk.run).unwrap_or_default()),
@@ -5301,11 +5306,7 @@ impl<'a> Evaluation<'a> {
         }
         let mut files = Vec::new();
         for repo in &self.repos {
-            let base = change_base(&repo.path, self.task);
-            let Some(changed) = util::git_changed_files(&repo.path, &base) else {
-                return None;
-            };
-            for file in changed {
+            for file in crate::own_change::files(&repo.path, self.task)? {
                 files.push(if repo.rel.is_empty() {
                     file
                 } else {
@@ -5429,7 +5430,7 @@ impl<'a> Evaluation<'a> {
 
     /// What one repository changed, by path from its own root. None when git cannot say.
     fn changed_in(&self, repo: &Path) -> Option<Vec<String>> {
-        util::git_changed_files(repo, &change_base(repo, self.task))
+        crate::own_change::files(repo, self.task)
     }
 
     /// The `verify` item at the depth the change's risk asks for: the checks of a low-risk change stand in

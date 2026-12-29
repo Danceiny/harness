@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **分支合并之后，任务只对自己的改动负责，不再算上别人在这期间合入的改动。** <!-- cli fix own-change-after-merge -->
+  工作进了默认分支以后，任务开始以来合入的一切都像是它自己的改动，由此要求的检查、评审和演练也都算到它头上。
+  有个任务只改了 5 个文件，合并两分钟后就要对 291 个文件负责。现在它只对自己的提交在合并前那一刻比默认分支多出来的
+  内容负责，每个合并请求都算。哪些提交是它自己的，由这个检出的 git 日志和任务名下记录的运行说明；
+  说明不了时，仍和以前一样，从任务开始以来的所有改动都算。
 - **team 测试里有五处等待,放弃时现在会说出自己最后看到了什么。** <!-- test team-waits-say-what-they-saw -->
   `rust/tests/team.rs` 有三个测试在同一个辅助函数上超时:`a_named_service_is_reached_by_named_members_only`
   等名册、`asks_and_replies_cross_machines_even_without_the_server` 等回复,以及

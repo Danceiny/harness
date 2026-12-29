@@ -7,7 +7,6 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-<<<<<<< HEAD
 - **A removed member is refused whichever way it learns, and the test no longer demands one of them.**
   `tests/team.rs::a_named_service_is_reached_by_named_members_only` ended by asking a removed machine
   to open the forward again and requiring exit 0 from it. Both outcomes are the property the test is
@@ -20,13 +19,14 @@ All notable changes to this project are recorded here. The format follows
     in `team::live_roster` is the behaviour the test is named for. Nor is it established why CI turned
     red at `921d56b9` when the same test passed at `3d53135d` with the same test code; on the machine
     here it fails at both, so the timing that decides it is not the merge.
-=======
+- **The team network plan records a run on three real machines (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
+  [docs/team-network-plan.md](docs/team-network-plan.md#phases) says what crossed between machines on separate networks
+  and which checks have still not been run.
 - **Two sessions fixed the same two defects, hours apart, each after a full gate.** A bare `TempDir`
   in `tools.rs` was found and fixed twice (#591, #597), and git's two spellings of UTC in
   `evolve/queue.rs` twice (#598, #601); one of each pair was thrown away. `CONTRIBUTING.md` now asks
   a session to name the file or test it is starting on, without waiting for an answer, and to leave
   alone what another session has named.
->>>>>>> origin/main
 - **A gate run in a checkout its session keeps using is testing whatever that session did next.**
   `make verify` was started on `main` in the working copy the session went on switching branches and
   merging in, and came back red on
@@ -59,6 +59,12 @@ All notable changes to this project are recorded here. The format follows
   digits rather than by its instant, so `04:00+08:00` reads as newer than `04:00+00:00` while being an
   hour older. The timestamp is now parsed with `util::parse_iso` and written back with `util::iso`,
   the one way this project writes an instant, which settles both.
+
+- **A git that does not answer no longer turns your checkout into another one.** On an overloaded machine `git` can run out of its
+  time limit. harness then took the directory for one outside any repository, said nothing and exited with 0: `harness lease add`
+  booked a lease without its task, `harness done` accepted a loosened `.harness/project.toml`, and a request for approval was filed
+  a second time. The checkout is now read from git's own files, and the hook before `ls` starts no `git` at all. Where neither the
+  files nor `git` can tell, a command ends with exit code 1 and `cannot tell which checkout … Nothing was done.`
 
 ## [0.2.17] - 2026-12-29
 - **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**

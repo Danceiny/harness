@@ -335,6 +335,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
         bail!("{} works on a LayerFS Branch: mount a Branch per task there, lanes are for git worktrees", task.id);
     }
     let front = util::realpath(&project.root);
+    paths::settled(Path::new(&task.root))?;
     if Path::new(&task.root).is_dir() && paths::place(Path::new(&task.root)) != paths::place(&front) {
         bail!("{} belongs to {}, not to this repository", task.id, task.root);
     }
@@ -465,6 +466,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
 /// A worktree somebody named for a lane: another one of this repository, on a branch, with nothing in hand.
 fn given(top: &Path, named: &str, below: &str, task: &str) -> Result<PathBuf> {
     let named = util::realpath(&paths::expand_user(named));
+    paths::settled(&named)?;
     let Some(tree) = util::git_toplevel(&named).map(|tree| util::realpath(&tree)) else {
         bail!("{} is not a git worktree", named.display());
     };
@@ -562,8 +564,8 @@ pub fn drop_lane(task_id: &str) -> Result<String> {
 /// `<repository>-lanes/<task>`, beside the main checkout: inside it, every search and check would find a
 /// second copy of the project.
 fn place(front: &Path, task: &str) -> PathBuf {
-    let common = util::git(front, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).1;
-    let main = Path::new(common.trim()).parent().unwrap_or(front).to_path_buf();
+    let common = crate::gitdir::of(front).ok().flatten().map(|found| found.common);
+    let main = common.as_deref().and_then(Path::parent).unwrap_or(front).to_path_buf();
     let name = main.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     main.with_file_name(format!("{name}-lanes")).join(task)
 }

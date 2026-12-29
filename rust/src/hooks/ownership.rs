@@ -89,6 +89,7 @@ fn detect(message: &str) -> Option<Cue> {
                             .is_some_and(|rule| m.end() <= rule.end())
                             || sentence[m.end()..].starts_with('时')
                             || sentence[m.end()..].starts_with("期间")
+                            || crate::claims::reported_wait(&before)
                             || before.ends_with("while")
                             || before.ends_with("was")
                             || before.ends_with("were"))
@@ -310,6 +311,19 @@ mod tests {
                 assert_eq!(detect(line), Some(kind), "{line}");
             }
         }
+    }
+
+    #[test]
+    fn reported_wait_does_not_hide_a_later_live_wait() {
+        let report = "被误判为助手在等待授权，连续拦截多次。";
+        let status = format!("**修复已提交，PR 等待合并。**\n- {report}");
+        assert_eq!(detect(&status), None);
+        assert!(crate::claims::leftovers(&status).is_empty());
+
+        let live = format!("- {report}现在我在等待授权。");
+        assert_eq!(detect(&live), Some(Cue::Approval));
+        assert_eq!(crate::claims::leftovers(&live).len(), 1);
+        assert_eq!(crate::claims::leftovers("* 等待合并").len(), 1);
     }
 
     #[test]

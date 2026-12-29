@@ -39,6 +39,9 @@ import policy  # noqa: E402
 
 CASE_SCHEMA = "harness.rsi015.case.result/v1"
 
+# Ends what hangs, and says nothing else: how long a program takes is the machine's business.
+HANG_SECONDS = 600
+
 
 def load(path):
     """Read one JSON artefact. A plan template still holds the loop's placeholders.
@@ -81,7 +84,8 @@ class Harness:
 
     def json_call(self, *args):
         proc = subprocess.run([self.binary, *[str(a) for a in args]], env=self.env,
-                              cwd=str(self.home.parent), capture_output=True, text=True, timeout=120)
+                              cwd=str(self.home.parent), capture_output=True, text=True,
+                              timeout=HANG_SECONDS)
         try:
             return proc.returncode, json.loads(proc.stdout), proc.stderr
         except ValueError:

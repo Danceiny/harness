@@ -23,6 +23,8 @@ impl Place {
             .args(args)
             .current_dir(&self.repo)
             .env("HARNESS_HOME", self.root.join("home"))
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .env_remove("HARNESS_SESSION")
             .env_remove("HARNESS_TASK")
             .output()
@@ -37,6 +39,8 @@ impl Place {
             .current_dir(&self.repo)
             .env("GIT_AUTHOR_DATE", written)
             .env("GIT_COMMITTER_DATE", committed)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .status();
         assert!(done.unwrap().success());
     }

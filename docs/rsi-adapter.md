@@ -194,9 +194,9 @@ against the built binary) and verifier-side shell checks (`run`, executed with `
 a hidden seed that holds, or a check that exits 0.
 
 **Measurement.** For each point in the active fold, the base binary (built from `source.base_sha`)
-and the candidate binary (built from the candidate worktree) run `repeats` times, paired. Trees are
-exported with `git archive` (no `.git`, no later commits) and built with `cargo build --locked --bin
-harness`. Quality is the number of points held per arm; `mean_delta` is the mean paired difference.
+and the candidate binary (built from the candidate worktree) run `repeats` times, paired. Git writes
+both trees out (`git read-tree`; no `.git`, no later commits), and they are built with `cargo build
+--locked --bin harness`. Quality is the number of points held per arm; `mean_delta` is the mean paired difference.
 Noise is the spread of the per-repeat deltas, the standard error, and the count of points that
 flipped between repeats on one arm. Extra cost is the mean and total grader seconds per arm, the
 build seconds of both arms, and the grader invocation count. Every hidden-seed and check run is
@@ -217,8 +217,8 @@ evidence ids.
 
 **Golden corpus.** A change to harness's own source is also replayed against the golden corpus at
 the base commit: `rust/tests/golden/` (`cases/` and `expected/`, both sides' decided differences
-included) is exported from `source.base_sha` with `git archive` — never read from the candidate's
-tree, which may not touch `rust/tests/**` anyway — and every case runs against the candidate binary
+included) is written out from `source.base_sha` — never read from the candidate's tree, which may not
+touch `rust/tests/**` anyway — and every case runs against the candidate binary
 (or the one named with `--candidate-bin`) once per candidate, not once per repeat. What changed is
 compared with `source.expected_changes` and recorded under `golden` in the report:
 

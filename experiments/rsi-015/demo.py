@@ -35,6 +35,9 @@ sys.path.insert(0, str(HERE))
 
 import policy  # noqa: E402
 
+# Ends what hangs, and says nothing else: how long a program takes is the machine's business.
+HANG_SECONDS = 1800
+
 
 def load(path):
     return json.loads(Path(path).read_text(encoding="utf-8"))
@@ -46,7 +49,7 @@ def write_json(path, value):
     path.write_text(json.dumps(value, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def run(argv, env, cwd=None, timeout=120):
+def run(argv, env, cwd=None, timeout=HANG_SECONDS):
     proc = subprocess.run([str(a) for a in argv], cwd=str(cwd) if cwd else None, env=env,
                           capture_output=True, text=True, timeout=timeout)
     return proc.returncode, proc.stdout, proc.stderr

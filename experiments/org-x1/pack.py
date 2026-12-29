@@ -32,6 +32,7 @@ import fnmatch
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -47,6 +48,10 @@ SCHEMA_MANIFEST = "harness.orgx1.manifest/v1"
 SCHEMA_STATE = "harness.orgx1.state/v1"
 SCHEMA_SUITE = "harness.orgx1.regression-suite/v1"
 DEFAULT_INSTALL_DIR = Path("org-packs") / "installed"
+# How long a replayed case may take before it counts as hung. Not how fast it is: on a busy machine a sound one
+# waited two minutes for its programs to start.
+HANG_SECONDS = 1800
+DURATION = re.compile(r"\d+\.\d+s @")
 
 # The exclusion classes an org export applies by default, in match order. `patterns` match the
 # org-home-relative path; `reason` is the sentence written into the manifest for every file of the
@@ -538,6 +543,13 @@ def materialize_case(ws, target, suite, case):
     return work
 
 
+def tail(output, keep=160):
+    """The end of what a case printed. A receipt in it says how long the case took ("0.1s @<commit>"): one that took
+    ten seconds or more must not move the cut by a character, or the same verdict is recorded in other words."""
+    longer = sum(len(took) - len("0.1s @") for took in DURATION.findall(output))
+    return output[-(keep + longer):]
+
+
 def replay_case(ws, target, suite, case, binary):
     """Run one case. With a binary: `harness prove --label ... -- <command>` in a scratch home of
     its own (so the verdict is the receiver's own, never the source org's old pass). Without a
@@ -563,6 +575,7 @@ def replay_case(ws, target, suite, case, binary):
                 "HARNESS_APPLICATIONS": str(home / "nowhere"),
                 "GIT_CONFIG_NOSYSTEM": "1",
                 "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_TEMPLATE_DIR": "",  # without git's sample hooks: files to write, copy and delete
                 "GIT_TERMINAL_PROMPT": "0",
             }
             for sub in ("user", "machine", "tmp", "nowhere"):
@@ -575,19 +588,19 @@ def replay_case(ws, target, suite, case, binary):
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     universal_newlines=True,
-                    timeout=120,
+                    timeout=HANG_SECONDS,
                 )
             except subprocess.TimeoutExpired:
                 proc = None
             if proc is None:
-                exit_code, evidence, output, proved = -1, "", "timed out after 120s", False
+                exit_code, evidence, output, proved = -1, "", "timed out after %ds" % HANG_SECONDS, False
             else:
                 exit_code = proc.returncode
                 evidence = ""
                 for token in (proc.stdout or "").split():
                     if token.startswith("(E-") and token.endswith(")"):
                         evidence = token[1:-1]
-                output = ((proc.stdout or "") + (proc.stderr or ""))[-400:]
+                output = (proc.stdout or "") + (proc.stderr or "")
                 proved = bool(evidence) and (
                     ("PASS" in (proc.stdout or "") and exit_code == 0) or ("FAIL(" in (proc.stdout or ""))
                 )
@@ -599,11 +612,11 @@ def replay_case(ws, target, suite, case, binary):
                     stdout=subprocess.PIPE,
                     stderr=subprocess.PIPE,
                     universal_newlines=True,
-                    timeout=60,
+                    timeout=HANG_SECONDS,
                 )
-                exit_code, output = proc.returncode, (proc.stdout + proc.stderr)[-400:]
+                exit_code, output = proc.returncode, proc.stdout + proc.stderr
             except subprocess.TimeoutExpired:
-                exit_code, output = -1, "timed out after 60s"
+                exit_code, output = -1, "timed out after %ds" % HANG_SECONDS
             evidence = ""
             proved = False
     finally:
@@ -619,7 +632,7 @@ def replay_case(ws, target, suite, case, binary):
         "proved": proved,
         "evidence": evidence,
         "description": case.get("description", ""),
-        "output_tail": output.strip()[-160:],
+        "output_tail": tail(output.strip()),
     }
 
 

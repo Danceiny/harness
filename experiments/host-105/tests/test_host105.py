@@ -24,9 +24,19 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 REPO = ROOT.parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.append(str(ROOT.parent))
 
 import fixture  # noqa: E402
-from fixture import Sandbox, count_runs, evidence_of, git, have_binary, project_toml  # noqa: E402
+from fixture import (  # noqa: E402
+    HANG_SECONDS,
+    Sandbox,
+    count_runs,
+    evidence_of,
+    git,
+    have_binary,
+    project_toml,
+)
+from side_by_side import side_by_side  # noqa: E402
 
 BINARY = fixture.BINARY
 
@@ -50,7 +60,7 @@ def task_id_of(stdout: str) -> str:
     return match.group(0)
 
 
-def wait_until(predicate, timeout=15.0, interval=0.05, what="condition"):
+def wait_until(predicate, timeout=HANG_SECONDS, interval=0.05, what="condition"):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         if predicate():
@@ -242,12 +252,12 @@ class JoinTest(unittest.TestCase):
         """
         counter = self.box.root / ("runs-" + name)
         release = self.box.root / ("release-" + name)
-        body = "i=0; while [ ! -f %s ]; do i=$((i+1)); [ $i -gt 800 ] && exit 7; sleep 0.05; done" % release
+        body = "i=0; while [ ! -f %s ]; do i=$((i+1)); [ $i -gt 6000 ] && exit 7; sleep 0.2; done" % release
         repo, counter = self._repo(name, body)
         return repo, counter, release
 
-    def _wait_claim(self, waiters=0):
-        """Block until the producer's in-flight claim exists and `waiters` more processes wait on it."""
+    def _wait_claim(self, process, waiters=0):
+        """Block until `process` has got there: the claim in flight exists and `waiters` more processes wait on it."""
         def claimed():
             files = list((self.box.home / "engineers").rglob("inflight/*.json"))
             for path in files:
@@ -257,20 +267,22 @@ class JoinTest(unittest.TestCase):
                     continue
                 if record.get("pid") and len(record.get("waiters") or []) >= waiters:
                     return True
+            if process.poll() is not None:
+                raise AssertionError("it ended (%s) and never got there:\n%s%s" % ((process.returncode,) + process.communicate()))
             return False
 
-        wait_until(claimed, timeout=40.0, what="the producer's in-flight claim with %d waiter(s)" % waiters)
+        wait_until(claimed, what="the producer's in-flight claim with %d waiter(s)" % waiters)
 
     @skip_without_binary
     def test_two_concurrent_verify_run_once_and_cite_the_same_evidence(self):
         repo, counter, release = self._gated_repo("join")
         first = self.box.spawn(["verify"], cwd=repo)
-        self._wait_claim()
+        self._wait_claim(first)
         second = self.box.spawn(["verify"], cwd=repo)
-        self._wait_claim(waiters=1)
+        self._wait_claim(second, waiters=1)
         release.write_text("go\n", encoding="utf-8")
-        out1, err1 = first.communicate(timeout=60)
-        out2, err2 = second.communicate(timeout=60)
+        out1, err1 = first.communicate(timeout=HANG_SECONDS)
+        out2, err2 = second.communicate(timeout=HANG_SECONDS)
         self.assertEqual(first.returncode, 0, out1 + err1)
         self.assertEqual(second.returncode, 0, out2 + err2)
         self.assertEqual(count_runs(counter), 1, "the command ran once")
@@ -281,20 +293,20 @@ class JoinTest(unittest.TestCase):
 
     @skip_without_binary
     def test_a_killed_producer_is_recovered_by_the_waiter(self):
-        repo, counter = self._repo("kill", "sleep 3")
+        repo, counter, release = self._gated_repo("kill")
         first = self.box.spawn(["verify"], cwd=repo)
-        self._wait_claim()
+        # The claim is written before the command starts: it must have begun, or the waiter's run is the first.
+        self._wait_claim(first)
+        wait_until(lambda: count_runs(counter) == 1, what="the producer's command to begin")
         second = self.box.spawn(["verify"], cwd=repo)
         # Wait until the waiter stands on the claim before the producer dies: the waiter must be the
         # one that takes over. (Under load its startup can outlast a fixed sleep.)
-        self._wait_claim(waiters=1)
-        # Kill the producer and the shell and the sleep it started: the whole process group.
-        try:
-            os.killpg(first.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
-        first.wait(timeout=30)
-        out2, err2 = second.communicate(timeout=60)
+        self._wait_claim(second, waiters=1)
+        # Kill the producer and the shell it started: the whole process group. Nothing else ends it.
+        os.killpg(first.pid, signal.SIGKILL)
+        first.wait(timeout=HANG_SECONDS)
+        release.write_text("go\n", encoding="utf-8")
+        out2, err2 = second.communicate(timeout=HANG_SECONDS)
         self.assertEqual(second.returncode, 0, out2 + err2)
         self.assertEqual(count_runs(counter), 2, "the waiter re-ran the command after the producer died")
         self.assertNotIn("joined in flight", out2, out2)
@@ -305,10 +317,10 @@ class JoinTest(unittest.TestCase):
         # `ok` does not exist: the command fails every time it runs.
         repo, counter = self._repo("fail", "sleep 1; test -f ok")
         first = self.box.spawn(["verify"], cwd=repo)
-        self._wait_claim()
+        self._wait_claim(first)
         second = self.box.spawn(["verify"], cwd=repo)
-        out1, err1 = first.communicate(timeout=60)
-        out2, err2 = second.communicate(timeout=60)
+        out1, err1 = first.communicate(timeout=HANG_SECONDS)
+        out2, err2 = second.communicate(timeout=HANG_SECONDS)
         self.assertNotEqual(first.returncode, 0, out1 + err1)
         self.assertNotEqual(second.returncode, 0, "a failed producer must not yield a pass: " + out2 + err2)
         self.assertIn("FAIL verify", out1)
@@ -320,12 +332,12 @@ class JoinTest(unittest.TestCase):
         # One place slot for the whole place: a joiner holding a second slot would deadlock.
         repo, counter, release = self._gated_repo("slot")
         first = self.box.spawn(["verify"], cwd=repo, extra={"HARNESS_PLACE_SLOTS": "1"})
-        self._wait_claim()
+        self._wait_claim(first)
         second = self.box.spawn(["verify"], cwd=repo, extra={"HARNESS_PLACE_SLOTS": "1"})
-        self._wait_claim(waiters=1)
+        self._wait_claim(second, waiters=1)
         release.write_text("go\n", encoding="utf-8")
-        out1, _ = first.communicate(timeout=60)
-        out2, _ = second.communicate(timeout=60)
+        out1, _ = first.communicate(timeout=HANG_SECONDS)
+        out2, _ = second.communicate(timeout=HANG_SECONDS)
         self.assertEqual(first.returncode, 0, out1)
         self.assertEqual(second.returncode, 0, out2)
         self.assertEqual(count_runs(counter), 1, "one command run under the single slot")
@@ -529,15 +541,15 @@ class CostTest(unittest.TestCase):
     def test_a_joined_waiter_counts_as_an_avoided_execution(self):
         counter = self.box.root / "runs"
         release = self.box.root / "release-join-cost"
-        body = "i=0; while [ ! -f %s ]; do i=$((i+1)); [ $i -gt 800 ] && exit 7; sleep 0.05; done" % release
+        body = "i=0; while [ ! -f %s ]; do i=$((i+1)); [ $i -gt 6000 ] && exit 7; sleep 0.2; done" % release
         repo = self.box.repo("join-cost", project_toml("h105-join-cost", "sh -c 'echo run >> %s; %s'" % (counter, body)))
         first = self.box.spawn(["verify"], cwd=repo)
-        wait_until(lambda: self._claimed(waiters=0), timeout=40.0, what="the producer's in-flight claim")
+        wait_until(lambda: self._claimed(waiters=0), what="the producer's in-flight claim")
         second = self.box.spawn(["verify"], cwd=repo)
-        wait_until(lambda: self._claimed(waiters=1), timeout=40.0, what="a waiter on the claim")
+        wait_until(lambda: self._claimed(waiters=1), what="a waiter on the claim")
         release.write_text("go\n", encoding="utf-8")
-        out1, err1 = first.communicate(timeout=60)
-        out2, err2 = second.communicate(timeout=60)
+        out1, err1 = first.communicate(timeout=HANG_SECONDS)
+        out2, err2 = second.communicate(timeout=HANG_SECONDS)
         self.assertEqual(first.returncode, 0, out1 + err1)
         self.assertEqual(second.returncode, 0, out2 + err2)
         self.assertEqual(count_runs(counter), 1)
@@ -700,7 +712,7 @@ if __name__ == "__main__":
         suite = unittest.TestSuite(tests)
     else:
         suite = unittest.defaultTestLoader.loadTestsFromModule(sys.modules[__name__])
-    result = runner.run(suite)
+    result = runner.run(side_by_side(suite))
     total = result.testsRun
     skipped = len(result.skipped)
     passed = total - len(result.failures) - len(result.errors) - skipped

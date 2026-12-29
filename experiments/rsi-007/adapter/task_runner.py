@@ -238,6 +238,7 @@ def grade_attempt(args: argparse.Namespace) -> int:
         "PATH": SYSTEM_PATH,
         "HOME": str(root / "user"),
         "HARNESS_HOME": str(root / "home"),
+        "HARNESS_PATIENCE": "600",  # no limit on git or a lock is a claim about this machine
         "TMPDIR": str(root / "tmp"),
         "LANG": "en_US.UTF-8",
         "TZ": "UTC",

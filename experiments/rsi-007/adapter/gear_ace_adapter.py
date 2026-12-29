@@ -36,6 +36,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 from common import (  # noqa: E402
+    HANG_SECONDS,
     atomic_json,
     pick_evidence,
     rsi_check,
@@ -198,7 +199,7 @@ def fixture_eval(args, playbook_text: str, label: str, work_root: Path) -> dict:
         prove = run_prove(
             args.harness, args.harness_home, args.user_home, f"{label}-{index + 1}-{task['id']}",
             [sys.executable, str(HERE / "fixture_grade.py"), "--playbook", str(text_path), "--task", task["id"]],
-            out=work_root, timeout_s=60,
+            out=work_root, timeout_s=HANG_SECONDS,
         )
         grades.append({
             "task_id": task["id"], "seed": "fixture", "evidence_id": prove["evidence_id"],

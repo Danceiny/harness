@@ -30,6 +30,7 @@ hypothesis, offline and with synthetic data, through the real harness binary in 
 The pilot writes only under --root / --out; it never touches the real ~/.harness.
 """
 import argparse
+import copy
 import hashlib
 import json
 import pathlib
@@ -48,6 +49,8 @@ ROUND1_FIXTURES = ORG03 / "fixtures"
 sys.path.insert(0, str(ORG03))
 import pilot as org03  # noqa: E402  (round 1: the scratch world, env and harness helpers)
 import validate_record  # noqa: E402
+sys.path.append(str(ORG03.parent))
+from side_by_side import for_each  # noqa: E402
 
 SCHEMA = "harness.org03.round2.report/v1"
 MARKER = "HELIOSCOPE-ALMANAC-ONLY-4c1d8e5b"
@@ -638,17 +641,25 @@ def run_pilot(root, bin_path):
     w.git_date = "2026-12-25T10:00:00+00:00"
     started = time.time()
     org03.setup(w)
-    runs = {}
-    for variant in VARIANTS:
-        runs[variant] = {}
-        for kind in REPOS:
-            run = live(w, variant, kind)
-            cases = bench(w, variant, kind)
-            run["cases"] = cases
-            run["metrics"] = variant_metrics(run, cases)
-            runs[variant][kind] = run
-    lp = loop(w)
-    cand = pack_candidate(w)
+    sites = [(variant, kind) for variant in VARIANTS for kind in REPOS]
+
+    def work(at):
+        own = copy.copy(w)  # a minute and a phase of its own; the shared log stays the one log
+        own.site_count = at
+        if at == len(sites):
+            return own, (loop(own), pack_candidate(own))
+        run = live(own, *sites[at])
+        run["cases"] = bench(own, *sites[at])
+        run["metrics"] = variant_metrics(run, run["cases"])
+        return own, run
+
+    # Every site has files and a project of its own, so they run side by side; the loop is the last of them.
+    worlds, results = zip(*for_each(work, range(len(sites) + 1)))
+    w.now, w.git_date = worlds[-1].now, worlds[-1].git_date
+    runs = {variant: {} for variant in VARIANTS}
+    for (variant, kind), run in zip(sites, results):
+        runs[variant][kind] = run
+    lp, cand = results[-1]
     report = build_report(w, runs, lp, cand, round(time.time() - started, 1))
     verify_report(report)
     return report

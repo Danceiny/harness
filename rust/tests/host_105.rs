@@ -3,14 +3,11 @@
 //!
 //! Runs `experiments/host-105/tests/test_host105.py` and `experiments/host-105/replay.sh` with
 //! the real binary built by cargo (`CARGO_BIN_EXE_harness`), so every check hits the product, not
-//! a mock. Standard library Python only; skipped with a message when no python3 is on PATH.
+//! a mock. Standard library Python only.
 //! Nothing here touches the network or the real home.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
-
-static SERIAL: Mutex<()> = Mutex::new(());
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -19,51 +16,22 @@ fn root() -> PathBuf {
         .to_path_buf()
 }
 
-fn python() -> Option<String> {
-    ["python3", "/usr/bin/python3"]
-        .into_iter()
-        .find(|program| {
-            Command::new(program)
-                .arg("--version")
-                .output()
-                .map(|out| out.status.success())
-                .unwrap_or(false)
-        })
-        .map(str::to_string)
-}
-
+/// `replay.sh` runs the whole Python suite and then the measurement, so one run of it answers for both.
 #[test]
-fn the_host105_tests_hold() {
-    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(python) = python() else {
-        eprintln!("python3 not found on PATH: skipping the HOST-105 tests");
-        return;
-    };
-    let script = root().join("experiments/host-105/tests/test_host105.py");
-    let mut cmd = Command::new(&python);
-    cmd.arg(&script).current_dir(root());
+fn the_host105_tests_and_the_replay_hold() {
+    let root = root();
+    let script = root.join("experiments/host-105/replay.sh");
+    let mut cmd = Command::new("sh");
+    cmd.arg(&script).current_dir(&root);
+    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
     cmd.env("HARNESS_BIN", env!("CARGO_BIN_EXE_harness"));
     cmd.env("PYTHONDONTWRITEBYTECODE", "1");
-    let output = cmd.output().expect("python3 runs");
+    let output = cmd.output().expect("sh runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         output.status.success(),
-        "experiments/host-105/tests/test_host105.py failed:\n{stdout}\n{stderr}"
-    );
-    let summary = stdout
-        .lines()
-        .rev()
-        .find(|line| line.starts_with("host105 tests:"))
-        .unwrap_or_else(|| panic!("no summary line in:\n{stdout}"));
-    let counts = summary.trim_start_matches("host105 tests: ").trim();
-    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
-    let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every HOST-105 test passed: {summary}");
-    let passed: usize = passed.parse().unwrap_or(0);
-    assert!(
-        passed >= 18,
-        "expected at least 18 HOST-105 tests, got {passed}:\n{stdout}"
+        "experiments/host-105/replay.sh failed:\n{stdout}\n{stderr}"
     );
     for name in [
         "test_a_declared_file_change_misses_and_the_same_file_hits",
@@ -85,25 +53,6 @@ fn the_host105_tests_hold() {
     ] {
         assert!(stdout.contains(name), "missing {name} in:\n{stdout}");
     }
-}
-
-#[test]
-fn the_host105_replay_runs_end_to_end() {
-    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let root = root();
-    let script = root.join("experiments/host-105/replay.sh");
-    let mut cmd = Command::new("sh");
-    cmd.arg(&script).current_dir(&root);
-    cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
-    cmd.env("HARNESS_BIN", env!("CARGO_BIN_EXE_harness"));
-    cmd.env("PYTHONDONTWRITEBYTECODE", "1");
-    let output = cmd.output().expect("sh runs");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success(),
-        "experiments/host-105/replay.sh failed:\n{stdout}\n{stderr}"
-    );
     let last = stdout
         .lines()
         .rev()

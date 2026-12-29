@@ -18,17 +18,12 @@
 //!   version with another digest, an older version) are refused and leave the installed tree
 //!   unchanged; a newer version upgrades in place and replays its 13 cases; none of the excluded
 //!   content appears anywhere in the written bundle;
-//! * the Python suite (`tests/test_org_x1.py`, 37 tests) and the offline replay (`replay.sh`,
+//! * the Python suite (`tests/test_org_x1.py`, 38 tests) and the offline replay (`replay.sh`,
 //!   last line assertable) run end to end with the binary built by cargo
 //!   (`CARGO_BIN_EXE_harness`).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
-
-// The Python suite reads committed files under experiments/org-x1/results/; replay.sh rewrites
-// those same files. cargo test runs the two tests in parallel, so they must not overlap.
-static SERIAL: Mutex<()> = Mutex::new(());
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -47,19 +42,6 @@ fn read(path: &Path) -> String {
 
 fn json(path: &Path) -> serde_json::Value {
     serde_json::from_str(&read(path)).unwrap_or_else(|e| panic!("{}: {}", path.display(), e))
-}
-
-fn python() -> Option<String> {
-    ["python3", "/usr/bin/python3"]
-        .into_iter()
-        .find(|program| {
-            Command::new(program)
-                .arg("--version")
-                .output()
-                .map(|out| out.status.success())
-                .unwrap_or(false)
-        })
-        .map(str::to_string)
 }
 
 fn sha256_file(path: &Path) -> String {
@@ -282,62 +264,9 @@ fn the_recorded_run_exports_imports_replays_and_refuses() {
     }
 }
 
+/// `replay.sh` runs the pilot and then the whole Python suite, so one run of it answers for both.
 #[test]
-fn the_orgx1_python_tests_and_replay_hold() {
-    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    let Some(python) = python() else {
-        eprintln!("python3 not found on PATH: skipping the ORG-X1 tests");
-        return;
-    };
-    let root = root();
-    let script = experiment().join("tests/test_org_x1.py");
-    let output = Command::new(&python)
-        .arg(&script)
-        .current_dir(&root)
-        .env("HARNESS_BIN", env!("CARGO_BIN_EXE_harness"))
-        .output()
-        .expect("python3 runs");
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        output.status.success(),
-        "experiments/org-x1/tests/test_org_x1.py failed:\n{stdout}\n{stderr}"
-    );
-    let summary = stdout
-        .lines()
-        .rev()
-        .find(|line| line.starts_with("orgx1 tests:"))
-        .unwrap_or_else(|| panic!("no summary line in:\n{stdout}"));
-    let counts = summary.trim_start_matches("orgx1 tests: ").trim();
-    let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
-    let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every ORG-X1 test passed: {summary}");
-    let passed: usize = passed.parse().unwrap_or(0);
-    assert!(passed >= 37, "expected at least 37 ORG-X1 tests, got {passed}:\n{stdout}");
-    for name in [
-        "test_export_includes_only_the_four_approved_assets",
-        "test_default_exclusions_cover_raw_logs_customer_data_credentials_authorizations_old_verdicts",
-        "test_manifest_records_identity_provenance_conditions_maintainer_revocation",
-        "test_unapproved_asset_is_excluded_with_its_reason_and_never_exported",
-        "test_asset_changed_after_approval_is_refused_by_exclusion",
-        "test_sensitive_content_in_the_payload_refuses_the_export_without_echoing_the_value",
-        "test_import_into_an_empty_workspace_installs_and_replays_every_case",
-        "test_second_import_is_a_noop_with_the_same_state_digest",
-        "test_tampered_item_is_refused_and_the_installed_tree_is_unchanged",
-        "test_same_version_with_another_digest_refuses_to_overwrite",
-        "test_older_version_refuses_to_downgrade",
-        "test_newer_version_upgrades_in_place_and_replays_its_cases",
-        "test_recorded_report_holds_every_invariant",
-        "test_conditional_runtime_files_are_pruned_and_not_exported",
-        "test_listed_kinds_are_found_and_the_value_is_not_kept",
-    ] {
-        assert!(stdout.contains(name), "missing ORG-X1 test {name} in:\n{stdout}");
-    }
-}
-
-#[test]
-fn the_orgx1_replay_runs_end_to_end() {
-    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+fn the_orgx1_python_tests_and_the_replay_hold() {
     let root = root();
     let script = root.join("experiments/org-x1/replay.sh");
     // Send the regenerated results to a scratch directory (`ORGX1_OUT`) so a test run never
@@ -358,6 +287,25 @@ fn the_orgx1_replay_runs_end_to_end() {
         output.status.success(),
         "experiments/org-x1/replay.sh failed:\n{stdout}\n{stderr}"
     );
+    for name in [
+        "test_export_includes_only_the_four_approved_assets",
+        "test_default_exclusions_cover_raw_logs_customer_data_credentials_authorizations_old_verdicts",
+        "test_manifest_records_identity_provenance_conditions_maintainer_revocation",
+        "test_unapproved_asset_is_excluded_with_its_reason_and_never_exported",
+        "test_asset_changed_after_approval_is_refused_by_exclusion",
+        "test_sensitive_content_in_the_payload_refuses_the_export_without_echoing_the_value",
+        "test_import_into_an_empty_workspace_installs_and_replays_every_case",
+        "test_second_import_is_a_noop_with_the_same_state_digest",
+        "test_tampered_item_is_refused_and_the_installed_tree_is_unchanged",
+        "test_same_version_with_another_digest_refuses_to_overwrite",
+        "test_older_version_refuses_to_downgrade",
+        "test_newer_version_upgrades_in_place_and_replays_its_cases",
+        "test_recorded_report_holds_every_invariant",
+        "test_conditional_runtime_files_are_pruned_and_not_exported",
+        "test_listed_kinds_are_found_and_the_value_is_not_kept",
+    ] {
+        assert!(stdout.contains(name), "missing ORG-X1 test {name} in:\n{stdout}");
+    }
     let last = stdout
         .lines()
         .rev()
@@ -367,7 +315,7 @@ fn the_orgx1_replay_runs_end_to_end() {
         last.starts_with("orgx1-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=37/37"), "unexpected test count: {last}");
+    assert!(last.contains("tests=38/38"), "unexpected test count: {last}");
     assert!(last.contains("exported=4 "), "unexpected exported count: {last}");
     let recorded = json(&root.join("experiments/org-x1/results/report.json"));
     let excluded = recorded["export"]["counts"]["excluded"].as_u64().expect("recorded excluded count");

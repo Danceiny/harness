@@ -55,6 +55,12 @@ Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt
 - 任何会改变用户所依赖行为的改动，先开 issue。
 - 每个拉取请求只做一项改动，并在描述里说明原因：原来哪里不对、现在是什么、你怎么知道。
 - 重要实测放在拉取请求正文的 `## Before / After` 下，按[实测留档](docs/fundamentals.zh-CN.md#性能结论)填写，交接和发布说明中都链接该拉取请求。用 `harness report --pr` 打印模板，用 `harness report lint --pr body.md` 检查正文。
+- **门禁要跑在没有别人会碰的检出里。** `make verify` 构建并测试它启动时所在的工作树，所以在它运行期间
+  在同一个检出里切分支、合并或解冲突，会让它报告的是你之后做的事。2026-12-29，一次在会话一直使用的
+  工作副本里对 `main` 启动的门禁，报红在
+  `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`；同一棵树重跑该检查是绿的。
+  那个检查会读 git 历史（`git show <dated>:<file>`），本就不是树的纯函数，被换掉的状态就足以让它翻面。
+  用它自己的 worktree：`git worktree add --detach <dir> origin/main`，`HARNESS_HOME` 用临时目录。
 - `make verify` 必须通过。CI 在 Linux 上对每个提交都跑；macOS 上一次只跑一个：main 上只有最新的那个提交
   在等 macOS 机器，所以合并频繁的日子里，main 可能几个小时都没有一个完成的 macOS 结果。**这个滞后是接受的**——
   Apple Silicon 机器稀少，2026-12-28 实测：main 上最近 100 次完成的 CI run 里，46 次 `cancelled`、29 次失败、25 次通过。由此有两条：`cancelled` 的

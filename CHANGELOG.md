@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A gate run in a checkout its session keeps using is testing whatever that session did next.**
+  `make verify` was started on `main` in the working copy the session went on switching branches and
+  merging in, and came back red on
+  `changelog::nothing_was_added_to_the_newest_release_after_it_was_dated`; the same tree passed that
+  check on a re-run. The check reads git history (`git show <dated>:<file>`), so it was never a
+  function of the tree alone. `CONTRIBUTING.md` now says to run the gate in a worktree of its own.
+  The red was not main's, and no finding was drawn from that run.
 - **A small team's machines work together over one network (Refs [#549](https://github.com/Danceiny/harness/issues/549)).**
   `harness team server` and `harness team join` set up an EasyTier overlay network with a signed roster. Members send
   asks, progress summaries, announcements, messages and task transfers to each other, directly where they can and

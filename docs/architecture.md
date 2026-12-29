@@ -283,6 +283,33 @@ focus` in one checkout pauses only what was in hand in that checkout.
 
 The [task plan](planning.md) keeps reviewed Markdown separate from generated acceptance progress. A change to the body or requirements invalidates the review.
 
+### A task goes to another checkout when somebody says so
+
+**Decision.** `harness task move --here` (`moves.rs`) gives a started task to the checkout it runs in. It takes no
+commit: the work starts at the merge base with the default branch; for a branch that was merged, at the merge base
+with the side it was merged into. The old measure stays whole in `moves`. What no longer counts is named and takes
+`--why` (`moves/behind.rs`). A repository the task had changed is not reported as untouched after the move
+(`Baseline::begun`).
+
+**Why.** A task's directory and start were fixed when it was made. One made in the main checkout and worked on in a
+worktree answered for everything others merged meanwhile: more than two thousand files in one case, and five items
+that nobody could turn green. Three smaller changes were weighed:
+
+- *A reminder at `task new`.* It does not help a task that has begun, and most tasks are made in the right place.
+- *Move at the first commit in a worktree.* It changes what is checked without anybody asking, and the task of a
+  session that commits in several worktrees would go back and forth.
+- *Move on `task focus`, as a fork does.* A fork starts at `HEAD`. Work committed before the focus would count for
+  nobody.
+
+So it is a command, and the places where the symptom shows point to it.
+
+**Cost.** Git does not say whose a commit is. That is read from the log of `HEAD` that every checkout keeps: a commit
+counts as somebody else's only where the log says, in git's own words, that it came in. Everything else is named: also
+what a tool writes there in its own words, and all of it where the log was cut short. So a reason is asked for too
+often rather than too seldom, and a person reads it when the task closes. Whoever writes into git's own files can still
+mislead it. A task that moves to the default branch itself starts where it began, so what others merged since counts
+there again.
+
 ### The checkout is read from files, and a silent git is an error
 
 **Decision.** `gitdir.rs` finds the repository, the checkout and its top from git's own files: `.git`, or the
@@ -334,9 +361,17 @@ prints that it is waiting. The queue is per place, not machine-wide. `HARNESS_PL
 scheduler. That lock waited even when the machine could run two gates. A place slot is capacity admission:
 it keeps a third heavy gate from piling on, and it does not serialize verify for correctness.
 
-**Cost.** A gate past the limit waits. A holder records its pid and the gate's process group. If the holder
-dies and the group is gone, the next status or admission reclaims the slot. A waiter that stops heartbeating
-past the TTL is dropped.
+**Cost.** A gate past the limit waits. A holder records its pid and the gate's process group, and when each
+started. If the holder dies and the group is gone, the next status or admission reclaims the slot. A waiter that
+stops heartbeating past the TTL is dropped.
+
+The start is there because the system gives a number to another process once the first is gone. When a holder was
+known by its pid alone, a gate that had died still held one of two slots two days later: a desktop program had been
+given its pid. An entry without a start, from an older harness, is held against the time at which the slot was taken:
+a process that started later is not its holder. The group of its gate may have started at any time after that, so a
+later group with the same number looks no different, and such a group counts for one day. The start is read from the
+process table, never by starting `ps`, because a waiter looks five times a second. Where the table does not say it,
+the number decides.
 
 A waiter looks at the queue five times a second without the lock, and takes the lock only to join, to take a slot
 and for a heartbeat every 20 seconds. When every look was a write under the lock, three waiters kept it taken 85%
@@ -546,3 +581,41 @@ Keep mutable outputs isolated. Key reusable results by toolchain, platform, flag
 lock, inputs and relevant environment. Exclude active leases, installed dependencies, offline
 sources, release outputs and evidence from eviction. Unknown paths are report-only. Require
 a dry run with reasons and estimated bytes before enabling a new cleanup adapter.
+
+### Sharing individual checks across checkouts
+
+A checkout keeps its own verdicts. A sibling may borrow individual file checks
+from the same repository. The automatic planner recognizes conjunctions of
+regular-file tests (`test -s` and `test -f`). Unknown syntax keeps the original
+gate. Explicit partitions take precedence. A part that runs the original gate
+makes other commands in that pass redundant. A live check and a check requiring
+declared local artifacts never borrow a pass.
+
+An executor can opt declared, reproducible parts into sharing by setting
+`HARNESS_VERIFY_RUNTIME` to an identity for the toolchain, dependencies and
+environment. Leave it unset when hidden files, the checkout path, services or
+local outputs can affect a result. Declare inputs and mark live checks before
+enabling this. The executor supplies this identity. Harness cannot infer every
+input to a shell script.
+
+For two machines, `HARNESS_VERIFY_STORE` points to an existing absolute,
+project-private shared directory with atomic rename, matching user IDs and
+inter-host file locks. Each host needs the same origin, project and team.
+The receiver checks the signer against its latest local signed team roster
+and checks project, input, runtime and age on every borrowed pass. A receipt
+expires after 24 hours. The store carries digests, not logs. Losing access
+means re-executing checks for which no valid local proof exists.
+
+The first successful ordinary verification can launch a daily audit. Its
+worker checks the tree before and after running, records missing coverage as
+incomplete, and advances the project cache generation on failure. A later
+verification can retry an incomplete audit. A wrapper with its own selector
+needs an exhaustive list of additional checks supplied by the executor in
+`HARNESS_VERIFY_AUDIT_COMMANDS`, a JSON object mapping project IDs to arrays
+of argument vectors. Include only checks approved for unattended execution.
+The shared directory never supplies executable commands. The worker uses
+the current checkout, so a concurrent edit can invalidate the attempt.
+
+A failed audit also holds the affected tree. A short gate alone cannot clear
+it. After fixing the underlying condition, use `harness verify --whole` with
+the original inventory. The hold clears only after that inventory passes.

@@ -283,10 +283,7 @@ fn approval_help(request: &Value) {
             90
         )
     ));
-    say(&format!(
-        "  approve: they send `approve {id}` as a message of its own in the chat, or run `harness \
-         auth approve {id}` in a terminal"
-    ));
+    crate::commands::gates::approval_route(&format!("approve {id}"));
     say("  then run the same command again; until then continue with work that does not need it");
     say(&format!(
         "  `harness auth wait {id} --timeout 15m` blocks until they answer"

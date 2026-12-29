@@ -12,6 +12,9 @@ use crate::bail;
 use crate::tasks::{self, Task};
 use crate::util::{self, Result};
 
+#[path = "wakeup.rs"]
+pub mod wakeup;
+
 pub const LONGEST_MESSAGE: usize = 4000;
 const SUMMARY_EVERY: i64 = 600;
 
@@ -55,11 +58,7 @@ pub fn take(home: &Path, state: &State, from: &Member, envelope: &Envelope) -> R
         "ask" => take_ask(home, from, envelope),
         "reply" => take_reply(home, from, envelope),
         "withdraw" => take_withdraw(home, from, envelope),
-        "summary" => take_summary(home, from, body),
-        "unpublish" => {
-            let _ = std::fs::remove_file(summary_path(home, &from.name));
-            Ok(())
-        }
+        "summary" | "unpublish" => take_progress(home, from, envelope),
         "announce" => take_announcement(home, from, envelope),
         "retract" => take_retract(home, from, body),
         "exchange" => take_notice(home, from, body),
@@ -81,6 +80,8 @@ pub fn take(home: &Path, state: &State, from: &Member, envelope: &Envelope) -> R
 #[serde(default)]
 struct SentAsk {
     to: String,
+    // A new member reusing this name must not wake the old member's task.
+    sign: String,
     message: String,
     at: i64,
 }
@@ -94,7 +95,7 @@ fn ask_key(task: &str, ask: &str) -> String {
 }
 
 pub fn send_ask(home: &Path, task: &str, ask: &Ask, to: &str) -> Result<()> {
-    let to = member(home, to)?.name;
+    let Member { name: to, sign, .. } = member(home, to)?;
     let body = json!({
         "id": ask.id, "task": task, "what": ask.what, "needed_for": ask.needed_for,
         "why": ask.why, "by": ask.by,
@@ -105,6 +106,7 @@ pub fn send_ask(home: &Path, task: &str, ask: &Ask, to: &str) -> Result<()> {
             ask_key(task, &ask.id),
             SentAsk {
                 to,
+                sign,
                 message,
                 at: now(),
             },
@@ -120,6 +122,8 @@ pub fn ask_delivery(home: &Path, task: &str, ask: &str) -> Option<String> {
 }
 
 pub fn withdraw_ask(home: &Path, task: &str, ask: &str) -> Result<()> {
+    // Local cancellation must not wait for a remote member to come online.
+    let _ = wakeup::withdrawn(home, task, ask);
     let all: BTreeMap<String, SentAsk> = load(&asks_path(home))?;
     let Some(sent) = all.get(&ask_key(task, ask)) else {
         return Ok(());
@@ -206,18 +210,24 @@ fn take_reply(home: &Path, from: &Member, envelope: &Envelope) -> Result<()> {
     let body = &envelope.body;
     let (ask, task) = (id_of(body, "id")?, id_of(body, "task")?);
     let all: BTreeMap<String, SentAsk> = load(&asks_path(home))?;
-    match all.get(&ask_key(&task, &ask)) {
-        Some(sent) if sent.to == from.name => {}
-        _ => bail!("team: a reply from somebody who was not asked"),
-    }
+    let sent = all
+        .get(&ask_key(&task, &ask))
+        .filter(|sent| sent.to == from.name && (sent.sign.is_empty() || sent.sign == from.sign))
+        .ok_or_else(|| failed("a reply from somebody who was not asked"))?;
+    let reply = line(&text_of(body, "what"), 300);
     peer_event(
         home,
         from,
         json!({
             "ev": "reply", "id": ask, "task": task,
-            "what": line(&text_of(body, "what"), 300), "at": iso(envelope.at),
+            "what": reply, "at": iso(envelope.at),
         }),
-    )
+    )?;
+    // Pre-upgrade asks have no pinned peer identity. They remain manual.
+    if !sent.sign.is_empty() {
+        wakeup::received(home, &task, &ask, from, &reply)?;
+    }
+    Ok(())
 }
 
 // --- progress ---------------------------------------------------------------------------------------------
@@ -250,7 +260,37 @@ fn take_summary(home: &Path, from: &Member, body: &Value) -> Result<()> {
     save(&path, body)
 }
 
+/// A summary or its withdrawal, unless a later one of that member was taken in already.
+fn take_progress(home: &Path, from: &Member, envelope: &Envelope) -> Result<()> {
+    let path = file(home, "summary-orders.json");
+    let mut orders: BTreeMap<String, u64> = load(&path)?;
+    // By key: a member who joins again starts counting anew.
+    let last = orders.get(&from.sign).copied().unwrap_or(0);
+    if envelope.order > 0 && envelope.order < last {
+        return Ok(());
+    }
+    if envelope.kind == "summary" {
+        take_summary(home, from, &envelope.body)?;
+    } else {
+        let _ = std::fs::remove_file(summary_path(home, &from.name));
+    }
+    if envelope.order > last {
+        orders.insert(from.sign.clone(), envelope.order);
+        save(&path, &orders)?;
+    }
+    Ok(())
+}
+
+/// Held while summaries are queued or withdrawn: a summary being prepared cannot take a withdrawal's place.
+fn publishing(home: &Path) -> Result<crate::util::LockGuard> {
+    util::locked(
+        &file(home, "publishing"),
+        std::time::Duration::from_secs(60),
+    )
+}
+
 pub fn publish(home: &Path, on: bool) -> Result<()> {
+    let guard = publishing(home)?;
     State::edit(home, |state| {
         state.settings.publish = on;
         Ok(())
@@ -261,6 +301,7 @@ pub fn publish(home: &Path, on: bool) -> Result<()> {
         save(&file(home, "published.json"), &now())?;
     } else {
         everyone(home, "unpublish", &json!({}), 0)?;
+        drop(guard);
         let _ = node::online(home, || node::hub(&state, "unpublish", Value::Null));
     }
     Ok(())
@@ -873,6 +914,19 @@ pub fn forget(home: &Path, name: &str) {
     let _ = std::fs::remove_file(summary_path(home, name));
 }
 
+/// Queue the summary prepared for [`tend`], if publishing is still on.
+pub(crate) fn republish(home: &Path, summary: Option<Value>, members: usize) -> Result<()> {
+    let _guard = publishing(home)?;
+    if !State::load(home)?.settings.publish {
+        return Ok(());
+    }
+    save(&file(home, "published-to.json"), &members)?;
+    if let Some(summary) = summary {
+        let _ = everyone(home, "summary", &summary, 0);
+    }
+    save(&file(home, "published.json"), &now())
+}
+
 /// What is due before sending.
 pub fn tend(home: &Path) -> Result<()> {
     let state = State::load(home)?;
@@ -881,11 +935,7 @@ pub fn tend(home: &Path) -> Result<()> {
         let told: usize = load(&file(home, "published-to.json")).unwrap_or_default();
         let members = others(home)?.len();
         if last < now() - SUMMARY_EVERY || members > told {
-            save(&file(home, "published-to.json"), &members)?;
-            if let Ok(summary) = my_summary(&state) {
-                let _ = everyone(home, "summary", &summary, 0);
-            }
-            save(&file(home, "published.json"), &now())?;
+            republish(home, my_summary(&state).ok(), members)?;
         }
     }
     for t in transfers(home) {

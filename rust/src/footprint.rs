@@ -9,7 +9,9 @@
 //! - Linux has it in `/proc/<pid>/smaps_rollup`: `Pss_Anon`, `Pss_Shmem` and `SwapPss`, where a page that three
 //!   processes share is a third in each.
 //! - macOS has the physical footprint, the number `top` and Activity Monitor show. It counts a shared page in
-//!   every process that touched it, so what a family shares is taken out again ([`once`]).
+//!   every process that touched it, so what a family shares is taken out again ([`once`]). On an Intel Mac
+//!   with macOS 15 it leaves out copy-on-write memory that only one process maps any more, such as a large
+//!   variable of a shell; that is put back ([`whole`]).
 //!
 //! **Cores** are processor time between two looks over the time between them: 7.2 are 7.2 processors kept busy.
 //! What children used that came and went in between counts for their parent.
@@ -310,6 +312,17 @@ struct Pages {
     common: HashMap<u32, u64>,
 }
 
+/// The footprint with what it left out: `alone` is the written copy-on-write memory that no other process
+/// maps. Where the footprint is smaller than that, it cannot hold it.
+#[cfg(any(test, target_os = "macos"))]
+fn whole(footprint: u64, alone: u64) -> u64 {
+    if footprint < alone {
+        footprint + alone
+    } else {
+        footprint
+    }
+}
+
 /// What each process of a family holds when a page that several of them share counts once: each has its part
 /// of it.
 ///
@@ -378,6 +391,7 @@ mod macos {
         size: u64,
     }
     const PROC_PIDREGIONINFO: c_int = 7;
+    const SM_COW: u32 = 1;
 
     /// One question about one process. `T` is the plain C structure that `flavor` fills in.
     fn ask<T: Copy>(pid: u32, flavor: c_int, argument: u64) -> Option<T> {
@@ -460,7 +474,8 @@ mod macos {
     pub fn memory(family: &[u32]) -> HashMap<u32, u64> {
         let told = |pid: &u32| Some((*pid, usage(*pid)?.ri_phys_footprint));
         let held: Vec<(u32, u64)> = family.iter().filter_map(told).collect();
-        if held.len() < 2 {
+        // A process alone shares with no one of its family; only on Intel may its footprint lack something.
+        if held.len() < 2 && !cfg!(target_arch = "x86_64") {
             return held.into_iter().collect();
         }
         let pages: Vec<Pages> = held.iter().map(|one| pages(one.0, one.1)).collect();
@@ -472,9 +487,13 @@ mod macos {
             footprint,
             ..Pages::default()
         };
-        let (size, mut at) = (page(), 0);
+        let (size, mut at, mut alone) = (page(), 0, 0);
         while let Some(region) = ask::<Region>(pid, PROC_PIDREGIONINFO, at) {
             let written = region.pages_dirtied as u64 + region.pages_swapped_out as u64;
+            let [references, _, mode, ..] = region.counts;
+            if mode == SM_COW && references <= 1 && region.protection[3] == 0 {
+                alone += written * size;
+            }
             // Pages it had in common and has written since are its own.
             let own = written.min(region.pages_shared_now_private as u64);
             out.own += own * size;
@@ -486,6 +505,7 @@ mod macos {
                 _ => break,
             }
         }
+        out.footprint = super::whole(footprint, alone);
         out
     }
 
@@ -767,6 +787,13 @@ mod tests {
             own,
             common: common.iter().copied().collect(),
         }
+    }
+
+    #[test]
+    fn memory_a_footprint_left_out_is_put_back() {
+        assert_eq!(whole(7, 20), 27);
+        assert_eq!(whole(27, 20), 27);
+        assert_eq!(whole(5, 0), 5);
     }
 
     #[test]

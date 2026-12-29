@@ -950,7 +950,7 @@ pub fn run(project: Option<&Project>) -> Report {
             ),
         }
     }
-    match leases::due(None, "", false) {
+    match leases::due(None, "", false, &leases::Processes::default()) {
         Ok(due) if !due.is_empty() => report.add(
             WARN,
             format!("{} lease(s) to give back", due.len()),

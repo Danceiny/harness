@@ -45,6 +45,8 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
   as it puts a registered one in reach. The checkout is the project's root, or, with no adopted project, the
   repository the current directory is in. The background `harness gc --auto` a hook starts does not survey, so
   a hook stays quiet.
+- `harness gc` also deletes files of harness itself: the temporary ones a killed harness left before it could rename
+  them ([how](../concepts.md#leases-and-reclamation)).
 - The answer of `harness gc` says what was given back in disk, memory and cores; `--dry-run` says what would be. A
   registered process and everything below it is measured just before it is stopped, and counts when it is gone
   afterwards. `harness gc --auto` adds nothing up: nobody sees its answer when a hook runs it.
@@ -84,6 +86,8 @@ The same in every agent tool that can pass the session id on, seen in live sessi
 - **An agent tool does not pass the session id on.** Nothing is found there, and leases stay manual.
 - **A server is wanted beyond the session.** The agent leases it by hand with a longer time.
 - **Reclaiming fails.** The lease stays with the reason and is tried again later.
+- **`ps` does not answer** (in a sandbox on macOS, on a very busy machine). What may still run stays registered, and
+  harness says that it cannot tell.
 
 ## Implementation
 
@@ -152,6 +156,7 @@ around it, which is what the earlier reading matched.
 | `nohup server &`, then the session ends | The server is gone. Holds, with a stand-in for the agent |
 | The agent is killed | The next hook of any session gives the server back. Holds, with a stand-in |
 | Negative: a pid was reused by another program | Left alone, the record is dropped. Holds today |
+| Negative: `ps` does not answer | Nothing that may still run is given back. Holds today |
 | Negative: a worktree with uncommitted changes | Kept, with the reason. Holds today |
 | A worktree dirtied only by ignored content | Given back, the release naming how many ignored paths went. Measured, holds today |
 | Negative: a lease on process 1, run as root | Refused, no signal. Holds |
@@ -181,6 +186,17 @@ container made in the same second as the session's start, before it, taken as th
 to the second, so a container now has to be a second younger; 14 processes of a headless browser, a
 watcher and a dev server were gone after the session ended. A container and a dev server started outside the
 session ran on. CI now runs these three on its Linux runner.
+
+On 2026-12-28, on a busy Mac, `harness lease add` was ended at the moment the new lease book lay there under its temporary
+name. With SIGTERM and SIGKILL 1.3 seconds later, which is what Claude Code 2.1.288 sends a hook over its time limit,
+0.2.14 lost or half recorded nine registrations of nine, and the changed version none of eight. With SIGKILL at once, as
+Codex 0.160.0 does it, both left the file seven times (of ten and of eleven); `harness gc` deletes those. With 120
+processes registered, the hook after a command run in the background took 15.5 seconds in 0.2.14 and 7.4 in the changed
+version, and with none 7.2 and 5.0 (medians of six, turn by turn). It has ten, so on a machine this busy a hook can still
+run out of time.
+
+On 2026-12-29, in the sandbox of Codex 0.180.0 on macOS 27.4, where no `ps` starts, `harness lease list` of 0.2.17 called
+a running process `gone`. The changed version says `cannot tell whether it runs`, and `gone` only of the two that were.
 
 On 2026-12-29, on macOS 27.4 with 14 cores at load 36, `harness gc` stopped processes whose use was known. A process
 that wrote 1,200 MB and three forks that read it and wrote 150 MB each, 1,650 MB in all, came back as `1.6 GB of

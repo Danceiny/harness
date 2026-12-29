@@ -67,6 +67,16 @@ printf 'Tag this release commit %s\n' "$release"
 
 Then start the `Release` workflow on main with the reviewed commit's full id (`gh workflow run release.yml --ref main -f commit=<id>`, or Actions → Release → Run workflow). It builds every platform, and only when all are there makes this same child commit, tags it and publishes the release. Without an id it only tries the build. Pushing the tag by hand still works.
 
+When GitHub-hosted runners are stuck in a long queue or have given a macOS build up, or when `main` has changed a workflow file since the reviewed commit (the workflow's own token is then refused when it pushes the tag with `refusing to allow a GitHub App to create or update workflow ... without workflows permission`), build and publish from this Mac and one Linux host instead. `scripts/release-local.sh` runs the same checks as `what is released`, builds the two macOS binaries here (arm64 natively, x86_64 cross-compiled and started under Rosetta), builds the two Linux binaries over ssh on the host you name (in a `/tmp/release-local.*` directory it removes on exit), verifies each, packs the same `harness-<tag>-<target>.tar.gz` files with `.sha256` and `SHA256SUMS`, makes the same release commit, pushes the tag with your own credentials and creates the release with the same previous-version notes check. It needs macOS with the command line tools and Rosetta, a Rust toolchain on `PATH`, `gh` logged in, and a Linux host with ssh and sudo for `musl-tools gcc-aarch64-linux-gnu`. `release.yml` remains the CI path.
+
+```sh
+sh scripts/release-local.sh <commit> --dry-run    # checks only: tag, targets, products already built
+sh scripts/release-local.sh <commit> --no-publish # build, verify and pack into dist/; no tag, no release
+sh scripts/release-local.sh <commit> --linux-host <ssh-host>             # publish
+```
+
+A workflow dispatched from main with an older commit whose `.github/workflows` differs from `main` now fails in `what is released` and says to dispatch again with `main`'s full id or to use this script. A tag pushed by `scripts/release-local.sh` starts the Release workflow, which sees that the release already exists and builds nothing; the script also cancels that run.
+
 Within about an hour of the release, look up `danceiny/harness` in [Orca's status file](https://github.com/stablyai/orca-community-plugins/blob/main/status.json). `listed` with the new version means users can get it. `rejected` gives the reason, and Orca tells nobody else.
 
 After the tag and release assets exist, run `cd orca && node smoke.mjs && node smoke.mjs --source` with Node 24+ and rustup. These tests use temporary homes.

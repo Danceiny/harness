@@ -197,6 +197,7 @@ pub fn retro(task: &Task) -> Result<String> {
     let mut scope: Vec<String> = requirements::changes(task).into_iter().map(|message| format!("Changed by {}: {}", message.id, util::one_line(&message.text, 120))).collect();
     scope.extend(noted("dod.add ").into_iter().map(|item| format!("Added later: {}", util::one_line(&item, 140))));
     scope.extend(task.removed.iter().map(|gone| format!("Taken out: {} {} — {}", gone.id, gone.text, gone.why)));
+    scope.extend(task.moves.iter().map(|one| format!("Moved to another checkout: {}", one.line())));
     scope.extend(task.dod.iter().filter(|item| item.status == "waived").map(|item| format!("Waived: {} {} — {}", item.id, item.text, item.why)));
     scope.extend(requirements::assumptions(task).into_iter().map(|line| format!("Never answered: {}", line)));
     page.section("What changed in what was asked", scope);

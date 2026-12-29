@@ -6,8 +6,10 @@
 //! server is sealed to its receiver. Hooks never touch the network: what is sent goes into an outbox first.
 //!
 //! Everything lives under `team/` in the engineer home, which agents may not write.
+pub mod claims;
 pub mod features;
 pub mod hub;
+pub mod migration;
 pub mod node;
 pub mod overlay;
 pub mod seal;
@@ -184,7 +186,14 @@ pub struct Envelope {
     pub to: String,
     pub kind: String,
     pub at: i64,
+    /// Counts up for each summary or withdrawal this machine queues, so that a late one is known.
+    #[serde(skip_serializing_if = "is_zero", default)]
+    pub order: u64,
     pub body: Value,
+}
+
+fn is_zero(order: &u64) -> bool {
+    *order == 0
 }
 
 pub fn limit_of(kind: &str) -> usize {
@@ -204,6 +213,7 @@ impl Envelope {
             to: to.to_string(),
             kind: kind.to_string(),
             at: now(),
+            order: 0,
             body,
         })
     }
@@ -251,6 +261,9 @@ impl Envelope {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Overlay {
+    /// The transport namespace can change while the signed team identity stays put.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub network: String,
     /// `easytier`, or `direct` for machines that already reach each other.
     pub kind: String,
     /// The server's public address, `host:port`.

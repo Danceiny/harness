@@ -42,6 +42,68 @@ const EXIT_OK: i32 = commands::EXIT_OK;
 const EXIT_ERROR: i32 = commands::EXIT_ERROR;
 const EXIT_NOT_DONE: i32 = commands::EXIT_NOT_DONE;
 
+/// Personal outcomes never select a checkout or change an agent's focused task.
+/// Keep the person's grouping outside the transferable task directory.
+pub(crate) fn desktop_note(input: &Value) -> Result<Value> {
+    let field = |key: &str| input[key].as_str().unwrap_or_default().trim();
+    let project = field("project");
+    let next = field("next");
+    let message = field("message");
+    let title = field("title");
+    let commitment = field("commitment");
+    for (value, max) in [(project, 80), (next, 320), (message, 800), (title, 160), (commitment, 32)] {
+        if value.chars().any(char::is_control) || value.chars().count() > max {
+            bail!("Use one line within the field limit.");
+        }
+    }
+    let capture = field("action") == "capture";
+    let task = if capture {
+        let root = paths::home().join("desktop-notes");
+        std::fs::create_dir_all(&root).map_err(|e| HarnessError::new(e.to_string()))?;
+        tasks::create(&root, Some(&root), title, "", "", None, true, &[], &[], &[], Some(false))?
+    } else {
+        let id = field("task");
+        if !matches!(field("action"), "checkpoint" | "compact") || !id.starts_with("T-") || id.contains(['/', '\\']) {
+            bail!("Expected a task id.");
+        }
+        let task = tasks::load(id)?;
+        if task.id != id || !tasks::OPEN_STATES.contains(&task.state.as_str()) {
+            bail!("Select an open task.");
+        }
+        task
+    };
+    if field("action") == "compact" {
+        let project = Project::new(&task.root);
+        let brief = brief::compact_preview(&project, &task)?;
+        return Ok(serde_json::json!({"task":task.id,"path":handoff::path_for(&task),"brief":brief}));
+    }
+    if !message.is_empty() || !next.is_empty() {
+        let note = if message.is_empty() { &task.title } else { message };
+        handoff::checkpoint_with_next(&task, note, (!next.is_empty()).then_some(next))?;
+    }
+    if capture || input.get("project").is_some() || input.get("personal").is_some() {
+        let file = paths::home().join("desktop-focus").join(format!("{}.json", task.id));
+        let mut focus = util::read_json(&file)?.unwrap_or_else(|| serde_json::json!({}));
+        if input.get("project").is_some() {
+            focus["project"] = Value::String(project.to_owned());
+        }
+        if input.get("commitment").is_some() {
+            focus["commitment"] = Value::String(commitment.to_owned());
+        }
+        if !next.is_empty() {
+            focus["next"] = Value::String(next.to_owned());
+        }
+        if !message.is_empty() {
+            focus["conclusion"] = Value::String(message.to_owned());
+        }
+        if let Some(value) = input["personal"].as_bool().or(capture.then_some(true)) {
+            focus["personal"] = Value::Bool(value);
+        }
+        util::write_json(&file, &focus, util::DEFAULT_MODE)?;
+    }
+    Ok(serde_json::json!({"task":task.id}))
+}
+
 /// The one way a command lines up the three times the clock reads off a task record.
 fn times_of(task: &Task) -> Option<clock::Times<'_>> {
     Some(clock::Times {
@@ -1315,6 +1377,45 @@ pub fn cmd_task_writeback(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// Give a task to the checkout this command runs in ([`crate::moves`]).
+pub fn cmd_task_move(args: &Args) -> Result<i32> {
+    if !args.flag("here") {
+        bail!("say where: `harness task move --here`, run in the checkout the work is in");
+    }
+    let cwd = std::env::current_dir()?;
+    let named = args.first("");
+    let task = if named.is_empty() {
+        crate::moves::meant(&cwd)?
+    } else {
+        tasks::resolve(&named)?
+    };
+    let done = crate::moves::here(&task, &cwd, args.opt("why"))?;
+    let task = done.task;
+    if !done.moved {
+        say(&format!(
+            "{} is in this checkout already, counted from {}: nothing changed",
+            task.named(),
+            crate::moves::short(&task.base)
+        ));
+        return Ok(EXIT_OK);
+    }
+    say(&format!("Moved {}", task.named()));
+    if let Some(last) = task.moves.last() {
+        if done.held && !last.session.is_empty() {
+            let _ = crate::hooks::attach_session(&cwd_project(), &last.session, &task.id);
+        }
+        for part in last.parts() {
+            say(&format!("  {part}"));
+        }
+    }
+    say(&format!(
+        "{} Look at it again here: `harness dod check{}`",
+        if done.held { "It is in hand here now, and nowhere else.".to_string() } else { format!("It is {}, as it was.", task.state) },
+        if done.held { String::new() } else { format!(" -t {}", task.id) }
+    ));
+    Ok(EXIT_OK)
+}
+
 /// Hand a task to another engineer on this machine: the record moves, the owner changes, and the
 /// move is on the history. The receiving engineer's board has it from then on.
 pub fn cmd_task_transfer(args: &Args) -> Result<i32> {
@@ -1667,6 +1768,9 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
     if !task.checkout.is_empty() {
         say(&format!("Checkout: {} ({})", task.checkout, task.root));
     }
+    for one in &task.moves {
+        say(&format!("Moved: {}", one.line()));
+    }
     if !task.needs.is_empty() {
         let all = tasks::all_tasks().unwrap_or_default();
         let waiting = tasks::waiting_for(&task, &all);
@@ -1865,6 +1969,9 @@ pub fn cmd_task_focus(args: &Args) -> Result<i32> {
         "Read the handoff first: {}",
         project.relative(&handoff::path_for(&task))
     ));
+    if let Some(hint) = crate::moves::hint(&task, &root) {
+        say(&hint);
+    }
     // Coming back to a task brings back what the human said about it, however long ago (A8).
     for line in crate::inbox::recall_lines(&crate::inbox::messages(&project), &task.id, 10) {
         say(&line);
@@ -2294,12 +2401,22 @@ fn mark(status: &str) -> &'static str {
         .unwrap_or("")
 }
 
+/// What was checked is another checkout than it began in: that is said before any verdict.
+fn say_moves(task: &Task) {
+    for one in &task.moves {
+        for (index, part) in one.parts().iter().enumerate() {
+            say(&format!("  {} {part}", if index == 0 { "moved:" } else { "      " }));
+        }
+    }
+}
+
 fn print_dod(task: &Task, results: &[tasks::ItemResult]) -> Result<()> {
     say(&format!(
         "Definition of Done — {} ({})",
         task.named(),
         tasks::summarize(results)
     ));
+    say_moves(task);
     let width = results
         .iter()
         .map(|result| result.id.chars().count())
@@ -2731,12 +2848,21 @@ pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// Where the task moved, for a verdict in JSON. A task that never moved has no such field.
+fn moves_field(task: &Task) -> Result<Option<(&'static str, Value)>> {
+    if task.moves.is_empty() {
+        return Ok(None);
+    }
+    let moves = serde_json::to_value(&task.moves);
+    Ok(Some(("moves", moves.map_err(|error| HarnessError::new(error.to_string()))?)))
+}
+
 /// A closed task is answered from its record: the tree has moved on since, the verdict has not.
 fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
     let done = task.state == "done";
     let result = task.result.clone().unwrap_or_default();
     if args.flag("json") {
-        let payload = util::object(vec![
+        let mut fields = vec![
             ("task", Value::String(task.id.clone())),
             ("done", Value::Bool(done)),
             ("state", Value::String(task.state.clone())),
@@ -2753,8 +2879,9 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
                 serde_json::to_value(&result.items)
                     .map_err(|error| HarnessError::new(error.to_string()))?,
             ),
-        ]);
-        say(&auth::python_json(&payload, false, false, Some(2)));
+        ];
+        fields.extend(moves_field(task)?);
+        say(&auth::python_json(&util::object(fields), false, false, Some(2)));
     } else if done {
         say(&format!(
             "{} was closed at {} ({}): {}",
@@ -2767,6 +2894,7 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
             task.closed.as_deref().unwrap_or("?"),
             &task.summary
         ));
+        say_moves(task);
         for item in &result.items {
             say(&format!(
                 "  {:<6} {}{}",
@@ -2819,7 +2947,7 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
         ],
     );
     if args.flag("json") {
-        let payload = util::object(vec![
+        let mut fields = vec![
             ("task", Value::String(task.id.clone())),
             ("done", Value::Bool(open_items.is_empty())),
             (
@@ -2827,10 +2955,15 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
                 serde_json::to_value(&results)
                     .map_err(|error| HarnessError::new(error.to_string()))?,
             ),
-        ]);
-        say(&auth::python_json(&payload, false, false, Some(2)));
+        ];
+        fields.extend(moves_field(&task)?);
+        say(&auth::python_json(&util::object(fields), false, false, Some(2)));
     } else {
         print_dod(&task, &results)?;
+        if let Some(hint) = crate::moves::hint(&task, &project.root) {
+            say("");
+            say(&hint);
+        }
         if !open_items.is_empty() {
             say("");
             say(&format!(
@@ -2980,6 +3113,9 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             gone.id, gone.text, gone.why
         ));
     }
+    for one in &task.moves {
+        say(&format!("  moved: {}", one.line()));
+    }
     match try_openviking(&project, &task, &results, &notes) {
         Ok(true) => say("  case record sent to OpenViking"),
         Ok(false) => {}
@@ -3031,6 +3167,9 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             "Removed from the acceptance: {}",
             removed.join("; ")
         ));
+    }
+    for one in &task.moves {
+        body.push(format!("Moved to another checkout: {}", one.line()));
     }
     let _ = notify::status(
         "done",
@@ -3473,6 +3612,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "task suggest-context" => cmd_task_suggest_context,
         "task inquire" => cmd_task_inquire,
         "task writeback" => cmd_task_writeback,
+        "task move" => cmd_task_move,
         "task transfer" => cmd_task_transfer,
         "task export" => cmd_task_export,
         "task import" => cmd_task_import,

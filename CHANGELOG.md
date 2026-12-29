@@ -20,6 +20,127 @@ All notable changes to this project are recorded here. The format follows
   of an answer after it had been decided and lost the note saying so; an answer the hook read is now filed as the
   decision it is, and the agent is not sent looking for a rule. The message of that day, as the session transcript
   holds it, is one test; forged answers quoted in every position of a block are another.
+- **Releases build and publish from a Mac and one Linux host, without waiting for GitHub-hosted runners.** <!-- cli feature release-local -->
+  `scripts/release-local.sh <commit>` runs the checks of the workflow's `what is released` job (full id,
+  on `main`, `v<Cargo version>` untagged, `check-patch.py`, the distribution test), builds both macOS
+  binaries on the Mac (arm64 natively; x86_64 cross-compiled with the `x86_64-apple-darwin` rust-std in
+  a temporary sysroot and started under Rosetta; `lipo` and `codesign --verify --strict` checked) and both
+  musl Linux binaries over ssh on the host named by `--linux-host` or `$RELEASE_LINUX_HOST` (in a
+  `/tmp/release-local.*` directory removed on exit), packs the same archives, `.sha256` files and
+  `SHA256SUMS` as `release.yml`, and unless `--no-publish` or `--dry-run`, makes the same release commit
+  with `scripts/release-tag.sh`, pushes the tag with the maintainer's credentials, and creates the
+  release with `scripts/release-publish.sh`, the previous-version notes logic shared with the workflow.
+  A verified archive in the work directory is reused. `release.yml`'s `what is released` now fails at
+  once when `.github/workflows` differs between the dispatched commit and `origin/main` (the workflow
+  token's tag push would be refused without `workflows` permission) and names `main`'s id and this
+  script as the two ways forward; its `release` job calls the shared scripts, and a tag push whose
+  release already exists builds nothing.
+- **The memory test now has the shell say how much it ended up holding.** <!-- test memory-test-says-what-the-shell-holds -->
+  `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` was red on the macOS runner of the
+  merge of #644: the shell that is meant to hold about 21 MB was measured at 1,101,824 bytes, with
+  `unmeasured: false`, and the failure said only the reading. Two very different faults have that shape —
+  the shell never held the data, or the meter under-reports — and the message could not tell them apart.
+  The shell now prints the length of what it holds, the test reads that line before it measures, and it
+  fails there with that length if the shell is holding nothing. The reading's own failure quotes the length
+  too. On this Linux machine the same shell holds 21,950,464 bytes over three runs, so the premise is sound
+  here. Probed both ways: with a shell told to hold nothing, `the shell holds 0 bytes, so there is nothing
+  to measure`; restored, green. `unit tests: 2137 of 2137; parts: 125, 0 failed`.
+  - *This is not claiming* that the macOS failure is fixed, or that its cause is known. Nothing in the
+    measurement changed. This only makes the next macOS red say which half of the test is at fault.
+  - *This is not claiming* that the macOS reading was wrong. It may be right about a shell that held nothing.
+    That is the question the new line answers, and it cannot be answered from this machine.
+- **On an Intel Mac, the memory a process holds is no longer undercounted.** <!-- cli fix intel-mac-memory -->
+  With macOS 15 on Intel, the footprint the system reports left out memory that only one process still maps,
+  such as a shell's large variable: 20 MB of it read as under 1 MB. `harness gc` and the notice about a
+  shortage of memory now count it.
+- **The guard for a repository built outside the serial lock only covered one of the two builders.**
+  `util`'s own test fixtures run `git` through a helper of their own, so they bypassed it, and four
+  cases read `git` off the process-wide `PATH` without holding the lock — where another case puts a
+  `git` that never answers. The helper now requires the lock and no longer throws away git's status,
+  and the four cases take it (#638, #645).
+- **A force-push guard that read a silent git as an unprotected branch now protects it.** `is_protected`
+  asked git for the remote's default branch through `Context::git`, which turns "git did not answer in
+  time" into an empty answer — and an empty answer reads as "not the default branch". So on a repository
+  whose default branch the engineer does not list, `trunk` or `develop`, a named `git push --force origin
+  trunk` went through without a word whenever git took more than three seconds. The guard now reads
+  `Context::answer`, whose own documentation says a timeout means nothing is known, and protects the branch
+  until git answers. A bare force push was already stopped under the same silence; a named one is no safer.
+  Probed both ways: red with the old reading, green with this one. `unit tests: 2132 of 2132; parts: 124, 0 failed`.
+  - *This is not claiming* the rest of `Context::git` is sound. Every other caller still reads a timeout as
+    an empty answer, and each is its own question; only the force-push guard is changed here.
+  - *This is not claiming* that a slow git is now harmless. The guard asks more often while git is slow,
+    which is the direction an irreversible action should fail in, and that is the trade.
+- Registered Codex hosts can present complete intercepted commands. Approval prompts prefer the current client and explain malformed chat replies and retry deadlines.
+- **`harness --help` left out `desktop-team`, and two new test files cleared the environment without
+  handing the patience on.** Both were red on `main`: `docs` held the overview to the command line
+  and `gate_git_config` holds every test that calls `.env_clear()` to also set `HARNESS_PATIENCE`.
+  The overview now lists the desktop entry point among the bridges, beside `hook`, and the two files
+  hand the patience on.
+- **`harness brief` no longer reads every file of every leased folder.** <!-- cli fix brief-does-not-size-leases -->
+  It says how many leases have expired, and to know that it added up the size of everything each lease holds.
+  Every session starts with a brief. On a busy Mac one leased checkout of 3,823 files made it 20 seconds instead
+  of half a second. The check of what a task still holds did the same, and so did `harness gc` and `harness
+  doctor` for leases that are not due. A size is added up only where it is shown now.
+
+- **A gate that has died no longer holds its place slot because another program was given its pid.** <!-- cli fix slot-of-a-reused-pid -->
+  The slots knew a holder by its number alone. On one machine a gate that was gone for two days still held one of two
+  slots: the number had gone to a desktop program, and every other gate of that repository shared what was left. A
+  holder now writes down when it and its gate started, and one with the number and another start is somebody else.
+  What an older harness wrote needs no repair by hand: a process that started after the slot was taken did not take it,
+  and a process group with the number of its gate counts for one day after that. The line for `harness resource run`
+  had the same fault, and worse: a job that was killed while it waited could stand ahead of every later job on the
+  machine for as long as another program had its number. So had the claim on a check that is running, up to its
+  timeout. Where the system does not say when a process started, the number still decides. A gate that runs on after
+  its harness was killed keeps its slot, as before. New is that a harness which such a gate starts runs under that
+  slot. It used to wait for the slot that its own gate held, or to take a second one.
+
+- **A test repository built outside the serial lock now says so.** Three of the four cases today
+  that were quick and steady alone and red in company had one shape: a case holding the lock
+  changes something process-wide — `PATH` above all — while a case that takes no lock reads it.
+  `testutil::repository` now requires the lock. Every caller already took it, so nothing changed
+  for them; the next one fails at once, in its own words, instead of once in four runs as
+  something else.
+- **A write that has begun is finished when an agent tool ends a hook, and the leases held no longer make hooks late (H3).**
+  One home had 22 files under temporary names such as `.leases.json.6720227d.61925.tmp`, nearly all of them complete: the
+  write was cut off before the file got its name, so the change in it was not made. Ten were lease books, each with one
+  registration that was lost; a later hook made up for seven. Agent tools end a hook that runs over its time limit, and the
+  hooks did, because they started one `ps` for each lease: with 150 leases, the hook after a command run in the background
+  took 28 to 43 seconds on a busy Mac and has ten. They ask once for all now. SIGTERM, SIGINT and SIGHUP wait until
+  the file has its name and, for a lease, until the journal has the line about it. When `ps` does not answer, as on
+  macOS in the sandbox Codex runs commands in, harness says that it cannot tell and keeps the lease; that used to read
+  as "the process is gone", and the lease of one that still ran could be dropped. SIGKILL still leaves the file, and
+  Codex sends it at once: `harness gc` deletes such files when their process is gone and they are over an hour old.
+  `harness gc --auto` does not (→ [concepts](docs/concepts.md#leases-and-reclamation)).
+- **A started task can go to the checkout its work is in.** <!-- cli feature task-move-checkout -->
+  A task made in the main checkout and worked on in a worktree was held to everything others merged meanwhile and
+  left uncommitted there: more than two thousand files in one case, and it could not close. `harness task move --here`,
+  run in the worktree, has it checked there, from the commit where its branch left the default branch. It is no way
+  around a check. It goes only to a checkout of the same repository and takes no commit from anybody. What the task was
+  measured from stays on its record. Files and commits that may be its own and no longer count are named, and take a
+  reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus`,
+  `harness dod check` and a refused stop now say when a task is checked in another checkout than yours
+  ([how it works](docs/concepts.md#task)).
+
+## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
+- **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id
+  from the day, the process and `util::now().timestamp_micros()` — but `util::now` is truncated to
+  whole seconds everywhere in harness, so two rechecks in the same second carried the same id, the
+  second was taken for the first and ran no check, and the hold stayed. With `HARNESS_NOW` pinned,
+  only the first recheck of a run ever ran. A count now tells them apart
+  ([#640](https://github.com/Danceiny/harness/issues/640)).
+- **Turning off `harness team publish` now always withdraws your progress summary.** <!-- cli fix team-withdrawal-stays -->
+  A summary the team listener was preparing could replace the withdrawal in the outbox, and a summary
+  delivered late could bring it back. Preparing and withdrawing now take turns, and each receiver keeps the latest.
+- **Two tests of the gate no longer fail on what the machine does beside them.** The memory test held
+  20 MB of one repeated character and was measured at 1 to 8 MB on the macOS runner; it now holds
+  random bytes. The push tests made their repository before they held the environment, where another
+  test's stand-in for git could leave it unmade.
+- **A tripwire fixture was built while another case owned the process's `PATH`.** `make verify` was
+  red on `main`, in 3 of 4 full runs: the force-push tripwire did not fire for the default branch,
+  because the repository the fixture handed back had no `.git`. One case puts a `git` that never
+  answers first on `PATH`, holding the serial lock; `fixture()` ran `git init` before taking that
+  lock, met that `git`, waited out the timeout, and the status was thrown away. The fixture now
+  builds the repository under the lock, and `testutil::repository` no longer discards git's status.
 - **The team test that read a summary it had just stamped now waits for the stamp to stick, and both of
   its waits say what they saw.** `progress_announcements_and_messages_reach_the_team` is red about once in
   three or four rounds when the file's seven tests run together, which is how the gate runs them; alone it
@@ -54,7 +175,6 @@ All notable changes to this project are recorded here. The format follows
   and its markers were committed; `harness prove` sealing `exit 7 | tail` as a pass, because a
   pipeline exits with its last stage's status ([#472](https://github.com/Danceiny/harness/issues/472));
   and a gate run piped to `tail` that ended 0 while a part had failed.
-## [0.2.18] - 2026-12-29
 - **An unfinished merge, committed, is caught by the gate.** A release branch for v0.2.18 was opened
   carrying `<<<<<<< HEAD` and `>>>>>>> origin/main` in `CHANGELOG.md`, committed and pushed. The
   three release-conflict checks read the file's structure -- sections, headings, which entries a

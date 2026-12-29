@@ -935,6 +935,17 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "task move",
+            "Give a task to the checkout its work is in: a worktree of the same repository, measured from where its branch left the default branch.",
+            false,
+            vec![
+                flag("here", "to the checkout this command runs in"),
+                opt("why", "why what stays behind need not be checked here, for the record").with_value_name("REASON"),
+            ],
+            vec![text_opt("task", "a task id, or part of one; default: the one in hand")],
+        );
+        entry(
+            &mut all,
             "task transfer",
             "Hand a task to another engineer on this machine: the record moves to their home. To @name in the team, it is offered and frozen here until they answer.",
             false,
@@ -2081,6 +2092,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "peer remove", "Stop syncing with a machine; the human's to run.", false, vec![], vec![text("id", "")]);
 
 
+        entry(&mut all, "desktop-team", "One structured team operation for the desktop app, from standard input.", false, vec![flag("foreground", "register no service; run `harness peer serve` yourself")], vec![]);
         entry(&mut all, "team", "A small team's network between separate machines.", true, vec![], vec![]);
         entry(&mut all, "team server", "Set up the team's server on this machine; the human's to run.", false, vec![opt("owner", "the owner's name in the team").with_value_name("NAME"), opt("org", "the owner's organization"), opt("followup", "the project directory whose follow-up service runs here").with_value_name("PATH"), flag("direct", "machines that already reach each other on this host; no overlay network"), flag("foreground", "register no service; run `harness peer serve` yourself")], vec![text("address", "the server's public host[:port]")]);
         entry(&mut all, "team join", "Join a team with an invitation, or repair this machine's setup; the human's to run.", false, vec![opt("port", "the local port of the team link; default 47392"), flag("foreground", "register no service; run `harness peer serve` yourself")], vec![text_opt("invitation", "from `harness team invite`")]);
@@ -3951,7 +3963,7 @@ Start
 Work
   brief        where things stand: task, clock, open items, what waits for the human
   followup     expand a previous answer or verify a new observation: request · stream · tick · serve
-  task         new · fork · inquire · relate · watch · suggest-context · writeback · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
+  task         new · fork · inquire · relate · watch · suggest-context · writeback · move · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   plan         one reviewed Markdown plan per task: show · save · review · check
   dod          the Definition of Done: list · add · rm · waive · attest · check
@@ -4032,6 +4044,7 @@ Bridges
   channel      deliver a notify event to a chat (used by [notify] command)
   archive      closed-task EKB: publish · check (lark-cli or [archive] command)
   hook         entry point for agent-tool hooks
+  desktop-team one structured team operation for the desktop app, from standard input
   self         path · update
 
 `harness <command> --help` explains a command. Docs: {docs}

@@ -123,6 +123,10 @@ pub struct Task {
     pub workspace: String,
     /// Where every git repository under the root stood when the task began.
     pub baselines: Vec<Baseline>,
+    /// Every time the task was given to another checkout, with what it was measured from until then
+    /// ([`crate::moves`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<crate::moves::Move>,
     /// The checkout a fork is bound to, as [`paths::checkout`] names it: the checkout it was created
     /// in, and the one it moves to when it is taken up in another worktree of the same repository.
     /// Empty for tasks that are not forks, so other records stay byte for byte as they were.
@@ -405,6 +409,7 @@ impl Default for Task {
             root: String::new(),
             workspace: String::new(),
             baselines: Vec::new(),
+            moves: Vec::new(),
             checkout: String::new(),
             cancel_reason: String::new(),
             parent: None,
@@ -988,6 +993,10 @@ pub struct Baseline {
     /// `git rev-parse HEAD^{tree}` — the committed tree the work is measured from.
     pub tree: String,
     pub branch: String,
+    /// The task had changed this repository in the checkout it came from: it is not untouched, however
+    /// it looks here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub begun: bool,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
     pub rest: Map<String, Value>,
 }
@@ -1000,6 +1009,7 @@ impl Default for Baseline {
             head: String::new(),
             tree: String::new(),
             branch: String::new(),
+            begun: false,
             rest: Map::new(),
         }
     }
@@ -1428,6 +1438,9 @@ pub fn index_in(tasks_dir: &Path, task: &Task) {
     if !task.severity.is_empty() {
         entry["severity"] = json!(task.severity);
     }
+    if !task.moves.is_empty() {
+        entry["moved_from"] = json!(crate::moves::origins(task));
+    }
     let _ = util::update_json(&path, json!({}), util::DEFAULT_MODE, move |value| {
         if let Some(book) = value.as_object_mut() {
             book.insert(id, entry);
@@ -1719,10 +1732,20 @@ pub fn task_root(task: &Task) -> PathBuf {
     }
 }
 
+/// Whether any checkout has `task` in hand.
+pub(crate) fn in_hand(task: &Task) -> bool {
+    let records = fs::read_dir(paths::tasks_dir()).into_iter().flatten().flatten();
+    let named = records.map(|entry| entry.path()).filter(|path| {
+        let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+        name == "focus" || (name.starts_with("focus-") && !name.ends_with(".lock"))
+    });
+    named.into_iter().any(|path| read_focus_text(&path).as_deref() == Some(task.id.as_str()))
+}
+
 /// Take `task` out of the focus of every checkout record that names it — the task's own
 /// checkout, the one this process is in, and any other — and out of the old single record. A
 /// focus that names another task is left exactly as it is.
-fn clear_focus_for(task: &Task) -> Result<()> {
+pub(crate) fn clear_focus_for(task: &Task) -> Result<()> {
     if let Ok(entries) = fs::read_dir(paths::tasks_dir()) {
         let mut paths: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
         paths.sort();
@@ -1776,9 +1799,12 @@ pub(crate) fn move_to(task: &Task, root: &Path) -> Result<()> {
 pub fn resolve(reference: &str) -> Result<Task> {
     if reference.is_empty() {
         return focused().ok_or_else(|| {
-            HarnessError::new(
-                "no task in focus here: `harness task new \"...\"` or `harness task focus <id>`",
-            )
+            let none = "no task in focus here: `harness task new \"...\"` or `harness task focus <id>`";
+            // Made in the main checkout, looked for in the worktree the work is in.
+            match crate::moves::hint_without(&cwd_root()) {
+                Some(hint) => HarnessError::new(format!("{none}. {hint}")),
+                None => HarnessError::new(none),
+            }
         });
     }
     // An exact id already names the record. Reading hundreds of unrelated tasks to show
@@ -2949,6 +2975,7 @@ fn spawn_lineage(
         } else {
             parent.baselines.clone()
         },
+        moves: Vec::new(),
         checkout: if kind == LineageKind::Fork {
             paths::checkout(&current_root)
         } else {
@@ -3323,6 +3350,7 @@ pub fn create(
         root: chosen.to_string_lossy().into_owned(),
         workspace: workspace_of(&chosen),
         baselines: baselines(&chosen),
+        moves: Vec::new(),
         checkout: String::new(),
         cancel_reason: String::new(),
         parent: None,
@@ -4889,7 +4917,7 @@ fn walk_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>, visi
 ///
 /// Only a directory that holds `.git` — a repository's own directory, a worktree's or a submodule's
 /// file — can be one, and asking git about every directory of a large tree is what made this slow.
-fn is_repo_root(path: &Path) -> bool {
+pub(crate) fn is_repo_root(path: &Path) -> bool {
     if !path.join(".git").exists() {
         return false;
     }
@@ -4907,6 +4935,7 @@ fn baseline_record(repo: &Path, relative: &str) -> Baseline {
         head: util::git_head(repo),
         tree: if code == 0 { tree } else { String::new() },
         branch: util::git_branch(repo),
+        begun: false,
         rest: Map::new(),
     }
 }
@@ -5035,7 +5064,7 @@ pub fn least_over(root: &Path, task: &Task, left: f64) -> Result<Option<f64>> {
     let gate = gate_for(root)?;
     let project = Project::new(root);
     let usual = |command: &str| crate::verif_cache::usual_cost(&state_dir, command);
-    let in_parts = !contract::gate_parts(&project, &gate).is_empty();
+    let in_parts = !crate::verify_plan::parts(&project, &gate).is_empty();
     // What the gate usually takes here: the whole command, or the parts this tree leaves to run.
     let gate_takes = if in_parts {
         Evaluation::new(root, task, false)?.gate_due(&project, &gate).into_iter().filter_map(|run| usual(&run)).sum()
@@ -5128,6 +5157,7 @@ fn inputs_text(repo: &Path) -> String {
 
 /// One pass over every item, sharing the tree identity and the change set of the workspace.
 struct Evaluation<'a> {
+    generation: Option<String>,
     task: &'a Task,
     run: bool,
     repos: Vec<RepoState>,
@@ -5184,7 +5214,7 @@ impl<'a> Evaluation<'a> {
                 .unwrap_or_default();
             let content_id = util::git_content_id(&path, &exclude);
             // Left its baseline: the tree changed (committed or not), or its HEAD moved.
-            let moved = content_id != record.tree || util::git_head(&path) != record.head;
+            let moved = record.begun || content_id != record.tree || util::git_head(&path) != record.head;
             let repo_inputs = inputs_of(&path);
             repos.push(RepoState {
                 rel: record.path.clone(),
@@ -5232,7 +5262,9 @@ impl<'a> Evaluation<'a> {
         let cache = read_state_json(root, "dod-cache.json")?
             .and_then(|value| value.as_object().cloned())
             .unwrap_or_default();
+        let generation = crate::verify_audit::epoch(&crate::verify_share::store(&Project::new(root)));
         Ok(Self {
+            generation,
             task,
             run,
             repos,
@@ -5411,6 +5443,10 @@ impl<'a> Evaluation<'a> {
         minutes: f64,
         risk: Option<&crate::risk::Verdict>,
     ) -> Result<ItemResult> {
+        if crate::verify_audit::held(project, &self.content, command, self.whole && self.run)? {
+            return Ok(result(item_id, "The project's verification passes on this tree", "generic",
+                "fail", "daily audit failed for this tree; fix the failure and recheck with harness verify --whole", ""));
+        }
         let known = self.command_key(command);
         self.distrust(project, &known);
         let low = risk.filter(|risk| risk.level == crate::risk::Level::Low);
@@ -5419,6 +5455,13 @@ impl<'a> Evaluation<'a> {
         }
         let text = "The project's verification passes on this tree";
         let mut outcome = self.gate(project, item_id, text, "generic", command, Some(minutes))?;
+        if self.run && outcome.status == "pass" && !self.content.is_empty() && !self.whole {
+            let store = crate::verify_share::store(project);
+            if self.generation != crate::verify_audit::epoch(&store) {
+                bail!("audit invalidated verification while it ran")
+            }
+            crate::verify_audit::schedule(project, &store, &[command.to_owned()], &self.content);
+        }
         if let Some(risk) = risk.filter(|risk| risk.level == crate::risk::Level::Normal && !risk.why.is_empty()) {
             if outcome.status == "pass" {
                 outcome.detail.push_str(&format!("; the gate ran: {}", risk.why));
@@ -5466,7 +5509,7 @@ impl<'a> Evaluation<'a> {
     /// every part is.
     fn gate_due(&mut self, project: &Project, command: &str) -> Vec<String> {
         let whole = self.command_key(command);
-        let parts = contract::gate_parts(project, command);
+        let parts = crate::verify_plan::parts(project, command);
         let any_live = parts.iter().any(|part| part.live);
         self.distrust(project, &whole);
         if !any_live && self.receipt(&whole).is_some() {
@@ -5478,10 +5521,18 @@ impl<'a> Evaluation<'a> {
         }
         let stale: Vec<usize> =
             (0..keys.len()).filter(|&index| parts[index].live || self.receipt(&keys[index]).is_none()).collect();
-        if stale.len() == keys.len() {
+        if stale.len() == keys.len() || stale.iter().any(|&i| parts[i].run.trim() == command.trim()) {
             return vec![command.to_string()];
         }
         stale.into_iter().map(|index| parts[index].run.trim().to_string()).collect()
+    }
+
+    fn check_snapshot(&self, project: &Project) -> Result<()> {
+        let current = Evaluation::new(&project.root, self.task, false)?;
+        if self.content != current.content || self.inputs != current.inputs || self.generation != current.generation {
+            bail!("verification inputs changed during execution; rerun verification")
+        }
+        Ok(())
     }
 
     /// The verification gate: the whole command, or only the parts whose files changed since each
@@ -5496,7 +5547,7 @@ impl<'a> Evaluation<'a> {
         timeout_minutes: Option<f64>,
     ) -> Result<ItemResult> {
         let whole = self.command_key(command);
-        let parts = contract::gate_parts(project, command);
+        let parts = crate::verify_plan::parts(project, command);
         // A live part always runs and is never remembered, so a gate with one has no whole receipt.
         let any_live = parts.iter().any(|part| part.live);
         self.distrust(project, &whole);
@@ -5508,12 +5559,27 @@ impl<'a> Evaluation<'a> {
         for key in &keys {
             self.distrust(project, key);
         }
+        // Never persist borrowed verdicts. Check membership again on every read.
+        let portable: Vec<_> = parts.iter().zip(&keys).map(|(part, key)| {
+            crate::verify_plan::portable(project, command, &parts, part, &self.sealed(key)?)
+        }).collect();
+        let mut pending = Vec::new();
+        let mut borrowed = BTreeMap::new();
+        if !self.whole {
+            for (index, slot) in portable.iter().enumerate() {
+                if self.receipt(&keys[index]).is_none() {
+                    if let Some(proof) = slot.as_ref().and_then(|id| crate::verify_share::lookup(project, id)) {
+                        borrowed.insert(index, proof);
+                    }
+                }
+            }
+        }
         let stale: Vec<usize> = (0..keys.len())
             .filter(|&index| {
-                self.whole || parts[index].live || self.receipt(&keys[index]).is_none()
+                self.whole || parts[index].live || (self.receipt(&keys[index]).is_none() && !borrowed.contains_key(&index))
             })
             .collect();
-        if stale.len() == keys.len() {
+        if stale.len() == keys.len() || stale.iter().any(|&i| parts[i].run.trim() == command.trim()) {
             if any_live {
                 self.disprove(whole.clone());
             } else if self.whole {
@@ -5541,6 +5607,16 @@ impl<'a> Evaluation<'a> {
             } else {
                 self.disprove(whole);
                 keys.into_iter().for_each(|key| self.disprove(key));
+            }
+            if outcome.status != "pass" {
+                for slot in portable.iter().flatten() {
+                    crate::verify_share::revoke(project, slot);
+                }
+            } else if portable.iter().any(Option::is_some) {
+                self.check_snapshot(project)?;
+                for slot in portable.iter().flatten() {
+                    crate::verify_share::publish(project, slot, &outcome.evidence);
+                }
             }
             return Ok(outcome);
         }
@@ -5610,6 +5686,13 @@ impl<'a> Evaluation<'a> {
                         ran.push(part.id.trim().to_string());
                         evidence = outcome.evidence.clone();
                         self.record(&keys[index], &part.run, part.id.trim(), duration);
+                        if let Some(slot) = &portable[index] {
+                            if outcome.status == "pass" {
+                                pending.push((slot, outcome.evidence.clone()));
+                            } else {
+                                crate::verify_share::revoke(project, slot);
+                            }
+                        }
                         if outcome.status == "pass" {
                             if let Some((sealed_key, receipt)) =
                                 self.remember(&keys[index], &outcome.evidence, &label)
@@ -5659,7 +5742,18 @@ impl<'a> Evaluation<'a> {
             let detail = format!("part {}: {}", names.join(", "), first.detail);
             return Ok(result(item_id, text, source, "fail", &detail, &first.evidence));
         }
-        if !any_live {
+        if !pending.is_empty() || !borrowed.is_empty() {
+            self.check_snapshot(project)?;
+            for (&index, receipt) in &borrowed {
+                if portable[index].as_ref().and_then(|slot| crate::verify_share::lookup(project, slot)).as_ref() != Some(receipt) {
+                    bail!("shared verification evidence changed during verification")
+                }
+            }
+            for (slot, id) in pending {
+                crate::verify_share::publish(project, slot, &id);
+            }
+        }
+        if !any_live && borrowed.is_empty() {
             let _ = self.remember(&whole, &evidence, item_id);
         }
         let kept: Vec<usize> = (0..keys.len()).filter(|index| !stale.contains(index)).collect();
@@ -5694,8 +5788,17 @@ impl<'a> Evaluation<'a> {
             if ran.is_empty() { "nothing".to_string() } else { ran.join(", ") },
             kept_names.join(", ")
         );
+        let mut receipts = Vec::new();
+        for (index, proof) in borrowed {
+            detail.push_str(&format!("; shared {}: {proof}", parts[index].id));
+            receipts.push(json!({"part":parts[index].id,"key":portable[index],"attestation":proof}));
+        }
         detail.push_str(&self.why_again(&keys));
-        Ok(result(item_id, text, source, "pass", &detail, &evidence))
+        let mut outcome = result(item_id, text, source, "pass", &detail, &evidence);
+        if !receipts.is_empty() {
+            outcome.rest.insert("shared_checks".into(), json!(receipts));
+        }
+        Ok(outcome)
     }
 
     /// Join a non-live check already running in flight for `root_key`: wait for the producer's
@@ -5800,6 +5903,14 @@ impl<'a> Evaluation<'a> {
             _ if key.is_empty() => return None,
             None => key.to_string(),
             Some(unseen) => util::digest(&format!("{key}\0{}", unseen.as_ref()?), 24),
+        };
+        let tree = match std::env::var("HARNESS_VERIFY_RUNTIME") {
+            Ok(runtime) if !runtime.is_empty() => util::digest(&format!("runtime:{runtime}\0{tree}"), 24),
+            _ => tree,
+        };
+        let tree = match self.generation.as_deref()? {
+            "0" => tree,
+            generation => util::digest(&format!("audit:{generation}:{tree}"), 24),
         };
         // A check made on a different plan (including an unreviewed draft) is historical.
         Some(match self.task.rest.get("plan") {
@@ -6628,20 +6739,44 @@ pub fn changed_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
     Ok(Evaluation::new(root, task, false)?.changed())
 }
 
-fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
-    let entries = match util::git_status(repo) {
-        None => {
-            return result(
-                id,
-                text,
-                "generic",
-                "fail",
-                "cannot read git status (run `git status`)",
-                "",
-            )
+/// Requests without an answer that hold this task: those of its checkout, and its own from the checkouts it
+/// was in before it moved. Those are found by the task: another branch can give the project another name.
+fn unanswered(project: &Project, task: &Task) -> Result<Vec<Value>> {
+    let mut found = auth::unanswered_for(Some(project))?;
+    if !task.moves.is_empty() {
+        let known: HashSet<String> = found.iter().map(|request| request["id"].to_string()).collect();
+        let mut own = auth::unanswered(None)?;
+        own.retain(|request| request["task"] == task.id && !known.contains(&request["id"].to_string()));
+        found.extend(own);
+    }
+    Ok(found)
+}
+
+/// Messages nobody has triaged that hold this task: those said in its checkout, and what its sessions were told in
+/// the checkouts it was in before it moved. A tool often keeps the session in the first of them. Where it is not
+/// known whom a message there was for, it holds the task if it was said before the task left.
+fn unheard(project: &Project, task: &Task, session: &str) -> Vec<inbox::Message> {
+    let mut found = inbox::untriaged(project, session_non_empty(session));
+    let asked = if session.is_empty() { &task.session } else { session };
+    let moved_by = task.moves.iter().map(|one| one.session.as_str());
+    let own: HashSet<String> =
+        moved_by.chain([asked]).filter(|name| !name.is_empty()).map(normalize_session).collect();
+    for one in task.moves.iter().filter(|one| one.was.root != task.root) {
+        let there = inbox::untriaged(&Project::new(Path::new(&one.was.root)), None);
+        for message in there {
+            let nobodys = own.is_empty() || message.session.is_empty();
+            let holds = own.contains(&normalize_session(&message.session)) || nobodys && message.at <= one.at;
+            if holds && !found.iter().any(|known| known.id == message.id) {
+                found.push(message);
+            }
         }
-        Some(entries) => entries,
-    };
+    }
+    found
+}
+
+/// The files of `repo` nobody committed, harness's own aside. None when git could not look.
+pub(crate) fn uncommitted(repo: &Path) -> Option<Vec<String>> {
+    let entries = util::git_status(repo)?;
     let state_dir = format!(
         "{}/",
         Project::new(repo)
@@ -6657,6 +6792,13 @@ fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
         }
         stray.push(entry.path);
     }
+    Some(stray)
+}
+
+fn committed_result(id: &str, text: &str, repo: &Path) -> ItemResult {
+    let Some(stray) = uncommitted(repo) else {
+        return result(id, text, "generic", "fail", "cannot read git status (run `git status`)", "");
+    };
     if stray.is_empty() {
         return result(id, text, "generic", "pass", "", "");
     }
@@ -6772,7 +6914,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             }
             "inbox" => {
                 // A session answers for the messages it was sent; what another session left shows in the brief.
-                let waiting = inbox::untriaged(&project, session_non_empty(&session));
+                let waiting = unheard(&project, task, &session);
                 results.push(if waiting.is_empty() {
                     result(item_id, text, "generic", "pass", "", "")
                 } else {
@@ -6794,7 +6936,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                     )
                 });
             }
-            "approvals" => match auth::unanswered_for(Some(&project)) {
+            "approvals" => match unanswered(&project, task) {
                 Err(error) => results.push(result(
                     item_id,
                     text,
@@ -7092,9 +7234,16 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             continue;
         }
         let _ = leases::forget_gone(&project, &task.id);
+        let moved = !task.moves.is_empty();
+        let mut held = if moved {
+            // In the checkout it came from the project may have had another name.
+            let seen = leases::Processes::default();
+            leases::all_leases(None, &task.id)?.into_iter().filter(|lease| leases::alive(lease, &seen)).collect()
+        } else {
+            leases::held_for(&project, &task.id)?
+        };
         // What a hook registered goes with its session, not with the task: the worktree the work is in must
         // not have to be removed before the work can be finished.
-        let mut held = leases::held_for(&project, &task.id)?;
         held.retain(|lease| !lease.auto);
         results.push(if held.is_empty() {
             result(item_id, text, "generic", "pass", "", "")
@@ -7105,7 +7254,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 "generic",
                 "fail",
                 &format!(
-                    "still held: {} — `harness gc --task {}`",
+                    "still held: {} — `harness gc{} --task {}`",
                     held.iter()
                         .take(4)
                         .map(|lease| format!(
@@ -7115,6 +7264,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                         ))
                         .collect::<Vec<_>>()
                         .join(", "),
+                    if moved { " --all" } else { "" },
                     task.id
                 ),
                 "",
@@ -7659,16 +7809,28 @@ pub(crate) fn prove_with_output(
         under_test,
     )?;
     if !ev.content.is_empty() && !head.is_empty() {
-        let parts = contract::gate_parts(project, &command);
+        let parts = crate::verify_plan::parts(project, &command);
         let mut keys = ev.part_keys(root, &command, &parts).unwrap_or_default();
+        let portable: Vec<_> = parts.iter().zip(&keys).filter_map(|(part, key)| {
+            crate::verify_plan::portable(project, &command, &parts, part, &ev.sealed(key)?)
+        }).collect();
         keys.push(ev.command_key(&command));
         if meta.exit_code != 0 || meta.timed_out {
+            for slot in portable {
+                crate::verify_share::revoke(project, &slot);
+            }
             keys.into_iter().for_each(|key| ev.disprove(key));
         } else if meta.head == head
             && Evaluation::new(root, &task, false)?.content == ev.content
             && gate_for(root)? == command
         {
             if !parts.iter().any(|part| part.live) {
+                if !portable.is_empty() {
+                    ev.check_snapshot(project)?;
+                    for slot in portable {
+                        crate::verify_share::publish(project, &slot, &meta.id);
+                    }
+                }
                 for key in keys {
                     let _ = ev.remember(&key, &meta.id, "verify");
                 }
@@ -9046,6 +9208,7 @@ mod tests {
                 head: util::git_head(&root),
                 tree: util::git(&root, &["rev-parse", "HEAD^{tree}"]).1,
                 branch: "main".to_string(),
+                begun: false,
                 rest: Map::new(),
             }]
         );
@@ -11986,6 +12149,35 @@ mod tests {
 
     fn pair(status: &str, ran: &str) -> (String, String) {
         (status.to_string(), ran.to_string())
+    }
+
+    #[test]
+    fn verify_inferred_parts_are_scoped_to_inputs_and_invalidated_by_audit() {
+        let (mut home, root) = sandbox("verify-inferred");
+        home.set_more("HARNESS_VERIFY_STORE", "");
+        home.set_more("HARNESS_VERIFY_AUDITING", "1");
+        fs::write(root.join("a"), "one").unwrap();
+        fs::write(root.join("b"), "two").unwrap();
+        fs::write(root.join(".harness/project.toml"), r#"[project]
+id = "demo"
+[gates]
+verify = "test -s a && test -s b"
+"#).unwrap();
+        commit(&root);
+        let sibling = linked_worktree(&root, "verify-sibling");
+        assert_eq!(run_verify(&root, None, false).unwrap().status, "pass");
+        fs::write(sibling.join("a"), "changed").unwrap();
+        let first = run_verify(&sibling, None, false).unwrap();
+        assert_eq!(first.status, "pass");
+        assert!(first.detail.contains("shared file-2"), "{}", first.detail);
+        let store = crate::verify_share::store(&Project::new(&root));
+        util::write_json(&store.join("audit-generation.json"), &json!({"generation": 1}), 0o600).unwrap();
+        let second = run_verify(&sibling, None, false).unwrap();
+        assert!(!second.detail.contains("shared"), "{}", second.detail);
+        assert!(!second.detail.contains("cached"), "{}", second.detail);
+        fs::write(sibling.join("b"), "").unwrap();
+        assert_eq!(run_verify(&sibling, None, false).unwrap().status, "fail");
+        assert_eq!(run_verify(&sibling, None, true).unwrap().status, "fail");
     }
 
     #[test]

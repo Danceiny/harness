@@ -26,7 +26,9 @@ export function codexApprovalHost({ binary, cwd, present }) {
 // Quote file-controlled text so it cannot add lines to the host's instructions.
 function presentAction(action) {
   if (action.origin !== 'contract' || action.level === 'red') {
-    return JSON.stringify(action, null, 2);
+    // Display direction controls literally, including those in a shell command.
+    return JSON.stringify(action, null, 2).replace(/[\u2028\u2029\u202a-\u202e\u2066-\u2069]/gu,
+      ch => '\\u' + ch.charCodeAt(0).toString(16));
   }
   if (!Array.isArray(action.changes) || !action.changes.length ||
       !action.changes.every(line => typeof line === 'string' && line.length)) {

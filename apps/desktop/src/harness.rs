@@ -200,8 +200,131 @@ pub fn local_json(binary: &Path, args: &[&str]) -> Result<Value, Problem> {
     serde_json::from_str(&out.stdout).map_err(|_| failed("Invalid Orca reply"))
 }
 
-fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>, view: Option<&str>, revision: Option<&str>) -> Result<Said, Problem> {
+/// One step of accepting a task from the window.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+#[serde(default)]
+pub struct Step {
+    pub id: String,
+    pub revision: String,
+    pub action: String,
+    pub item: String,
+    pub text: String,
+    pub review: String,
+}
+
+/// The human moved a task's acceptance on. harness checks who asks and that `revision` is still what
+/// the window showed. A check that leaves items open is an answer, not a failure.
+pub fn accept(binary: &Path, root: &str, step: &Step) -> Result<Value, Problem> {
+    let id = step.id.as_str();
+    if !id.starts_with("T-") || id.contains(['/', '\\']) || step.revision.is_empty() {
+        return Err(failed("Invalid task selection"));
+    }
+    if !Path::new(root).is_absolute() || !Path::new(root).is_dir() {
+        return Err(failed(format!("the folder of this task is gone: {root}")));
+    }
+    let task = format!("--task={id}");
+    let text = step.text.trim();
+    let item = step.item.as_str();
+    let needs_item = matches!(step.action.as_str(), "attest" | "waive");
+    if needs_item
+        && (item.is_empty() || item.starts_with('-') || item.chars().any(char::is_control))
+    {
+        return Err(failed(format!("not an item: {item}")));
+    }
+    if step.action != "check" && text.is_empty() {
+        return Err(failed("Say what was checked"));
+    }
+    let value = |name: &str| format!("--{name}={text}");
+    let review = format!("--review={}", step.review);
+    let (command, option): (&[&str], String) = match step.action.as_str() {
+        "attest" => (&["dod", "attest", item], value("evidence")),
+        "waive" => (&["dod", "waive", item], value("why")),
+        "check" => (&["dod", "check", "--json"], String::new()),
+        "checkpoint" => (&["checkpoint"], value("message")),
+        "done" => (&["done"], value("summary")),
+        other => return Err(failed(format!("not an acceptance step: {other}"))),
+    };
+    let mut args = vec!["-C", root];
+    args.extend(command);
+    if !option.is_empty() {
+        args.push(&option);
+    }
+    if step.action == "attest" && !step.review.is_empty() {
+        args.push(&review);
+    }
+    args.push(&task);
+    let said = run_shown(
+        binary,
+        root,
+        &args,
+        Some(DESKTOP),
+        None,
+        None,
+        Some(&step.revision),
+    )?;
+    if step.action == "check" {
+        let verdict: Value = serde_json::from_str(&said.stdout).map_err(|_| said.problem())?;
+        if verdict["task"] != id {
+            return Err(said.problem());
+        }
+        return Ok(serde_json::json!({"ok": verdict["done"] == true, "text": ""}));
+    }
+    if !said.success {
+        if step.action == "done" && !said.stdout.trim().is_empty() {
+            let text = [said.stdout.trim(), said.stderr.trim()]
+                .into_iter()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join("\n");
+            return Ok(serde_json::json!({"ok": false, "text": text}));
+        }
+        return Err(said.problem());
+    }
+    if step.action != "done" {
+        // The step is recorded. Bring the verdicts up to it without running any command.
+        let next = handoff(binary, id)
+            .ok()
+            .and_then(|doc| {
+                doc["acceptance"]["accept"]["revision"]
+                    .as_str()
+                    .map(str::to_string)
+            })
+            .unwrap_or_default();
+        if !next.is_empty() {
+            let again = ["-C", root, "dod", "check", "--no-run", "--json", &task];
+            let _ = run_shown(binary, root, &again, Some(DESKTOP), None, None, Some(&next));
+        }
+    }
+    Ok(serde_json::json!({"ok": true, "text": said.stdout.trim()}))
+}
+
+fn run(
+    binary: &Path,
+    cwd: &str,
+    args: &[&str],
+    channel: Option<&str>,
+    view: Option<&str>,
+    revision: Option<&str>,
+) -> Result<Said, Problem> {
+    run_shown(binary, cwd, args, channel, view, revision, None)
+}
+
+fn run_shown(
+    binary: &Path,
+    cwd: &str,
+    args: &[&str],
+    channel: Option<&str>,
+    view: Option<&str>,
+    revision: Option<&str>,
+    shown: Option<&str>,
+) -> Result<Said, Problem> {
     let mut command = Command::new(binary);
+    command.env_remove("HARNESS_DESKTOP_ACCEPT");
+    if let Some(shown) = shown {
+        command.env("HARNESS_DESKTOP_ACCEPT", shown);
+        command.env_remove("HARNESS_PROJECT");
+        command.env_remove("HARNESS_SESSION");
+    }
     if args.first() == Some(&"agent") {
         command.env_remove("ORCA_CLI_COMMAND");
         command.env_remove("ORCA_PAIRING_CODE");
@@ -221,7 +344,9 @@ fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>, view: Opt
             command.process_group(0);
         }
     }
-    if revision.is_some() || sync {
+    // The detail is read with the PATH its acceptance runs with: a project's toolchain inputs are
+    // part of the revision both compute.
+    if revision.is_some() || sync || shown.is_some() || args[0] == "handoff" {
         // Finder's PATH normally lacks gh and user-installed agent tools.
         let mut dirs = vec![];
         if let Some(home) = std::env::var_os("HOME") {
@@ -250,7 +375,10 @@ fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>, view: Opt
         .map_err(|error| failed(format!("{}: {error}", binary.display())))?;
     let (stdout, stderr) = (drain(child.stdout.take()), drain(child.stderr.take()));
     // Large usage reports run independently of the task board.
-    let timeout = if revision.is_some() {
+    let timeout = if shown.is_some() && matches!(args.get(2), Some(&"done" | &"dod")) {
+        // A project's verification may take the half hour harness allows each check.
+        Duration::from_secs(3600)
+    } else if revision.is_some() {
         Duration::from_secs(720)
     } else if sync || view.is_some_and(|v| v.starts_with("usage")) {
         Duration::from_secs(180)
@@ -273,7 +401,7 @@ fn run(binary: &Path, cwd: &str, args: &[&str], channel: Option<&str>, view: Opt
                 let _ = child.wait();
                 return Err(failed(format!(
                     "harness {} did not answer in {}s",
-                    args[0],
+                    if shown.is_some() { args[2] } else { args[0] },
                     timeout.as_secs()
                 )));
             }
@@ -441,6 +569,65 @@ mod tests {
         let refused = cli("refused", "echo 'read it again' >&2; exit 4");
         let problem = decide(&refused, DESKTOP, "R-1", "abc", true, "").unwrap_err();
         assert_eq!(problem, failed("read it again"));
+    }
+
+    #[test]
+    fn an_acceptance_step_runs_in_the_task_folder_as_the_human() {
+        let log =
+            std::env::temp_dir().join(format!("harness-desktop-accept-{}", std::process::id()));
+        let _ = std::fs::remove_file(&log);
+        let body = format!(
+            r#"echo "$HARNESS_HUMAN_CHANNEL|$HARNESS_DESKTOP_ACCEPT|$*" >> {}
+case "$*" in
+  handoff*) echo '{{"schema":"harness.handoff/v1","acceptance":{{"accept":{{"revision":"next"}}}}}}';;
+  *check*) echo '{{"task":"T-1","done":false}}'; exit 2;;
+  *done*) echo 'Not done: 1 item(s) open.'; exit 2;;
+esac"#,
+            log.display()
+        );
+        let heard = cli("accept", &body);
+        let step = |action: &str, item: &str, text: &str| Step {
+            id: "T-1".into(),
+            revision: "seen".into(),
+            action: action.into(),
+            item: item.into(),
+            text: text.into(),
+            review: String::new(),
+        };
+        assert_eq!(
+            accept(&heard, "/usr", &step("attest", "D1", "-seen")).unwrap()["ok"],
+            true
+        );
+        let lines = std::fs::read_to_string(&log).unwrap();
+        let lines: Vec<&str> = lines.lines().collect();
+        assert_eq!(
+            lines[0],
+            "desktop|seen|-C /usr dod attest D1 --evidence=-seen --task=T-1"
+        );
+        assert_eq!(lines[1], "||handoff --json --task T-1");
+        assert_eq!(
+            lines[2],
+            "desktop|next|-C /usr dod check --no-run --json --task=T-1"
+        );
+        assert_eq!(
+            accept(&heard, "/usr", &step("check", "", "")).unwrap()["ok"],
+            false
+        );
+        let open = accept(&heard, "/usr", &step("done", "", "All of it works")).unwrap();
+        assert_eq!(open["text"], "Not done: 1 item(s) open.");
+        for bad in [
+            step("attest", "--x", "a"),
+            step("waive", "D1", " "),
+            step("rm", "D1", "a"),
+        ] {
+            assert!(accept(&heard, "/usr", &bad).is_err());
+        }
+        let refused = cli("accept-refused", "echo 'read it again' >&2; exit 4");
+        for action in ["check", "done"] {
+            let problem =
+                accept(&refused, "/usr", &step(action, "", "All of it works")).unwrap_err();
+            assert_eq!(problem, failed("read it again"));
+        }
     }
 
     #[test]

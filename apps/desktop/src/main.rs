@@ -118,6 +118,41 @@ fn continue_task(app: AppHandle, id: String, revision: String) -> Result<Value, 
     result
 }
 
+/// One acceptance step at a time, so two windows' worth of clicks never run the same checks twice.
+static ACCEPTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Desktop only. The folder is the board's, never one the window names.
+#[tauri::command(async)]
+fn accept(app: AppHandle, step: harness::Step) -> Result<Value, Problem> {
+    use std::sync::atomic::Ordering;
+    let root = {
+        let desk = app.state::<Desk>();
+        let shown = desk.lock();
+        if shown
+            .recent
+            .as_ref()
+            .is_some_and(|(_, r)| r.problem.is_some())
+        {
+            return Err(harness::failed("Refresh the board first."));
+        }
+        shown.board["open"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|row| row["id"] == step.id)
+            .and_then(|row| row["root"].as_str())
+            .map(str::to_string)
+            .ok_or_else(|| harness::failed("Task changed. Refresh and select it again."))?
+    };
+    if ACCEPTING.swap(true, Ordering::SeqCst) {
+        return Err(harness::failed("Another acceptance step is still running."));
+    }
+    let result = binary().and_then(|binary| harness::accept(&binary, &root, &step));
+    ACCEPTING.store(false, Ordering::SeqCst);
+    app.state::<Desk>().lock().recent = None;
+    result
+}
+
 #[tauri::command(async)]
 fn check_merge(app: AppHandle, id: String, revision: String, number: u32) -> Option<Value> {
     let board = app.state::<Desk>().lock().board.clone();
@@ -360,6 +395,7 @@ fn main() {
             orca_send,
             take_task_link,
             continue_task,
+            accept,
             check_merge,
             setup_approvals,
             evidence,

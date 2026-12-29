@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Accept and close a task from the desktop checklist (Refs #552).** <!-- desktop feature accept-and-close -->
+  Confirm or waive items, run the checks, update the handoff and close the task once every check holds.
 - **Desktop checks GitHub before closing linked tasks.** A merged pull request and completed issue can now be reconciled with local acceptance. <!-- desktop fix sync-closed-tasks -->
 - **Acceptance checks make fewer Git calls.** This reduces timeouts on busy Macs. <!-- cli fix acceptance-git-calls -->
 - **Hooks take about 2 ms less on every tool call (Refs #81).** A `pre-tool` hook for `ls -la` goes from 7.2 ms to 5.0 ms, one for `git status` or

@@ -16,6 +16,7 @@ use crate::handoff;
 use crate::tasks::{self, Item, Task, BUILTIN_ITEMS};
 use crate::util::{self, HarnessError, Moment, Result};
 
+pub(crate) mod accept;
 pub mod impact;
 pub(crate) mod resume;
 

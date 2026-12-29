@@ -454,6 +454,10 @@ impl Review {
         self.fingerprint(root)
             .is_ok_and(|value| value == self.digest)
     }
+
+    pub(crate) fn is_current(&self, root: &Path) -> bool {
+        self.current(root)
+    }
 }
 
 pub(crate) fn snapshot(root: &Path, file: &str) -> Result<String> {
@@ -7254,6 +7258,7 @@ fn remember(root: &Path, task: &Task, results: &[ItemResult], content: &str) -> 
                 "text": r.text,
                 "source": r.source,
                 "evidence": r.evidence,
+                "detail": r.detail,
             }))
             .collect::<Vec<_>>(),
     });

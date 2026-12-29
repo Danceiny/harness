@@ -7,6 +7,18 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The research record's commit time no longer depends on the git that read it.** `upstream_changes`
+  took the time straight out of `git log --format=…%cI`, and git spells a zero offset `+00:00` on some
+  versions and `Z` on others, so the same commit was two different strings on two machines and
+  `evolve::queue::tests::the_upstream_walk_reports_a_merge_that_resolved_a_pin` passed in CI while it
+  failed, 3 of 3 runs, on a container with git 2.43.0. The walk now reads the time through
+  `util::parse_iso` and writes it with `util::iso`, the spelling every other record uses. Probed both
+  ways on the machine that was red: green with the change, red with it backed out (`left:
+  "2026-12-20T04:00:00+00:00"`, `right: "2026-12-20T04:00:00Z"`), green again when restored.
+  `unit tests: 2036 of 2036; parts: 114, 0 failed`.
+  - *This is not claiming* which git version changed the spelling: only that two machines disagreed on
+    the same source, which is measured. Nor is it a claim about the stored record: an older record
+    written with an offset is not rewritten, and comparisons that span the change see both spellings.
 - **A test that drives a journaling path now owns its home, so it cannot redden a stranger.**
   `tools::tests::a_declaration_that_the_machine_lacks…` made a bare `TempDir`, which leaves
   `HARNESS_HOME` pointing wherever it already pointed. Under `cargo test` that is whichever concurrent

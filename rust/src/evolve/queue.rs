@@ -424,6 +424,14 @@ fn upstream_head(repo: &Path) -> Option<String> {
     None
 }
 
+/// One spelling for a commit time, whatever this machine's git prints. `%cI` gives a zero offset as
+/// `+00:00` on some versions and `Z` on others, and a record compared across machines must not say
+/// two different things about the same commit. Text git did not give us is passed through untouched.
+fn stamp(raw: &str) -> String {
+    let raw = raw.trim();
+    util::parse_iso(raw).map(util::iso).unwrap_or_else(|_| raw.to_string())
+}
+
 /// What one range holds: the upstream files that moved, the commits that moved them, and the newest
 /// of those commits. `None` when the base is gone from the repository, or nothing upstream moved.
 fn upstream_in_range(
@@ -471,7 +479,7 @@ fn upstream_in_range(
             let mut lines = record.lines();
             let mut parts = lines.next().unwrap_or("").splitn(2, '\t');
             let sha = parts.next().unwrap_or("").trim().to_string();
-            let when = parts.next().unwrap_or("").trim().to_string();
+            let when = stamp(parts.next().unwrap_or(""));
             if sha.is_empty() {
                 continue;
             }

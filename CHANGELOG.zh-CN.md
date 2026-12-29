@@ -5,6 +5,16 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **研究记录里的提交时间不再取决于是哪个 git 读的它。** `upstream_changes` 直接把
+  `git log --format=…%cI` 的输出当成时间,而 git 对零时区偏移的拼法在不同版本里一个是 `+00:00`、
+  一个是 `Z`,于是同一个提交在两台机器上是两个字符串:
+  `evolve::queue::tests::the_upstream_walk_reports_a_merge_that_resolved_a_pin` 在 CI 上通过,
+  在一台 git 2.43.0 的容器里连红 3 次。现在这段走 `util::parse_iso` 解析、用 `util::iso` 写回——
+  其余所有记录用的就是这个拼法。在那台红的机器上两个方向都探过:加上改动是绿的,把改动撤掉就红
+  (`left: "2026-12-20T04:00:00+00:00"`、`right: "2026-12-20T04:00:00Z"`),恢复后又是绿的。
+  `unit tests: 2036 of 2036; parts: 114, 0 failed`。
+  - *这不是在声称*是哪个 git 版本改了拼法:只是两台机器对同一份源码给出了不同结果,这一条是测到的。
+    也不是在声称已有记录会被改写:早先写成偏移形式的记录不会被重写,跨这次改动的比较会同时看到两种拼法。
 - **会驱动 journal 写入的测试现在自己持有 home，不会再去弄红别人。**
   `tools::tests::a_declaration_that_the_machine_lacks…` 建的是裸 `TempDir`，而那会让 `HARNESS_HOME`
   停在它原先指的地方——在 `cargo test` 下就是当时持有 `Home` 的那个并发测试。于是它那条 `tool.declare`

@@ -716,3 +716,17 @@ fn tasks_that_share_a_repository_and_a_range_are_asked_about_once() {
         calls.len()
     );
 }
+
+#[test]
+fn a_commit_time_reads_the_same_whatever_this_machine_s_git_spells() {
+    // `git log --format=%cI` gives a zero offset as `+00:00` on the git in some containers and as
+    // `Z` on others, and the record is compared across machines.
+    assert_eq!(stamp("2026-12-20T04:00:00+00:00"), "2026-12-20T04:00:00Z");
+    assert_eq!(stamp("2026-12-20T04:00:00Z"), "2026-12-20T04:00:00Z");
+    // An offset that is not zero still names the same moment.
+    assert_eq!(stamp("2026-12-20T09:30:00+05:30"), "2026-12-20T04:00:00Z");
+    assert_eq!(stamp("  2026-12-20T04:00:00+00:00  "), "2026-12-20T04:00:00Z");
+    // What git did not give us is passed through rather than guessed at.
+    assert_eq!(stamp(""), "");
+    assert_eq!(stamp("not a time"), "not a time");
+}

@@ -10,6 +10,31 @@ use std::time::Duration;
 
 use crate::util;
 
+/// No unit test reads the git configuration of whoever runs it: a commit hook of theirs, or
+/// `submodule.recurse`. Nor does `git init` bring its sample hooks, fourteen files that every scratch
+/// repository would write and delete, nor a commit start git's upkeep beside itself, which writes on in a
+/// repository that the test deletes. The environment is the process's, so this is set once for every test,
+/// those that hold no lock too, and before `main`: from then on other threads read it.
+#[used]
+#[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
+#[cfg_attr(not(target_vendor = "apple"), link_section = ".init_array")]
+static GIT_ENVIRONMENT: extern "C" fn() = {
+    extern "C" fn set() {
+        for (name, value) in [
+            (c"GIT_CONFIG_GLOBAL", c"/dev/null"),
+            (c"GIT_CONFIG_NOSYSTEM", c"1"),
+            (c"GIT_TEMPLATE_DIR", c""),
+            (c"GIT_CONFIG_COUNT", c"1"),
+            (c"GIT_CONFIG_KEY_0", c"maintenance.auto"),
+            (c"GIT_CONFIG_VALUE_0", c"false"),
+        ] {
+            // SAFETY: both are C strings, and there is no other thread yet.
+            unsafe { libc::setenv(name.as_ptr(), value.as_ptr(), 1) };
+        }
+    }
+    set
+};
+
 /// How fast this machine starts git is no unit test's business. Where harness goes on without git's answer
 /// ([`util::patience`]), it waits for it here, except in a test about that limit: see [`in_time_only`].
 pub fn patience() -> Duration {

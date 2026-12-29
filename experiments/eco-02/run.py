@@ -148,6 +148,7 @@ class Rehearsal:
             "PYTHONDONTWRITEBYTECODE": "1",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": "/dev/null",
+            "GIT_TEMPLATE_DIR": "",  # without git's sample hooks: files to write, copy and delete
         }
         if extra:
             env.update({k: v for k, v in extra.items() if v is not None})
@@ -200,7 +201,8 @@ class Rehearsal:
     def git(self, *args) -> dict:
         return self.raw(
             ["git", *args],
-            {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null"},
+            {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+             "GIT_TEMPLATE_DIR": ""},
             self.repo,
         )
 
@@ -218,11 +220,14 @@ class Rehearsal:
             d.mkdir(parents=True, exist_ok=True)
         git = selected_git()
         if git:
+            # Git looks for its parts beside the directory it was started from, so they are linked too. Not a
+            # script that starts it: that is a shell for every git.
             for directory in (self.bin, self.bin_no_adapter):
-                # Symlinks break Git's runtime-relative git-core lookup on macOS.
-                shim = directory / "git"
-                shim.write_text(f'#!/bin/sh\nexec {shlex.quote(git)} "$@"\n')
-                shim.chmod(0o755)
+                (directory / "git").symlink_to(git)
+                for part in ("libexec", "share"):
+                    beside = Path(git).parent.parent / part
+                    if beside.exists() and not (directory.parent / part).exists():
+                        (directory.parent / part).symlink_to(beside)
         adapter = self.bin / "agent-hooks"
         adapter.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(self.adapter))} "$@"\n')
         adapter.chmod(0o755)

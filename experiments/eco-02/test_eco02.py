@@ -189,6 +189,8 @@ def test_drill_reruns_offline_and_matches_checks(case: str):
         raise AssertionError(f"harness binary missing at {HARNESS}; build it first")
     scratch = Path(case) / "scratch"
     results = Path(case) / "results"
+    # The limit is there for a drill that hangs. How long a sound one takes is the machine's: 137 s alone,
+    # more than 300 s on the same Mac at load 45.
     proc = subprocess.run([sys.executable, str(HERE / "run.py"), "--scratch", str(scratch),
                            "--results", str(results)], capture_output=True, text=True, timeout=3600)
     assert proc.returncode == 0, proc.stdout[-500:] + proc.stderr[-500:]

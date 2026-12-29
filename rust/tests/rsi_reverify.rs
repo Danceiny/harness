@@ -12,6 +12,22 @@ use std::process::Command;
 
 use harness::rsi_reverify;
 
+/// No git here reads the configuration of whoever runs the tests, also where the library itself or a holdout
+/// check starts it. The environment is the process's, so it is set before `main`: from then on other threads
+/// read it.
+#[used]
+#[cfg_attr(target_vendor = "apple", link_section = "__DATA,__mod_init_func")]
+#[cfg_attr(not(target_vendor = "apple"), link_section = ".init_array")]
+static GIT_ENVIRONMENT: extern "C" fn() = {
+    extern "C" fn set() {
+        for (name, value) in [(c"GIT_CONFIG_GLOBAL", c"/dev/null"), (c"GIT_CONFIG_NOSYSTEM", c"1")] {
+            // SAFETY: both are C strings, and there is no other thread yet.
+            unsafe { libc::setenv(name.as_ptr(), value.as_ptr(), 1) };
+        }
+    }
+    set
+};
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -39,6 +55,8 @@ fn git(dir: &Path, args: &[&str]) -> String {
         .arg(dir)
         .args(["-c", "user.name=test", "-c", "user.email=test@example.invalid"])
         .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .output()
         .expect("git runs");
     assert!(

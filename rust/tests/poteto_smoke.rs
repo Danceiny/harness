@@ -34,6 +34,8 @@ fn the_poteto_cli_smoke_passes_against_the_built_binary() {
         .current_dir(root())
         .env("HARNESS_BIN", env!("CARGO_BIN_EXE_harness"))
         .env("HOME", &home)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("HARNESS_SESSION", "")
         .env("HARNESS_DELEGATED", "")
         .env("HARNESS_DRIVEN", "")

@@ -23,7 +23,7 @@ impl World {
     }
 
     fn git(&self, args: &[&str]) {
-        assert!(Command::new("git").args(args).current_dir(self.0.join("repo")).status().unwrap().success());
+        assert!(Command::new("git").args(args).current_dir(self.0.join("repo")).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success());
     }
 
     fn told(&self, at: &str, args: &[&str]) -> (i32, String) {
@@ -37,6 +37,7 @@ impl World {
             .env("HARNESS_HOME", self.0.join("home"))
             .env("HARNESS_NOW", at)
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .output()
             .unwrap();
         (out.status.code().unwrap(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))

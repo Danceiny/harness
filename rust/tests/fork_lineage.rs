@@ -32,6 +32,8 @@ impl World {
             assert!(Command::new("git")
                 .args(args)
                 .current_dir(world.repo())
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
                 .status()
                 .unwrap()
                 .success());
@@ -105,6 +107,8 @@ impl World {
             assert!(Command::new("git")
                 .args(args)
                 .current_dir(self.repo())
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
                 .status()
                 .unwrap()
                 .success());
@@ -368,6 +372,8 @@ fn a_fork_taken_up_in_a_sibling_worktree_is_checked_in_that_checkout() {
             "sibling",
         ])
         .current_dir(world.repo())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
         .status()
         .unwrap();
     assert!(status.success());

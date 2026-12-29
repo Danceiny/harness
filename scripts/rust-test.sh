@@ -30,7 +30,15 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
     CARGO_MANIFEST_DIR=$(pwd -P)
     CARGO=$(rustup which cargo 2>/dev/null || command -v cargo)
     export CARGO_MANIFEST_DIR CARGO
-    # How long git takes to answer is the machine's business: harness waits for it as long as this.
+    # Nor does a test depend on the git configuration of whoever runs it: a commit hook of theirs, or
+    # `submodule.recurse`. This one stands in its place, and git writes down in `reads` who read it.
+    mkdir "$dir/$name.reads"
+    printf '[trace2]\n\tnormalTarget = "%s"\n\tnormalBrief = true\n' "$dir/$name.reads" >"$dir/$name.gitconfig"
+    export GIT_CONFIG_GLOBAL="$dir/$name.gitconfig" GIT_CONFIG_SYSTEM="$dir/$name.gitconfig"
+    # No test is about git's sample hooks, sixteen files for each scratch repository to write and delete, nor
+    # about the upkeep that every commit starts beside itself, in a repository that is about to be deleted.
+    export GIT_TEMPLATE_DIR='' GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=maintenance.auto GIT_CONFIG_VALUE_0=false
+    # And how long git takes to answer is the machine's business: harness waits for it as long as this.
     export HARNESS_PATIENCE=600
     case $name in
         unit-*)
@@ -42,6 +50,14 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
             "$(built src/main.rs)" --quiet ;;
         *) "$(built "tests/$name.rs")" --quiet ;;
     esac >"$dir/$name.log" 2>&1 || code=$?
+    if [ -n "$(ls "$dir/$name.reads")" ]; then
+        code=1
+        {
+            printf '\nThese read the git configuration of whoever runs the tests. Whatever starts them needs\n'
+            printf 'GIT_CONFIG_GLOBAL=/dev/null and GIT_CONFIG_NOSYSTEM=1:\n'
+            sed -n -e 's/^start /  /p' -e 's/^cmd_ancestry /    started by /p' "$dir/$name.reads"/* | awk '!seen[$0]++' | head -n 40
+        } >>"$dir/$name.log"
+    fi
     took=$(($(date +%s) - start))
     if [ "$code" = 0 ]; then
         echo "ok      $name (${took}s)"

@@ -21,7 +21,7 @@ impl World {
 
     fn git(&self, at: &Path, args: &[&str]) {
         let who = ["-c", "user.name=t", "-c", "user.email=t@example.invalid"];
-        let done = Command::new("git").args(who).args(args).current_dir(at).env("GIT_CONFIG_GLOBAL", "/dev/null").status().unwrap();
+        let done = Command::new("git").args(who).args(args).current_dir(at).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap();
         assert!(done.success(), "{args:?}");
     }
 
@@ -325,7 +325,7 @@ fn a_skill_is_installed_on_another_machine_only_as_its_human_saw_it() {
     let shared = [&share[..], &["--from", "M-1"]].concat();
     ada.run(&shared);
     ada.sync();
-    let history = Command::new("git").args(["log", "-p", "--all"]).current_dir(world.between()).output().unwrap().stdout;
+    let history = Command::new("git").args(["log", "-p", "--all"]).current_dir(world.between()).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap().stdout;
     assert!(!String::from_utf8_lossy(&history).contains("TOKEN"));
 
     // It is there to be read, and nowhere a tool would load it.
@@ -357,7 +357,7 @@ fn a_skill_is_installed_on_another_machine_only_as_its_human_saw_it() {
     assert!(std::fs::read_to_string(skills(&bob).join("pdf/SKILL.md")).unwrap().contains("Mine"));
     assert!(bob.run(&["skill", "list"]).contains("(from @ada)"));
     assert!(!bob.sync().contains("waits for your yes"));
-    let history = Command::new("git").args(["log", "-p", "--all"]).current_dir(world.between()).output().unwrap().stdout;
+    let history = Command::new("git").args(["log", "-p", "--all"]).current_dir(world.between()).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap().stdout;
     assert!(!String::from_utf8_lossy(&history).contains(".claude"), "where it is installed stays on bob's machine");
     ada.sync();
     let page = ada.run(&["skill", "shared"]);
@@ -463,7 +463,7 @@ fn a_slow_git_fails_no_other_sync_and_holds_up_nobody_who_shares() {
 
     let said = bob.sync();
     assert!(said.contains("From @ada: ports,") && !said.contains("oops"), "{said}");
-    let history = Command::new("git").args(["log", "-p", "--all"]).current_dir(world.between()).output().unwrap().stdout;
+    let history = Command::new("git").args(["log", "-p", "--all"]).current_dir(world.between()).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").output().unwrap().stdout;
     let history = String::from_utf8_lossy(&history);
     assert!(history.contains("The API listens on 8081") && !history.contains("Not for others after all"), "{history}");
 }

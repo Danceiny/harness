@@ -1,0 +1,80 @@
+//! No test reads the git configuration of whoever runs it, and the gate holds every test to that. A commit hook of
+//! theirs made a commit in a scratch repository take three times as long, and their `submodule.recurse` turned a
+//! suite red that was green on every other machine.
+//!
+//! `scripts/rust-test.sh` gives each part a git configuration that has git write down who reads it.
+//!
+//! Nor is any test about how fast the machine is: the gate has harness wait for git for as long as it takes, and a
+//! test that clears the environment hands that on.
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::process::Command;
+
+/// What the gate says of a test program that runs `work`: the line about it, and its log.
+fn part(name: &str, work: &str) -> (String, String) {
+    let dir = std::env::temp_dir().join(format!("harness-gate-{name}-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let program = dir.join("program");
+    fs::write(
+        &program,
+        format!("#!/bin/sh\ncd '{}' && {work}\n", dir.display()),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        dir.join("programs"),
+        format!("tests/{name}.rs {}\n", program.display()),
+    )
+    .unwrap();
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/rust-test.sh");
+    let out = Command::new("sh")
+        .arg(script)
+        .arg("--part")
+        .arg(&dir)
+        .arg(name)
+        .output()
+        .expect("sh runs the gate's part");
+    let log = fs::read_to_string(dir.join(format!("{name}.log"))).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    (String::from_utf8_lossy(&out.stdout).into_owned(), log)
+}
+
+#[test]
+fn a_git_that_reads_the_configuration_of_whoever_runs_the_tests_is_named() {
+    let (said, log) = part("reads", "git init -q repo && echo made");
+    assert!(said.starts_with("FAILED  reads "), "{said}\n{log}");
+    assert!(log.starts_with("made\n"), "{log}");
+    assert!(log.contains("GIT_CONFIG_GLOBAL=/dev/null"), "{log}");
+    assert!(log.contains("git init -q repo"), "{log}");
+}
+
+#[test]
+fn a_git_that_is_kept_from_it_is_not() {
+    let kept = "GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git init -q repo && echo made";
+    let (said, log) = part("isolated", kept);
+    assert!(said.starts_with("ok      isolated "), "{said}\n{log}");
+    assert_eq!(log, "made\n");
+}
+
+#[test]
+fn a_test_that_clears_the_environment_hands_the_patience_on() {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let clears = concat!(".env_clear", "()");
+    let (mut seen, mut without) = (0, Vec::new());
+    for file in fs::read_dir(tests)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|end| end == "rs"))
+    {
+        let text = fs::read_to_string(&file).unwrap();
+        for rest in text.split(clears).skip(1) {
+            seen += 1;
+            if !rest.trim_start().starts_with(".env(\"HARNESS_PATIENCE\", ") {
+                without.push(file.file_name().unwrap().to_owned());
+            }
+        }
+    }
+    assert!(seen > 0);
+    assert!(without.is_empty(), "write `.env(\"HARNESS_PATIENCE\", \"600\")` after `{clears}` in {without:?}: a git that answers late is no finding");
+}

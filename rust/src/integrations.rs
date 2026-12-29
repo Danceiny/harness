@@ -5714,7 +5714,10 @@ mod tests {
     // --- the git exclusion of --scope local --------------------------------------------------
 
     fn exclude_file(repo: &Path) -> PathBuf {
-        repo.join(git(repo, &["rev-parse", "--git-path", "info/exclude"]).trim())
+        let file = repo.join(git(repo, &["rev-parse", "--git-path", "info/exclude"]).trim());
+        // Git makes `info/` from its template, and there is none for the tests.
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        file
     }
 
     #[test]

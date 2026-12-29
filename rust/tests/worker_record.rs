@@ -185,6 +185,8 @@ fn repository(root: &Path) {
         let status = Command::new("git")
             .args(args)
             .current_dir(root)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
             .status()
             .expect("git");
         assert!(status.success(), "git {args:?}");
@@ -201,7 +203,9 @@ fn repository_named(root: &Path, message: &str) {
         &["config", "user.name", "t"],
         &["commit", "-qm", message, "--allow-empty"],
     ] {
-        let status = Command::new("git").args(args).current_dir(root).status().expect("git");
+        let mut command = Command::new("git");
+        command.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+        let status = command.args(args).current_dir(root).status().expect("git");
         assert!(status.success(), "git {args:?}");
     }
 }

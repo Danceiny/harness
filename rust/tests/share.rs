@@ -49,7 +49,7 @@ fn what_one_engineer_knows_reaches_another_only_on_the_humans_word_and_can_be_ta
     let world = World(std::env::temp_dir().join(format!("harness-share-{}", std::process::id())));
     let repo = world.0.join("repo");
     std::fs::create_dir_all(&repo).unwrap();
-    assert!(Command::new("git").args(["init", "-q", "-b", "main"]).current_dir(&repo).status().unwrap().success());
+    assert!(Command::new("git").args(["init", "-q", "-b", "main"]).current_dir(&repo).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success());
     world.run("", &["setup", "--name", "ada"]);
     world.run("default", &["engineer", "add", "bob", "--id", "bob"]);
     world.run("default", &["init", "--verify", "true", "--id", "demo"]);
@@ -88,7 +88,7 @@ fn what_one_engineer_knows_reaches_another_only_on_the_humans_word_and_can_be_ta
     // And a playbook, once a task was closed with it.
     std::fs::write(repo.join("money.md"), "# Moving money\n\n1. Write the ledger line first.\n").unwrap();
     for args in [&["config", "user.email", "a@example.invalid"][..], &["config", "user.name", "t"], &["add", "-A"], &["commit", "-q", "-m", "x"]] {
-        assert!(Command::new("git").args(args).current_dir(&repo).status().unwrap().success());
+        assert!(Command::new("git").args(args).current_dir(&repo).env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1").status().unwrap().success());
     }
     world.run("default", &["playbook", "add", "money", "--file", "money.md", "--title", "Moving money", "--when", "refunds"]);
     world.run("default", &["inbox", "triage", "M-1", "--kind", "other"]);

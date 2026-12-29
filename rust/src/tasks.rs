@@ -11948,6 +11948,7 @@ mod tests {
         let (_home, root, log) = sandbox_of_parts("tasks-parts-whole-");
         assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
         // Something outside the tree breaks the gate; the tree is the same.
+        std::fs::create_dir_all(root.join(".git/info")).unwrap();
         std::fs::write(root.join(".git/info/exclude"), "whole.red\n").unwrap();
         std::fs::write(root.join("whole.red"), "").unwrap();
         assert_eq!(verified(&root, &log, false), pair("pass", ""));

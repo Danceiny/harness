@@ -708,7 +708,7 @@ fn lived_in(path: &Path) -> Result<Option<String>> {
     }
     Ok(tasks::all_tasks()?
         .into_iter()
-        .filter(|task| !matches!(task.state.as_str(), "done" | "cancelled") && !task.root.is_empty())
+        .filter(|task| !matches!(task.state.as_str(), "done" | "cancelled" | "integrated") && !task.root.is_empty())
         .find(|task| util::realpath(Path::new(&task.root)).starts_with(&path))
         .map(|task| format!("open task {} works there", task.id)))
 }

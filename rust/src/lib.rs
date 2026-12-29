@@ -36,6 +36,7 @@ pub mod decisions;
 mod delivery;
 mod disk_budget;
 pub mod doctor;
+mod github_sync;
 pub mod economics;
 pub mod environments;
 pub mod evolve;

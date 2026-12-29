@@ -148,7 +148,12 @@ fn calls_of(project: &Project, session: &Session) -> Option<Vec<Observed>> {
     if session.agent == "claude" && session.has_transcript {
         let mut calls = Vec::new();
         for file in &session.transcripts {
-            calls.extend(meter::read_claude_lines(&crate::transcript_archive::read_kept(file).ok()?, None));
+            if file.extension().is_some_and(|ext| ext == "jsonl") && file.is_file() {
+                let stream = std::io::BufReader::with_capacity(256 * 1024, std::fs::File::open(file).ok()?);
+                calls.extend(meter::read_claude_stream(stream, None).ok()?);
+            } else {
+                calls.extend(meter::read_claude_lines(&crate::transcript_archive::read_kept(file).ok()?, None));
+            }
         }
         return Some(calls);
     }

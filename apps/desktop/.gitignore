@@ -1,3 +1,4 @@
 target/
 # written by the build
 gen/
+dist/

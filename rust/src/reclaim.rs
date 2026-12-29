@@ -265,11 +265,12 @@ fn agent_mark() -> (Option<u32>, String) {
     }
 }
 
-fn agent_gone(mark: &str) -> bool {
-    let Some((pid, started)) = mark.split_once(' ') else {
-        return false; // never known: its session's end or the time to live decides
+fn agent_gone(mark: &str, seen: &leases::Processes) -> bool {
+    // Never known, or nobody could say when it started: its session's end or the time to live decides.
+    let Some((pid, started)) = mark.split_once(' ').filter(|(_, started)| !started.is_empty()) else {
+        return false;
     };
-    pid.parse().map(leases::process_start).unwrap_or_default() != started
+    pid.parse().is_ok_and(|pid| seen.started(pid).is_ok_and(|now| now != started))
 }
 
 /// Register the processes this session left running. `running` takes those still below the agent too: right
@@ -293,8 +294,9 @@ pub fn note_processes(owner: &Owner, running: bool) -> Result<Vec<Lease>> {
     }
     let mut held = HashSet::new();
     let below = children(&table);
+    let seen = leases::Processes::default();
     for lease in leases::all_leases(None, "")? {
-        if lease.kind == "process" && leases::process_alive(&lease) {
+        if lease.kind == "process" && seen.runs(&lease).unwrap_or(false) {
             if lease.auto && lease.session == owner.session {
                 leases::renew(&lease)?;
             }
@@ -303,16 +305,19 @@ pub fn note_processes(owner: &Owner, running: bool) -> Result<Vec<Lease>> {
     }
     let mut out = Vec::new();
     for pid in found {
-        if held.contains(&pid) || leases::process_start(pid).is_empty() {
+        let started = seen.started(pid)?;
+        if held.contains(&pid) || started.is_empty() {
             continue;
         }
-        out.push(register(owner, "process", &pid.to_string(), &table[&pid].name, &mark, None)?);
+        let (what, pid) = (&table[&pid].name, pid.to_string());
+        let (task, session) = (owner.task, owner.session);
+        out.push(leases::add_found(owner.project, "process", &pid, task, what, session, &mark, None, Some(&started))?);
     }
     Ok(out)
 }
 
 fn register(owner: &Owner, kind: &str, reference: &str, what: &str, mark: &str, repo: Option<&Path>) -> Result<Lease> {
-    leases::add_found(owner.project, kind, reference, owner.task, what, owner.session, mark, repo)
+    leases::add_found(owner.project, kind, reference, owner.task, what, owner.session, mark, repo, None)
 }
 
 /// What a finished command says it started: containers and worktrees. Returns the leases, and a line for
@@ -577,7 +582,7 @@ pub fn told(made: &[Lease], unknown: &[String]) -> String {
 // --- giving back ----------------------------------------------------------------------------------
 
 /// Why this lease is to be given back without anybody asking, or None.
-pub fn over(lease: &Lease) -> Option<String> {
+pub(crate) fn over(lease: &Lease, seen: &leases::Processes) -> Option<String> {
     if !lease.cleanup.is_empty() || !matches!(lease.kind.as_str(), "process" | "container" | "worktree") {
         return None;
     }
@@ -593,7 +598,7 @@ pub fn over(lease: &Lease) -> Option<String> {
         leases::expired(lease).then(|| "expired".to_string())
     } else {
         // While the agent lives the session does, however long it has been quiet.
-        agent_gone(&lease.agent).then(|| "the agent that started it is gone".to_string())
+        agent_gone(&lease.agent, seen).then(|| "the agent that started it is gone".to_string())
     }
 }
 
@@ -602,16 +607,16 @@ fn resting(lease: &Lease) -> bool {
 }
 
 /// What is over, and why: the leases to try now, or with `rest` those kept at the last try.
-fn owed(rest: bool) -> Result<Vec<(Lease, String)>> {
+fn owed(rest: bool, seen: &leases::Processes) -> Result<Vec<(Lease, String)>> {
     Ok(leases::all_leases(None, "")?
         .into_iter()
         .filter(|lease| resting(lease) == rest)
-        .filter_map(|lease| over(&lease).map(|why| (lease, why)))
+        .filter_map(|lease| over(&lease, seen).map(|why| (lease, why)))
         .collect())
 }
 
 fn due() -> Result<Vec<(Lease, String)>> {
-    owed(false)
+    owed(false, &Default::default())
 }
 
 /// A lease that rests, for whoever runs the command by hand: without a line, "kept" reads as "nothing to do".
@@ -626,7 +631,12 @@ pub fn run(say: &mut dyn FnMut(&str)) -> Result<()> {
     let Ok(_guard) = util::locked(&paths::home().join("reclaim"), Duration::ZERO) else {
         return Ok(()); // another one is at it
     };
-    let (resting, owed) = if config::load_engineer()?.resources.auto_reclaim { (owed(true)?, due()?) } else { Default::default() };
+    let seen = leases::Processes::default();
+    let auto = config::load_engineer()?.resources.auto_reclaim;
+    let (resting, owed) = if auto { (owed(true, &seen)?, owed(false, &seen)?) } else { Default::default() };
+    if let Some(unseen) = seen.unseen() {
+        say(&unseen);
+    }
     for (lease, _) in resting {
         say(&rests(&lease));
     }
@@ -945,9 +955,10 @@ fn used_by_task() -> Result<BTreeMap<String, Tally>> {
         return Ok(BTreeMap::new());
     }
     let meter = footprint::Meter::begin();
+    let seen = leases::Processes::default();
     let roots: Vec<(String, u32)> = held
         .into_iter()
-        .filter(leases::process_alive)
+        .filter(|lease| seen.runs(lease).unwrap_or(true))
         .filter_map(|lease| Some((lease.reference.parse().ok()?, lease.task)))
         .map(|(pid, task)| (task, pid))
         .collect();
@@ -1204,13 +1215,16 @@ mod tests {
         world.home.set_more("HARNESS_NOW", "2026-01-01T00:00:00Z");
         let me = std::process::id();
         let alive = format!("{me} {}", leases::process_start(me));
+        let seen = leases::Processes::default();
+        let over = |lease: &Lease| super::over(lease, &seen);
         let id = "c".repeat(64);
         let found = |agent: &str| {
-            leases::add_found(&world.project, "container", &id, "", "", "S1", agent, None).unwrap()
+            leases::add_found(&world.project, "container", &id, "", "", "S1", agent, None, None).unwrap()
         };
         assert!(over(&found(&alive)).is_none());
         assert!(over(&found("999999999 tick 1")).unwrap().contains("is gone"), "a crashed session");
         assert!(over(&found(&format!("{me} tick 1"))).is_some(), "its number belongs to another process now");
+        assert!(over(&found(&format!("{me} "))).is_none(), "`ps` did not answer when it was registered");
         let live = found(&alive);
         let blind = found("");
         assert!(over(&blind).is_none());
@@ -1230,12 +1244,12 @@ mod tests {
     fn holding_something_by_hand_replaces_what_a_hook_assumed() {
         let world = world("reclaim-by-hand-");
         let id = "d".repeat(64);
-        leases::add_found(&world.project, "container", &id, "", "", "S1", "", None).unwrap();
+        leases::add_found(&world.project, "container", &id, "", "", "S1", "", None, None).unwrap();
         leases::add(Some(&world.project), "container", &id, "3d", "", "", "").unwrap();
         leases::end_session("S1").unwrap();
         let held = leases::all_leases(None, "").unwrap();
         assert_eq!((held.len(), held[0].auto), (1, false));
-        assert!(over(&held[0]).is_none());
+        assert!(over(&held[0], &Default::default()).is_none());
     }
 
     /// The real process table: what a shell leaves behind, as `nohup … &` does. macOS hides the environment

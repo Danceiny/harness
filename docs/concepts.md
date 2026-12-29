@@ -1113,9 +1113,24 @@ harness lease add path .harness/local/browser/T-1/dev --env dev --task T-1
 A lease with an active consumer is never reclaimed: a live process, an unexpired lease and an open task
 keep it. A crashed owner (its process is gone) is due at once, and `harness gc` runs the cleanup command
 the owner recorded on the lease when it started the resource — for a dev server, stopping the process
-group it launched, so no listener is left behind. Harness only ever reclaims what is
+group it launched, so no listener is left behind. Files of its own apart, harness only ever reclaims what is
 registered for this engineer. It never signals process 1, or a process that runs the command itself, whoever it
 runs as.
+
+**When nobody can tell.** On macOS, harness asks `ps` whether a registered process still runs. In a sandbox, such as the
+one Codex runs commands in, no `ps` starts, and on a very busy machine it may not answer in time. `harness lease list`
+and `harness board` then say `cannot tell whether it runs`, and the lease stays. `harness gc` gives back the rest, says
+the same and ends with exit code 1. A process whose number nobody has any more is gone, and that is seen without `ps`.
+
+**Writes that were cut off.** harness writes a file under a temporary name, such as
+`.leases.json.6720227d.61925.tmp` (eight random digits, then the number of the process that writes), and renames it when
+it is complete. An agent tool ends a hook that runs over its time limit. The signals that ask for that (SIGTERM, SIGINT
+and SIGHUP) wait until the file has its name and, for a lease, until the journal has the line about it. SIGKILL waits
+for nothing: the temporary file stays, and the change in it was not made. `harness gc` deletes such a file when its
+process is gone and nothing has touched it for an hour. It looks through the machine home, but not in the homes of other
+engineers, nor at evidence, which goes when its own time is up. `harness gc --auto` and `harness gc --task` leave
+these files alone. Seen on macOS: Claude Code 2.1.288 sent SIGTERM, and SIGKILL 1.3 seconds later; Codex 0.160.0 sent
+SIGKILL at once.
 
 ## Reports
 

@@ -5,13 +5,13 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
+## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **审计的 hold 没法靠重查解除。** `held(recheck)` 用日期、进程和 `util::now().timestamp_micros()`
   拼出新一次审计的 id——可 `util::now` 在 harness 里一律截到整秒，于是同一秒内的两次重查带着同一个
   id，第二次被当成第一次、一条检查都没跑，hold 就留在那里。`HARNESS_NOW` 钉住时钟时，一轮里只有
   第一次重查真的跑过。现在用一个计数把它们区分开
   （[#640](https://github.com/Danceiny/harness/issues/640)）。
-
-## [0.2.18] - 2026-12-29 <!-- refolded 4 -->
 - **关闭 `harness team publish` 后，进度摘要一定会撤回。**
   团队监听正在准备的摘要，原先可能顶掉发件箱里的撤回；晚到的摘要也可能让它重新出现。
   现在准备和撤回依次进行，接收方只保留最新的一条。

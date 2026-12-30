@@ -2288,3 +2288,63 @@ fn report_charts_keep_infra_evidence_on_the_right_case() {
     assert!(!html.contains("<script>BAD"));
     assert!(html.contains("&lt;script&gt;BAD"));
 }
+
+#[test]
+fn report_agent_routes_repairs_and_preserves_last_good_output() {
+    let s = Scratch::new();
+    let goal = "退款 RPC 重复回调 资金流水";
+    let run = |args: &[&str]| {
+        let mut command = vec!["report", "test"];
+        command.extend_from_slice(args);
+        s.run(&command)
+    };
+    let parse = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+    let (code, guide, err) = run(&["guide", goal]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(parse(&guide)["routes"].as_array().unwrap().len(), 3);
+    assert!(parse(&run(&["guide", "write report"]).1)["clarify"].is_string());
+    let (code, draft, err) = run(&["init", goal]);
+    assert_eq!(code, 0, "{err}");
+    let source = s.dir.join("input.toml");
+    let file = source.to_str().unwrap();
+    let target = s.dir.join("review.html");
+    let output = target.to_str().unwrap();
+    std::fs::write(file, &draft).unwrap();
+    let toml: toml::Value = toml::from_str(&draft).unwrap();
+    let case = &toml["cases"][0];
+    for field in ["request", "execution", "before", "after"] {
+        assert_eq!(case[field].as_str(), Some(""));
+    }
+    assert!(case.get("capture").is_none());
+    let (code, result, _) = run(&["validate", file]);
+    assert_eq!(code, 2);
+    assert!(parse(&result)["diagnostics"][0]["repair"].is_string());
+    let demo = include_str!("../data/test-report-example.toml");
+    std::fs::write(file, demo).unwrap();
+    assert_eq!(run(&["deliver", file, output]).0, 2);
+    assert!(!target.exists());
+    let fixture = demo.replace("example.org", "fixture.invalid");
+    std::fs::write(file, &fixture).unwrap();
+    let validated = parse(&run(&["validate", file]).1);
+    assert_eq!(run(&["deliver", file, output, "stale"]).0, 2);
+    assert!(!target.exists());
+    let sha = validated["source_sha256"].as_str().unwrap();
+    let (code, receipt, err) = run(&["deliver", file, output, sha]);
+    assert_eq!(code, 0, "{receipt} {err}");
+    let saved = std::fs::read_to_string(output).unwrap();
+    let receipt = parse(&receipt);
+    assert_eq!(validated["source_sha256"], receipt["source_sha256"]);
+    assert_eq!(
+        receipt["artifact"]["sha256"],
+        harness::util::digest(&saved, 64)
+    );
+    for bad in [draft, "broken = [".to_string()] {
+        std::fs::write(file, bad).unwrap();
+        assert_eq!(run(&["deliver", file, output]).0, 2);
+        assert_eq!(std::fs::read_to_string(output).unwrap(), saved);
+    }
+    std::fs::write(file, fixture).unwrap();
+    std::fs::write(output, "unrelated").unwrap();
+    assert_ne!(run(&["deliver", file, output]).0, 0);
+    assert_eq!(std::fs::read_to_string(output).unwrap(), "unrelated");
+}

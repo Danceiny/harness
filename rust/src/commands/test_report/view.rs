@@ -144,6 +144,21 @@ impl View {
                 self.text(c.field("observed")),
             ]],
         );
+        let mut paired = Vec::new();
+        for (left, right, labels) in [
+            ("request", "response", ["请求", "响应"]),
+            ("before", "after", ["变更前", "变更后"]),
+            ("baseline", "observed", ["同口径基线", "实测"]),
+            ("initial", "retries", ["首次发生 / 执行", "重试发生 / 执行"]),
+        ] {
+            if !c.field(left).is_empty() && !c.field(right).is_empty() {
+                self.table(
+                    &labels,
+                    vec![vec![self.text(c.field(left)), self.text(c.field(right))]],
+                );
+                paired.extend([left, right]);
+            }
+        }
         if !c.infra.is_empty() {
             let rows = c
                 .infra
@@ -174,11 +189,13 @@ impl View {
             .details
             .iter()
             .filter(|(k, _)| {
-                ![
-                    "observed", "expected", "owner", "action", "review", "retest",
-                ]
-                .contains(&k.as_str())
+                !paired.contains(&k.as_str())
+                    && ![
+                        "observed", "expected", "owner", "action", "review", "retest",
+                    ]
+                    .contains(&k.as_str())
             })
+            .filter(|(_, value)| !value.trim().is_empty())
             .map(|(key, value)| {
                 let label = match key.as_str() {
                     "request" => "请求",

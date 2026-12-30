@@ -59,7 +59,7 @@ pub fn draft(goal: &str, done: &str, evidence: &str, due: &str) -> Result<Draft>
     }
     if playbook == "test-report" {
         dod.push(
-            "Report quality reviewed against harness playbook test-report with evidence of independent handoff"
+            "Report quality: run harness report test guide with the scenario, validate the candidate and retain the delivery receipt and handoff evidence"
                 .to_string(),
         );
     }

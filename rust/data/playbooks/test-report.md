@@ -5,30 +5,61 @@ load_when: writing or reviewing a test report, recommending release, or handing 
 ---
 # Test reports for release and defect handoff
 
-Start with `harness template test-report`. Write in the readers' language. Keep one stable
+## Agent authoring loop
+
+Start from one reader decision. Use `harness template test-report` for the human outline.
+Write in the readers' language. Keep one stable
 report for everyone. Before replacing a reviewed round, freeze its build, results, evidence
 references and decisions in a dated snapshot. Link it from the new round. Compare against
 that named round. Flag changed scope and stale evidence before comparing counts.
 
-## Run the structured checks
-Use a new filename for each round. Keep an open draft separate from the reviewed report.
+1. **Route the question.** Run guide on a concrete journey. If it returns clarify, inspect
+   the acceptance criteria or ask which user outcome matters. Choose only the matching
+   scenarios. Treat suggested systems as hypotheses. Map them to the local service catalog,
+   configured read-only tools and runbooks. Do not guess company URLs or upload evidence.
+2. **Draft the smallest candidate.** Use init with the same journey. Read just the selected
+   fields and one shape example per boundary. Use stable case IDs. Split independent paths.
+   Write a candidate before rendering. Use fresh observations only. Do not edit the HTML.
+3. **Gather evidence by claim.** Start from the actual version and request in the tested
+   environment. Follow one correlation ID to the last confirmed effect. Record each
+   source, operation, clock and direct record in investigation order. Stop at the first
+   unavailable boundary and give the recovery action. A code path alone proves no run.
+4. **Repair only diagnosed gaps.** Validate on every edit. Inspect subject, evidence and
+   repair. Keep the scope, failed cases and required sources intact. After two attempts
+   without progress on the same missing evidence, stop and report the exact blocker.
+5. **Review the candidate.** Open the draft. The first screen must explain the decision.
+   Check that a new engineer can find the first divergent step and open the right record.
+   Check long labels and thin screens. Confirm links as the recipient before setting
+   reviewed. Validate again. Keep the source digest. Do not change it after this point.
+6. **Deliver the checked version.** Deliver rechecks the file before writing. Compare the
+   source digest with the accepted one. A nonzero exit leaves any previous output in
+   place. Never present that stale file as this round. Attach the receipt to the quality
+   item. Neither a structural pass nor a delivery receipt authorizes release.
 
 ```sh
-harness report test init > round-1.toml
-# Fill in the facts and check recipient access before setting reviewed to true.
-harness report test check round-1.toml
-harness report test render round-1.toml > draft.md
-harness report test html round-1.toml > review.html
-# Separate fictional example for learning the fields.
-harness report test example > demo.toml
+harness report test guide "RPC callback ledger"
+harness report test init "RPC callback ledger" > candidate.toml
+# Fill the selected fields with observed facts. Preserve the prior round.
+harness report test validate candidate.toml
+harness report test html candidate.toml > draft.html
+# Review, then save source_sha256 from this validation in the shell variable below.
+harness report test validate candidate.toml
+harness report test deliver candidate.toml review.html "$source_sha256"
 ```
 
-Check, render and html return 2 for an incomplete handoff. Render still prints the open
-draft for early warning. Invalid TOML or unreadable input is an error. Zero means the
-report passed structural checks, **never permission to release**. A documented failure
-can pass. The tool checks link shape offline. Only the reviewer can confirm the target,
-access and content. Keep the signed review and snapshot with the quality item.
-For later rounds fill in previous and changes. The tool reads only the named file.
+Use a new filename for each round. `harness report test example` prints a fictional fixture.
+Check, render and html give previews. Validate and deliver reject the example.org evidence.
+Use `harness report test render candidate.toml` for a Markdown draft. A draft may be open
+(exit 2). Only deliver to a .md or .html output. Link shape is checked offline.
+
+## Choose the smallest useful visual
+| Reader question | View | Evidence rule |
+|---|---|---|
+| What still blocks release? | Coverage matrix and blocker table first | Keep the denominator and untested cases visible |
+| Where did the request diverge? | Request/response comparison and linked service path | Label every hop with the actual system, record and observation |
+| Did a retry cause duplicate effects? | Observation timeline and before/after business records | Keep attempts and outcomes separate |
+| Did performance change? | Baseline versus measured result under matched load | Never invent a trend from two unrelated windows |
+| What did a person see? | Expected vs actual with direct capture | Preserve the entry action and surrounding UI |
 
 ## Connect the systems behind a case
 Name the sources needed to prove the claim in required_infra before collecting evidence.

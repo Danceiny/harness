@@ -1,4 +1,5 @@
 //! Local report facts. Product exit and the ability to hand off are independent.
+mod author;
 mod view;
 use super::{say, EXIT_NOT_DONE, EXIT_OK};
 use crate::bail;
@@ -199,8 +200,15 @@ impl Exit {
     }
 }
 
+struct Assessment<'a> {
+    exit: Exit,
+    scopes: BTreeMap<&'a String, Exit>,
+    counts: BTreeMap<&'a str, usize>,
+    issues: Vec<String>,
+}
+
 impl Report {
-    fn evaluate(&self, format: &str) -> (String, bool) {
+    fn assess(&self) -> Assessment<'_> {
         let mut issues = Vec::new();
         for (key, v) in [
             ("build", &self.build),
@@ -273,6 +281,21 @@ impl Report {
         if self.advice == "release" && exit != Exit::Met {
             issues.push("release requires met exit".into());
         }
+        Assessment {
+            exit,
+            scopes,
+            counts,
+            issues,
+        }
+    }
+
+    fn evaluate(&self, format: &str) -> (String, bool) {
+        let Assessment {
+            exit,
+            scopes,
+            counts,
+            issues,
+        } = self.assess();
         if format != "check" {
             return (
                 view::render(self, format == "html", exit, &scopes, &issues),
@@ -296,22 +319,60 @@ impl Report {
 }
 
 pub(super) fn run(args: &[String]) -> Result<i32> {
-    let [action, file] = args else {
-        if args == ["example"] {
-            say(include_str!("../../data/test-report-example.toml"));
-            return Ok(EXIT_OK);
-        }
-        if args == ["init"] {
+    let usage = "use guide GOAL, init [GOAL], example, check FILE, render FILE, html FILE, validate FILE or deliver FILE OUTPUT [SHA256]";
+    let (action, file, target, expected) = match args {
+        [a] if a == "init" => {
             say(include_str!("../../data/test-report.toml"));
             return Ok(EXIT_OK);
         }
-        bail!("use init, example, check FILE, render FILE or html FILE");
+        [a] if a == "example" => {
+            say(include_str!("../../data/test-report-example.toml"));
+            return Ok(EXIT_OK);
+        }
+        [a, goal] if a == "guide" => {
+            say(&crate::util::json_text(&author::guide(goal))?);
+            return Ok(EXIT_OK);
+        }
+        [a, goal] if a == "init" => {
+            say(&author::candidate(goal)?);
+            return Ok(EXIT_OK);
+        }
+        [a, file] if matches!(a.as_str(), "check" | "render" | "html" | "validate") => {
+            (a, file, None, None)
+        }
+        [a, file, target, rest @ ..] if a == "deliver" && rest.len() <= 1 => {
+            (a, file, Some(target), rest.first())
+        }
+        _ => bail!("{usage}"),
     };
-    if !matches!(action.as_str(), "check" | "render" | "html") {
-        bail!("use init, example, check FILE, render FILE or html FILE");
-    }
     let text = std::fs::read_to_string(file)?;
-    let report: Report = toml::from_str(&text).map_err(|e| HarnessError::new(e.to_string()))?;
+    let machine = action == "validate" || target.is_some();
+    let report: Report = match toml::from_str(&text) {
+        Ok(r) => r,
+        Err(e) if machine => {
+            say(&serde_json::json!({"valid":false,"diagnostics":[{"subject":"TOML","evidence":e.message(),"repair":"Check field types and table boundaries against init."}]}).to_string());
+            return Ok(EXIT_NOT_DONE);
+        }
+        Err(e) => return Err(HarnessError::new(e.to_string())),
+    };
+    if machine {
+        let assessment = report.assess();
+        let mut issues = assessment.issues;
+        let digest = crate::util::digest(&text, 64);
+        if expected.is_some_and(|sha| sha != &digest) {
+            issues.push("source_sha256: candidate changed since review".into());
+        }
+        let mut receipt = author::receipt(&report, &issues, assessment.exit.label());
+        let ok = receipt["valid"] == true;
+        receipt["source_sha256"] = serde_json::json!(digest);
+        if let Some(target) = target {
+            if ok {
+                author::deliver(&report, &text, target, &mut receipt)?;
+            }
+        }
+        say(&crate::util::json_text(&receipt)?);
+        return Ok(if ok { EXIT_OK } else { EXIT_NOT_DONE });
+    }
     let (output, ok) = report.evaluate(action);
     say(&output);
     Ok(if ok { EXIT_OK } else { EXIT_NOT_DONE })

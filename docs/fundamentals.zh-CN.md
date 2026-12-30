@@ -125,8 +125,14 @@ harness prove --label bench -- ./bench/orders.sh 40000       # the tree as it st
 
 两次都要通过，命令相同，机器同类。harness 核对这些，并列出两次运行的编号、用时和平台，但不评判数字好坏。输入规模请写进命令，波动范围由基准程序自己打印。在别处测得的数字（比如生产环境）写到 `## Measurements`：改动前、改动后、来源、输入规模和机器。只在对话里说变快了，harness 不会发现。
 
+行为变化用「场景｜Before｜After」三列表，每行写同一操作前后的结果。回归测试写在 How you know。若还有实测，同一节先放行为表，再放指标表。只有指标表需要 Reproduce、Evidence 和 Limits。
+
+| 场景 | Before | After |
+| --- | --- | --- |
+| 回答问题时引用历史已合并 PR | 被误判为本轮交付，Stop 拦截 | 正确识别为历史引用，正常放行 |
+
 重要实测写在拉取请求正文的 `## Before / After` 下。用 `harness report --pr` 打印模板，用 `harness report lint --pr body.md` 检查填写后的正文。
-数字放在表格里，一行一个指标，两列数字可以一眼对比：`Metric`、`Unit`、`Before`、`After`。
+数字放在表格里，一行一个指标，两列数字可以一眼对比：`Metric`、`Before`、`After`。单位直接写在数值后面（如 `120s` 和 `45s`），也可以在 `Metric` 后保留单独的 `Unit` 列。
 读者需要的其余信息——怎么复测、凭什么可信、适用范围到哪——写在表格下方，分别是 `Reproduce`、`Evidence`、`Limits`，写多长都行。
 保留模板中的英文字段名，内容可以用中文。写明共同单位、前后实测值、两次版本或来源、复测命令、输入规模、环境、重复次数和适用范围。
 即使聊天或临时日志消失，读者仍应能找到数字并复测。没有可比基线时，在 `Before` 格里写 `unavailable — 原因`，只报告观察值，不宣称提升。

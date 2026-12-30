@@ -222,7 +222,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness lane resume` | 从交接继续停下或中断的通道 |
 | `harness lane drop` | 取消通道并归还工作树；里面有未提交的内容时拒绝 |
 | `harness report` | 面向受众的结论先行报告骨架，可以一次给几位读者（`--for lead,quality`）；`harness report lint` 按读者检查草稿，比对多个版本，并核对根因引用的是已证实的假设 |
-| `harness report --pr` | 打印拉取请求正文的 `## Before / After` 实测区块，方便检索：一行一个指标的表格。用 `harness report lint --pr body.md` 检查字段。见[实测留档](fundamentals.zh-CN.md#性能结论) |
+| `harness report --pr` | 打印拉取请求正文的 `## Before / After` 区块。按需保留行为表或指标表，两者都有时行为表在前。用 `harness report lint --pr body.md` 检查字段。见[实测留档](fundamentals.zh-CN.md#性能结论) |
 
 ## 项目关系
 

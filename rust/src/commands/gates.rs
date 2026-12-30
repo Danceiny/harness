@@ -2905,6 +2905,12 @@ fn open_items(task: &Task) -> Result<Vec<(String, String)>> {
 
 pub fn cmd_report(args: &Args) -> Result<i32> {
     let action = args.first("");
+    if action == "test" {
+        if args.flag("pr") || !args.opt("audience").is_empty() || !args.opt("task").is_empty() {
+            bail!("use report test without --pr, --for or --task");
+        }
+        return super::test_report::run(&args.positionals[1..]);
+    }
     if action != "" && action != "lint" {
         bail!(
             "`harness report --for <audience>` prints a skeleton; `harness report lint <file>` \

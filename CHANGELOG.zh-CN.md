@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`reviewed` 验收项只看任务自己的改动，不看检出里碰巧有什么。** <!-- cli fix reviewed-own-range -->
+  一个自己什么都没写的任务，会被 `reviewed` 卡在它从没碰过的代码上：`git merge --ff-only origin/main` 带进来的上游改动早已在各自的 PR 上评审过，这一项却照样触发，`main` 动一次就再触发一次。现在 `reviewed` 读的是：检出里比 `origin/main` 多出来的内容、本检出自任务开始以来提交且默认分支已经收下的提交（推到主干或事后被合入），以及还没提交的改动。任务自己的提交范围为空、工作树也干净时，`reviewed` 明确跳过（`SKIP`）并说明原因，去签收它会被拒绝，不再逼出虚假评审。推到 `main` 不会把任务写的藏起来，`main` 前进也不改变评审人签的摘要（#407）。
 
 ## [0.2.19] - 2026-12-30
 - **项目关系按成员授权同步，由目标项目接单。**

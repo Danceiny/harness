@@ -5036,16 +5036,7 @@ pub fn change_base(repo: &Path, task: &Task) -> String {
         .map(|config| config.project.base.clone())
         .unwrap_or_default();
     let branch_point = util::git_base(repo, &configured);
-    let start = task
-        .baselines
-        .iter()
-        .find(|record| {
-            let candidate = Path::new(&task.root).join(&record.path);
-            util::realpath(&candidate) == util::realpath(repo)
-        })
-        .map(|record| record.head.clone())
-        .filter(|head| !head.is_empty())
-        .unwrap_or_else(|| task.base.clone());
+    let start = began_head(repo, task);
     if start.is_empty() || branch_point.is_empty() || start == branch_point {
         return if start.is_empty() {
             branch_point
@@ -5083,17 +5074,154 @@ pub fn own_upstream(repo: &Path) -> Option<String> {
         .find(|reference| util::is_remote_tracking(repo, reference) && util::git_merge_base(repo, reference).is_some())
 }
 
-/// The commit this task's own change is measured from in `repo`.
-///
-/// An upstream default branch is what tells the work a task wrote from the work that merely passed
-/// through its checkout (#407). Where this checkout has left that branch, the point it left it is
-/// where the task's own commits begin, whatever the branch takes in afterwards; where it holds
-/// nothing that branch does not have, its own range is empty and there is nothing here that is the
-/// task's to have read. With no upstream to tell, the change is read as every other item reads it,
-/// from [`change_base`] (#443).
+/// Where this task began in `repo`, as its record has it: the baseline's head, else `task.base`.
+fn began_head(repo: &Path, task: &Task) -> String {
+    task.baselines
+        .iter()
+        .find(|record| {
+            let candidate = Path::new(&task.root).join(&record.path);
+            util::realpath(&candidate) == util::realpath(repo)
+        })
+        .map(|record| record.head.clone())
+        .filter(|head| !head.is_empty())
+        .unwrap_or_else(|| task.base.clone())
+}
+
+/// The ranges this task's own work is in `repo`, as `(from, to)`: a commit range `from..to`, or
+/// `(HEAD, None)` for what is not committed yet. What the checkout holds that the upstream default
+/// branch does not is the first range; commits this checkout made since the task began that the
+/// default branch already holds (pushed, or merged in) follow, one range each; and the working tree
+/// is last. Nothing another checkout merged into the default branch is in them (#407). None when
+/// git cannot say.
+pub fn own_ranges(repo: &Path, task: &Task) -> Option<Vec<(String, Option<String>)>> {
+    let head = util::git_head(repo);
+    if head.is_empty() {
+        return None;
+    }
+    let Some(upstream) = own_upstream(repo) else {
+        // With no copy of the default branch outside this checkout, the change is read as every other
+        // item reads it, from `change_base` (#443).
+        let base = change_base(repo, task);
+        return (!base.is_empty()).then(|| vec![(base, Some("HEAD".to_string())), ("HEAD".to_string(), None)]);
+    };
+    let base = util::git_merge_base(repo, &upstream)?;
+    let mut ranges: Vec<(String, Option<String>)> = Vec::new();
+    let ahead = base != head;
+    if ahead {
+        ranges.push((base.clone(), Some("HEAD".to_string())));
+    }
+    // Commits made in this checkout since the task began, which the default branch now holds: made
+    // on the default branch itself, or pushed and merged since. A branch still ahead carries them
+    // already in the range above; one landed is not in `upstream..HEAD` any more.
+    let began = util::parse_iso(&task.created).ok().map(|moment| moment.timestamp());
+    let made = began.and_then(|began| crate::moves::made_here(repo, began, &began_head(repo, task)));
+    match made {
+        Some(made) => {
+            for commit in made.into_iter().rev() {
+                let landed = util::git_is_ancestor(repo, &commit, &base);
+                let covered = ahead && !landed;
+                if covered || !util::git_is_ancestor(repo, &commit, &head) {
+                    continue;
+                }
+                let Some(from) = util::git_commit_parent(repo, &commit).or_else(|| util::git_empty_tree(repo)) else {
+                    return None;
+                };
+                ranges.push((from, Some(commit)));
+            }
+        }
+        // The log cannot tell, and the default branch already holds `HEAD`: it may hold work this
+        // checkout committed on it. A doubt never favours the task, so the change is read from
+        // where the task began, as `change_base` does (#443).
+        None if !ahead => {
+            let start = change_base(repo, task);
+            if !start.is_empty() && start != head {
+                ranges.push((start, Some("HEAD".to_string())));
+            }
+        }
+        None => {}
+    }
+    ranges.push(("HEAD".to_string(), None));
+    Some(ranges)
+}
+
+/// Commits of this task shown as its own: those in the ranges of [`own_ranges`], oldest first.
+/// Commits the default branch already holds from others are not among them.
+pub fn own_commits(repo: &Path, task: &Task) -> Vec<String> {
+    let Some(ranges) = own_ranges(repo, task) else { return Vec::new() };
+    let upstream = own_upstream(repo);
+    let mut out = Vec::new();
+    for (from, to) in ranges {
+        match to.as_deref() {
+            None => {}
+            Some("HEAD") => {
+                let range = format!("{from}..HEAD");
+                let mut words: Vec<&str> = vec!["rev-list", "--reverse", &range, "--"];
+                let not: Vec<String> = upstream.iter().map(|reference| format!("^{reference}")).collect();
+                words.extend(not.iter().map(String::as_str));
+                let (code, list, _) = util::git_ask(repo, &words);
+                if code == 0 {
+                    out.extend(list.lines().filter(|line| !line.is_empty()).map(String::from));
+                }
+            }
+            Some(commit) => out.push(commit.to_string()),
+        }
+    }
+    out
+}
+
+/// What of `repo` this task changed itself, file by file: each path with the lines it adds and
+/// removes. Uncommitted work is in it; what the default branch brought in is not (#407). None when
+/// git cannot say.
+pub fn own_repo_parts(repo: &Path, task: &Task) -> Option<BTreeMap<String, String>> {
+    let ranges = own_ranges(repo, task)?;
+    let mut out: BTreeMap<String, String> = BTreeMap::new();
+    for (from, to) in ranges {
+        let parts = match to.as_deref() {
+            Some("HEAD") => {
+                // The point where the range left `HEAD` is what counts, as `change_base` reads it.
+                let range = format!("{from}...HEAD");
+                util::git_diff_parts(repo, &[range.as_str()])
+            }
+            Some(commit) => util::git_commit_parts(repo, commit),
+            None => util::git_diff_parts(repo, &["HEAD"]),
+        }?;
+        for (path, lines) in parts {
+            out.entry(path).or_default().push_str(&lines);
+        }
+    }
+    // Files git does not hold yet: every line of them is one the change adds.
+    add_untracked(repo, &mut out)?;
+    Some(out)
+}
+
+/// Add to `out` the files git does not hold yet: every line of each is one the change adds. None
+/// when git cannot list the tree.
+fn add_untracked(repo: &Path, out: &mut BTreeMap<String, String>) -> Option<()> {
+    let state_dir = format!(
+        "{}/",
+        Project::new(repo)
+            .config()
+            .map(|config| config.state.dir.trim_end_matches('/').to_string())
+            .unwrap_or_else(|_| ".harness/tasks".to_string())
+    );
+    for entry in util::git_status(repo)? {
+        if !entry.code.starts_with('?') {
+            continue;
+        }
+        if entry.path.starts_with(&state_dir) || entry.path.starts_with(".harness/local/") {
+            continue;
+        }
+        let held = std::fs::read(repo.join(&entry.path)).unwrap_or_default();
+        out.entry(entry.path).or_default().push_str(&crate::util::added_lines(&String::from_utf8_lossy(&held)));
+    }
+    Some(())
+}
+
+/// The commit this task's own change is measured from in `repo`, for the page that reads it: where
+/// its own ranges begin, else `change_base`.
 pub fn own_base(repo: &Path, task: &Task) -> String {
-    own_upstream(repo)
-        .and_then(|reference| util::git_merge_base(repo, &reference))
+    own_ranges(repo, task)
+        .and_then(|ranges| ranges.into_iter().next().map(|(from, _)| from).filter(|from| from != "HEAD"))
         .unwrap_or_else(|| change_base(repo, task))
 }
 
@@ -5427,18 +5555,18 @@ impl<'a> Evaluation<'a> {
     }
 
     /// The files this task's own change touches, over all its repositories: what it wrote that the
-    /// default branch does not hold, and what it has not committed yet (#407).
+    /// default branch does not hold, what it committed here that the branch took in, and what it has
+    /// not committed yet (#407).
     fn own(&self) -> Option<Vec<String>> {
         if self.repos.is_empty() {
             return None;
         }
         let mut files = Vec::new();
         for repo in &self.repos {
-            let base = own_base(&repo.path, self.task);
-            let Some(changed) = util::git_changed_files(&repo.path, &base) else {
+            let Some(parts) = own_repo_parts(&repo.path, self.task) else {
                 return None;
             };
-            for file in changed {
+            for file in parts.into_keys() {
                 files.push(if repo.rel.is_empty() {
                     file
                 } else {
@@ -6873,65 +7001,17 @@ pub fn changed_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
 }
 
 /// The files this task's own change touches, over all its repositories; None when that cannot be
-/// told. What the checkout holds that the default branch does not, and what is not committed yet.
+/// told. What it wrote that the default branch does not hold, what it committed here that the branch
+/// took in, and what it has not committed yet (#407).
 pub fn own_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
     Ok(Evaluation::new(root, task, false)?.own())
-}
-
-/// One file's change in a diff: its path, and the lines the change adds and removes.
-fn sections(text: &str) -> Vec<(String, String)> {
-    let mut found = Vec::new();
-    let (mut path, mut lines) = (String::new(), String::new());
-    let mut in_file = false;
-    for line in text.lines() {
-        if line.starts_with("diff --git ") {
-            if in_file {
-                found.push((std::mem::take(&mut path), std::mem::take(&mut lines)));
-            }
-            in_file = true;
-            continue;
-        }
-        if !in_file {
-            continue;
-        }
-        // `a/path`, `b/path` or `/dev/null`: the file the lines below belong to.
-        if let Some(rest) = line.strip_prefix("--- ").or_else(|| line.strip_prefix("+++ ")) {
-            let rest = rest.strip_prefix("a/").or_else(|| rest.strip_prefix("b/")).unwrap_or(rest);
-            if rest != "/dev/null" {
-                path = rest.to_string();
-            }
-            continue;
-        }
-        lines.push_str(line);
-        lines.push('\n');
-    }
-    if in_file {
-        found.push((path, lines));
-    }
-    found
-}
-
-/// What a diff says of a file git does not hold yet: every line of it is one the change adds.
-fn added(text: &str) -> String {
-    let mut out = String::new();
-    for line in text.split_inclusive('\n') {
-        if line.is_empty() {
-            continue;
-        }
-        out.push('+');
-        out.push_str(line.strip_suffix('\n').unwrap_or(line));
-        out.push('\n');
-        if !line.ends_with('\n') {
-            out.push_str("\\ No newline at end of file\n");
-        }
-    }
-    out
 }
 
 /// The change this task's own work makes, as text: for each file it touches, the lines it adds and
 /// removes. What the default branch brings in afterwards is not in it — what is reviewed is this
 /// task's change, not what the checkout happens to hold (#407) — and the same change reads the
-/// same before and after it is committed. None when git cannot say what changed here.
+/// same before and after it is committed, and after the default branch moves. None when git cannot
+/// say what changed here.
 pub fn own_change(root: &Path, task: &Task) -> Result<Option<String>> {
     let evaluation = Evaluation::new(root, task, false)?;
     if evaluation.repos.is_empty() {
@@ -6940,35 +7020,13 @@ pub fn own_change(root: &Path, task: &Task) -> Result<Option<String>> {
     let read = |path: &str| !crate::fundamentals::is_prose(path) && !crate::loosened::is_test(path);
     let mut out: BTreeMap<String, String> = BTreeMap::new();
     for repo in &evaluation.repos {
-        let base = own_base(&repo.path, task);
-        if base.is_empty() {
+        let Some(parts) = own_repo_parts(&repo.path, task) else {
             return Ok(None);
-        }
-        let prefix = |path: &str| {
-            if repo.rel.is_empty() {
-                path.to_string()
-            } else {
-                format!("{}/{}", repo.rel, path)
-            }
         };
-        // What this task's own commits did, and what it has not committed yet.
-        for text in [
-            util::git_diff_lines(&repo.path, &[&format!("{base}...HEAD")]),
-            util::git_diff_lines(&repo.path, &["HEAD"]),
-        ] {
-            let Some(text) = text else { return Ok(None) };
-            for (path, lines) in sections(&text) {
-                if read(&path) {
-                    out.entry(prefix(&path)).or_default().push_str(&lines);
-                }
-            }
-        }
-        // A file git does not hold yet: what it adds is all of it, as the diff of a new file says.
-        let Some(entries) = util::git_status(&repo.path) else { return Ok(None) };
-        for entry in entries {
-            if entry.code.starts_with('?') && read(&entry.path) {
-                let held = std::fs::read(repo.path.join(&entry.path)).unwrap_or_default();
-                out.entry(prefix(&entry.path)).or_default().push_str(&added(&String::from_utf8_lossy(&held)));
+        for (path, lines) in parts {
+            if read(&path) {
+                let key = if repo.rel.is_empty() { path } else { format!("{}/{}", repo.rel, path) };
+                out.entry(key).or_default().push_str(&lines);
             }
         }
     }

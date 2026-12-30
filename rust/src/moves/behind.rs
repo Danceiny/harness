@@ -400,7 +400,12 @@ fn steps(repo: &Path) -> Vec<Step> {
 ///
 /// `came` is a day on which the checkout was there already. Without one it may be younger than the task, and its log
 /// has to begin with it. `stood` is the commit it was on when the task began in it.
-fn made_in(repo: &Path, began: i64, came: Option<i64>, stood: &str) -> Option<Vec<String>> {
+pub(super) fn made_in(
+    repo: &Path,
+    began: i64,
+    came: Option<i64>,
+    stood: &str,
+) -> Option<Vec<String>> {
     let mut steps = steps(repo);
     let first = steps.last()?;
     let (unnamed, old_enough) = (first.how.is_empty(), first.at <= came.unwrap_or(began));
@@ -423,6 +428,36 @@ fn made_in(repo: &Path, began: i64, came: Option<i64>, stood: &str) -> Option<Ve
     let earlier = steps[since..].iter().position(|step| step.commit == stood);
     let made = steps[..since + earlier.unwrap_or(0)].iter();
     let made = made.filter(|step| !came_in(&step.how));
+    Some(made.map(|step| step.commit.clone()).collect())
+}
+
+/// The commits made in this very checkout after the task began, stopped at `stood`: the commit the
+/// task was begun on is not the task's own work, however close in time. None when the log does not
+/// reach back to the task's start.
+pub(super) fn made_after(repo: &Path, began: i64, stood: &str) -> Option<Vec<String>> {
+    let mut steps = steps(repo);
+    let first = steps.last()?;
+    let (unnamed, old_enough) = (first.how.is_empty(), first.at <= began);
+    let births = [
+        "reset: moving to HEAD",
+        "clone: from ",
+        "commit (initial): ",
+    ];
+    let born = unnamed || births.iter().any(|birth| first.how.starts_with(birth));
+    if !old_enough && !born {
+        return None;
+    }
+    if unnamed {
+        steps.pop();
+    }
+    let since = steps.iter().rposition(|step| step.at >= began);
+    let since = since.map_or(0, |oldest| oldest + 1);
+    // Where the task was begun: the steps before that one are not its work.
+    let stood = steps
+        .iter()
+        .position(|step| !stood.is_empty() && step.commit == stood);
+    let limit = stood.map_or(since, |at| at.min(since));
+    let made = steps[..limit].iter().filter(|step| !came_in(&step.how));
     Some(made.map(|step| step.commit.clone()).collect())
 }
 

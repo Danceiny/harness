@@ -1459,17 +1459,87 @@ pub fn is_remote_tracking(root: &Path, reference: &str) -> bool {
     code == 0 && out.trim().starts_with("refs/remotes/")
 }
 
-/// The lines a diff adds and removes, with the lines that move left out: a hunk's line numbers and
-/// a file's blob ids change when the branch takes somebody else's work in, and the change does not.
-///
-/// The file names are kept — they say which change this is — and everything else that is not a
-/// line of the change is dropped: the modes, the index line, the hunk headers. What is left reads
-/// the same before and after the change is committed, and the same after the default branch moves.
-pub fn git_diff_lines(root: &Path, args: &[&str]) -> Option<String> {
-    let mut words = vec![
-        "-c",
-        "core.quotePath=false",
-        "diff",
+/// One file's change in a diff, as the file's path and the lines the change adds and removes. What
+/// only moves is left out — hunk line numbers, blob ids, modes — because it changes when the branch
+/// takes somebody else's work in and the change does not (#407). A combined diff of a merge keeps
+/// only the lines the merge resolved.
+pub fn parse_diff(text: &str) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = Vec::new();
+    let mut path = String::new();
+    let mut old = String::new();
+    let mut body = String::new();
+    let mut in_file = false;
+    let mut in_body = false;
+    for line in text.lines() {
+        if line.starts_with("diff --git ") || line.starts_with("diff --cc ") {
+            if in_file {
+                found.push((path.clone(), std::mem::take(&mut body)));
+            }
+            in_file = true;
+            in_body = false;
+            old.clear();
+            path = line
+                .strip_prefix("diff --cc ")
+                .map(str::to_string)
+                .or_else(|| {
+                    let rest = line.strip_prefix("diff --git ")?;
+                    let rest = rest.strip_prefix("a/")?;
+                    let (one, two) = rest.split_once(" b/")?;
+                    Some(if one == two { one.to_string() } else { two.to_string() })
+                })
+                .unwrap_or_default();
+            continue;
+        }
+        if !in_file {
+            continue;
+        }
+        if !in_body {
+            if let Some(rest) = line.strip_prefix("--- ") {
+                let rest = rest.trim_end_matches('\t');
+                old = rest.strip_prefix("a/").unwrap_or(rest).to_string();
+                if old == "/dev/null" { old.clear(); }
+                continue;
+            }
+            if let Some(rest) = line.strip_prefix("+++ ") {
+                let rest = rest.trim_end_matches('\t');
+                let here = rest.strip_prefix("b/").unwrap_or(rest).to_string();
+                if here != "/dev/null" { path = here; } else if path.is_empty() { path = std::mem::take(&mut old); }
+                continue;
+            }
+            if line.starts_with("@@") {
+                in_body = true;
+                continue;
+            }
+            // Metadata of the file, or a binary patch: none of it is a line of the change.
+            if line.starts_with("index ")
+                || line.starts_with("new file mode")
+                || line.starts_with("deleted file mode")
+                || line.starts_with("old mode")
+                || line.starts_with("new mode")
+                || line.starts_with("similarity index")
+                || line.starts_with("rename from")
+                || line.starts_with("rename to")
+            {
+                continue;
+            }
+            in_body = true;
+        }
+        if line.starts_with("@@") {
+            continue;
+        }
+        body.push_str(line);
+        body.push('\n');
+    }
+    if in_file {
+        found.push((path, body));
+    }
+    found
+}
+
+/// The flags every diff of the reviewed change is run with: no repository-configured program
+/// (ext-diff, textconv), no renames, no color, and only the lines the change adds and removes.
+fn diff_tail() -> [&'static str; 10] {
+    [
         "--no-color",
         "--no-ext-diff",
         "--no-textconv",
@@ -1479,30 +1549,81 @@ pub fn git_diff_lines(root: &Path, args: &[&str]) -> Option<String> {
         "--unified=0",
         "--src-prefix=a/",
         "--dst-prefix=b/",
-    ];
+        "--no-commit-id",
+    ]
+}
+
+/// The change a `git diff` with `args` makes, file by file: path, and the lines added and removed.
+pub fn git_diff_parts(root: &Path, args: &[&str]) -> Option<Vec<(String, String)>> {
+    let mut words: Vec<&str> = vec!["-c", "core.quotePath=false", "diff"];
+    words.extend(diff_tail().into_iter().filter(|flag| *flag != "--no-commit-id"));
     words.extend_from_slice(args);
     let captured = git_ask_raw(root, &words);
-    if captured.code != 0 {
+    (captured.code == 0).then(|| parse_diff(&String::from_utf8_lossy(&captured.out)))
+}
+
+/// One commit's own change, file by file: what it changed against its parent (or nothing, for the
+/// first commit), a merge only where it resolved a conflict.
+pub fn git_commit_parts(root: &Path, commit: &str) -> Option<Vec<(String, String)>> {
+    let (_, parents, _) = git_ask(root, &["rev-list", "--parents", "-n", "1", commit]);
+    let merge = parents.split_whitespace().count() > 2;
+    let mut words: Vec<&str> = vec!["-c", "core.quotePath=false", "show", "--format=", "--no-color"];
+    words.extend(diff_tail().into_iter().filter(|flag| *flag != "--no-color"));
+    if merge {
+        words.push("--cc");
+    }
+    words.push(commit);
+    let captured = git_ask_raw(root, &words);
+    (captured.code == 0).then(|| parse_diff(&String::from_utf8_lossy(&captured.out)))
+}
+
+/// Whether `commit` is an ancestor of `of` (the commit itself counts).
+pub fn git_is_ancestor(root: &Path, commit: &str, of: &str) -> bool {
+    !commit.is_empty() && !of.is_empty() && git_ask(root, &["merge-base", "--is-ancestor", commit, of]).0 == 0
+}
+
+/// The commit `commit`'s first parent, empty for the first commit of the repository. None when git
+/// cannot say.
+pub fn git_commit_parent(root: &Path, commit: &str) -> Option<String> {
+    let (code, out, _) = git_ask(root, &["rev-list", "--parents", "-n", "1", commit]);
+    if code != 0 {
         return None;
     }
+    out.split_whitespace().nth(1).map(String::from)
+}
+
+/// The empty tree of this repository's object format: what a first commit is compared against.
+pub fn git_empty_tree(root: &Path) -> Option<String> {
+    let (code, out, _) = git_ask(root, &["hash-object", "-t", "tree", "/dev/null"]);
+    (code == 0).then(|| out.trim().to_string()).filter(|tree| !tree.is_empty())
+}
+
+/// The lines a file git does not hold yet adds: each line with a plus in front, and the marker for a
+/// missing final newline, as the diff of a new file writes them.
+pub fn added_lines(text: &str) -> String {
     let mut out = String::new();
-    for line in String::from_utf8_lossy(&captured.out).lines() {
-        if line.starts_with("@@")
-            || line.starts_with("index ")
-            || line.starts_with("new file mode")
-            || line.starts_with("deleted file mode")
-            || line.starts_with("old mode")
-            || line.starts_with("new mode")
-            || line.starts_with("similarity index")
-            || line.starts_with("rename from")
-            || line.starts_with("rename to")
-        {
+    for line in text.split_inclusive('\n') {
+        if line.is_empty() {
             continue;
         }
-        out.push_str(line);
+        out.push('+');
+        out.push_str(line.strip_suffix('\n').unwrap_or(line));
         out.push('\n');
+        if !line.ends_with('\n') {
+            out.push_str("\\ No newline at end of file\n");
+        }
     }
-    Some(out)
+    out
+}
+
+/// One commit's own change: the paths it touched. A merge counts only where it resolved a conflict;
+/// one that merged without a conflict touched nothing of its own.
+pub fn git_commit_files(root: &Path, commit: &str) -> Option<Vec<String>> {
+    let parts = git_commit_parts(root, commit)?;
+    let mut files: Vec<String> = parts.into_iter().map(|(path, _)| path).collect();
+    files.sort();
+    files.dedup();
+    Some(files)
 }
 
 /// Paths that differ from ``base`` including uncommitted and untracked ones.

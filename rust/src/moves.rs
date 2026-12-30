@@ -27,6 +27,13 @@ use crate::util::{self, Result};
 use crate::{auth, journal, lanes};
 use behind::{behind, Behind};
 
+/// The commits made in `repo`'s checkout after the task began (a Unix second) and after the commit
+/// it was begun on (`stood`), as git's own log of HEAD tells them from the commits that came in
+/// from elsewhere; the newest first. None when the log does not reach back to the task's start.
+pub(crate) fn made_here(repo: &Path, began: i64, stood: &str) -> Option<Vec<String>> {
+    behind::made_after(repo, began, stood)
+}
+
 /// How many commits the record names of what stays behind, and how many files. An old checkout can hold thousands.
 const NAMED: usize = 40;
 /// …and how much of it one line shows.

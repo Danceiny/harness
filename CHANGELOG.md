@@ -7,6 +7,14 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The `reviewed` item reads only the task's own change, not whatever the checkout holds.** <!-- cli fix reviewed-own-range -->
+  A task that wrote nothing could be held open by `reviewed` on code it never touched: `git merge --ff-only origin/main`
+  brought in upstream work already reviewed on its own pull requests, and the item fired on it — again every time
+  `main` moved. Now `reviewed` reads what the checkout holds that `origin/main` does not, commits this checkout made
+  since the task began that the default branch already holds (pushed there, or merged since), and what is not
+  committed yet. A task whose own range is empty and whose tree is clean is skipped (`SKIP`) with the reason, and
+  attesting it fails rather than inviting a false review. Pushing to `main` does not hide what the task wrote, and
+  `main` moving does not change the digest a reviewer signs (#407).
 
 ## [0.2.19] - 2026-12-30
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->

@@ -136,6 +136,40 @@ fn parsed(text: &str) -> Vec<File> {
     found
 }
 
+/// Add the files of another range of the same change to `held`: one both ranges touched is one
+/// file, with the lines of both.
+fn merge_files(held: &mut Vec<File>, more: &mut Vec<File>) {
+    for file in more.drain(..) {
+        match held.iter_mut().find(|known| known.path == file.path) {
+            Some(known) => {
+                known.lines = known.lines.zip(file.lines).map(|(one, other)| (one.0 + other.0, one.1 + other.1));
+                known.status = if known.status == 'M' && file.status == 'A' { 'A' } else { known.status };
+            }
+            None => held.push(file),
+        }
+    }
+}
+
+/// The files of one commit's own change, as the page shows them: its parent is the base, or the
+/// empty tree for the first commit.
+fn commit_files(root: &Path, commit: &str) -> Option<Vec<File>> {
+    let (_, parents, _) = util::git_ask(root, &["rev-list", "--parents", "-n", "1", commit]);
+    if parents.split_whitespace().count() > 2 {
+        let words = ["show", "--format=", "--raw", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", "--cc", commit];
+        return git(root, &words).map(|text| parsed(&text));
+    }
+    let parent = util::git_commit_parent(root, commit).or_else(|| util::git_empty_tree(root))?;
+    let words = ["diff", "--raw", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", &parent, commit, "--"];
+    git(root, &words).map(|text| parsed(&text))
+}
+
+/// One commit's subject, on one line, for the page.
+fn subject_of(root: &Path, commit: &str) -> Option<String> {
+    let text = git(root, &["show", "-s", "--no-show-signature", "--format=%s", commit])?;
+    let line = text.lines().next().unwrap_or("").trim();
+    (!line.is_empty()).then(|| plain(line, 120))
+}
+
 /// Every path the change touches: a file that moved touches both places.
 fn touched(files: &[File]) -> Vec<String> {
     let both: BTreeSet<&String> = files.iter().flat_map(|file| [&file.from, &file.path]).filter(|path| !path.is_empty()).collect();
@@ -488,10 +522,31 @@ pub fn of_task(task: &Task) -> Result<String> {
     }
     for within in tasks::repo_paths(&root) {
         let repo = root.join(&within);
-        let base = tasks::own_base(&repo, task);
-        let Some(mut held) = (!base.is_empty()).then(|| files(&repo, &base, None)).flatten() else { continue };
-        hot.extend(worn(&repo, &base, &held));
-        said.extend(subjects(&repo, &base, "HEAD").unwrap_or_default().0.into_iter().map(|subject| format!("commit: {subject}")));
+        let ranges = tasks::own_ranges(&repo, task).unwrap_or_default();
+        let mut held: Vec<File> = Vec::new();
+        let mut newest_from = String::new();
+        for (from, to) in &ranges {
+            let mut more: Vec<File> = match to.as_deref() {
+                Some("HEAD") => files(&repo, from, Some("HEAD")).unwrap_or_default(),
+                None => files(&repo, "HEAD", None).unwrap_or_default(),
+                Some(commit) => commit_files(&repo, commit).unwrap_or_default(),
+            };
+            merge_files(&mut held, &mut more);
+            if to.as_deref() == Some("HEAD") && newest_from.is_empty() {
+                newest_from = from.clone();
+            }
+        }
+        if held.is_empty() {
+            continue;
+        }
+        if !newest_from.is_empty() {
+            hot.extend(worn(&repo, &newest_from, &held));
+        }
+        for commit in tasks::own_commits(&repo, task) {
+            if let Some(subject) = subject_of(&repo, &commit) {
+                said.push(format!("commit: {subject}"));
+            }
+        }
         if !within.is_empty() {
             for path in held.iter_mut().flat_map(|file| [&mut file.path, &mut file.from]).filter(|path| !path.is_empty()) {
                 *path = format!("{within}/{path}");

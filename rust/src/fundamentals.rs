@@ -1103,6 +1103,62 @@ mod tests {
         assert!(detail.contains("--review "), "{detail}");
     }
 
+    /// A task that committed on the default branch itself and pushed is still asked for a review of
+    /// what it wrote: the default branch holding the commit does not make it somebody else's work.
+    /// And pushing it does not change the digest the reviewer signs.
+    #[test]
+    fn a_task_that_committed_on_the_default_branch_is_still_asked_for_a_review() {
+        let home = Home::new("basics-own-main-");
+        let (mine, _theirs) = with_origin(&home, "basics-own-main");
+        let task = tasks::create(&mine, Some(&mine), "Touch the money path", "", "", None, true, &["x"], &[], &[], Some(false)).unwrap();
+        put(&mine, &[("src/auth.rs", "fn auth() {\n    check();\n    log();\n}\n")]);
+        commit(&mine, "mine");
+        let verdict = |task: &Task| {
+            let changed = tasks::changed_files(&mine, task).unwrap();
+            let own = tasks::own_files(&mine, task).unwrap();
+            let found = results(task, &changed, &own, &[], &[], None);
+            found.into_iter().find(|item| item.id == "reviewed").expect("asked")
+        };
+        let before = verdict(&task);
+        assert_eq!(before.status, "fail", "{}", before.detail);
+        assert!(before.detail.contains("handles money or access"), "{}", before.detail);
+        let digest = |item: &ItemResult| item.detail.split("--review ").nth(1).unwrap().split(' ').next().unwrap().to_string();
+        let signed = digest(&before);
+
+        // Pushed onto the default branch: now origin/main holds the commit, and the task's own
+        // range ahead of it is empty. The change is still the task's own.
+        git(&mine, &["push", "-q", "origin", "main"]);
+        assert_eq!(git(&mine, &["rev-list", "--count", "origin/main..HEAD"]).trim(), "0");
+        let after = verdict(&task);
+        assert_eq!(after.status, "fail", "{}", after.detail);
+        assert!(after.detail.contains("handles money or access"), "{}", after.detail);
+        assert_eq!(digest(&after), signed, "pushing did not change what is to be read");
+    }
+
+    /// A task with no commit of its own stays skipped when another checkout fast-forwards the
+    /// default branch into this one — and its answer is still the same clear skip.
+    #[test]
+    fn a_fast_forward_of_the_default_branch_keeps_a_task_with_no_work_skipped() {
+        let home = Home::new("basics-own-ff-");
+        let (mine, theirs) = with_origin(&home, "basics-own-ff");
+        let task = tasks::create(&mine, Some(&mine), "Measure the thing", "", "", None, true, &["x"], &[], &[], Some(false)).unwrap();
+        git(mine.as_path(), &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "merge", "-q", "--ff-only", "origin/main"]);
+        put(&theirs, &[("src/ledger.rs", "fn ledger() {}\n")]);
+        commit(&theirs, "theirs");
+        git(&theirs, &["push", "-q", "origin", "main"]);
+        git(&mine, &["fetch", "-q", "origin"]);
+        git(mine.as_path(), &["-c", "user.name=t", "-c", "user.email=t@example.invalid", "merge", "-q", "--ff-only", "origin/main"]);
+        assert_eq!(git(&mine, &["rev-list", "--count", "origin/main..HEAD"]).trim(), "0");
+        assert!(git(&mine, &["status", "--porcelain"]).trim().is_empty());
+        let own = tasks::own_files(&mine, &task).unwrap();
+        assert!(own.as_ref().is_some_and(|files| files.is_empty()), "{own:?}");
+        let changed = tasks::changed_files(&mine, &task).unwrap();
+        let found = results(&task, &changed, &own, &[], &[], None);
+        let reviewed = found.iter().find(|item| item.id == "reviewed").expect("answered");
+        assert_eq!(reviewed.status, "skip", "{}", reviewed.detail);
+        assert!(reviewed.detail.contains("nothing of this task's own to read"), "{}", reviewed.detail);
+    }
+
     /// The default branch moving does not change the verdict: what is read is this task's change,
     /// not what the checkout happens to hold (#407).
     #[test]

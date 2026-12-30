@@ -206,6 +206,11 @@ harness dod attest reviewed -t T-20260301-refund --review 3f9c2a1b77de0412 --evi
 A finding, or a comment on the pull request, becomes an item, so it is met, waived or removed with a reason. harness
 does not read comments from GitHub itself. Editing the code after the review asks for it again. Editing tests does not.
 
+What is read is the task's own change (#407): what the checkout holds that `origin/main` does not, plus commits
+this checkout made since the task began that the default branch already holds, plus what is not committed yet.
+What `main` brings in afterwards is not in it. A task with no own commit whose tree is clean has nothing to review
+and `reviewed` is skipped (`SKIP`), saying so; it does not ask for a review of somebody else's work.
+
 ### Something left for later
 
 ```sh

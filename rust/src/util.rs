@@ -1616,16 +1616,6 @@ pub fn added_lines(text: &str) -> String {
     out
 }
 
-/// One commit's own change: the paths it touched. A merge counts only where it resolved a conflict;
-/// one that merged without a conflict touched nothing of its own.
-pub fn git_commit_files(root: &Path, commit: &str) -> Option<Vec<String>> {
-    let parts = git_commit_parts(root, commit)?;
-    let mut files: Vec<String> = parts.into_iter().map(|(path, _)| path).collect();
-    files.sort();
-    files.dedup();
-    Some(files)
-}
-
 /// Paths that differ from ``base`` including uncommitted and untracked ones.
 pub fn git_changed_files(root: &Path, base: &str) -> Option<Vec<String>> {
     if base.is_empty() {

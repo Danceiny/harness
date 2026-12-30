@@ -34,9 +34,11 @@ comments ([M15](M15-comment-sicko.md)).
   limits complexity. A person puts it in; from then on an agent cannot quietly remove it.
 - **Comments.** `harness comments scan --changed` reads only the comments the task added ([M15](M15-comment-sicko.md)).
   The same draft has it as an item, commented out.
-- **Independent review.** The item `reviewed` holds the digest of the changed code. It is owed from P7 up, by a change
-  that touches data, a contract, production, money, access or `[core]`, and by one under `[risk.high]`. These are this
-  page's "medium risk or more". Only another session or the human signs, and an edit opens it again.
+- **Independent review.** The item `reviewed` holds the digest of the task's own change — what the checkout holds
+  that `origin/main` does not, plus commits made there since the task began that the default branch already holds,
+  plus the uncommitted work — and a task with no own change on a clean tree is skipped (#407). It is owed from P7 up,
+  by a change that touches data, a contract, production, money, access or `[core]`, and by one under `[risk.high]`.
+  Only another session or the human signs, and an edit opens it again.
 - **Numbers.** The item `measured` is owed when code changed and the title promises something faster or cheaper, or the
   handoff gives the gain as a number. It wants two passing runs named as a benchmark: one on the commit the change is
   read from, one on the tree as it stands, same command and platform. Or `## Measurements` in the handoff.

@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 180 80" shape-rendering="crispEdges" role="img">
+  <title>Ada keeps her work history across tools. Task and module experience are recorded. System experience is still open.</title>
+  <style>
+    text { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: bold; text-anchor: middle; }
+    @media (prefers-reduced-motion: reduce) { .engineer-live { display: none; } .engineer-poster { display: inline; } }
+  </style>
+  <defs>
+    <g id="engineer-scout">
+      <g transform="translate(-6 -15)">
+        <path fill="#21203e" d="M5 0h3v1h-3ZM4 1h1v1h-1ZM8 1h1v1h-1ZM3 2h1v1h-1ZM9 2h1v1h-1ZM2 3h1v1h-1ZM10 3h1v1h-1ZM1 4h1v1h-1ZM10 4h1v1h-1ZM1 5h1v1h-1ZM11 5h1v1h-1ZM0 6h12v1h-12ZM1 7h1v1h-1ZM7 7h1v1h-1ZM10 7h1v1h-1ZM1 8h1v1h-1ZM7 8h1v1h-1ZM10 8h1v1h-1ZM2 9h2v1h-2ZM9 9h2v1h-2ZM1 10h1v1h-1ZM3 10h2v1h-2ZM9 10h2v1h-2ZM1 11h1v1h-1ZM4 11h1v1h-1ZM9 11h1v1h-1ZM11 11h1v1h-1ZM1 12h1v1h-1ZM4 12h1v1h-1ZM9 12h2v1h-2ZM2 13h8v1h-8ZM3 14h2v1h-2ZM8 14h2v1h-2Z"/>
+        <path fill="#ffce55" d="M5 1h3v1h-3ZM7 10h2v1h-2Z"/>
+        <path fill="#f97545" d="M4 2h5v1h-5ZM3 3h1v1h-1ZM6 3h4v1h-4ZM2 4h1v1h-1ZM4 4h6v1h-6ZM2 5h9v1h-9ZM4 9h5v1h-5ZM5 10h2v1h-2ZM5 11h4v1h-4ZM5 12h4v1h-4Z"/>
+        <path fill="#fff5d6" d="M4 3h2v1h-2ZM3 4h1v1h-1ZM2 7h3v1h-3ZM2 8h3v1h-3Z"/>
+        <path fill="#ffb079" d="M5 7h2v1h-2ZM8 7h2v1h-2ZM5 8h2v1h-2ZM8 8h2v1h-2ZM10 11h1v1h-1Z"/>
+        <path fill="#96605e" d="M2 10h1v1h-1ZM2 11h2v1h-2ZM2 12h2v1h-2Z"/>
+      </g>
+    </g>
+  </defs>
+  <!-- The same engineer and a growing record -->
+  <path fill="#24204f" d="M0 0h180v4h-180Z"/>
+  <path fill="#2c2554" d="M0 4h180v4h-180Z"/>
+  <path fill="#352a58" d="M0 8h180v4h-180Z"/>
+  <path fill="#3d2f5d" d="M0 12h180v4h-180Z"/>
+  <path fill="#453461" d="M0 16h180v4h-180Z"/>
+  <path fill="#4e3966" d="M0 20h180v4h-180Z"/>
+  <path fill="#563e6a" d="M0 24h180v4h-180Z"/>
+  <path fill="#5e436f" d="M0 28h180v4h-180Z"/>
+  <path fill="#674874" d="M0 32h180v4h-180Z"/>
+  <path fill="#6f4d78" d="M0 36h180v4h-180Z"/>
+  <path fill="#77537d" d="M0 40h180v4h-180Z"/>
+  <path fill="#7f5881" d="M0 44h180v4h-180Z"/>
+  <path fill="#885d86" d="M0 48h180v4h-180Z"/>
+  <path fill="#90628b" d="M0 52h180v4h-180Z"/>
+  <path fill="#98678f" d="M0 56h180v4h-180Z"/>
+  <path fill="#a16c94" d="M0 60h180v4h-180Z"/>
+  <path fill="#a97198" d="M0 64h180v4h-180Z"/>
+  <path fill="#b1769d" d="M0 68h180v4h-180Z"/>
+  <path fill="#ba7ba1" d="M0 72h180v4h-180Z"/>
+  <path fill="#c280a6" d="M0 76h180v4h-180Z"/>
+  <path fill="#fffef6" d="M154 6h6v1h-6ZM152 7h10v1h-10ZM150 8h14v1h-14ZM149 9h16v1h-16ZM149 10h16v1h-16ZM148 11h18v1h-18ZM147 12h20v1h-20ZM147 13h20v1h-20ZM147 14h20v1h-20ZM147 15h20v1h-20ZM147 16h20v1h-20ZM147 17h20v1h-20ZM147 18h20v1h-20ZM147 19h20v1h-20ZM147 20h20v1h-20ZM148 21h18v1h-18ZM149 22h16v1h-16ZM149 23h16v1h-16ZM150 24h14v1h-14ZM152 25h10v1h-10ZM154 26h6v1h-6Z"/>
+  <path fill="#fff5d6" d="M68 3h1v1h-1ZM131 30h1v1h-1ZM94 26h1v1h-1ZM8 8h1v1h-1ZM40 26h1v1h-1ZM46 22h1v1h-1ZM112 40h1v1h-1ZM0 2h1v1h-1ZM139 24h1v1h-1ZM112 0h1v1h-1ZM60 4h1v1h-1ZM40 10h1v1h-1ZM123 14h1v1h-1ZM160 17h1v1h-1ZM125 31h1v1h-1ZM106 7h1v1h-1ZM8 39h1v1h-1ZM96 5h1v1h-1ZM147 25h1v1h-1ZM171 23h1v1h-1ZM139 8h1v1h-1ZM36 25h1v1h-1ZM133 33h1v1h-1ZM45 17h1v1h-1ZM23 20h1v1h-1ZM47 27h1v1h-1ZM144 27h1v1h-1ZM153 1h1v1h-1ZM51 0h1v1h-1ZM52 33h1v1h-1ZM123 29h1v1h-1ZM34 10h1v1h-1ZM31 11h1v1h-1ZM22 8h1v1h-1ZM161 38h1v1h-1ZM55 19h1v1h-1ZM51 35h1v1h-1ZM145 27h1v1h-1ZM18 35h1v1h-1ZM43 13h1v1h-1Z"/>
+  <path fill="#674580" d="M30 23h23v2h-23ZM35 21h11v2h-11ZM26 26h7v1h-7ZM51 33h19v2h-19ZM56 31h9v2h-9ZM47 36h6v1h-6ZM107 26h12v2h-12ZM112 24h6v2h-6ZM103 29h4v1h-4ZM53 23h20v2h-20ZM58 21h10v2h-10ZM49 26h6v1h-6ZM164 31h24v2h-24ZM169 29h12v2h-12ZM160 34h8v1h-8ZM91 23h24v2h-24ZM96 21h12v2h-12ZM87 26h8v1h-8ZM163 13h11v2h-11ZM168 11h5v2h-5ZM159 16h3v1h-3ZM163 28h23v2h-23ZM168 26h11v2h-11ZM159 31h7v1h-7ZM29 8h21v2h-21ZM34 6h10v2h-10ZM25 11h7v1h-7Z"/>
+  <path fill="#755081" d="M0 50h5v80h-5ZM5 55h5v80h-5ZM10 41h5v80h-5ZM15 46h5v80h-5ZM20 45h5v80h-5ZM25 42h5v80h-5ZM30 47h5v80h-5ZM35 41h5v80h-5ZM40 43h5v80h-5ZM45 49h5v80h-5ZM50 55h5v80h-5ZM55 43h5v80h-5ZM60 42h5v80h-5ZM65 52h5v80h-5ZM70 52h5v80h-5ZM75 50h5v80h-5ZM80 47h5v80h-5ZM85 49h5v80h-5ZM90 54h5v80h-5ZM95 51h5v80h-5ZM100 41h5v80h-5ZM105 43h5v80h-5ZM110 45h5v80h-5ZM115 48h5v80h-5ZM120 41h5v80h-5ZM125 43h5v80h-5ZM130 49h5v80h-5ZM135 43h5v80h-5ZM140 53h5v80h-5ZM145 43h5v80h-5ZM150 43h5v80h-5ZM155 42h5v80h-5ZM160 52h5v80h-5ZM165 52h5v80h-5ZM170 44h5v80h-5ZM175 46h5v80h-5Z"/>
+  <path fill="#513a68" d="M0 61h5v80h-5ZM5 54h5v80h-5ZM10 56h5v80h-5ZM15 55h5v80h-5ZM20 54h5v80h-5ZM25 64h5v80h-5ZM30 53h5v80h-5ZM35 52h5v80h-5ZM40 63h5v80h-5ZM45 63h5v80h-5ZM50 55h5v80h-5ZM55 51h5v80h-5ZM60 63h5v80h-5ZM65 52h5v80h-5ZM70 65h5v80h-5ZM75 61h5v80h-5ZM80 64h5v80h-5ZM85 63h5v80h-5ZM90 54h5v80h-5ZM95 54h5v80h-5ZM100 59h5v80h-5ZM105 56h5v80h-5ZM110 56h5v80h-5ZM115 56h5v80h-5ZM120 65h5v80h-5ZM125 56h5v80h-5ZM130 55h5v80h-5ZM135 51h5v80h-5ZM140 53h5v80h-5ZM145 61h5v80h-5ZM150 57h5v80h-5ZM155 55h5v80h-5ZM160 52h5v80h-5ZM165 58h5v80h-5ZM170 54h5v80h-5ZM175 64h5v80h-5Z"/>
+  <path fill="#ffce55" d="M1 63h2v2h-2ZM11 58h2v2h-2ZM16 57h2v2h-2ZM26 66h2v2h-2ZM31 55h2v2h-2ZM36 54h2v2h-2ZM41 65h2v2h-2ZM46 65h2v2h-2ZM51 57h2v2h-2ZM56 53h2v2h-2ZM61 65h2v2h-2ZM66 54h2v2h-2ZM71 67h2v2h-2ZM81 66h2v2h-2ZM86 65h2v2h-2ZM91 56h2v2h-2ZM96 56h2v2h-2ZM101 61h2v2h-2ZM106 58h2v2h-2ZM116 58h2v2h-2ZM126 58h2v2h-2ZM136 53h2v2h-2ZM141 55h2v2h-2ZM156 57h2v2h-2ZM161 54h2v2h-2ZM166 60h2v2h-2ZM171 56h2v2h-2Z"/>
+  <path fill="#392d59" d="M0 65h5v80h-5ZM5 73h5v80h-5ZM10 74h5v80h-5ZM15 65h5v80h-5ZM20 74h5v80h-5ZM25 69h5v80h-5ZM30 63h5v80h-5ZM35 74h5v80h-5ZM40 61h5v80h-5ZM45 66h5v80h-5ZM50 69h5v80h-5ZM55 64h5v80h-5ZM60 64h5v80h-5ZM65 62h5v80h-5ZM70 71h5v80h-5ZM75 66h5v80h-5ZM80 68h5v80h-5ZM85 62h5v80h-5ZM90 64h5v80h-5ZM95 72h5v80h-5ZM100 66h5v80h-5ZM105 74h5v80h-5ZM110 63h5v80h-5ZM115 61h5v80h-5ZM120 62h5v80h-5ZM125 69h5v80h-5ZM130 63h5v80h-5ZM135 73h5v80h-5ZM140 69h5v80h-5ZM145 73h5v80h-5ZM150 64h5v80h-5ZM155 65h5v80h-5ZM160 73h5v80h-5ZM165 69h5v80h-5ZM170 72h5v80h-5ZM175 71h5v80h-5Z"/>
+  <path fill="#ffce55" d="M1 67h2v2h-2ZM6 75h2v2h-2ZM11 76h2v2h-2ZM16 67h2v2h-2ZM26 71h2v2h-2ZM36 76h2v2h-2ZM46 68h2v2h-2ZM51 71h2v2h-2ZM56 66h2v2h-2ZM66 64h2v2h-2ZM71 73h2v2h-2ZM101 68h2v2h-2ZM106 76h2v2h-2ZM111 65h2v2h-2ZM116 63h2v2h-2ZM121 64h2v2h-2ZM136 75h2v2h-2ZM141 71h2v2h-2ZM156 67h2v2h-2ZM161 75h2v2h-2ZM166 71h2v2h-2ZM171 74h2v2h-2ZM176 73h2v2h-2Z"/>
+  <path fill="#21203e" d="M7 7h98v19h-98Z"/>
+  <path fill="#21203e" d="M6 5h98v19h-98Z"/>
+  <path fill="#bd8051" d="M7 6h96v17h-96Z"/>
+  <path fill="#ffce55" d="M7 6h96v2h-96Z"/>
+  <path fill="#21203e" d="M9 8h92v13h-92Z"/>
+  <text x="23" y="17" fill="#64efd0" font-size="8">ADA</text>
+  <path fill="#484766" d="M36 10h1v9h-1Z"/>
+  <path fill="#21203e" d="M4 56h56v24h-56Z"/>
+  <path fill="#ffce55" d="M4 56h56v2h-56Z"/>
+  <path fill="#484766" d="M4 59h56v1h-56Z"/>
+  <text x="32" y="69" fill="#fffef6" font-size="9">P5</text>
+  <text x="32" y="77" fill="#fff5d6" font-size="7">TASK</text>
+  <path fill="#21203e" d="M62 46h56v34h-56Z"/>
+  <path fill="#ffce55" d="M62 46h56v2h-56Z"/>
+  <path fill="#484766" d="M62 49h56v1h-56Z"/>
+  <text x="90" y="59" fill="#fffef6" font-size="9">P6</text>
+  <text x="90" y="67" fill="#fff5d6" font-size="7">MODULE</text>
+  <path fill="#484766" d="M71 69h37v1h-37Z"/>
+  <path fill="#21203e" d="M120 36h56v44h-56Z"/>
+  <path fill="#caa9de" d="M120 36h56v2h-56Z"/>
+  <path fill="#484766" d="M120 39h56v1h-56Z"/>
+  <text x="148" y="49" fill="#fffef6" font-size="9">P7</text>
+  <text x="148" y="57" fill="#fff5d6" font-size="7">SYSTEM</text>
+  <path fill="#484766" d="M129 59h37v1h-37Z"/>
+  <g class="engineer-live">
+    <!-- Record demonstrated work, leave the next level open -->
+    <g opacity="1">
+      <animate attributeName="opacity" dur="12s" values="1;1;0;0" keyTimes="0;0.388;0.398;1" repeatCount="indefinite"/>
+      <text x="68" y="17" fill="#ffce55" font-size="7">Claude Code</text>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.4;0.41;0.975;0.985;1" repeatCount="indefinite"/>
+      <text x="68" y="17" fill="#fffef6" font-size="8">Codex</text>
+    </g>
+    <g opacity="1">
+      <animate attributeName="opacity" dur="12s" values="1;1;0;0" keyTimes="0;0.981;0.991;1" repeatCount="indefinite"/>
+      <text x="141" y="31" fill="#ffce55" font-size="11">?</text>
+    </g>
+    <g transform="translate(82 46)">
+      <animateTransform attributeName="transform" type="translate" dur="12s" values="13 56;25 56;25 56;46 56;61 39;75 46;82 46;82 46;61 39;44 56;13 56" keyTimes="0;0.095;0.39;0.455;0.535;0.59;0.68;0.908;0.946;0.976;1" repeatCount="indefinite"/>
+      <g transform="translate(0 0)">
+        <use xlink:href="#engineer-scout" x="0" y="0"/>
+      </g>
+    </g>
+    <g opacity="1">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.135;0.145;0.975;0.985;1" repeatCount="indefinite"/>
+      <path fill="#21203e" d="M39 42h13v13h-13Z"/>
+      <path fill="#64efd0" d="M41 48h2v2h-2ZM42 49h2v2h-2ZM43 50h2v2h-2ZM44 49h2v2h-2ZM45 48h2v2h-2ZM46 47h2v2h-2ZM47 46h2v2h-2ZM48 45h2v2h-2Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.153;0.163;0.223;0.233;1" repeatCount="indefinite"/>
+      <g transform="translate(53 39)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="52 44;52 44;53 39;53 39" keyTimes="0;0.153;0.233;1" repeatCount="indefinite"/>
+        <path fill="#fffef6" d="M-3 0h7v1h-7ZM0 -3h1v7h-1ZM-1 -1h3v3h-3Z"/>
+      </g>
+    </g>
+    <g opacity="1">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.695;0.705;0.975;0.985;1" repeatCount="indefinite"/>
+      <path fill="#21203e" d="M98 32h13v13h-13Z"/>
+      <path fill="#64efd0" d="M100 38h2v2h-2ZM101 39h2v2h-2ZM102 40h2v2h-2ZM103 39h2v2h-2ZM104 38h2v2h-2ZM105 37h2v2h-2ZM106 36h2v2h-2ZM107 35h2v2h-2Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.713;0.723;0.783;0.793;1" repeatCount="indefinite"/>
+      <g transform="translate(111.9625 29.1875)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="111 34;111 34;112 29;112 29" keyTimes="0;0.713;0.793;1" repeatCount="indefinite"/>
+        <path fill="#fffef6" d="M-3 0h7v1h-7ZM0 -3h1v7h-1ZM-1 -1h3v3h-3Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.785;0.795;0.975;0.985;1" repeatCount="indefinite"/>
+      <path fill="#fff5d6" d="M112 28h2v2h-2ZM118 26h2v2h-2ZM124 25h2v2h-2ZM130 25h2v2h-2Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.779;0.789;0.849;0.859;1" repeatCount="indefinite"/>
+      <g transform="translate(162.1375 8.3125)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="162 9;162 9;163 4;163 4" keyTimes="0;0.779;0.859;1" repeatCount="indefinite"/>
+        <path fill="#fffef6" d="M-3 0h7v1h-7ZM0 -3h1v7h-1ZM-1 -1h3v3h-3Z"/>
+      </g>
+    </g>
+  </g>
+  <g class="engineer-poster" display="none">
+    <g>
+      <g opacity="1">
+        <text x="68" y="17" fill="#ffce55" font-size="7">Claude Code</text>
+      </g>
+      <g opacity="1">
+        <text x="141" y="31" fill="#ffce55" font-size="11">?</text>
+      </g>
+      <g transform="translate(82 46)">
+        <g transform="translate(0 0)">
+          <use xlink:href="#engineer-scout" x="0" y="0"/>
+        </g>
+      </g>
+      <g opacity="1">
+        <path fill="#21203e" d="M39 42h13v13h-13Z"/>
+        <path fill="#64efd0" d="M41 48h2v2h-2ZM42 49h2v2h-2ZM43 50h2v2h-2ZM44 49h2v2h-2ZM45 48h2v2h-2ZM46 47h2v2h-2ZM47 46h2v2h-2ZM48 45h2v2h-2Z"/>
+      </g>
+      <g opacity="1">
+        <path fill="#21203e" d="M98 32h13v13h-13Z"/>
+        <path fill="#64efd0" d="M100 38h2v2h-2ZM101 39h2v2h-2ZM102 40h2v2h-2ZM103 39h2v2h-2ZM104 38h2v2h-2ZM105 37h2v2h-2ZM106 36h2v2h-2ZM107 35h2v2h-2Z"/>
+      </g>
+    </g>
+  </g>
+</svg>

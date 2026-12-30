@@ -10,10 +10,54 @@ harness does not let the agent stop until the check passes, holds what cannot be
 
 *The agent is scripted. harness's answers are real, shortened to fit ([how it was made](scripts/demo/record.py)). The phone app is a preview.*
 
-- **"Done" is checked, not claimed.** You say what done means; a command proves it. While it fails, the agent is sent back to work.
-- **What cannot be undone waits for you.** A force-push to main or a dropped production table is held until you approve or deny. Everyday edits and tests run without asking.
-- **The next session knows where to start.** What is open, what was tried and what proved it are kept in plain files, not in a chat.
-- **Change tools, keep what it learned.** What you had it remember and the mistakes it noted are yours, not the tool's: on the same machine, Claude Code and Codex start a session with the same ones. Switched on, it also notes your corrections by itself; two machines of yours, once [paired](docs/concepts.md#your-own-machines), stay the same over the local network while `harness peer serve` runs.
+## Core ideas
+
+**You can buy more compute. You can’t buy a 25th hour.**
+
+How much verified value do you get for each hour of your attention? That’s the [north star for harness](docs/economics.md).
+
+A persistent engineer puts ByteStyle into practice by leading with the conclusion and challenging assumptions in review. Each assignment is a chance to sharpen judgment and earn trust.
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="docs/principles.md"><img src="docs/assets/core-bytestyle.svg" width="100%" alt="Two engineers compare A and B and keep the case that exposed the difference as a regression test."><br>
+      <b>01 · Executable ByteStyle</b></a><br>
+      Invite competing approaches. Test them against real outcomes. Turn lessons into checks, and revisit rules the team keeps waiving.
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/requirements/X1-conclusion-first.md"><img src="docs/assets/core-pyramid.svg" width="100%" alt="A double charge prompts a release hold for the lead and reproduction steps for the engineer."><br>
+      <b>02 · Pyramid Principle</b></a><br>
+      Lead with the conclusion, then the reasons and evidence. From one record, a lead sees the decision and an engineer sees how to reproduce the issue.
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/integrations.md"><img src="docs/assets/core-mean-review.svg" width="100%" alt="A reviewer questions a successful retry. The ledger reveals two charges. After a fix, replay shows one."><br>
+      <b>03 · Mean Review</b></a><br>
+      Challenge assumptions on both sides. Each exchange should uncover a fact and move the work forward. Fix and retest a mistake, or show why the original judgment holds.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="docs/record.md"><img src="docs/assets/core-engineer.svg" width="100%" alt="Ada keeps her P5 task and P6 module experience across tools. P7 system experience remains open."><br>
+      <b>04 · Persistent Engineer</b></a><br>
+      Switch models without losing the engineer’s track record. Compare past work with the scope of the next level, from a single task to a whole system.
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/question-distillation/pilot.md"><img src="docs/assets/core-distillation.svg" width="100%" alt="A local replay checks whether a question recurs in later decisions before surfacing a hint."><br>
+      <b>05 · Judgment Distillation</b></a><br>
+      Your recurring questions can reveal blind spots. Harness checks earlier patterns against later decisions before suggesting what to look for next time.
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/authorization.md"><img src="docs/assets/core-trust.svg" width="100%" alt="After three approvals, routine mail to Ada can pass. Mail to Bob and a release still need approval."><br>
+      <b>06 · Progressive Trust</b></a><br>
+      Repeated approvals can clear routine messages to one recipient. A new recipient needs a new decision. Red lines always require approval.
+    </td>
+  </tr>
+</table>
+
+Claude Code and Codex share [memories and lessons](docs/concepts.md#memory-and-lessons) on the same machine. To sync over your local network, [pair your machines](docs/concepts.md#your-own-machines) and run `harness peer serve`. Use the [team network](docs/team-network.md) to exchange messages or [ask a downstream team](docs/project-relations.md) to check a specific version in a given environment.
+
+## Quick start
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh

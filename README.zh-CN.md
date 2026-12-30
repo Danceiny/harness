@@ -10,10 +10,54 @@
 
 *Agent 的言行是脚本。harness 的回答是真实输出，为了放得下做了删减（[制作过程](scripts/demo/record.py)）。手机 app 是预览版。*
 
-- **“做完了”要查过才算。** 你说清楚怎样算做完，由一条命令来证明。没通过，Agent 就得回去接着干。
-- **不能撤销的事等你决定。** 强制推送 main、删除生产库的表，都会先拦下，等你批准或拒绝。日常的改代码、跑测试直接执行，不来打扰你。
-- **下一场会话知道从哪接着做。** 还剩什么、试过什么、拿什么证明，都存在普通文件里，不在聊天记录里。
-- **换工具，记忆不丢。** 让它记住的事、它记下的错误属于你，不属于某个工具：同一台机器上，Claude Code 和 Codex 开工时拿到的是同一份。开启后它还会自己记下你的纠正；你的两台机器[配对](docs/concepts.zh-CN.md#你自己的几台机器)后，运行 `harness peer serve` 期间在局域网内保持一致。
+## 核心理念
+
+**买得到算力，买不到第 25 个小时。**
+
+你投入一小时的注意力，能换来多少经得起验证的成果？这是 harness 的[北极星指标](docs/economics.zh-CN.md)。
+
+永久工程师在日常协作中践行字节范，汇报时结论先行，评审时敢于质疑。每一次交付，都是它磨炼判断力、赢得信任的机会。
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="docs/principles.zh-CN.md"><img src="docs/assets/core-bytestyle.svg" width="100%" alt="两位工程师比较方案 A 和 B，把暴露差异的反例加入回归检查。"><br>
+      <b>01 · 可执行的字节范</b></a><br>
+      让不同角色各提方案，拿一手数据做选择。把教训写进检查，也定期复盘那些一再被豁免的规则。
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/requirements/X1-conclusion-first.zh-CN.md"><img src="docs/assets/core-pyramid.svg" width="100%" alt="同一次重复扣款，负责人看到暂缓发布的建议，工程师看到触发问题的操作。"><br>
+      <b>02 · 金字塔表达</b></a><br>
+      先说结论，再讲理由，证据随时可查。同一份记录，负责人先看要做的决定，工程师先看怎么复现。
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/integrations.zh-CN.md"><img src="docs/assets/core-mean-review.svg" width="100%" alt="重试成功后，评审者追问是否只扣了一笔。核账发现两笔，修复后重放只扣一笔。"><br>
+      <b>03 · 大 mean 人</b></a><br>
+      敢反问，也经得起反问。每次交锋都该多弄清一个事实，多往前走一步。错了就修正、复验，站得住就讲清依据。
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="docs/record.zh-CN.md"><img src="docs/assets/core-engineer.svg" width="100%" alt="Ada 换了工具，P5 任务和 P6 模块经历仍在。P7 系统层面的经验还有待积累。"><br>
+      <b>04 · 永久工程师</b></a><br>
+      从交付一项任务到负责整个系统，换模型也能保留成长记录。对照目标职级，能看见还缺哪些经历。
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/question-distillation/pilot.zh-CN.md"><img src="docs/assets/core-distillation.svg" width="100%" alt="本地回放后续决策，反复出现的追问被提炼成下次开工的提示。"><br>
+      <b>05 · 判断力蒸馏</b></a><br>
+      你反复追问的，往往是工程师容易漏掉的。用后来的决策检验早先的疑问，反复出现的主题才会成为开工提醒。
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/authorization.zh-CN.md"><img src="docs/assets/core-trust.svg" width="100%" alt="发给 Ada 的消息连续三次获批后可自动放行。换成 Bob 或要发布时仍需请示。"><br>
+      <b>06 · 渐进式信任</b></a><br>
+      发给同一人的例行消息，连续获批后可以免问。换了收件人就重新确认。触及红线，每次都要你决定。
+    </td>
+  </tr>
+</table>
+
+在同一台机器上，Claude Code 和 Codex 共享[记忆与教训](docs/concepts.zh-CN.md#记忆与教训)。[配对自己的设备](docs/concepts.zh-CN.md#你自己的几台机器)后，可运行 `harness peer serve` 在局域网内同步。与同事协作时，通过[团队网络](docs/team-network.zh-CN.md)收发消息，也可以[跨项目协查](docs/project-relations.zh-CN.md)，请下游团队核对指定版本和环境。
+
+## 快速开始
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh

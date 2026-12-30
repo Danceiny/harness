@@ -1,0 +1,337 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 180 80" shape-rendering="crispEdges" role="img">
+  <title>Questions from past decisions are checked against later cases before a hint appears.</title>
+  <style>
+    text { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: bold; text-anchor: middle; }
+    @media (prefers-reduced-motion: reduce) { .distillation-live { display: none; } .distillation-poster { display: inline; } }
+  </style>
+  <defs>
+    <g id="distillation-torch">
+      <path fill="#21203e" d="M-3 0h7v3h-7Z"/>
+      <path fill="#ad6260" d="M-1 3h3v6h-3Z"/>
+      <path fill="#c33649" d="M-4 -7h9v7h-9Z"/>
+      <path fill="#f97545" d="M-3 -6h7v6h-7Z"/>
+      <path fill="#ffce55" d="M-2 -5h5v5h-5Z"/>
+      <path fill="#fffef6" d="M-1 -4h3v4h-3Z"/>
+    </g>
+    <g id="distillation-scout">
+      <g transform="translate(-6 -15)">
+        <path fill="#21203e" d="M5 0h3v1h-3ZM4 1h1v1h-1ZM8 1h1v1h-1ZM3 2h1v1h-1ZM9 2h1v1h-1ZM2 3h1v1h-1ZM10 3h1v1h-1ZM1 4h1v1h-1ZM10 4h1v1h-1ZM1 5h1v1h-1ZM11 5h1v1h-1ZM0 6h12v1h-12ZM1 7h1v1h-1ZM7 7h1v1h-1ZM10 7h1v1h-1ZM1 8h1v1h-1ZM7 8h1v1h-1ZM10 8h1v1h-1ZM2 9h2v1h-2ZM9 9h2v1h-2ZM1 10h1v1h-1ZM3 10h2v1h-2ZM9 10h2v1h-2ZM1 11h1v1h-1ZM4 11h1v1h-1ZM9 11h1v1h-1ZM11 11h1v1h-1ZM1 12h1v1h-1ZM4 12h1v1h-1ZM9 12h2v1h-2ZM2 13h8v1h-8ZM3 14h2v1h-2ZM8 14h2v1h-2Z"/>
+        <path fill="#ffce55" d="M5 1h3v1h-3ZM7 10h2v1h-2Z"/>
+        <path fill="#f97545" d="M4 2h5v1h-5ZM3 3h1v1h-1ZM6 3h4v1h-4ZM2 4h1v1h-1ZM4 4h6v1h-6ZM2 5h9v1h-9ZM4 9h5v1h-5ZM5 10h2v1h-2ZM5 11h4v1h-4ZM5 12h4v1h-4Z"/>
+        <path fill="#fff5d6" d="M4 3h2v1h-2ZM3 4h1v1h-1ZM2 7h3v1h-3ZM2 8h3v1h-3Z"/>
+        <path fill="#ffb079" d="M5 7h2v1h-2ZM8 7h2v1h-2ZM5 8h2v1h-2ZM8 8h2v1h-2ZM10 11h1v1h-1Z"/>
+        <path fill="#96605e" d="M2 10h1v1h-1ZM2 11h2v1h-2ZM2 12h2v1h-2Z"/>
+      </g>
+    </g>
+    <g id="distillation-maker">
+      <g transform="translate(-6 -15)">
+        <path fill="#21203e" d="M5 0h3v1h-3ZM4 1h1v1h-1ZM8 1h1v1h-1ZM3 2h1v1h-1ZM9 2h1v1h-1ZM2 3h1v1h-1ZM10 3h1v1h-1ZM1 4h1v1h-1ZM10 4h1v1h-1ZM1 5h1v1h-1ZM11 5h1v1h-1ZM0 6h12v1h-12ZM1 7h1v1h-1ZM7 7h1v1h-1ZM10 7h1v1h-1ZM1 8h1v1h-1ZM7 8h1v1h-1ZM10 8h1v1h-1ZM2 9h2v1h-2ZM9 9h2v1h-2ZM1 10h1v1h-1ZM3 10h2v1h-2ZM9 10h2v1h-2ZM1 11h1v1h-1ZM4 11h1v1h-1ZM9 11h1v1h-1ZM11 11h1v1h-1ZM1 12h1v1h-1ZM4 12h1v1h-1ZM9 12h2v1h-2ZM2 13h8v1h-8ZM3 14h2v1h-2ZM8 14h2v1h-2Z"/>
+        <path fill="#ffce55" d="M5 1h3v1h-3ZM7 10h2v1h-2Z"/>
+        <path fill="#12b9ab" d="M4 2h5v1h-5ZM3 3h1v1h-1ZM6 3h4v1h-4ZM2 4h1v1h-1ZM4 4h6v1h-6ZM2 5h9v1h-9ZM4 9h5v1h-5ZM5 10h2v1h-2ZM5 11h4v1h-4ZM5 12h4v1h-4Z"/>
+        <path fill="#fff5d6" d="M4 3h2v1h-2ZM3 4h1v1h-1ZM2 7h3v1h-3ZM2 8h3v1h-3Z"/>
+        <path fill="#ffb079" d="M5 7h2v1h-2ZM8 7h2v1h-2ZM5 8h2v1h-2ZM8 8h2v1h-2ZM10 11h1v1h-1Z"/>
+        <path fill="#96605e" d="M2 10h1v1h-1ZM2 11h2v1h-2ZM2 12h2v1h-2Z"/>
+      </g>
+    </g>
+  </defs>
+  <path fill="#21203e" d="M0 0h180v80h-180Z"/>
+  <path fill="#413553" d="M-9 0h17v7h-17ZM9 0h17v7h-17ZM27 0h17v7h-17ZM45 0h17v7h-17ZM63 0h17v7h-17ZM81 0h17v7h-17ZM99 0h17v7h-17ZM117 0h17v7h-17ZM135 0h17v7h-17ZM153 0h17v7h-17ZM171 0h17v7h-17ZM0 8h17v7h-17ZM18 8h17v7h-17ZM36 8h17v7h-17ZM54 8h17v7h-17ZM72 8h17v7h-17ZM90 8h17v7h-17ZM108 8h17v7h-17ZM126 8h17v7h-17ZM144 8h17v7h-17ZM162 8h17v7h-17ZM180 8h17v7h-17ZM-9 16h17v7h-17ZM9 16h17v7h-17ZM27 16h17v7h-17ZM45 16h17v7h-17ZM63 16h17v7h-17ZM81 16h17v7h-17ZM99 16h17v7h-17ZM117 16h17v7h-17ZM135 16h17v7h-17ZM153 16h17v7h-17ZM171 16h17v7h-17ZM0 24h17v7h-17ZM18 24h17v7h-17ZM36 24h17v7h-17ZM54 24h17v7h-17ZM72 24h17v7h-17ZM90 24h17v7h-17ZM108 24h17v7h-17ZM126 24h17v7h-17ZM144 24h17v7h-17ZM162 24h17v7h-17ZM180 24h17v7h-17ZM-9 32h17v7h-17ZM9 32h17v7h-17ZM27 32h17v7h-17ZM45 32h17v7h-17ZM63 32h17v7h-17ZM81 32h17v7h-17ZM99 32h17v7h-17ZM117 32h17v7h-17ZM135 32h17v7h-17ZM153 32h17v7h-17ZM171 32h17v7h-17ZM0 40h17v7h-17ZM18 40h17v7h-17ZM36 40h17v7h-17ZM54 40h17v7h-17ZM72 40h17v7h-17ZM90 40h17v7h-17ZM108 40h17v7h-17ZM126 40h17v7h-17ZM144 40h17v7h-17ZM162 40h17v7h-17ZM180 40h17v7h-17ZM-9 48h17v7h-17ZM9 48h17v7h-17ZM27 48h17v7h-17ZM45 48h17v7h-17ZM63 48h17v7h-17ZM81 48h17v7h-17ZM99 48h17v7h-17ZM117 48h17v7h-17ZM135 48h17v7h-17ZM153 48h17v7h-17ZM171 48h17v7h-17ZM0 56h17v7h-17ZM18 56h17v7h-17ZM36 56h17v7h-17ZM54 56h17v7h-17ZM72 56h17v7h-17ZM90 56h17v7h-17ZM108 56h17v7h-17ZM126 56h17v7h-17ZM144 56h17v7h-17ZM162 56h17v7h-17ZM180 56h17v7h-17ZM-9 64h17v7h-17ZM9 64h17v7h-17ZM27 64h17v7h-17ZM45 64h17v7h-17ZM63 64h17v7h-17ZM81 64h17v7h-17ZM99 64h17v7h-17ZM117 64h17v7h-17ZM135 64h17v7h-17ZM153 64h17v7h-17ZM171 64h17v7h-17Z"/>
+  <path fill="#574066" d="M-9 0h15v1h-15ZM9 0h15v1h-15ZM27 0h15v1h-15ZM45 0h15v1h-15ZM63 0h15v1h-15ZM81 0h15v1h-15ZM99 0h15v1h-15ZM117 0h15v1h-15ZM135 0h15v1h-15ZM153 0h15v1h-15ZM171 0h15v1h-15ZM0 8h15v1h-15ZM18 8h15v1h-15ZM36 8h15v1h-15ZM54 8h15v1h-15ZM72 8h15v1h-15ZM90 8h15v1h-15ZM108 8h15v1h-15ZM126 8h15v1h-15ZM144 8h15v1h-15ZM162 8h15v1h-15ZM180 8h15v1h-15ZM-9 16h15v1h-15ZM9 16h15v1h-15ZM27 16h15v1h-15ZM45 16h15v1h-15ZM63 16h15v1h-15ZM81 16h15v1h-15ZM99 16h15v1h-15ZM117 16h15v1h-15ZM135 16h15v1h-15ZM153 16h15v1h-15ZM171 16h15v1h-15ZM0 24h15v1h-15ZM18 24h15v1h-15ZM36 24h15v1h-15ZM54 24h15v1h-15ZM72 24h15v1h-15ZM90 24h15v1h-15ZM108 24h15v1h-15ZM126 24h15v1h-15ZM144 24h15v1h-15ZM162 24h15v1h-15ZM180 24h15v1h-15ZM-9 32h15v1h-15ZM9 32h15v1h-15ZM27 32h15v1h-15ZM45 32h15v1h-15ZM63 32h15v1h-15ZM81 32h15v1h-15ZM99 32h15v1h-15ZM117 32h15v1h-15ZM135 32h15v1h-15ZM153 32h15v1h-15ZM171 32h15v1h-15ZM0 40h15v1h-15ZM18 40h15v1h-15ZM36 40h15v1h-15ZM54 40h15v1h-15ZM72 40h15v1h-15ZM90 40h15v1h-15ZM108 40h15v1h-15ZM126 40h15v1h-15ZM144 40h15v1h-15ZM162 40h15v1h-15ZM180 40h15v1h-15ZM-9 48h15v1h-15ZM9 48h15v1h-15ZM27 48h15v1h-15ZM45 48h15v1h-15ZM63 48h15v1h-15ZM81 48h15v1h-15ZM99 48h15v1h-15ZM117 48h15v1h-15ZM135 48h15v1h-15ZM153 48h15v1h-15ZM171 48h15v1h-15ZM0 56h15v1h-15ZM18 56h15v1h-15ZM36 56h15v1h-15ZM54 56h15v1h-15ZM72 56h15v1h-15ZM90 56h15v1h-15ZM108 56h15v1h-15ZM126 56h15v1h-15ZM144 56h15v1h-15ZM162 56h15v1h-15ZM180 56h15v1h-15ZM-9 64h15v1h-15ZM9 64h15v1h-15ZM27 64h15v1h-15ZM45 64h15v1h-15ZM63 64h15v1h-15ZM81 64h15v1h-15ZM99 64h15v1h-15ZM117 64h15v1h-15ZM135 64h15v1h-15ZM153 64h15v1h-15ZM171 64h15v1h-15Z"/>
+  <path fill="#21203e" d="M0 66h180v14h-180Z"/>
+  <path fill="#db9263" d="M0 67h180v3h-180Z"/>
+  <path fill="#97525c" d="M0 71h180v1h-180Z"/>
+  <path fill="#523853" d="M-4 74h10v4h-10ZM7 74h10v4h-10ZM18 74h10v4h-10ZM29 74h10v4h-10ZM40 74h10v4h-10ZM51 74h10v4h-10ZM62 74h10v4h-10ZM73 74h10v4h-10ZM84 74h10v4h-10ZM95 74h10v4h-10ZM106 74h10v4h-10ZM117 74h10v4h-10ZM128 74h10v4h-10ZM139 74h10v4h-10ZM150 74h10v4h-10ZM161 74h10v4h-10ZM172 74h10v4h-10Z"/>
+  <path fill="#9c5a47" d="M0 21h36v4h-36Z"/>
+  <path fill="#ffce55" d="M0 21h36v1h-36Z"/>
+  <path fill="#12b9ab" d="M2 10h6v11h-6Z"/>
+  <path fill="#fff5d6" d="M3 12h4v1h-4Z"/>
+  <path fill="#ffce55" d="M3 18h4v1h-4Z"/>
+  <path fill="#4c83ad" d="M9 7h6v14h-6Z"/>
+  <path fill="#fff5d6" d="M10 9h4v1h-4Z"/>
+  <path fill="#ffce55" d="M10 18h4v1h-4Z"/>
+  <path fill="#4c83ad" d="M16 10h6v11h-6Z"/>
+  <path fill="#fff5d6" d="M17 12h4v1h-4Z"/>
+  <path fill="#ffce55" d="M17 18h4v1h-4Z"/>
+  <path fill="#c35858" d="M23 12h6v9h-6Z"/>
+  <path fill="#fff5d6" d="M24 14h4v1h-4Z"/>
+  <path fill="#ffce55" d="M24 18h4v1h-4Z"/>
+  <path fill="#4c83ad" d="M30 11h6v10h-6Z"/>
+  <path fill="#fff5d6" d="M31 13h4v1h-4Z"/>
+  <path fill="#ffce55" d="M31 18h4v1h-4Z"/>
+  <path fill="#9c5a47" d="M0 42h36v4h-36Z"/>
+  <path fill="#ffce55" d="M0 42h36v1h-36Z"/>
+  <path fill="#8675ae" d="M2 32h6v10h-6Z"/>
+  <path fill="#fff5d6" d="M3 34h4v1h-4Z"/>
+  <path fill="#ffce55" d="M3 39h4v1h-4Z"/>
+  <path fill="#12b9ab" d="M9 30h6v12h-6Z"/>
+  <path fill="#fff5d6" d="M10 32h4v1h-4Z"/>
+  <path fill="#ffce55" d="M10 39h4v1h-4Z"/>
+  <path fill="#4c83ad" d="M16 33h6v9h-6Z"/>
+  <path fill="#fff5d6" d="M17 35h4v1h-4Z"/>
+  <path fill="#ffce55" d="M17 39h4v1h-4Z"/>
+  <path fill="#12b9ab" d="M23 30h6v12h-6Z"/>
+  <path fill="#fff5d6" d="M24 32h4v1h-4Z"/>
+  <path fill="#ffce55" d="M24 39h4v1h-4Z"/>
+  <path fill="#12b9ab" d="M30 32h6v10h-6Z"/>
+  <path fill="#fff5d6" d="M31 34h4v1h-4Z"/>
+  <path fill="#ffce55" d="M31 39h4v1h-4Z"/>
+  <path fill="#9c5a47" d="M0 63h36v4h-36Z"/>
+  <path fill="#ffce55" d="M0 63h36v1h-36Z"/>
+  <path fill="#c35858" d="M2 53h6v10h-6Z"/>
+  <path fill="#fff5d6" d="M3 55h4v1h-4Z"/>
+  <path fill="#ffce55" d="M3 60h4v1h-4Z"/>
+  <path fill="#c35858" d="M9 51h6v12h-6Z"/>
+  <path fill="#fff5d6" d="M10 53h4v1h-4Z"/>
+  <path fill="#ffce55" d="M10 60h4v1h-4Z"/>
+  <path fill="#8675ae" d="M16 49h6v14h-6Z"/>
+  <path fill="#fff5d6" d="M17 51h4v1h-4Z"/>
+  <path fill="#ffce55" d="M17 60h4v1h-4Z"/>
+  <path fill="#4c83ad" d="M23 51h6v12h-6Z"/>
+  <path fill="#fff5d6" d="M24 53h4v1h-4Z"/>
+  <path fill="#ffce55" d="M24 60h4v1h-4Z"/>
+  <path fill="#12b9ab" d="M30 51h6v12h-6Z"/>
+  <path fill="#fff5d6" d="M31 53h4v1h-4Z"/>
+  <path fill="#ffce55" d="M31 60h4v1h-4Z"/>
+  <path fill="#9c5a47" d="M144 21h36v4h-36Z"/>
+  <path fill="#ffce55" d="M144 21h36v1h-36Z"/>
+  <path fill="#4c83ad" d="M146 12h6v9h-6Z"/>
+  <path fill="#fff5d6" d="M147 14h4v1h-4Z"/>
+  <path fill="#ffce55" d="M147 18h4v1h-4Z"/>
+  <path fill="#4c83ad" d="M153 12h6v9h-6Z"/>
+  <path fill="#fff5d6" d="M154 14h4v1h-4Z"/>
+  <path fill="#ffce55" d="M154 18h4v1h-4Z"/>
+  <path fill="#8675ae" d="M160 7h6v14h-6Z"/>
+  <path fill="#fff5d6" d="M161 9h4v1h-4Z"/>
+  <path fill="#ffce55" d="M161 18h4v1h-4Z"/>
+  <path fill="#c35858" d="M167 8h6v13h-6Z"/>
+  <path fill="#fff5d6" d="M168 10h4v1h-4Z"/>
+  <path fill="#ffce55" d="M168 18h4v1h-4Z"/>
+  <path fill="#4c83ad" d="M174 11h6v10h-6Z"/>
+  <path fill="#fff5d6" d="M175 13h4v1h-4Z"/>
+  <path fill="#ffce55" d="M175 18h4v1h-4Z"/>
+  <path fill="#9c5a47" d="M144 42h36v4h-36Z"/>
+  <path fill="#ffce55" d="M144 42h36v1h-36Z"/>
+  <path fill="#c35858" d="M146 29h6v13h-6Z"/>
+  <path fill="#fff5d6" d="M147 31h4v1h-4Z"/>
+  <path fill="#ffce55" d="M147 39h4v1h-4Z"/>
+  <path fill="#12b9ab" d="M153 31h6v11h-6Z"/>
+  <path fill="#fff5d6" d="M154 33h4v1h-4Z"/>
+  <path fill="#ffce55" d="M154 39h4v1h-4Z"/>
+  <path fill="#c35858" d="M160 31h6v11h-6Z"/>
+  <path fill="#fff5d6" d="M161 33h4v1h-4Z"/>
+  <path fill="#ffce55" d="M161 39h4v1h-4Z"/>
+  <path fill="#4c83ad" d="M167 28h6v14h-6Z"/>
+  <path fill="#fff5d6" d="M168 30h4v1h-4Z"/>
+  <path fill="#ffce55" d="M168 39h4v1h-4Z"/>
+  <path fill="#4c83ad" d="M174 29h6v13h-6Z"/>
+  <path fill="#fff5d6" d="M175 31h4v1h-4Z"/>
+  <path fill="#ffce55" d="M175 39h4v1h-4Z"/>
+  <path fill="#9c5a47" d="M144 63h36v4h-36Z"/>
+  <path fill="#ffce55" d="M144 63h36v1h-36Z"/>
+  <path fill="#12b9ab" d="M146 50h6v13h-6Z"/>
+  <path fill="#fff5d6" d="M147 52h4v1h-4Z"/>
+  <path fill="#ffce55" d="M147 60h4v1h-4Z"/>
+  <path fill="#12b9ab" d="M153 53h6v10h-6Z"/>
+  <path fill="#fff5d6" d="M154 55h4v1h-4Z"/>
+  <path fill="#ffce55" d="M154 60h4v1h-4Z"/>
+  <path fill="#4c83ad" d="M160 53h6v10h-6Z"/>
+  <path fill="#fff5d6" d="M161 55h4v1h-4Z"/>
+  <path fill="#ffce55" d="M161 60h4v1h-4Z"/>
+  <path fill="#c35858" d="M167 51h6v12h-6Z"/>
+  <path fill="#fff5d6" d="M168 53h4v1h-4Z"/>
+  <path fill="#ffce55" d="M168 60h4v1h-4Z"/>
+  <path fill="#12b9ab" d="M174 53h6v10h-6Z"/>
+  <path fill="#fff5d6" d="M175 55h4v1h-4Z"/>
+  <path fill="#ffce55" d="M175 60h4v1h-4Z"/>
+  <!-- Local archive -->
+  <path fill="#21203e" d="M39 7h104v23h-104Z"/>
+  <path fill="#21203e" d="M38 5h104v23h-104Z"/>
+  <path fill="#bd8051" d="M39 6h102v21h-102Z"/>
+  <path fill="#ffce55" d="M39 6h102v2h-102Z"/>
+  <path fill="#21203e" d="M41 8h98v17h-98Z"/>
+  <path fill="#21203e" d="M76 47h28v14h-28Z"/>
+  <path fill="#21203e" d="M79 60h22v4h-22Z"/>
+  <path fill="#21203e" d="M73 45h34v5h-34Z"/>
+  <path fill="#12b9ab" d="M75 44h30v3h-30Z"/>
+  <path fill="#64efd0" d="M78 45h22v1h-22Z"/>
+  <path fill="#484766" d="M79 50h3v8h-3Z"/>
+  <path fill="#484766" d="M83 59h6v2h-6Z"/>
+  <g class="distillation-live">
+    <!-- Earlier questions and a later sample -->
+    <use xlink:href="#distillation-torch" x="89" y="65"/>
+    <g transform="translate(52 66)">
+      <use xlink:href="#distillation-scout" x="0" y="0"/>
+    </g>
+    <g transform="translate(128 66)">
+      <g transform="scale(-1 1)">
+        <use xlink:href="#distillation-maker" x="0" y="0"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="1;1;0;0" keyTimes="0;0.41;0.42;1" repeatCount="indefinite"/>
+      <text x="90" y="20" fill="#fff5d6" font-size="8">HISTORY</text>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.421;0.431;0.683;0.693;1" repeatCount="indefinite"/>
+      <text x="90" y="20" fill="#ffce55" font-size="8">REPLAY</text>
+    </g>
+    <g opacity="1">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.694;0.704;0.975;0.985;1" repeatCount="indefinite"/>
+      <text x="90" y="20" fill="#64efd0" font-size="8">FIRST RUN?</text>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.007;0.017;0.107;0.117;1" repeatCount="indefinite"/>
+      <g transform="translate(90 44)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="50 44;50 44;70 35;90 44;90 44" keyTimes="0;0.007;0.057;0.107;1" repeatCount="indefinite"/>
+        <path fill="#fff5d6" d="M-5 -6h11v12h-11Z"/>
+        <text x="0" y="4" fill="#3451ae" font-size="10">?</text>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.116;0.126;0.216;0.226;1" repeatCount="indefinite"/>
+      <g transform="translate(90 44)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="50 44;50 44;70 35;90 44;90 44" keyTimes="0;0.116;0.166;0.216;1" repeatCount="indefinite"/>
+        <path fill="#fff5d6" d="M-5 -6h11v12h-11Z"/>
+        <text x="0" y="4" fill="#c33649" font-size="10">!</text>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.225;0.235;0.325;0.335;1" repeatCount="indefinite"/>
+      <g transform="translate(90 44)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="50 44;50 44;70 35;90 44;90 44" keyTimes="0;0.225;0.275;0.325;1" repeatCount="indefinite"/>
+        <path fill="#fff5d6" d="M-5 -6h11v12h-11Z"/>
+        <text x="0" y="4" fill="#3451ae" font-size="10">?</text>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.453;0.463;0.553;0.563;1" repeatCount="indefinite"/>
+      <g transform="translate(90 44)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="124 44;124 44;107 35;90 44;90 44" keyTimes="0;0.453;0.503;0.553;1" repeatCount="indefinite"/>
+        <path fill="#fff5d6" d="M-5 -6h11v12h-11Z"/>
+        <text x="0" y="4" fill="#3451ae" font-size="10">?</text>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.555;0.565;0.685;0.695;1" repeatCount="indefinite"/>
+      <path fill="#64efd0" d="M109 38h2v2h-2ZM110 39h2v2h-2ZM111 40h2v2h-2ZM112 39h2v2h-2ZM113 38h2v2h-2ZM114 37h2v2h-2ZM115 36h2v2h-2ZM116 35h2v2h-2Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.039;0.049;0.154;0.164;1" repeatCount="indefinite"/>
+      <g transform="translate(83.50059 30)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="84 44;84 44;81 30;84 30" keyTimes="0;0.039;0.159;1" repeatCount="indefinite"/>
+        <path fill="#64efd0" d="M-1 -1h2v2h-2Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.096;0.106;0.211;0.221;1" repeatCount="indefinite"/>
+      <g transform="translate(82.82143 30)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="83 44;83 44;82 30;83 30" keyTimes="0;0.096;0.216;1" repeatCount="indefinite"/>
+        <path fill="#64efd0" d="M-1 -1h2v2h-2Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.153;0.163;0.268;0.278;1" repeatCount="indefinite"/>
+      <g transform="translate(87.80743 30)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="88 44;88 44;87 30;88 30" keyTimes="0;0.153;0.273;1" repeatCount="indefinite"/>
+        <path fill="#64efd0" d="M-1 -1h2v2h-2Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.21;0.22;0.325;0.335;1" repeatCount="indefinite"/>
+      <g transform="translate(96.41791 30)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="96 44;96 44;98 30;96 30" keyTimes="0;0.21;0.33;1" repeatCount="indefinite"/>
+        <path fill="#64efd0" d="M-1 -1h2v2h-2Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.267;0.277;0.382;0.392;1" repeatCount="indefinite"/>
+      <g transform="translate(81.91354 30)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="81 44;81 44;85 30;81 30" keyTimes="0;0.267;0.387;1" repeatCount="indefinite"/>
+        <path fill="#64efd0" d="M-1 -1h2v2h-2Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.324;0.334;0.439;0.449;1" repeatCount="indefinite"/>
+      <g transform="translate(83.7482 30)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="84 44;84 44;83 30;84 30" keyTimes="0;0.324;0.444;1" repeatCount="indefinite"/>
+        <path fill="#64efd0" d="M-1 -1h2v2h-2Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.381;0.391;0.496;0.506;1" repeatCount="indefinite"/>
+      <g transform="translate(84.12224 30)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="83 44;83 44;87 30;83 30" keyTimes="0;0.381;0.501;1" repeatCount="indefinite"/>
+        <path fill="#64efd0" d="M-1 -1h2v2h-2Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.438;0.448;0.553;0.563;1" repeatCount="indefinite"/>
+      <g transform="translate(86.95023 30)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="86 44;86 44;89 30;86 30" keyTimes="0;0.438;0.558;1" repeatCount="indefinite"/>
+        <path fill="#64efd0" d="M-1 -1h2v2h-2Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.495;0.505;0.61;0.62;1" repeatCount="indefinite"/>
+      <g transform="translate(97.27273 30)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="98 44;98 44;96 30;98 30" keyTimes="0;0.495;0.615;1" repeatCount="indefinite"/>
+        <path fill="#64efd0" d="M-1 -1h2v2h-2Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.552;0.562;0.667;0.677;1" repeatCount="indefinite"/>
+      <g transform="translate(87.70732 30)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="86 44;86 44;90 30;86 30" keyTimes="0;0.552;0.672;1" repeatCount="indefinite"/>
+        <path fill="#64efd0" d="M-1 -1h2v2h-2Z"/>
+      </g>
+    </g>
+    <g opacity="1">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.632;0.642;0.96;0.97;1" repeatCount="indefinite"/>
+      <g transform="translate(126 40)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="90 44;90 44;90 34;126 40;126 40" keyTimes="0;0.64;0.725;0.857;1" repeatCount="indefinite"/>
+        <path fill="#f97545" d="M-10 -5h21v12h-21Z"/>
+        <path fill="#fff5d6" d="M-9 -6h9v11h-9Z"/>
+        <path fill="#fff5d6" d="M1 -6h9v11h-9Z"/>
+        <path fill="#8a5156" d="M-7 -4h5v1h-5ZM-7 -1h5v1h-5ZM-7 2h5v1h-5ZM3 -4h5v1h-5ZM3 -1h5v1h-5ZM3 2h5v1h-5Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.72;0.73;0.79;0.8;1" repeatCount="indefinite"/>
+      <g transform="translate(106 34)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="105 39;105 39;106 34;106 34" keyTimes="0;0.72;0.8;1" repeatCount="indefinite"/>
+        <path fill="#fffef6" d="M-3 0h7v1h-7ZM0 -3h1v7h-1ZM-1 -1h3v3h-3Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.88;0.89;0.95;0.96;1" repeatCount="indefinite"/>
+      <g transform="translate(137 34)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="137 34;137 34;138 29;138 29" keyTimes="0;0.88;0.96;1" repeatCount="indefinite"/>
+        <path fill="#fffef6" d="M-3 0h7v1h-7ZM0 -3h1v7h-1ZM-1 -1h3v3h-3Z"/>
+      </g>
+    </g>
+  </g>
+  <g class="distillation-poster" display="none">
+    <g>
+      <use xlink:href="#distillation-torch" x="89" y="65"/>
+      <g transform="translate(52 66)">
+        <use xlink:href="#distillation-scout" x="0" y="0"/>
+      </g>
+      <g transform="translate(128 66)">
+        <g transform="scale(-1 1)">
+          <use xlink:href="#distillation-maker" x="0" y="0"/>
+        </g>
+      </g>
+      <g opacity="1">
+        <text x="90" y="20" fill="#64efd0" font-size="8">FIRST RUN?</text>
+      </g>
+      <g opacity="1">
+        <g transform="translate(126 40)">
+          <path fill="#f97545" d="M-10 -5h21v12h-21Z"/>
+          <path fill="#fff5d6" d="M-9 -6h9v11h-9Z"/>
+          <path fill="#fff5d6" d="M1 -6h9v11h-9Z"/>
+          <path fill="#8a5156" d="M-7 -4h5v1h-5ZM-7 -1h5v1h-5ZM-7 2h5v1h-5ZM3 -4h5v1h-5ZM3 -1h5v1h-5ZM3 2h5v1h-5Z"/>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -275,6 +275,7 @@ impl Toy {
         let mut command = Command::new(program);
         command
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", format!("{}:/usr/bin:/bin", cargo_dir.display()))
             .env("CARGO", cargo)
             .env("HOME", self.dir.join("user"))
@@ -319,7 +320,6 @@ impl Toy {
             .isolated_command(env!("CARGO_BIN_EXE_harness"), &cargo)
             .args(&args)
             .current_dir(&self.repo)
-            .env("HARNESS_PATIENCE", "600")
             .env("HARNESS_HOME", home)
             .env("HARNESS_ENGINEER", engineer)
             .output()

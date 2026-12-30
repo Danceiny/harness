@@ -5291,6 +5291,9 @@ struct RepoState {
     moved: bool,
     /// Under the root now, and not there when the task began.
     appeared: bool,
+    /// A baseline path that no longer holds a repository of its own (an uninitialised submodule
+    /// directory recorded by an older task): reported untouched, never asked of git (#746).
+    detached: bool,
 }
 
 /// What joining a check in flight came to: a pass to reuse, or this process claimed the key and
@@ -5317,6 +5320,29 @@ fn timeout_seconds(timeout_minutes: Option<f64>) -> f64 {
 fn inputs_of(repo: &Path) -> crate::verif_cache::Inputs {
     let project = Project::new(repo);
     crate::verif_cache::inputs(repo, project.config().ok())
+}
+
+/// Whether a baseline record no longer names a repository of its own: a non-empty path whose
+/// directory holds no `.git` of its own — an uninitialised submodule directory recorded by an
+/// older task, or a checkout that was removed. Git run in such a directory resolves to the parent
+/// repository and would read the parent's tree instead (#746), so such a path is never asked of
+/// git.
+fn baseline_detached(record: &Baseline, path: &Path) -> bool {
+    !record.path.is_empty() && !is_repo_root(path)
+}
+
+/// What a detached baseline path contributes to the tree identity: a fixed token with the
+/// recorded baseline tree (never empty, so it cannot be confused with the empty content id git
+/// gives when it cannot read a tree). Stable across runs, and no git process is started for it. A
+/// clean checkout at the recorded commit gives that same tree id as its content id, so
+/// initialising the submodule at its pinned commit keeps the tree identity and a dirty one
+/// changes it; a record without a tree keeps its own `absent` token.
+fn detached_content(record: &Baseline) -> String {
+    if record.tree.is_empty() {
+        "detached\0absent".to_string()
+    } else {
+        format!("detached\0{}", record.tree)
+    }
 }
 
 /// The inputs digest for a reader: empty when there are none, or `unknown` when one has no answer
@@ -5384,6 +5410,26 @@ impl<'a> Evaluation<'a> {
         let mut inputs = crate::verif_cache::Inputs::default();
         for record in &records {
             let path = root.join(&record.path);
+            if baseline_detached(record, &path) {
+                // Not a repository of its own now: git run here would resolve to the parent
+                // repository and measure its tree (#746). Its recorded baseline tree stands in
+                // for its content id; it is reported untouched and never asked of git.
+                let token = detached_content(record);
+                if !content.is_empty() {
+                    content.push('\u{0}');
+                }
+                content.push_str(&record.path);
+                content.push('\u{0}');
+                content.push_str(&token);
+                repos.push(RepoState {
+                    rel: record.path.clone(),
+                    path,
+                    moved: false,
+                    appeared: false,
+                    detached: true,
+                });
+                continue;
+            }
             let exclude = Project::new(&path)
                 .config()
                 .map(|config| config.state.dir.clone())
@@ -5403,6 +5449,7 @@ impl<'a> Evaluation<'a> {
                 path,
                 moved,
                 appeared: appeared.contains(&record.path),
+                detached: false,
             });
             if records.len() == 1 && record.path.is_empty() {
                 content = content_id;
@@ -5482,7 +5529,14 @@ impl<'a> Evaluation<'a> {
             return None; // cannot tell what changed: every item applies
         }
         let mut files = Vec::new();
+        let mut found = 0usize;
         for repo in &self.repos {
+            // A detached baseline path holds no repository of its own to ask git about (#746).
+            if repo.detached {
+                continue;
+            }
+            found += 1;
+            // Main's #741/#758: a task whose branch is merged answers for its own change, via own_change.
             for file in crate::own_change::files(&repo.path, self.task)? {
                 files.push(if repo.rel.is_empty() {
                     file
@@ -5493,6 +5547,10 @@ impl<'a> Evaluation<'a> {
         }
         files.sort();
         files.dedup();
+        // Only detached baselines and nothing to ask git about: no repository says what changed.
+        if found == 0 {
+            return None;
+        }
         Some(files)
     }
 
@@ -8467,18 +8525,28 @@ pub fn last_verdicts(root: &Path, task: &Task) -> Option<Value> {
 /// The tree identity [`evaluate`] would key this task's verdicts by now, for a reader: no check
 /// runs and nothing is written, in the repository or in the engineer home. Empty when git cannot say.
 pub fn content_unwritten(root: &Path, task: &Task) -> String {
-    let mut paths: Vec<String> = task
+    // A baseline path that no longer holds a repository of its own (an uninitialised submodule
+    // recorded by an older task) is never asked of git (#746): its recorded tree stands in.
+    let mut paths: Vec<(String, Option<String>)> = task
         .baselines
         .iter()
-        .map(|record| record.path.clone())
+        .map(|record| {
+            let path = root.join(&record.path);
+            let token = baseline_detached(record, &path).then(|| detached_content(record));
+            (record.path.clone(), token)
+        })
         .collect();
     for found in repo_paths(root) {
-        if !paths.contains(&found) {
-            paths.push(found);
+        if !paths.iter().any(|(path, _)| *path == found) {
+            paths.push((found, None));
         }
     }
     let mut parts: Vec<(String, String)> = Vec::new();
-    for relative in paths {
+    for (relative, token) in paths {
+        if let Some(token) = token {
+            parts.push((relative, token));
+            continue;
+        }
         let path = root.join(&relative);
         let exclude = Project::new(&path)
             .config()
@@ -8499,11 +8567,14 @@ pub fn content_unwritten(root: &Path, task: &Task) -> String {
             .join("\u{0}"),
     };
     let mut inputs = String::new();
-    let mut input_paths: Vec<String> = task
-        .baselines
-        .iter()
-        .map(|record| record.path.clone())
-        .collect();
+    let mut input_paths: Vec<String> = Vec::new();
+    for record in &task.baselines {
+        let path = root.join(&record.path);
+        if baseline_detached(record, &path) {
+            continue;
+        }
+        input_paths.push(record.path.clone());
+    }
     for found in repo_paths(root) {
         if !input_paths.contains(&found) {
             input_paths.push(found);

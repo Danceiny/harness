@@ -114,7 +114,7 @@ value = "RUSTFLAGS"
 * `command` 与 `toolchain` 在仓库根目录用 `/bin/sh -c` 运行 `value`，短超时（15 秒），对其退出码和 stdout 取哈希。`toolchain` 是表达意图的同义词。失败或超时的命令视为 **unknown**。
 * `file` 对 `value` 指向的文件内容（相对仓库根目录）取哈希；文件不存在是显式状态 `absent`，不是空哈希。
 * `env` 对环境变量 `value` 的值取哈希；未设置是显式状态 `unset`。进入键的只有摘要——原始值从不写入任何状态文件。看起来像密钥的名字（含 `TOKEN`、`SECRET`、`PASSWORD`、`CREDENTIAL`、`API_KEY`、`ACCESS_KEY`、`PRIVATE_KEY`）会被**忽略**：既不取哈希，也不决定缓存复用。非密钥的构建参数（如 `RUSTFLAGS`、`CARGO_BUILD_JOBS`）才是合适的声明对象。
-* **脏子模块**无需配置：对 `git submodule status --recursive` 报告的每个 git 子模块，把子模块路径、HEAD 以及其工作树状态与内容 id 的摘要折进键里。子模块里有未提交改动会让父仓库的键变化并强制未命中；还原后回到干净的键并命中。
+* **脏子模块**无需配置：对 `git submodule status --recursive` 报告的每个 git 子模块，把子模块路径、HEAD 以及其工作树状态与内容 id 的摘要折进键里。子模块里有未提交改动会让父仓库的键变化并强制未命中；还原后回到干净的键并命中。**未初始化**的子模块（状态字符为 `-`，其目录里没有自己的仓库）没有工作树可扫：只折入路径、固定的提交和一个 `uninitialised` 记号，不会在其目录里启动任何 git——父仓库的内容 id 已经覆盖了 gitlink。在固定的提交上初始化它之后，记号变成它自己的工作树摘要；旧任务记录里指向一个已不再是独立仓库的 baseline 路径（未初始化的子模块目录）按未改动报告，也从不向它询问 git。harness 读取仓库所用的 git 命令都带 `-c submodule.recurse=false`，所以 git 配置里的 `submodule.recurse=true` 既不改变结果也不放大开销，且从不修改你的配置。
 
 所有声明输入和子模块状态在每次评估中只计算一次，并进入 `command_key`、每个 `part_keys` 条目，以及只读的树标识（`content_unwritten`）。任一输入变化——工具链输出变了、文件变了、环境变量变了、子模块脏了——都会改变键并强制未命中。**unknown** 输入（失败的命令、不可读的文件、格式错误的声明）会让这一轮禁用缓存：键为空，于是每条检查都运行、什么也不记——绝不产生假命中。没有声明也没有子模块时，键与 #105 之前逐字节一致。
 

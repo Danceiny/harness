@@ -310,7 +310,15 @@ pub(crate) fn projects(task: &Task) -> Vec<Project> {
         if baseline.path.is_empty() {
             continue;
         }
-        out.push(Project::new(root.join(&baseline.path)));
+        let path = root.join(&baseline.path);
+        // A baseline path that no longer holds a repository of its own (an uninitialised
+        // submodule recorded by an older task) is skipped: asking git for its origin would
+        // resolve to the parent, which is already in the list — one extra `git config` per
+        // stale path (#746).
+        if !crate::tasks::is_repo_root(&path) {
+            continue;
+        }
+        out.push(Project::new(path));
     }
     out
 }

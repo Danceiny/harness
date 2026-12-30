@@ -1201,8 +1201,19 @@ fn behind_forwarder(path: &OsStr, chosen: Option<&OsStr>, root: &Path) -> Option
 }
 
 /// The command that runs git with ``args`` in ``root``.
+///
+/// `-c submodule.recurse=false` on every call: a `submodule.recurse=true` in somebody's git config
+/// would otherwise make each `status`, `diff` or `add` recurse into every initialised submodule on
+/// its own (and `add` write to the submodule's index), multiplying the work of one command (#746).
+/// The user's configuration is not touched.
 pub(crate) fn git_argv(root: &Path, args: &[&str]) -> Vec<String> {
-    let mut argv = strings(&[&git_program().to_string_lossy(), "-C", &root.to_string_lossy()]);
+    let mut argv = strings(&[
+        &git_program().to_string_lossy(),
+        "-C",
+        &root.to_string_lossy(),
+        "-c",
+        "submodule.recurse=false",
+    ]);
     argv.extend(strings(args));
     argv
 }
@@ -1930,7 +1941,8 @@ mod tests {
         assert_eq!(code, 0, "{err}");
         let argv = git_argv(Path::new("/"), &["status"]);
         assert_eq!(realpath(Path::new(&argv[0])), realpath(Path::new(&says)));
-        assert_eq!(argv[1..], ["-C", "/", "status"]);
+        // The caller's `submodule.recurse` is turned off for every call harness makes (#746).
+        assert_eq!(argv[1..], ["-C", "/", "-c", "submodule.recurse=false", "status"]);
         // Git finds its own programs from where it was started.
         let helpers = |git: &str| capture(&strings(&[git, "--exec-path"]), Path::new("/"), GIT_TIMEOUT, &[]);
         assert_eq!(helpers(&argv[0]), helpers("/usr/bin/git"));

@@ -21,6 +21,7 @@ pub mod route;
 pub mod secret;
 pub mod team;
 pub mod testbed;
+mod test_report;
 pub(crate) mod resource;
 pub mod session;
 pub mod work;

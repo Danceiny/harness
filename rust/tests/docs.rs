@@ -2193,3 +2193,54 @@ fn test_report_handoff_is_available_in_the_binary() {
         }
     }
 }
+
+#[test]
+fn structured_report_checks_handoff_separately_from_release() {
+    let scratch = Scratch::new();
+    let (code, draft, err) = scratch.run(&["report", "test", "init"]);
+    assert_eq!(code, 0, "{err}");
+    let path = scratch.dir.join("report.toml");
+    let file = path.to_str().unwrap();
+    std::fs::write(&path, &draft).unwrap();
+    let (code, out, err) = scratch.run(&["report", "test", "check", file]);
+    assert_eq!(code, 2, "{out} {err}");
+    assert!(out.contains("undetermined"));
+    let facts = r#"
+build = "rc1"
+environment = "UAT"
+round = "1"
+changes = "baseline"
+advice = "delay"
+reason = "duplicate refund"
+reviewed = true
+[[cases]]
+id = "C1"
+scope = "Refund"
+required = true
+status = "FAIL"
+scenarios = ["api"]
+expected = "one refund"
+observed = "two refunds"
+steps = "send the callback twice"
+owner = "Payments"
+action = "deduplicate callbacks"
+retest = "one ledger entry after replay"
+review = "after fix"
+request = "POST callback"
+response = "200 OK"
+log = "https://example.org/log/abc"
+"#;
+    std::fs::write(&path, facts).unwrap();
+    for action in ["check", "render"] {
+        let (code, out, err) = scratch.run(&["report", "test", action, file]);
+        assert_eq!(code, 0, "{out} {err}");
+        assert!(out.contains("unmet") && out.contains("delay"));
+        if action == "render" {
+            assert!(out.contains("https://example.org/log/abc"));
+        }
+    }
+    std::fs::write(&path, facts.replace("https://example.org/log/abc", "abc")).unwrap();
+    let (code, out, _) = scratch.run(&["report", "test", "check", file]);
+    assert_eq!(code, 2);
+    assert!(out.contains("C1") && out.contains("log"));
+}

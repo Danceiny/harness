@@ -4740,6 +4740,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "tools" => cmd_tools,
         "x" => cmd_x,
         "report" => cmd_report,
+        "report test" => super::test_report::run,
         "retro" => cmd_retro,
         "growth" => cmd_growth,
         "estimate" => cmd_estimate,

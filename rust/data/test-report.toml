@@ -1,0 +1,44 @@
+# One file per round. Keep the previous file and link its snapshot below.
+build = ""
+environment = ""
+round = ""
+previous = "" # snapshot link, empty for the baseline
+changes = "" # include the effect on the recommendation
+advice = "" # release | limited | delay | stop
+reason = "" # affected users, alternatives and decision needed
+isolation = "" # evidence URL for limited release
+reviewed = false # true only after checking coverage, evidence and recipient access
+
+# Repeat the whole table for each planned case. Use redacted observations.
+[[cases]]
+id = ""
+scope = ""
+required = true
+status = "NOT RUN" # PASS | FAIL | BLOCKED | NOT RUN | N/A
+expected = ""
+observed = "" # actual result, obstacle, or agreed exclusion
+scenarios = [] # combine ui, api, rpc, async, data, performance, partner
+# For PASS and FAIL supply the matching evidence. Links must target a specific record.
+# capture = ""                         # ui: screenshot or recording URL
+# request = ""                         # api/rpc/partner
+# response = ""
+# log = ""                             # api/rpc: LogID or trace URL
+# execution = ""                       # async: execution URL
+# result = ""                          # async: resulting state
+# before = ""                          # data
+# after = ""
+# trace = ""                           # data: trace URL
+# load = ""                            # performance: workload and duration
+# baseline = ""
+# run = ""                             # performance: dashboard URL
+# tracking = ""                        # partner: timestamped partner request URL
+# For FAIL give steps and context. For FAIL, BLOCKED and NOT RUN give next actions.
+# steps = ""
+# owner = ""
+# action = ""
+# retest = ""
+# review = ""                          # date or trigger
+# gaps = ""                            # unresolved missing proof, substitute and recovery
+# intermittent = true                  # for intermittent FAIL include both counts
+# initial = "1/100"
+# retries = "0/50"

@@ -1882,6 +1882,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "report test",
+            "init prints TOML; check FILE validates handoff (2 if incomplete); render FILE prints Markdown.",
+            false,
+            vec![],
+            vec![text("action", "init, check or render"), text_opt("file", "test report TOML")],
+        );
+        entry(
+            &mut all,
             "playbook",
             "Engineering method, one page each.",
             false,

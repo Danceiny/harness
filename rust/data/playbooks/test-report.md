@@ -10,6 +10,23 @@ report for everyone. Before replacing a reviewed round, freeze its build, result
 references and decisions in a dated snapshot. Link it from the new round. Compare against
 that named round. Flag changed scope and stale evidence before comparing counts.
 
+## Run the structured checks
+Use a new filename for each round. Keep an open draft separate from the reviewed report.
+
+```sh
+harness report test init > round-1.toml
+# Fill in the facts and check recipient access before setting reviewed to true.
+harness report test check round-1.toml
+harness report test render round-1.toml > draft.md
+```
+
+Both check and render return 2 for an incomplete handoff. Render still prints the open
+draft for early warning. Invalid TOML or unreadable input is an error. Zero means the
+report passed structural checks, **never permission to release**. A documented failure
+can pass. The tool checks link shape offline. Only the reviewer can confirm the target,
+access and content. Keep the signed review and snapshot with the quality item.
+For later rounds fill in previous and changes. The tool reads only the named file.
+
 ## Decide in three steps
 1. Count each planned case once on this build. PASS meets the expectation, FAIL contradicts
    it, BLOCKED names an obstacle, NOT RUN awaits execution, N/A cites an agreed exclusion.

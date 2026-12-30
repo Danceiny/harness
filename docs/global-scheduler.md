@@ -1,5 +1,7 @@
 # Global scheduling
 
+[简体中文](global-scheduler.zh-CN.md)
+
 Run `harness schedule --passes 12 --slots 2` to preview the current engineer's projects. The JSON gives ready and waiting tasks, dependency and harm sources, occupied workspaces, available capacity and selected IDs. Preview starts no workers. Without a pass budget it lists readiness only.
 
 Use `harness schedule --once --passes 12 --slots 2` for one batch. Use `harness schedule --watch --passes 12 --slots 2 --interval 15` for a foreground loop. Neither installs a service. From another terminal, `harness schedule --stop` stops admission and leaves existing drives to finish. Starting another explicit run clears the stop indicator. Ordinary commands work independently.

@@ -5,7 +5,7 @@ bin="$(pwd)/target/debug/harness"
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 export HOME="$scratch" HARNESS_HOME="$scratch/home" HARNESS_RESOURCE_PRESSURE_FILE="$scratch/pressure"
-unset HARNESS_ENGINEER HARNESS_SESSION HARNESS_DRIVEN HARNESS_DELEGATED HARNESS_SCHEDULED
+unset HARNESS_ROUND HARNESS_ENGINEER HARNESS_SESSION HARNESS_DRIVEN HARNESS_DELEGATED HARNESS_SCHEDULED
 echo '{"level":"ok"}' > "$scratch/pressure"
 cd "$scratch"
 "$bin" setup --name Test --role tester >/dev/null
@@ -51,7 +51,7 @@ for level in L1 L2; do
 set -eu
 echo "${PWD##*/}" >> "$HOME/order-$LEVEL"
 if [ "${PWD##*/}" = alpha ] && mkdir "$HOME/first-$LEVEL" 2>/dev/null; then
-  for tick in $(seq 1 100); do
+  for tick in $(seq 1 900); do
     if test -s "$HARNESS_YIELD_REQUEST"; then
       if test "$LEVEL" = L2; then cp "$HARNESS_YIELD_REQUEST" "$HARNESS_YIELD_ACK"; fi
       exit 0
@@ -64,14 +64,19 @@ RUNNER
   "$bin" schedule --watch --passes 30 --slots 1 --interval 1 > "$scratch/log-$level" &
   pid=$!
   trap '"$bin" schedule --stop >/dev/null; wait "$pid" || true; cat "$scratch/log-$level"; rm -rf "$scratch"' EXIT
-  for tick in $(seq 1 100); do test ! -d "$scratch/first-$level" || break; sleep 0.2; done
+  for tick in $(seq 1 900); do test ! -d "$scratch/first-$level" || break; sleep 0.2; done
   test -d "$scratch/first-$level"
   cd "$scratch/beta"
   "$bin" task new "urgent-$level" --goal "local" --due 1h --dod checked --no-focus --harm now --why-urgent "blocked fixture" >/dev/null
-  for tick in $(seq 1 150); do
-    if test "$(wc -l < "$scratch/order-$level")" -ge 6; then break; fi
+  for tick in $(seq 1 1500); do
+    if test "$(wc -l < "$scratch/order-$level")" -ge 6 &&
+       grep -q '"workers": {}' "$HARNESS_HOME/engineers/default/schedule/ledger.json"; then
+      break
+    fi
+    kill -0 "$pid"
     sleep 0.2
   done
+  grep -q '"workers": {}' "$HARNESS_HOME/engineers/default/schedule/ledger.json"
   "$bin" schedule --stop >/dev/null
   wait "$pid"
   trap 'rm -rf "$scratch"' EXIT

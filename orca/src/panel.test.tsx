@@ -49,3 +49,21 @@ test('the independent workbench CLI requires its own local install confirmation'
   assert.deepEqual(actions,['workbench'])
   await view.unmount()
 })
+
+test('one click updates only the plugin, with no workspace or terminal', async () => {
+  const actions: string[] = []
+  const host = mockHost({requests:{
+    'harness.update': ({action}) => {
+      actions.push(action)
+      return {message:'Reopen Harness Tools.', automatic:true}
+    }
+  }})
+  const view = await mount(panel,{host})
+  await view.press({text:'Check for updates'})
+  await view.press({text:'Update plugin'})
+  assert.deepEqual(actions,['check','update'])
+  assert.ok(view.find({text:'Reopen Harness Tools.'}))
+  assert.deepEqual(view.errors,[])
+  assert.deepEqual(view.refusals,[])
+  await view.unmount()
+})

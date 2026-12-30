@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Mac Desktop can install a signed update on quit or restart immediately from the menu bar.** The Orca plugin can update independently from Harness Tools or when Orca restarts. <!-- desktop feature desktop-signed-updates -->
 - PR comparisons now show behavior by scenario. Measurements can put units beside values (120s to 45s). Keep behavior first when both appear.
 - **The ChatGPT plugin and its MCP server now report the CLI release version.** Both installation guides link to the current release. <!-- cli fix chatgpt-plugin-version -->
 - **Test RSI build reuse with the same Cargo environment for both builds (#439).** Host compiler flags and user configuration no longer cause a spurious rebuild in the test. <!-- test rsi-warm-environment -->

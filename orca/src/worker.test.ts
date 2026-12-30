@@ -70,3 +70,14 @@ test('a focus failure never launches the command twice', async () => {
   assert.ok(commands.brief.includes('harness brief --resume'))
   await worker.deactivate()
 })
+
+test('a dev worker cannot update an installed copy or accept commands from other panels', async () => {
+  const worker = await mountWorker(main)
+  let refused = false
+  try { await worker.request('harness.update',{action:'update'},{panel:'harness'}) }
+  catch { refused = true }
+  assert.ok(refused)
+  const result = await worker.request('harness.update',{action:'update'},{panel:'harness-tools'})
+  assert.ok(result.message.includes('Settings'))
+  await worker.deactivate()
+})

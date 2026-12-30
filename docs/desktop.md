@@ -18,6 +18,16 @@ In Orca, open the same workbench in the [sidebar](../orca/README.md).
 
 After closing the window, reopen it from the Dock or menu bar. Moving the app to the Trash leaves your tasks intact.
 
+### Update from the menu bar
+
+Desktop v0.0.1 requires one more manual installation when the first [update-enabled DMG](../apps/desktop/UPDATE.md) ships. Builds without the release public key show **Updates unavailable in this build**.
+
+The app checks on launch and every six hours. Choose **Check for Updates** in the Harness menu bar item to check sooner. After signature verification, choose **Update and Restart Now** or quit normally to install. Closing the window leaves the app running. Restarting interrupts phone connections briefly. The bundled CLI updates with the app. Separate installations stay unchanged.
+
+Clear **Automatically Update on Quit** to stop background checks and installation on exit. You can still check and restart manually. This choice survives reinstalling the app.
+
+If a download or signature check fails, choose **Retry**. Quitting mid-download leaves the current app in place. If installation fails, reopen the app to try again and check that you can write to its parent folder.
+
 ### What if macOS cannot verify the developer on first launch?
 
 This build uses an ad hoc signature and has no Apple notarization. If macOS cannot verify the developer or check Harness for malware, proceed only if you trust the download above and know the app has not been altered.

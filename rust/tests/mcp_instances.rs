@@ -206,6 +206,21 @@ while :; do sleep 600; done
         let pid = child.id();
         self.clients.borrow_mut().push(dir.clone());
         self.until("client ready", || dir.join("ready.txt").exists());
+        // For a relayed client, wait until `harness mcp relay` has exec'd the server: until then
+        // the child's command line is harness itself and is deliberately not reported as a server.
+        let child_pid: u32 = std::fs::read_to_string(dir.join("child.pid"))
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        self.until("the client child is the stand-in, not the relay", || {
+            let out = self
+                .command("ps", &["-o", "command=", "-p", &child_pid.to_string()])
+                .output()
+                .expect("ps runs");
+            let line = String::from_utf8_lossy(&out.stdout).into_owned();
+            !line.is_empty() && !line.contains(" relay ")
+        });
         Client { dir, child, pid }
     }
 }

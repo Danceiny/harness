@@ -7,6 +7,21 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The Linux half of `scripts/release-local.sh` can build under a base directory other than `/tmp`, and both musl binaries were built and verified for real inside a memory-capped scope.** <!-- cli feature release-local-remote-dir -->
+  `--linux-dir <dir>` (or `RELEASE_LOCAL_REMOTE_DIR`, default `/tmp`) is where the host creates its
+  `release-local.XXXXXX` work directory, for hosts whose infection scans flag executables run from
+  `/tmp` or whose `/tmp` is not writable; the base is created if missing and left in place, only the
+  `release-local.*` directory under it is removed on exit, and paths with spaces are quoted. Both
+  musl binaries (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) were built by
+  `scripts/release-local-remote.sh` from main 0.2.19 on an Ubuntu 24.04 x86_64 host (4 CPUs) with the
+  default two cargo jobs inside a `systemd-run` scope capped at 6 GB (`MemoryMax=6000M`,
+  `MemorySwapMax=4G`): x86_64 took 29m 29s and aarch64 31m 42s (62 minutes together), the cgroup
+  peaked at 4.14 GB (3.85 GiB) with no OOM, the x86_64 binary's version output was "harness 0.2.19", and
+  `readelf -h` reports X86-64 and AArch64 for the two. The remote script now refuses to start when
+  `MemAvailable` is below 4 GB plus 1 GB per cargo job: one rustc reached 3.2 GB and was
+  OOM-killed on a host whose swap was full, and 4.33 GB inside a 4.3 GB cgroup cap before the final
+  crate finished. Build on a spare host, not a production one, and cap the build with a cgroup
+  (`MemoryMax`) on a shared host.
 - **Before / After measurements are a table now.** <!-- cli feature before-after-table -->
   `harness report --pr` prints the numbers in a table, one metric a row, so that the two number columns are
   read against each other at a glance; what a reader needs beside them — how to repeat the measurement, what

@@ -5,6 +5,12 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`scripts/release-local.sh` 的 Linux 部分可以不用 `/tmp` 做基目录，并且两个 musl 二进制已在有内存上限的 scope 里真实构建并校验。** <!-- cli feature release-local-remote-dir -->
+  `--linux-dir <dir>`（或 `RELEASE_LOCAL_REMOTE_DIR`，默认 `/tmp`）指定主机上 `release-local.XXXXXX` 工作目录建在哪里，适合感染扫描会把 `/tmp` 里的可执行文件当成感染、或 `/tmp` 不可写的主机；基目录不存在时会创建并保留，结束时只删除它下面的
+  `release-local.*` 目录，带空格的路径会被正确引用。两个 musl 二进制（`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-musl`）已由
+  `scripts/release-local-remote.sh` 从 main 0.2.19 在一台 Ubuntu 24.04 x86_64 主机（4 核）上以默认的两个 cargo 任务构建完成，构建跑在 `systemd-run` 的 scope 里（`MemoryMax=6000M`、`MemorySwapMax=4G`）：x86_64 用时 29 分 29 秒，aarch64 用时 31 分 42 秒（合计 62 分钟），cgroup 峰值 4.14 GB（3.85 GiB）且没有 OOM，x86_64 二进制的 version 输出为 "harness 0.2.19"，
+  `readelf -h` 对两个二进制分别报告 X86-64 和 AArch64。远端脚本现在会在 `MemAvailable` 低于 4 GB 加每个 cargo 任务 1 GB 时拒绝开始：
+  单个 rustc 曾用掉 3.2 GB 并在 swap 已满的主机上被 OOM 杀掉，也在最后一个 crate 完成前于 4.3 GB 的 cgroup 上限里用到 4.33 GB。请用空闲主机构建，不要用生产主机；共享主机上给构建加 cgroup 上限（`MemoryMax`）。
 - **Before / After 实测改用表格展示。**
   `harness report --pr` 把数字印成表格，一行一个指标，两列数字可以一眼对比；读者需要的其余信息——怎么复测、
   凭什么可信、适用范围到哪——写在表格下方。`harness report lint --pr body.md` 认表格，检查与它取代的旧清单

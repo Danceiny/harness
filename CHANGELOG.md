@@ -22,6 +22,11 @@ All notable changes to this project are recorded here. The format follows
   OOM-killed on a host whose swap was full, and 4.33 GB inside a 4.3 GB cgroup cap before the final
   crate finished. Build on a spare host, not a production one, and cap the build with a cgroup
   (`MemoryMax`) on a shared host.
+- **Only the registered `desktop` channel can move a task's acceptance from the app (Refs [#552](https://github.com/Danceiny/harness/issues/552)).** <!-- desktop fix accept-desktop-channel -->
+  Another registered channel such as `phone` or a chat bridge is refused with exit 4 and told to run
+  `harness auth channel desktop`. The checklist names that command while the channel is missing, the phone
+  reads the checklist without the revision or per-item write actions, and a refusal on a closed task, a
+  wrong folder or a changed tree asks the user to refresh.
 - **`harness task new` and `harness task edit` say when the 200-character cap cuts a reason (#460).** <!-- cli fix reason-cut-notice -->
   `--why-important` and `--why-urgent` are kept to 200 characters by `util::one_line`, which takes the **end**, so a
   long reason loses the clause it ends with — the one naming what the work unblocks. The stored `task.json` was and is
@@ -41,6 +46,7 @@ All notable changes to this project are recorded here. The format follows
   because no case ran, and the reason says which counts mean something rather than leaving a reader to divide
   them out. Where the files cannot be read, nothing is claimed about any id. The scratch root is settled once
   for the whole run as well, the probe included, so neither a probe nor a sweep of `/tmp` sits on a per-world path.
+- **The frontend experiment now reruns paired arms in a seeded interleaved order with memory, disk and failure accounting (Refs #534).** `experiments/layerfs-frontend/paired.py` alternates the first arm of every pair across rounds, shuffles pairs per round from `--seed`, samples host pressure every 0.5 s and the round's process-tree RSS every 1.0 s (baseline to peak, shared pages double-counted), records per-tree logical and allocated sizes plus whole-filesystem free-space change with shared-host attribution marked unknown, and classifies each arm as import failure, timeout, artifact error or other. `paired_report.py` emits only allowlisted fields and proves both orders ran; a median appears only at five successful samples or more. A 2026-12-30 run (seed 5334, 2 rounds x 3 pairs, Mac and Linux, all 12 arm runs ok per host) is recorded in `mac-paired.json` and `linux-paired.json`; no speedup, percentile or saving is claimed.
 
 - **CONTRIBUTING no longer tells the tagger to fold entries into the dated section.** <!-- docs fix contributing-fold-guidance -->
   #440 had added a rule to fold work that lands between the release commit and the tag into the dated

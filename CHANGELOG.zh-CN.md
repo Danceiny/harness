@@ -11,6 +11,10 @@
   `scripts/release-local-remote.sh` 从 main 0.2.19 在一台 Ubuntu 24.04 x86_64 主机（4 核）上以默认的两个 cargo 任务构建完成，构建跑在 `systemd-run` 的 scope 里（`MemoryMax=6000M`、`MemorySwapMax=4G`）：x86_64 用时 29 分 29 秒，aarch64 用时 31 分 42 秒（合计 62 分钟），cgroup 峰值 4.14 GB（3.85 GiB）且没有 OOM，x86_64 二进制的 version 输出为 "harness 0.2.19"，
   `readelf -h` 对两个二进制分别报告 X86-64 和 AArch64。远端脚本现在会在 `MemAvailable` 低于 4 GB 加每个 cargo 任务 1 GB 时拒绝开始：
   单个 rustc 曾用掉 3.2 GB 并在 swap 已满的主机上被 OOM 杀掉，也在最后一个 crate 完成前于 4.3 GB 的 cgroup 上限里用到 4.33 GB。请用空闲主机构建，不要用生产主机；共享主机上给构建加 cgroup 上限（`MemoryMax`）。
+- **只有已登记的 `desktop` 通道才能从 app 推进任务验收（Refs [#552](https://github.com/Danceiny/harness/issues/552)）。** <!-- desktop fix accept-desktop-channel -->
+  登记了 `phone` 或聊天桥等其他通道也会被拒绝（退出码 4），并提示运行 `harness auth channel desktop`。
+  未登记时验收清单会直接给出这条命令；手机端只读查看验收清单，拿不到 revision 和逐项写操作；任务已关闭、
+  目录不符或任务/代码在展示后变化时，拒绝并要求刷新重看。
 - **`harness task new` 和 `harness task edit` 在被 200 字符上限截断理由时会说明（#460）。**
   `--why-important` 和 `--why-urgent` 由 `util::one_line` 保留 200 字符，截的是**末尾**，于是一条长理由会丢掉结尾的那个从句——写明这项工作为谁解开阻塞的那句。原先和现在存进 `task.json` 的都是截断后的文本，而命令只报告一次平常的成功。现在被截断时，命令会点名标志、原长、保留了多少，以及 harness 从末尾丢了多少字符，并提示完整内容可以写进 `--goal`。未超限（正好 200 字符也算）不提示。上限没有改动，存储的字符串保持原样，也不新增字段，旧记录照常加载和往返。
 - **`HARNESS_GOLDEN_JOBS` 直接指定并发数，8 的上限只对另外两个来源生效（Refs #14）。**
@@ -23,6 +27,7 @@
   语料里没有的记为「未知」，并在理由里点名是哪些。这条路径上 `total` 和 `same` 保持为零，因为没有任何用例
   运行过，理由会说明哪些计数有意义，而不是留给读者自己去除。文件读不出来时，对任何 id 都不下断言。
   临时根现在也是整轮运行只定一次，探测也包括在内，所以探测和清扫 `/tmp` 都不再落在每个 world 的路径上。
+- **前端实验现在按随机种子的交错顺序配对复测，并补齐内存、磁盘与失败分类计量（Refs #534）。** `experiments/layerfs-frontend/paired.py` 让每一对的首个 arm 逐轮交替，按 `--seed` 打乱各对轮次顺序；每 0.5 秒采样主机压力、每 1.0 秒采样本轮进程树 RSS（基线到峰值，共享页重复计数），分列每棵树逻辑与分配大小和整机剩余空间变化（共享主机归因标未知），并把每个 arm 归为导入失败、超时、产物错误或其他。`paired_report.py` 只输出允许列表字段并证明两种顺序都跑过；中位数只在成功样本达到 5 个时出现。2026-12-30 的一次复测（种子 5334，2 轮 × 3 对，Mac 与 Linux，每台主机 12 个 arm 全部 ok）记录在 `mac-paired.json` 与 `linux-paired.json`；不声称加速、分位数或节省量。
 
 - **CONTRIBUTING 不再叫打标签的人把条目折进带日期的小节。** <!-- docs fix contributing-fold-guidance -->
   #440 曾加入一条规则：发版提交与打标签之间合入的工作要折进带日期的小节，日期按打标签时刻重定，并在

@@ -1992,6 +1992,17 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     for (key, got) in &meta.under_test {
         say(&format!("on: {}", got.describe(key)));
     }
+    // The inner commands a run carried inside it (#458): what a reader needs when two records
+    // differ only here, such as `cargo test -q` against `cargo test`. Absent from records made
+    // before there were any, so older records print as they did.
+    for (index, words) in meta.argv.iter().enumerate() {
+        let label = if meta.argv.len() == 1 {
+            "argv".to_string()
+        } else {
+            format!("argv[{}]", index + 1)
+        };
+        say(&format!("{label}: {}", evidence::argv_text(words)));
+    }
     if let Some(record) = &meta.testbed {
         say(&format!("environment: {}", record.spec));
         if !record.provider.is_empty() {
@@ -5991,6 +6002,48 @@ mod command_tests {
         );
         let full = sandbox.ok("evidence show", &["evidence", "show", &evidence_id, "--log"]);
         assert!(full.out.contains("\n17\n"), "{}", full.out);
+    }
+
+    /// #458: `evidence show` prints the inner argv a record carries, so two runs that differ only
+    /// there can be told apart by the reader — and a record with none prints no such line.
+    #[test]
+    fn evidence_show_prints_the_inner_argv_and_omits_it_when_the_record_has_none() {
+        let mut sandbox = Sandbox::new("gates-ev-argv-");
+        let script = sandbox.tree.path().join("red-then-green.sh");
+        fs::write(&script, "#!/bin/sh\necho -q inner-flag\n").unwrap();
+        let printed = sandbox.ok(
+            "prove",
+            &["prove", "--", "sh", script.to_str().unwrap()],
+        );
+        let evidence_id = run_id(&printed.out);
+        let shown = sandbox.ok("evidence show", &["evidence", "show", &evidence_id]);
+        assert!(
+            shown.out.lines().any(|line| line == "argv: echo -q inner-flag"),
+            "the inner argv is printed as its words: {}",
+            shown.out
+        );
+        let as_json = sandbox.ok("evidence show", &["evidence", "show", &evidence_id, "--json"]);
+        let record: Value = serde_json::from_str(&as_json.out).unwrap();
+        assert_eq!(
+            record["evidence"]["argv"],
+            json!([["echo", "-q", "inner-flag"]]),
+            "{}",
+            as_json.out
+        );
+
+        // A plain command carries nothing inside: no argv key in JSON, no argv line in text.
+        let plain = run_id(&sandbox.ok("prove", &["prove", "--", "echo", "hi"]).out);
+        let plain_shown = sandbox.ok("evidence show", &["evidence", "show", &plain]);
+        assert!(
+            !plain_shown.out.lines().any(|line| line.starts_with("argv")),
+            "{}",
+            plain_shown.out
+        );
+        let plain_json: Value = serde_json::from_str(
+            &sandbox.ok("evidence show", &["evidence", "show", &plain, "--json"]).out,
+        )
+        .unwrap();
+        assert!(plain_json["evidence"].get("argv").is_none(), "{}", plain_json);
     }
 
     #[test]

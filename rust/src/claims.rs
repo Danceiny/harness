@@ -370,6 +370,34 @@ fn silent_passed(passed: &[Evidence]) -> String {
     }
 }
 
+/// The inner argv of `run` that carries a flag which quiets a runner's per-test lines, when one does
+/// (#458). Common spellings only: `-q` (`cargo test -q`) and `--quiet` / `--silent`.
+fn quieter(run: &Evidence) -> Option<&Vec<String>> {
+    run.argv.iter().find(|argv| {
+        argv.iter()
+            .skip(1)
+            .any(|word| matches!(word.as_str(), "-q" | "--quiet" | "--silent"))
+    })
+}
+
+/// A hint when a passing run that showed none of the words ran with a quiet flag inside it: the
+/// flag can suppress the per-test lines a by-name quote matches. Advisory only — the quote is still
+/// not found and the check is not loosened.
+fn quiet_hint(passed: &[Evidence]) -> String {
+    passed
+        .iter()
+        .find_map(|run| {
+            quieter(run).map(|argv| {
+                format!(
+                    " {} ran `{}` inside it, and a quiet flag can suppress the per-test lines a by-name quote matches; run it without the quiet flag and quote the line.",
+                    run.id,
+                    util::one_line(&crate::evidence::argv_text(argv), 120)
+                )
+            })
+        })
+        .unwrap_or_default()
+}
+
 /// The evidence of an item no command decides, checked: it names a run of this task's repositories
 /// that passed, or the human's own message. An agent's word alone is not evidence, nor is a message
 /// that says no, or one the human has since changed the requirement after. `quote` is the words in
@@ -415,6 +443,7 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
         // The words can be in a run that was set aside, and then the run is why nothing read them:
         // say which side of that run has them, and why the run does not count. The quote is not what
         // is wrong (#435, #449).
+        let quiet = quiet_hint(&passed);
         if let Some((run, why, side)) = set_aside
             .iter()
             .find_map(|(run, why)| where_shows(run, &quote).map(|side| (run, why, side)))
@@ -422,7 +451,7 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
             crate::bail!(
                 "\u{201c}{quote}\u{201d} is in the {side} of {id}, and that run {why}, so what it printed is not \
                  read as evidence. The run is what is wrong here, not the quote \u{2014} a run that was set aside \
-                 supports nothing, whatever it printed.{silent} Cite a run that passed \
+                 supports nothing, whatever it printed.{silent}{quiet} Cite a run that passed \
                  (`harness prove -- <command>`), or the human's message that confirms it (M-\u{2026})",
                 id = run.id,
                 silent = silent_passed(&passed),
@@ -439,12 +468,12 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
             crate::bail!(
                 "{why}. A run that was set aside supports nothing, whatever it printed; and \
                  \u{201c}{quote}\u{201d} matches none of what is cited here \u{2014} not a run that passed, not the \
-                 human's messages, not the command or output of a run that was set aside. Cite a run that passed \
+                 human's messages, not the command or output of a run that was set aside.{quiet} Cite a run that passed \
                  (`harness prove -- <command>`), or quote the words as they stand in the message, the command or \
                  its output"
             );
         }
-        crate::bail!("\u{201c}{quote}\u{201d} is in none of what is cited: quote the words as they stand in the message, the command or its output");
+        crate::bail!("\u{201c}{quote}\u{201d} is in none of what is cited: quote the words as they stand in the message, the command or its output.{quiet}");
     }
     let last_change = requirements::changes(task).pop();
     for message in &said {
@@ -1689,6 +1718,57 @@ mod tests {
             "{}",
             ghost[0]
         );
+    }
+
+    /// #458: a run of a script that ran `cargo test -q` inside it does not show the per-test lines
+    /// a by-name quote matches. The refusal now says so — naming the inner argv with the quiet flag
+    /// — and still refuses: the check is not loosened.
+    #[test]
+    fn a_quiet_inner_argv_is_named_when_the_quote_is_not_found_and_the_refusal_stands() {
+        let world = world("attestation-quiet-");
+        let script = world._home.dir.path().join("quiet-check.sh");
+        // A script outside the repository whose inner command carries a quiet flag: `-q` is in its
+        // argv, and the quote is printed nowhere.
+        std::fs::write(&script, "#!/bin/sh\necho -q quiet-marker\n").unwrap();
+        let quiet = probe(&world, &format!("sh {}", script.display()));
+        assert_eq!((quiet.exit_code, quiet.timed_out), (0, false));
+        assert!(
+            quiet.argv.iter().any(|argv| argv.iter().any(|word| word == "-q")),
+            "the inner argv is recorded: {:?}",
+            quiet.argv
+        );
+
+        let rests = |text: &str, quote: &str| {
+            attestation(text, quote, "the limit holds", &world.task, &world.project).map_err(|error| error.message)
+        };
+        let refused = rests(&quiet.id, "a_test_name_the_output_never_printed").unwrap_err();
+        assert!(refused.contains("is in none of what is cited"), "{refused}");
+        assert!(refused.contains(&quiet.id), "{refused}");
+        assert!(refused.contains("a quiet flag can suppress the per-test lines"), "{refused}");
+        assert!(refused.contains("-q"), "{refused}");
+        assert!(refused.contains("run it without the quiet flag"), "{refused}");
+
+        // The other leg: a quiet inner argv with the words really in its output still passes. The
+        // hint comes only when the words are missing.
+        std::fs::write(&script, "#!/bin/sh\necho -q the_limit_holds_at_60_a_minute\n").unwrap();
+        let printing = probe(&world, &format!("sh {}", script.display()));
+        assert!(rests(&printing.id, "the_limit_holds_at_60_a_minute").is_ok());
+        // And a run with no quiet flag that does not show the words gives no quiet hint.
+        let plain = prove(&world, "test -d .");
+        let missing = rests(&plain.id, "a_test_name_the_output_never_printed").unwrap_err();
+        assert!(!missing.contains("a quiet flag"), "{missing}");
+    }
+
+    /// `prove` with the command line as written (as an argv when it is one), so `sh <script>` is
+    /// recorded as a script call rather than as a single shell word.
+    fn probe(world: &World, line: &str) -> Evidence {
+        let parts: Vec<String> = line.split(' ').map(str::to_string).collect();
+        let spec = if parts.len() > 1 && !line.contains(['|', ';', '&', '(', ')', '`', '$']) {
+            CommandSpec::Args(parts)
+        } else {
+            CommandSpec::Shell(line.to_string())
+        };
+        evidence::run_recorded(&world.project, &spec, "", &world.task.id, None, &[], false, None).unwrap()
     }
 }
 

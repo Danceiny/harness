@@ -570,7 +570,14 @@ harness evidence show E-20260301-9d8892
 
 Each record holds the command, working directory, exit code, duration, the full output, the commit and
 branch, and any files named with `--artifact` or matched by the project's `[evidence] artifacts`
-declaration and written during the run. Records are kept for at least 100 days — the floor cannot be
+declaration and written during the run. It also holds the **inner argv** of any script, make target or
+package script the command ran (`meta.json`'s `argv`; `harness evidence show` prints it as `argv:` lines):
+the exact words each inner command ran with, the script read whether it lives inside the repository or
+outside it. Two runs of the same script on the same commit can differ only in that argv — `cargo test -q`
+against `cargo test`, say, where the quiet flag suppresses the per-test lines a by-name quote needs —
+and `argv` is the field that tells them apart; `harness upkeep` compares it too, so two such runs are not
+read as one check going both ways. A record with nothing inside (a plain command) stores no `argv` key,
+and an older record reads without it. Records are kept for at least 100 days — the floor cannot be
 configured away; a smaller number, including one written as 90, is raised to 100 and the file says so —
 and `harness gc` removes older ones. Session transcripts are kept alongside when the agent tool hands them over.
 The sessions from before harness come in with one command (→ [past sessions](sessions.md)).

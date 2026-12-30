@@ -18,6 +18,18 @@ All notable changes to this project are recorded here. The format follows
 - **Review local governance in the workbench.** See why tasks were grouped, undo a decision, inspect evidence <!-- desktop feature governance-workbench -->
   retention or deliberately move a historical request into the queue. Desktop and Orca use the same local records.
 
+- **Two runs that differed only in a script's inner argv are no longer sealed as one check going both ways.** <!-- evidence inner-argv-458 -->
+  `harness prove -- sh scratch/red-then-green.sh` recorded the outer command, commit and clean tree, and
+  nothing of what the script ran inside it — so a run with `cargo test -q` (which suppresses the per-test
+  lines a by-name quote needs) and one without looked identical, and `harness upkeep` reported them as one
+  check that passed and failed on the same commit. A record now carries `argv`: the exact word list of
+  every command its shell line, make target, package script or script runs, read whether the script lives
+  inside the repository or outside it. `harness evidence show` prints them as `argv:` / `argv[n]:` lines
+  and `--json` exposes the field; `upkeep` compares it, so runs differing only there are distinguishable.
+  A plain command stores no `argv` key, and an older record reads as before. A by-name quote that is not
+  found in a passing run whose inner argv has `-q` / `--quiet` / `--silent` now says that flag can hide
+  the per-test lines — and still refuses the quote; the check is not loosened. (#458)
+
 ## [0.2.19] - 2026-12-29
 - **A worktree made earlier in the same second as your last message is no longer taken for the session's.** <!-- cli fix worktree-same-second -->
   The time of that message was kept to the second, so a worktree made just before it, in that same second, read as

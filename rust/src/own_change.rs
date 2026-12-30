@@ -187,6 +187,52 @@ fn commits<'a>(
     Some((has, has_not))
 }
 
+/// #407: only a clean fast-forward from the remote default branch can excuse review.
+/// Keep every other gate conservative. Local merges, resets, another checkout's work,
+/// incomplete logs and multiple repositories all retain the usual verdict.
+pub(crate) fn only_pulled(task: &Task) -> Option<String> {
+    let repo = Path::new(&task.root);
+    if task.baselines.len() != 1 || !task.baselines[0].path.is_empty() || !task.moves.is_empty() {
+        return None;
+    }
+    let start = &task.baselines[0].head;
+    let head = util::git_head(repo);
+    if head.is_empty() || head == *start || start.is_empty() {
+        return None;
+    }
+    let logs = gitdir::of(repo).ok()??;
+    let moves = since_it_began(&logs.own.join("logs/HEAD"), task, start)?;
+    let mut steps = moves
+        .iter()
+        .filter(|one| one.from != one.to && !one.from.bytes().all(|b| b == b'0'));
+    let first = steps.next()?;
+    if first.from != *start || moves.last()?.to != head {
+        return None;
+    }
+    if !std::iter::once(first).chain(steps).all(|one| {
+        (one.why.starts_with("merge ") || one.why.starts_with("pull"))
+            && one.why.ends_with(": Fast-forward")
+    }) {
+        return None;
+    }
+    let configured = Project::new(repo).config().ok()?.project.base.clone();
+    let (main, parted) = util::git_default_branch(repo, &configured)?;
+    let reference = ask(repo, &["rev-parse", "--symbolic-full-name", &main])?;
+    if parted != head
+        || !reference.starts_with("refs/remotes/")
+        || !util::git_status(repo)?.is_empty()
+    {
+        return None;
+    }
+    let listed = ask(
+        repo,
+        &["rev-list", "--parents", &main, &format!("^{start}"), "--"],
+    )?;
+    let gained = Gained::read(&listed);
+    let (merged, pending) = commits(repo, task, [&main, start], &gained)?;
+    (merged.is_empty() && pending.is_empty() && tasks::repo_paths(repo) == [""]).then_some(main)
+}
+
 /// The pieces of what the task did, as far as the default branch has it. None when that cannot be told.
 fn own(
     repo: &Path,
@@ -804,6 +850,34 @@ when = ["mine*"]
         commit(&world.here, "mine-1");
         world.merge("renamed");
         assert_eq!(world.files(), ["mine-1"]);
+    }
+
+    #[test]
+    fn only_a_clean_remote_fast_forward_skips_review() {
+        let world = World::new("own-ff-only-");
+        let copy = world.home.dir.path().join("copy");
+        git(&world.main, &format!("clone -q . {}", copy.display()));
+        let mut task = begin(&copy);
+        commit(&world.main, "auth.rs");
+        git(&copy, "fetch -q origin");
+        git(&copy, "merge -q --ff-only origin/main");
+        let verdict = |task: &Task| {
+            tasks::evaluate(&copy, task, false)
+                .unwrap()
+                .into_iter()
+                .find(|item| item.id == "reviewed")
+                .expect("review verdict")
+        };
+        assert_eq!(verdict(&task).status, "skip");
+        let project = Project::new(&copy);
+        let err = crate::fundamentals::review(&mut task, &project, "read", "", true).unwrap_err();
+        assert!(err.message.contains("nothing of this task"), "{err:?}");
+        std::fs::write(copy.join("auth.rs"), "local edit").unwrap();
+        assert_eq!(verdict(&task).status, "fail");
+        git(&copy, "commit -q -a -m mine");
+        git(&world.main, "switch -q --detach");
+        git(&copy, "push -q origin main");
+        assert_eq!(verdict(&task).status, "fail");
     }
 
     /// The way it goes with a server: the default branch is what was fetched from there, and a pull brings

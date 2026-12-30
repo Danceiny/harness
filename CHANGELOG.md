@@ -24,6 +24,7 @@ All notable changes to this project are recorded here. The format follows
   default branch just before the merge, for each of its pull requests, the squashed ones included. Git's log of the
   checkout and the runs recorded for the task say which commits are its own. Where they do not, everything since the
   task began counts, as before.
+  When a clean checkout only fast-forwarded from the remote default branch, `reviewed` explains why it skips review (#407).
 - **Pending approvals of several repositories can be answered as one numbered list.** <!-- cli feature numbered-approval-list -->
   A trusted host reads `harness auth codex-list`: each pending request of every repository gets a number, its repository, its
   request id, the stored action and its own binding, plus the confirmation entries that are open for it and why a closed one

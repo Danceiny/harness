@@ -505,6 +505,10 @@ on the default branch itself, when nothing is known of its work, and when the lo
 task, or may have lost lines because the task is older than thirty days. While the checkout stands on commits that the
 default branch does not hold, its branch alone counts, and not what an earlier one brought in.
 
+For a task in one repository, `reviewed` skips review when a complete checkout log and recorded runs show
+only fast-forwards from the remote default branch and the working tree is clean. The skip explains why there
+is nothing to attest. Other gates still apply. A local commit, even one already pushed, keeps the usual checks.
+
 `[tools]` is how a team gets one discoverable entry point for its operations — deploys, migrations, log
 queries, test accounts — instead of a wiki page of shell snippets. Every run is recorded as evidence, and
 operations that cannot be undone go through authorization like anything else.

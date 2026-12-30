@@ -320,6 +320,9 @@ fn digest(task: &Task, changed: &[String]) -> String {
 /// Record that somebody other than the author read the change. `human`: this process is the human.
 pub fn review(task: &mut Task, project: &crate::paths::Project, evidence: &str, given: &str, human: bool) -> crate::util::Result<()> {
     let root = std::path::PathBuf::from(&task.root);
+    if let Some(main) = crate::own_change::only_pulled(task) {
+        crate::bail!("nothing of this task's own to review: only a fast-forward from {main}");
+    }
     let changed = crate::tasks::changed_files(&root, task)?.unwrap_or_default();
     let digest = digest(task, &changed);
     if given != digest {
@@ -559,6 +562,19 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
         let why = if unowned.is_empty() { because(known, task, changed, core, position, release.as_ref(), risky.as_ref()) } else { Some(unowned.join("; ")) };
         let split = if known.id == "parts" { crate::breakdown::verdict(task, others) } else { None };
         let Some(why) = why.or_else(|| split.as_ref().map(|_| String::new())) else { continue };
+        if known.id == "reviewed" && changed.is_some() {
+            if let Some(main) = crate::own_change::only_pulled(task) {
+                found.push(ItemResult {
+                    id: known.id.to_string(),
+                    text: known.text.to_string(),
+                    source: "generic".to_string(),
+                    status: "skip".to_string(),
+                    detail: format!("nothing of this task's own to review: only a fast-forward from {main}"),
+                    ..Default::default()
+                });
+                continue;
+            }
+        }
         let written = !known.section.is_empty() && handoff::section_excerpt(task, known.section).is_some();
         let related = |other: &&Task| other.related.contains(&task.id) && other.state != "cancelled";
         let (pass, detail) = match known.id {

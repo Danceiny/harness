@@ -5,6 +5,10 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **回答单个问题后，不再要求接手无关任务。** 明确要求推进队列时，仍会推荐当前可执行的工作。未来回访、仅规划和待核验事项单独列明。交接里的任务编号不再被当成 Git 提交。同轮复查认得消息已关联的同仓其他工作区任务，仍须在答复目录重新取证。每项等待决定的操作可以引用原任务各自的待批记录，不改变授权。
+
+- **工作台标明排队任务的下一步。** 可以看到何时复查、共用哪个执行入口，以及哪些事项需要先核验再派工。
+
 - **`scripts/release-local.sh` 的 Linux 部分可以不用 `/tmp` 做基目录，并且两个 musl 二进制已在有内存上限的 scope 里真实构建并校验。** <!-- cli feature release-local-remote-dir -->
   `--linux-dir <dir>`（或 `RELEASE_LOCAL_REMOTE_DIR`，默认 `/tmp`）指定主机上 `release-local.XXXXXX` 工作目录建在哪里，适合感染扫描会把 `/tmp` 里的可执行文件当成感染、或 `/tmp` 不可写的主机；基目录不存在时会创建并保留，结束时只删除它下面的
   `release-local.*` 目录，带空格的路径会被正确引用。两个 musl 二进制（`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-musl`）已由

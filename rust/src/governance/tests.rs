@@ -189,3 +189,184 @@ fn small_batches_resume_without_resubmitting_unchanged_work() {
     assert!(!enabled());
     assert_eq!(overview().unwrap()["stats"]["tasks"], 0);
 }
+
+fn decide_queue(id: &str, scope: &str, until: Option<util::Moment>) -> Value {
+    let mut r = proposal("queue", &[id]);
+    r["scope"] = json!(scope);
+    r["until"] = json!(until.map(util::iso));
+    review(&r).unwrap()
+}
+
+#[test]
+fn old_work_keeps_its_own_checks_and_only_the_remaining_action_is_offered() {
+    let _home = setup();
+    let now = util::now();
+    let later = now + chrono::Duration::days(3);
+    // An old design and a follow-up, a shipped UI, research, a real defect, three
+    // proposals, two implementation receipts, two watches and a custom follow-up.
+    let mut rows = vec![];
+    for n in 1..=13 {
+        let mut t = task(&format!("T-item-{n}"), "app");
+        t.deadline = Some(util::iso(later));
+        match n {
+            1 | 9 | 10 => t.dod[0].status = "attested".into(),
+            4 => t.goal = "Discussion only".into(),
+            7 | 8 => t.dod[0].text = "仅规划，不执行".into(),
+            11 | 12 => t.title = format!("Watch: signal {n}"),
+            _ => {}
+        }
+        tasks::save(&mut t).unwrap();
+        rows.push(t);
+    }
+    for n in [2, 3, 4, 6, 8] {
+        decide_queue(&format!("T-item-{n}"), "review", None);
+    }
+    decide_queue("T-item-13", "wait", Some(later));
+    let queue = Queue::load(now);
+    let scan =
+        scheduler::scan(&json!({"tasks":rows.iter().map(|t| &t.id).collect::<Vec<_>>() })).unwrap();
+    let board = crate::snapshot::board_view(true).unwrap();
+    assert_eq!(
+        overview().unwrap()["stats"]["queue"],
+        json!({"review":8,"plan":1,"execute":1,"wait":3})
+    );
+    let wanted = [
+        "review", "review", "review", "review", "execute", "review", "plan", "review", "review",
+        "review", "wait", "wait", "wait",
+    ];
+    for ((t, expected), scanned) in rows
+        .iter()
+        .zip(wanted)
+        .zip(scan["tasks"].as_array().unwrap())
+    {
+        let shown = board["open"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == t.id)
+            .unwrap();
+        assert_eq!(shown["queue_action"], expected, "{}", t.id);
+        assert_eq!(scanned["queue_action"], expected);
+        assert_eq!(queue.eligible(t, &rows), expected == "execute");
+        assert_eq!(tasks::load(&t.id).unwrap(), *t);
+        if expected == "wait" {
+            assert_eq!(shown["queue_until"], util::iso(later));
+            let due = Queue::load(later);
+            assert!(due.eligible(t, &rows));
+            let mut row = json!({});
+            due.annotate(t, &rows, &mut row);
+            assert_eq!(row["queue_action"], "observe");
+        }
+    }
+    assert!(claim("T-item-13").is_err());
+    assert!(claim("T-item-5").is_ok());
+}
+
+#[test]
+fn withdrawn_changed_or_incompatible_queue_decisions_cannot_grant_work() {
+    let _home = setup();
+    let t = task("T-item", "demo");
+    let action =
+        || scheduler::scan(&json!({"tasks":[t.id]})).unwrap()["tasks"][0]["queue_action"].clone();
+    let mut request = proposal("queue", &[&t.id]);
+    request["scope"] = json!("execute");
+    assert!(review(&request).is_err());
+    request["scope"] = json!("wait");
+    assert!(review(&request).is_err());
+    request["until"] = json!("garbage");
+    assert!(review(&request).is_err());
+    let op = decide_queue(&t.id, "plan", None);
+    assert_eq!(action(), "plan");
+    assert!(claim(&t.id).is_err());
+    crate::handoff::checkpoint(&t, "The original instruction changed").unwrap();
+    assert_eq!(action(), "confirm");
+    assert!(claim(&t.id).is_err());
+    undo(&op).unwrap();
+    assert_eq!(action(), "execute");
+    let claim_guard = claim(&t.id).unwrap();
+    request = proposal("queue", &[&t.id]);
+    request["scope"] = json!("confirm");
+    assert!(review(&request).is_err());
+    drop(claim_guard);
+    review(&request).unwrap();
+    assert_eq!(action(), "confirm");
+}
+
+#[test]
+fn a_watch_observes_the_later_of_its_original_and_reviewed_windows() {
+    let _home = setup();
+    let now = util::now();
+    for (id, original, reviewed) in [("T-earlier", 2, 1), ("T-later", 1, 2)] {
+        let mut t = task(id, "app");
+        t.title = "Watch: check feedback".into();
+        t.deadline = Some(util::iso(now + chrono::Duration::days(original)));
+        tasks::save(&mut t).unwrap();
+        decide_queue(id, "wait", Some(now + chrono::Duration::days(reviewed)));
+        let all = tasks::all_tasks().unwrap();
+        assert!(!Queue::load(now + chrono::Duration::days(1)).eligible(&t, &all));
+        assert!(Queue::load(now + chrono::Duration::days(2)).eligible(&t, &all));
+    }
+}
+
+#[test]
+fn manual_inspection_cannot_lift_a_watch_or_an_explicit_restriction() {
+    let _home = setup();
+    let later = util::now() + chrono::Duration::days(1);
+    for (id, action) in [
+        ("T-watch", "wait"),
+        ("T-plan", "plan"),
+        ("T-review", "review"),
+    ] {
+        let mut t = task(id, "app");
+        t.title = "Watch: revisit usage".into();
+        t.deadline = Some(util::iso(later));
+        tasks::save(&mut t).unwrap();
+        if action != "wait" {
+            decide_queue(id, action, None);
+            assert!(!Queue::load(later).eligible(&t, &tasks::all_tasks().unwrap()));
+        }
+        tasks::focus(&mut t, "").unwrap();
+        assert_eq!(t.state, "active");
+        assert!(claim(id).is_err());
+        let mut row = json!({});
+        Queue::load(util::now()).annotate(&t, &tasks::all_tasks().unwrap(), &mut row);
+        assert_eq!(row["queue_action"], action);
+    }
+}
+
+#[test]
+fn a_review_does_not_hide_the_executable_member_of_a_shared_action() {
+    let _home = setup();
+    let a = task("T-a", "app");
+    let b = task("T-b", "app");
+    let group = review(&proposal("merge", &[&a.id, &b.id])).unwrap();
+    let hold = decide_queue(&a.id, "review", None);
+    let info = overview().unwrap();
+    let shared = info["operations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|op| op["id"] == group["id"])
+        .unwrap();
+    assert_eq!(shared["leader"], b.id);
+    assert_eq!(info["stats"]["queue"], json!({"review":1,"execute":1}));
+    assert!(claim(&a.id).is_err());
+    assert!(claim(&b.id).is_ok());
+    undo(&hold).unwrap();
+    assert!(claim(&a.id).is_ok());
+    assert!(claim(&b.id).is_err());
+}
+
+#[test]
+fn a_queued_delegate_is_not_offered_to_a_second_session() {
+    let _home = setup();
+    let mut t = task("T-delegated", "app");
+    let all = tasks::all_tasks().unwrap();
+    let q = Queue::load(util::now());
+    let worker = claim(&t.id).unwrap();
+    assert!(!q.eligible(&t, &all));
+    assert!(tasks::focus(&mut t, "").is_err());
+    drop(worker);
+    assert!(q.eligible(&t, &all));
+    tasks::focus(&mut t, "").unwrap();
+}

@@ -200,6 +200,10 @@ def batch(root, base, n, backend, expected, wave=0):
             if backend == 'source':
                 prepare_call('install', lambda: parallel(n, lambda i: install(paths[i]/'frontend')))
         else:
+            # Worktrees share .git/config. Register once before sibling
+            # updates so concurrent --init calls cannot contend on its lock.
+            if not wave:
+                prepare_call('register', lambda: git(base, 'submodule', 'init', 'frontend'))
             parallel(n, checkout)
         ready = clock()
         print(backend, 'ready', flush=True)

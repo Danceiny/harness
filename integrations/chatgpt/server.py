@@ -7,6 +7,7 @@ import sys
 HOME = Path.home()
 CONFIG = HOME / ".config/harness-mcp/project"
 CLI = HOME / ".local/share/harness/bin/harness"
+VERSION = json.loads(Path(__file__).with_name("plugin.json").read_text(encoding="utf-8"))["version"]
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 READS = {
     "harness_resume": ("Read the focused task and its acceptance criteria.", ["task", "show", "--json"]),
@@ -94,7 +95,7 @@ def serve():
                     version = params.get("protocolVersion")
                     response["result"] = dict(protocolVersion=version if version in PROTOCOLS else PROTOCOLS[0],
                                               capabilities={"tools": {}},
-                                              serverInfo=dict(name="danceiny-harness", version="0.2.6"))
+                                              serverInfo=dict(name="danceiny-harness", version=VERSION))
                     initialized = True
                 elif method == "ping":
                     response["result"] = {}

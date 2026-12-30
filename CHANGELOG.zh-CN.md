@@ -5,6 +5,7 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **ChatGPT 插件与 MCP 服务器现在显示与 CLI 一致的版本号。** 中英文安装指南都指向最新发布版。
 - **RSI 构建复用测试在同一隔离环境中执行预编译和复验（#439）。** 宿主的编译参数和个人配置不会再让测试误判为重复构建。
 - **`harness rsi reverify` 复用仓库已有的构建，不再对 base 树冷编译一次（Refs [#439](https://github.com/Danceiny/harness/issues/439)）。**
   两个 RSI-012 pilot 把仓库的 `target/` 复制进临时目录，再用 `harness rsi reverify --target-dir` 指向这份副本；

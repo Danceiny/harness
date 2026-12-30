@@ -6,7 +6,7 @@
 
 ## 选择一个可信的本地仓库
 
-需要 macOS 或 Linux，PATH 中能找到 Python 3.9 或更高版本，并且默认位置已安装完整版 [Harness CLI](https://github.com/Danceiny/harness/releases/tag/v0.2.6)。插件不会下载或运行安装程序。
+需要 macOS 或 Linux，PATH 中能找到 Python 3.9 或更高版本，并且默认位置已安装完整版 [Harness CLI](https://github.com/Danceiny/harness/releases/latest)。插件不会下载或运行安装程序。
 进入要共享的仓库根目录，按需初始化 Harness，然后选定该仓库。
 
 ```sh

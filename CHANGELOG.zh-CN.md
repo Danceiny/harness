@@ -129,6 +129,12 @@
   那个提交算起。它不能用来绕过检查：只能换到同一个仓库的检出，不接受任何人填的提交；原来从哪里算起，整份留在任务记录里；可能属于它自己、
   却不再计入的文件和提交会被点名，并且要写理由（`--why`）。交接、`harness dod check` 和 `harness done` 都会显示换过。你所在的检出不是任务
   检查的地方时，`harness task focus`、`harness dod check` 和停止被拒时的提示现在都会说明（[怎么用](docs/concepts.zh-CN.md#任务)）。
+- **多个仓库的待批请求可以当作一份编号清单来答复。** <!-- cli feature numbered-approval-list -->
+  可信宿主用 `harness auth codex-list` 读出所有仓库的待决请求：每项有编号、仓库、请求编号、保存的动作和自己的绑定值，
+  以及当前可用的确认入口和关闭入口的原因。人选择的选项只由宿主用 `harness auth codex-reply-list` 提交；Agent 会话不能运行。
+  按清单编号回读会分别显示每项的状态（`pending`、`approved`、`used`、`expired`）、下一步，以及工具回报后的原动作结果。
+  动作已变、已过期或已答复的选项会被拒绝，过期、重排或重复的清单不会误批任何一项；聊天里没有清单编号的纯编号回复不绑定任何请求
+  （→ [跨仓库的编号清单](docs/authorization.zh-CN.md#跨仓库的编号清单561)）。
 
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **审计的 hold 没法靠重查解除。** `held(recheck)` 用日期、进程和 `util::now().timestamp_micros()`

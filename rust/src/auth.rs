@@ -1706,10 +1706,11 @@ const AUTHORITY_FILES: [&str; 8] = [
     "exchange.json",
 ];
 const AUTHORITY_DIRS: [&str; 6] = ["journal", "evidence", "contracts", "audit", "peers", "team"];
-const HUMAN_VERBS: [(&str, &str); 9] = [
+const HUMAN_VERBS: [(&str, &str); 10] = [
     ("auth", "approve"),
     ("auth", "channel"),
     ("auth", "codex-reply"),
+    ("auth", "codex-reply-list"),
     ("auth", "deny"),
     ("auth", "grant"),
     ("auth", "revoke"),
@@ -1825,7 +1826,7 @@ fn human_phrase() -> &'static FancyRegex {
     // Between words as typed, or as items of a list in some language, indented or not.
     static_regex(
         &SLOT,
-        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
+        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|codex-reply-list|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
     )
 }
 
@@ -2506,6 +2507,13 @@ fn normalise(state: &mut Value) -> Result<()> {
                 .unwrap_or(true),
             _ => true,
         });
+    }
+    // A list is kept as long as the requests it bound, and no longer. An answer naming a list that
+    // is gone finds nothing to be bound to, and is refused.
+    if let Some(lists) = state.get_mut("lists").and_then(Value::as_object_mut) {
+        lists.retain(|_, record| record.get("created").and_then(Value::as_str).and_then(|at| {
+            util::parse_iso(at).ok().map(|at| now - at <= keep)
+        }).unwrap_or(false));
     }
     Ok(())
 }
@@ -4053,6 +4061,11 @@ fn file_with(
                             {
                                 stored["state"] = Value::String("used".into());
                                 stored["used"] = Value::String(util::iso(util::now()));
+                                // The tool call this approval was spent on: its outcome, when the
+                                // tool reports one, is recorded on the same request.
+                                if !tool_use_id.is_empty() {
+                                    stored["used_by_tool"] = Value::String(tool_use_id.clone());
+                                }
                             }
                             spent = Some(request);
                             break;
@@ -5938,7 +5951,7 @@ pub fn vouched_for(channel: &str) -> String {
 }
 
 // Lines a human types in the chat to answer a request, e.g. ``approve R-20261217-ab12cd once``.
-const CHAT_WORDS: &str = r#"^[^\S\r\n]*(approve|approved|yes|ok|deny|denied|no|reject|批准|同意|可以|拒绝|不行|不同意)\s+(R-\d{8}-[0-9a-f]{6})"#;
+const CHAT_WORDS: &str = r#"^[^\S\r\n]*(approve|approved|yes|ok|deny|denied|no|reject|批准|同意|允许|可以|拒绝|不行|不同意)\s+(R-\d{8}-[0-9a-f]{6})"#;
 
 fn chat_word_regex() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
@@ -5980,7 +5993,7 @@ fn chat_modes() -> &'static HashMap<&'static str, &'static str> {
 fn chat_yes(word: &str) -> bool {
     matches!(
         word,
-        "approve" | "approved" | "yes" | "ok" | "批准" | "同意" | "可以"
+        "approve" | "approved" | "yes" | "ok" | "批准" | "同意" | "允许" | "可以"
     )
 }
 
@@ -6153,6 +6166,300 @@ pub fn beside_the_answer(text: &str) -> String {
     let head: String = line.chars().take(100).collect();
     let tail: String = line.chars().skip(length - 100).collect();
     format!("{head} … {tail}")
+}
+
+// --- an approval list: numbered options, each bound to one request --------------------------------
+
+/// The action an option of a list is bound to: the request's own words, and nothing else. It holds
+/// no live term of another repository's contract, so a list can bind what the card of one
+/// repository cannot read.
+fn list_action(request: &Value) -> Value {
+    let mut action = json!({
+        "id": text_field(request, "id"),
+        "project": text_field(request, "project"),
+        "checkout": text_field(request, "checkout"),
+        "scenario": text_field(request, "scenario"),
+        "scope": text_field(request, "scope"),
+        "what": text_field(request, "what"),
+        "command": text_field(request, "command"),
+        "fingerprint": text_field(request, "fingerprint"),
+        "created": text_field(request, "created"),
+        "origin": text_field(request, "origin"),
+    });
+    if red(request) {
+        action["level"] = json!(RED);
+        action["target"] = json!(target_of(request));
+    }
+    action
+}
+
+/// The pending requests of every repository as one numbered list, recorded so that an answer can
+/// be bound to what was shown (#561).
+///
+/// The list is its content: the same pending requests give the same list, and a request that
+/// joined or left makes another one. A list is written once and read as it was written, so
+/// nothing in it can be reordered behind the human's back.
+pub fn record_list() -> Result<Value> {
+    let mut waiting = requests(None, &[PENDING])?;
+    waiting.sort_by(|one, other| {
+        (
+            text_field(one, "project"),
+            text_field(one, "created"),
+            text_field(one, "id"),
+        )
+            .cmp(&(
+                text_field(other, "project"),
+                text_field(other, "created"),
+                text_field(other, "id"),
+            ))
+    });
+    let options: Vec<Value> = waiting
+        .iter()
+        .enumerate()
+        .map(|(at, request)| {
+            json!({
+                "number": at + 1,
+                "id": text_field(request, "id"),
+                "project": text_field(request, "project"),
+                "action": list_action(request),
+            })
+        })
+        .collect();
+    let binding = util::digest(&json!({"version": 1, "options": options}).to_string(), 64);
+    let id = format!("L-{}", &binding[..8]);
+    let options: Vec<Value> = options
+        .into_iter()
+        .map(|mut option| {
+            let own = util::digest(
+                &json!({"list": binding, "number": option["number"], "action": option["action"]})
+                    .to_string(),
+                64,
+            );
+            option["binding"] = json!(own);
+            option
+        })
+        .collect();
+    let record = json!({
+        "id": id, "binding": binding, "created": util::iso(util::now()), "options": options,
+    });
+    util::update_json(&paths::auth_state(), empty_state(), util::PRIVATE_MODE, |state| {
+        normalise(state)?;
+        if !state["lists"].is_object() {
+            state["lists"] = json!({});
+        }
+        match state["lists"].get(id.as_str()) {
+            // The same content, the same list: keep the one that was shown first.
+            Some(existing) if existing["binding"] == record["binding"] => {}
+            Some(_) => {
+                bail!("list {id} is taken by another list: read `harness auth codex-list` again")
+            }
+            None => {
+                state["lists"][id.as_str()] = record.clone();
+            }
+        }
+        Ok(())
+    })?;
+    list(&id)
+}
+
+/// A list as it was recorded: its options, their bindings and nothing else.
+pub fn list(list_id: &str) -> Result<Value> {
+    let mut state = read_state()?;
+    normalise(&mut state)?;
+    state
+        .get("lists")
+        .and_then(|lists| lists.get(list_id))
+        .cloned()
+        .ok_or_else(|| {
+            HarnessError::new(format!(
+                "no approval list {list_id}: read `harness auth codex-list` again"
+            ))
+        })
+}
+
+/// One option of a list, and the request it is bound to.
+pub fn list_item(list_id: &str, number: u64) -> Result<(Value, Value)> {
+    let record = list(list_id)?;
+    let option = record["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|option| option["number"].as_u64() == Some(number))
+        .cloned()
+        .ok_or_else(|| HarnessError::refused(format!("list {list_id} has no option {number}")))?;
+    let request = get_request(text_field(&option, "id"))?;
+    Ok((option, request))
+}
+
+/// The human's answer to one numbered option of a list, by the number the list gave it.
+///
+/// The option must still be what the list showed — the same action, still waiting — or the answer
+/// is refused; and a request that was answered already is never answered again, so an approval
+/// that was used cannot be replayed. The list binds an option to its own repository, so an answer
+/// travels with the list rather than with the repository the human happens to be in.
+pub(crate) fn answer_list_item(
+    list_id: &str,
+    number: u64,
+    binding: &str,
+    approve: bool,
+    via: &str,
+    named: &str,
+) -> Result<Outcome> {
+    let (option, request) = list_item(list_id, number)?;
+    let id = text_field(&option, "id");
+    if text_field(&option, "binding") != binding {
+        return Err(HarnessError::refused(
+            "untrusted Codex host or stale action binding",
+        ));
+    }
+    if list_action(&request) != option["action"] {
+        return Err(HarnessError::refused(format!(
+            "{id} is no longer what list {list_id} showed: read it again"
+        )));
+    }
+    // A contract change is confirmed against the checkout that filed it, reopened here: the
+    // list binds another repository's request, and the terms there may have moved since.
+    if request["origin"] == "contract" && request["state"] == PENDING {
+        let root = root_of_project_key(text_field(&option, "project")).ok_or_else(|| {
+            HarnessError::refused(format!(
+                "Cannot locate the checkout that filed {id}: confirm its contract there, or in a terminal"
+            ))
+        })?;
+        if crate::contract::decision_changes(&root, &request).is_none() {
+            return Err(HarnessError::refused(format!(
+                "Contract changed or no longer pending for {id}. Check the requesting checkout again"
+            )));
+        }
+    }
+    decide_checked(
+        id,
+        approve,
+        via,
+        true,
+        "",
+        false,
+        text_field(&option, "project"),
+        named,
+        Some(&request),
+    )
+}
+
+/// The checkout root of a project key (`id@place`): a registered project whose id and place
+/// digest match. Worktrees share the place, so any checkout of that repository will do.
+fn root_of_project_key(key: &str) -> Option<std::path::PathBuf> {
+    let (id, place) = key.split_once('@')?;
+    for entry in crate::projects::entries().ok()? {
+        if entry.id != id {
+            continue;
+        }
+        for root in &entry.roots {
+            let path = std::path::PathBuf::from(root);
+            if path.is_dir() && paths::place(&path) == place {
+                return Some(path);
+            }
+        }
+    }
+    None
+}
+
+/// One line that answers a numbered option but names no list: a number and a word. Nothing in it
+/// can be bound to a request, so it decides nothing.
+fn unbound_numbered_line() -> &'static FancyRegex {
+    static SLOT: OnceLock<FancyRegex> = OnceLock::new();
+    SLOT.get_or_init(|| {
+        FancyRegex::new(&format!(
+            r"^[^\S\r\n]*(\d{{1,3}})[^\S\r\n]*[.、)）]?[^\S\r\n]*(approve|approved|yes|ok|deny|denied|no|reject|批准|同意|允许|可以|拒绝|不行|不同意)[^\S\r\n]*[.。!！]?[^\S\r\n]*$"
+        ))
+        .expect("the unbound numbered answer pattern compiles")
+    })
+}
+
+/// Whether a line can hold an answer: short, and without a control character.
+fn answer_line(line: &str) -> bool {
+    line.chars().count() <= 400 && !line.chars().any(|c| c.is_control() && c != '\t')
+}
+
+/// Whether a message is numbered answers that name no list. Nothing in it can be bound to a
+/// request, so it decides nothing; the caller says so instead of staying silent.
+pub fn unbound_numbered_answers(text: &str) -> bool {
+    let pattern = unbound_numbered_line();
+    let mut lines = 0;
+    for line in text.split('\n') {
+        let line = line.trim_end_matches('\r');
+        if line.trim().is_empty() {
+            continue;
+        }
+        if !answer_line(line) {
+            return false;
+        }
+        match pattern.captures(line) {
+            Ok(Some(_)) => lines += 1,
+            _ => return false,
+        }
+    }
+    lines > 0
+}
+
+/// Record what became of the original action a spent approval allowed, on its own request. A
+/// result already recorded is never overwritten.
+pub fn record_result(request_id: &str, ok: bool) -> Result<bool> {
+    if request_id.is_empty() {
+        return Ok(false);
+    }
+    let mut recorded = false;
+    let request_id = request_id.to_string();
+    util::update_json(&paths::auth_state(), empty_state(), util::PRIVATE_MODE, |state| {
+        normalise(state)?;
+        if let Some(request) = state
+            .get_mut("requests")
+            .and_then(Value::as_object_mut)
+            .and_then(|requests| requests.get_mut(&request_id))
+        {
+            if request.get("result").is_none_or(Value::is_null) {
+                request["result"] = json!({"ok": ok, "at": util::iso(util::now())});
+                recorded = true;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(recorded)
+}
+
+/// Record what the retried action did, on the request whose approval it spent, once the tool
+/// reported its result. Only a used request that names this tool call is touched.
+pub fn note_action_result(tool_use_id: &str, ok: bool) -> Result<bool> {
+    if tool_use_id.is_empty() {
+        return Ok(false);
+    }
+    let state = read_state()?;
+    let ids: Vec<String> = state
+        .get("requests")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(_, request)| {
+            request.get("used_by_tool").and_then(Value::as_str) == Some(tool_use_id)
+                && request.get("result").is_none_or(Value::is_null)
+        })
+        .map(|(id, _)| id.clone())
+        .collect();
+    let mut recorded = false;
+    for id in ids {
+        recorded |= record_result(&id, ok)?;
+    }
+    Ok(recorded)
+}
+
+/// The result of the original action an approval was spent on: unobserved while the tool has not
+/// reported, or the observed success or failure.
+pub fn action_result(request: &Value) -> Value {
+    if request["state"] != "used" {
+        return Value::Null;
+    }
+    match request.get("result") {
+        Some(result) if result.is_object() => result.clone(),
+        _ => json!({"ok": null, "at": null}),
+    }
 }
 
 // --- the engineer's own policy file ------------------------------------------------------------
@@ -11232,4 +11539,171 @@ until = \"2026-12-25T02:00:00-05:00\"\nreason = \"West coast window\"\n";
         assert_eq!(check_in(&project, &repo, "gh pr merge 4").action, ALLOW, "02:00 in -05:00");
     }
 
+    #[test]
+    fn a_list_binds_numbered_options_to_the_actions_it_showed() {
+        // Two requests from two repositories, in the one list a trusted client reads. Each option
+        // names its repository, request and action; the list is its content, so reading it again
+        // gives the same numbers and bindings, and a reply names the list it answers.
+        let home = Home::new("auth-list-");
+        let (dir_a, repo_a) = repo_dir("auth-list-a-");
+        let (dir_b, repo_b) = repo_dir("auth-list-b-");
+        let project_a = project_with(&repo_a, "");
+        let project_b = project_with(&repo_b, "");
+        let (first, _) = file_request(
+            Some(&project_a), "owner-decision", "copy", "rename the button", "", "", "declared",
+            "", "", "", "", "",
+        )
+        .unwrap();
+        let (second, _) = file_request(
+            Some(&project_b), "owner-decision", "copy", "change the heading", "", "", "declared",
+            "", "", "", "", "",
+        )
+        .unwrap();
+        let record = record_list().unwrap();
+        let options = record["options"].as_array().unwrap();
+        assert_eq!(options.len(), 2, "{record}");
+        let id_a = first["id"].as_str().unwrap();
+        let id_b = second["id"].as_str().unwrap();
+        let numbered: Vec<(&str, &str)> = options
+            .iter()
+            .map(|option| (option["id"].as_str().unwrap(), option["project"].as_str().unwrap()))
+            .collect();
+        assert!(numbered.contains(&(id_a, project_key(Some(&project_a)).as_str())));
+        assert!(numbered.contains(&(id_b, project_key(Some(&project_b)).as_str())));
+        for option in options {
+            assert!(option["number"].as_u64().unwrap() >= 1);
+            assert_eq!(option["binding"].as_str().unwrap().len(), 64);
+            assert_eq!(option["action"]["project"], option["project"]);
+        }
+        // The same content is the same list, written once.
+        assert_eq!(record_list().unwrap()["binding"], record["binding"]);
+        assert_eq!(list(record["id"].as_str().unwrap()).unwrap()["binding"], record["binding"]);
+
+        // Option 1 approved, option 2 denied, each by the number its list gave it.
+        let (option_a, _) = options.iter().map(|o| (o.clone(), o["number"].as_u64().unwrap()))
+            .find(|(o, _)| o["id"] == id_a).unwrap();
+        let (option_b, _) = options.iter().map(|o| (o.clone(), o["number"].as_u64().unwrap()))
+            .find(|(o, _)| o["id"] == id_b).unwrap();
+        let list_id = record["id"].as_str().unwrap();
+        // A wrong binding decides nothing.
+        assert!(answer_list_item(list_id, option_a["number"].as_u64().unwrap(), "wrong-binding", true, "channel:codex", "").is_err());
+        let approved = answer_list_item(
+            list_id, option_a["number"].as_u64().unwrap(), option_a["binding"].as_str().unwrap(),
+            true, "channel:codex", "",
+        );
+        assert!(approved.is_ok(), "{:?}", approved.err());
+        let denied = answer_list_item(
+            list_id, option_b["number"].as_u64().unwrap(), option_b["binding"].as_str().unwrap(),
+            false, "channel:codex", "",
+        )
+        .unwrap();
+        assert_eq!(get_request(id_a).unwrap()["state"], "approved");
+        assert_eq!(get_request(id_b).unwrap()["state"], "denied");
+        assert_eq!(denied.request["state"], "denied");
+        // A second answer to a used or approved option is refused, never replayed.
+        assert!(answer_list_item(
+            list_id, option_a["number"].as_u64().unwrap(), option_a["binding"].as_str().unwrap(),
+            true, "channel:codex", "",
+        )
+        .is_err());
+        let _ = (dir_a, dir_b, home);
+    }
+
+    #[test]
+    fn a_list_answer_is_refused_when_the_action_moved_or_expired() {
+        let home = Home::new("auth-list-stale-");
+        let (dir, repo) = repo_dir("auth-list-stale-");
+        let project = project_with(&repo, "");
+        let (request, _) = file_request(
+            Some(&project), "owner-decision", "copy", "rename the button", "", "", "declared",
+            "", "", "", "", "",
+        )
+        .unwrap();
+        let id = request["id"].as_str().unwrap().to_string();
+        let record = record_list().unwrap();
+        let list_id = record["id"].as_str().unwrap().to_string();
+        let number = record["options"][0]["number"].as_u64().unwrap();
+        // The request's words changed after the list was shown: the stored action no longer matches.
+        let mut state = read_state().unwrap();
+        state["requests"][id.as_str()]["what"] = json!("deploy to production");
+        let path = paths::auth_state();
+        fs::write(&path, state.to_string()).unwrap();
+        let binding = record["options"][0]["binding"].as_str().unwrap().to_string();
+        let stale = answer_list_item(&list_id, number, &binding, true, "channel:codex", "");
+        assert!(stale.is_err(), "a changed action is refused: {:?}", stale.ok());
+        assert_eq!(get_request(&id).unwrap()["state"], "pending");
+        // Expiry: past the request TTL the option can no longer be answered.
+        let mut state = read_state().unwrap();
+        state["requests"][id.as_str()]["what"] = request["what"].clone();
+        fs::write(&path, state.to_string()).unwrap();
+        drop(home);
+        let mut home = Home::new("auth-list-expired-");
+        home.set_more("HARNESS_NOW", "2026-03-01T00:00:00Z");
+        let (expiry_dir, expiry_repo) = repo_dir("auth-list-expired-");
+        let expiry_project = project_with(&expiry_repo, "");
+        let (expiring, _) = file_request(
+            Some(&expiry_project), "owner-decision", "copy", "expire this one", "", "", "declared",
+            "", "", "", "", "",
+        )
+        .unwrap();
+        let expiring_id = expiring["id"].as_str().unwrap().to_string();
+        let record = record_list().unwrap();
+        let expiring_number = record["options"]
+            .as_array().unwrap().iter()
+            .find(|option| option["id"] == expiring_id.as_str())
+            .map(|option| option["number"].as_u64().unwrap())
+            .unwrap();
+        home.set_more("HARNESS_NOW", "2026-03-02T01:00:00Z");
+        let expiring_binding = record["options"]
+            .as_array().unwrap().iter()
+            .find(|option| option["id"] == expiring_id.as_str())
+            .map(|option| option["binding"].as_str().unwrap().to_string())
+            .unwrap();
+        let refused = answer_list_item(
+            record["id"].as_str().unwrap(), expiring_number, &expiring_binding, true,
+            "channel:codex", "",
+        );
+        assert!(refused.is_err(), "an expired option is refused: {:?}", refused.ok());
+        assert_eq!(get_request(&expiring_id).unwrap()["state"], "expired");
+        let _ = (dir, expiry_dir);
+    }
+
+    #[test]
+    fn an_approval_once_spent_records_the_action_result_and_is_never_replayed() {
+        let _home = Home::new("auth-result-");
+        let (dir, work) = work_dir("auth-result-");
+        let command = "git push --force origin main";
+        let decision = gate_cmd(&work, command, "tool-use-1");
+        let id = decision.request["id"].as_str().unwrap().to_string();
+        plan_if_needed(&id);
+        decide_checked(&id, true, "channel:codex", true, "", false, "", "main", Some(&get_request(&id).unwrap()))
+            .unwrap();
+        // The retried action runs: the approval is spent and names the tool call it was spent on.
+        let again = gate_cmd(&work, command, "tool-use-1");
+        assert_eq!(again.action, ALLOW);
+        let used = get_request(&id).unwrap();
+        assert_eq!(used["state"], "used");
+        assert_eq!(used["used_by_tool"], "tool-use-1");
+        assert_eq!(action_result(&used)["ok"], Value::Null, "unobserved until the tool reports");
+        assert!(note_action_result("tool-use-1", false).unwrap(), "the failure is recorded once");
+        let result = get_request(&id).unwrap();
+        assert_eq!(action_result(&result)["ok"], json!(false));
+        assert!(!note_action_result("tool-use-1", true).unwrap(), "a recorded result is never overwritten");
+        assert_eq!(get_request(&id).unwrap()["result"]["ok"], json!(false));
+        // A used approval authorizes nothing: a third run files a fresh request, never a replay.
+        let third = gate_cmd(&work, command, "tool-use-2");
+        assert_eq!(third.action, ASK);
+        assert_ne!(third.request["id"], id.as_str());
+        assert!(action_result(&third.request).is_null());
+        let _ = dir;
+    }
+
+    #[test]
+    fn numbered_replies_without_a_list_bind_nothing() {
+        assert!(unbound_numbered_answers("1. 允许\n2. 允许"));
+        assert!(unbound_numbered_answers("1) approve\n2) deny"));
+        assert!(!unbound_numbered_answers("approve R-20260301-a1b2c3 once"));
+        assert!(!unbound_numbered_answers("1. 允许\nand please review this file too"));
+        assert!(!unbound_numbered_answers("1. 允许\nL-12345678 2 拒绝"));
+    }
 }

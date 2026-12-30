@@ -189,6 +189,8 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness auth audit` | anyone | What ran without a question, by reason (`--task`, `--reason`, `--json`), where the project [keeps an audit](authorization.md#what-ran-without-a-question). `on`, `off` or `auto` switches it; less needs the human's message: `--from M-n` |
 | `harness auth approve` | human | Approve a request; a red line also takes its target: `<id> <target>`. `--shown <digest>` refuses if the request is not the one that was displayed. `--once` keeps it out of the count, `--always` makes it a standing grant now |
 | `harness auth deny` | human | Deny a request |
+| `harness auth codex-list` | anyone | Every pending request of every repository as one numbered list with each option's repository, request, action and binding, and the confirmation entries open per option; with a list id, read that list again and what each option became. Never records a decision (→ [a numbered list](authorization.md#a-numbered-list-across-repositories-561)) |
+| `harness auth codex-reply-list` | host | Registered Codex host only: record one bound, one-time choice of a numbered option (`--answer <number>=approve|deny --binding <digest>`, `--target` for a red line). An agent session cannot run it |
 | `harness auth grants` | anyone | Standing grants, and the counts towards new ones |
 | `harness auth grant` | human | Write a standing grant: `<scenario> --scope <label>` for everything under a rule's label, or `--like R-…` for exactly what a request asked; `--project`, `--all-projects`, `--expires` |
 | `harness auth revoke` | human | Revoke a standing grant |

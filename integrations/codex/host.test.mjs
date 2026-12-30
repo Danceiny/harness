@@ -325,3 +325,97 @@ test('a moved or disabled Codex prompt hook cannot be advertised as a chat fallb
   assert.match(read(3).chat.approve, /^approve R-.* once$/);
   assert.match(check(), /approve R-.* once/);
 });
+
+
+test('present_requests shows both repositories as one numbered form, each choice bound to its own option', async t => {
+  const binary = resolve(process.env.HARNESS_TEST_BINARY);
+  const dir = mkdtempSync(join(tmpdir(), 'harness-mcp-list-'));
+  t.after(() => { try { rmSync(dir, {recursive:true, force:true, maxRetries:10, retryDelay:100}); } catch {} });
+  const alpha = join(dir, 'alpha');
+  const beta = join(dir, 'beta');
+  const env = {HOME:dir, PATH:process.env.PATH, HARNESS_HOME:join(dir, 'fixture')};
+  function run(file, args, status = 0, cwd = alpha) {
+    const result = spawnSync(file, args, {cwd, env, encoding:'utf8'});
+    assert.equal(result.status, status, `${file} ${args.join(' ')} in ${cwd}\n${result.stderr}${result.stdout}`);
+    return result.stdout;
+  }
+  for (const [repo, id] of [[alpha,'alpha'],[beta,'beta']]) {
+    mkdirSync(repo);
+    run('git', ['init', '-q'], 0, repo);
+    if (id === 'alpha') run(binary, ['setup', '--name', 'Fixture', '--role', 'tester'], 0, repo);
+    run(binary, ['init', '--id', id, '--verify', 'true'], 0, repo);
+    writeFileSync(join(repo, 'app.txt'), 'hello\n');
+    run('git', ['add', '-A'], 0, repo);
+    run('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'adopt'], 0, repo);
+  }
+  appendFileSync(join(env.HARNESS_HOME, 'engineers/default/engineer.toml'), '\n[auth]\nchannels = ["codex"]\n');
+  // One declared request in alpha, one intercepted merge in beta.
+  const asked = run(binary, ['auth', 'request', 'owner-decision', '--what', 'Rename the button'], 3, alpha);
+  const askedId = asked.match(/R-\d{8}-[0-9a-f]{6}/)[0];
+  const merge = 'gh pr merge 9 --squash -R acme/shop';
+  const intercept = spawnSync(binary, ['hook', 'pre-tool', '--agent', 'codex'],
+    {cwd: beta, env, encoding:'utf8', input:JSON.stringify({session_id:'fixture', cwd:beta,
+      tool_name:'Bash', tool_input:{command:merge}, tool_use_id:'t-merge'})});
+  assert.equal(intercept.status, 2, intercept.stderr);
+  const mergeId = intercept.stderr.match(/R-\d{8}-[0-9a-f]{6}/)[0];
+  const client = new Client({name:'fixture',version:'1'}, {capabilities:{elicitation:{form:{}}}});
+  const forms = [];
+  let submit;
+  client.setRequestHandler(ElicitRequestSchema, async ({params}) => {
+    forms.push(params);
+    return submit(params);
+  });
+  await client.connect(new StdioClientTransport({command:process.execPath,
+    args:[fileURLToPath(new URL('./host.mjs', import.meta.url)), binary, alpha],
+    cwd: alpha, env:{...env, HARNESS_HUMAN_CHANNEL:'codex'}}));
+  try {
+    const present = () => client.callTool({name:'present_requests', arguments:{}});
+    // First form: every option has its own optional field; choose approve for the declared one.
+    let chosenKey = null;
+    let otherKey = null;
+    submit = ({requestedSchema}) => {
+      assert.ok(requestedSchema.required === undefined || requestedSchema.required.length === 0,
+        'every field is optional: leaving one empty leaves it pending');
+      const fields = Object.entries(requestedSchema.properties);
+      assert.equal(fields.length, 2, JSON.stringify(requestedSchema));
+      assert.ok(fields.every(([, field]) => field.type === 'string' && field.enum.length === 2 &&
+        field.enum[0].startsWith('Approve ') && field.enum[1].startsWith('Deny ')));
+      // The declared request is the one whose summary names alpha.
+      const picked = fields.find(([, field]) => field.title.includes('alpha'));
+      otherKey = fields.find(([, field]) => field !== picked)[0];
+      chosenKey = picked[0];
+      return {action:'accept', content:{[chosenKey]: picked[1].enum[0]}};
+    };
+    const first = await present();
+    assert.ok(!first.isError, first.content[0].text);
+    const receipt = JSON.parse(first.content[0].text);
+    assert.equal(receipt.options.length, 2);
+    const approved = receipt.options.find(o => o.state === 'approved');
+    const left = receipt.options.find(o => o.state === 'pending');
+    assert.equal(approved.id, askedId);
+    assert.equal(approved.via, 'channel:codex');
+    assert.equal(approved.once, true);
+    assert.equal(left.id, mergeId);
+    assert.deepEqual(receipt.unhandled, [{number:left.number, id:left.id}]);
+    // Only the option left out went unsubmitted: the other was written once, with its own binding.
+    const shown = receipt.options.find(o => o.number === left.number);
+    assert.ok(shown.entries[0].approve.includes('codex-reply-list'));
+    // Second form offers only the still-pending option; the human declines it.
+    submit = ({requestedSchema}) => {
+      assert.equal(Object.keys(requestedSchema.properties).length, 1, 'a decided option is not offered again');
+      return {action:'decline'};
+    };
+    const second = JSON.parse((await present()).content[0].text);
+    assert.equal(second.options.find(o => o.id === left.id).state, 'pending');
+    // Look back by the list's id: the approved item names its next step, the other one waits.
+    const read = JSON.parse(run(binary, ['auth', 'codex-list', receipt.list], 3, alpha));
+    assert.equal(read.options.find(o => o.id === approved.id).state, 'approved');
+    assert.equal(read.options.find(o => o.id === left.id).state, 'pending');
+    // A form accept that checks nothing sends nothing.
+    submit = () => ({action:'accept', content:{}});
+    const third = JSON.parse((await present()).content[0].text);
+    assert.equal(third.options.find(o => o.id === left.id).state, 'pending');
+    assert.equal(forms.length, 3);
+    void otherKey;
+  } finally { await client.close(); }
+});

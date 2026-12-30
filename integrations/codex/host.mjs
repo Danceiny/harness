@@ -7,13 +7,18 @@ import { codexApprovalHost } from './approval.mjs';
 
 const [binary, cwd] = process.argv.slice(2);
 const server = new McpServer({name:'harness-approval', version:'1.0.0'});
+// A red line is approved in its single card, where its target is typed. A list form leaves it
+// pending: its reason names that card and the terminal.
+const capability = () => {
+  const found = server.server.getClientCapabilities()?.elicitation;
+  if (!found || (!found.form && Object.keys(found).length)) {
+    throw Error('Client does not support inline form elicitation');
+  }
+};
 const decide = codexApprovalHost({
   binary, cwd,
   async present({text, buttons, target}) {
-    const capability = server.server.getClientCapabilities()?.elicitation;
-    if (!capability || (!capability.form && Object.keys(capability).length)) {
-      throw Error('Client does not support inline form elicitation');
-    }
+    capability();
     const response = await server.server.elicitInput({
       mode:'form',
       message:'Approve this operation once? Decline denies it. Cancel leaves it pending.\n' + text,
@@ -32,7 +37,33 @@ const decide = codexApprovalHost({
       return buttons[0];
     }
     return null;
-  }
+  },
+  // One form for the whole list: every option the host may present gets its own
+  // optional choice. Leaving an option empty leaves it pending; an accept with
+  // nothing chosen submits nothing.
+  async presentList({text, options}) {
+    capability();
+    const choosable = options.filter(option => option.level !== 'red');
+    if (!choosable.length) return null;
+    const properties = {};
+    for (const option of choosable) {
+      properties[`option_${option.number}`] = {type:'string', title:option.label,
+        enum:[option.approve.label, option.deny.label]};
+    }
+    const response = await server.server.elicitInput({
+      mode:'form',
+      message:'Decide for each numbered option, one at a time. An option left empty stays pending.\n' + text,
+      requestedSchema:{type:'object', properties},
+    });
+    if (response.action !== 'accept') return null;
+    const answers = [];
+    for (const option of choosable) {
+      const value = response.content?.[`option_${option.number}`];
+      if (value === option.approve.label) answers.push({number:option.number, choice:option.approve});
+      else if (value === option.deny.label) answers.push({number:option.number, choice:option.deny});
+    }
+    return answers;
+  },
 });
 server.registerTool('present_request', {
   description:'Show a pending harness request from any worktree of the pinned repository to the human once.',
@@ -40,5 +71,12 @@ server.registerTool('present_request', {
 }, async ({id}) => {
   const {state,via,once,next,unavailable,binding,chat,expires,guidance} = await decide(id);
   return {content:[{type:'text',text:JSON.stringify({id,state,via,once,next,unavailable,binding,chat,expires,guidance})}]};
+});
+server.registerTool('present_requests', {
+  description:'Show every pending harness request of every repository as one numbered list, once.',
+  inputSchema:z.strictObject({}),
+}, async () => {
+  const receipt = await decide.list();
+  return {content:[{type:'text',text:JSON.stringify(receipt)}]};
 });
 await server.connect(new StdioServerTransport());

@@ -185,6 +185,14 @@ All notable changes to this project are recorded here. The format follows
   reason (`--why`). The handoff, `harness dod check` and `harness done` show the move. `harness task focus`,
   `harness dod check` and a refused stop now say when a task is checked in another checkout than yours
   ([how it works](docs/concepts.md#task)).
+- **Pending approvals of several repositories can be answered as one numbered list.** <!-- cli feature numbered-approval-list -->
+  A trusted host reads `harness auth codex-list`: each pending request of every repository gets a number, its repository, its
+  request id, the stored action and its own binding, plus the confirmation entries that are open for it and why a closed one
+  is closed. A chosen option is submitted by the host alone with `harness auth codex-reply-list`; an agent session cannot run
+  it. Reading the list back by its id shows each option's own state (`pending`, `approved`, `used`, `expired`), the next step,
+  and the result of the original action once the tool reported it. A changed, expired or answered option is refused, so a
+  stale, reordered or duplicated list approves nothing, and numbered chat replies without a list id are not bound to anything
+  (→ [a numbered list](docs/authorization.md#a-numbered-list-across-repositories-561)).
 
 ## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
 - **An audit hold could not be lifted by rechecking.** `held(recheck)` builds the fresh audit's id

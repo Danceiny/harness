@@ -15,6 +15,9 @@ All notable changes to this project are recorded here. The format follows
   and the result of the original action once the tool reported it. A changed, expired or answered option is refused, so a
   stale, reordered or duplicated list approves nothing, and numbered chat replies without a list id are not bound to anything
   (→ [a numbered list](docs/authorization.md#a-numbered-list-across-repositories-561)).
+- **Keep a lane reserved when its worker cannot be identified.** <!-- cli fix lane-unknown-worker -->
+  If the worker's start time is missing or unreadable, the lane list explains the uncertainty.
+  Stopping the lane leaves its record intact until the process can be checked or is gone.
 - **Show and reclaim orphaned MCP stdio instances safely (Refs [#637](https://github.com/Danceiny/harness/issues/637)).** <!-- cli feature mcp-instance-ownership -->
   `harness resource mcp [--service <name>] [--json]` lists each live MCP stdio instance across processes with RSS/CPU, parent,
   ownership (`harness` or `external`), the evidence behind the judgement and redacted arguments; a redundant group

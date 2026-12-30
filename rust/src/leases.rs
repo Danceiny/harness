@@ -153,7 +153,7 @@ fn proc_there() -> bool {
 /// BusyBox's cannot print a start time. Elsewhere `ps` tells. That it did not is an
 /// error and never the answer that the process is gone: macOS starts no `ps` in a
 /// sandbox, and a busy machine can take longer over one than anybody waits.
-fn started_at(pid: u32) -> Result<String> {
+pub(crate) fn started_at(pid: u32) -> Result<String> {
     if let Some((state, _parent, started, _name)) = lineage::proc_stat(pid) {
         return Ok(if state == "Z" || state == "X" {
             String::new()
@@ -161,8 +161,11 @@ fn started_at(pid: u32) -> Result<String> {
             format!("tick {}", started)
         });
     }
-    if proc_there() || !lineage::alive(pid) {
+    if !lineage::alive(pid) {
         return Ok(String::new());
+    }
+    if proc_there() {
+        bail!("cannot read the start of live process {pid} from /proc");
     }
     let asked = util::capture_raw(
         &util::strings(&["ps", "-o", "stat=,lstart=", "-p", &pid.to_string()]),
@@ -172,7 +175,7 @@ fn started_at(pid: u32) -> Result<String> {
     );
     let out = String::from_utf8_lossy(&asked.out);
     let (state, started) = out.trim().split_once(' ').unwrap_or((out.trim(), ""));
-    if state.is_empty() {
+    if state.is_empty() || (!state.starts_with('Z') && started.trim().is_empty()) {
         bail!("ps did not answer: {}", said(&asked));
     }
     Ok(if state.starts_with('Z') { String::new() } else { started.trim().to_string() })

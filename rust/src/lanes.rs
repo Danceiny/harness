@@ -120,8 +120,23 @@ fn change(task: &str, edit: impl FnOnce(&mut Lane)) -> Result<()> {
     })
 }
 
+fn runs(lane: &Lane) -> Result<bool> {
+    if lane.pid == 0 {
+        return Ok(false);
+    }
+    let now = leases::started_at(lane.pid)?;
+    if now.is_empty() {
+        return Ok(false);
+    }
+    if lane.started.is_empty() {
+        bail!("lane recorded no process start");
+    }
+    Ok(now == lane.started)
+}
+
+// Keep the slot and worktree reserved while the worker's identity is uncertain.
 fn alive(lane: &Lane) -> bool {
-    lane.pid != 0 && !lane.started.is_empty() && leases::process_start(lane.pid) == lane.started
+    runs(lane).unwrap_or(true)
 }
 
 /// A lane whose process has not had the time to report itself yet.
@@ -163,11 +178,14 @@ fn reading(lane: &Lane) -> Standing {
     let task = tasks::load(&lane.task).ok();
     let state = task.as_ref().map(|task| task.state.as_str()).unwrap_or("");
     let blocked = task.as_ref().and_then(|task| task.blocked.as_ref()).filter(|_| state == "blocked");
-    let at_work = alive(lane) || launching(lane);
+    let (at_work, detail) = match runs(lane) {
+        Ok(active) => (active || launching(lane), String::new()),
+        Err(why) => (true, format!("cannot tell whether its process still runs: {}", why.message)),
+    };
     let (word, detail) = if lane.phase != ENDED {
         match (at_work, lane.phase.as_str()) {
-            (true, RUNNING) => ("running", String::new()),
-            (true, _) => ("queued", lane.waits.clone()),
+            (true, RUNNING) => ("running", detail),
+            (true, _) => ("queued", if detail.is_empty() { lane.waits.clone() } else { detail }),
             (false, _) => ("interrupted", "its process is gone".to_string()),
         }
     } else if let Some(blocked) = blocked {
@@ -753,12 +771,16 @@ pub fn run(task_id: &str, say: &mut dyn FnMut(&str)) -> Result<Standing> {
     // SAFETY: lets what this process starts inherit the lock.
     unsafe { libc::fcntl(held.as_raw_fd(), libc::F_SETFD, 0) };
     let me = std::process::id();
+    let started = leases::started_at(me)?;
+    if started.is_empty() {
+        bail!("cannot identify the lane worker");
+    }
     let mut taken = false;
     change(task_id, |entry| {
         // Orca's terminal may come up after it was given up on: the first one holds the lane.
         if entry.phase == WAITING && !alive(entry) {
             entry.pid = me;
-            entry.started = leases::process_start(me);
+            entry.started = started;
             taken = true;
         }
     })?;
@@ -959,7 +981,10 @@ pub fn stop(lane: &Lane) -> Result<String> {
     if lane.phase == ENDED {
         return Ok(format!("{} has already ended", lane.task));
     }
-    if alive(lane) {
+    let running = runs(lane).map_err(|why| {
+        HarnessError::new(format!("the lane of {} was not stopped: cannot tell whether it runs: {}", lane.task, why.message))
+    })?;
+    if running {
         let (ok, message) = leases::stop_family(lane.pid, &lane.started);
         if !ok {
             bail!("the lane of {} was not stopped: {message}", lane.task);
@@ -1046,6 +1071,38 @@ fn forget_old() -> Result<()> {
 mod tests {
     use super::*;
     use crate::testutil::Home;
+
+    #[test]
+    fn an_unverifiable_worker_is_not_reported_stopped() {
+        let mut home = Home::new("lane-unreadable-");
+        let lane = Lane {
+            task: "T-demo-20260101-unreadable".to_string(),
+            worktree: home.dir.path().to_string_lossy().into_owned(),
+            phase: RUNNING.to_string(),
+            pid: std::process::id(),
+            // Older versions could record an empty start if the process table was hidden.
+            started: String::new(),
+            ..Lane::default()
+        };
+        put(&lane).unwrap();
+        assert!(alive(&lane));
+        let at = standing(&lane);
+        assert_eq!(at.word, "running");
+        assert!(at.detail.contains("cannot tell"), "{at:?}");
+        assert!(stop(&lane).unwrap_err().message.contains("cannot tell"));
+        assert_eq!(of(&lane.task).unwrap().unwrap(), lane);
+
+        // On macOS an empty PATH also blocks a fresh lookup of a known start.
+        if cfg!(target_os = "macos") {
+            let dir = home.dir.path().to_string_lossy().into_owned();
+            home.set_more("PATH", &dir);
+            let known = Lane { started: "known".to_string(), ..lane };
+            put(&known).unwrap();
+            assert!(alive(&known));
+            assert!(stop(&known).unwrap_err().message.contains("cannot tell"));
+            assert_eq!(of(&known.task).unwrap().unwrap(), known);
+        }
+    }
 
     /// `lane list` reads the record, then looks for the process. A lane that ends in between leaves a
     /// reading that says `running` beside a process that is gone, and the outcome the lane wrote down

@@ -55,3 +55,8 @@ An independent clone requires new selections. Revocation affects subsequent
 lookups only. It does not erase earlier output, the Obelisk database or the
 export. Removing an export or forgetting a source session does not revoke a
 selection. Use the list and drop commands above before retiring a repository.
+
+Check `harness doctor --features` for `obelisk_task_recall` and `layerfs_cli`.
+Automatic output respects the local question-memory pause, `HARNESS_DISTILL=off`
+and `memory.recall_in_brief = false`. It is disabled for managed organization
+profiles. You can still inspect and remove selections while paused.

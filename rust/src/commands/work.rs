@@ -498,6 +498,8 @@ pub fn cmd_doctor(args: &Args) -> Result<i32> {
             "transcript_compression": crate::transcript_archive::enabled(),
             "route_hints": cfg.route.enabled,
             "memory_recall": cfg.memory.recall_in_brief,
+            "obelisk_task_recall": sessions::recall::active(&project),
+            "layerfs_cli": doctor::layerfs_available(),
             "resource_reclaim": cfg.resources.auto_reclaim,
             "advance_queue": cfg.stop.advance_queue,
         }).to_string());

@@ -104,6 +104,12 @@ with tempfile.TemporaryDirectory() as temp:
             raise RuntimeError(f"wrong recall for {title}: {output}")
 
     task("Needle investigation", True)
+    features = json.loads(cli("doctor", "--features"))
+    if not features["obelisk_task_recall"]:
+        raise RuntimeError("recall missing from feature status")
+    env["HARNESS_DISTILL"] = "off"
+    task("Needle paused", False)
+    del env["HARNESS_DISTILL"]
     task("Needle in other repository", False, other)
     task("Unrelated checkout", False)
     if selection not in cli(*recall, "--search", "needle"):

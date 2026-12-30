@@ -173,11 +173,15 @@ pub(crate) fn disk_space(path: &Path) -> Option<(u64, u64)> {
     }
 }
 
+pub(crate) fn layerfs_available() -> bool {
+    which("layerfs").is_some()
+}
+
 pub fn run(project: Option<&Project>) -> Report {
     let mut report = Report::new();
 
     report.section("Runtime");
-    if which("layerfs").is_some() {
+    if layerfs_available() {
         report.add(OK, "LayerFS CLI found (optional, mounts not tested)", "");
     }
     let git_found = which("git").is_some();

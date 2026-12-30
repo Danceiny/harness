@@ -147,8 +147,22 @@ fn index(scope: &str) -> std::path::PathBuf {
         .join(format!("{scope}.json"))
 }
 
+fn permitted(project: &Project) -> bool {
+    paths::home().join("obelisk-recall").is_dir()
+        && crate::distillation::permits_local_recall(project)
+        && crate::config::load_engineer().is_ok_and(|cfg| cfg.memory.recall_in_brief)
+}
+
+pub fn active(project: &Project) -> bool {
+    if !permitted(project) {
+        return false;
+    }
+    let scope = scope(project);
+    load(&index(&scope), &scope).is_ok_and(|entries| !entries.is_empty())
+}
+
 pub fn matches(project: &Project, query: &str) -> Vec<String> {
-    if !paths::home().join("obelisk-recall").is_dir() {
+    if !permitted(project) {
         return Vec::new();
     }
     let scope = scope(project);

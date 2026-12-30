@@ -177,7 +177,7 @@ Describe behavior in a Scenario / Before / After table, one action per row. Put 
 For a material measurement, put the result in the pull request body under `## Before / After`.
 Print the section with `harness report --pr` and check the filled draft with `harness report lint --pr body.md`.
 The numbers go in a table, one metric a row, so that the two number columns are read against each other:
-`Metric`, `Unit`, `Before`, `After`. What a reader needs beside them — how to repeat the measurement, what
+`Metric`, `Before`, `After`. Write units beside values (e.g. `120s` and `45s`) or keep a separate `Unit` column after `Metric`. What a reader needs beside them — how to repeat the measurement, what
 proves it, where it stops — is written under the table as `Reproduce`, `Evidence` and `Limits`, where it can
 be as long as it has to be. Give actual values, both revisions or sources, the command, workload,
 environment, repetition count and limitations. Keep enough detail to repeat the observation if a temporary

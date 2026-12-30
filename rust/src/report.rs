@@ -278,15 +278,16 @@ pub const PR_MEASUREMENTS: &str = "## Before / After
 | --- | --- | --- |
 | <user action> | <previous behavior> | <current behavior> |
 
-| Metric | Unit | Before | After |
-| --- | --- | ---: | ---: |
-| <what was measured> | <unit of both values> | <value, or unavailable with a reason> | <measured value> |
+| Metric | Before | After |
+| --- | ---: | ---: |
+| <what was measured> | <value with unit, or unavailable with a reason> | <value with unit> |
 
 - Reproduce: <command or procedure, workload, environment and repetitions>
 - Evidence: <revisions and results or durable source>
 - Limits: <scope, variability and what was not tested>";
 
 const SCENARIO_COLUMNS: [&str; 3] = ["Scenario", "Before", "After"];
+const INLINE_COLUMNS: [&str; 3] = ["Metric", "Before", "After"];
 const TABLE_COLUMNS: [&str; 4] = ["Metric", "Unit", "Before", "After"];
 const SECTION_NOTES: [&str; 3] = ["Reproduce", "Evidence", "Limits"];
 
@@ -370,7 +371,12 @@ fn measurement_problems(section: &[&str], outside: [&[&str]; 2]) -> Vec<String> 
         let shared_gain = [outside[0], &section[..start], &section[end..], outside[1]]
             .iter()
             .any(|lines| gain().is_match(&lines.join("\n")));
-        table_problems(&section[start..end], &TABLE_COLUMNS, shared_gain, &mut problems);
+        let columns: &[&str] = if table_cells(section[start]) == INLINE_COLUMNS {
+            &INLINE_COLUMNS
+        } else {
+            &TABLE_COLUMNS
+        };
+        table_problems(&section[start..end], columns, shared_gain, &mut problems);
     } else {
         let claim = [outside[0], section, outside[1]].concat().join("\n");
         list_problems(&fields, &TABLE_COLUMNS, gain().is_match(&claim), &mut problems);
@@ -445,7 +451,7 @@ fn table_problems(lines: &[&str], columns: &[&str], shared_gain: bool, problems:
         }
         let claims_gain = shared_gain || gain().is_match(line);
         for (column, cell) in columns.iter().copied().zip(cells) {
-            let problem = if columns == TABLE_COLUMNS {
+            let problem = if columns[0] == "Metric" {
                 value_problem(column, cell, claims_gain)
             } else {
                 missing_value(column, cell)
@@ -1674,7 +1680,7 @@ mod tests {
         let header = headers.next().unwrap();
         assert_eq!(
             table_cells(header),
-            TABLE_COLUMNS.to_vec(),
+            INLINE_COLUMNS.to_vec(),
             "the template's columns are the columns the lint asks for"
         );
         let notes: Vec<&str> = PR_MEASUREMENTS
@@ -1685,7 +1691,7 @@ mod tests {
         assert_eq!(notes, SECTION_NOTES.to_vec(), "the notes beside the table");
         // Printed, it is a form still to fill in: every field is asked for.
         let problems = lint_measurements(PR_MEASUREMENTS);
-        for field in TABLE_COLUMNS.iter().chain(SECTION_NOTES.iter()) {
+        for field in INLINE_COLUMNS.iter().chain(SCENARIO_COLUMNS.iter()).chain(SECTION_NOTES.iter()) {
             assert!(
                 problems
                     .iter()
@@ -1706,18 +1712,26 @@ mod tests {
     }
 
     #[test]
+    fn inline_units_keep_measurement_checks() {
+        let table = "| Metric | Before | After |\n| --- | ---: | ---: |\n| Runtime | 120s | 45s |";
+        let valid = body(&format!("{table}\n\n{NOTES}"));
+        assert!(lint_measurements(&valid).is_empty());
+        assert!(!lint_measurements(&body(table)).is_empty());
+        for invalid in [
+            valid.replace("120s", ""),
+            valid.replace("45s", "faster"),
+            valid.replace("120s", "unavailable"),
+            valid.replace("120s", "unavailable — new workload").replace("45s", "45s, 30% faster"),
+        ] {
+            assert!(!lint_measurements(&invalid).is_empty(), "{invalid}");
+        }
+    }
+
+    #[test]
     fn a_table_missing_a_field_or_its_unit_is_reported() {
         // A cell left empty.
         let problems = lint_measurements(&body(&format!("{HEAD}\n| median runtime |  | 40 | 25 |\n\n{NOTES}")));
         assert_eq!(problems, vec!["Before / After 1: row 1: fill in `Unit`".to_string()]);
-        // A column left out: the header no longer names the four.
-        let problems = lint_measurements(&body(&format!(
-            "| Metric | Before | After |\n| --- | --- | --- |\n| median runtime | 40 | 25 |\n\n{NOTES}"
-        )));
-        assert_eq!(
-            problems,
-            vec!["Before / After 1: the Before / After table needs 4 columns (Metric, Unit, Before, After), found 3".to_string()]
-        );
         // The notes left out altogether.
         let problems = lint_measurements(&body(&format!("{HEAD}\n{ROW}")));
         for note in SECTION_NOTES {

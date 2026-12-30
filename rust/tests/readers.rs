@@ -221,8 +221,8 @@ fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
         .replace("| <user action> | <previous behavior> | <current behavior> |",
                  "| Cite a merged PR | Stop blocks | Stop allows |")
         .replace(
-            "| <what was measured> | <unit of both values> | <value, or unavailable with a reason> | <measured value> |",
-            "| median runtime | ms | 40 | 25 |",
+            "| <what was measured> | <value with unit, or unavailable with a reason> | <value with unit> |",
+            "| median runtime | 120s | 45s |",
         )
         .replace(
             "- Reproduce: <command or procedure, workload, environment and repetitions>",

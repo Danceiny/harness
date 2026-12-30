@@ -689,7 +689,26 @@ def test_cli_exit_codes(tmp):
     return "validate exit 0 / 2, report refuses (exit 1) on invalid inputs, payback subcommand prints the grid"
 
 
+def test_manifest_compatibility():
+    from manifest_reader import draft_manifest, loads
+    for name in ("harness-rd", "pinecone-desk"):
+        path = os.path.join(HERE, "..", "org-01", "drafts", name, "manifest.toml")
+        with open(path, encoding="utf-8") as source:
+            text = source.read()
+        assert draft_manifest(text) == loads(text)
+    sample = '[org]\nid = "a"\n# [[pack]]\n[[pack]]\nid = "b"\n'
+    assert len(draft_manifest(sample)["pack"]) == 1
+    for bad in ('id = "duplicate"', 'note = """\n[[pack]]\n"""', '[unknown]', 'id2 = invalid'):
+        try:
+            draft_manifest(sample + bad)
+        except ValueError:
+            continue
+        raise AssertionError(bad)
+    return "both ORG-01 drafts, duplicate keys and unsupported syntax"
+
+
 TESTS = [
+    test_manifest_compatibility,
     test_sources_reverify_from_upstream_files,
     test_sources_detect_stale_or_tampered,
     test_cost_model_four_categories,

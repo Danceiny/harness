@@ -2,7 +2,7 @@
 //! four cost categories of a second company's deployment, unknown never 0, the equal-quality
 //! manual-vs-reuse comparison under two opposite approval rules, the payback grid by task volume
 //! including the cannot-pay-back cases, the customer-verifiable take-away asset inventory and
-//! the pilot acceptance table, plus the 23 Python tests and the offline replay. Python 3
+//! the pilot acceptance table, plus the 24 Python tests and the offline replay. Python 3
 //! standard library only; skipped with a message when no python3 is on PATH. Nothing here
 //! touches the network or the real home.
 

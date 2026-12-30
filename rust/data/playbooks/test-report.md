@@ -18,14 +18,36 @@ harness report test init > round-1.toml
 # Fill in the facts and check recipient access before setting reviewed to true.
 harness report test check round-1.toml
 harness report test render round-1.toml > draft.md
+harness report test html round-1.toml > review.html
+# Separate fictional example for learning the fields.
+harness report test example > demo.toml
 ```
 
-Both check and render return 2 for an incomplete handoff. Render still prints the open
+Check, render and html return 2 for an incomplete handoff. Render still prints the open
 draft for early warning. Invalid TOML or unreadable input is an error. Zero means the
 report passed structural checks, **never permission to release**. A documented failure
 can pass. The tool checks link shape offline. Only the reviewer can confirm the target,
 access and content. Keep the signed review and snapshot with the quality item.
 For later rounds fill in previous and changes. The tool reads only the named file.
+
+## Connect the systems behind a case
+Name the sources needed to prove the claim in required_infra before collecting evidence.
+For each observation add a cases.infra table in investigation order. Record the system,
+record ID, timestamp with zone, finding and direct URL from the actual company tool.
+A required source without a matching row in that case leaves the report open.
+Old reports without a list remain readable. No provider credentials or network are needed.
+
+| Question | Where to look | What to link |
+|---|---|---|
+| What ran and who reached it? | CI, deployment, gateway, mesh, identity | Build, live revision, route, cohort and role decision |
+| What configuration was effective? | Configuration centre, feature flags, cache | Consumed revision, evaluated flag and cache hit or miss |
+| Where did the request stop? | Service logs, APM, external provider | LogID, trace span, outbound request and partner receipt |
+| Did background work finish? | Broker, scheduler, workers | Message ID, consumer attempt, retry or dead letter and job result |
+| Did the business effect occur? | Database, ledger, reconciliation | Redacted before/after query and correlated transaction |
+| How large is the impact? | Metrics, alerts, issue tracker | Scoped time window, baseline, affected series and owner ticket |
+
+A trace with no second callback cannot prove idempotency. Arrows show inspection order only.
+Distinguish a missing event from a missing source. Use HTML for expandable detail.
 
 ## Decide in three steps
 1. Count each planned case once on this build. PASS meets the expectation, FAIL contradicts

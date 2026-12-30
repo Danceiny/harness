@@ -2244,3 +2244,47 @@ log = "https://example.org/log/abc"
     assert_eq!(code, 2);
     assert!(out.contains("C1") && out.contains("log"));
 }
+
+#[test]
+fn report_charts_keep_infra_evidence_on_the_right_case() {
+    let s = Scratch::new();
+    let p = s.dir.join("sample.toml");
+    let file = p.to_str().unwrap();
+    let sample = include_str!("../data/test-report-example.toml");
+    std::fs::write(&p, sample).unwrap();
+    for mode in ["render", "html"] {
+        let (code, body, err) = s.run(&["report", "test", mode, file]);
+        assert_eq!(code, 0, "{body} {err}");
+        for needle in [
+            "R-02",
+            "demo-refund",
+            "demo-callback",
+            "https://example.org/traces/t-42",
+            "BLOCKED",
+            "PASS",
+        ] {
+            assert!(body.contains(needle), "{mode} missing {needle}");
+        }
+        if mode == "html" {
+            assert!(body.contains("<table") && body.contains("<details"));
+        } else {
+            assert!(body.contains("|---") && body.contains('█'));
+        }
+    }
+    std::fs::write(
+        &p,
+        sample.replace("https://example.org/traces/t-42", "https://example.org/"),
+    )
+    .unwrap();
+    let (code, body, _) = s.run(&["report", "test", "check", file]);
+    assert_eq!(code, 2);
+    assert!(body.contains("R-02") && body.contains("trace"));
+    std::fs::write(&p, sample.replace("kind = \"trace\"", "kind = \"gateway\"")).unwrap();
+    let (code, body, _) = s.run(&["report", "test", "check", file]);
+    assert_eq!(code, 2);
+    assert!(body.contains("missing infra trace"));
+    std::fs::write(&p, sample.replace("demo-callback", "<script>BAD</script>")).unwrap();
+    let (_, html, _) = s.run(&["report", "test", "html", file]);
+    assert!(!html.contains("<script>BAD"));
+    assert!(html.contains("&lt;script&gt;BAD"));
+}

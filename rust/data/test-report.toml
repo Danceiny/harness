@@ -42,3 +42,16 @@ scenarios = [] # combine ui, api, rpc, async, data, performance, partner
 # intermittent = true                  # for intermittent FAIL include both counts
 # initial = "1/100"
 # retries = "0/50"
+
+# Inside each [[cases]], before any [[cases.infra]], list the sources this case needs.
+# required_infra = ["deploy", "trace", "mq", "database"]
+# Append one record per observation in time order. Use your own service names and links.
+# Common kinds: ci, deploy, gateway, config, log, trace, metrics, mq, database, cache,
+# scheduler, identity, network, client, partner, issue. Local kinds are allowed.
+# [[cases.infra]]
+# kind = "trace"
+# system = "APM · service"
+# record = "TraceID"
+# at = "timestamp with zone"
+# finding = "What this record proves"
+# url = "https://example.org/traces/replace-me"

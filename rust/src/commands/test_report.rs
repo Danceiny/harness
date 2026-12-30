@@ -1,4 +1,5 @@
 //! Local report facts. Product exit and the ability to hand off are independent.
+mod view;
 use super::{say, EXIT_NOT_DONE, EXIT_OK};
 use crate::bail;
 use crate::util::{HarnessError, Result};
@@ -23,6 +24,18 @@ struct Report {
     cases: Vec<Case>,
 }
 
+/// Evidence is local to one case and kept in observation order.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Observation {
+    kind: String,
+    system: String,
+    record: String,
+    at: String,
+    finding: String,
+    url: String,
+}
+
 #[derive(Deserialize)]
 struct Case {
     id: String,
@@ -33,6 +46,10 @@ struct Case {
     scenarios: Vec<String>,
     #[serde(default)]
     intermittent: bool,
+    #[serde(default)]
+    required_infra: Vec<String>,
+    #[serde(default)]
+    infra: Vec<Observation>,
     #[serde(flatten)]
     details: BTreeMap<String, String>,
 }
@@ -58,7 +75,14 @@ fn link(value: &str) -> bool {
         return false;
     };
     rest.split_once('/').is_some_and(|(host, path)| {
-        !host.is_empty() && !host.contains('@') && !path.trim_matches('/').is_empty()
+        !host.is_empty()
+            && !host.contains(['@', '?', '#'])
+            && !path
+                .split(['?', '#'])
+                .next()
+                .unwrap_or_default()
+                .trim_matches('/')
+                .is_empty()
     }) && !value.contains(char::is_whitespace)
         && !value.contains(['<', '>'])
 }
@@ -80,6 +104,25 @@ impl Case {
 
     fn problems(&self) -> Vec<String> {
         let mut missing = Vec::new();
+        for kind in &self.required_infra {
+            if kind.trim().is_empty() || !self.infra.iter().any(|row| &row.kind == kind) {
+                missing.push(format!("missing infra {kind}"));
+            }
+        }
+        for (index, row) in self.infra.iter().enumerate() {
+            for (name, value) in [
+                ("kind", &row.kind),
+                ("system", &row.system),
+                ("record", &row.record),
+                ("at", &row.at),
+                ("finding", &row.finding),
+                ("url", &row.url),
+            ] {
+                if value.trim().is_empty() || (name == "url" && !link(value)) {
+                    missing.push(format!("infra {} {} {name}", index + 1, row.kind));
+                }
+            }
+        }
         for key in self.details.keys().map(String::as_str) {
             if ![
                 "expected", "observed", "steps", "initial", "retries", "gaps",
@@ -157,7 +200,7 @@ impl Exit {
 }
 
 impl Report {
-    fn evaluate(&self, render: bool) -> (String, bool) {
+    fn evaluate(&self, format: &str) -> (String, bool) {
         let mut issues = Vec::new();
         for (key, v) in [
             ("build", &self.build),
@@ -230,6 +273,12 @@ impl Report {
         if self.advice == "release" && exit != Exit::Met {
             issues.push("release requires met exit".into());
         }
+        if format != "check" {
+            return (
+                view::render(self, format == "html", exit, &scopes, &issues),
+                issues.is_empty(),
+            );
+        }
         let quality = if issues.is_empty() { "checked" } else { "OPEN" };
         let mut out = format!(
             "# {} · {} · {}\n\n**Exit** {} · **Release advice** {} · **Report quality** {quality}\n\n{}\n\n**Changes** {}\n\n**Execution** {} planned",
@@ -242,72 +291,28 @@ impl Report {
         for issue in &issues {
             write!(out, "\n- Missing or invalid: {issue}").unwrap();
         }
-        if render {
-            for (scope, verdict) in scopes {
-                write!(out, "\n\n**{scope}** {}", verdict.label()).unwrap();
-            }
-            if !self.isolation.is_empty() {
-                write!(out, "\n\nIsolation: {}", self.isolation).unwrap();
-            }
-            out.push_str("\n\n## Issues and actions");
-            for c in &self.cases {
-                if matches!(c.status.as_str(), "FAIL" | "BLOCKED" | "NOT RUN") {
-                    write!(
-                        out,
-                        "\n- {} · {} · {} · {} · review {}",
-                        c.id,
-                        c.field("observed"),
-                        c.field("owner"),
-                        c.field("action"),
-                        c.field("review")
-                    )
-                    .unwrap();
-                }
-            }
-            for c in &self.cases {
-                write!(
-                    out,
-                    "\n\n## {} · {} · {} · required={} · {}",
-                    c.id,
-                    c.scope,
-                    c.status,
-                    c.required,
-                    c.scenarios.join(", ")
-                )
-                .unwrap();
-                if c.intermittent {
-                    out.push_str(" · intermittent");
-                }
-                for (k, v) in &c.details {
-                    if LINKS.contains(&k.as_str()) && link(v) {
-                        write!(out, "\n- {k}: <{v}>").unwrap();
-                    } else {
-                        write!(out, "\n- {k}: {v}").unwrap();
-                    }
-                }
-            }
-            if !self.previous.is_empty() {
-                write!(out, "\n\nPrevious snapshot: {}", self.previous).unwrap();
-            }
-        }
         (out, issues.is_empty())
     }
 }
 
 pub(super) fn run(args: &[String]) -> Result<i32> {
     let [action, file] = args else {
+        if args == ["example"] {
+            say(include_str!("../../data/test-report-example.toml"));
+            return Ok(EXIT_OK);
+        }
         if args == ["init"] {
             say(include_str!("../../data/test-report.toml"));
             return Ok(EXIT_OK);
         }
-        bail!("use init, check FILE or render FILE");
+        bail!("use init, example, check FILE, render FILE or html FILE");
     };
-    if !matches!(action.as_str(), "check" | "render") {
-        bail!("use init, check FILE or render FILE");
+    if !matches!(action.as_str(), "check" | "render" | "html") {
+        bail!("use init, example, check FILE, render FILE or html FILE");
     }
     let text = std::fs::read_to_string(file)?;
     let report: Report = toml::from_str(&text).map_err(|e| HarnessError::new(e.to_string()))?;
-    let (output, ok) = report.evaluate(action == "render");
+    let (output, ok) = report.evaluate(action);
     say(&output);
     Ok(if ok { EXIT_OK } else { EXIT_NOT_DONE })
 }
@@ -345,26 +350,26 @@ mod tests {
     #[test]
     fn mixed_evidence_and_release_are_independent() {
         let mut r = report();
-        assert!(r.evaluate(false).1);
+        assert!(r.evaluate("check").1);
         r.cases[0].details.remove("execution");
-        let (text, ok) = r.evaluate(false);
+        let (text, ok) = r.evaluate("check");
         assert!(!ok && text.contains("execution") && text.contains("undetermined"));
         r.cases[0].status = "BLOCKED".into();
         for key in ACTION {
             r.cases[0].details.insert(key.to_string(), "team".into());
         }
-        assert!(r.evaluate(false).1);
+        assert!(r.evaluate("check").1);
         r.advice = "release".into();
-        assert!(!r.evaluate(false).1);
+        assert!(!r.evaluate("check").1);
         r.advice = "limited".into();
-        assert!(!r.evaluate(false).1);
+        assert!(!r.evaluate("check").1);
         r.isolation = "https://e/isolated".into();
-        assert!(!r.evaluate(false).1);
+        assert!(!r.evaluate("check").1);
         let mut safe = report().cases.remove(0);
         safe.id = "two".into();
         safe.scope = "search".into();
         r.cases.push(safe);
-        assert!(r.evaluate(false).1);
+        assert!(r.evaluate("check").1);
     }
 
     #[test]
@@ -379,11 +384,11 @@ mod tests {
         c.details.insert("steps".into(), "replay".into());
         c.details.insert("initial".into(), "1/100".into());
         c.details.insert("retries".into(), "0/50".into());
-        assert!(r.evaluate(false).1);
+        assert!(r.evaluate("check").1);
         let mut other = report().cases.remove(0);
         other.status = "NOT RUN".into();
         r.cases.push(other);
-        let (text, ok) = r.evaluate(false);
+        let (text, ok) = r.evaluate("check");
         assert!(!ok && text.contains("unique id") && text.contains("unmet"));
         assert!(!frequency("2/1", true));
         assert!(!frequency("0/5", true));

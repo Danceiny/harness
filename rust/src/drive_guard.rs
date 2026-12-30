@@ -205,7 +205,10 @@ impl Guard {
         self.record = json!({"state":"running","pid":std::process::id(),"task":task.id,
                              "run":run,"definition":definition(task)});
         for marker in &self.roots {
-            durable(marker, &json!({"run":run,"pid":std::process::id()}))?;
+            durable(
+                marker,
+                &json!({"task":task.id,"run":run,"pid":std::process::id()}),
+            )?;
         }
         if self.scheduled {
             // The marker applies to this driver only, never to commands the
@@ -297,4 +300,19 @@ impl Guard {
         }
         Ok(yielded)
     }
+}
+
+/// Called after an explicit family stop or after reclaiming the inherited lane
+/// lock. Never unseal a different task or a drive that still holds its lock.
+pub(crate) fn stopped_lane(root: &Path, task: &str, pid: u32) -> Result<()> {
+    let marker = machine::machine_home()
+        .join("drive-owners")
+        .join(paths::checkout(root));
+    let _owner = util::locked(&marker, util::LOCK_TIMEOUT)?;
+    if let Some(record) = util::read_json(&marker)? {
+        if record["task"] == task && record["pid"] == pid {
+            fs::remove_file(marker)?;
+        }
+    }
+    Ok(())
 }

@@ -402,6 +402,10 @@ fn cmd_lane_run(args: &Args) -> Result<i32> {
     Ok(if at.word == "done" { EXIT_OK } else { EXIT_NOT_DONE })
 }
 
+fn cmd_schedule(args: &Args) -> Result<i32> {
+    crate::global_scheduler::run(args)
+}
+
 /// The commands of this file, by the path typed on the command line; `None` when it is another
 /// file's.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
@@ -417,7 +421,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "lane run" => cmd_lane_run,
         "delegate" => cmd_delegate,
         "drive" => cmd_drive,
-        "schedule" => crate::global_scheduler::run,
+        "schedule" => cmd_schedule,
         _ => return None,
     };
     Some(run(args))

@@ -378,6 +378,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
     match before.filter(|lane| util::git(&front, &["rev-parse", "-q", "--verify", &format!("refs/heads/{}", lane.branch)]).0 == 0) {
         Some(old) => {
             // The work that is there goes on where it is.
+            let old_pid = old.pid;
             lane.branch = old.branch;
             lane.base = old.base;
             lane.worktree = old.worktree;
@@ -392,6 +393,11 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
             } else {
                 util::git(&front, &["worktree", "prune"]);
                 add_worktree(&front, &tree, &[lane.worktree.as_str(), lane.branch.as_str()])?;
+            }
+            if old_pid != 0 {
+                // Orphan workers inherit this lock even after leaving the tree.
+                let _family = hold(&task.id)?;
+                crate::drive_guard::stopped_lane(&lane.root(), &task.id, old_pid)?;
             }
         }
         None if !orders.worktree.is_empty() => {
@@ -957,6 +963,9 @@ pub fn stop(lane: &Lane) -> Result<String> {
         let (ok, message) = leases::stop_family(lane.pid, &lane.started);
         if !ok {
             bail!("the lane of {} was not stopped: {message}", lane.task);
+        }
+        if message == "stopped" {
+            crate::drive_guard::stopped_lane(&lane.root(), &lane.task, lane.pid)?;
         }
     }
     let open = tasks::load(&lane.task)

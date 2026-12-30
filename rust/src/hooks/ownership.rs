@@ -132,8 +132,18 @@ fn approval(
     task: Option<&Task>,
     session: &str,
     message: &str,
+    checked_waits: &[String],
 ) -> Option<&'static str> {
     static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"R-[0-9]{8}-[0-9a-f]{6}").unwrap());
+    // Only the list gate can account for multiple independent decisions.
+    // Reject any extra citation. No approval is granted or consumed here.
+    if !checked_waits.is_empty() {
+        return ID
+            .find_iter(message)
+            .map(|m| m.as_str())
+            .eq(checked_waits.iter().map(String::as_str))
+            .then_some("accounted");
+    }
     let mut ids = ID.find_iter(message);
     let id = ids.next()?.as_str();
     if ids.any(|other| other.as_str() != id) {
@@ -194,6 +204,7 @@ pub(super) fn challenge(
     session: &str,
     task: Option<&Task>,
     message: &str,
+    checked_waits: &[String],
     prior: &mut Option<Gap>,
 ) -> Option<String> {
     let current = detect(message);
@@ -209,7 +220,7 @@ pub(super) fn challenge(
         return None;
     }
     let request = if cue == Cue::Approval {
-        approval(project, task, session, message)
+        approval(project, task, session, message, checked_waits)
     } else {
         None
     };
@@ -223,7 +234,7 @@ pub(super) fn challenge(
             attempt(project, task, message, &gap.since, true)
         });
     if answered
-        || matches!(request, Some(auth::PENDING | "denied"))
+        || matches!(request, Some(auth::PENDING | "denied" | "accounted"))
         || (matches!(current, None | Some(Cue::Unable))
             && task.is_some_and(|t| documented_block(project, t)))
     {

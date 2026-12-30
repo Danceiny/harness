@@ -2774,6 +2774,8 @@ pub fn watch(shipped: &Task, signal: &str, when: &str) -> Result<Task> {
         Path::new(&shipped.root), Some(Path::new(&shipped.root)), &title, &goal, when, Some(false), true,
         &[&signal], &[], &[], Some(false),
     )?;
+    // A later title edit must not make the observation eligible early.
+    task.rest.insert("observe_at_deadline".to_string(), Value::Bool(true));
     relate(&mut task, &shipped.id)?;
     Ok(task)
 }
@@ -4746,6 +4748,12 @@ pub fn focus(task: &mut Task, reopen: &str) -> Result<()> {
 /// was in hand there is paused, not forgotten. Every other checkout keeps its own focus and its
 /// own task in hand.
 pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
+    let _slot = crate::governance::reserve_focus(&task.id)?;
+    focus_claimed_in(root, task, reopen)
+}
+
+// The driver already holds the task slot for its entire run.
+pub(crate) fn focus_claimed_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
     crate::governance::admit(&task.id)?;
     paths::settled(root)?;
     paths::settled(Path::new(&task.root))?;

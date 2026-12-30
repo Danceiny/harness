@@ -121,8 +121,10 @@ pub fn board_view(overview: bool) -> Result<Value> {
             }
         }
     }
+    let queue = crate::governance::Queue::load(moment);
     let entry = |task: &&Task| {
         let mut row = task_entry(task, &everything, moment, overview);
+        queue.annotate(task, &everything, &mut row);
         if let Some(name) = projects.get(&task.id) {
             row["project_name"] = json!(name);
         }

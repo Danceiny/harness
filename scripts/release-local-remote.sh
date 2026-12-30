@@ -24,6 +24,23 @@ done
 # own homes under <dir> only when the host's toolchain is not used.
 mkdir -p "$dir/home"
 
+# One release build of the harness crate (opt-level 3, lto=thin, codegen-units=1) took more than
+# 4.3 GB in a single rustc before it finished: on Ubuntu 24.04, one job, 2026-12-29, it was
+# OOM-killed at 3.17 GB on a host where kernel OOM was global (which also hit a resident service)
+# and at 4.33 GB inside a 4.3 GB cgroup cap (which killed only the build). On a host with other
+# services a shortfall does not slow the build down: the killer takes rustc or somebody else's
+# process. Refuse to start unless about 4 GB plus 1 GB per cargo job is available.
+# RELEASE_LOCAL_MIN_MEMORY_MB overrides it, and a test can point RELEASE_LOCAL_MEMINFO at a file
+# instead of /proc/meminfo.
+need_mb="${RELEASE_LOCAL_MIN_MEMORY_MB:-$((4096 + 1024 * jobs))}"
+meminfo="${RELEASE_LOCAL_MEMINFO:-/proc/meminfo}"
+if [ -r "$meminfo" ]; then
+  avail_mb="$(awk '/^MemAvailable:/ { printf "%d", $2 / 1024 }' "$meminfo" 2>/dev/null || true)"
+  if [ -n "$avail_mb" ] && [ "$avail_mb" -lt "$need_mb" ]; then
+    die "only ${avail_mb} MB of memory is available on $(uname -n) (MemAvailable), and $jobs cargo job(s) need about ${need_mb} MB: one rustc of the harness crate alone exceeded 4.3 GB before finishing. Nothing was built; free memory, use a larger host, or lower RELEASE_LOCAL_MIN_MEMORY_MB at your own risk"
+  fi
+fi
+
 machine_of() {
   if command -v readelf >/dev/null 2>&1; then
     readelf -h "$1" | sed -n 's/^ *Machine: *//p'

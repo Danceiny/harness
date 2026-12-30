@@ -49,6 +49,55 @@ Sending excerpts to a model still requires [separate approval](sessions.md).
 5. Inspect `overview`. Pass an operation's `id` and `revision` to `undo` to withdraw the relationship and dependent
    summaries without rolling back newer evidence. Undo cannot retract external actions.
 
+## Deciding what to offer next
+
+A queue entry can still need a review after another task delivered the work. Check the original
+request, later handoffs, outstanding commitments and the evidence version. Use `related` to link
+a design, its implementation and verification when each has a different obligation. A merged PR
+alone cannot sign off any of them.
+
+`harness board --json` and `scan` return `queue_action` on queued and paused rows. The workbench
+shows the same decision. Only `execute` and a due observation (`observe`) are candidates for a queue
+request. A shared follower points to `queue_leader`. A hold or unsatisfied dependency stays blocked.
+Original IDs remain available for manual inspection and acceptance.
+
+- A task with every custom item attested goes to `review`. Explicit planning-only wording can
+  suggest `plan`. Neither changes the original scope or the acceptance checks.
+- A follow-up created by `harness task watch` waits until the observation time. An ordinary
+  deadline never delays the start of work.
+- For a reviewed task, send a single-task `review` with `kind` set to `queue`. Use `scope` of
+  `review`, `plan`, `confirm` or `wait`. Only `wait` takes an `until` timestamp. For example,
+  a check on a later date can use the following request with the ID and version from `scan`.
+
+```json
+{"kind":"queue","tasks":["T-a"],"versions":{"T-a":"version-from-scan"},"scope":"wait","until":"2027-01-05T08:00:00Z","reason":"Collect the full observation window before measuring."}
+```
+
+New evidence or a correction makes a prior decision require confirmation. Undo the old operation
+by ID and revision before replacing it. Undo preserves the task and all evidence. A queue decision
+cannot grant authority. To request another item explicitly, say “Continue the queue.”
+
+### When the queue is clean
+
+Account for every original ID. In `harness govern overview --json`, `stats.queue` counts queued
+and paused records by their current action. The counts must add up to the inventory. Only
+distinct, authorized work that can start now belongs in automatic dispatch.
+
+| Remaining obligation | Exit condition |
+|---|---|
+| Review | Check the version, evidence and outstanding sign-offs. Close through the original checks or retain the specific missing step. |
+| Planning | Record the decision or open question. Only a new instruction can expand scope. |
+| Waiting | Record the trigger. At the observation time offer the follow-up, without repeating the original delivery. |
+| Shared | Expose the execution owner. Resolve acceptance and dependencies for each original separately. |
+| Confirmation or dependency | Name the missing fact or prerequisite. Re-evaluate when it changes. |
+| Execution | Record the outcome and verify it against the original request. Keep any remaining obligation visible. |
+
+For a 13-record regression fixture, eight prior deliveries need evidence review, one task
+permits discussion only, three observations are scheduled and one defect needs investigation.
+The queue should offer one investigation. That is a routing check. Cleanup still requires
+resolving the eight reviews. Repeating the inventory must not create another task, dispatch
+the same work twice, advance a future check or interrupt an unrelated answer.
+
 ## Historical backlog
 
 Use `history-list` with `{"pending":true}`. Call `history-read` with the `session`, `version` and zero-based

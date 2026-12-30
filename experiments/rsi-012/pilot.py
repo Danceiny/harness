@@ -100,20 +100,68 @@ def copy_build_directory(repo_target, target_dir, seconds=600.0, poll=0.2):
     that lock too, shared, because copies do not disturb each other; and a copy it cannot take
     cleanly is refused rather than taken torn.
 
-    What cargo left of this repository's own packages stays behind: their fingerprints, and their test
-    programs, which are nine tenths of the bytes. The verifier builds other trees, and for those cargo
-    uses only what was built of the dependencies.
+    What cargo needs to decide the harness crate itself is fresh stays: the library, binary and
+    build-script units' fingerprints and artifacts, and harness-bridge's library. The test programs
+    and their fingerprints, nine tenths of the bytes, stay behind: the verifier builds only the
+    binary, and cargo reads the units whose fingerprints are kept.
 
     Returns what was done, for the record: "copied under the lock", "copied (nothing had built
     here)" or "copied (no lock file; cargo has not built here)".
     """
+    keep_markers = (
+        "lib-harness.json",
+        "bin-harness.json",
+        "build-script-build-script-build.json",
+        "run-build-script-build-script-build.json",
+        "lib-harness_bridge.json",
+    )
+
+    def unit_kept(directory):
+        path = pathlib.Path(directory)
+        return any((path / marker).is_file() for marker in keep_markers)
+
+    # Hashes of the compiled units the copy keeps, read before copying: old cargo keeps their
+    # fingerprints in .fingerprint and artifacts in deps under the same hash.
+    kept_fingerprints = set()
+    repo_fingerprints = pathlib.Path(repo_target) / "debug" / ".fingerprint"
+    if repo_fingerprints.is_dir():
+        for unit in repo_fingerprints.iterdir():
+            if unit.is_dir() and (unit.name.startswith("harness-") or unit.name.startswith("harness-bridge-")) and unit_kept(unit):
+                kept_fingerprints.add(unit.name.rsplit("-", 1)[-1])
+
     def own(directory, names):
-        within = pathlib.Path(directory).name
+        path = pathlib.Path(directory)
+        within = path.name
         if within == ".fingerprint":
-            return [name for name in names if name.startswith("harness")]
+            return [
+                name for name in names
+                if (name.startswith("harness-") or name.startswith("harness-bridge-"))
+                and not unit_kept(path / name)
+            ]
         if within == "deps":
-            programs = {name for name in names if "." not in name}
-            return [name for name in names if name.partition(".")[0] in programs or name.startswith("libharness")]
+            skip = []
+            for name in names:
+                if not (name.startswith("harness") or name.startswith("libharness")):
+                    continue
+                if name.rsplit(".", 1)[0].rsplit("-", 1)[-1] in kept_fingerprints:
+                    continue
+                skip.append(name)
+            return skip
+        # New cargo layout: build/<crate>/<unit>/fingerprint holds one JSON per compiled unit;
+        # keep the harness and harness-bridge units the verifier needs and drop the test units.
+        if within in ("harness", "harness-bridge") and path.parent.name == "build":
+            return [name for name in names if not unit_kept(path / name / "fingerprint")]
+        # Old cargo layout: the build-script and build-script-run units sit directly under
+        # debug/build as harness-<16 hex>/ and harness-bridge-<16 hex>/ with the same hash as
+        # their fingerprint directory; keep the ones the kept units need and leave the rest
+        # behind. The new-layout crate directories `harness` and `harness-bridge` are kept whole
+        # here; only names with a hash suffix match this branch.
+        if within == "build" and path.parent.name == "debug":
+            return [
+                name for name in names
+                if (re.fullmatch(r"harness-[0-9a-f]{16}", name) or re.fullmatch(r"harness-bridge-[0-9a-f]{16}", name))
+                and name.rsplit("-", 1)[-1] not in kept_fingerprints
+            ]
         return []
 
     if not pathlib.Path(repo_target).is_dir():

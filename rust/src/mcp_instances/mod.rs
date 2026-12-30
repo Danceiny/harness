@@ -467,7 +467,7 @@ fn collect(service_filter: &str, now: Moment, grace: chrono::TimeDelta) -> Resul
     let stdio = if candidates.is_empty() {
         None
     } else {
-        let got = run_lsof();
+        let got = run_lsof(&table);
         if got.is_none() {
             notes.push(
                 "stdio connections were not checked: lsof is unavailable or did not answer"

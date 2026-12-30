@@ -5,10 +5,13 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
+#[cfg(target_os = "macos")]
 use std::time::Duration;
 
 use super::types::{ProcRow, StdioInfo};
-use crate::util::{self, HarnessError, Result};
+use crate::util::Result;
+#[cfg(target_os = "macos")]
+use crate::util::{self, HarnessError};
 
 pub fn euid() -> u32 {
     // SAFETY: geteuid reads this process's own effective user id.
@@ -360,7 +363,7 @@ pub fn parse_lsof(text: &str) -> LsofSnapshot {
 }
 
 #[cfg(target_os = "macos")]
-pub fn run_lsof() -> Option<LsofSnapshot> {
+pub fn run_lsof(_table: &[ProcRow]) -> Option<LsofSnapshot> {
     let argv = util::strings(&["lsof", "-w", "-n", "-P", "-Fpftnd"]);
     let captured = util::capture_raw(&argv, Path::new("/"), Duration::from_secs(5), &[]);
     if captured.code == 127 && captured.out.is_empty() {

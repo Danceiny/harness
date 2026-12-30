@@ -262,7 +262,11 @@ and is a reason like the others. Without any, the session brief and the work ord
 title, and what to do about it: write it down in the human's words if they said more (`harness task edit --goal "<for
 whom, what changes>"`), else state the assumption, go on, and ask. A part without a reason of its own takes that of the
 whole; a goal that only repeats the title is none. A task marked `--not-important` is not asked for one. `--harm now`
-says damage is under way (it needs a fact: `--why-urgent`), `--harm possible` that it is a risk.
+says damage is under way (it needs a fact: `--why-urgent`), `--harm possible` that it is a risk. A reason of
+`--why-urgent` or `--why-important` is kept to 200 characters by cutting its end; when a longer reason is cut, the
+command says so at the moment it is written, naming the flag, the original length and how many characters harness
+dropped. The record still stores the cut string, and a reason within the limit (exactly 200 included) prints no
+notice.
 
 **What goes first.** Harm under way: `--harm now`, or the ladder's highest class. Then the order the human stated:
 `harness task order <id> <id>` (an agent names the message, `--from M-n`) puts those tasks in that order, in the places

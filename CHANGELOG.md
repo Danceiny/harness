@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness task new` and `harness task edit` say when the 200-character cap cuts a reason (#460).** <!-- cli fix reason-cut-notice -->
+  `--why-important` and `--why-urgent` are kept to 200 characters by `util::one_line`, which takes the **end**, so a
+  long reason loses the clause it ends with — the one naming what the work unblocks. The stored `task.json` was and is
+  the cut string, and the command reported a plain success. Now, when the cap cuts, the command names the flag, the
+  original length, what was kept and how many characters harness dropped from the end, and points to `--goal` for the
+  full text. Reasons at or under the cap (exactly 200 included) print no notice. The cap is unchanged, the stored
+  string keeps the same shape and no field is added, so old records load and round-trip as before.
 
 ## [0.2.19] - 2026-12-30
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->

@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Show and reclaim orphaned MCP stdio instances safely (Refs [#637](https://github.com/Danceiny/harness/issues/637)).** <!-- cli feature mcp-instance-ownership -->
+  `harness resource mcp [--service <name>] [--json]` lists each live MCP stdio instance across processes with RSS/CPU, parent,
+  ownership (`harness` or `external`), the evidence behind the judgement and redacted arguments; a redundant group
+  says where it came from and what to do. Legitimate parallel sessions and active, shared or unknown-ownership
+  processes are never killed. `harness mcp relay -- <server>` records a launch receipt and execs with stdio untouched;
+  `--apply` reclaims harness-managed orphans only after the grace period (default 10m), idempotently, while
+  externally managed instances stay diagnose-only. PID reuse is handled by the lease start token.
 - **The session brief now asks OpenViking once and shows its hits (Refs [#260](https://github.com/Danceiny/harness/issues/260)).** <!-- cli feature brief-openviking-recall -->
   Both brief modes send one search at session start with the task's title, goal and project id, wait at most 500 ms,
   and add up to `recall_limit` hits as one `Recall:` line after the local `Remember:` line; a fact the local line

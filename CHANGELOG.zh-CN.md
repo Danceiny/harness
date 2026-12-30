@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **显示并安全回收孤立的 MCP stdio 实例（Refs [#637](https://github.com/Danceiny/harness/issues/637)）。**
+  `harness resource mcp [--service <name>] [--json]` 跨进程列出每个存活的 MCP stdio 实例及其 RSS/CPU、父进程、归属
+  （`harness` 或 `external`）、判断依据和脱敏后的参数；冗余实例组会说明来源和处理办法。合法的并行会话以及活跃、
+  共享或归属不明的进程绝不会被停止。`harness mcp relay -- <服务端>` 记录启动回执后 exec，stdio 原样保留；`--apply`
+  在宽限期（默认 10m）之后幂等地回收由 harness 管理的孤立实例，外部管理的实例只做诊断。PID 复用由租约的启动记号区分。
 - **会话简报现在会问一次 OpenViking，并显示命中（Refs [#260](https://github.com/Danceiny/harness/issues/260)）。** <!-- cli feature brief-openviking-recall -->
   两种简报模式在会话开始时各自发一次搜索，带任务标题、目标和项目 id，最多等 500 毫秒，把最多 `recall_limit` 条命中
   作为一条 `Recall:` 行放在本地 `Remember:` 行之后；本地行已有的不重复，`recall_in_brief = false` 不发请求，

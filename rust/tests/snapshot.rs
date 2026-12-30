@@ -331,10 +331,24 @@ fn the_desktop_accepts_and_closes_only_what_it_showed() {
     assert!(world.board()["open"][0]["acceptance"].get("accept").is_none());
 
     let attest = ["dod", "attest", "D1", "--evidence", "Confirmed in Harness Desktop"];
-    assert_eq!(act(&shown(), &attest).status.code(), Some(4), "a channel nobody registered");
+    let nobody = act(&shown(), &attest);
+    assert_eq!(nobody.status.code(), Some(4), "a channel nobody registered");
+    assert!(String::from_utf8_lossy(&nobody.stderr).contains("harness auth channel desktop"));
+    // Another registered channel (the phone, or a chat bridge) does not unlock acceptance writes:
+    // only the user's own `desktop` channel does.
     let engineer = world.base.join("home/engineers/default/engineer.toml");
     let text = std::fs::read_to_string(&engineer).unwrap();
-    std::fs::write(&engineer, format!("{text}\n[auth]\nchannels = [\"desktop\"]\n")).unwrap();
+    std::fs::write(&engineer, format!("{text}\n[auth]\nchannels = [\"phone\", \"chat\", \"desktop\"]\n")).unwrap();
+    let phone = world.command(env!("CARGO_BIN_EXE_harness"), &["dod", "attest", "D1", "--evidence", "x", "--task", &id])
+        .env("HARNESS_HUMAN_CHANNEL", "phone").env("HARNESS_DESKTOP_ACCEPT", shown())
+        .output().unwrap();
+    assert_eq!(phone.status.code(), Some(4), "another registered channel is refused");
+    assert!(String::from_utf8_lossy(&phone.stderr).contains("harness auth channel desktop"));
+    let chat = world.command(env!("CARGO_BIN_EXE_harness"), &["dod", "check", "--no-run", "--json", "--task", &id])
+        .env("HARNESS_HUMAN_CHANNEL", "chat").env("HARNESS_DESKTOP_ACCEPT", shown())
+        .output().unwrap();
+    assert_eq!(chat.status.code(), Some(4), "a chat channel is refused");
+    assert!(String::from_utf8_lossy(&chat.stderr).contains("harness auth channel desktop"));
     let agent = world.command(env!("CARGO_BIN_EXE_harness"), &["dod", "attest", "D1", "--evidence", "x", "--task", &id])
         .env("HARNESS_HUMAN_CHANNEL", "desktop").env("HARNESS_DESKTOP_ACCEPT", shown())
         .env("HARNESS_DELEGATED", "1").output().unwrap();
@@ -343,7 +357,8 @@ fn the_desktop_accepts_and_closes_only_what_it_showed() {
         .current_dir(&world.base)
         .env("HARNESS_HUMAN_CHANNEL", "desktop").env("HARNESS_DESKTOP_ACCEPT", shown())
         .output().unwrap();
-    assert!(!elsewhere.status.success());
+    assert_eq!(elsewhere.status.code(), Some(4), "another folder is refused, asking for a refresh");
+    assert!(String::from_utf8_lossy(&elsewhere.stderr).contains("Refresh and read it again"), "{}", String::from_utf8_lossy(&elsewhere.stderr));
 
     let stale = shown();
     done(&attest);
@@ -358,4 +373,8 @@ fn the_desktop_accepts_and_closes_only_what_it_showed() {
     assert!(item(&checked, "D1")["detail"].as_str().unwrap().contains("Confirmed in Harness Desktop"));
     done(&["done", "--summary", "The client retries three times"]);
     assert_eq!(world.board()["closed"][0]["state"], "done");
+    // A task that is already closed refuses another acceptance step with exit 4 and asks for a refresh.
+    let after = act(&stale, &["dod", "attest", "D1", "--evidence", "again"]);
+    assert_eq!(after.status.code(), Some(4));
+    assert!(String::from_utf8_lossy(&after.stderr).contains("Refresh and read it again"));
 }

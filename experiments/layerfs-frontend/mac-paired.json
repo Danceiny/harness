@@ -1,0 +1,2501 @@
+{
+  "meta": {
+    "created_utc": "2026-12-30T01:01:20Z",
+    "seed": 5334,
+    "rounds": 2,
+    "alternate": true,
+    "pairs": [
+      [
+        "git",
+        "layer"
+      ],
+      [
+        "git",
+        "source"
+      ],
+      [
+        "layer",
+        "source"
+      ]
+    ],
+    "workers": 2,
+    "timeout_s": 900,
+    "co_tenant_note": "macOS arm64 host (10 cores, 32GB), shared with other Rust compilation, IDE and agent sessions; spin-up load average was 60-200; measured load1 during these rounds was 16.3-17.8 with 19+ co-tenant processes above 10% CPU (host-wide counts only); paired run executed 2026-12-30 UTC",
+    "tools": {
+      "platform": "Darwin",
+      "machine": "arm64",
+      "cpus": 10,
+      "node": "v26.3.0",
+      "npm": "11.16.0",
+      "layerfs": "layerfs 2.0.1"
+    }
+  },
+  "schedule": [
+    {
+      "round": 0,
+      "pair": "git-vs-source",
+      "arms": [
+        "git",
+        "source"
+      ],
+      "order": [
+        "source",
+        "git"
+      ]
+    },
+    {
+      "round": 0,
+      "pair": "git-vs-layer",
+      "arms": [
+        "git",
+        "layer"
+      ],
+      "order": [
+        "layer",
+        "git"
+      ]
+    },
+    {
+      "round": 0,
+      "pair": "layer-vs-source",
+      "arms": [
+        "layer",
+        "source"
+      ],
+      "order": [
+        "layer",
+        "source"
+      ]
+    },
+    {
+      "round": 1,
+      "pair": "git-vs-layer",
+      "arms": [
+        "git",
+        "layer"
+      ],
+      "order": [
+        "git",
+        "layer"
+      ]
+    },
+    {
+      "round": 1,
+      "pair": "layer-vs-source",
+      "arms": [
+        "layer",
+        "source"
+      ],
+      "order": [
+        "source",
+        "layer"
+      ]
+    },
+    {
+      "round": 1,
+      "pair": "git-vs-source",
+      "arms": [
+        "git",
+        "source"
+      ],
+      "order": [
+        "git",
+        "source"
+      ]
+    }
+  ],
+  "interleaving": {
+    "paired": true,
+    "scheduled_runs": 6,
+    "executed_runs": 12,
+    "orders_per_pair": {
+      "git-vs-source": [
+        [
+          "git",
+          "source"
+        ],
+        [
+          "source",
+          "git"
+        ]
+      ],
+      "git-vs-layer": [
+        [
+          "git",
+          "layer"
+        ],
+        [
+          "layer",
+          "git"
+        ]
+      ],
+      "layer-vs-source": [
+        [
+          "layer",
+          "source"
+        ],
+        [
+          "source",
+          "layer"
+        ]
+      ]
+    },
+    "problems": []
+  },
+  "rows": [
+    {
+      "pair": "git-vs-source",
+      "round": 0,
+      "arm": "source",
+      "position": 0,
+      "started_utc": "2026-12-30T01:01:20Z",
+      "ended_utc": "2026-12-30T01:01:33Z",
+      "duration_s": 12.68069954100065,
+      "exit_code": 0,
+      "timed_out": false,
+      "category": "ok",
+      "stage": "done",
+      "prep_s": 7.201230542035773,
+      "build_s": 3.3087773749721237,
+      "total_s": 10.510007917007897,
+      "worker_s": [
+        3.3072782079689205,
+        3.279244917037431
+      ],
+      "child_cpu_s": 25.145626,
+      "builds_min": 11.417688830263307,
+      "equivalent": true,
+      "sampling": {
+        "status": "measured",
+        "memory": {
+          "measured": true,
+          "method": "vm_stat + memory_pressure + sysctl vm.swapusage",
+          "sampling_period_s": 0.5,
+          "samples": 25,
+          "host_free_pct_min": 59.0,
+          "host_free_pct_max": 59.0,
+          "host_free_pct_mean": 59.0,
+          "host_free_bytes_min": 428113920,
+          "swap_used_bytes_max": 32009680322,
+          "swap_total_bytes": 33285996544,
+          "total_bytes": 34359738368,
+          "note": "host-wide free percentage and available bytes sampled every 0.5s; OS counters count shared pages once, but include every process on the host, so other tasks' memory is not separated from ours",
+          "reason": null
+        },
+        "process_tree": {
+          "measured": true,
+          "method": "ps -Ao pid,ppid,pcpu,rss,args every 1.0s; ppid closure of the round and detached processes whose args carry this round's scratch root",
+          "sampling_period_s": 1.0,
+          "samples": 13,
+          "baseline_rss_bytes": 0,
+          "peak_rss_bytes": 953319424,
+          "peak_delta_bytes": 953319424,
+          "peak_processes": 8,
+          "detached_included": true,
+          "shared_page_risk": "sum of RSS across processes double-counts shared libraries and mapped pages, excludes page cache and kernel memory; the peak increment is not exclusive memory and is not additive with host pressure",
+          "reason": null
+        },
+        "host": {
+          "cpus": 10,
+          "loadavg_start": [
+            16.33837890625,
+            18.1005859375,
+            18.19970703125
+          ],
+          "loadavg_end": [
+            17.45166015625,
+            18.29150390625,
+            18.2666015625
+          ],
+          "load1_min": 16.33837890625,
+          "load1_max": 17.75244140625,
+          "processes_total_max": 1542,
+          "other_processes_max": 1538,
+          "other_processes_cpu_over_10pct_max": 19,
+          "other_rss_bytes_max": 24896815104,
+          "other_tasks_note": "host-wide counts only; process names and command lines are never recorded"
+        }
+      },
+      "disk": {
+        "method": "statvfs whole-filesystem free space before/after the round, plus a per-tree walk without following symlinks or descending into mount points, summing st_size (logical) and st_blocks*512 (allocated file metadata, not exclusive disk blocks)",
+        "baseline": {
+          "fs_free_bytes": 86897819648,
+          "fs_total_bytes": 994662584320,
+          "tree_logical_bytes": 0,
+          "tree_allocated_bytes": 0
+        },
+        "after": {
+          "fs_free_bytes": 86848901120,
+          "tree_logical_bytes": 41863368,
+          "tree_allocated_bytes": 43696128,
+          "tree_files": 527
+        },
+        "whole_fs_free_space_change_bytes": 48918528,
+        "logical_growth_bytes": 41863368,
+        "allocated_growth_bytes": 43696128,
+        "same_filesystem": true,
+        "isolated_volume": false,
+        "physical_attribution": "unknown",
+        "attribution_note": "whole-filesystem free-space change includes every other host writer, and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner; allocated_growth_bytes is the sum of per-file st_blocks metadata and can double-count shared blocks, so it is a logical/metadata figure, never an exclusive physical footprint.  Never add per-tree logical sizes as a measured saving.",
+        "attribution_reason": "shared host filesystem and shared extents: this round cannot attribute the free-space change or allocated blocks to one arm without an isolated volume",
+        "trees": {
+          "arm": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 7256104,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 8790016,
+            "logical_delta_bytes": 7256104,
+            "allocated_delta_bytes": 8790016,
+            "files_after": 492,
+            "directories_after": 273,
+            "skipped_mounts": 0
+          },
+          "store": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 34607264,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 34906112,
+            "logical_delta_bytes": 34607264,
+            "allocated_delta_bytes": 34906112,
+            "files_after": 35,
+            "directories_after": 24,
+            "skipped_mounts": 0
+          }
+        }
+      }
+    },
+    {
+      "pair": "git-vs-source",
+      "round": 0,
+      "arm": "git",
+      "position": 1,
+      "started_utc": "2026-12-30T01:01:33Z",
+      "ended_utc": "2026-12-30T01:01:39Z",
+      "duration_s": 5.7238378749461845,
+      "exit_code": 0,
+      "timed_out": false,
+      "category": "ok",
+      "stage": "done",
+      "prep_s": 2.533172499970533,
+      "build_s": 2.744921208010055,
+      "total_s": 5.278093707980588,
+      "worker_s": [
+        2.7417753330082633,
+        2.74444045801647
+      ],
+      "child_cpu_s": 15.193351999999999,
+      "builds_min": 22.73548114891509,
+      "equivalent": true,
+      "sampling": {
+        "status": "measured",
+        "memory": {
+          "measured": true,
+          "method": "vm_stat + memory_pressure + sysctl vm.swapusage",
+          "sampling_period_s": 0.5,
+          "samples": 12,
+          "host_free_pct_min": 59.0,
+          "host_free_pct_max": 59.0,
+          "host_free_pct_mean": 59.0,
+          "host_free_bytes_min": 702971904,
+          "swap_used_bytes_max": 32009680322,
+          "swap_total_bytes": 33285996544,
+          "total_bytes": 34359738368,
+          "note": "host-wide free percentage and available bytes sampled every 0.5s; OS counters count shared pages once, but include every process on the host, so other tasks' memory is not separated from ours",
+          "reason": null
+        },
+        "process_tree": {
+          "measured": true,
+          "method": "ps -Ao pid,ppid,pcpu,rss,args every 1.0s; ppid closure of the round and detached processes whose args carry this round's scratch root",
+          "sampling_period_s": 1.0,
+          "samples": 6,
+          "baseline_rss_bytes": 4358144,
+          "peak_rss_bytes": 1077100544,
+          "peak_delta_bytes": 1072742400,
+          "peak_processes": 7,
+          "detached_included": false,
+          "shared_page_risk": "sum of RSS across processes double-counts shared libraries and mapped pages, excludes page cache and kernel memory; the peak increment is not exclusive memory and is not additive with host pressure",
+          "reason": null
+        },
+        "host": {
+          "cpus": 10,
+          "loadavg_start": [
+            17.45166015625,
+            18.29150390625,
+            18.2666015625
+          ],
+          "loadavg_end": [
+            17.3349609375,
+            18.25341796875,
+            18.2529296875
+          ],
+          "load1_min": 17.3349609375,
+          "load1_max": 17.45166015625,
+          "processes_total_max": 1538,
+          "other_processes_max": 1534,
+          "other_processes_cpu_over_10pct_max": 14,
+          "other_rss_bytes_max": 24382357504,
+          "other_tasks_note": "host-wide counts only; process names and command lines are never recorded"
+        }
+      },
+      "disk": {
+        "method": "statvfs whole-filesystem free space before/after the round, plus a per-tree walk without following symlinks or descending into mount points, summing st_size (logical) and st_blocks*512 (allocated file metadata, not exclusive disk blocks)",
+        "baseline": {
+          "fs_free_bytes": 86848872448,
+          "fs_total_bytes": 994662584320,
+          "tree_logical_bytes": 0,
+          "tree_allocated_bytes": 0
+        },
+        "after": {
+          "fs_free_bytes": 86443233280,
+          "tree_logical_bytes": 278477194,
+          "tree_allocated_bytes": 350474240,
+          "tree_files": 26461
+        },
+        "whole_fs_free_space_change_bytes": 405639168,
+        "logical_growth_bytes": 278477194,
+        "allocated_growth_bytes": 350474240,
+        "same_filesystem": true,
+        "isolated_volume": false,
+        "physical_attribution": "unknown",
+        "attribution_note": "whole-filesystem free-space change includes every other host writer, and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner; allocated_growth_bytes is the sum of per-file st_blocks metadata and can double-count shared blocks, so it is a logical/metadata figure, never an exclusive physical footprint.  Never add per-tree logical sizes as a measured saving.",
+        "attribution_reason": "shared host filesystem and shared extents: this round cannot attribute the free-space change or allocated blocks to one arm without an isolated volume",
+        "trees": {
+          "arm": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 278477194,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 350474240,
+            "logical_delta_bytes": 278477194,
+            "allocated_delta_bytes": 350474240,
+            "files_after": 26461,
+            "directories_after": 3530,
+            "skipped_mounts": 0
+          }
+        }
+      }
+    },
+    {
+      "pair": "git-vs-layer",
+      "round": 0,
+      "arm": "layer",
+      "position": 0,
+      "started_utc": "2026-12-30T01:01:41Z",
+      "ended_utc": "2026-12-30T01:01:48Z",
+      "duration_s": 6.767301832966041,
+      "exit_code": 0,
+      "timed_out": false,
+      "category": "ok",
+      "stage": "done",
+      "prep_s": 2.91024879203178,
+      "build_s": 3.184992416994646,
+      "total_s": 6.095241209026426,
+      "worker_s": [
+        3.1683434160077013,
+        3.1825061250128783
+      ],
+      "child_cpu_s": 12.910888,
+      "builds_min": 19.687489942529645,
+      "equivalent": true,
+      "sampling": {
+        "status": "measured",
+        "memory": {
+          "measured": true,
+          "method": "vm_stat + memory_pressure + sysctl vm.swapusage",
+          "sampling_period_s": 0.5,
+          "samples": 14,
+          "host_free_pct_min": 59.0,
+          "host_free_pct_max": 59.0,
+          "host_free_pct_mean": 59.0,
+          "host_free_bytes_min": 813531136,
+          "swap_used_bytes_max": 32009680322,
+          "swap_total_bytes": 33285996544,
+          "total_bytes": 34359738368,
+          "note": "host-wide free percentage and available bytes sampled every 0.5s; OS counters count shared pages once, but include every process on the host, so other tasks' memory is not separated from ours",
+          "reason": null
+        },
+        "process_tree": {
+          "measured": true,
+          "method": "ps -Ao pid,ppid,pcpu,rss,args every 1.0s; ppid closure of the round and detached processes whose args carry this round's scratch root",
+          "sampling_period_s": 1.0,
+          "samples": 7,
+          "baseline_rss_bytes": 245760,
+          "peak_rss_bytes": 1210875904,
+          "peak_delta_bytes": 1210630144,
+          "peak_processes": 8,
+          "detached_included": true,
+          "shared_page_risk": "sum of RSS across processes double-counts shared libraries and mapped pages, excludes page cache and kernel memory; the peak increment is not exclusive memory and is not additive with host pressure",
+          "reason": null
+        },
+        "host": {
+          "cpus": 10,
+          "loadavg_start": [
+            17.78857421875,
+            18.33203125,
+            18.2802734375
+          ],
+          "loadavg_end": [
+            17.72509765625,
+            18.3095703125,
+            18.2724609375
+          ],
+          "load1_min": 17.72509765625,
+          "load1_max": 17.78857421875,
+          "processes_total_max": 1546,
+          "other_processes_max": 1538,
+          "other_processes_cpu_over_10pct_max": 16,
+          "other_rss_bytes_max": 24542527488,
+          "other_tasks_note": "host-wide counts only; process names and command lines are never recorded"
+        }
+      },
+      "disk": {
+        "method": "statvfs whole-filesystem free space before/after the round, plus a per-tree walk without following symlinks or descending into mount points, summing st_size (logical) and st_blocks*512 (allocated file metadata, not exclusive disk blocks)",
+        "baseline": {
+          "fs_free_bytes": 86805950464,
+          "fs_total_bytes": 994662584320,
+          "tree_logical_bytes": 0,
+          "tree_allocated_bytes": 0
+        },
+        "after": {
+          "fs_free_bytes": 86563504128,
+          "tree_logical_bytes": 175296460,
+          "tree_allocated_bytes": 211632128,
+          "tree_files": 13408
+        },
+        "whole_fs_free_space_change_bytes": 242446336,
+        "logical_growth_bytes": 175296460,
+        "allocated_growth_bytes": 211632128,
+        "same_filesystem": true,
+        "isolated_volume": false,
+        "physical_attribution": "unknown",
+        "attribution_note": "whole-filesystem free-space change includes every other host writer, and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner; allocated_growth_bytes is the sum of per-file st_blocks metadata and can double-count shared blocks, so it is a logical/metadata figure, never an exclusive physical footprint.  Never add per-tree logical sizes as a measured saving.",
+        "attribution_reason": "shared host filesystem and shared extents: this round cannot attribute the free-space change or allocated blocks to one arm without an isolated volume",
+        "trees": {
+          "arm": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 140416645,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 176672768,
+            "logical_delta_bytes": 140416645,
+            "allocated_delta_bytes": 176672768,
+            "files_after": 13373,
+            "directories_after": 1863,
+            "skipped_mounts": 0
+          },
+          "store": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 34879815,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 34959360,
+            "logical_delta_bytes": 34879815,
+            "allocated_delta_bytes": 34959360,
+            "files_after": 35,
+            "directories_after": 24,
+            "skipped_mounts": 0
+          }
+        }
+      }
+    },
+    {
+      "pair": "git-vs-layer",
+      "round": 0,
+      "arm": "git",
+      "position": 1,
+      "started_utc": "2026-12-30T01:01:48Z",
+      "ended_utc": "2026-12-30T01:01:53Z",
+      "duration_s": 5.275744540966116,
+      "exit_code": 0,
+      "timed_out": false,
+      "category": "ok",
+      "stage": "done",
+      "prep_s": 2.1609683749848045,
+      "build_s": 2.7069879160262644,
+      "total_s": 4.867956291011069,
+      "worker_s": [
+        2.7064947089529596,
+        2.6144549580058083
+      ],
+      "child_cpu_s": 14.959241,
+      "builds_min": 24.651001945433684,
+      "equivalent": true,
+      "sampling": {
+        "status": "measured",
+        "memory": {
+          "measured": true,
+          "method": "vm_stat + memory_pressure + sysctl vm.swapusage",
+          "sampling_period_s": 0.5,
+          "samples": 11,
+          "host_free_pct_min": 59.0,
+          "host_free_pct_max": 59.0,
+          "host_free_pct_mean": 59.0,
+          "host_free_bytes_min": 428195840,
+          "swap_used_bytes_max": 32009680322,
+          "swap_total_bytes": 33285996544,
+          "total_bytes": 34359738368,
+          "note": "host-wide free percentage and available bytes sampled every 0.5s; OS counters count shared pages once, but include every process on the host, so other tasks' memory is not separated from ours",
+          "reason": null
+        },
+        "process_tree": {
+          "measured": true,
+          "method": "ps -Ao pid,ppid,pcpu,rss,args every 1.0s; ppid closure of the round and detached processes whose args carry this round's scratch root",
+          "sampling_period_s": 1.0,
+          "samples": 6,
+          "baseline_rss_bytes": 4849664,
+          "peak_rss_bytes": 1325957120,
+          "peak_delta_bytes": 1321107456,
+          "peak_processes": 7,
+          "detached_included": false,
+          "shared_page_risk": "sum of RSS across processes double-counts shared libraries and mapped pages, excludes page cache and kernel memory; the peak increment is not exclusive memory and is not additive with host pressure",
+          "reason": null
+        },
+        "host": {
+          "cpus": 10,
+          "loadavg_start": [
+            17.72509765625,
+            18.3095703125,
+            18.2724609375
+          ],
+          "loadavg_end": [
+            19.1884765625,
+            18.60302734375,
+            18.3759765625
+          ],
+          "load1_min": 17.72509765625,
+          "load1_max": 19.1884765625,
+          "processes_total_max": 1540,
+          "other_processes_max": 1539,
+          "other_processes_cpu_over_10pct_max": 18,
+          "other_rss_bytes_max": 24542724096,
+          "other_tasks_note": "host-wide counts only; process names and command lines are never recorded"
+        }
+      },
+      "disk": {
+        "method": "statvfs whole-filesystem free space before/after the round, plus a per-tree walk without following symlinks or descending into mount points, summing st_size (logical) and st_blocks*512 (allocated file metadata, not exclusive disk blocks)",
+        "baseline": {
+          "fs_free_bytes": 86563487744,
+          "fs_total_bytes": 994662584320,
+          "tree_logical_bytes": 0,
+          "tree_allocated_bytes": 0
+        },
+        "after": {
+          "fs_free_bytes": 86188449792,
+          "tree_logical_bytes": 278477169,
+          "tree_allocated_bytes": 350474240,
+          "tree_files": 26461
+        },
+        "whole_fs_free_space_change_bytes": 375037952,
+        "logical_growth_bytes": 278477169,
+        "allocated_growth_bytes": 350474240,
+        "same_filesystem": true,
+        "isolated_volume": false,
+        "physical_attribution": "unknown",
+        "attribution_note": "whole-filesystem free-space change includes every other host writer, and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner; allocated_growth_bytes is the sum of per-file st_blocks metadata and can double-count shared blocks, so it is a logical/metadata figure, never an exclusive physical footprint.  Never add per-tree logical sizes as a measured saving.",
+        "attribution_reason": "shared host filesystem and shared extents: this round cannot attribute the free-space change or allocated blocks to one arm without an isolated volume",
+        "trees": {
+          "arm": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 278477169,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 350474240,
+            "logical_delta_bytes": 278477169,
+            "allocated_delta_bytes": 350474240,
+            "files_after": 26461,
+            "directories_after": 3530,
+            "skipped_mounts": 0
+          }
+        }
+      }
+    },
+    {
+      "pair": "layer-vs-source",
+      "round": 0,
+      "arm": "layer",
+      "position": 0,
+      "started_utc": "2026-12-30T01:01:55Z",
+      "ended_utc": "2026-12-30T01:02:02Z",
+      "duration_s": 6.468301832966972,
+      "exit_code": 0,
+      "timed_out": false,
+      "category": "ok",
+      "stage": "done",
+      "prep_s": 2.9975127080106176,
+      "build_s": 2.7949915420031175,
+      "total_s": 5.792504250013735,
+      "worker_s": [
+        2.792545708012767,
+        2.7569286249927245
+      ],
+      "child_cpu_s": 12.821409,
+      "builds_min": 20.716428477323163,
+      "equivalent": true,
+      "sampling": {
+        "status": "measured",
+        "memory": {
+          "measured": true,
+          "method": "vm_stat + memory_pressure + sysctl vm.swapusage",
+          "sampling_period_s": 0.5,
+          "samples": 13,
+          "host_free_pct_min": 59.0,
+          "host_free_pct_max": 59.0,
+          "host_free_pct_mean": 59.0,
+          "host_free_bytes_min": 336543744,
+          "swap_used_bytes_max": 32009680322,
+          "swap_total_bytes": 33285996544,
+          "total_bytes": 34359738368,
+          "note": "host-wide free percentage and available bytes sampled every 0.5s; OS counters count shared pages once, but include every process on the host, so other tasks' memory is not separated from ours",
+          "reason": null
+        },
+        "process_tree": {
+          "measured": true,
+          "method": "ps -Ao pid,ppid,pcpu,rss,args every 1.0s; ppid closure of the round and detached processes whose args carry this round's scratch root",
+          "sampling_period_s": 1.0,
+          "samples": 7,
+          "baseline_rss_bytes": 245760,
+          "peak_rss_bytes": 1375993856,
+          "peak_delta_bytes": 1375748096,
+          "peak_processes": 8,
+          "detached_included": true,
+          "shared_page_risk": "sum of RSS across processes double-counts shared libraries and mapped pages, excludes page cache and kernel memory; the peak increment is not exclusive memory and is not additive with host pressure",
+          "reason": null
+        },
+        "host": {
+          "cpus": 10,
+          "loadavg_start": [
+            19.25341796875,
+            18.6259765625,
+            18.38525390625
+          ],
+          "loadavg_end": [
+            19.39306640625,
+            18.6650390625,
+            18.400390625
+          ],
+          "load1_min": 19.25341796875,
+          "load1_max": 19.39306640625,
+          "processes_total_max": 1542,
+          "other_processes_max": 1534,
+          "other_processes_cpu_over_10pct_max": 19,
+          "other_rss_bytes_max": 24619794432,
+          "other_tasks_note": "host-wide counts only; process names and command lines are never recorded"
+        }
+      },
+      "disk": {
+        "method": "statvfs whole-filesystem free space before/after the round, plus a per-tree walk without following symlinks or descending into mount points, summing st_size (logical) and st_blocks*512 (allocated file metadata, not exclusive disk blocks)",
+        "baseline": {
+          "fs_free_bytes": 86552629248,
+          "fs_total_bytes": 994662584320,
+          "tree_logical_bytes": 0,
+          "tree_allocated_bytes": 0
+        },
+        "after": {
+          "fs_free_bytes": 86317588480,
+          "tree_logical_bytes": 175333651,
+          "tree_allocated_bytes": 211693568,
+          "tree_files": 13408
+        },
+        "whole_fs_free_space_change_bytes": 235040768,
+        "logical_growth_bytes": 175333651,
+        "allocated_growth_bytes": 211693568,
+        "same_filesystem": true,
+        "isolated_volume": false,
+        "physical_attribution": "unknown",
+        "attribution_note": "whole-filesystem free-space change includes every other host writer, and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner; allocated_growth_bytes is the sum of per-file st_blocks metadata and can double-count shared blocks, so it is a logical/metadata figure, never an exclusive physical footprint.  Never add per-tree logical sizes as a measured saving.",
+        "attribution_reason": "shared host filesystem and shared extents: this round cannot attribute the free-space change or allocated blocks to one arm without an isolated volume",
+        "trees": {
+          "arm": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 140416693,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 176672768,
+            "logical_delta_bytes": 140416693,
+            "allocated_delta_bytes": 176672768,
+            "files_after": 13373,
+            "directories_after": 1863,
+            "skipped_mounts": 0
+          },
+          "store": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 34916958,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 35020800,
+            "logical_delta_bytes": 34916958,
+            "allocated_delta_bytes": 35020800,
+            "files_after": 35,
+            "directories_after": 24,
+            "skipped_mounts": 0
+          }
+        }
+      }
+    },
+    {
+      "pair": "layer-vs-source",
+      "round": 0,
+      "arm": "source",
+      "position": 1,
+      "started_utc": "2026-12-30T01:02:02Z",
+      "ended_utc": "2026-12-30T01:02:13Z",
+      "duration_s": 11.103098374966066,
+      "exit_code": 0,
+      "timed_out": false,
+      "category": "ok",
+      "stage": "done",
+      "prep_s": 5.8975925000268035,
+      "build_s": 3.5706631249631755,
+      "total_s": 9.468255624989979,
+      "worker_s": [
+        3.55328275001375,
+        3.568144291988574
+      ],
+      "child_cpu_s": 23.693952,
+      "builds_min": 12.6739290480581,
+      "equivalent": true,
+      "sampling": {
+        "status": "measured",
+        "memory": {
+          "measured": true,
+          "method": "vm_stat + memory_pressure + sysctl vm.swapusage",
+          "sampling_period_s": 0.5,
+          "samples": 22,
+          "host_free_pct_min": 58.0,
+          "host_free_pct_max": 59.0,
+          "host_free_pct_mean": 58.45454545454545,
+          "host_free_bytes_min": 95698944,
+          "swap_used_bytes_max": 32009680322,
+          "swap_total_bytes": 33285996544,
+          "total_bytes": 34359738368,
+          "note": "host-wide free percentage and available bytes sampled every 0.5s; OS counters count shared pages once, but include every process on the host, so other tasks' memory is not separated from ours",
+          "reason": null
+        },
+        "process_tree": {
+          "measured": true,
+          "method": "ps -Ao pid,ppid,pcpu,rss,args every 1.0s; ppid closure of the round and detached processes whose args carry this round's scratch root",
+          "sampling_period_s": 1.0,
+          "samples": 12,
+          "baseline_rss_bytes": 4849664,
+          "peak_rss_bytes": 1113718784,
+          "peak_delta_bytes": 1108869120,
+          "peak_processes": 8,
+          "detached_included": true,
+          "shared_page_risk": "sum of RSS across processes double-counts shared libraries and mapped pages, excludes page cache and kernel memory; the peak increment is not exclusive memory and is not additive with host pressure",
+          "reason": null
+        },
+        "host": {
+          "cpus": 10,
+          "loadavg_start": [
+            19.39306640625,
+            18.6650390625,
+            18.400390625
+          ],
+          "loadavg_end": [
+            18.05078125,
+            18.41015625,
+            18.3134765625
+          ],
+          "load1_min": 18.05078125,
+          "load1_max": 19.39306640625,
+          "processes_total_max": 1545,
+          "other_processes_max": 1542,
+          "other_processes_cpu_over_10pct_max": 14,
+          "other_rss_bytes_max": 24614109184,
+          "other_tasks_note": "host-wide counts only; process names and command lines are never recorded"
+        }
+      },
+      "disk": {
+        "method": "statvfs whole-filesystem free space before/after the round, plus a per-tree walk without following symlinks or descending into mount points, summing st_size (logical) and st_blocks*512 (allocated file metadata, not exclusive disk blocks)",
+        "baseline": {
+          "fs_free_bytes": 86317031424,
+          "fs_total_bytes": 994662584320,
+          "tree_logical_bytes": 0,
+          "tree_allocated_bytes": 0
+        },
+        "after": {
+          "fs_free_bytes": 86246129664,
+          "tree_logical_bytes": 44853506,
+          "tree_allocated_bytes": 46841856,
+          "tree_files": 527
+        },
+        "whole_fs_free_space_change_bytes": 70901760,
+        "logical_growth_bytes": 44853506,
+        "allocated_growth_bytes": 46841856,
+        "same_filesystem": true,
+        "isolated_volume": false,
+        "physical_attribution": "unknown",
+        "attribution_note": "whole-filesystem free-space change includes every other host writer, and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner; allocated_growth_bytes is the sum of per-file st_blocks metadata and can double-count shared blocks, so it is a logical/metadata figure, never an exclusive physical footprint.  Never add per-tree logical sizes as a measured saving.",
+        "attribution_reason": "shared host filesystem and shared extents: this round cannot attribute the free-space change or allocated blocks to one arm without an isolated volume",
+        "trees": {
+          "arm": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 7256137,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 8790016,
+            "logical_delta_bytes": 7256137,
+            "allocated_delta_bytes": 8790016,
+            "files_after": 492,
+            "directories_after": 273,
+            "skipped_mounts": 0
+          },
+          "store": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 37597369,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 38051840,
+            "logical_delta_bytes": 37597369,
+            "allocated_delta_bytes": 38051840,
+            "files_after": 35,
+            "directories_after": 24,
+            "skipped_mounts": 0
+          }
+        }
+      }
+    },
+    {
+      "pair": "git-vs-layer",
+      "round": 1,
+      "arm": "git",
+      "position": 0,
+      "started_utc": "2026-12-30T01:02:13Z",
+      "ended_utc": "2026-12-30T01:02:19Z",
+      "duration_s": 6.089874709025025,
+      "exit_code": 0,
+      "timed_out": false,
+      "category": "ok",
+      "stage": "done",
+      "prep_s": 2.4977939579985105,
+      "build_s": 3.0428106249892153,
+      "total_s": 5.540604582987726,
+      "worker_s": [
+        3.042239292000886,
+        2.1138634589733556
+      ],
+      "child_cpu_s": 15.142273000000001,
+      "builds_min": 21.658286239818793,
+      "equivalent": true,
+      "sampling": {
+        "status": "measured",
+        "memory": {
+          "measured": true,
+          "method": "vm_stat + memory_pressure + sysctl vm.swapusage",
+          "sampling_period_s": 0.5,
+          "samples": 12,
+          "host_free_pct_min": 58.0,
+          "host_free_pct_max": 59.0,
+          "host_free_pct_mean": 58.083333333333336,
+          "host_free_bytes_min": 1245691904,
+          "swap_used_bytes_max": 32009680322,
+          "swap_total_bytes": 33285996544,
+          "total_bytes": 34359738368,
+          "note": "host-wide free percentage and available bytes sampled every 0.5s; OS counters count shared pages once, but include every process on the host, so other tasks' memory is not separated from ours",
+          "reason": null
+        },
+        "process_tree": {
+          "measured": true,
+          "method": "ps -Ao pid,ppid,pcpu,rss,args every 1.0s; ppid closure of the round and detached processes whose args carry this round's scratch root",
+          "sampling_period_s": 1.0,
+          "samples": 7,
+          "baseline_rss_bytes": 0,
+          "peak_rss_bytes": 862568448,
+          "peak_delta_bytes": 862568448,
+          "peak_processes": 7,
+          "detached_included": false,
+          "shared_page_risk": "sum of RSS across processes double-counts shared libraries and mapped pages, excludes page cache and kernel memory; the peak increment is not exclusive memory and is not additive with host pressure",
+          "reason": null
+        },
+        "host": {
+          "cpus": 10,
+          "loadavg_start": [
+            18.05078125,
+            18.41015625,
+            18.3134765625
+          ],
+          "loadavg_end": [
+            17.00537109375,
+            18.1875,
+            18.2353515625
+          ],
+          "load1_min": 17.00537109375,
+          "load1_max": 18.05078125,
+          "processes_total_max": 1545,
+          "other_processes_max": 1542,
+          "other_processes_cpu_over_10pct_max": 9,
+          "other_rss_bytes_max": 24034246656,
+          "other_tasks_note": "host-wide counts only; process names and command lines are never recorded"
+        }
+      },
+      "disk": {
+        "method": "statvfs whole-filesystem free space before/after the round, plus a per-tree walk without following symlinks or descending into mount points, summing st_size (logical) and st_blocks*512 (allocated file metadata, not exclusive disk blocks)",
+        "baseline": {
+          "fs_free_bytes": 86245933056,
+          "fs_total_bytes": 994662584320,
+          "tree_logical_bytes": 0,
+          "tree_allocated_bytes": 0
+        },
+        "after": {
+          "fs_free_bytes": 85859807232,
+          "tree_logical_bytes": 278477178,
+          "tree_allocated_bytes": 350474240,
+          "tree_files": 26461
+        },
+        "whole_fs_free_space_change_bytes": 386125824,
+        "logical_growth_bytes": 278477178,
+        "allocated_growth_bytes": 350474240,
+        "same_filesystem": true,
+        "isolated_volume": false,
+        "physical_attribution": "unknown",
+        "attribution_note": "whole-filesystem free-space change includes every other host writer, and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner; allocated_growth_bytes is the sum of per-file st_blocks metadata and can double-count shared blocks, so it is a logical/metadata figure, never an exclusive physical footprint.  Never add per-tree logical sizes as a measured saving.",
+        "attribution_reason": "shared host filesystem and shared extents: this round cannot attribute the free-space change or allocated blocks to one arm without an isolated volume",
+        "trees": {
+          "arm": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 278477178,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 350474240,
+            "logical_delta_bytes": 278477178,
+            "allocated_delta_bytes": 350474240,
+            "files_after": 26461,
+            "directories_after": 3530,
+            "skipped_mounts": 0
+          }
+        }
+      }
+    },
+    {
+      "pair": "git-vs-layer",
+      "round": 1,
+      "arm": "layer",
+      "position": 1,
+      "started_utc": "2026-12-30T01:02:21Z",
+      "ended_utc": "2026-12-30T01:02:30Z",
+      "duration_s": 8.513122459000442,
+      "exit_code": 0,
+      "timed_out": false,
+      "category": "ok",
+      "stage": "done",
+      "prep_s": 2.979540708998684,
+      "build_s": 4.75060199998552,
+      "total_s": 7.730142708984204,
+      "worker_s": [
+        4.748247791023459,
+        4.7453984579769894
+      ],
+      "child_cpu_s": 13.08545,
+      "builds_min": 15.523646136640194,
+      "equivalent": true,
+      "sampling": {
+        "status": "measured",
+        "memory": {
+          "measured": true,
+          "method": "vm_stat + memory_pressure + sysctl vm.swapusage",
+          "sampling_period_s": 0.5,
+          "samples": 17,
+          "host_free_pct_min": 58.0,
+          "host_free_pct_max": 59.0,
+          "host_free_pct_mean": 58.588235294117645,
+          "host_free_bytes_min": 1497235456,
+          "swap_used_bytes_max": 32009680322,
+          "swap_total_bytes": 33285996544,
+          "total_bytes": 34359738368,
+          "note": "host-wide free percentage and available bytes sampled every 0.5s; OS counters count shared pages once, but include every process on the host, so other tasks' memory is not separated from ours",
+          "reason": null
+        },
+        "process_tree": {
+          "measured": true,
+          "method": "ps -Ao pid,ppid,pcpu,rss,args every 1.0s; ppid closure of the round and detached processes whose args carry this round's scratch root",
+          "sampling_period_s": 1.0,
+          "samples": 9,
+          "baseline_rss_bytes": 4800512,
+          "peak_rss_bytes": 1373405184,
+          "peak_delta_bytes": 1368604672,
+          "peak_processes": 8,
+          "detached_included": true,
+          "shared_page_risk": "sum of RSS across processes double-counts shared libraries and mapped pages, excludes page cache and kernel memory; the peak increment is not exclusive memory and is not additive with host pressure",
+          "reason": null
+        },
+        "host": {
+          "cpus": 10,
+          "loadavg_start": [
+            16.1240234375,
+            17.98486328125,
+            18.16357421875
+          ],
+          "loadavg_end": [
+            14.8935546875,
+            17.65625,
+            18.04443359375
+          ],
+          "load1_min": 14.8935546875,
+          "load1_max": 16.1240234375,
+          "processes_total_max": 1543,
+          "other_processes_max": 1538,
+          "other_processes_cpu_over_10pct_max": 9,
+          "other_rss_bytes_max": 24052121600,
+          "other_tasks_note": "host-wide counts only; process names and command lines are never recorded"
+        }
+      },
+      "disk": {
+        "method": "statvfs whole-filesystem free space before/after the round, plus a per-tree walk without following symlinks or descending into mount points, summing st_size (logical) and st_blocks*512 (allocated file metadata, not exclusive disk blocks)",
+        "baseline": {
+          "fs_free_bytes": 86221979648,
+          "fs_total_bytes": 994662584320,
+          "tree_logical_bytes": 0,
+          "tree_allocated_bytes": 0
+        },
+        "after": {
+          "fs_free_bytes": 85966667776,
+          "tree_logical_bytes": 175296482,
+          "tree_allocated_bytes": 211628032,
+          "tree_files": 13408
+        },
+        "whole_fs_free_space_change_bytes": 255311872,
+        "logical_growth_bytes": 175296482,
+        "allocated_growth_bytes": 211628032,
+        "same_filesystem": true,
+        "isolated_volume": false,
+        "physical_attribution": "unknown",
+        "attribution_note": "whole-filesystem free-space change includes every other host writer, and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner; allocated_growth_bytes is the sum of per-file st_blocks metadata and can double-count shared blocks, so it is a logical/metadata figure, never an exclusive physical footprint.  Never add per-tree logical sizes as a measured saving.",
+        "attribution_reason": "shared host filesystem and shared extents: this round cannot attribute the free-space change or allocated blocks to one arm without an isolated volume",
+        "trees": {
+          "arm": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 140416643,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 176672768,
+            "logical_delta_bytes": 140416643,
+            "allocated_delta_bytes": 176672768,
+            "files_after": 13373,
+            "directories_after": 1863,
+            "skipped_mounts": 0
+          },
+          "store": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 34879839,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 34955264,
+            "logical_delta_bytes": 34879839,
+            "allocated_delta_bytes": 34955264,
+            "files_after": 35,
+            "directories_after": 24,
+            "skipped_mounts": 0
+          }
+        }
+      }
+    },
+    {
+      "pair": "layer-vs-source",
+      "round": 1,
+      "arm": "source",
+      "position": 0,
+      "started_utc": "2026-12-30T01:02:30Z",
+      "ended_utc": "2026-12-30T01:02:40Z",
+      "duration_s": 10.345899833017029,
+      "exit_code": 0,
+      "timed_out": false,
+      "category": "ok",
+      "stage": "done",
+      "prep_s": 5.864019750035368,
+      "build_s": 2.61496683297446,
+      "total_s": 8.478986583009828,
+      "worker_s": [
+        2.6137112909927964,
+        2.3472067919792607
+      ],
+      "child_cpu_s": 23.465756,
+      "builds_min": 14.152634731190128,
+      "equivalent": true,
+      "sampling": {
+        "status": "measured",
+        "memory": {
+          "measured": true,
+          "method": "vm_stat + memory_pressure + sysctl vm.swapusage",
+          "sampling_period_s": 0.5,
+          "samples": 21,
+          "host_free_pct_min": 58.0,
+          "host_free_pct_max": 59.0,
+          "host_free_pct_mean": 58.142857142857146,
+          "host_free_bytes_min": 408977408,
+          "swap_used_bytes_max": 32001291714,
+          "swap_total_bytes": 33285996544,
+          "total_bytes": 34359738368,
+          "note": "host-wide free percentage and available bytes sampled every 0.5s; OS counters count shared pages once, but include every process on the host, so other tasks' memory is not separated from ours",
+          "reason": null
+        },
+        "process_tree": {
+          "measured": true,
+          "method": "ps -Ao pid,ppid,pcpu,rss,args every 1.0s; ppid closure of the round and detached processes whose args carry this round's scratch root",
+          "sampling_period_s": 1.0,
+          "samples": 11,
+          "baseline_rss_bytes": 4849664,
+          "peak_rss_bytes": 965132288,
+          "peak_delta_bytes": 960282624,
+          "peak_processes": 8,
+          "detached_included": true,
+          "shared_page_risk": "sum of RSS across processes double-counts shared libraries and mapped pages, excludes page cache and kernel memory; the peak increment is not exclusive memory and is not additive with host pressure",
+          "reason": null
+        },
+        "host": {
+          "cpus": 10,
+          "loadavg_start": [
+            14.8935546875,
+            17.65625,
+            18.04443359375
+          ],
+          "loadavg_end": [
+            16.072265625,
+            17.8154296875,
+            18.09619140625
+          ],
+          "load1_min": 14.8935546875,
+          "load1_max": 16.072265625,
+          "processes_total_max": 1542,
+          "other_processes_max": 1537,
+          "other_processes_cpu_over_10pct_max": 8,
+          "other_rss_bytes_max": 23721820160,
+          "other_tasks_note": "host-wide counts only; process names and command lines are never recorded"
+        }
+      },
+      "disk": {
+        "method": "statvfs whole-filesystem free space before/after the round, plus a per-tree walk without following symlinks or descending into mount points, summing st_size (logical) and st_blocks*512 (allocated file metadata, not exclusive disk blocks)",
+        "baseline": {
+          "fs_free_bytes": 85966655488,
+          "fs_total_bytes": 994662584320,
+          "tree_logical_bytes": 0,
+          "tree_allocated_bytes": 0
+        },
+        "after": {
+          "fs_free_bytes": 85879947264,
+          "tree_logical_bytes": 41917019,
+          "tree_allocated_bytes": 43786240,
+          "tree_files": 527
+        },
+        "whole_fs_free_space_change_bytes": 86708224,
+        "logical_growth_bytes": 41917019,
+        "allocated_growth_bytes": 43786240,
+        "same_filesystem": true,
+        "isolated_volume": false,
+        "physical_attribution": "unknown",
+        "attribution_note": "whole-filesystem free-space change includes every other host writer, and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner; allocated_growth_bytes is the sum of per-file st_blocks metadata and can double-count shared blocks, so it is a logical/metadata figure, never an exclusive physical footprint.  Never add per-tree logical sizes as a measured saving.",
+        "attribution_reason": "shared host filesystem and shared extents: this round cannot attribute the free-space change or allocated blocks to one arm without an isolated volume",
+        "trees": {
+          "arm": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 7256137,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 8790016,
+            "logical_delta_bytes": 7256137,
+            "allocated_delta_bytes": 8790016,
+            "files_after": 492,
+            "directories_after": 273,
+            "skipped_mounts": 0
+          },
+          "store": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 34660882,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 34996224,
+            "logical_delta_bytes": 34660882,
+            "allocated_delta_bytes": 34996224,
+            "files_after": 35,
+            "directories_after": 24,
+            "skipped_mounts": 0
+          }
+        }
+      }
+    },
+    {
+      "pair": "layer-vs-source",
+      "round": 1,
+      "arm": "layer",
+      "position": 1,
+      "started_utc": "2026-12-30T01:02:40Z",
+      "ended_utc": "2026-12-30T01:02:47Z",
+      "duration_s": 6.474360707972664,
+      "exit_code": 0,
+      "timed_out": false,
+      "category": "ok",
+      "stage": "done",
+      "prep_s": 2.9977319999597967,
+      "build_s": 2.7991836660075933,
+      "total_s": 5.79691566596739,
+      "worker_s": [
+        2.7823936660424806,
+        2.7969562499783933
+      ],
+      "child_cpu_s": 13.303882999999999,
+      "builds_min": 20.700663407007557,
+      "equivalent": true,
+      "sampling": {
+        "status": "measured",
+        "memory": {
+          "measured": true,
+          "method": "vm_stat + memory_pressure + sysctl vm.swapusage",
+          "sampling_period_s": 0.5,
+          "samples": 13,
+          "host_free_pct_min": 58.0,
+          "host_free_pct_max": 59.0,
+          "host_free_pct_mean": 58.07692307692308,
+          "host_free_bytes_min": 1782710272,
+          "swap_used_bytes_max": 32001291714,
+          "swap_total_bytes": 33285996544,
+          "total_bytes": 34359738368,
+          "note": "host-wide free percentage and available bytes sampled every 0.5s; OS counters count shared pages once, but include every process on the host, so other tasks' memory is not separated from ours",
+          "reason": null
+        },
+        "process_tree": {
+          "measured": true,
+          "method": "ps -Ao pid,ppid,pcpu,rss,args every 1.0s; ppid closure of the round and detached processes whose args carry this round's scratch root",
+          "sampling_period_s": 1.0,
+          "samples": 7,
+          "baseline_rss_bytes": 32768,
+          "peak_rss_bytes": 1355661312,
+          "peak_delta_bytes": 1355628544,
+          "peak_processes": 8,
+          "detached_included": true,
+          "shared_page_risk": "sum of RSS across processes double-counts shared libraries and mapped pages, excludes page cache and kernel memory; the peak increment is not exclusive memory and is not additive with host pressure",
+          "reason": null
+        },
+        "host": {
+          "cpus": 10,
+          "loadavg_start": [
+            16.072265625,
+            17.8154296875,
+            18.09619140625
+          ],
+          "loadavg_end": [
+            15.505859375,
+            17.6689453125,
+            18.04248046875
+          ],
+          "load1_min": 15.505859375,
+          "load1_max": 16.072265625,
+          "processes_total_max": 1546,
+          "other_processes_max": 1539,
+          "other_processes_cpu_over_10pct_max": 9,
+          "other_rss_bytes_max": 23799660544,
+          "other_tasks_note": "host-wide counts only; process names and command lines are never recorded"
+        }
+      },
+      "disk": {
+        "method": "statvfs whole-filesystem free space before/after the round, plus a per-tree walk without following symlinks or descending into mount points, summing st_size (logical) and st_blocks*512 (allocated file metadata, not exclusive disk blocks)",
+        "baseline": {
+          "fs_free_bytes": 85879848960,
+          "fs_total_bytes": 994662584320,
+          "tree_logical_bytes": 0,
+          "tree_allocated_bytes": 0
+        },
+        "after": {
+          "fs_free_bytes": 85616222208,
+          "tree_logical_bytes": 175267740,
+          "tree_allocated_bytes": 211628032,
+          "tree_files": 13408
+        },
+        "whole_fs_free_space_change_bytes": 263626752,
+        "logical_growth_bytes": 175267740,
+        "allocated_growth_bytes": 211628032,
+        "same_filesystem": true,
+        "isolated_volume": false,
+        "physical_attribution": "unknown",
+        "attribution_note": "whole-filesystem free-space change includes every other host writer, and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner; allocated_growth_bytes is the sum of per-file st_blocks metadata and can double-count shared blocks, so it is a logical/metadata figure, never an exclusive physical footprint.  Never add per-tree logical sizes as a measured saving.",
+        "attribution_reason": "shared host filesystem and shared extents: this round cannot attribute the free-space change or allocated blocks to one arm without an isolated volume",
+        "trees": {
+          "arm": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 140416702,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 176672768,
+            "logical_delta_bytes": 140416702,
+            "allocated_delta_bytes": 176672768,
+            "files_after": 13373,
+            "directories_after": 1863,
+            "skipped_mounts": 0
+          },
+          "store": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 34851038,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 34955264,
+            "logical_delta_bytes": 34851038,
+            "allocated_delta_bytes": 34955264,
+            "files_after": 35,
+            "directories_after": 24,
+            "skipped_mounts": 0
+          }
+        }
+      }
+    },
+    {
+      "pair": "git-vs-source",
+      "round": 1,
+      "arm": "git",
+      "position": 0,
+      "started_utc": "2026-12-30T01:02:47Z",
+      "ended_utc": "2026-12-30T01:02:53Z",
+      "duration_s": 5.511226584028918,
+      "exit_code": 0,
+      "timed_out": false,
+      "category": "ok",
+      "stage": "done",
+      "prep_s": 2.4308718749671243,
+      "build_s": 2.5881694169947878,
+      "total_s": 5.019041291961912,
+      "worker_s": [
+        2.587739708018489,
+        2.587138834001962
+      ],
+      "child_cpu_s": 15.637592,
+      "builds_min": 23.908948546046478,
+      "equivalent": true,
+      "sampling": {
+        "status": "measured",
+        "memory": {
+          "measured": true,
+          "method": "vm_stat + memory_pressure + sysctl vm.swapusage",
+          "sampling_period_s": 0.5,
+          "samples": 11,
+          "host_free_pct_min": 58.0,
+          "host_free_pct_max": 58.0,
+          "host_free_pct_mean": 58.0,
+          "host_free_bytes_min": 1287815168,
+          "swap_used_bytes_max": 32001291714,
+          "swap_total_bytes": 33285996544,
+          "total_bytes": 34359738368,
+          "note": "host-wide free percentage and available bytes sampled every 0.5s; OS counters count shared pages once, but include every process on the host, so other tasks' memory is not separated from ours",
+          "reason": null
+        },
+        "process_tree": {
+          "measured": true,
+          "method": "ps -Ao pid,ppid,pcpu,rss,args every 1.0s; ppid closure of the round and detached processes whose args carry this round's scratch root",
+          "sampling_period_s": 1.0,
+          "samples": 6,
+          "baseline_rss_bytes": 32768,
+          "peak_rss_bytes": 1160560640,
+          "peak_delta_bytes": 1160527872,
+          "peak_processes": 7,
+          "detached_included": false,
+          "shared_page_risk": "sum of RSS across processes double-counts shared libraries and mapped pages, excludes page cache and kernel memory; the peak increment is not exclusive memory and is not additive with host pressure",
+          "reason": null
+        },
+        "host": {
+          "cpus": 10,
+          "loadavg_start": [
+            15.505859375,
+            17.6689453125,
+            18.04248046875
+          ],
+          "loadavg_end": [
+            16.50634765625,
+            17.84033203125,
+            18.1005859375
+          ],
+          "load1_min": 15.505859375,
+          "load1_max": 16.50634765625,
+          "processes_total_max": 1546,
+          "other_processes_max": 1539,
+          "other_processes_cpu_over_10pct_max": 16,
+          "other_rss_bytes_max": 23861133312,
+          "other_tasks_note": "host-wide counts only; process names and command lines are never recorded"
+        }
+      },
+      "disk": {
+        "method": "statvfs whole-filesystem free space before/after the round, plus a per-tree walk without following symlinks or descending into mount points, summing st_size (logical) and st_blocks*512 (allocated file metadata, not exclusive disk blocks)",
+        "baseline": {
+          "fs_free_bytes": 85616144384,
+          "fs_total_bytes": 994662584320,
+          "tree_logical_bytes": 0,
+          "tree_allocated_bytes": 0
+        },
+        "after": {
+          "fs_free_bytes": 85243420672,
+          "tree_logical_bytes": 278477183,
+          "tree_allocated_bytes": 350474240,
+          "tree_files": 26461
+        },
+        "whole_fs_free_space_change_bytes": 372723712,
+        "logical_growth_bytes": 278477183,
+        "allocated_growth_bytes": 350474240,
+        "same_filesystem": true,
+        "isolated_volume": false,
+        "physical_attribution": "unknown",
+        "attribution_note": "whole-filesystem free-space change includes every other host writer, and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner; allocated_growth_bytes is the sum of per-file st_blocks metadata and can double-count shared blocks, so it is a logical/metadata figure, never an exclusive physical footprint.  Never add per-tree logical sizes as a measured saving.",
+        "attribution_reason": "shared host filesystem and shared extents: this round cannot attribute the free-space change or allocated blocks to one arm without an isolated volume",
+        "trees": {
+          "arm": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 278477183,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 350474240,
+            "logical_delta_bytes": 278477183,
+            "allocated_delta_bytes": 350474240,
+            "files_after": 26461,
+            "directories_after": 3530,
+            "skipped_mounts": 0
+          }
+        }
+      }
+    },
+    {
+      "pair": "git-vs-source",
+      "round": 1,
+      "arm": "source",
+      "position": 1,
+      "started_utc": "2026-12-30T01:02:55Z",
+      "ended_utc": "2026-12-30T01:03:07Z",
+      "duration_s": 12.024765791022219,
+      "exit_code": 0,
+      "timed_out": false,
+      "category": "ok",
+      "stage": "done",
+      "prep_s": 7.19187320797937,
+      "build_s": 2.963024792028591,
+      "total_s": 10.154898000007961,
+      "worker_s": [
+        2.961862582946196,
+        2.6377124590217136
+      ],
+      "child_cpu_s": 25.484207,
+      "builds_min": 11.816957688782884,
+      "equivalent": true,
+      "sampling": {
+        "status": "measured",
+        "memory": {
+          "measured": true,
+          "method": "vm_stat + memory_pressure + sysctl vm.swapusage",
+          "sampling_period_s": 0.5,
+          "samples": 24,
+          "host_free_pct_min": 58.0,
+          "host_free_pct_max": 59.0,
+          "host_free_pct_mean": 58.291666666666664,
+          "host_free_bytes_min": 280428544,
+          "swap_used_bytes_max": 32001291714,
+          "swap_total_bytes": 33285996544,
+          "total_bytes": 34359738368,
+          "note": "host-wide free percentage and available bytes sampled every 0.5s; OS counters count shared pages once, but include every process on the host, so other tasks' memory is not separated from ours",
+          "reason": null
+        },
+        "process_tree": {
+          "measured": true,
+          "method": "ps -Ao pid,ppid,pcpu,rss,args every 1.0s; ppid closure of the round and detached processes whose args carry this round's scratch root",
+          "sampling_period_s": 1.0,
+          "samples": 12,
+          "baseline_rss_bytes": 1163264,
+          "peak_rss_bytes": 1122648064,
+          "peak_delta_bytes": 1121484800,
+          "peak_processes": 8,
+          "detached_included": true,
+          "shared_page_risk": "sum of RSS across processes double-counts shared libraries and mapped pages, excludes page cache and kernel memory; the peak increment is not exclusive memory and is not additive with host pressure",
+          "reason": null
+        },
+        "host": {
+          "cpus": 10,
+          "loadavg_start": [
+            17.42626953125,
+            18.0087890625,
+            18.158203125
+          ],
+          "loadavg_end": [
+            18.173828125,
+            18.1416015625,
+            18.203125
+          ],
+          "load1_min": 17.23193359375,
+          "load1_max": 18.173828125,
+          "processes_total_max": 1553,
+          "other_processes_max": 1549,
+          "other_processes_cpu_over_10pct_max": 19,
+          "other_rss_bytes_max": 24535236608,
+          "other_tasks_note": "host-wide counts only; process names and command lines are never recorded"
+        }
+      },
+      "disk": {
+        "method": "statvfs whole-filesystem free space before/after the round, plus a per-tree walk without following symlinks or descending into mount points, summing st_size (logical) and st_blocks*512 (allocated file metadata, not exclusive disk blocks)",
+        "baseline": {
+          "fs_free_bytes": 85606404096,
+          "fs_total_bytes": 994662584320,
+          "tree_logical_bytes": 0,
+          "tree_allocated_bytes": 0
+        },
+        "after": {
+          "fs_free_bytes": 85545050112,
+          "tree_logical_bytes": 44964032,
+          "tree_allocated_bytes": 46874624,
+          "tree_files": 527
+        },
+        "whole_fs_free_space_change_bytes": 61353984,
+        "logical_growth_bytes": 44964032,
+        "allocated_growth_bytes": 46874624,
+        "same_filesystem": true,
+        "isolated_volume": false,
+        "physical_attribution": "unknown",
+        "attribution_note": "whole-filesystem free-space change includes every other host writer, and shared extents (APFS clones, LayerFS shared objects, page cache) have no single owner; allocated_growth_bytes is the sum of per-file st_blocks metadata and can double-count shared blocks, so it is a logical/metadata figure, never an exclusive physical footprint.  Never add per-tree logical sizes as a measured saving.",
+        "attribution_reason": "shared host filesystem and shared extents: this round cannot attribute the free-space change or allocated blocks to one arm without an isolated volume",
+        "trees": {
+          "arm": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 7256097,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 8790016,
+            "logical_delta_bytes": 7256097,
+            "allocated_delta_bytes": 8790016,
+            "files_after": 492,
+            "directories_after": 270,
+            "skipped_mounts": 0
+          },
+          "store": {
+            "before_logical_bytes": 0,
+            "after_logical_bytes": 37707935,
+            "before_allocated_bytes": 0,
+            "after_allocated_bytes": 38084608,
+            "logical_delta_bytes": 37707935,
+            "allocated_delta_bytes": 38084608,
+            "files_after": 35,
+            "directories_after": 24,
+            "skipped_mounts": 0
+          }
+        }
+      }
+    }
+  ],
+  "failures": {
+    "total": 12,
+    "counts": {
+      "ok": 12,
+      "import_failure": 0,
+      "timeout": 0,
+      "artifact_error": 0,
+      "other_failure": 0
+    },
+    "failures_total": 0,
+    "by_pair_arm": {
+      "git-vs-source:source": {
+        "ok": 2,
+        "import_failure": 0,
+        "timeout": 0,
+        "artifact_error": 0,
+        "other_failure": 0
+      },
+      "git-vs-source:git": {
+        "ok": 2,
+        "import_failure": 0,
+        "timeout": 0,
+        "artifact_error": 0,
+        "other_failure": 0
+      },
+      "git-vs-layer:layer": {
+        "ok": 2,
+        "import_failure": 0,
+        "timeout": 0,
+        "artifact_error": 0,
+        "other_failure": 0
+      },
+      "git-vs-layer:git": {
+        "ok": 2,
+        "import_failure": 0,
+        "timeout": 0,
+        "artifact_error": 0,
+        "other_failure": 0
+      },
+      "layer-vs-source:layer": {
+        "ok": 2,
+        "import_failure": 0,
+        "timeout": 0,
+        "artifact_error": 0,
+        "other_failure": 0
+      },
+      "layer-vs-source:source": {
+        "ok": 2,
+        "import_failure": 0,
+        "timeout": 0,
+        "artifact_error": 0,
+        "other_failure": 0
+      }
+    },
+    "success_rate": 1.0
+  },
+  "failure_categories": [
+    "import_failure",
+    "timeout",
+    "artifact_error",
+    "other_failure"
+  ],
+  "aggregates": {
+    "git-vs-layer:git": {
+      "rounds_ok": 2,
+      "rounds_failed": 0,
+      "prep_s": {
+        "n": 2,
+        "min": 2.1609683749848045,
+        "max": 2.4977939579985105,
+        "median": null,
+        "range": [
+          2.1609683749848045,
+          2.4977939579985105
+        ]
+      },
+      "build_s": {
+        "n": 2,
+        "min": 2.7069879160262644,
+        "max": 3.0428106249892153,
+        "median": null,
+        "range": [
+          2.7069879160262644,
+          3.0428106249892153
+        ]
+      },
+      "total_s": {
+        "n": 2,
+        "min": 4.867956291011069,
+        "max": 5.540604582987726,
+        "median": null,
+        "range": [
+          4.867956291011069,
+          5.540604582987726
+        ]
+      },
+      "child_cpu_s": {
+        "n": 2,
+        "min": 14.959241,
+        "max": 15.142273000000001,
+        "median": null,
+        "range": [
+          14.959241,
+          15.142273000000001
+        ]
+      },
+      "prep_s_raw": [
+        2.1609683749848045,
+        2.4977939579985105
+      ],
+      "build_s_raw": [
+        2.7069879160262644,
+        3.0428106249892153
+      ],
+      "total_s_raw": [
+        4.867956291011069,
+        5.540604582987726
+      ],
+      "child_cpu_s_raw": [
+        14.959241,
+        15.142273000000001
+      ],
+      "memory_peak_delta_bytes_raw": [
+        1321107456,
+        862568448
+      ],
+      "memory_host_free_pct_min_raw": [
+        59.0,
+        58.0
+      ],
+      "disk_logical_growth_bytes_raw": [
+        278477169,
+        278477178
+      ],
+      "disk_allocated_growth_bytes_raw": [
+        350474240,
+        350474240
+      ],
+      "disk_physical_consumed_bytes_raw": [],
+      "disk_whole_fs_free_space_change_bytes_raw": [
+        375037952,
+        386125824
+      ],
+      "disk_logical_delta_bytes_raw": [
+        278477169,
+        278477178
+      ],
+      "disk_store_logical_delta_bytes_raw": []
+    },
+    "git-vs-layer:layer": {
+      "rounds_ok": 2,
+      "rounds_failed": 0,
+      "prep_s": {
+        "n": 2,
+        "min": 2.91024879203178,
+        "max": 2.979540708998684,
+        "median": null,
+        "range": [
+          2.91024879203178,
+          2.979540708998684
+        ]
+      },
+      "build_s": {
+        "n": 2,
+        "min": 3.184992416994646,
+        "max": 4.75060199998552,
+        "median": null,
+        "range": [
+          3.184992416994646,
+          4.75060199998552
+        ]
+      },
+      "total_s": {
+        "n": 2,
+        "min": 6.095241209026426,
+        "max": 7.730142708984204,
+        "median": null,
+        "range": [
+          6.095241209026426,
+          7.730142708984204
+        ]
+      },
+      "child_cpu_s": {
+        "n": 2,
+        "min": 12.910888,
+        "max": 13.08545,
+        "median": null,
+        "range": [
+          12.910888,
+          13.08545
+        ]
+      },
+      "prep_s_raw": [
+        2.91024879203178,
+        2.979540708998684
+      ],
+      "build_s_raw": [
+        3.184992416994646,
+        4.75060199998552
+      ],
+      "total_s_raw": [
+        6.095241209026426,
+        7.730142708984204
+      ],
+      "child_cpu_s_raw": [
+        12.910888,
+        13.08545
+      ],
+      "memory_peak_delta_bytes_raw": [
+        1210630144,
+        1368604672
+      ],
+      "memory_host_free_pct_min_raw": [
+        59.0,
+        58.0
+      ],
+      "disk_logical_growth_bytes_raw": [
+        175296460,
+        175296482
+      ],
+      "disk_allocated_growth_bytes_raw": [
+        211632128,
+        211628032
+      ],
+      "disk_physical_consumed_bytes_raw": [],
+      "disk_whole_fs_free_space_change_bytes_raw": [
+        242446336,
+        255311872
+      ],
+      "disk_logical_delta_bytes_raw": [
+        140416645,
+        140416643
+      ],
+      "disk_store_logical_delta_bytes_raw": [
+        34879815,
+        34879839
+      ]
+    },
+    "git-vs-source:git": {
+      "rounds_ok": 2,
+      "rounds_failed": 0,
+      "prep_s": {
+        "n": 2,
+        "min": 2.4308718749671243,
+        "max": 2.533172499970533,
+        "median": null,
+        "range": [
+          2.4308718749671243,
+          2.533172499970533
+        ]
+      },
+      "build_s": {
+        "n": 2,
+        "min": 2.5881694169947878,
+        "max": 2.744921208010055,
+        "median": null,
+        "range": [
+          2.5881694169947878,
+          2.744921208010055
+        ]
+      },
+      "total_s": {
+        "n": 2,
+        "min": 5.019041291961912,
+        "max": 5.278093707980588,
+        "median": null,
+        "range": [
+          5.019041291961912,
+          5.278093707980588
+        ]
+      },
+      "child_cpu_s": {
+        "n": 2,
+        "min": 15.193351999999999,
+        "max": 15.637592,
+        "median": null,
+        "range": [
+          15.193351999999999,
+          15.637592
+        ]
+      },
+      "prep_s_raw": [
+        2.533172499970533,
+        2.4308718749671243
+      ],
+      "build_s_raw": [
+        2.744921208010055,
+        2.5881694169947878
+      ],
+      "total_s_raw": [
+        5.278093707980588,
+        5.019041291961912
+      ],
+      "child_cpu_s_raw": [
+        15.193351999999999,
+        15.637592
+      ],
+      "memory_peak_delta_bytes_raw": [
+        1072742400,
+        1160527872
+      ],
+      "memory_host_free_pct_min_raw": [
+        59.0,
+        58.0
+      ],
+      "disk_logical_growth_bytes_raw": [
+        278477194,
+        278477183
+      ],
+      "disk_allocated_growth_bytes_raw": [
+        350474240,
+        350474240
+      ],
+      "disk_physical_consumed_bytes_raw": [],
+      "disk_whole_fs_free_space_change_bytes_raw": [
+        405639168,
+        372723712
+      ],
+      "disk_logical_delta_bytes_raw": [
+        278477194,
+        278477183
+      ],
+      "disk_store_logical_delta_bytes_raw": []
+    },
+    "git-vs-source:source": {
+      "rounds_ok": 2,
+      "rounds_failed": 0,
+      "prep_s": {
+        "n": 2,
+        "min": 7.19187320797937,
+        "max": 7.201230542035773,
+        "median": null,
+        "range": [
+          7.19187320797937,
+          7.201230542035773
+        ]
+      },
+      "build_s": {
+        "n": 2,
+        "min": 2.963024792028591,
+        "max": 3.3087773749721237,
+        "median": null,
+        "range": [
+          2.963024792028591,
+          3.3087773749721237
+        ]
+      },
+      "total_s": {
+        "n": 2,
+        "min": 10.154898000007961,
+        "max": 10.510007917007897,
+        "median": null,
+        "range": [
+          10.154898000007961,
+          10.510007917007897
+        ]
+      },
+      "child_cpu_s": {
+        "n": 2,
+        "min": 25.145626,
+        "max": 25.484207,
+        "median": null,
+        "range": [
+          25.145626,
+          25.484207
+        ]
+      },
+      "prep_s_raw": [
+        7.201230542035773,
+        7.19187320797937
+      ],
+      "build_s_raw": [
+        3.3087773749721237,
+        2.963024792028591
+      ],
+      "total_s_raw": [
+        10.510007917007897,
+        10.154898000007961
+      ],
+      "child_cpu_s_raw": [
+        25.145626,
+        25.484207
+      ],
+      "memory_peak_delta_bytes_raw": [
+        953319424,
+        1121484800
+      ],
+      "memory_host_free_pct_min_raw": [
+        59.0,
+        58.0
+      ],
+      "disk_logical_growth_bytes_raw": [
+        41863368,
+        44964032
+      ],
+      "disk_allocated_growth_bytes_raw": [
+        43696128,
+        46874624
+      ],
+      "disk_physical_consumed_bytes_raw": [],
+      "disk_whole_fs_free_space_change_bytes_raw": [
+        48918528,
+        61353984
+      ],
+      "disk_logical_delta_bytes_raw": [
+        7256104,
+        7256097
+      ],
+      "disk_store_logical_delta_bytes_raw": [
+        34607264,
+        37707935
+      ]
+    },
+    "layer-vs-source:layer": {
+      "rounds_ok": 2,
+      "rounds_failed": 0,
+      "prep_s": {
+        "n": 2,
+        "min": 2.9975127080106176,
+        "max": 2.9977319999597967,
+        "median": null,
+        "range": [
+          2.9975127080106176,
+          2.9977319999597967
+        ]
+      },
+      "build_s": {
+        "n": 2,
+        "min": 2.7949915420031175,
+        "max": 2.7991836660075933,
+        "median": null,
+        "range": [
+          2.7949915420031175,
+          2.7991836660075933
+        ]
+      },
+      "total_s": {
+        "n": 2,
+        "min": 5.792504250013735,
+        "max": 5.79691566596739,
+        "median": null,
+        "range": [
+          5.792504250013735,
+          5.79691566596739
+        ]
+      },
+      "child_cpu_s": {
+        "n": 2,
+        "min": 12.821409,
+        "max": 13.303882999999999,
+        "median": null,
+        "range": [
+          12.821409,
+          13.303882999999999
+        ]
+      },
+      "prep_s_raw": [
+        2.9975127080106176,
+        2.9977319999597967
+      ],
+      "build_s_raw": [
+        2.7949915420031175,
+        2.7991836660075933
+      ],
+      "total_s_raw": [
+        5.792504250013735,
+        5.79691566596739
+      ],
+      "child_cpu_s_raw": [
+        12.821409,
+        13.303882999999999
+      ],
+      "memory_peak_delta_bytes_raw": [
+        1375748096,
+        1355628544
+      ],
+      "memory_host_free_pct_min_raw": [
+        59.0,
+        58.0
+      ],
+      "disk_logical_growth_bytes_raw": [
+        175333651,
+        175267740
+      ],
+      "disk_allocated_growth_bytes_raw": [
+        211693568,
+        211628032
+      ],
+      "disk_physical_consumed_bytes_raw": [],
+      "disk_whole_fs_free_space_change_bytes_raw": [
+        235040768,
+        263626752
+      ],
+      "disk_logical_delta_bytes_raw": [
+        140416693,
+        140416702
+      ],
+      "disk_store_logical_delta_bytes_raw": [
+        34916958,
+        34851038
+      ]
+    },
+    "layer-vs-source:source": {
+      "rounds_ok": 2,
+      "rounds_failed": 0,
+      "prep_s": {
+        "n": 2,
+        "min": 5.864019750035368,
+        "max": 5.8975925000268035,
+        "median": null,
+        "range": [
+          5.864019750035368,
+          5.8975925000268035
+        ]
+      },
+      "build_s": {
+        "n": 2,
+        "min": 2.61496683297446,
+        "max": 3.5706631249631755,
+        "median": null,
+        "range": [
+          2.61496683297446,
+          3.5706631249631755
+        ]
+      },
+      "total_s": {
+        "n": 2,
+        "min": 8.478986583009828,
+        "max": 9.468255624989979,
+        "median": null,
+        "range": [
+          8.478986583009828,
+          9.468255624989979
+        ]
+      },
+      "child_cpu_s": {
+        "n": 2,
+        "min": 23.465756,
+        "max": 23.693952,
+        "median": null,
+        "range": [
+          23.465756,
+          23.693952
+        ]
+      },
+      "prep_s_raw": [
+        5.8975925000268035,
+        5.864019750035368
+      ],
+      "build_s_raw": [
+        3.5706631249631755,
+        2.61496683297446
+      ],
+      "total_s_raw": [
+        9.468255624989979,
+        8.478986583009828
+      ],
+      "child_cpu_s_raw": [
+        23.693952,
+        23.465756
+      ],
+      "memory_peak_delta_bytes_raw": [
+        1108869120,
+        960282624
+      ],
+      "memory_host_free_pct_min_raw": [
+        58.0,
+        58.0
+      ],
+      "disk_logical_growth_bytes_raw": [
+        44853506,
+        41917019
+      ],
+      "disk_allocated_growth_bytes_raw": [
+        46841856,
+        43786240
+      ],
+      "disk_physical_consumed_bytes_raw": [],
+      "disk_whole_fs_free_space_change_bytes_raw": [
+        70901760,
+        86708224
+      ],
+      "disk_logical_delta_bytes_raw": [
+        7256137,
+        7256137
+      ],
+      "disk_store_logical_delta_bytes_raw": [
+        37597369,
+        34660882
+      ]
+    }
+  },
+  "paired_differences": {
+    "git-vs-layer": {
+      "first_arm": "git",
+      "second_arm": "layer",
+      "difference_definition": "git minus layer, positive means git is slower",
+      "pairs_ok": 2,
+      "total_s_diff": {
+        "n": 2,
+        "min": -2.189538125996478,
+        "max": -1.227284918015357,
+        "median": null,
+        "range": [
+          -2.189538125996478,
+          -1.227284918015357
+        ]
+      },
+      "prep_s_diff": {
+        "n": 2,
+        "min": -0.7492804170469753,
+        "max": -0.4817467510001734,
+        "median": null,
+        "range": [
+          -0.7492804170469753,
+          -0.4817467510001734
+        ]
+      },
+      "build_s_diff": {
+        "n": 2,
+        "min": -1.7077913749963045,
+        "max": -0.47800450096838176,
+        "median": null,
+        "range": [
+          -1.7077913749963045,
+          -0.47800450096838176
+        ]
+      },
+      "per_round": [
+        {
+          "round": 0,
+          "order": [
+            "layer",
+            "git"
+          ],
+          "total_s_diff": -1.227284918015357,
+          "prep_s_diff": -0.7492804170469753,
+          "build_s_diff": -0.47800450096838176
+        },
+        {
+          "round": 1,
+          "order": [
+            "git",
+            "layer"
+          ],
+          "total_s_diff": -2.189538125996478,
+          "prep_s_diff": -0.4817467510001734,
+          "build_s_diff": -1.7077913749963045
+        }
+      ]
+    },
+    "git-vs-source": {
+      "first_arm": "git",
+      "second_arm": "source",
+      "difference_definition": "git minus source, positive means git is slower",
+      "pairs_ok": 2,
+      "total_s_diff": {
+        "n": 2,
+        "min": -5.231914209027309,
+        "max": -5.135856708046049,
+        "median": null,
+        "range": [
+          -5.231914209027309,
+          -5.135856708046049
+        ]
+      },
+      "prep_s_diff": {
+        "n": 2,
+        "min": -4.761001333012246,
+        "max": -4.66805804206524,
+        "median": null,
+        "range": [
+          -4.761001333012246,
+          -4.66805804206524
+        ]
+      },
+      "build_s_diff": {
+        "n": 2,
+        "min": -0.5638561669620685,
+        "max": -0.3748553750338033,
+        "median": null,
+        "range": [
+          -0.5638561669620685,
+          -0.3748553750338033
+        ]
+      },
+      "per_round": [
+        {
+          "round": 0,
+          "order": [
+            "source",
+            "git"
+          ],
+          "total_s_diff": -5.231914209027309,
+          "prep_s_diff": -4.66805804206524,
+          "build_s_diff": -0.5638561669620685
+        },
+        {
+          "round": 1,
+          "order": [
+            "git",
+            "source"
+          ],
+          "total_s_diff": -5.135856708046049,
+          "prep_s_diff": -4.761001333012246,
+          "build_s_diff": -0.3748553750338033
+        }
+      ]
+    },
+    "layer-vs-source": {
+      "first_arm": "layer",
+      "second_arm": "source",
+      "difference_definition": "layer minus source, positive means layer is slower",
+      "pairs_ok": 2,
+      "total_s_diff": {
+        "n": 2,
+        "min": -3.675751374976244,
+        "max": -2.682070917042438,
+        "median": null,
+        "range": [
+          -3.675751374976244,
+          -2.682070917042438
+        ]
+      },
+      "prep_s_diff": {
+        "n": 2,
+        "min": -2.900079792016186,
+        "max": -2.8662877500755712,
+        "median": null,
+        "range": [
+          -2.900079792016186,
+          -2.8662877500755712
+        ]
+      },
+      "build_s_diff": {
+        "n": 2,
+        "min": -0.775671582960058,
+        "max": 0.1842168330331333,
+        "median": null,
+        "range": [
+          -0.775671582960058,
+          0.1842168330331333
+        ]
+      },
+      "per_round": [
+        {
+          "round": 0,
+          "order": [
+            "layer",
+            "source"
+          ],
+          "total_s_diff": -3.675751374976244,
+          "prep_s_diff": -2.900079792016186,
+          "build_s_diff": -0.775671582960058
+        },
+        {
+          "round": 1,
+          "order": [
+            "source",
+            "layer"
+          ],
+          "total_s_diff": -2.682070917042438,
+          "prep_s_diff": -2.8662877500755712,
+          "build_s_diff": 0.1842168330331333
+        }
+      ]
+    }
+  },
+  "paired_resource_differences": {
+    "git-vs-layer": {
+      "definition": "git minus layer, positive means git is larger/slower",
+      "pairs_ok": 2,
+      "memory_peak_delta_bytes_diff": {
+        "n": 2,
+        "min": -506036224,
+        "max": 110477312,
+        "median": null,
+        "range": [
+          -506036224,
+          110477312
+        ]
+      },
+      "child_cpu_s_diff": {
+        "n": 2,
+        "min": 2.0483530000000005,
+        "max": 2.0568230000000014,
+        "median": null,
+        "range": [
+          2.0483530000000005,
+          2.0568230000000014
+        ]
+      },
+      "disk_logical_bytes_diff": {
+        "n": 2,
+        "min": 103180696,
+        "max": 103180709,
+        "median": null,
+        "range": [
+          103180696,
+          103180709
+        ]
+      },
+      "per_round": [
+        {
+          "round": 0,
+          "order": [
+            "layer",
+            "git"
+          ],
+          "memory_peak_delta_bytes_diff": 110477312,
+          "child_cpu_s_diff": 2.0483530000000005,
+          "disk_logical_bytes_diff": 103180709
+        },
+        {
+          "round": 1,
+          "order": [
+            "git",
+            "layer"
+          ],
+          "memory_peak_delta_bytes_diff": -506036224,
+          "child_cpu_s_diff": 2.0568230000000014,
+          "disk_logical_bytes_diff": 103180696
+        }
+      ]
+    },
+    "git-vs-source": {
+      "definition": "git minus source, positive means git is larger/slower",
+      "pairs_ok": 2,
+      "memory_peak_delta_bytes_diff": {
+        "n": 2,
+        "min": 39043072,
+        "max": 119422976,
+        "median": null,
+        "range": [
+          39043072,
+          119422976
+        ]
+      },
+      "child_cpu_s_diff": {
+        "n": 2,
+        "min": -9.952274000000001,
+        "max": -9.846615000000002,
+        "median": null,
+        "range": [
+          -9.952274000000001,
+          -9.846615000000002
+        ]
+      },
+      "disk_logical_bytes_diff": {
+        "n": 2,
+        "min": 233513151,
+        "max": 236613826,
+        "median": null,
+        "range": [
+          233513151,
+          236613826
+        ]
+      },
+      "per_round": [
+        {
+          "round": 0,
+          "order": [
+            "source",
+            "git"
+          ],
+          "memory_peak_delta_bytes_diff": 119422976,
+          "child_cpu_s_diff": -9.952274000000001,
+          "disk_logical_bytes_diff": 236613826
+        },
+        {
+          "round": 1,
+          "order": [
+            "git",
+            "source"
+          ],
+          "memory_peak_delta_bytes_diff": 39043072,
+          "child_cpu_s_diff": -9.846615000000002,
+          "disk_logical_bytes_diff": 233513151
+        }
+      ]
+    },
+    "layer-vs-source": {
+      "definition": "layer minus source, positive means layer is larger/slower",
+      "pairs_ok": 2,
+      "memory_peak_delta_bytes_diff": {
+        "n": 2,
+        "min": 266878976,
+        "max": 395345920,
+        "median": null,
+        "range": [
+          266878976,
+          395345920
+        ]
+      },
+      "child_cpu_s_diff": {
+        "n": 2,
+        "min": -10.872543,
+        "max": -10.161873,
+        "median": null,
+        "range": [
+          -10.872543,
+          -10.161873
+        ]
+      },
+      "disk_logical_bytes_diff": {
+        "n": 2,
+        "min": 130480145,
+        "max": 133350721,
+        "median": null,
+        "range": [
+          130480145,
+          133350721
+        ]
+      },
+      "per_round": [
+        {
+          "round": 0,
+          "order": [
+            "layer",
+            "source"
+          ],
+          "memory_peak_delta_bytes_diff": 266878976,
+          "child_cpu_s_diff": -10.872543,
+          "disk_logical_bytes_diff": 130480145
+        },
+        {
+          "round": 1,
+          "order": [
+            "source",
+            "layer"
+          ],
+          "memory_peak_delta_bytes_diff": 395345920,
+          "child_cpu_s_diff": -10.161873,
+          "disk_logical_bytes_diff": 133350721
+        }
+      ]
+    }
+  },
+  "interpretation": {
+    "percentiles_computed": false,
+    "significance_test": null,
+    "percentile_note": "medians appear only when a cell has at least 5 successful samples; fewer samples report the raw range and raw per-round values only",
+    "discount_centered": false,
+    "speedup_claim": null,
+    "reason": "this round measures paired interleaved orders, memory and disk; it does not claim a speedup or resource saving ratio unless the sample clears the stated minimum"
+  }
+}

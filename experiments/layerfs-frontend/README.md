@@ -62,3 +62,63 @@ LayerFS root M and `--external`. This measures warm builds only and cannot
 be counted as successful prepared-environment import. The CLI import timeout
 stays at 300 seconds. Fresh branches, fresh roots and writable public/ are
 required. On failure inspect private logs on the host. Never commit them.
+
+## Paired, interleaved reruns with memory and disk accounting
+
+`paired.py` runs a seeded, interleaved sequence of paired arms and measures
+host pressure, process-tree peak memory, background load and disk accounting
+around every arm. It calls `bench.py` once per arm in its own fresh scratch
+root, so failed or timed-out arms can be classified and inspected separately.
+The schedule is deterministic from `--seed`: each pair's first arm is drawn
+from the seed and alternates every round; pairs are visited in a fresh seeded
+shuffle each round. Use the same seed and pairs on every host.
+
+```sh
+python3 "$S/paired.py" src run --pairs git:layer,git:source,layer:source \
+  --rounds 2 --seed 5334 --workers 2 --timeout 900 \
+  --npm-cache "$PWD/npm-cache" --co-tenant-note "other builds on this host"
+python3 "$S/paired_report.py" run/paired.json > result.json
+```
+
+`--pairs` names `a:b` combinations; `--rounds` is the number of interleaved
+rounds per pair; `--seed` reproduces the order; `--no-alternate` draws every
+round independently; `--npm-cache` points at the private warmed npm cache
+created by the reference install; `--timeout` caps one arm; `--memory-period`
+(0.5s default) is the host pressure sampling period; `--tree-period` (1.0s
+default) is the process-tree sampling period; `--keep-roots` leaves scratch
+trees for inspection. Timed-out or failed arms keep their scratch root and
+cleanup notes; healthy roots are removed after their disk reading is taken.
+
+`paired_report.py` copies only allowlisted fields (no scratch paths, command
+lines, hostnames, process names or stderr), checks that the executed order
+matches the schedule and that both orders ran for every pair, and refuses to
+emit text that still looks like a home path or e-mail address. It reports raw
+per-round values and ranges; a median appears only when a cell has at least
+`--min-samples-for-median` (default 5) successful samples, and no percentiles
+or significance are claimed below that. Each row records the category from
+`failure.py`: import failure, timeout, artifact error or other failure; only
+`ok` (equivalent true, finite timings, exit 0) counts as success.
+
+Memory is recorded as host pressure (free percentage/bytes and swap on macOS;
+`MemAvailable/MemTotal` and swap on Linux) every 0.5 s, plus the process
+tree's RSS sum every 1.0 s as baseline and peak increment. The tree covers
+the round's process closure and detached processes whose arguments carry the
+round's scratch root (a macos-host LayerFS daemon detaches to init). RSS sums
+double-count shared libraries and mapped pages, exclude page cache and kernel
+memory, and host counters include every co-tenant process; the report marks
+this risk and distinguishes `measured` from `not_measured` with a reason.
+
+Disk is recorded as per-tree logical `st_size` bytes, allocated `st_blocks*512`
+bytes, file counts (mount points are skipped; a LayerFS arm measures its store
+and mount trees separately) and the whole-filesystem statvfs free-space delta
+before/after each arm. `physical_attribution` stays `unknown` unless the
+scratch tree sits on an explicitly isolated volume: the free-space delta
+includes other host writers and shared extents (APFS clones, LayerFS shared
+objects, page cache) cannot be attributed to one arm, so per-tree logical
+sizes are never summed as a claimed saving.
+
+On Linux hosts LayerFS host mounts read `layerfs-daemon` from
+`<root>/bundle/linux-x86_64/layerfs-daemon`; place the released daemon there
+(or follow the official bundle instructions). On macOS the daemon sits beside
+the CLI. The sanitized outputs of the 2026-12-30 paired run are
+`mac-paired.json` and `linux-paired.json`.

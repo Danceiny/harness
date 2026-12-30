@@ -1694,9 +1694,9 @@ mod tests {
     fn an_older_harness_on_path_is_named_in_doctor_with_its_source() {
         let mut home = Home::new("doctor-stale-");
         machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
+        let project = checkout_at(&home, "0.2.19");
         let bin = home.dir.path().join("bin");
         let script = path_harness(&mut home, "0.2.18");
-        let project = checkout_at(&home, "0.2.19");
         let report = run(Some(&project));
         let text = lines(&report).join("\n");
         assert!(
@@ -1709,7 +1709,7 @@ mod tests {
             "{text}"
         );
 
-        // A receipt beside it says where it came from, and its version is taken from the receipt.
+        // A receipt beside it says where it came from; the version stays the binary's own.
         fs::write(
             bin.parent().unwrap().join(".install"),
             format!("version=0.2.17\nsource=release\nbin={}", bin.display()),
@@ -1719,7 +1719,7 @@ mod tests {
         let text = lines(&report).join("\n");
         assert!(
             text.contains(
-                "`harness` on PATH is 0.2.17 (from release tag), this checkout is 0.2.19"
+                "`harness` on PATH is 0.2.18 (from release tag), this checkout is 0.2.19"
             ),
             "{text}"
         );
@@ -1729,8 +1729,8 @@ mod tests {
     fn a_harness_on_path_at_or_ahead_of_the_checkout_is_not_a_warning() {
         let mut home = Home::new("doctor-current-");
         machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
-        path_harness(&mut home, crate::VERSION);
         let project = checkout_at(&home, crate::VERSION);
+        path_harness(&mut home, crate::VERSION);
         let report = run(Some(&project));
         assert!(
             !lines(&report)

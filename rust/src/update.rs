@@ -951,22 +951,20 @@ pub struct OnPath {
 
 /// The `harness` on `PATH`, offline.
 ///
-/// The version is known without the network: this very binary answers for itself; an installation
-/// receipt beside the binary has the version `install.sh` recorded; any other binary is asked
-/// `harness version` with the hourly update check shut off. Nothing on `PATH`, or a binary that
-/// does not answer with a stable version, gives no version -- and nothing is compared.
+/// The version is known without the network: this very binary answers for itself, and any other
+/// binary is asked `harness version` with the hourly update check shut off. The receipt beside an
+/// installed binary says how it was built; it is not read for the version, because it goes out of
+/// date the moment someone rebuilds or replaces the binary by hand. Nothing on `PATH`, or a binary
+/// that does not answer with a stable version, gives no version -- and nothing is compared.
 pub fn harness_on_path() -> Option<OnPath> {
     let path = crate::route::which("harness")?;
     let resolved = util::realpath(&path);
-    let receipt = receipt_of(&resolved);
-    let source = receipt
+    let source = receipt_of(&resolved)
         .as_deref()
         .and_then(recorded_source)
         .unwrap_or_default();
     let version = if is_self(&resolved) {
         Some(crate::VERSION.to_string())
-    } else if let Some(version) = receipt.as_deref().and_then(recorded_version) {
-        Some(version)
     } else {
         reported_by(&resolved)
     };
@@ -987,7 +985,8 @@ fn is_self(resolved: &Path) -> bool {
 }
 
 /// The installation receipt beside `resolved`: `<dir>/bin/harness` or
-/// `<dir>/target/release/harness` has `<dir>/.install`.
+/// `<dir>/target/release/harness` has `<dir>/.install`. The second is a checkout installed in
+/// place, whose receipt sits at the checkout root rather than in `rust/`.
 fn receipt_of(resolved: &Path) -> Option<String> {
     let parent = resolved.parent()?;
     let dir = if parent.file_name()? == "bin" {
@@ -997,18 +996,13 @@ fn receipt_of(resolved: &Path) -> Option<String> {
     } else {
         return None;
     };
-    if resolved != dir.join("bin/harness") && resolved != dir.join("target/release/harness") {
+    if parent.file_name()? == "bin" && resolved != dir.join("bin/harness") {
+        return None;
+    }
+    if parent.file_name()? == "release" && resolved != dir.join("target/release/harness") {
         return None;
     }
     fs::read_to_string(dir.join(".install")).ok()
-}
-
-/// `version=0.2.18` in a receipt, as a stable version.
-fn recorded_version(receipt: &str) -> Option<String> {
-    let version = receipt
-        .lines()
-        .find_map(|line| line.strip_prefix("version="))?;
-    Some(show(stable(version.trim())?))
 }
 
 /// `source=release|source|in-place` in a receipt, in words; anything else says nothing.
@@ -1186,14 +1180,14 @@ mod tests {
             assert_eq!(found.version.as_deref(), Some("0.2.18"));
             assert_eq!(found.source, "");
 
-            // A receipt beside it names the version without starting it and says where it came from.
+            // A receipt beside it says where it came from; the version stays the binary's own.
             fs::write(
                 dir.path().join(".install"),
                 format!("version=0.2.17\nsource=release\nbin={}", bin.display()),
             )
             .unwrap();
             let found = harness_on_path().expect("the fake harness with a receipt");
-            assert_eq!(found.version.as_deref(), Some("0.2.17"));
+            assert_eq!(found.version.as_deref(), Some("0.2.18"));
             assert_eq!(found.source, "release tag");
         }
 

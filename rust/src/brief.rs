@@ -114,10 +114,14 @@ pub fn stale_line(project: &Project) -> Option<String> {
     let on_path = update::harness_on_path()?;
     let (mine, theirs) = update::behind_checkout(on_path.version.as_deref(), &project.root)?;
     let missing = update::missing_changes(&project.root, &mine, &theirs);
-    let may_lack = if missing.is_empty() {
-        "behaviour merged since".to_string()
-    } else {
-        format!("what was merged since: {}", missing.join("; "))
+    let may_lack = match missing.len() {
+        0 => "behaviour merged since".to_string(),
+        n @ 1 | n @ 2 => format!("what was merged since: {}", missing.join("; ")),
+        n => format!(
+            "what was merged since: {}; and {} more",
+            missing[..2].join("; "),
+            n - 2
+        ),
     };
     Some(format!(
         "Stale harness: `harness` on PATH is {mine}, this checkout is {theirs} — it may lack \

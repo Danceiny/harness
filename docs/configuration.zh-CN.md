@@ -676,7 +676,7 @@ command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) 
 |---|---|
 | `HARNESS_HOME` | 工程师主目录（默认 `~/.harness`）。不同的主目录就是不同的工程师。hook 不指定主目录：它们从启动 Agent 工具的环境中继承，所以同一操作系统用户下的第二位工程师要在那里设置它。那里没有设置时，在临时主目录里工作的会话可以把 stop 闸门指向自己在用的主目录（→ [stop 闸门与会话自己的主目录](#stop-闸门与会话自己的主目录)） |
 | `HARNESS_HOOKS=off` | 让所有 hook 静默（总开关） |
-| `HARNESS_HOOK_TIMEOUT` | hook 可以用的秒数，与工具自己的文件里写的一样（那个数字是 harness 写进去的）。这是 hook 作答的预算：超时的闸门会拒绝，其他事件放行并说明什么没有记下。hook 是手写的、或文件后来被改过时，用它来说明 |
+| `HARNESS_HOOK_TIMEOUT` | hook 可以用的秒数，与工具自己的文件里写的一样（那个数字是 harness 写进去的）。这是 hook 作答的预算：超时的闸门会拒绝，其他事件放行并说明什么没有记下。hook 是手写的、或文件后来被改过时，用它来说明。测试直接启动 `harness hook`、没有工具在旁边切断时，把它和 `HARNESS_PATIENCE` 一起设上 |
 | `HARNESS_UPDATE=off` | 不[自动升级](updates.zh-CN.md) |
 | `HARNESS_PROJECT` | 把这个目录当作项目，而不是从工作目录发现 |
 | `HARNESS_HUMAN_CHANNEL` | 由转发人的决定的聊天桥设置；只有名字列在 `[auth] channels` 中才被承认 |

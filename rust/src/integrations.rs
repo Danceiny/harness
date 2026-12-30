@@ -1941,6 +1941,11 @@ pub fn events_of(agent: &str) -> &'static [EventSpec] {
 /// it gets the shortest any tool gives that event, and an event no tool wires gets the shortest in this
 /// tool's table. Better a hook that answers early than one that leaves the decision to a timeout.
 pub fn hook_timeout(agent: &str, event: &str) -> u64 {
+    // `auto` names no event yet: the borrowed adapter wires it with [`ADAPTER_HOOK_TIMEOUT_S`], and
+    // until the event is read the host's budget is that one — never the smallest in the table.
+    if event.is_empty() || event == "auto" {
+        return ADAPTER_HOOK_TIMEOUT_S;
+    }
     let ours = events_of(agent);
     let wired = ours
         .iter()
@@ -1955,6 +1960,11 @@ pub fn hook_timeout(agent: &str, event: &str) -> u64 {
         .map(|spec| spec.timeout_s);
     wired.unwrap_or_else(|| ours.iter().map(|spec| spec.timeout_s).min().unwrap_or(10))
 }
+
+/// The timeout, in seconds, the borrowed-adapter wiring gives every hook it writes: `adapter_wire`
+/// puts it into `~/.agent-hooks/hooks.json` next to `harness hook auto`. A hook wired that way answers
+/// inside this budget.
+pub const ADAPTER_HOOK_TIMEOUT_S: u64 = 30;
 
 /// What harness knows about one tool, for `--list`, `plan` and `harness doctor`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -6288,5 +6298,17 @@ mod tests {
                 );
             }
         }
+        // `auto` names no event until it reads its input: the borrowed adapter wires it with its own
+        // timeout, which is the host's budget — never the 10 s that would be a Stop hook's answer.
+        for agent in ["claude", "codex", "zcode", "grok"] {
+            assert_eq!(
+                hook_timeout(agent, "auto"),
+                ADAPTER_HOOK_TIMEOUT_S,
+                "{agent}"
+            );
+            assert_eq!(hook_timeout(agent, ""), ADAPTER_HOOK_TIMEOUT_S, "{agent}");
+        }
+        assert!(ADAPTER_HOOK_TIMEOUT_S >= hook_timeout("claude", "pre-tool"));
+        assert!(ADAPTER_HOOK_TIMEOUT_S < hook_timeout("claude", "stop"));
     }
 }

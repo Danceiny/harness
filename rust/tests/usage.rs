@@ -34,6 +34,7 @@ impl Place {
             .current_dir(self.root.join("repo"))
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.root.join("user"))
             .env("HARNESS_HOME", self.root.join("home"))

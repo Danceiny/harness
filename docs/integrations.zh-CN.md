@@ -50,7 +50,7 @@ Codex 和 Claude Code 可参阅[共用一份任务计划](planning.zh-CN.md)。�
 
 hook **默认放行**：畸形输入、未知事件或 harness 内部崩溃永远不会弄坏 Agent——错误写入日志，`harness doctor` 会显示。在未运行 `harness init` 的仓库里，所有 hook 保持静默。`HARNESS_HOOKS=off` 在任何地方都让它们静默。
 
-hook 也会**在时间内作答**。工具文件里的超时是 harness 自己写的数字：harness 会在那之前停止等待程序或锁；答案到期时仍在干活的 hook 由 harness 替它作答——闸门拒绝它没能权衡的操作，其他事件放行并说明什么没有记下。超时写进日志，`harness doctor` 会显示。`HARNESS_HOOK_TIMEOUT`（秒）说明工具给 hook 多少时间，用于文件是手写或后来被改过的情况。
+hook 也会**在时间内作答**。工具文件里的超时是 harness 自己写的数字：harness 会在那之前停止等待程序或锁；答案到期时仍在干活的 hook 由 harness 替它作答——闸门拒绝它没能权衡的操作，其他事件放行并说明什么没有记下。超时写进日志，`harness doctor` 会显示。`HARNESS_HOOK_TIMEOUT`（秒）说明工具给 hook 多少时间，用于文件是手写或后来被改过的情况；借用适配器的接线（`harness hook auto`）写的是 30 秒。`HARNESS_NOW` 钉住的时钟是回放：那里没有真实宿主超时，hook 只结束真正挂起的等待。若测试或人声明机器很慢（`HARNESS_PATIENCE`），所有等待都更长，但 hook 的预算仍是工具给它的那个、不会更多——等过工具超时的 hook 会被工具切断，动作就未经检查。
 
 | 事件 | harness 做什么 |
 |---|---|

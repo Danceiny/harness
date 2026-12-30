@@ -14,7 +14,9 @@ All notable changes to this project are recorded here. The format follows
   cut off at it, and a hook that is still at work when the answer is due is answered for by a second
   thread. A gate refuses what it could not weigh ("Nothing was weighed: no wire, no grant, no approval"),
   an event that gates nothing passes and says what it did not record, and every timeout is on the journal,
-  where `harness doctor` shows it. ([#518](https://github.com/Danceiny/harness/issues/518))
+  where `harness doctor` shows it. `harness hook auto` (the borrowed adapter wires it with 30 s) answers
+  inside that 30 s, and a clock `HARNESS_NOW` pins is a replay where a hook ends only what hangs.
+  ([#518](https://github.com/Danceiny/harness/issues/518))
 - **A session working in its own temporary home points the stop gate at it (Refs [#454](https://github.com/Danceiny/harness/issues/454)).** <!-- cli fix gate-home-pointer -->
   A command run in an adopted checkout with a non-default `HARNESS_HOME` and a session writes a
   per-checkout pointer (`<repo>/.harness/local/gate-home/<session>.json`, ignored) and a binding in

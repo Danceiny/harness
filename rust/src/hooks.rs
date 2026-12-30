@@ -310,15 +310,27 @@ pub fn main(event_name: &str, agent_name: &str) -> i32 {
 
 /// The timeout the tool gives this hook: what harness wrote into the tool's own hooks file, or what
 /// `HARNESS_HOOK_TIMEOUT` says (seconds) where the hook was wired by hand, or the file was edited.
+///
+/// `harness hook auto` names no event until it has read its input: the borrowed adapter wires it with
+/// `ADAPTER_HOOK_TIMEOUT_S` ([`crate::integrations`]), and that is the host's budget for it.
 fn host_timeout(agent: &str, event: &str) -> Duration {
     let asked = std::env::var("HARNESS_HOOK_TIMEOUT").unwrap_or_default();
-    let seconds = asked
+    if let Some(seconds) = asked
         .trim()
         .parse::<f64>()
         .ok()
         .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
-        .unwrap_or_else(|| crate::integrations::hook_timeout(agent, event) as f64);
-    Duration::from_secs_f64(seconds)
+    {
+        return Duration::from_secs_f64(seconds);
+    }
+    // A clock `HARNESS_NOW` pins is a test or a replay: no time passes on it, and every limit there
+    // ends only what hangs ([`util::patience`]). A hook there is not answering a real host, so its
+    // budget is a hang's. In a real session it is what the tool gives the hook, and never more: a
+    // hook that waited past the tool's timeout would be cut off, and the action would run unchecked.
+    if std::env::var("HARNESS_NOW").is_ok_and(|pinned| !pinned.is_empty()) {
+        return util::HANGS;
+    }
+    Duration::from_secs(crate::integrations::hook_timeout(agent, event))
 }
 
 /// The answer of a hook that could not finish in time, written by the thread that watches the clock: the
@@ -9337,6 +9349,28 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
             recorded().iter().any(|error| error.starts_with("HarnessTimeout:")),
             "{:?}",
             recorded()
+        );
+    }
+
+    #[test]
+    fn a_hook_on_a_pinned_clock_is_not_cut_off_by_a_made_up_host_timeout() {
+        // On a clock `HARNESS_NOW` pins no time passes: a limit there ends only what hangs, as
+        // `util::patience` says of every wait. A replay's hook must not be cut off at the table's 15 s.
+        let mut home = Home::new("hooks-pinned-");
+        home.set_more("HARNESS_NOW", "2026-12-18T10:00:00Z");
+        assert_eq!(host_timeout("claude", "pre-tool"), util::HANGS);
+        // With `HARNESS_HOOK_TIMEOUT` named, the number is taken as it is said.
+        home.set_more("HARNESS_HOOK_TIMEOUT", "15");
+        assert_eq!(host_timeout("claude", "pre-tool"), Duration::from_secs(15));
+        // In a real session (no pinned clock) it is what the tool gives the hook: the table's number.
+        home.set_more("HARNESS_NOW", "");
+        home.set_more("HARNESS_HOOK_TIMEOUT", "");
+        assert_eq!(host_timeout("claude", "pre-tool"), Duration::from_secs(15));
+        assert_eq!(host_timeout("claude", "stop"), Duration::from_secs(120));
+        // `auto` is wired by the borrowed adapter with 30 s: not the smallest in the table (10 s).
+        assert_eq!(
+            host_timeout("claude", "auto"),
+            Duration::from_secs(crate::integrations::ADAPTER_HOOK_TIMEOUT_S)
         );
     }
 }

@@ -10,7 +10,8 @@
   检查」，然后照常执行动作。现在 harness 有自己的钟：预算是 harness 写进工具自己文件里的那个超时，对程序
   或锁的等待都在它那里被切断，答案到期时仍在干活的 hook 由第二个线程替它作答。闸门拒绝它没能权衡的操作
   （「没有权衡任何东西：没有绊线、没有授权、没有批准」），不设闸门的事件放行并说明什么没有记下，
-  每次超时都写进日志，`harness doctor` 会显示。
+  每次超时都写进日志，`harness doctor` 会显示。`harness hook auto`（借用适配器给它写的是 30 秒）在
+  这 30 秒内作答；`HARNESS_NOW` 钉住的时钟是回放，那里 hook 只结束真正挂起的等待。
   （[#518](https://github.com/Danceiny/harness/issues/518)）
 - **在临时主目录里工作的会话，把 stop 闸门指向这个主目录（Refs [#454](https://github.com/Danceiny/harness/issues/454)）。** <!-- cli fix gate-home-pointer -->
   在已接入 harness 的检出里，带着非默认 `HARNESS_HOME` 和会话运行的命令会写一个按检出的指针

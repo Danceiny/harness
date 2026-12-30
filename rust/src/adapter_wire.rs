@@ -79,7 +79,7 @@ pub fn write_agent_hooks_local(dry_run: bool) -> Result<String> {
     let home = agent_hooks_home();
     let path = home.join("hooks.json");
     let command = harness_command()?;
-    let entry = json!({ "command": command, "timeout": 30 });
+    let entry = json!({ "command": command, "timeout": crate::integrations::ADAPTER_HOOK_TIMEOUT_S });
     let events = [
         "SessionStart",
         "UserPromptSubmit",

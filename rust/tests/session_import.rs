@@ -124,6 +124,7 @@ impl World {
             .current_dir(at)
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .envs(self.environment())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -1141,6 +1142,7 @@ fn what_is_written_down_while_an_import_reads_stands() {
         .current_dir(world.repo())
         .env_clear()
         .env("HARNESS_PATIENCE", "600")
+        .env("HARNESS_HOOK_TIMEOUT", "600")
         .envs(world.environment())
         .stdout(Stdio::piped())
         .spawn()
@@ -2034,6 +2036,7 @@ fn the_command_a_session_is_shown_with_makes_the_task_from_wherever_it_is_typed(
             .current_dir(at)
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .envs(world.environment())
             .output()
             .unwrap();

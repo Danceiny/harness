@@ -181,32 +181,13 @@ if [ "$UNINSTALL" -eq 1 ]; then
     remembered="$(recorded bin "$DIR")"
     [ -z "$remembered" ] || BIN="$remembered"
   fi
-  step "Taking harness out of the agent tools"
+  # Keep the legacy human-channel check and data retention policy. The binary
+  # owns the same receipt validation and removal sequence as the CLI.
   status=0
-  "$BINARY" integrate --remove || status=$?
-  # 4: harness refused — this is an agent's shell, and taking harness out is the human's to do.
+  HARNESS_LEGACY_UNINSTALL=1 HARNESS_INSTALL_DIR="$DIR" HARNESS_BIN_DIR="$BIN" \
+    "$BINARY" uninstall --keep-data --yes || status=$?
   [ "$status" -ne 4 ] || die "nothing was removed: run this from your own terminal"
-  [ "$status" -eq 0 ] || die "not every file could be restored; what is left is named above"
-  if links_to "$BIN/harness" "$BINARY"; then
-    rm -f "$BIN/harness"
-    say "Removed $BIN/harness."
-  elif [ -e "$BIN/harness" ] || [ -L "$BIN/harness" ]; then
-    say "Left $BIN/harness alone: it does not start the harness in $DIR."
-  else
-    say "No harness command at $BIN/harness (if it was installed with --bin, pass the same --bin)."
-  fi
-  if [ "$(recorded source "$DIR")" = in-place ]; then
-    rm -f "$DIR/.install"
-    say "Kept: the binary built here ($BINARY) and the engineer home (${HARNESS_HOME:-$HOME/.harness})."
-  else
-    # Only what this installer put there, and what updates left beside it.
-    rm -f "$DIR/bin/harness" "$DIR/.install" "$DIR/install.sh"
-    rm -f "$DIR/bin/harness.previous" "$DIR/update.json" "$DIR/update.lock" "$DIR/.update-check"
-    rm -rf "$DIR/.update"
-    rmdir "$DIR/bin" "$DIR" 2>/dev/null || true
-    say "Removed $BINARY. Kept: the engineer home (${HARNESS_HOME:-$HOME/.harness}); delete it yourself if you mean to."
-  fi
-  exit 0
+  exit "$status"
 fi
 
 # --- where the binary comes from --------------------------------------------------------------

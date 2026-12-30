@@ -1826,7 +1826,7 @@ fn human_phrase() -> &'static FancyRegex {
     // Between words as typed, or as items of a list in some language, indented or not.
     static_regex(
         &SLOT,
-        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|codex-reply-list|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
+        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|codex-reply-list|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|uninstall\b|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
     )
 }
 
@@ -2152,6 +2152,9 @@ fn human_only(segment: &Segment) -> Option<String> {
     }
     if first == "setup" && in_words(&words, "--force") {
         return Some("Rewriting this engineer's settings is the human's to do (`harness setup --force` in their terminal).".to_string());
+    }
+    if first == "uninstall" && !in_words(&words, "--dry-run") {
+        return Some("Taking harness off this machine is the human's to do.".to_string());
     }
     if first == "integrate" && in_words(&words, "--remove") {
         return Some("Unwiring harness from the agent tools is the human's to do.".to_string());
@@ -8507,6 +8510,8 @@ mod tests {
         let installer = install_sh();
         for command in [
             "harness setup --force",
+            "harness uninstall --yes",
+            "harness uninstall --keep-data --projects",
             "harness integrate --remove",
             "harness integrate claude --remove",
             "harness init --accept",

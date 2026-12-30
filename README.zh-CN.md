@@ -245,7 +245,15 @@ git clone https://github.com/Danceiny/harness.git && ./harness/install.sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh -s -- --source
 ```
 
-发布版在你使用时会自己升级：后台进行、校验下载、用几行话告诉你改了什么，不满意可用 `harness self rollback` 退回（→ [自动升级](docs/updates.zh-CN.md)）。0.2.7 及更早的版本还不会，需要再跑一次安装脚本。卸载时在你自己的终端执行 `~/.local/share/harness/install.sh --uninstall`：修改过的 Agent 配置文件逐字节还原（若期间未被其他改动修改），二进制被移除，工程师目录保留。
+发布版在你使用时会自己升级：后台进行、校验下载、用几行话告诉你改了什么，不满意可用 `harness self rollback` 退回（→ [自动升级](docs/updates.zh-CN.md)）。0.2.7 及更早的版本还不会，需要再跑一次安装脚本。
+
+### 卸载
+
+先用 `harness uninstall --dry-run` 预览。**默认执行 `harness uninstall` 会删除当前机器目录下所有工程师的数据**，包括任务、授权、证据和记忆。确认前请检查目录。开发重装用 `harness uninstall --keep-data`。旧入口 `~/.local/share/harness/install.sh --uninstall` 仍保留数据，要求本人操作。
+
+两种模式都会移除安装的命令、归属明确的服务和用户级集成，保留原地构建产物。默认保留已登记的项目，添加 `--projects` 才清理项目中的托管配置。请自行检查 Git 变更。普通脚本可以用 `--yes` 跳过确认，Agent 仍不能自行卸载。
+
+彻底卸载会先检查资源租约。如有活跃资源、不安全的路径或未提交的工作，请按提示处理后重试。遇到错误时命令返回非零状态，修复问题后可重新执行。无关文件会保留。
 
 Claude Code 也支持通过插件安装 hook 和 skill（先用 `--no-integrate` 装好二进制，避免重复接入）：
 

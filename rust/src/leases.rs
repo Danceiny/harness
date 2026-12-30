@@ -25,6 +25,10 @@ use crate::lineage;
 use crate::paths::{self, Project};
 use crate::util::{self, HarnessError, Result};
 
+mod uninstall;
+pub use uninstall::uninstall_resources;
+pub use crate::team::service::uninstall_services;
+
 pub const KINDS: [&str; 5] = ["process", "path", "container", "worktree", "other"];
 pub const DEFAULT_TTL: &str = "8h";
 
@@ -934,7 +938,7 @@ fn worktree_stays(path: &Path) -> Option<String> {
     // in a second `git status` on the success path rather than taken from one `--ignored` call here,
     // so the call this decision rests on stays exactly the one #182 landed: reporting is added beside
     // the guard, never woven into it.
-    let (looked, changes, _) = util::git(path, &["status", "--porcelain"]);
+    let (looked, changes, _) = util::git(path, &["--no-optional-locks", "status", "--porcelain"]);
     if looked != 0 {
         return Some("it cannot be shown to be free of uncommitted changes".to_string());
     }

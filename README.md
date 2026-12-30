@@ -337,9 +337,23 @@ curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | 
 
 A release keeps itself current while you use it: in the background, checksum-verified, with a few lines on
 what changed and `harness self rollback` to go back (→ [updates](docs/updates.md)). A harness up to 0.2.7 cannot
-yet: run the installer once more. To uninstall, run `~/.local/share/harness/install.sh --uninstall`
-from your own terminal: agent tool configs are restored byte for byte (when unmodified elsewhere),
-the binary is removed, and your engineer home is kept.
+yet: run the installer once more.
+
+### Uninstall
+
+Preview with `harness uninstall --dry-run`. **`harness uninstall` deletes all engineers' data in the
+selected machine home**, including tasks, approvals, evidence and memory. Check the path before
+confirming. Use `harness uninstall --keep-data` for development or reinstallation. The legacy
+`~/.local/share/harness/install.sh --uninstall` still keeps data and requires a human channel.
+
+Both modes remove the installed command, owned services and user integrations. In-place builds stay
+in the checkout. Registered repositories stay unchanged unless you add `--projects` to remove managed
+wiring. Review the resulting Git changes yourself. Use `--yes` for unattended scripts. Agent shells
+cannot uninstall, even with that flag.
+
+Full removal checks resource leases first. Resolve active resources, unsafe paths or uncommitted
+work reported by the preview before retrying. A failure returns a nonzero status. After a partial
+failure, fix the reported problem and rerun the same command. Unrelated files are kept.
 
 Claude Code also supports installing the hooks and skill as a plugin (install the binary first with
 `--no-integrate` so hooks are not wired twice):

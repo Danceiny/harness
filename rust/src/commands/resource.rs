@@ -140,7 +140,7 @@ fn open_lock(slot: &Path) -> Result<File> {
     Ok(file)
 }
 
-fn try_lock(file: &File) -> Result<bool> {
+pub(crate) fn try_lock(file: &File) -> Result<bool> {
     lock_now(file, libc::LOCK_EX)
 }
 

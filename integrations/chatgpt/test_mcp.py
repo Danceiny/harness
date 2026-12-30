@@ -45,7 +45,8 @@ async def test(home):
     tid = json.loads(run("task", "show", "--json"))["id"]
     for first in (True, False):
         async with stdio_client(params) as streams, ClientSession(*streams) as session:
-            await session.initialize()
+            ready = await session.initialize()
+            assert ready.serverInfo.version == json.loads((root / "plugin.json").read_text(encoding="utf-8"))["version"]
             assert len((await session.list_tools()).tools) == 4
 
             async def invoke(name, error=False, **args):

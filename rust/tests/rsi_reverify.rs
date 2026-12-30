@@ -267,6 +267,24 @@ impl Toy {
         self.run_in(name, candidate, spec, extra, home, engineer, None)
     }
 
+    // Cargo fingerprints include the toolchain and build flags. Warm the target with
+    // the same private HOME, PATH and environment the verifier will use, even when the
+    // outer runner has a Cargo config or passes RUSTFLAGS to its own builds.
+    fn isolated_command(&self, program: &str, cargo: &str) -> Command {
+        let cargo_dir = Path::new(cargo).parent().unwrap_or_else(|| Path::new(""));
+        let mut command = Command::new(program);
+        command
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", cargo_dir.display()))
+            .env("CARGO", cargo)
+            .env("HOME", self.dir.join("user"))
+            .env("LANG", "en_US.UTF-8")
+            .env("TZ", "UTC")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null");
+        command
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn run_in(
         &self,
@@ -279,13 +297,8 @@ impl Toy {
         target: Option<&Path>,
     ) -> (i32, String, String) {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-        let cargo_dir = Path::new(&cargo)
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default();
         let out = self.dir.join("results").join(name);
         fs::create_dir_all(home).unwrap();
-        let path = format!("{}:/usr/bin:/bin", cargo_dir.display());
         let rsi = root().join("rsi");
         let mut args: Vec<String> = vec![
             "rsi".to_string(),
@@ -302,20 +315,13 @@ impl Toy {
             "--json".to_string(),
         ];
         args.extend(extra.iter().map(|value| value.to_string()));
-        let output = Command::new(env!("CARGO_BIN_EXE_harness"))
+        let output = self
+            .isolated_command(env!("CARGO_BIN_EXE_harness"), &cargo)
             .args(&args)
             .current_dir(&self.repo)
-            .env_clear()
             .env("HARNESS_PATIENCE", "600")
-            .env("PATH", path)
-            .env("CARGO", &cargo)
-            .env("HOME", self.dir.join("user"))
             .env("HARNESS_HOME", home)
             .env("HARNESS_ENGINEER", engineer)
-            .env("LANG", "en_US.UTF-8")
-            .env("TZ", "UTC")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .env("GIT_CONFIG_GLOBAL", "/dev/null")
             .output()
             .expect("the harness binary runs");
         (
@@ -1561,7 +1567,8 @@ fn copy_preserving_mtimes(from: &Path, to: &Path) {
 /// Build the toy repository once into `target` and return the sha256 of the binary it produced.
 fn build_toy_into(toy: &Toy, target: &Path) -> String {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
-    let built = Command::new(&cargo)
+    let built = toy
+        .isolated_command(&cargo, &cargo)
         .args(["build", "--locked", "--bin", "harness"])
         .current_dir(toy.repo.join("rust"))
         .env("CARGO_TARGET_DIR", target)

@@ -7,6 +7,18 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`HARNESS_GOLDEN_JOBS` names the count outright, and the ceiling of 8 holds only for the other two sources (Refs #14).** <!-- cli fix golden-jobs-names-the-count -->
+  A host's `HARNESS_RESOURCE_JOBS` budget and the machine's cores are each held to 8, because past that each
+  extra worker buys less than the seat it copies costs; `HARNESS_GOLDEN_JOBS` is the number itself and nothing
+  caps it. The note under 0.2.17 read as though the ceiling held all three sources. It held two.
+- **The same-binary refusal reads the corpus's case ids, and replays none of them to tell two contradictions apart (Refs #14).** <!-- cli feature same-binary-reject-reads-the-corpus -->
+  A candidate that compiles to the base's own bytes cannot change a recorded case, so a declared expected case
+  change is a contradiction either way — but the two kinds differ, and the corpus is in hand to tell them apart.
+  The refusal now reads the case files: an id the corpus holds is reported as declared and unchanged, an id it
+  does not hold as unknown, and the reason names which is which. `total` and `same` stay at zero on that path,
+  because no case ran, and the reason says which counts mean something rather than leaving a reader to divide
+  them out. Where the files cannot be read, nothing is claimed about any id. The scratch root is settled once
+  for the whole run as well, the probe included, so neither a probe nor a sweep of `/tmp` sits on a per-world path.
 
 ## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
 - **Keep Harness's own process name stable on macOS.** <!-- cli fix macos-self-process-name -->

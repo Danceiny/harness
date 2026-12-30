@@ -926,6 +926,7 @@ fn run_into_log(
             // The gate runs in its own group. If this process dies, the place slot stays
             // held until that group is gone.
             crate::place_slots::note_group(child.id());
+            crate::drive_guard::note_group(child.id());
             child
         }
         Err(error) => {

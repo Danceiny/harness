@@ -235,6 +235,8 @@ $3.0855）。人工审阅分钟从未计过。**复用机制在同等质量下�
 
 ## 6. 复现
 
+Python 3.11 及以上使用标准库 tomllib。Python 3.9 和 3.10 直接读取两份 ORG-01 草案用到的表、字符串和字符串数组，遇到超出范围的语法会报错。无需安装额外软件包。
+
 在仓库根目录，只需 Python 3 标准库；全部写入临时目录，不触碰真实 `~/.harness`，不联网：
 
 ```sh
@@ -257,7 +259,7 @@ python3 experiments/sell-02/sell02.py payback --json
 python3 experiments/sell-02/build_sources.py --out /tmp/sell02-sources.json && cmp /tmp/sell02-sources.json experiments/sell-02/inputs/sources.json
 ```
 
-可断言结尾行：`sell02 tests: 23/23 passed`；`sell02-report-ok categories=4 items=37 unknown=7 scenarios=8 payback=5 never=3
+可断言结尾行：`sell02 tests: 24/24 passed`；`sell02-report-ok categories=4 items=37 unknown=7 scenarios=8 payback=5 never=3
 payback_range_low=0.17..1.75 payback_range_high=0.32..3.26 setup=3.4915..6.5251 second_cheaper=false equal_quality_a=true`；
 `sell02-replay-ok …`。
 

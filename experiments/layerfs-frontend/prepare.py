@@ -12,6 +12,9 @@ import tempfile
 from typing import Callable
 
 
+INSTALL = ("npm", "ci", "--offline", "--ignore-scripts", "--no-audit", "--no-fund")
+
+
 def _runtime():
     def read(*args):
         return subprocess.check_output(args, text=True, cwd="/").strip()
@@ -30,7 +33,7 @@ def _key(source: Path, runtime) -> str:
     def record(value):
         digest.update(json.dumps(value, separators=(",", ":")).encode("ascii") + b"\n")
 
-    record(["frontend-v1", runtime])
+    record(["frontend-v2", runtime, INSTALL])
 
     def visit(directory):
         for path in sorted(directory.iterdir()):
@@ -79,8 +82,8 @@ def ensure(root: Path, source: Path, producer: Callable[[], object]) -> str:
                 raise RuntimeError("prepared project inputs changed, use a new root")
             return key
         producer()
-        if key != _key(source, runtime):
-            raise RuntimeError("source changed during preparation")
+        if key != _key(source, _runtime()):
+            raise RuntimeError("source or installation environment changed during preparation")
         with tempfile.NamedTemporaryFile(dir=root, delete=False) as stream:
             temp = Path(stream.name)
             try:

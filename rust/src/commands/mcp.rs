@@ -185,9 +185,16 @@ fn cmd_mcp_serve(_: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// `harness mcp relay [--service NAME] -- <command> [args]`: record a launch receipt and exec the
+/// server with stdio untouched, so harness can reclaim it if orphaned (#637).
+fn cmd_mcp_relay(args: &Args) -> Result<i32> {
+    crate::mcp_instances::cmd_relay(args)
+}
+
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "mcp serve" => cmd_mcp_serve,
+        "mcp relay" => cmd_mcp_relay,
         _ => return None,
     };
     Some(run(args))

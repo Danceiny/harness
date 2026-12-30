@@ -937,12 +937,24 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
     if args.flag("once") && args.flag("always") {
         bail!("--once and --always contradict each other");
     }
-    let shown = as_shown(args)?;
+    let reconsider = args.flag("reconsider");
+    let shown = if reconsider {
+        if via != "tty" || args.flag("always") || !args.opt("shown").is_empty() {
+            return Err(HarnessError::refused("reconsider only in your own terminal, without --always or --shown"));
+        }
+        let old = auth::get_request(&args.first(""))?;
+        if old["state"] != "denied" || args.positionals.get(1).is_none() {
+            bail!("--reconsider requires a denied request and its target");
+        }
+        Some(old)
+    } else {
+        as_shown(args)?
+    };
     let outcome = auth::decide_checked(
         &args.first(""),
         true,
         &via,
-        args.flag("once"),
+        reconsider || args.flag("once"),
         args.opt("note"),
         args.flag("always"),
         "",

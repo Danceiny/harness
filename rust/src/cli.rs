@@ -1605,6 +1605,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "this time only: keep it out of the count towards a standing grant",
                 ),
                 flag("always", "and from now on: a standing grant for exactly this"),
+                flag("reconsider", "reverse a denial once from your own terminal, naming the target"),
                 opt("note", ""),
                 opt("shown", "the request's digest in `--json`: refuse if it has changed since"),
             ],
@@ -1788,6 +1789,21 @@ fn specs() -> &'static Vec<CmdSpec> {
                 task_opt(),
             ],
             vec![words_required("instruction", "")],
+        );
+        entry(
+            &mut all,
+            "schedule",
+            "Preview global work, or explicitly run a resource-limited scheduler.",
+            false,
+            vec![
+                flag("watch", "keep dispatching until stopped"),
+                flag("once", "dispatch one batch and wait for it"),
+                flag("stop", "stop new dispatches without killing workers"),
+                int("slots", "4", "maximum concurrent workers"),
+                int("passes", "0", "model runner passes available per day, required for execution"),
+                int("interval", "15", "seconds between scheduling checks"),
+            ],
+            vec![],
         );
         entry(
             &mut all,
@@ -2260,6 +2276,7 @@ fn specs() -> &'static Vec<CmdSpec> {
 
         entry(&mut all, "mcp", "For an agent tool that speaks MCP.", true, vec![], vec![]);
         entry(&mut all, "mcp serve", "Serve the brief, memory search and candidate notes over MCP on stdin and stdout.", false, vec![], vec![]);
+        entry(&mut all, "mcp relay", "Record a launch receipt for an MCP stdio server and exec it with stdio untouched; harness can then reclaim it if orphaned.", false, vec![opt("service", "the MCP service name (default: derived from the command)").with_value_name("NAME")], vec![tail("command", "-- <command> [args]")]);
 
         entry(&mut all, "skill", "The agent tools' skills: pass one on to another machine, or install one that came from there.", true, vec![], vec![]);
         entry(&mut all, "skill list", "The skills here, and those from other machines that wait for a yes.", false, vec![], vec![]);
@@ -2938,6 +2955,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![text("bridge", "")],
         );
         entry(&mut all, "resource costs", "Show the learned p95 cost of cached checks and the executions they avoided in this checkout.", false, vec![flag("json", "machine-readable JSON")], vec![]);
+        entry(&mut all, "resource mcp", "Show ownership, resource use and evidence for MCP stdio instances across processes, hiding sensitive arguments; --apply reclaims harness-managed orphans after a grace period.", false, vec![flag("json", "machine-readable JSON"), opt("service", "only instances of this MCP service (e.g. kimi-cu)").with_value_name("NAME"), flag("apply", "reclaim harness-managed orphans whose grace period has passed"), opt("grace", "how long an orphan must be observed before --apply reclaims it (default 10m)").with_value_name("DURATION")], vec![]);
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -4163,6 +4181,7 @@ Think and delegate
   route        which model tier does what
   delegate     hand one bounded piece of work to a tier
   drive        hold a headless agent on the task until it is done
+  schedule     preview or run queued work across projects
   lane         work on tasks in the background, a worktree each
   report       a conclusion-first report for an audience; lint one
   template     task brief, design note, incident review, ...
@@ -4174,7 +4193,7 @@ Remember
   govern       shared task execution and local history: guide · overview · scan · review · undo
   session      the tools' past sessions on this machine: import · list · show · forget
   memory       add · list · show · rm · search · auto · candidates · confirm · drop
-  mcp          serve: the brief and memory for a tool that speaks MCP
+  mcp          serve: the brief and memory for a tool that speaks MCP · relay: launch a stdio server harness can reclaim
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
@@ -4188,7 +4207,7 @@ Remember
 
 Keep the machine clean
   lease        add · list · release — register what you start
-  resource     shared foreground slots and scratch: status · run · disk
+  resource     shared foreground slots and scratch: status · run · disk · mcp
   gc           give back what is no longer needed
 
 Bridges

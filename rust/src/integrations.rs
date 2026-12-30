@@ -3024,31 +3024,50 @@ pub fn facts(name: &str) -> Vec<String> {
                 .into_iter()
                 .collect()
         }
-        "openviking" => {
-            let configured = config::load_engineer()
-                .map(|engineer| engineer.memory.openviking.url.clone())
-                .unwrap_or_default();
-            if configured.is_empty() {
-                vec![
-                    "not configured: set [memory.openviking] url in engineer.toml, or configure the `ov` CLI"
-                        .to_string(),
-                ]
-            } else {
-                let mut lines = vec![format!("configured: {configured}")];
-                if crate::openviking::healthy(2.0) {
-                    lines.push("reachable: /health ok".to_string());
-                } else {
-                    lines.push(
-                        "reachable: no — stand-in tests pass; live probe via rust/tests/openviking_live.sh"
-                            .to_string(),
-                    );
+        "openviking" => match crate::openviking::settings() {
+            Err(error) => vec![format!(
+                "not configured: {}",
+                util::one_line(&error.message, 160)
+            )],
+            Ok(None) => vec![
+                "not configured: set [memory.openviking] url in engineer.toml, or configure the `ov` CLI"
+                    .to_string(),
+            ],
+            Ok(Some(conf)) => {
+                let mut lines = vec![format!(
+                    "configured: {} ({}, from {})",
+                    conf.url,
+                    if conf.key.is_empty() {
+                        "no key"
+                    } else {
+                        "key set"
+                    },
+                    conf.source
+                )];
+                // The probe is a round trip: a fact is written, looked for and taken back. A server
+                // that is up but keeps nothing fails here, which /health alone cannot tell.
+                match crate::openviking::round_trip(2.0) {
+                    Ok(probe) => lines.push(format!(
+                        "round trip: ok — wrote {} and found it again (session {})",
+                        probe.marker, probe.session_id
+                    )),
+                    Err(error) => {
+                        let why = util::one_line(&error.message, 160);
+                        if crate::openviking::healthy(2.0) {
+                            lines.push(format!(
+                                "round trip: no — the server is up but the fact did not come back: {why}"
+                            ));
+                        } else {
+                            lines.push(format!("round trip: no — the server did not answer: {why}"));
+                        }
+                    }
                 }
-                if configured.starts_with("https://") {
+                if conf.url.starts_with("https://") {
                     lines.push("transport: https via curl".to_string());
                 }
                 lines
             }
-        }
+        },
         _ => Vec::new(),
     }
 }
@@ -6207,5 +6226,83 @@ mod tests {
                 "{budget:?} was reported as no budget at all: {why}"
             );
         }
+    }
+
+    // --- the OpenViking check is a round trip (M12, #260) ---------------------------------------
+
+    /// `facts("openviking")` against `server`, with a scratch home that never reads the real
+    /// `~/.openviking/ovcli.conf`.
+    fn openviking_facts(world: &World, url: &str) -> Vec<String> {
+        let file = paths::engineer_config();
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        util::atomic_write(
+            &file,
+            &format!("[memory.openviking]\nurl = \"{url}\"\n"),
+            0o600,
+        )
+        .unwrap();
+        config::forget();
+        facts("openviking")
+    }
+
+    #[test]
+    fn the_openviking_check_reports_a_round_trip_that_wrote_and_found_its_fact() {
+        let world = World::new("integ-ov-roundtrip");
+        let mut server = crate::openviking::stand_in::Server::storing();
+        let lines = openviking_facts(&world, &server.url);
+        let joined = lines.join("\n");
+        assert!(joined.contains("round trip: ok"), "{joined}");
+        assert!(joined.contains("harness-probe-"), "{joined}");
+        assert!(
+            server
+                .paths()
+                .iter()
+                .any(|path| path == "/api/v1/search/find"),
+            "{:?}",
+            server.paths()
+        );
+        server.close();
+    }
+
+    #[test]
+    fn the_openviking_check_fails_against_a_healthy_server_that_stores_nothing() {
+        let world = World::new("integ-ov-lost");
+        let mut server = crate::openviking::stand_in::Server::start();
+        let lines = openviking_facts(&world, &server.url);
+        let joined = lines.join("\n");
+        assert!(joined.contains("round trip: no"), "{joined}");
+        assert!(
+            joined.contains("the server is up but the fact did not come back"),
+            "{joined}"
+        );
+        server.close();
+    }
+
+    #[test]
+    fn the_openviking_check_fails_when_the_server_does_not_answer() {
+        let world = World::new("integ-ov-down");
+        let mut server = crate::openviking::stand_in::Server::start();
+        let url = server.url.clone();
+        server.close();
+        let lines = openviking_facts(&world, &url);
+        let joined = lines.join("\n");
+        assert!(joined.contains("round trip: no"), "{joined}");
+        assert!(joined.contains("the server did not answer"), "{joined}");
+    }
+
+    #[test]
+    fn without_a_server_the_openviking_check_says_what_to_set() {
+        let world = World::new("integ-ov-none");
+        let file = paths::engineer_config();
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        util::atomic_write(&file, "[memory.openviking]\nurl = \"\"\n", 0o600).unwrap();
+        config::forget();
+        let lines = facts("openviking");
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("not configured: set [memory.openviking] url")),
+            "{lines:?}"
+        );
     }
 }

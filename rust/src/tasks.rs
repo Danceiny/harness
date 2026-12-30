@@ -1367,6 +1367,14 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
         let _activation = crate::governance::activating(task)?;
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
         let disk_record = util::read_json(&path)?;
+        // Never let a stale background transition overwrite an interactive
+        // pause, cancellation or definition change between discovery and save.
+        if crate::drive_guard::scheduled()
+            && baseline.as_ref().is_some_and(|old| old["state"] != task.state)
+            && disk_record != baseline
+        {
+            bail!("task changed during scheduled transition; reload it");
+        }
         if task.state == "done" && baseline.as_ref().is_some_and(|old| old["state"] != "done")
             && (crate::plan::registered(task) || disk_record.as_ref().is_some_and(|r| !r["plan"].is_null()))
         {
@@ -1661,6 +1669,11 @@ pub fn get_focus() -> String {
 pub fn set_focus_in(root: &Path, task_id: &str) -> Result<()> {
     let path = focus_file_for(root);
     let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    if !task_id.is_empty() && crate::drive_guard::scheduled()
+        && focused_in(root).is_some_and(|t| t.id != task_id && t.state == "active")
+    {
+        bail!("scheduled drive cannot take an occupied focus");
+    }
     if task_id.is_empty() {
         util::atomic_write(&path, "", util::DEFAULT_MODE)?;
     } else {
@@ -4779,6 +4792,9 @@ pub(crate) fn focus_claimed_in(root: &Path, task: &mut Task, reopen: &str) -> Re
     }
     if let Some(mut current) = focused_in(root) {
         if current.id != task.id && current.state == "active" {
+            if crate::drive_guard::scheduled() {
+                bail!("scheduled drive cannot pause another task");
+            }
             set_state(
                 &mut current,
                 "paused",

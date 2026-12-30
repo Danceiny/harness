@@ -12,7 +12,7 @@ use crate::{
     util::{self, HarnessError, Result},
 };
 pub(crate) use dispatch::{activating, admit, claim, offered, reserve_focus};
-pub(crate) use scheduler::{event, idle, notice};
+pub(crate) use scheduler::{event, idle, inventory, notice};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 pub(crate) use sources::brief;
@@ -63,6 +63,10 @@ fn directory() -> PathBuf {
 fn path() -> PathBuf {
     directory().join("ledger.json")
 }
+pub(crate) fn scheduler_paused() -> Result<bool> {
+    Ok(read()?.paused)
+}
+
 pub fn enabled() -> bool {
     path().try_exists().unwrap_or(true)
 }

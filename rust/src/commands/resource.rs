@@ -839,6 +839,34 @@ pub(crate) fn pressure_level() -> Result<String> {
     Ok(state["level"].as_str().unwrap_or("ok").to_string())
 }
 
+/// Scheduling never lets the single-slot exception override critical pressure.
+/// A preview samples without updating the machine's pressure history.
+pub(crate) fn schedule_capacity(slots: usize, preview: bool) -> Result<(usize, String)> {
+    let cfg = config(true)?;
+    let level = if preview {
+        let sample = match env::var_os("HARNESS_RESOURCE_PRESSURE_FILE") {
+            Some(file) => sample_fixture(Path::new(&file)),
+            None => sample_host(&Value::Null, 0, epoch_ms()),
+        };
+        sample.level.unwrap_or("unknown").to_owned()
+    } else {
+        let p = observe_pressure(&root()?, &cfg.pressure, util::LOCK_TIMEOUT)?;
+        if p["available"] != true {
+            "unknown".to_owned()
+        } else if p["raw_level"] == "critical" {
+            "critical".to_owned()
+        } else {
+            p["level"].as_str().unwrap_or("unknown").to_owned()
+        }
+    };
+    let ceiling = Plan { slots: slots.min(cfg.slots), jobs: 1 };
+    let cap = match level.as_str() {
+        "ok" | "elevated" => heavy_limit(sample_plan(ceiling).slots, &level),
+        _ => 0,
+    };
+    Ok((cap, level))
+}
+
 /// Sample pressure, apply hysteresis and persist the state. Missing data reads as `ok`.
 ///
 /// One process samples for all, and on a busy machine that takes longer than a sample stays fresh. Another

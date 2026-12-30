@@ -183,12 +183,19 @@ fn env_input(name: &str) -> (String, State) {
 
 /// One line per git submodule of `root`: its path, HEAD and a digest of its working-tree dirt. A
 /// submodule with uncommitted edits changes the cache key of the superproject.
+///
+/// A submodule whose status is `-` is not initialised: its directory holds no repository of its
+/// own, so a `git -C <submodule>` would resolve to the superproject and rescan the whole parent
+/// tree (#746). It has no working tree to scan: only its path, pinned commit and an
+/// `uninitialised` token are recorded — the superproject's content id already covers the gitlink.
 fn submodule_inputs(root: &Path) -> Vec<String> {
     // A repository without `.gitmodules` has no submodules: skip the git process on the common path.
     if !root.join(".gitmodules").is_file() {
         return Vec::new();
     }
-    let (code, out, _) = util::git(root, &["submodule", "status", "--recursive"]);
+    // `git_ask` reads without writing and is answered once inside a `Reading`, so one evaluation pass
+    // asks for the submodule list once per repository instead of once per baseline (#746).
+    let (code, out, _) = util::git_ask(root, &["submodule", "status", "--recursive"]);
     if code != 0 || out.trim().is_empty() {
         return Vec::new();
     }
@@ -202,7 +209,7 @@ fn submodule_inputs(root: &Path) -> Vec<String> {
         // optionally "(...)" describing the ref. The status character is meaningful even when it
         // is a space, so it is taken before whitespace is split.
         let mut chars = line.chars();
-        let _state = chars.next().unwrap_or(' ');
+        let state = chars.next().unwrap_or(' ');
         let rest = chars.as_str().trim_start();
         let mut fields = rest.split_whitespace();
         let head = fields.next().unwrap_or("");
@@ -210,8 +217,14 @@ fn submodule_inputs(root: &Path) -> Vec<String> {
         if path.is_empty() {
             continue;
         }
-        let sub = root.join(&path);
-        let dirt = submodule_dirt(&sub);
+        // `-`: the submodule is not initialised; its directory holds no repository of its own. Git
+        // run there resolves to the superproject and rescans its whole tree, so it is never asked
+        // about the directory: the pinned commit and a fixed token stand for its state.
+        let dirt = if state == '-' {
+            "uninitialised".to_string()
+        } else {
+            submodule_dirt(&root.join(&path))
+        };
         parts.push(format!("submodule\0{path}\0{head}\0{dirt}"));
     }
     parts
@@ -915,5 +928,114 @@ mod tests {
         // Nothing declared and no submodule: empty, so the key stays what it was.
         assert!(inputs(root, None).is_empty());
         assert!(inputs(root, Some(&ProjectConfig::default())).is_empty());
+    }
+
+    /// A superproject with one uninitialised submodule and one initialised clean one, committed.
+    fn superproject_with_submodules(prefix: &str) -> (crate::testutil::Home, PathBuf, String) {
+        let home = crate::testutil::Home::new(prefix);
+        let root = home.dir.path().join("super");
+        let origin = home.dir.path().join("sub-origin");
+        for dir in [&root, &origin] {
+            std::fs::create_dir_all(dir).unwrap();
+            util::git(dir, &["init", "-q", "-b", "main"]);
+        }
+        std::fs::write(origin.join("lib.txt"), "one\n").unwrap();
+        let commit_all = |dir: &Path, message: &str| {
+            util::git(dir, &["add", "-A"]);
+            let (code, _, error) = util::git(
+                dir,
+                &[
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.invalid",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "commit",
+                    "-qm",
+                    message,
+                ],
+            );
+            assert_eq!(code, 0, "commit in {}: {error}", dir.display());
+        };
+        commit_all(&origin, "sub");
+        std::fs::write(root.join("README.md"), "root\n").unwrap();
+        commit_all(&root, "root");
+        let sub_url = origin.to_string_lossy().into_owned();
+        for name in ["ready/sub", "idle/sub"] {
+            let (code, _, error) = util::git(
+                &root,
+                &[
+                    "-c",
+                    "protocol.file.allow=always",
+                    "submodule",
+                    "add",
+                    "-q",
+                    &sub_url,
+                    name,
+                ],
+            );
+            assert_eq!(code, 0, "submodule add {name}: {error}");
+        }
+        commit_all(&root, "submodules");
+        // Deinitialise the second one: its directory stays, as an empty shell without `.git`.
+        let (code, _, error) = util::git(&root, &["submodule", "deinit", "-q", "-f", "idle/sub"]);
+        assert_eq!(code, 0, "deinit: {error}");
+        assert!(!root.join("idle/sub/.git").exists());
+        assert!(root.join("ready/sub/.git").exists());
+        (home, root, sub_url)
+    }
+
+    #[test]
+    fn an_uninitialised_submodule_is_a_stable_token_not_a_parent_rescan() {
+        let (home, root, _sub_url) = superproject_with_submodules("verif-submodules-");
+        let before = inputs(&root, None);
+        assert!(!before.is_empty() && !before.unknown);
+        let parts = submodule_inputs(&root);
+        let idle = parts
+            .iter()
+            .find(|part| part.contains("\0idle/sub\0"))
+            .unwrap_or_else(|| panic!("no idle/sub entry: {parts:?}"));
+        assert!(idle.ends_with("\0uninitialised"), "{idle}");
+        let ready = parts
+            .iter()
+            .find(|part| part.contains("\0ready/sub\0"))
+            .expect("ready/sub entry");
+        assert!(!ready.ends_with("\0uninitialised"), "{ready}");
+
+        // No git is started in the uninitialised directory: git there would resolve to the parent
+        // and rescan its whole tree. Its token is stable across passes.
+        let asked = crate::testutil::asked_of_git_dirs(home.env(), &root, || assert_eq!(inputs(&root, None), before));
+        let idle_dir = root.join("idle/sub");
+        assert!(
+            asked.iter().all(|(dir, _)| Path::new(dir) != idle_dir),
+            "git ran in the uninitialised submodule: {asked:?}"
+        );
+
+        // Initialising it (at its pinned commit) changes the key: the token becomes a dirt digest.
+        let (code, _, error) = util::git(
+            &root,
+            &[
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "update",
+                "--init",
+                "-q",
+                "idle/sub",
+            ],
+        );
+        assert_eq!(code, 0, "submodule update --init: {error}");
+        let initialised = inputs(&root, None);
+        assert_ne!(initialised, before, "an initialised submodule has its own dirt digest");
+
+        // A dirty initialised submodule changes the key and forces a miss; reverting returns to the
+        // clean key and hits.
+        std::fs::write(root.join("ready/sub/lib.txt"), "two\n").unwrap();
+        let dirty = inputs(&root, None);
+        assert_ne!(dirty, initialised, "a dirty submodule must change the key");
+        std::fs::write(root.join("ready/sub/lib.txt"), "one\n").unwrap();
+        assert_eq!(inputs(&root, None), initialised, "reverting returns to the clean key");
+        drop(home);
     }
 }

@@ -224,8 +224,17 @@ fn git_must(dir: &Path, args: &[&str]) {
 }
 
 /// What this process asks of git in `place` while `work` runs, by git's own record of its starts: the words behind
-/// `-C <directory>`. The caller holds the lock on the environment.
+/// `-C <directory>`, with any `-c name=value` settings in front of them left out. The caller holds the lock on the
+/// environment.
 pub fn asked_of_git(_held: &Env, place: &Path, work: impl FnOnce()) -> Vec<String> {
+    asked_of_git_dirs(_held, place, work)
+        .into_iter()
+        .map(|(_, words)| words)
+        .collect()
+}
+
+/// [`asked_of_git`], with the directory each call ran in, as `-C` named it.
+pub fn asked_of_git_dirs(_held: &Env, place: &Path, work: impl FnOnce()) -> Vec<(String, String)> {
     let traces = util::TempDir::new("harness-traces-").expect("a scratch directory");
     std::env::set_var("GIT_TRACE2_EVENT", traces.path());
     work();
@@ -252,12 +261,25 @@ pub fn asked_of_git(_held: &Env, place: &Path, work: impl FnOnce()) -> Vec<Strin
                 && ours
                 && !event["sid"].as_str().unwrap_or_default().contains('/')
             {
-                asked.push((event["time"].to_string(), argv[3..].join(" ")));
+                // `-c name=value` settings (harness's own, such as `submodule.recurse=false`) come
+                // before the question: what is asked is what follows them.
+                let mut rest = &argv[3..];
+                while rest.len() >= 2 && rest[0] == "-c" {
+                    rest = &rest[2..];
+                }
+                asked.push((
+                    event["time"].to_string(),
+                    argv[2].trim_end_matches('/').to_string(),
+                    rest.join(" "),
+                ));
             }
         }
     }
     asked.sort();
-    asked.into_iter().map(|(_, words)| words).collect()
+    asked
+        .into_iter()
+        .map(|(_, dir, words)| (dir, words))
+        .collect()
 }
 
 /// A git repository at `path`, with one empty commit on `main`.

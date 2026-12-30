@@ -166,9 +166,13 @@ impl Place {
                 if event["event"] == "start" && !event["sid"].as_str().unwrap().contains('/') {
                     let argv = event["argv"].as_array().unwrap().iter().skip(1);
                     let argv: Vec<&str> = argv.map(|word| word.as_str().unwrap()).collect();
-                    // `-C <directory>`, which may end in a slash or not.
-                    let question =
-                        format!("{} {}", argv[1].trim_end_matches('/'), argv[2..].join(" "));
+                    // `-C <directory>`, which may end in a slash or not, then harness's own
+                    // `-c name=value` settings, which are not part of the question.
+                    let mut rest = &argv[2..];
+                    while rest.len() >= 2 && rest[0] == "-c" {
+                        rest = &rest[2..];
+                    }
+                    let question = format!("{} {}", argv[1].trim_end_matches('/'), rest.join(" "));
                     *asked.entry(question).or_default() += 1;
                 }
             }

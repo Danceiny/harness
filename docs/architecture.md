@@ -487,7 +487,9 @@ is unchanged. Failures are never cached.
 nothing keeps exactly that key. A project may add inputs in `.harness/project.toml` (`[[gates.input]]`:
 a toolchain or other command's exit code and stdout, a dependency file's content, an environment variable's
 value — hashed only, secret-looking names ignored), and every git submodule's HEAD and working-tree dirt is
-always included. A changed input forces a miss; an input that cannot be answered (a failing command) turns
+always included (an uninitialised submodule has no working tree: its path, pinned commit and an
+`uninitialised` token stand in, without running git in its directory; git commands harness runs pass
+`-c submodule.recurse=false`). A changed input forces a miss; an input that cannot be answered (a failing command) turns
 caching off for that pass rather than risk a false hit. Two processes that compute the same key at the same
 time share one execution: one produces, the other joins in flight and reuses its evidence; a failed or dead
 producer is taken over by the waiter. A check marked `live = true` (or a gate part that is) is never cached,

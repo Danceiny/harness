@@ -19,7 +19,8 @@ auth channel	--remove
 auth check	--json --path --tool
 auth codex	
 auth codex-dialog	
-auth codex-reply	--binding --target
+auth codex-list	
+auth codex-reply	--binding --list --list-binding --message --number --target
 auth deny	--note --shown
 auth grant	--all-projects --expires --incident --like --note --project --scope
 auth grants	

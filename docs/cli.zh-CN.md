@@ -178,7 +178,10 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness auth plan` | Agent | 说明红线操作的影响面（`--impact`）和回滚方法（`--rollback`，或用 `--no-rollback` 写明原因）；之后才会问人。[在另一台机器上](authorization.zh-CN.md#在另一台机器上)的改动还要 `--rehearsal <运行编号>`，或用 `--no-rehearsal` 写明原因 |
 | `harness auth withdraw` | Agent | 走了可撤销路线后撤回请求 |
 | `harness auth list` | 任何人 | 等待人处理的请求，几个工作树问的[同一个问题](authorization.zh-CN.md#答复)只占一行；`--all` 列出提过的全部；`--json` |
-| `harness auth show` | 任何人 | 一个请求（`--json`）。退出码 0 已批准，3 等待中，4 被拒绝或消失 |
+| `harness auth show` | 任何人 | 一个请求（`--json`）。退出码 0 已批准，3 等待中，4 被拒绝或消失。分别显示所处阶段与原动作结果 |
+| `harness auth codex` | 已登记 `codex` 宿主 | 一条绑定仓库的决策卡或回执 JSON，带确认入口与原因 |
+| `harness auth codex-list` | 已登记 `codex` 宿主 | 把全部待决问题作为一份绑定消息的编号清单返回：每项写明仓库、请求编号、动作摘要、绑定值与确认入口。见[跨仓库的编号清单](authorization.zh-CN.md#跨仓库的编号清单561) |
+| `harness auth codex-reply` | 已登记 `codex` 宿主 | 记录绑定的一次性人工选择：`<id> approve\|deny --binding <digest> [--target <text>]`；在编号清单上做出的选择另带 `--list <id> --list-binding <digest> --message <digest> --number <n>` |
 | `harness auth policy` | 任何人 | 生效的场景和绊线；`--edit` 是人的 |
 | `harness auth audit` | 任何人 | 哪些操作没有询问就执行了，按原因分组（`--task`、`--reason`、`--json`），需要项目[开启审计](authorization.zh-CN.md#哪些操作没有询问就执行了)。`on`、`off`、`auto` 切换；少记要引用人的消息：`--from M-n` |
 | `harness auth approve` | 人 | 批准请求；红线还要写出目标名：`<id> <target>`。`--shown <digest>` 在请求已不是当时显示的那条时拒绝。`--once` 不计入连续次数，`--always` 立即生成长期授权 |

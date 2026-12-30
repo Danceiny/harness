@@ -1274,33 +1274,20 @@ fn troubles(run: &Run, repairable_only: bool) -> Vec<String> {
 
 /// Offer a chat reply only in a session where the prompt hook could accept it.
 pub(crate) fn chat_unavailable() -> Option<String> {
-    let setting = config::load_engineer()
-        .map(|config| config.auth.chat_approval)
-        .unwrap_or(true);
-    if !setting {
-        return Some(
-            "Chat approval is switched off for this engineer: the human answers with \
+    let reason = auth::chat_unavailable_reason()?;
+    Some(match reason {
+        "chat_disabled" => "Chat approval is switched off for this engineer: the human answers with \
                      `harness auth approve <id>` in their own terminal."
-                .to_string(),
-        );
-    }
-    if std::env::var("HARNESS_DRIVEN").is_ok_and(|value| value == "1") {
-        return Some(
-            "This session is driven by a program, so its prompts are not taken as the human's \
+            .to_string(),
+        "program_driven" => "This session is driven by a program, so its prompts are not taken as the human's \
              decisions."
-                .to_string(),
-        );
-    }
-    let headless = std::env::var("CLAUDE_CODE_ENTRYPOINT")
-        .unwrap_or_default()
-        .starts_with("sdk");
-    if headless && auth::relay_channel().is_empty() {
-        return Some("This is a headless session: a prompt here may come from a program, so it is \
+            .to_string(),
+        "headless" => "This is a headless session: a prompt here may come from a program, so it is \
                      not taken as the human's decision. They answer with `harness auth approve <id>` \
                      in a terminal."
-            .to_string());
-    }
-    None
+            .to_string(),
+        _ => "Chat approval is unavailable here.".to_string(),
+    })
 }
 
 fn chat_refusal(raw: &str, text: &str, alone: bool) -> Option<String> {
@@ -1326,10 +1313,38 @@ fn chat_refusal(raw: &str, text: &str, alone: bool) -> Option<String> {
     None
 }
 
+/// What stands beside the human's words when a numbered reply was refused: the reason, and the
+/// entries of the requests it named, so they see at once which agent can actually carry a yes.
+fn numbered_refusal(run: &Run, choices: &[auth::NumberedChoice], text: &str) -> String {
+    let answered = chat_unavailable().unwrap_or_else(|| {
+        "A numbered reply has no trusted binding to any list or request, and is never an authorization. A yes is `approve <request id>` alone.".to_string()
+    });
+    let beside = auth::beside_the_answer(text);
+    let mut message = format!("{} Nothing changed.\nBeside it stood: \"{beside}\".", answered);
+    let pending = auth::questions(auth::unanswered(run.project.as_ref()).unwrap_or_default());
+    if !pending.is_empty() {
+        let lines: Vec<String> = pending
+            .iter()
+            .take(choices.len().max(1).min(3))
+            .map(|(request, _)| format!("  {}", auth::confirmation_line(request, run.project.as_ref())))
+            .collect();
+        message.push_str(&format!(
+            "\nThe ways to answer each waiting request right now (use the request id, never a number):\n{}",
+            lines.join("\n")
+        ));
+    }
+    message
+}
+
 /// `raw` is the prompt as it came; `text` is it without the notices the agent tool put in.
 fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String>) -> bool {
     let (decisions, alone) = auth::prompt_decisions(raw, text);
     if decisions.is_empty() {
+        // A numbered reply carries no trusted binding to any list or request: never an answer.
+        if let Some(choices) = auth::numbered_beside_context(raw, text) {
+            notes.push(numbered_refusal(run, &choices, &text));
+            return false;
+        }
         // A copied Markdown example is still a quotation. Explain the syntax without
         // ever passing the unquoted content to the decision path.
         if let Some(line) = raw.trim().strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
@@ -2028,6 +2043,25 @@ fn refuse_until_answered(
             .to_string()
     };
     let waiting = crate::waits::advice(run.project.as_ref(), task, ident)?;
+    let answer = auth::answer_for(request);
+    // The way to answer comes first, then every entry's reason, so nobody replies to an invalid entry.
+    let route = if chat_unavailable().is_some() {
+        format!(
+            "Chat decisions are unavailable here. The human can run `harness auth {}` in their own terminal. Verify approval before retrying the exact command.",
+            answer
+        )
+    } else if let Some(warning) = (run.agent == "codex")
+        .then(crate::integrations::codex_prompt_warning)
+        .flatten()
+    {
+        format!("Use a registered approval form if available. {warning}")
+    } else {
+        format!(
+            "Use the current client's registered approval form if available. Otherwise the human can send this line alone in chat without backticks: {}\nVerify approval before retrying the exact command.",
+            answer
+        )
+    };
+    let entries = first_ask_confirmations(run.project.as_ref(), request);
     run.refuse(
         &[
             format!(
@@ -2040,35 +2074,52 @@ fn refuse_until_answered(
                 "Request {} (scenario {}, scope {}) is waiting for the human; {}.",
                 ident, decision.scenario, decision.scope, told
             ),
-            if chat_unavailable().is_some() {
-                format!(
-                    "Chat decisions are unavailable here. The human can run `harness auth {}` in their own terminal. Verify approval before retrying the exact command.",
-                    auth::answer_for(request)
-                )
-            } else if let Some(warning) = (run.agent == "codex")
-                .then(crate::integrations::codex_prompt_warning).flatten()
-            {
-                format!("Use a registered approval form if available. {warning}")
-            } else {
-                format!(
-                    "Use the current client's registered approval form if available. Otherwise the human can send this line alone in chat without backticks: {}\nVerify approval before retrying the exact command.",
-                    auth::answer_for(request)
-                )
-            },
+            route,
+            entries,
             format!(
                 "Meanwhile continue with work that does not need it. {}",
                 waiting
             ),
             format!(
-            "If a route that can be undone gets the task done, take it and take the request back: \
-             `harness auth withdraw {} --why \"<what you did instead>\"`.",
-            ident
-        ),
+                "If a route that can be undone gets the task done, take it and take the request back: \
+                 `harness auth withdraw {} --why \"<what you did instead>\"`.",
+                ident
+            ),
             "Do not rephrase the command to get around this.".to_string(),
         ]
         .join("\n"),
     );
     Ok(())
+}
+
+/// Every waiting request's confirmation entries and why a closed entry is closed, shown at the
+/// first ask: the request just filed, and up to two others still pending here, so a numbered or
+/// wrong reply is not discovered only after the fact. Also names the list a Codex host shows.
+pub(crate) fn first_ask_confirmations(project: Option<&Project>, request: &Value) -> String {
+    let id = request.get("id").and_then(Value::as_str).unwrap_or("?");
+    let mut listed = vec![format!("  {}", auth::confirmation_line(request, project))];
+    let mut shown = vec![id.to_string()];
+    let questions = auth::questions(auth::unanswered(project).unwrap_or_default());
+    let total = questions.len();
+    for (other, _) in &questions {
+        let other_id = other.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        if shown.contains(&other_id) || auth::same_question(request, other) || shown.len() >= 3 {
+            continue;
+        }
+        shown.push(other_id);
+        listed.push(format!("  {}", auth::confirmation_line(other, project)));
+    }
+    let mut text = listed.join("\n");
+    let remaining = total.saturating_sub(shown.len());
+    if remaining > 0 {
+        text.push_str(&format!(
+            "\n  (+{remaining} more waiting: `harness auth list --everywhere`, or `harness auth codex-list` for the numbered list a trusted Codex host shows)"
+        ));
+    } else if total <= 1 {
+        text.push_str("\n  (A numbered reply is never an authorization; the request id or the trusted form is.)");
+    }
+    text.insert_str(0, "How the human can answer now (an unavailable entry says why):\n");
+    text
 }
 
 /// Python truthiness for a JSON value that may be missing.
@@ -2211,6 +2262,16 @@ fn written_output(run: &Run, state: &SessionState) -> Result<Option<String>> {
     crate::delivery::require(&mut task, &[file], &run.session)
 }
 
+/// What a finished tool call did, as the post-tool hook reads it: a non-zero exit code or an error
+/// is a failure; a returned object with `isError` set too.
+fn tool_outcome(payload: &Value) -> (bool, Option<i32>, String) {
+    let (exit, cut, output) = how_it_ended(payload);
+    let failed_flag = payload["tool_response"]["isError"].as_bool() == Some(true)
+        || payload["isError"].as_bool() == Some(true);
+    let detail = util::one_line(&output, 200);
+    (exit == 0 && !cut && !failed_flag, Some(exit), detail)
+}
+
 fn post_tool(run: &mut Run) -> Result<()> {
     if let Some(told) = quiet("far", || ran_far(run)).flatten() {
         run.say(&told);
@@ -2218,6 +2279,10 @@ fn post_tool(run: &mut Run) -> Result<()> {
     let tool_use_id = run.text("tool_use_id");
     let outcome = quiet("housekeeping", || auth::confirm_native(&tool_use_id));
     let outcome = outcome.flatten();
+    if !tool_use_id.is_empty() {
+        let (ok, exit, detail) = tool_outcome(&run.payload);
+        let _ = quiet("auth", || auth::record_result(&tool_use_id, ok, exit, &detail));
+    }
     if let Some(outcome) = outcome {
         if let Some(grant) = outcome.grant.as_object() {
             let field = |name: &str| {
@@ -4032,13 +4097,17 @@ fn post_tool_failure(run: &mut Run) -> Result<()> {
     let normalized = normalized_command(&tool, tool_input.as_ref());
     let mut fields = vec![
         ("tool", Value::String(tool.clone())),
-        ("error", Value::String(error_text)),
+        ("error", Value::String(error_text.clone())),
     ];
     if !normalized.is_empty() {
         // A digest groups equal commands; the raw command (which may hold a secret) is not stored.
         fields.push(("command_digest", Value::String(command_digest(&normalized))));
     }
     journal::log("tool.failure", run.project.as_ref(), fields);
+    let tool_use_id = run.text("tool_use_id");
+    if !tool_use_id.is_empty() {
+        let _ = quiet("auth", || auth::record_result(&tool_use_id, false, None, &error_text));
+    }
     let mut told: Vec<String> = Vec::new();
     if let Some(message) = quiet("far", || ran_far(run)).flatten() {
         told.push(message);

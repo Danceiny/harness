@@ -1346,6 +1346,12 @@ pub fn review(project: &Project, task: &str, session: &str) -> Result<Terms> {
     if status == "approved" {
         let ident = request.get("id").and_then(Value::as_str).unwrap_or("");
         store(project, &now, ident)?;
+        let _ = crate::auth::record_request_result(
+            ident,
+            true,
+            Some(0),
+            "contract accepted in the requesting checkout",
+        );
         journal::log(
             "contract.accept",
             Some(project),
@@ -1437,10 +1443,17 @@ pub fn describe(verdict: &Value) -> String {
         );
     }
     if state == "pending" {
+        // The confirmation entries and their reasons are part of the first ask: a request nobody
+        // can answer through one entry says so before the human replies.
+        let entries = crate::auth::get_request(request)
+            .ok()
+            .filter(|found| found["state"] == crate::auth::PENDING)
+            .map(|found| format!(". {}", crate::auth::confirmation_line(&found, None)))
+            .unwrap_or_default();
         if std::env::var_os("CODEX_THREAD_ID").is_some() {
             if let Some(warning) = crate::integrations::codex_prompt_warning() {
                 return format!(
-                    "the file weakens the accepted contract ({changes}) and the human has not said yes: request {request} — revert the change or use present_request if available. {warning}"
+                    "the file weakens the accepted contract ({changes}) and the human has not said yes: request {request} — revert the change or use present_request if available. {warning}{entries}"
                 );
             }
         }
@@ -1448,8 +1461,8 @@ pub fn describe(verdict: &Value) -> String {
             "the file weakens the accepted contract ({}) and the human has not said yes: request {} — \
              revert the change or present it in the current client. Use present_request if \
              available. With chat approval enabled, the human can send `approve {request} once`, \
-             `approve {request} always` or `deny {request}` alone. Read the receipt before retrying",
-            changes, request
+             `approve {request} always` or `deny {request}` alone. Read the receipt before retrying{}",
+            changes, request, entries
         );
     }
     if state == "refused" {

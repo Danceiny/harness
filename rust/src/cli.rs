@@ -1515,13 +1515,25 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "auth codex-reply",
-            "Registered Codex host only: record a bound, one-time human choice.",
+            "Registered Codex host only: record a bound, one-time human choice, or one made on a numbered list.",
             false,
             vec![
                 required("binding", "the binding from the displayed card"),
                 opt("target", "the target the human typed; a red line needs it"),
+                opt("list", "the numbered list shown for this item, when the choice was made on one").with_value_name("ID"),
+                opt("list_binding", "the list's binding from that card").with_value_name("DIGEST"),
+                opt("message", "the digest of the message the list was shown in").with_value_name("DIGEST"),
+                opt("number", "the item number the human chose").with_value_name("N"),
             ],
             vec![text("id", ""), text("choice", "").with_choices(&["approve", "deny"])],
+        );
+        entry(
+            &mut all,
+            "auth codex-list",
+            "Registered Codex host only: show every pending request as one numbered list, each bound to its repository, request id, action summary and binding, with its confirmation entries and reasons.",
+            false,
+            vec![],
+            vec![],
         );
         entry(
             &mut all,

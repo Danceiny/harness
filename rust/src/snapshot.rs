@@ -237,6 +237,11 @@ pub fn request(record: &Value) -> Value {
     out["facts"] = record.get("facts").cloned().unwrap_or_else(|| json!([]));
     out["plan"] = record.get("plan").cloned().unwrap_or(Value::Null);
     out["once"] = json!(record.get("once").and_then(Value::as_bool).unwrap_or(false));
+    // The four moments are kept apart: still to confirm, approved and not yet used, used, and
+    // what the action itself did.
+    out["stage"] = json!(auth::stage(record));
+    out["stage_text"] = json!(auth::stage_text(record));
+    out["result"] = record.get("result").cloned().unwrap_or(Value::Null);
     // Names what is shown here, for `harness auth approve --shown`. Not a secret and not an approval.
     out["digest"] = json!(util::digest(&out.to_string(), 32));
     out

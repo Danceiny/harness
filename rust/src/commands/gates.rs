@@ -161,6 +161,17 @@ fn request_within(request: &Value, width: usize) -> String {
         text_of(request, "scenario"),
         text_of(request, "scope")
     );
+    // The stage and the original action's result follow the state so none is read as another:
+    // a used approval names what the action did once; an approved one says it is not used yet.
+    let stage = auth::stage(request);
+    let suffix = if stage == "authorized" {
+        " — approved, not yet used".to_string()
+    } else if stage == "used" {
+        format!(" — {}", auth::stage_text(request))
+    } else {
+        String::new()
+    };
+    let base = format!("{base}{suffix}");
     // An answered request names the approver it recorded; a record from before approvers were
     // kept, or one whose channel names nobody, reads as unverified (#234).
     let via = text_of(request, "via");
@@ -331,8 +342,31 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     } else {
         "no_trusted_host"
     };
+    let form_reason: Option<&'static str> = if request["state"] == auth::NEEDS_PLAN {
+        Some("needs_plan")
+    } else if !pending {
+        Some("not_pending")
+    } else {
+        auth::form_unavailable(request)
+    };
+    let host_reason: Option<&'static str> = if form_reason.is_some() {
+        None
+    } else {
+        match unavailable {
+            Some("program_driven") => Some("program_driven"),
+            Some("outside_trusted_host") => Some("outside_trusted_host"),
+            _ => None,
+        }
+    };
+    let confirmations = auth::confirmations_with_form(request, form_reason, host_reason);
+    let confirmation = auth::confirmation_line_for(&confirmations, request);
     let mut card = json!({
         "version":1,"action":action,"binding":binding,"state":request["state"],
+        "stage":auth::stage(request),"stage_text":auth::stage_text(request),
+        "result":request.get("result").cloned().unwrap_or(Value::Null),
+        "result_text":auth::result_text(request),
+        "confirmations":confirmations,
+        "confirmation":confirmation,
         "via":request["via"],"decided":request["decided"],"once":request["once"],
         "next":next,"unavailable":unavailable,"choices":if next=="host_choice" {vec!["approve","deny"]} else {vec![]},
     });
@@ -341,19 +375,32 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     if request["state"] == "approved" {
         card["expires"] = json!(auth::approval_deadline(request));
     }
-    if (contract || intercepted) && matches!(unavailable, Some("channel_not_registered" | "outside_trusted_host"))
-        && !auth::red(request)
+    // The chat line is offered whenever chat approval is open here, whichever entry is missing:
+    // on a red line the target must be named (`approve R-… <target>`), on an origin with no form
+    // the line alone carries it. A reason an entry is closed is never discovered after replying.
+    if unavailable.is_some()
+        && unavailable != Some("chat_disabled")
+        && unavailable != Some("program_driven")
+        && unavailable != Some("needs_plan")
+        && auth::chat_unavailable_reason().is_none()
     {
-        if let Some(warning) = crate::integrations::codex_prompt_warning() {
-            card["guidance"] = json!(warning);
-            return Ok(card);
+        if crate::integrations::codex_prompt_warning().is_some() {
+            card["guidance"] = json!(crate::integrations::codex_prompt_warning().unwrap_or_default());
+        } else if auth::red(request) {
+            let id = text_of(request, "id");
+            card["chat"] = json!({
+                "approve": auth::answer_for(request),
+                "deny": format!("deny {id}"),
+                "instruction": "A red line is approved by naming its target. Show what it affects and how it is undone; the human sends the line alone in chat or types the target in the registered form. Read the receipt before retrying.",
+            });
+        } else {
+            let id = text_of(request, "id");
+            card["chat"] = json!({
+                "approve": format!("approve {id} once"),
+                "deny": format!("deny {id}"),
+                "instruction": "Show the action in the current client. The human sends one line alone. Read the receipt before retrying.",
+            });
         }
-        let id = text_of(request, "id");
-        card["chat"] = json!({
-            "approve":format!("approve {id} once"),
-            "deny":format!("deny {id}"),
-            "instruction":"Show the change in the current client. The human sends one line alone. Read the receipt before retrying.",
-        });
     }
     Ok(card)
 }
@@ -431,12 +478,30 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
     let here = project()?;
     let id = args.first("");
     let displayed = auth::get_request(&id)?;
-    let mut card = codex_card(&displayed, &here)?;
+    let given = |name: &str| args.given(name).is_some_and(|value| !value.is_empty());
+    let reply_list = args.path == "auth codex-reply"
+        && (given("list") || given("number") || given("list_binding") || given("message"));
+    // A single card is read only from the repository that owns the request: the pinned root or
+    // any worktree of that repository. A numbered list shown across repositories may be replied
+    // to from the pinned root, but only with the list's binding and an item that still names this
+    // exact request and action binding.
+    let owner = if displayed["project"] == auth::project_key(Some(&here)) {
+        Project::named(&here.root, here.id())
+    } else if reply_list {
+        auth::project_of_key(&text_of(&displayed, "project")).ok_or_else(|| {
+            HarnessError::refused("Codex decision belongs to another project")
+        })?
+    } else {
+        return Err(HarnessError::refused(
+            "Codex decision belongs to another project",
+        ));
+    };
+    let mut card = codex_card(&displayed, &owner)?;
     if args.path == "auth codex-dialog" && card["state"] == "pending" {
         // The dialog names the HEAD of the checkout that filed the request, never the pinned
         // root's: pushing another worktree's commit would not be the commit shown.
         let checkout = card["action"]["checkout"].as_str().unwrap_or_default();
-        let root = paths::checkout_root(&here, checkout)
+        let root = paths::checkout_root(&owner, checkout)
             .ok_or_else(|| HarnessError::refused("Cannot locate the requesting checkout"))?;
         if let Some((head, typed)) = desktop_publication(&card["action"], &root)? {
             auth::decide_checked(
@@ -446,14 +511,15 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
                 true,
                 &format!("HEAD {head}"),
                 false,
-                &auth::project_key(Some(&here)),
+                &auth::project_key(Some(&owner)),
                 &typed,
                 Some(&displayed),
             )?;
-            card = codex_card(&auth::get_request(&id)?, &here)?;
+            card = codex_card(&auth::get_request(&id)?, &owner)?;
             card["displayed_head"] = json!(head);
         }
     }
+    let mut list_choice: Option<(String, u64)> = None;
     if args.path == "auth codex-reply" {
         let via = crate::commands::human("Answering a Codex card")?;
         if via != "channel:codex" || card["binding"] != args.opt("binding") {
@@ -461,8 +527,51 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
                 "untrusted Codex host or stale action binding",
             ));
         }
+        // A choice made on a numbered list is bound to that list: its stored binding, the item at
+        // that number, its request and its action must all still be the ones shown. A reply with a
+        // number but no list is refused: a number alone is never a binding.
+        if reply_list {
+            let list_id = args.opt("list");
+            let list_binding = args.opt("list_binding").to_string();
+            let list_message = args.opt("message").to_string();
+            let number: u64 = args
+                .opt("number")
+                .trim()
+                .parse()
+                .map_err(|_| HarnessError::refused("a list reply needs the item number that was shown"))?;
+            if list_id.is_empty() || list_binding.is_empty() || list_message.is_empty() {
+                return Err(HarnessError::refused(
+                    "a numbered reply needs the list id, its binding and the message digest; show the list again",
+                ));
+            }
+            let (items, stored, shown_message) = auth::list_entry(list_id)
+                .ok_or_else(|| HarnessError::refused("that numbered list is no longer live; show it again"))?;
+            if stored != list_binding || shown_message != list_message {
+                return Err(HarnessError::refused("stale numbered list binding or message; show the list again"));
+            }
+            let item = items
+                .as_array()
+                .and_then(|rows| rows.iter().find(|row| row["number"].as_u64() == Some(number)))
+                .ok_or_else(|| HarnessError::refused("that number is not in the list that was shown"))?;
+            let same_action = item["binding"].as_str() == Some(card["binding"].as_str().unwrap_or_default());
+            let same_request = item["request"].as_str() == Some(id.as_str());
+            if !same_request || !same_action {
+                return Err(HarnessError::refused(
+                    "the numbered item no longer names this request and action; show the list again",
+                ));
+            }
+            if item["confirmable"] != true {
+                let reason = item["reason"].as_str().unwrap_or("not_available");
+                return Err(HarnessError::refused(format!(
+                    "that item cannot be confirmed on the form: {} ({reason})",
+                    auth::confirmation_reason(reason)
+                )));
+            }
+            list_choice = Some((list_binding.clone(), number));
+        }
         if card["next"] == "host_choice" {
             let approve = args.given("choice") == Some("approve");
+            let within = auth::project_key(Some(&owner));
             let result = auth::decide_checked(
                 &id,
                 approve,
@@ -470,16 +579,23 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
                 true,
                 "",
                 false,
-                &auth::project_key(Some(&here)),
+                &within,
                 args.opt("target"),
                 Some(&displayed),
             );
             // A concurrent delivery may already have resolved the request.
-            card = codex_card(&auth::get_request(&id)?, &here)?;
+            card = codex_card(&auth::get_request(&id)?, &owner)?;
             if card["state"] == "pending" {
                 result?;
             }
+        } else if card["state"] == "pending" {
+            // Pending but not confirmable here (no trusted host, no plan, missing registration):
+            // the confirmation entries and reasons say which way to answer instead.
+            return Err(HarnessError::refused(auth::confirmation_line(&displayed, Some(&owner))));
         }
+    }
+    if let Some((list_binding, number)) = list_choice {
+        card["list_choice"] = json!({"list_binding": list_binding, "number": number});
     }
     say(&card.to_string());
     Ok(match card["state"].as_str() {
@@ -487,6 +603,111 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
         Some(auth::PENDING | auth::NEEDS_PLAN) => auth::EXIT_ASK,
         _ => auth::EXIT_DENY,
     })
+}
+
+/// `harness auth codex-list`: registered Codex host only. Every pending question of this
+/// engineer's repositories as one numbered list, each item bound to its original message, its
+/// repository, request id, action summary and action binding, with the confirmation entries and
+/// reasons for that item. Showing the same list again keeps its binding: it is the same message.
+fn cmd_auth_codex_list(_args: &Args) -> Result<i32> {
+    let via = crate::commands::human("Listing Codex decisions")?;
+    if via != "channel:codex" {
+        return Err(HarnessError::refused(
+            "untrusted Codex host: only the registered codex channel lists decisions",
+        ));
+    }
+    let waiting = auth::questions(auth::unanswered(None)?);
+    let mut items = Vec::new();
+    for (at, (request, also)) in waiting.iter().enumerate() {
+        let id = text_of(request, "id");
+        let key = text_of(request, "project");
+        let resolved = auth::project_of_key(&key);
+        let item = match resolved.as_ref() {
+            Some(project) => match codex_card(request, project) {
+                Ok(card) => {
+                    let form_ok = card["next"] == "host_choice" && !auth::red(request);
+                    let reason = if form_ok {
+                        String::new()
+                    } else if auth::red(request) {
+                        "red_line_target_required".to_string()
+                    } else if card["state"] == "pending" {
+                        card["unavailable"].as_str().unwrap_or("not_available").to_string()
+                    } else if card["state"] == auth::NEEDS_PLAN {
+                        "needs_plan".to_string()
+                    } else {
+                        "not_pending".to_string()
+                    };
+                    json!({
+                        "number": at + 1,
+                        "request": id,
+                        "also": also,
+                        "repository": project.root.to_string_lossy(),
+                        "project": key,
+                        "project_name": auth::project_name(&key),
+                        "checkout": card["action"]["checkout"],
+                        "scenario": text_of(request, "scenario"),
+                        "scope": text_of(request, "scope"),
+                        "what": text_of(request, "what"),
+                        "command": text_of(request, "command"),
+                        "state": text_of(request, "state"),
+                        "stage": auth::stage(request),
+                        "stage_text": auth::stage_text(request),
+                        "result": auth::result_text(request),
+                        "binding": card["binding"],
+                        "action": card["action"],
+                        "confirmations": card["confirmations"],
+                        "confirmation": card["confirmation"],
+                        "confirmable": form_ok,
+                        "reason": reason,
+                        "reason_text": if reason.is_empty() { String::new() } else { auth::confirmation_reason(&reason).to_string() },
+                    })
+                }
+                Err(error) => json!({
+                    "number": at + 1, "request": id, "also": also, "project": key,
+                    "repository": project.root.to_string_lossy(),
+                    "project_name": auth::project_name(&key),
+                    "scenario": text_of(request, "scenario"), "scope": text_of(request, "scope"),
+                    "what": text_of(request, "what"), "state": text_of(request, "state"),
+                    "stage": auth::stage(request), "stage_text": auth::stage_text(request),
+                    "result": auth::result_text(request),
+                    "binding": "", "confirmable": false, "reason": "contract_changed",
+                    "reason_text": auth::confirmation_reason("contract_changed"),
+                    "confirmations": auth::confirmations_with_form(request, Some("contract_changed"), None),
+                    "confirmation": auth::confirmation_line(request, Some(project)),
+                    "problem": error.message,
+                }),
+            },
+            None => json!({
+                "number": at + 1, "request": id, "also": also, "project": key,
+                "project_name": auth::project_name(&key),
+                "scenario": text_of(request, "scenario"), "scope": text_of(request, "scope"),
+                "what": text_of(request, "what"), "state": text_of(request, "state"),
+                "stage": auth::stage(request), "stage_text": auth::stage_text(request),
+                "result": auth::result_text(request),
+                "binding": "", "confirmable": false, "reason": "project_not_found",
+                "reason_text": auth::confirmation_reason("project_not_found"),
+                "confirmations": auth::confirmations_with_form(request, Some("project_not_found"), None),
+                "confirmation": auth::confirmation_line(request, None),
+            }),
+        };
+        items.push(item);
+    }
+    let message = request_message_digest(&waiting);
+    let (list_id, binding) = auth::remember_list(&Value::Array(items.clone()), &message)?;
+    let document = json!({
+        "version": 1, "list": list_id, "binding": binding, "message": message,
+        "items": items, "count": items.len(),
+        "note": "Each number is bound to the item shown: reply with the list id, its binding and the number, or confirm the item on its own card. A typed number in the chat is never an authorization.",
+    });
+    say(&document.to_string());
+    Ok(if items.is_empty() { EXIT_OK } else { auth::EXIT_ASK })
+}
+
+/// A digest of the exact set and order of pending requests a list message named, so a reply sent
+/// against a different message can be told apart.
+fn request_message_digest(waiting: &[(Value, Vec<String>)]) -> String {
+    let ids: Vec<String> = waiting.iter().map(|(request, _)| text_of(request, "id")).collect();
+    util::digest(&ids.join("\n"), 32)
 }
 
 pub fn cmd_auth_show(args: &Args) -> Result<i32> {
@@ -547,6 +768,27 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
     if !note.is_empty() {
         say(&format!("Note: {}", note));
     }
+    if text_of(&request, "state") != auth::NEEDS_PLAN {
+        say(&format!("Stage: {}", auth::stage_text(&request)));
+        if let Some(result) = request.get("result").filter(|result| result.is_object()) {
+            let ok = result.get("ok").and_then(Value::as_bool).unwrap_or(false);
+            let code = result
+                .get("exit_code")
+                .and_then(Value::as_i64)
+                .map(|code| format!(", exit {code}"))
+                .unwrap_or_default();
+            let detail = text_of(result, "detail");
+            say(&format!(
+                "Action result: {}{}{}",
+                if ok { "ok" } else { "failed" },
+                code,
+                if detail.is_empty() { String::new() } else { format!(" — {detail}") }
+            ));
+        }
+        if text_of(&request, "state") == "pending" {
+            say(&confirmation_help(&request));
+        }
+    }
     if text_of(&request, "state") == "expired" {
         say("Nobody answered in time. Still needed? Ask again; otherwise take the route that can be undone.");
     }
@@ -587,6 +829,13 @@ pub(crate) fn approval_route(answer: &str) {
     }
 }
 
+/// The confirmation entries of a request, one line: each way to answer, whether it is open now,
+/// and why a closed entry is closed. Shown at the first ask so nobody replies to an invalid entry.
+pub(crate) fn confirmation_help(request: &Value) -> String {
+    let project = auth::project_of_key(&text_of(request, "project"));
+    format!("  {}", auth::confirmation_line(request, project.as_ref()))
+}
+
 pub(crate) fn approval_help(request: &Value) {
     if text_of(request, "state") == auth::NEEDS_PLAN {
         return plan_help(request);
@@ -597,6 +846,7 @@ pub(crate) fn approval_help(request: &Value) {
     }
     let id = text_of(request, "id");
     let answer = auth::answer_for(request);
+    say(&confirmation_help(request));
     if request["origin"] == "contract" {
         say(&format!("  Use present_request in the current client if available. Otherwise read `harness auth codex {id}` for the chat reply. Verify the receipt before retrying."));
         return;
@@ -4706,6 +4956,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth list" => cmd_auth_list,
         "auth show" => cmd_auth_show,
         "auth codex" | "auth codex-dialog" | "auth codex-reply" => cmd_auth_codex,
+        "auth codex-list" => cmd_auth_codex_list,
         "auth request" => cmd_auth_request,
         "auth audit" => cmd_auth_audit,
         "auth wait" => cmd_auth_wait,

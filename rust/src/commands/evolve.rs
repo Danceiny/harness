@@ -283,6 +283,7 @@ fn approval_help(request: &Value) {
             90
         )
     ));
+    say(&crate::commands::gates::confirmation_help(request));
     crate::commands::gates::approval_route(&format!("approve {id}"));
     say("  then run the same command again; until then continue with work that does not need it");
     say(&format!(

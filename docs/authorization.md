@@ -788,16 +788,41 @@ another worktree's HEAD. Cancel and timeout leave it pending. You type the targe
 and the native approval button then grants one use. Check the returned displayed_head and push that exact commit. The receipt records
 macos-dialog separately from a Codex host callback. No channel registration changes.
 
+### Numbered lists across repositories (#561)
+
+A summary that lists waiting requests from more than one repository also names, for each item,
+the confirmation entries that can carry an answer and the reason for any entry that cannot: the
+registered form, a plain chat line, and your own terminal. Numbers are bound only by a trusted
+host. `harness auth codex-list` (registered `codex` host only) returns every waiting question as
+one numbered list: each item names its repository, request id, action summary, action binding and
+confirmation entries, and the list carries a list id, a binding and a digest of the message it
+was shown in. A one-time choice for an item is submitted with `harness auth codex-reply <id>
+<approve|deny> --binding <digest> --list <list> --list-binding <digest> --message <digest>
+--number <n>`, which reads the item again and refuses when the number no longer names that
+request and action, when the list expired or its items changed, or when the target changed. A
+rendered list is refused when any item was reordered, a new request was added, the list expired
+or the action's target moved for other reasons. Forwarding a quoted list or typing `1. allow` in
+chat never authorizes: a numbered reply carries no trusted binding, and the prompt hook explains
+what it refused and which entries can carry an answer. Nothing is replayed after a partial
+failure: only the unhandled items are reported, and an approval already used is never submitted
+again. `harness auth codex <id>` and `harness auth show <id>` keep four things apart: the stage
+(`pending confirmation`, `approved, not yet used`, `used`), the answer's `via`, and the original
+action's result recorded once from the post-tool hook.
+
 ### Inline MCP form
 
 The optional [stdio server](../integrations/codex/host.mjs) accepts only a request ID
-through `present_request`. A human-controlled relay pins the Node executable, server file,
-CLI and repository checkout (last two absolute paths are the server arguments). Requests filed
-from any worktree of that repository can be presented; a request from another repository is
-refused. Install dependencies with `npm ci --prefix integrations/codex --ignore-scripts`. Only
-an independently registered Codex relay may launch it with the human channel. Never share this
-environment with agents. The MCP client and its transport must be trusted. A caller controlling
-stdio could simulate an answer. Do not register a relay in an agent-controlled environment.
+through `present_request`, or nothing through `present_requests` for a numbered list. A
+human-controlled relay pins the Node executable, server file, CLI and repository checkout (last
+two absolute paths are the server arguments). Requests filed from any worktree of that repository
+can be presented; a request from another repository is refused on a single card, and a numbered
+list shows every waiting question of every repository with each item and its own repository, so a
+reply is read back from the item's own checkout. Install dependencies with `npm ci --prefix
+integrations/codex --ignore-scripts`. Only an independently registered Codex relay may launch it
+with the human channel. Never share this environment with agents. The MCP client and its transport
+must be trusted. A caller controlling stdio could simulate an answer. Do not register a relay in an
+agent-controlled environment. The host form shows one required field per confirmable item (Approve
+once, Deny, Leave pending); an accept without them decides nothing.
 
 Before you list `codex` under `[auth] channels`, know what that rests on:
 

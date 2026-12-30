@@ -448,6 +448,12 @@ pub fn auth_state() -> PathBuf {
     home().join("auth.json")
 }
 
+/// The last numbered lists of pending requests a trusted client showed the human, one per host
+/// and repository: each numbered slot is bound to the request id and its action digest.
+pub fn auth_lists() -> PathBuf {
+    home().join("auth-lists.json")
+}
+
 pub fn leases_file() -> PathBuf {
     home().join("leases.json")
 }

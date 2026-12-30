@@ -236,7 +236,7 @@
         },
         "old_behaviour_restored": true,
         "pending_approvals_status": "fail",
-        "pending_contract_detail": "the file weakens the accepted contract (project check `approval-gap` removed (run: `python3 scripts/approval-gap.py --policy scripts/policy.json`; text: `No approval gap under the local policy`; when: `[]`)) and the human has not said yes: request R-20261227-000001 — revert the change or present it in the current client. Use present_request if available. With chat approval enabled, the human can send `approve R-20261227-000001 once` or `deny R-20261227-000001` alone. Read the receipt before retrying",
+        "pending_contract_detail": "the file weakens the accepted contract (project check `approval-gap` removed (run: `python3 scripts/approval-gap.py --policy scripts/policy.json`; text: `No approval gap under the local policy`; when: `[]`)) and the human has not said yes: request R-20261227-000001 — revert the change or present it in the current client. Use present_request if available. With chat approval enabled, the human can send `approve R-20261227-000001 once`, `approve R-20261227-000001 always` or `deny R-20261227-000001` alone. Read the receipt before retrying",
         "pending_contract_status": "fail",
         "request": "R-20261227-000001"
       },

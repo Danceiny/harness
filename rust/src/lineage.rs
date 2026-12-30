@@ -18,6 +18,8 @@ use std::process::{Command, Stdio};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use crate::util::Moment;
+
 /// How deep the ancestry walk goes before it gives up on a table that never ends.
 pub const MAX_DEPTH: usize = 25;
 /// All Linux keeps of a process name.
@@ -221,6 +223,18 @@ fn run_ps(args: &[&str], timeout: Duration, scrub_env: bool) -> Option<(i32, Vec
     Some((status?.code().unwrap_or(-1), out))
 }
 
+// For the same live process, macOS ps may alternate between the executable
+// path and a shortened name in parentheses. We know our own executable. Keep
+// the process table as the only source for ancestors and for the start time.
+fn ps_name(pid: u32, command: &str) -> String {
+    if cfg!(target_os = "macos") && pid == std::process::id() {
+        if let Ok(path) = std::env::current_exe() {
+            return name(&path.to_string_lossy());
+        }
+    }
+    name(command)
+}
+
 /// (parent pid, start time, name) from `ps`, or None.
 fn from_ps(pid: u32) -> Option<(u32, String, String)> {
     let (code, out) = run_ps(
@@ -237,7 +251,7 @@ fn from_ps(pid: u32) -> Option<(u32, String, String)> {
     Some((
         words[0].parse().ok()?,
         words[1..6].join(" "),
-        name(words[6]),
+        ps_name(pid, words[6]),
     ))
 }
 
@@ -335,6 +349,123 @@ pub fn alive(pid: u32) -> bool {
     // SAFETY: signal 0 only asks whether the pid could be signalled.
     let asked = unsafe { libc::kill(pid as libc::pid_t, 0) };
     asked == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// Is `pid` still the process that a note is about? The number alone does not say: the system gives it to another
+/// process once the first is gone, and the note would then hold for as long as that one runs.
+///
+/// `start` is what [`start_of`] said when the note was made. The note of an older harness has none (`""`): its
+/// process was there at `noted`, so one that started later is another.
+///
+/// Nothing but the process table is read, so a caller may ask several times a second. Where the table does not say
+/// when the process started, the number is all there is and the answer is yes: to keep a note too long costs less
+/// than to drop one whose process still runs.
+pub fn is_still(pid: u32, start: &str, noted: Option<Moment>) -> bool {
+    pid != 0 && alive(pid) && row(pid).is_none_or(|(ended, now)| !ended && fits(&now, start, noted))
+}
+
+/// When a process started, as its system keeps it: the same words for as long as it runs, whatever is done to the
+/// clock. To write down beside its pid. None when there is no such process or the system does not say.
+pub fn start_of(pid: u32) -> Option<String> {
+    row(pid).map(|(_ended, start)| start)
+}
+
+/// How far the clock may have been set between the start of a process and a note that names only the time. On Linux a
+/// clock that is set forward later counts too, as the start is counted from the moment the system came up.
+const CLOCK_SET: chrono::Duration = chrono::Duration::seconds(60);
+
+/// Whether the process that started at `now` can be the one of a note.
+fn fits(now: &str, start: &str, noted: Option<Moment>) -> bool {
+    if !start.is_empty() {
+        return now == start;
+    }
+    match (noted, moment_of(now)) {
+        (Some(noted), Some(began)) => began <= noted + CLOCK_SET,
+        _ => true,
+    }
+}
+
+/// The moment that [`start_of`] names, by the clock.
+fn moment_of(start: &str) -> Option<Moment> {
+    let seconds = match start.strip_prefix("tick ") {
+        // Linux counts from the moment it was started itself.
+        Some(ticks) => {
+            let system = std::fs::read_to_string(proc_root().join("stat")).ok()?;
+            let booted: i64 = system
+                .lines()
+                .find_map(|line| line.strip_prefix("btime "))?
+                .trim()
+                .parse()
+                .ok()?;
+            // SAFETY: asks for a number that the system does not change.
+            let each_second = unsafe { libc::sysconf(libc::_SC_CLK_TCK) }.max(1) as i64;
+            booted + ticks.parse::<i64>().ok()? / each_second
+        }
+        None => start.split('.').next()?.parse().ok()?,
+    };
+    chrono::DateTime::from_timestamp(seconds, 0)
+}
+
+/// A process in the system's table: whether it has ended and only waits for its parent to collect it, and when it
+/// started.
+fn row(pid: u32) -> Option<(bool, String)> {
+    if let Some((state, _parent, started, _name)) = proc_stat(pid) {
+        return Some((state == "Z" || state == "X", format!("tick {started}")));
+    }
+    row_of_the_kernel(pid)
+}
+
+/// The same from macOS, which has no /proc. `ps` knows it too, but to start it takes longer than a look at a queue
+/// may; and `proc_pidinfo` says nothing about the processes of other users, one of which may have the number now.
+#[cfg(target_os = "macos")]
+fn row_of_the_kernel(pid: u32) -> Option<(bool, String)> {
+    /// The first fields of `struct kinfo_proc` (`<sys/sysctl.h>`), which `libc` does not have.
+    #[repr(C)]
+    #[derive(Clone, Copy)]
+    struct Head {
+        started: libc::timeval,
+        _memory: u64,
+        _signals: u64,
+        _flags: libc::c_int,
+        state: libc::c_char,
+        pid: libc::pid_t,
+    }
+    /// `SZOMB` in `<sys/proc.h>`.
+    const ENDED: libc::c_char = 5;
+
+    let mut asked = [
+        libc::CTL_KERN,
+        libc::KERN_PROC,
+        libc::KERN_PROC_PID,
+        pid as libc::c_int,
+    ];
+    // More room than the whole structure needs: the kernel refuses to fill in a part of it.
+    let mut answer = [0u64; 256];
+    let mut size = std::mem::size_of_val(&answer);
+    // SAFETY: the call is told how much room there is and how long the question is.
+    let failed = unsafe {
+        let (into, nothing) = (answer.as_mut_ptr().cast(), std::ptr::null_mut());
+        libc::sysctl(
+            asked.as_mut_ptr(),
+            asked.len() as libc::c_uint,
+            into,
+            &mut size,
+            nothing,
+            0,
+        ) != 0
+    };
+    if failed || size < std::mem::size_of::<Head>() {
+        return None;
+    }
+    // SAFETY: as many bytes were written, `answer` is aligned for it, and any bytes are a value of plain numbers.
+    let head = unsafe { *answer.as_ptr().cast::<Head>() };
+    let started = format!("{}.{:06}", head.started.tv_sec, head.started.tv_usec);
+    (head.pid == pid as libc::pid_t).then_some((head.state == ENDED, started))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn row_of_the_kernel(_pid: u32) -> Option<(bool, String)> {
+    None
 }
 
 #[cfg(test)]
@@ -526,6 +657,20 @@ mod tests {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_ps_short_name_does_not_change_our_identity() {
+        let me = std::process::id();
+        let full = "/tmp/harness-b7b3051d49b2e552";
+        let short = "(harness-b7b3051d)";
+        let expected = name(&std::env::current_exe().unwrap().to_string_lossy());
+        assert_eq!(ps_name(me, full), ps_name(me, short));
+        assert_eq!(ps_name(me, short), expected);
+        // The executable of this process says nothing about a different PID.
+        assert_eq!(ps_name(me + 1, full), "harness-b7b3051d49b2e552");
+        assert_eq!(ps_name(me + 1, short), short);
+    }
+
     #[test]
     fn this_process_can_be_described() {
         let _serial = crate::testutil::Env::none();
@@ -618,6 +763,143 @@ mod tests {
         assert_eq!(
             describe(4218),
             Some((4214, "1047923".to_string(), "bash".to_string()))
+        );
+    }
+
+    /// A process that does nothing until the test is over.
+    struct Sleeper(std::process::Child);
+
+    impl Sleeper {
+        fn new() -> Self {
+            Self(Command::new("sleep").arg("3600").spawn().expect("sleep"))
+        }
+    }
+
+    impl Drop for Sleeper {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    /// A time before which every process of this machine started.
+    #[cfg(target_os = "linux")]
+    fn after_all() -> Option<Moment> {
+        Some(crate::util::now())
+    }
+
+    #[test]
+    fn a_number_that_was_given_again_is_not_the_process_of_the_note() {
+        let _serial = crate::testutil::Env::none();
+        // A number of its own: tests beside this one ask the same table about theirs.
+        let (sleeper, proc) = (Sleeper::new(), FakeProc::new());
+        let pid = sleeper.0.id();
+        #[cfg(target_os = "linux")]
+        assert!(
+            start_of(pid).is_none() && is_still(pid, "tick 1", after_all()),
+            "a table that says nothing drops nobody"
+        );
+        let booted = 1_735_400_000;
+        let system = format!("cpu  4 5 6\nctxt 7\nbtime {booted}\nprocesses 8\n");
+        std::fs::write(proc.0.path().join("stat"), system).unwrap();
+        proc.process(pid, "make", 1, "S", 500_000);
+        // SAFETY: only asks for a number.
+        let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) } as i64;
+        let after =
+            |seconds: i64| chrono::DateTime::from_timestamp(booted + 500_000 / ticks + seconds, 0);
+        assert_eq!(start_of(pid).as_deref(), Some("tick 500000"));
+        assert_eq!(moment_of("tick 500000"), after(0));
+
+        // The start decides, whatever the clock said when the note was made.
+        assert!(is_still(pid, "tick 500000", after(-86_400)));
+        assert!(!is_still(pid, "tick 499999", after(5)));
+        // The note of an older harness: its process was there already.
+        assert!(is_still(pid, "", after(5)));
+        assert!(
+            is_still(pid, "", after(-60)),
+            "the clock may have been set since"
+        );
+        assert!(
+            !is_still(pid, "", after(-61)),
+            "it started after the note was made"
+        );
+        // Nothing to go by: the number is all there is.
+        assert!(is_still(pid, "", None));
+        std::fs::remove_file(proc.0.path().join("stat")).unwrap();
+        assert!(is_still(pid, "", after(-86_400)));
+
+        proc.process(pid, "make", 1, "Z", 500_000);
+        assert!(
+            !is_still(pid, "tick 500000", after(5)),
+            "it has ended and was not collected yet"
+        );
+        assert!(!is_still(0, "", None));
+        assert!(
+            !is_still(2_000_000_000, "", None),
+            "no process has this number"
+        );
+    }
+
+    #[test]
+    fn the_system_says_when_a_process_started() {
+        let _serial = crate::testutil::Env::none();
+        let before = crate::util::now();
+        let mut sleeper = Sleeper::new();
+        let pid = sleeper.0.id();
+        let start = start_of(pid).expect("the system knows its processes");
+        let began = moment_of(&start).expect("a moment");
+        // Whole seconds, and Linux adds two numbers that were both cut off.
+        let slack = chrono::Duration::seconds(2);
+        assert!(
+            before - slack <= began && began <= crate::util::now() + slack,
+            "{began} is not now ({before})"
+        );
+        assert!(is_still(pid, &start, None) && is_still(pid, "", Some(began)));
+
+        // Ended, and nobody has asked for its exit code: the number is still taken, by nothing that runs.
+        sleeper.0.kill().unwrap();
+        // SAFETY: waits for a child of this process, and leaves it for the `wait` below.
+        let failed = unsafe {
+            let mut about: libc::siginfo_t = std::mem::zeroed();
+            let how = libc::WEXITED | libc::WNOWAIT;
+            libc::waitid(libc::P_PID, pid as libc::id_t, &mut about, how)
+        };
+        assert_eq!(failed, 0, "{}", std::io::Error::last_os_error());
+        assert!(
+            !is_still(pid, &start, None),
+            "a process that has ended counts as running"
+        );
+        assert_eq!(
+            start_of(pid),
+            Some(start),
+            "what is left of it started when it did"
+        );
+        sleeper.0.wait().unwrap();
+        assert_eq!(start_of(pid), None);
+    }
+
+    /// The kernel's structure is written out by hand here, so another of its answers has to say the same.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_start_is_the_one_that_macos_gives_elsewhere() {
+        let _serial = crate::testutil::Env::none();
+        let me = std::process::id();
+        // SAFETY: the structure is plain numbers, for which all zeroes are a value, and the call is told its size.
+        let info = unsafe {
+            let mut info: libc::proc_bsdinfo = std::mem::zeroed();
+            let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+            let into = (&mut info as *mut libc::proc_bsdinfo).cast();
+            assert_eq!(
+                libc::proc_pidinfo(me as libc::pid_t, libc::PROC_PIDTBSDINFO, 0, into, size),
+                size
+            );
+            info
+        };
+        let same = format!("{}.{:06}", info.pbi_start_tvsec, info.pbi_start_tvusec);
+        assert_eq!(start_of(me), Some(same));
+        assert!(
+            start_of(1).is_some(),
+            "a number may go to a process of another user"
         );
     }
 

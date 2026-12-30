@@ -664,6 +664,7 @@ fn render_default_brief(
             body.push(format!("  Next: {}", step));
         }
         body.push(format!("  {}", crate::asks::line(&task.id, Some(moment))?));
+        body.extend(crate::governance::brief(task, limit));
         for reminder in reminders {
             body.push(format!("  {}", reminder));
         }
@@ -727,7 +728,7 @@ fn render_default_brief(
         body.push(format!("Waiting: {approvals}."));
     }
     body.extend(crate::plan::guidance(project, task.as_ref()));
-    let mut tail = Vec::new();
+    let mut tail = crate::relations::context(project, task.as_ref());
     let budget = task.as_ref().and_then(crate::judge::calls::brief_line);
     tail.extend(budget.as_ref().map(|line| line.text.clone()));
     let moment_now = moment;
@@ -802,7 +803,7 @@ fn render_default_brief(
     let held = leases::all_leases(Some(project), "")?;
     let expired = held
         .iter()
-        .filter(|lease| leases::describe(lease).expired)
+        .filter(|lease| leases::expired(lease))
         .count();
     if expired > 0 {
         tail.push(format!(
@@ -887,6 +888,12 @@ fn render_default_brief(
 /// task folds the layer line into the level line, a resumed or compacted session drops the
 /// reminder lines (the method, skills and tool lines are already in the session's history), and a
 /// blocked or stalled task keeps its reason and need in the mandatory block.
+/// Desktop previews an explicit task. Opening a preview must not consume a
+/// reminder, recheck waivers or switch the session's focus.
+pub(crate) fn compact_preview(project: &Project, task: &Task) -> Result<String> {
+    render_trimmed_brief(project, "compact", Some(task), &[])
+}
+
 fn render_trimmed_brief(
     project: &Project,
     source: &str,
@@ -962,6 +969,7 @@ fn render_trimmed_brief(
             must.push(format!("  Next: {}", step));
         }
         must.push(format!("  {}", authorization_line(project, limit)?));
+        optional.extend(crate::governance::brief(task, limit));
         if task.state == "blocked" {
             if let Some(blocked) = &task.blocked {
                 let rec = if blocked.recommend.is_empty() {
@@ -1026,6 +1034,7 @@ fn render_trimmed_brief(
     }
 
     must.extend(crate::plan::guidance(project, open_task));
+    optional.extend(crate::relations::context(project, open_task));
     // Optional lines, in priority order: what changed since the task began, then reminders.
     let budget = open_task.and_then(crate::judge::calls::brief_line);
     optional.extend(budget.as_ref().map(|line| line.text.clone()));
@@ -1132,7 +1141,7 @@ fn render_trimmed_brief(
     let held = leases::all_leases(Some(project), "")?;
     let expired = held
         .iter()
-        .filter(|lease| leases::describe(lease).expired)
+        .filter(|lease| leases::expired(lease))
         .count();
     if expired > 0 {
         optional.push(format!(
@@ -1400,6 +1409,10 @@ pub fn prompt_line_for(
     }
     let mut lines = vec![parts.join(" · ")];
     lines.extend(crate::plan::guidance(project, task.as_ref()));
+    if let Some(task) = task.as_ref() {
+        let waiting = crate::relations::dispatch::summary(&crate::paths::home(), &task.id);
+        if !waiting.is_empty() { lines.push(waiting); }
+    }
     for note in notes {
         lines.push(format!("{} {}", MARK, note));
     }
@@ -1667,8 +1680,7 @@ pub fn board(project: &Project) -> Result<String> {
     if !held.is_empty() {
         lines.push(String::new());
         lines.push("HELD (leases)".to_string());
-        for lease in &held {
-            let info = leases::describe(lease);
+        for (lease, info) in &leases::describe_all(held) {
             let due = if info.expired {
                 "expired".to_string()
             } else {
@@ -3005,6 +3017,25 @@ mod tests {
                 .is_empty(),
             "{compacted}"
         );
+    }
+
+    #[test]
+    fn a_brief_counts_the_expired_leases_and_does_not_add_up_what_they_hold() {
+        let mut world = world();
+        let project = world.project();
+        for (folder, ttl) in [("old", "1h"), ("new", "3d")] {
+            let path = project.root.join(folder);
+            fs::create_dir_all(&path).unwrap();
+            fs::write(path.join("cache"), "0123456789").unwrap();
+            leases::add(Some(&project), "path", folder, ttl, "", "", "").unwrap();
+        }
+        world.advance("2026-12-18T12:00:00Z");
+        let sized = util::SIZED.get();
+        for mode in ["default", "trimmed"] {
+            let brief = session_brief_mode(&project, "", mode).unwrap();
+            assert!(brief.contains("1 lease(s) expired"), "{mode}: {brief}");
+        }
+        assert_eq!(util::SIZED.get(), sized, "every session starts with a brief: it must not read every leased file");
     }
 
     #[test]

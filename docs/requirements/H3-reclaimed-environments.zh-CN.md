@@ -35,13 +35,14 @@
   也只是读：`gc` 没有登记过的工作树，拿不出「它不是另一个会话的检出」的证据，「只在有证据时登记」既让登记过的可以被回收，
   也同样让没登记的不被碰。这里的检出是项目根目录；没有已 adopt 的项目时，是当前目录所在的那个仓库。由 hook 启动的后台
   `harness gc --auto` 不做这份清点，所以 hook 仍然安静。
+- `harness gc` 也删除 harness 自己的一种文件：进程被终止、还没来得及改名而留下的临时文件（[说明](../concepts.zh-CN.md#租约与回收)）。
 - `harness gc` 的回答说明归还了多少磁盘、内存和核，`--dry-run` 说明将会归还多少。登记过的进程和它下面的所有进程在停止前一刻测量，
   之后确实结束了才算数。`harness gc --auto` 不做统计：由 hook 运行时没有人看它的回答。
 - hook 会自动登记和回收，时机见下表。回收在后台以 `harness gc --auto` 运行，`[resources] auto_reclaim = false` 可以关闭。
 
 | 时机 | 做什么 | 需要什么证明 |
 |---|---|---|
-| 命令执行后 | 把后台进程、容器和工作树登记到手头任务 | 进程带有本会话的编号，或 `docker run -d` 打印了容器 id，或 compose 在命令所在目录列出该容器且它在会话开始后创建，或工作树由本会话创建 |
+| 命令执行后 | 把后台进程、容器和工作树登记到手头任务 | 进程带有本会话的编号，或 `docker run -d` 打印了容器 id，或 compose 在命令所在目录列出该容器且它在人最近一条消息之后创建，或工作树由本会话创建 |
 | 会话结束 | 在后台归还 hook 登记的东西 | 租约写明属于本会话 |
 | 会话崩溃 | 任何会话的下一次 hook 负责归还 | Agent 进程已经不在 |
 | 过期或任务已关闭 | 手工登记的也归还，路径和带清理命令的除外 | 租约本身 |
@@ -71,6 +72,7 @@
 - **Agent 工具不传递会话编号。** 在那里什么都找不到，仍靠手工登记。
 - **服务要留到会话之后。** 由 Agent 手工登记更长的时间。
 - **归还失败。** 租约连同原因保留，稍后再试。
+- **`ps` 没有回答**（macOS 的沙箱里，或机器非常忙时）。可能还在运行的保留登记，并说明不能确定。
 
 ## 实现
 
@@ -83,7 +85,8 @@
 | 删除和发信号的安全限制 | [leases.rs](../../rust/src/leases.rs) | `may_delete`、`stop_process`、`never_signalled`、`release_worktree` |
 | 进程祖先关系 | [lineage.rs](../../rust/src/lineage.rs) | `ancestors`、`proc_stat`、`alive` |
 | 拦住任务关闭的检查项 | [tasks.rs](../../rust/src/tasks.rs) | `held_for`、`forget_gone` |
-| 命令 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`、`would_release`、`stale_sessions` |
+| 命令 | [gates.rs](../../rust/src/commands/gates.rs) | `cmd_gc`、`would_release` |
+| 原文已不在的会话记录 | [sessions/mod.rs](../../rust/src/sessions/mod.rs) | `stale` |
 | 进程用了多少、归还了多少 | [footprint.rs](../../rust/src/footprint.rs) | `Meter`、`Reading`、`Tally`、`once` |
 | 点名没有租约覆盖的东西 | [gates.rs](../../rust/src/commands/gates.rs) | `unleased_worktrees`、`standing_checkout`、`say_unleased` |
 | 命令执行后、停止时和会话结束时 | [hooks.rs](../../rust/src/hooks.rs) | `note_started`、`note_left`、`session_end` |
@@ -136,6 +139,7 @@
 | `nohup server &`，然后会话结束 | 服务已停止。用 Agent 替身验证，已成立 |
 | Agent 被杀 | 任何会话的下一次 hook 归还该服务。用替身验证，已成立 |
 | 反例：pid 被别的程序复用 | 不动它，只删记录。现在已成立 |
+| 反例：`ps` 没有回答 | 可能还在运行的，一个也不归还。现在已成立 |
 | 反例：工作树有未提交的改动 | 保留并说明原因。现在已成立 |
 | 只有被忽略内容变脏的工作树 | 归还，并在归还信息里说明有多少条被忽略的路径一并没了。已实测，现在已成立 |
 | 反例：以 root 运行，租约指向 1 号进程 | 拒绝，不发信号。现在已成立 |
@@ -159,6 +163,14 @@
 会话启动的容器和服务，在会话结束后、以及 Agent 被杀后另一个会话的第一次 hook 运行后，都已消失；`docker compose up -d` 创建的服务也消失了，而项目里会话前就在跑的服务照常运行。这次运行起初发现，一个在会话开始的同一秒、但早于会话
 创建的容器被当成了会话的：开始时间只记到秒，所以现在容器要晚一秒以上才算；无头浏览器、监听进程和
 开发服务器的 14 个进程在会话结束后全部消失。会话外启动的容器和开发服务器照常运行。CI 现在在 Linux runner 上跑这三个脚本。
+
+2026-12-28，在一台繁忙的 Mac 上，在新的租约登记表刚以临时文件名出现时终止 `harness lease add`。先发 SIGTERM、1.3 秒后发 SIGKILL（Claude Code 2.1.288
+对超时的 hook 就是这样做的）：0.2.14 的 9 次登记全都丢失或只记了一半，改动后的 8 次全部完整。直接发 SIGKILL（Codex 0.160.0 的做法）：两个版本都有
+7 次留下文件（分别共 10 次和 11 次），由 `harness gc` 删除。登记了 120 个进程时，后台命令之后的 hook 在 0.2.14 里要 15.5 秒，改动后 7.4 秒；没有登记时
+是 7.2 秒和 5.0 秒（各 6 次的中位数，两个版本轮流运行）。时限是 10 秒，所以在这么忙的机器上，hook 仍可能超时。
+
+2026-12-29，在 macOS 27.4 上 Codex 0.180.0 的沙箱里（那里启动不了 `ps`），0.2.17 的 `harness lease list` 把一个正在运行的进程写成 `gone`。
+改动后写的是 `cannot tell whether it runs`，只有确实已经不在的两个写成 `gone`。
 
 2026-12-29，在 macOS 27.4、14 核、负载 36 的机器上，让 `harness gc` 停止用量已知的进程。一个进程写了 1200 MB，三个子进程读过它并各写
 150 MB，合计 1650 MB，回答是 `1.6 GB of memory`；它们的 RSS 相加是 4.7 GB。三个空转循环的回答是 2.9 到 3.0 个核；按 `ps` 显示的

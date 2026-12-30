@@ -106,6 +106,9 @@ pub fn render_meta(task: &Task) -> String {
                 .join(", ")
         ));
     }
+    if let Some(session) = &task.from_session {
+        lines.push(format!("| From session | {} |", session.line().replace('|', "\\|")));
+    }
     lines.push(format!(
         "| State | {} · {} |",
         task.state,
@@ -148,6 +151,10 @@ pub fn render_meta(task: &Task) -> String {
     if !task.root.is_empty() {
         // Where the work is on this machine; the repositories below it are named relative to it.
         lines.push(format!("| Workspace | `{}` |", task.root));
+    }
+    for one in &task.moves {
+        // Counted in another checkout than it began in: whoever takes over has to know.
+        lines.push(format!("| Moved | {} |", one.line().replace('|', "\\|")));
     }
     lines.push(String::new());
     if !task.baselines.is_empty() {
@@ -416,6 +423,7 @@ pub fn checkpoint_with_next(task: &Task, message: &str, next: Option<&str>) -> R
     // What this note was written on, so a later put-down can tell a note that describes the work
     // from one the work has moved past. Only the digest is kept (A5).
     note_content(task, &content_digest(Path::new(&task.root)));
+    crate::governance::event(&task.id);
     Ok(path)
 }
 

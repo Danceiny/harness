@@ -10,6 +10,7 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 |---|---|
 | [Concepts](concepts.md) · [中文](concepts.zh-CN.md) | You want to know what an engineer, a task, the Definition of Done, evidence, the clock, the handoff, the inbox, tiers, memory and leases are — and why each exists |
 | [Memory and sync plan](memory-sync-plan.md) · [中文](memory-sync-plan.zh-CN.md) | You want to know how knowledge is meant to accumulate by itself and reach your other machines. A plan, not built |
+| [Learning from user questions](question-distillation/README.md) · [中文](question-distillation/README.zh-CN.md) | You want to review the proposal for preserving the original wording of questions, tracing decisions and testing what the team can learn from them |
 | [Team network](team-network.md) · [中文](team-network.zh-CN.md) | You want a small team on separate machines to work together over one network |
 | [Team network plan](team-network-plan.md) · [中文](team-network-plan.zh-CN.md) | You want to know how that network was designed and how far it was tested |
 | [Task ids](task-ids.md) · [中文](task-ids.zh-CN.md) | How `task new` builds readable ids (project + date + slug) and how to resolve them |
@@ -19,6 +20,7 @@ Start with the [README](../README.md): the first act of the company loop, why hu
 | [When to inform, when to control](context.md) · [中文](context.zh-CN.md) | You are deciding what to keep for yourself, what to tell your agents, and whether it was enough; with what two experiments measured |
 | [Scenario rule packs](auth-packs.md) · [中文](auth-packs.zh-CN.md) | Ready-made `[[auth.rule]]` packs for SaaS, China cloud, customer on-site and hardware work: samples, recommendation, red lines |
 | [Integrations](integrations.md) · [中文](integrations.zh-CN.md) | You use a particular agent tool and want to know exactly what harness does there, and what was verified |
+| [Past sessions](sessions.md) · [中文](sessions.zh-CN.md) | You want what you did before harness: what an import reads, where a session goes, how to go on with it or drop it |
 | [Ecosystem capability matrix](ecosystem-capability-matrix.md) · [中文](ecosystem-capability-matrix.zh-CN.md) | CC Switch's 19 tools: discover, invoke, stop, evidence, uninstall, and what was actually run |
 | [Updates](updates.md) · [中文](updates.zh-CN.md) | You want to know how harness keeps itself current, or to go back or stop it |
 | [Desktop app](desktop.md) · [中文](desktop.zh-CN.md) | You want to see what waits for you and what is really done, in a window — a preview, built from source |

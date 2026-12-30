@@ -472,7 +472,7 @@ rev = ""                     # tag or commit on the org-packs repo
 指定的 pack。组织 pack 只放内容：声明规则、工具或授权的 manifest 会被拒绝。→ [数据组织](data-organization.zh-CN.md#组织-pack-命令)
 
 
-`when` 把条目限定在改动了匹配路径的任务上。「改动了」指相对分支离开默认分支的位置——已提交或未提交——不同的所有内容；在默认分支上那个位置正落在 `HEAD` 上、什么也显不出来，则指相对任务开始时。因此条目在工作提交并推送之后仍然适用，在特性分支和默认分支上都一样；而一个为了跟上默认分支而合入它的分支，不会被算上它带进来的那些上游文件。没有 `when` 时，条目适用于每个任务。
+`when` 把条目限定在改动了匹配路径的任务上。「改动了」指相对分支离开默认分支的位置——已提交或未提交——不同的所有内容；在默认分支上那个位置正落在 `HEAD` 上、什么也显不出来，则指相对任务开始时。因此条目在工作提交并推送之后仍然适用，在特性分支和默认分支上都一样；而一个为了跟上默认分支而合入它的分支，不会被算上它带进来的那些上游文件。没有 `when` 时，条目适用于每个任务。在一个检出里新建、在另一个检出里干活的任务，运行 `harness task move --here` 之后在后者那里计量（→ [概念](concepts.zh-CN.md#任务)）。
 
 `[tools]` 是团队为运维操作拿到一个可发现入口的方式——部署、迁移、日志查询、测试账号——而不是一页 shell 片段 wiki。每次运行都记录为证据，不可撤销的操作照常走授权。
 
@@ -701,10 +701,14 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   tasks/focus                     legacy single focus; read only when no focus-<checkout> exists
   memory/<name>.md
   lessons.jsonl
+  distilled.jsonl                 what `harness session distill` proposed, and how far it read (mode 600)
   evidence/<project>/<day>/<id>/  meta.json, output.log, artifacts
   evidence/<project>/seals.jsonl  覆盖每条记录的摘要链
   mirror-queue/pending.jsonl      镜像失败后等待重试的记录
-  evidence/<project>/<day>/sessions/<session>.jsonl
+  evidence/<project>/<day>/sessions/<session>.jsonl, <session>-agent-<id>.jsonl
+                                  transcripts: the session's, and those of its subagents
+  sessions/<project>/<session>.json
+                                  a session's record; _unplaced/ has the ones of no known repository
   inbox/<project>.jsonl
   journal/<month>.jsonl
   leases.json

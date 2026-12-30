@@ -344,6 +344,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
     route::resolve(&orders.role)?; // an unknown role is told here, not in a log
     let _turn = util::locked(&paths::home().join("lane-start"), util::patience(Duration::from_secs(60)))?;
     let before = of(&task.id)?;
+    let claim = crate::governance::claim(&task.id)?;
     if let Some(lane) = &before {
         if lane.phase != ENDED && (alive(lane) || launching(lane)) {
             bail!("{} already has a lane: {}", task.id, line(lane));
@@ -436,10 +437,11 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
         bail!("the project's harness files are not committed, so a worktree does not have them: commit `.harness/` first");
     }
     if !lane.given && !leases::all_leases(None, "")?.iter().any(|lease| lease.reference == lane.worktree) {
-        leases::add_found(&tree, "worktree", &lane.worktree, &task.id, "lane", &mark(&task.id), "", Some(&front))?;
+        leases::add_found(&tree, "worktree", &lane.worktree, &task.id, "lane", &mark(&task.id), "", Some(&front), None)?;
     }
     tasks::move_to(task, &tree.root)?;
     put(&lane)?;
+    drop(claim);
     if let Some(Err(why)) = orca.as_ref().map(|orca| orca.terminal(&lane)) {
         notes.push(format!("Orca did not open a terminal ({why}), it runs in the background"));
     } else if orca.is_some() && reported(&lane.task) {
@@ -612,8 +614,9 @@ fn launch(lane: &Lane) -> Result<()> {
     Ok(())
 }
 
-/// What a front session has in its environment that is not true of its lanes.
-const FRONT_ONLY: [&str; 9] = [
+/// What a front session has in its environment that is not true of its lanes, nor of any client it starts that
+/// is not to be part of it.
+pub(crate) const FRONT_ONLY: [&str; 9] = [
     "HARNESS_SESSION",
     "HARNESS_PROJECT",
     "HARNESS_ENV",
@@ -796,6 +799,7 @@ fn work(lane: &Lane, say: &mut dyn FnMut(&str)) -> Result<String> {
     }
     let project = Project::new(lane.root());
     let mut task = tasks::load(&lane.task)?;
+    crate::governance::admit(&task.id)?;
     if matches!(task.state.as_str(), "done" | "cancelled" | "integrated" | "blocked") {
         return Ok(format!("task is {}", task.state));
     }

@@ -23,7 +23,7 @@ One static binary for macOS and Linux. Nothing runs in the background unless you
 
 **Look before you install.** From a checkout, `sh orca/handoff.sh --try` replays a payment bug with the real CLI in a temporary folder; without an installed CLI it downloads a verified demo release. No model and no account needed.
 
-**Prefer a window?** A [desktop app](docs/desktop.md) and an [Android app](docs/android.md) show what waits for you and what is really done. Both are previews. [Install on macOS](docs/desktop.md#install-on-macos). In Orca, use the [sidebar](orca/README.md).
+**Prefer a window?** [Install Harness Desktop v0.0.1 on macOS](docs/desktop.md#install-on-macos) to manage projects, tasks and the team blackboard. The [Orca sidebar](orca/README.md) opens the same workbench. The [Android app](docs/android.md) is in preview.
 
 [The first act](#the-first-act) · [Where this is going](#where-this-is-going) · [Today vs. roadmap](#what-runs-today-vs-what-we-are-building) · [Install](#install) · [Works with](#works-with) · [Docs](docs/README.md)
 
@@ -310,7 +310,8 @@ curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | 
 
 This downloads and checksum-verifies the binary for your platform (Apple Silicon or Intel Mac,
 x86_64 or arm64 Linux), links `~/.local/bin/harness`, creates an engineer home, wires detected agent
-tools, and runs `harness doctor`.
+tools, and runs `harness doctor`. It also counts the past sessions your agent tools still hold:
+`harness session import` brings them in, to find and resume (→ [past sessions](docs/sessions.md)).
 
 **Try a handoff in two sessions.** In your repository, run `harness init`, restart your agent app and open a new session.
 

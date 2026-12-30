@@ -1,6 +1,6 @@
 import { demo } from './demo.ts'
 import { revision } from './version.ts'
-const digest = 'cc98ae29b6c3ad7fde6a09bc888f958c7c5907bc32335426e0b7ff8fc1c17360'
+const digest = 'e0589fe3858e033802855cc5ff46ca632e3a8c985a354b1391154aac509748d6'
 const path = 'export PATH="$HOME/.local/bin:$PATH"'
 const init = 'if [ ! -f .harness/project.toml ]; then harness init; fi; printf "\\nProject ready. Run harness task new to start, or Resume work to continue.\\n"'
 
@@ -27,7 +27,20 @@ function install(source: boolean) {
 
 // Keep terminal input to one line even when the fixture contains here-documents.
 const replay = demo.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll("'", "'\\''")
+// Keep this source pin immutable. The private CLI takes precedence over the
+// global one, so its package version must match the plugin even on an upgrade.
+const workbenchRevision = 'd5ce50cd8002a9c503d2536eb3365adc367b927d'
 export const commands = {
+  workbench: shell([
+    'cd "$HOME"',
+    'export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"',
+    'prefix="$HOME/.local/share/harness/orca"',
+    'cargo install --locked --root "$prefix" --git https://github.com/Danceiny/harness.git --rev ' +
+      workbenchRevision + ' --version =' + revision.slice(1) + ' --bin harness harness',
+    '"$prefix/bin/harness" desktop-team --help >/dev/null',
+    '"$prefix/bin/harness" govern overview --help >/dev/null',
+    'echo "Workbench CLI installed. Refresh the Harness panel."',
+  ].join('; ')),
   demo: path + "; printf '%b' '" + replay + "' | sh -s -- --try",
   review: shell(path + '; harness handoff; harness evidence list --limit 5'),
   release: install(false),

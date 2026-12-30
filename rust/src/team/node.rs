@@ -121,7 +121,14 @@ fn answered(reply: Reply) -> Result<Value> {
     }
 }
 
-fn call(state: &State, kind: &[u8], addr: &str, key: &str, op: &str, body: Value) -> Result<Value> {
+pub(super) fn call(
+    state: &State,
+    kind: &[u8],
+    addr: &str,
+    key: &str,
+    op: &str,
+    body: Value,
+) -> Result<Value> {
     let mut link = open(state, kind, addr, key)?;
     answered(ask(&mut link, op, body)?)
 }
@@ -725,6 +732,11 @@ pub fn flush(home: &Path) -> Result<Vec<String>> {
             drop_outgoing(home, &out.id);
             continue;
         }
+        let direct_only = out.kind == relations::KIND;
+        if direct_only && !relations::outbound(home, to, &out.signed)? {
+            drop_outgoing(home, &out.id);
+            continue;
+        }
         let summary = out.kind == "summary";
         if out.kind == "unpublish" && server {
             let _ = hub(&state, "unpublish", Value::Null);
@@ -732,15 +744,23 @@ pub fn flush(home: &Path) -> Result<Vec<String>> {
         let mut direct = false;
         if !away.contains(&out.to) {
             let body = serde_json::to_value(&out.signed).map_err(failed)?;
-            match reach(home, &state, to, "deliver", body) {
+            let op = if direct_only {
+                relations::KIND
+            } else {
+                "deliver"
+            };
+            match reach(home, &state, to, op, body) {
                 Ok(said) => {
                     let signed: Signed = serde_json::from_value(said).unwrap_or_default();
                     direct = received(home, &state, &roster, &signed).is_ok();
                 }
+                // A peer lacking the relations protocol may still accept ordinary mail.
+                Err(_) if direct_only => {}
                 Err(_) => away.push(out.to.clone()),
             }
         }
-        if direct && !summary {
+        // Relation data must never go in the hub mailbox, even when sealed.
+        if direct_only || (direct && !summary) {
             continue;
         }
         if out.deposited > now() - DAY || !server {
@@ -800,7 +820,13 @@ pub fn take(home: &Path, signed: &Signed) -> Result<(Envelope, Signed)> {
     let mut seen: BTreeMap<String, i64> = load(&seen_path)?;
     let key = format!("{}/{}", envelope.from, envelope.id);
     if !seen.contains_key(&key) {
-        super::features::take(home, &state, &from, &envelope)?;
+        if envelope.kind == relations::KIND {
+            relations::receive(home, &from, &envelope)?;
+        } else if envelope.kind == "claim.result" {
+            claims::receive(home, &from, &envelope.body)?;
+        } else {
+            super::features::take(home, &state, &from, &envelope)?;
+        }
         seen.retain(|_, at| *at > now() - KEEP_DAYS * DAY);
         seen.insert(key, now());
         save(&seen_path, &seen)?;
@@ -862,6 +888,10 @@ pub fn round(home: &Path) -> Result<Vec<String>> {
     let mine = serde_json::to_value(signed_roster(home)?).map_err(failed)?;
     match hub(&state, "roster", mine.clone()) {
         Ok(answer) => {
+            if let Some(code) = answer["redirect"].as_str() {
+                migration::recover(home, code)?;
+                return Ok(vec!["Team moved. Reconnecting to its new service.".into()]);
+            }
             let theirs: Signed =
                 serde_json::from_value(answer["roster"].clone()).unwrap_or_default();
             take_roster(home, &state, &theirs)?;
@@ -880,6 +910,9 @@ pub fn round(home: &Path) -> Result<Vec<String>> {
     }
     live_roster(home, &state)?;
     super::features::tend(home)?;
+    if let Err(error) = relations::tend(home) {
+        said.push(line(&error.message, 200));
+    }
     said.extend(flush(home)?);
     let _ = fetch(home, &state);
     said.extend(flush(home)?);
@@ -957,10 +990,14 @@ fn answer(home: &Path, mut stream: TcpStream) -> Result<()> {
         return link.send(&reply(Err(failed("another organization's member"))));
     }
     match request.op.as_str() {
-        "deliver" => {
+        "deliver" | relations::KIND => {
             let result = (|| {
                 let signed: Signed = serde_json::from_value(request.body).map_err(failed)?;
-                if signed.peek::<Envelope>()?.from != member.name {
+                let header = signed.peek::<Envelope>()?;
+                if (header.kind == relations::KIND) != (request.op == relations::KIND) {
+                    bail!("team: wrong delivery protocol");
+                }
+                if header.from != member.name {
                     bail!("team: a message of somebody else's");
                 }
                 super::hub::admit(&RATE, &member.name)?;
@@ -1013,7 +1050,7 @@ pub fn start_overlay(home: &Path, state: &State) -> Result<Option<overlay::Runni
         return Ok(None);
     }
     let config = overlay::member_config(
-        &state.team,
+        migration::namespace(&state.overlay, &state.team),
         &state.name,
         &state.addr,
         &state.overlay,
@@ -1132,6 +1169,7 @@ pub fn serve(home: &Path, say: fn(&str)) -> Result<()> {
             if let Err(error) = round(&watched) {
                 say(&line(&error.message, 200));
             }
+            super::features::wakeup::tick(&watched);
             std::thread::sleep(every());
         }
     });

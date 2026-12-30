@@ -4,19 +4,23 @@
 
 ## Install on macOS
 
-The preview includes its CLI. No terminal or developer tools are needed.
+[Harness Desktop v0.0.1](https://github.com/Danceiny/harness/releases/tag/desktop-v0.0.1) includes the CLI. You can install it without a GitHub account, Terminal or developer tools.
 
-1. Check Apple menu  → About This Mac. Sign in to GitHub and open the latest run on `main` of the [Mac disk images](https://github.com/Danceiny/harness/actions/workflows/desktop-dmg.yml?query=branch%3Amain). Under **Artifacts**, download the ZIP for your Mac. If the build is queued or running, the ZIP will appear after the corresponding packaging job succeeds.
-   - **Apple silicon (M series)** — `Harness-aarch64-apple-darwin`
-   - **Intel** — `Harness-x86_64-apple-darwin`
-2. Unzip the download, open the DMG, drag **Harness** to **Applications**, then eject the disk image.
-3. Press ⌘ Space, type Harness and press Return. Choose **See an example** if you have no tasks yet.
+1. Choose Apple menu  → **About This Mac** and download the disk image for your chip.
+   - **Apple silicon (M series)** · [Harness-arm64.dmg](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-arm64.dmg) · [SHA-256](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-arm64.dmg.sha256)
+   - **Intel** · [Harness-x86_64.dmg](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-x86_64.dmg) · [SHA-256](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-x86_64.dmg.sha256)
+2. Open the DMG, drag **Harness** to **Applications**, then eject the disk image.
+3. Open **Harness** from Applications. Choose **See an example** to explore, or capture your first task with **Capture**.
 
-After closing the window, reopen it from the Dock or menu bar. Quit with ⌘Q before dragging in a new version and choosing Replace. Moving the app to the Trash leaves your tasks intact.
+In Orca, open the same workbench in the [sidebar](../orca/README.md).
+
+**Upgrading from preview 0.5.2?** The first stable version starts at 0.0.1. Quit Harness with ⌘Q and replace the existing copy in its original folder. If you built it from source, look in `~/Applications`. This keeps your tasks and avoids two copies in Spotlight.
+
+After closing the window, reopen it from the Dock or menu bar. Moving the app to the Trash leaves your tasks intact.
 
 ### What if macOS cannot verify the developer on first launch?
 
-Apple has not notarized this preview. If macOS cannot verify the developer or check Harness for malware, proceed only if you trust the download above and know the app has not been altered.
+This build uses an ad hoc signature and has no Apple notarization. If macOS cannot verify the developer or check Harness for malware, proceed only if you trust the download above and know the app has not been altered.
 
 1. Dismiss the alert. Open Apple menu  → **System Settings** → **Privacy & Security**.
 2. Scroll down to Security. Find the message naming **Harness** and click **Open Anyway**.
@@ -28,15 +32,21 @@ Apple has not notarized this preview. If macOS cannot verify the developer or ch
 
 ## Daily use
 
-**Projects** groups issues, branches and checkouts by the project recorded when the task was created. Expand Project in a task to see its checkout path.
+**Workbench** shows decisions, handoffs and your own next actions. Capture a question in one line. Use **Update progress** to record a conclusion, next step or delivery date. Clear the personal follow-up flag to keep tracking an outcome in Progress without a reminder.
 
-In **Tasks**, filter by Open, Blocked, Questions or Closed. Tasks whose reminders were cleared by an older version remain under Open with the last issue in their details. In Blocked, search or filter by Overdue before selecting visible tasks. Browsing starts no agent.
+**Projects** can span repositories. For example, put both “Confirm settlement terms” and “Decide whether to open the pilot” under “Supplier coverage / Meituan”. Open a project to inspect subprojects and individual commitments. Existing tasks keep the project recorded at creation. Execution branches fold under the outcome. Decisions on those branches remain visible.
+
+Repeated questions about impact, blockers, commitments or evidence bring those details forward. This uses recent local drill-downs and topics inferred from short questions associated with a task. Display preferences are scoped to the engineer and project. They change neither authority nor acceptance rules. Previously inspected commitments with no changes fold away. Blockers remain visible.
+
+**Compact** shows decisions, checkpoints, next steps and open checks. Generate a brief for the selected task without changing session focus. Review paths and authorization details before copying it. Full handoff and evidence remain available in the task.
+
+In **Progress**, filter by Open, Blocked, Questions or Closed. Tasks whose reminders were cleared by an older version remain under Open with the last issue in their details. In Blocked, search or filter by Overdue before selecting visible tasks. Browsing starts no agent.
 
 **Automatic GitHub reconciliation** runs at launch and five minutes after each check. For active tasks titled `Issue #123 … (PR #456)`, the desktop uses a signed-in GitHub CLI to confirm that the same repository merged the linked PR and closed the issue as completed. The branch must match, the checkout must be clean and the attested local commit must belong to that PR. Multi-repository tasks, pending questions or approvals and outstanding checks are left alone. An offline check retries on the next cycle.
 
 Find these tasks under Closed. GitHub delivery is recorded separately from local acceptance. Sync never runs the gate, sends messages, changes GitHub or cleans up the checkout. Use `harness task focus <id>` to resume work.
 
-**Check progress** (Mac preview 0.5.2 and later). Opening a task detects the local Orca CLI and matches chats by workspace. **Progress** reads existing records without sending a message or starting an agent. If the latest question is unanswered, the last response is labeled **Previous reply**. The window indicates when the latest 100 entries contain no text reply.
+**Check progress**. Opening a task detects the local Orca CLI and matches chats by workspace. **Progress** reads existing records without sending a message or starting an agent. If the latest question is unanswered, the last response is labeled **Previous reply**. The window indicates when the latest 100 entries contain no text reply.
 
 **Task progress** and **View chat** update automatically while open. The next read starts about 5 seconds after the previous one finishes while working or waiting for a reply, or about 12 seconds otherwise. Closing the window stops refreshes. If the match is ambiguous, choose and check the recipient first. If the CLI is missing, install and start Orca, then click **Retry**.
 
@@ -100,7 +110,7 @@ recorded from the real binary by `apps/desktop/record-demo.py`.
 - **A pass only when it still holds.** If the code changed since the check, or git cannot tell, the item reads
   "Passed before the last change", not passed. Waived items are never green.
 - **Decisions.** Each request shows what harness read itself, apart from what the agent says, which nobody checked.
-  **Approve once** and **Deny**, once you have [allowed it](#allow-the-buttons). On first use choose **Enable decisions** and confirm in Terminal.
+  **Approve once** and **Deny**, once you have [allowed it](#allow-the-buttons). On first use choose **Enable decisions** and confirm in the system prompt.
 - **Menu bar.** The number is what waits for you: requests and blocked tasks. With none, there is no number.
 - **Trouble.** A missing or old CLI, or a record that cannot be read, is said as such. The last board stays on
   screen, marked as old.
@@ -110,7 +120,7 @@ is slow. On macOS, closing the window leaves the menu bar item; on Linux it ends
 
 ## Allow the buttons
 
-In the Mac app choose **Enable decisions** on a request. Review the Terminal prompt and type `YES` yourself to opt in. Press Return without typing to cancel. Return to the app and refresh. This does not approve a request.
+On macOS choose **Enable decisions** and review the system prompt. Enabling the desktop does not approve a pending request.
 
 You can also run the command below in your own terminal.
 
@@ -148,3 +158,11 @@ control of your screen, leave this off.
 | Linux (Ubuntu 24.04, virtual display) | The window against a real CLI and a scratch home: overview, task, evidence, copying, approving a red line, denying, the refusal of an app started by an agent, refresh after a change from outside, the example, a changed evidence record, and a missing, old and damaged source. The tray count and menu were read over D-Bus, not seen in a desktop |
 | macOS | Mounted both DMGs, copied the app and checked signatures. On Apple silicon, tested search, verdicts and handoff in a browser with the bundled CLI and 150 temporary tasks. |
 | Windows | Not supported |
+
+## Team
+
+Open **Team settings** to host a team locally or join by invitation. For a [self-hosted service](team-network.md) deploy on the destination machine, then review the invitation, endpoint, identity and expiry on your own computer. To migrate, check a new service on the same transport before switching. The old server redirects returning members. If that address becomes unavailable, the owner can privately provide a member’s recovery code.
+
+Offer an outcome for claim after reviewing the title, initiative, identifier and dates. The review time brings unclaimed work back to its author. The delivery time records a separate commitment. The service confirms ownership even while the author is offline. Use a transfer to move a work copy. The blackboard holds time-limited announcements and decisions.
+
+Enable wake-up to recheck new verified replies within a daily budget. Pause an individual task or disable wake-up in team settings. A reply grants no extra authority.

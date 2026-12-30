@@ -100,6 +100,15 @@ fn impact(days: u32, usage: bool) -> Result<Value, Problem> {
     harness::impact(&binary()?, days, usage)
 }
 
+#[tauri::command(async)]
+fn govern(app: AppHandle, input: Value) -> Result<Value, Problem> {
+    let result = harness::govern(&binary()?, &input)?;
+    if input["action"] != "overview" {
+        app.state::<Desk>().lock().recent = None;
+    }
+    Ok(result)
+}
+
 /// Desktop only. Recheck the selected block against the last good board and on disk.
 #[tauri::command(async)]
 fn continue_task(app: AppHandle, id: String, revision: String) -> Result<Value, Problem> {
@@ -190,27 +199,9 @@ fn check_merge(app: AppHandle, id: String, revision: String, number: u32) -> Opt
     merge::lookup(&board, row, number)
 }
 
-/// Present the bundled, fixed opt-in prompt. Only a human at their terminal can register a channel.
 #[tauri::command(async)]
-fn setup_approvals() -> Result<(), Problem> {
-    #[cfg(target_os = "macos")]
-    {
-        let path = std::env::current_exe().map_err(|e| harness::failed(e.to_string()))?;
-        if let Some(contents) = path.parent().and_then(|p| p.parent()) {
-            let script = contents.join("Resources/EnableApprovals.command");
-            if script.is_file()
-                && std::process::Command::new("/usr/bin/open")
-                    .arg(&script)
-                    .status()
-                    .is_ok_and(|s| s.success())
-            {
-                return Ok(());
-            }
-        }
-    }
-    Err(harness::failed(
-        "Run harness auth channel desktop in your terminal.",
-    ))
+fn setup_approvals(app: AppHandle) -> Result<(), Problem> {
+    team(app, serde_json::json!({"action":"enable"})).map(|_| ())
 }
 
 #[tauri::command(async)]
@@ -236,6 +227,18 @@ fn decide(
     harness::decide(&binary()?, harness::DESKTOP, &id, &digest, approve, &target)?;
     app.state::<Desk>().lock().recent = None;
     Ok(())
+}
+
+#[tauri::command(async)]
+fn team(app: AppHandle, input: Value) -> Result<Value, Problem> {
+    let result = harness::team(&binary()?, &input)?;
+    if !matches!(
+        input["action"].as_str(),
+        Some("compact" | "snapshot" | "claim_list" | "wake_status" | "preview")
+    ) {
+        app.state::<Desk>().lock().recent = None;
+    }
+    Ok(result)
 }
 
 #[tauri::command]
@@ -434,6 +437,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             board,
             impact,
+            govern,
             orca_chats,
             orca_read,
             orca_send,
@@ -446,6 +450,7 @@ fn main() {
             handoff,
             decide,
             phones,
+            team,
             phone_pair,
             phone_stop,
             phone_remove

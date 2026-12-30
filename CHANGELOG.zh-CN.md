@@ -5,10 +5,172 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
-
+- **`HARNESS_GOLDEN_JOBS` 直接指定并发数，8 的上限只对另外两个来源生效（Refs #14）。**
+  宿主的 `HARNESS_RESOURCE_JOBS` 预算和机器核数各自上限 8——再多的话，每多一个 worker 带来的收益还不够它复制
+  一个座位的开销；而 `HARNESS_GOLDEN_JOBS` 就是那个数本身，不受任何上限约束。0.2.17 那条写得像三个来源都受
+  8 的上限，其实只约束两个。
+- **同一二进制的拒绝会去读语料的用例 id，一条都不重放就能把两种矛盾区分开（Refs #14）。**
+  编译结果与 base 逐字节相同的候选不可能改变任何一条已记录的用例，所以声明了预期变更本身就是矛盾——但两种
+  矛盾并不相同，而语料就在手边可以区分：这次拒绝直接读用例文件，语料里确有的 id 记为「已声明且未变化」，
+  语料里没有的记为「未知」，并在理由里点名是哪些。这条路径上 `total` 和 `same` 保持为零，因为没有任何用例
+  运行过，理由会说明哪些计数有意义，而不是留给读者自己去除。文件读不出来时，对任何 id 都不下断言。
+  临时根现在也是整轮运行只定一次，探测也包括在内，所以探测和清扫 `/tmp` 都不再落在每个 world 的路径上。
 - **前端实验现在按随机种子的交错顺序配对复测，并补齐内存、磁盘与失败分类计量（Refs #534）。** `experiments/layerfs-frontend/paired.py` 让每一对的首个 arm 逐轮交替，按 `--seed` 打乱各对轮次顺序；每 0.5 秒采样主机压力、每 1.0 秒采样本轮进程树 RSS（基线到峰值，共享页重复计数），分列每棵树逻辑与分配大小和整机剩余空间变化（共享主机归因标未知），并把每个 arm 归为导入失败、超时、产物错误或其他。`paired_report.py` 只输出允许列表字段并证明两种顺序都跑过；中位数只在成功样本达到 5 个时出现。2026-12-30 的一次复测（种子 5334，2 轮 × 3 对，Mac 与 Linux，每台主机 12 个 arm 全部 ok）记录在 `mac-paired.json` 与 `linux-paired.json`；不声称加速、分位数或节省量。
 
-## [0.2.18] - 2026-12-29 <!-- refolded 4 -->
+## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
+- **在 macOS 上稳定识别 Harness 自身进程。**
+  即使系统偶尔只返回截短的进程名，同一个运行中的 CLI 也能保持一致的名称。
+
+- **Orca 工作台安装与插件同版的 CLI。**
+  安装时校验工作台专用 CLI 的版本，保留全局 CLI 和 Agent 配置。
+
+- **项目关系按成员授权同步，由目标项目接单。**
+  关系记录保留版本与环境，检查点补充线索。不同来源可共用一项修复，分别等待和验收。
+
+- **重复任务共用执行入口，保留各自验收。** 用 `harness govern enable` 开启[本地治理](docs/governance.zh-CN.md)。按批清点历史会话，遗漏的请求单独登记。简报和经验可追溯、可撤销。删除过期证据前需另行确认范围。
+
+- **工作台可以查看和撤销整理。** 桌面与 Orca 共用本地记录，可查合并依据、预览证据保留清单，或把一条历史待办转入执行队列。
+
+- **在你最后一条消息的同一秒里、比它更早建的 worktree，不再被算作会话自己建的。**
+  那条消息的时间原先只记到秒，同一秒里稍早建的 worktree 会被当成之后建的，会话结束时被删掉。现在 harness 按文件系统记录时间的精度记下这一刻。
+- **在 Orca 里单独发出的答复现在算数，哪怕 Orca 在它前面附了自己的上下文（Refs [#404](https://github.com/Danceiny/harness/issues/404)）。**
+  #404 的两次修复都把客户端上下文读成「标签完整的块」（`<environment_context>…</environment_context>`）。Orca 用 `[Orca: ` 标出自己的行，
+  把它引用的其它内容——条目标题、PR 标题、记忆笔记、文件——夹在一行 `<` 和一行等宽的 `>` 之间。这些都不是块，于是写在它后面的单独一条
+  `approve R-…` 被拒为「不是单独一条消息」，2026-12-29 负责人对 `R-20261229-12630c` 的答复就没有生效。现在 Orca 的上下文按客户端附加内容读取：
+  它自己的行、挂在这些行下面的块，别的都不算。只认 harness 已知的那几种提示：Orca 也用同样的标记说明消息来自队友，这一行和任何未列出的行都会让答复被拒。块比它引用的文字里最长的一串 `>` 更宽，所以被引用的文字关不掉自己的块，也写不出块外的答复。
+  答复仍须独占最后一行、前面有一个空行，负责人自己多敲一个字仍然不算。Orca 自己的行会被读成「团队规则」（「Check it there before acting, and read a PR's state and checks」），
+  于是答复生效之后归档被卡住、告诉席位的那句提示也丢了；现在 hook 读出的答复按它本来的决定归档，也不再叫席位去找什么团队规则。当天会话记录里的原样消息是一条用例，塞进块里各个位置的伪造答复是另一条。
+- **从过去的会话里提炼出值得记住的。** `harness session distill` 让 scribe 角色的模型读会话摘录，提出教训和记忆；留不留由你用 `harness session keep` 决定。发出去的是你说的话和每轮的结论，从不发原文，看起来像机密的先去掉，并且只在你同意之后发，同意只对那一份文本有效。每条提议必须引用会话原话，否则丢弃。`harness session show <id> --digest` 显示将要发出的内容（→ [过去的会话](docs/sessions.zh-CN.md#提炼出值得记住的)）。
+
+- **过去的会话可以转成任务。** `harness task new "<标题>" --from-session <id>` 用旧会话里没做完的事建任务：交接写明来自哪个会话；没写 `--goal` 时，目标取会话的第一句需求，并去掉看起来像机密的内容。`harness session show` 会给出这条命令，会话属于别的仓库时连 `-C` 一起写好（→ [过去的会话](docs/sessions.zh-CN.md#转成任务)）。
+
+- **装 harness 之前做过的事，也归到 harness 名下。** `harness session import` 找出本机十个 Agent 工具留下的会话（Claude Code、Codex、Qoder、Trae CLI、WorkBuddy、Cursor、dsh、ZCode、Grok Build、Hermes），归到各自的仓库，并链接原文，工具删掉它那份之后仍然在。`harness session list` 查找，`harness session show` 给出接着做的办法，`harness session forget` 删掉。安装脚本会数出有多少并给出命令：不会自动收进来，内容也不会发往任何地方。`harness gc` 现在让会话记录和原文留得一样久，以前 30 天就删；`harness gc --all` 覆盖所有项目。它报告的回收空间不再计入别处还有链接的文件，例如工具还没删掉的原文（→ [过去的会话](docs/sessions.zh-CN.md)）。
+
+- **接着做一个旧会话时，不再把之前就在的工作树和容器算作它的。** 执行 `git worktree add` 或 `docker compose up -d` 之后，harness 会登记这条命令新建的东西，并在会话结束时删除。以前只要晚于会话开始就算这个会话新建的，于是隔了几周再接着做的会话，再执行一次这样的命令，就会把别人在这期间建好的工作树或容器登记到自己名下。现在只有在你最近一条消息之后新建的才算（→ [租约与回收](docs/concepts.zh-CN.md#租约与回收)）。
+
+- **team 测试里有五处等待,放弃时现在会说出自己最后看到了什么。** <!-- test team-waits-say-what-they-saw -->
+  `rust/tests/team.rs` 有三个测试在同一个辅助函数上超时:`a_named_service_is_reached_by_named_members_only`
+  等名册、`asks_and_replies_cross_machines_even_without_the_server` 等回复,以及
+  `progress_announcements_and_messages_reach_the_team` 的几处公告等待。它们只说「等过了<某某>」,
+  而等到有人去读这句话时,它看着的那个沙盒早就没了——**所以那些红一条都用不上**。新增的 `until_seen`
+  会把它最后读到的状态一并报出来。在名册那处用一个不可能满足的条件两个方向都探过:
+  改动前是 `waited for the roster`,改动后是 `waited for the roster. last saw: ""`。
+  `unit tests: 2177 of 2177; parts: 126, 0 failed`。
+  - *这不是在声称*修好了任何东西。这里没有诊断出任何竞争,也没有关掉任何一个;概率还是原来那个。
+    它只让下一次变红值得一读。
+  - *这不是在声称*这一族已经弄清楚了。在这台机器上,改动前整轮文件 40 轮红 1 次,改动后 45 轮一次没红,
+    而按那个概率这两个数都说明不了什么:**大约 40 轮红一次的东西,45 轮全绿是寻常事**。
+  - *这不是在声称*文件里另外十六处等待。它们仍然只说等过了什么;在一处等待真的失败之前,
+    转换它对读者没有任何价值,所以留着,等哪一处失败了再说。
+- **安装 harness 的实验现在要连 `HOME` 一起搬，不只是 `HARNESS_HOME`，安装器自己的测试也被守住了。**
+  `HARNESS_HOME` 只搬工程师主目录：Agent 工具挂在 `HOME` 下面，所以只设 `HARNESS_HOME` 的安装照样会写真实的
+  `~/.claude`——八个钩子、一个技能、一段 `CLAUDE.md`——而且 harness 随后会拒绝把自己撤下来，那是人的动作。
+  `AGENTS.md` 原本开的药方就是只设 `HARNESS_HOME`，一个会话照做之后正好落进去，并且撤不回来。
+- **`tests/release-local.sh` 只读它自己的桩变量,门禁的 `verify` 作业因此能在 runner 上通过。** <!-- test release-local-ignores-the-runner -->
+  夹具里的 `source_job` 会回退到环境里的 `GITHUB_REF`、`GITHUB_REF_TYPE`、`GITHUB_REF_NAME` 和 `GITHUB_SHA`,
+  而 GitHub 在每个作业上都会设这四个。于是在 runner 上,抽出来的 `source` 作业拿着 runner 真实的提交和 ref,
+  跑在一个两者都没有的沙箱仓库里:`fatal: Not a valid object name <sha>^{commit}`,作业的快速失败也就没能点出
+  测试等着的那个工作流文件。现在的覆盖名是 `STUB_REF`、`STUB_REF_TYPE`、`STUB_REF_NAME`、`STUB_SHA`,
+  不再从别处读。
+  - *这不是在声称*这个测试对产品的判断有错。`release.yml` 一字未动,变的是夹具放进来哪个环境。
+  - *这不是在声称*这是 `main` 上唯一的红。它是让 `verify (Linux)` 在 `main` 以及任何从它拉出的分支上退出 1 的那一个。
+- **Harness Desktop v0.0.1 在 Mac 上可直接安装。** <!-- desktop feature desktop-release-channel -->
+  Apple 芯片和 Intel 各有一份 DMG，内置 CLI，附 SHA-256 校验值。桌面版独立编号。
+- **在 Orca 侧边栏独立使用工作台。** <!-- desktop feature orca-desk -->
+  打开 Harness 即可查看需要你处理的事、展开项目进展、追溯依据和参与团队协作。插件直接调用 CLI。Harness Tools 可单独安装兼容的 CLI，保留全局配置。
+- **`make verify` 的 `fmt` 部分在 `main` 上是红的**，点名 `rust/tests/distribution.rs`——它不在
+  `scripts/fmt-debt.txt` 里，却有 44 行格式差异。现在按那个部分自己给出的那条命令格式化好了。
+- 当 Codex 的聊天钩子在当前位置没有启用的信任记录时，审批提示会引导用户到 `/hooks` 审阅。已登记的表单仍可使用。
+- **契约 hold 只告诉人怎么「仅此一次」地批准它。** 那条消息只写了 `approve <ID:R> once`，而聊天
+  答复其实也接受 `always`（`auth::MODES`）。契约被改宽会挡住这个检出里的每一个任务，所以它唯一
+  宣传的那种答法，恰恰是下次还得再答一遍的那种；现在两种都写出来。
+- **发版可以在本机 Mac 和一台 Linux 主机上构建并发布，不再等 GitHub-hosted runner。** <!-- cli feature release-local -->
+  `scripts/release-local.sh <commit>` 执行工作流 `what is released` 的检查（完整 ID、在 `main` 上、
+  `v<Cargo 版本>` 尚未打标签、`check-patch.py`、分发测试），在本机构建两个 macOS 二进制（arm64 原生；
+  x86_64 用临时 sysroot 里的 `x86_64-apple-darwin` rust-std 交叉编译并在 Rosetta 下启动；检查 `lipo`
+  和 `codesign --verify --strict`），通过 ssh 在 `--linux-host` 或 `$RELEASE_LINUX_HOST` 指定的主机上构建两个
+  musl Linux 二进制（只用 `/tmp/release-local.*` 目录，结束时删除），按 `release.yml` 相同的格式打包
+  归档、`.sha256` 和 `SHA256SUMS`；除非指定 `--no-publish` 或 `--dry-run`，还会用 `scripts/release-tag.sh`
+  生成同样的发布子提交，用维护者自己的凭据推标签，并用与工作流共用的 `scripts/release-publish.sh`
+  （上一版本说明逻辑）创建 release。工作目录里已校验的归档会被复用。`release.yml` 的 `what is released`
+  在派发提交与 `origin/main` 的 `.github/workflows` 不同时立即失败（工作流令牌推标签会因缺少 `workflows`
+  权限被拒），并给出用 `main` 的 ID 重新派发或改用本脚本两条路；它的 `release` job 调用共享脚本，
+  已存在 release 的标签推送不再构建任何东西。
+- **从用户原始提问中学习的单机试点。** <!-- cli feature question-distillation-pilot -->
+  [试点](docs/question-distillation/pilot.zh-CN.md)逐次保留问题和决策现场，以独立案例验证查证方法，
+  分权发布建议，并在撤回时停用依赖版本。采集默认关闭。
+- **从用户提问与反问中蒸馏团队能力的设计方案。** <!-- docs question-distillation -->
+  [方案](docs/question-distillation/README.zh-CN.md)涵盖原话与完整决策链的保存、分级授权与撤回、
+  知识库、记忆和技能的异步更新，以及离线 RSI 与团队对照评测。列出 14 个验收场景，运行时行为不变。
+- **内存测试现在让那个 shell 自己说出它最终持有了多少。** <!-- test memory-test-says-what-the-shell-holds -->
+  `a_shortage_of_memory_names_the_task_whose_processes_hold_the_most` 在 #644 合并提交的 macOS 机器上红了:
+  那个本该持有约 21 MB 的 shell 被测成 1,101,824 字节,而且 `unmeasured: false`,失败信息里只有这个读数。
+  **两种截然不同的毛病长成同一个样子**——要么 shell 根本没把数据装进去,要么度量在少报——而那条消息分不开它们。
+  现在 shell 会打印自己持有的字节数,测试在度量之前先读这一行,**如果 shell 什么都没装,就在那里失败并报出这个数**;
+  读数本身失败时也会带上它。在这台 Linux 机器上,同一个 shell 三轮都持有 21,950,464 字节,所以前提在这里是成立的。
+  两个方向都探过:让 shell 什么都不装时,`the shell holds 0 bytes, so there is nothing to measure`;恢复后转绿。
+  `unit tests: 2137 of 2137; parts: 125, 0 failed`。
+  - *这不是在声称* macOS 那次失败已经修好,或者它的原因已经知道。度量本身一个字都没改。
+    这只让下一次 macOS 变红能说出是测试的哪一半出了问题。
+  - *这不是在声称* macOS 那个读数是错的。它可能对一个什么都没装的 shell 报得完全正确。
+    **那正是这一行要回答的问题,而它在这台机器上回答不了。**
+- **Intel Mac 上不再少算进程占用的内存。**
+  在 Intel 的 macOS 15 上，系统报告的内存占用会漏掉只剩一个进程映射的写时复制内存，例如 shell 里的大变量：20 MB 只报出不到 1 MB。现在 `harness gc` 和内存紧张提醒会把它算进去。
+- **「建仓不持串行锁就报错」那道护栏只盖住了两个建仓入口中的一个。** `util` 的测试夹具自带一个跑
+  `git` 的辅助函数，于是绕了过去：有四个用例不持锁就从进程级 `PATH` 上读 `git`，而另一个用例会往那里
+  放一个永不应答的 `git`。现在这个辅助函数也要求持锁、且不再丢弃 git 的退出码，四个用例都把锁取上了
+  （#638、#645）。
+- **强推护栏原本把「git 没吭声」读成「这个分支不受保护」,现在会保护它。** `is_protected` 通过 `Context::git`
+  去问远端的默认分支,而那个函数把「git 没有及时回答」压成空答案——空答案又读作「不是默认分支」。于是在一个
+  默认分支不在工程师清单里的仓库上(比如 `trunk` 或 `develop`),只要 git 超过三秒,`git push --force origin
+  trunk` 就一声不响地放行。现在它改读 `Context::answer`——那个函数自己的文档就写着超时意味着「什么都不知道」
+  ——并在 git 回答之前保护该分支。同样的沉默下,裸的强推本来就会被拦住,点名的那种并不更安全。
+  两个方向都探过:旧读法红、这个读法绿。`unit tests: 2132 of 2132; parts: 124, 0 failed`。
+  - *这不是在声称* `Context::git` 的其余调用方都没问题。其它每一处仍然把超时读成空答案,每一处都是自己的问题;
+    这里只改了强推护栏这一个。
+  - *这不是在声称*慢 git 从此无害。git 慢的时候护栏会多问几次,而这正是一个不可撤销的动作该倒向的方向,这是代价。
+- 已登记的 Codex 宿主可展示完整的拦截命令。审批优先留在当前客户端，并提示聊天格式错误和重试期限。
+- **`harness --help` 漏了 `desktop-team`，两个新测试文件清空环境却没把耐心传下去。** 两处在 `main`
+  上都是红的：`docs` 要求总览与命令行一致，`gate_git_config` 要求凡调用 `.env_clear()` 的测试都要
+  设上 `HARNESS_PATIENCE`。现在总览把这个桌面入口列在 bridges 一节、紧挨 `hook`，两个文件也把耐心
+  传下去了。
+- **`harness brief` 不再把每个租约占着的目录整个读一遍。** 它只需要说出有几个租约到期，却为此把每个租约占着的
+  目录逐个文件加总大小，而每个会话都以它开头。在一台繁忙的 Mac 上，一个有 3823 个文件的检出登记为租约后，
+  它从半秒变成 20 秒。检查任务还占着什么时也是这样，`harness gc` 和 `harness doctor` 查看没到期的租约时也是。
+  现在只有要显示大小的地方才去加总。
+
+- **门禁死掉以后，不会再因为它的 pid 发给了别的程序而一直占着位置槽位。** 槽位原来只认号码。有一台机器上，
+  一个两天前就没了的门禁还占着两个槽位中的一个：它的号码发给了一个桌面程序，这个仓库其余的门禁只能挤剩下的
+  那一个。现在持有者会写下自己和门禁各自的启动时间，号码相同而启动时间不同的，就是别人。旧版 harness 写的条目
+  不用人手修：在取得槽位之后才启动的进程，不会是取得它的那个；与它的门禁同号的进程组，只在取得槽位后的一天内算数。
+  `harness resource run` 的排队有同样的问题，而且更重：一个在排队时被杀掉的任务，只要号码还被别的程序用着，就会
+  排在这台机器后来所有任务的前面。运行中检查的声明也一样，最长到它的超时为止。系统说不出进程启动时间时，仍然只看号码。
+  harness 被杀掉以后还在跑的门禁照旧占着自己的槽位；新的是，它再启动的 harness 也算在这个槽位里，以前会去等自己的
+  门禁占着的那个槽位，或者多占一个。
+
+- **在串行锁之外建起来的测试仓库，现在会自己说出来。** 今天那四个「单独跑快而稳、挤在一起就红」的
+  用例里有三个是同一个形状：持锁的一侧改了进程级的东西——首先是 `PATH`——而不取锁的一侧去读它。
+  `testutil::repository` 现在要求持锁。所有调用方本来就持着，所以对它们什么都没变；下一个则会当场
+  以自己的话失败，而不是四轮里红一次、还红在别的事情上。
+- **Agent 工具终止 hook 时，已经开始的写入会先写完；登记的租约再多，也不再拖慢 hook（H3）。**
+  一个主目录里留着 22 个临时文件，名字形如 `.leases.json.6720227d.61925.tmp`，内容几乎都是完整的：进程在改名之前被终止，里面的改动没有生效。
+  其中 10 个是租约登记表，各丢了一条登记，有 7 条由后来的 hook 补上。hook 超过时限就会被 Agent 工具终止；而它超时，是因为每条租约都要单独启动一次 `ps`：
+  登记了 150 条租约时，一条后台命令之后的 hook 在一台繁忙的 Mac 上要 28 到 43 秒，时限只有 10 秒。现在只问一次，一次问全部。
+  SIGTERM、SIGINT 和 SIGHUP 会等到改名完成；登记或归还租约时，还会等到 journal 记下这一条。`ps` 没有回答时（例如 macOS 上，Codex 运行命令的沙箱里启动不了它），
+  harness 说明不能确定，并保留租约；以前这会当成进程已经不在，可能删掉仍在运行的进程的租约。SIGKILL 仍会留下文件，而 Codex 直接发 SIGKILL：写入进程已经不在、文件超过一小时的，由 `harness gc` 删除，
+  `harness gc --auto` 不删（→ [概念](docs/concepts.zh-CN.md#租约与回收)）。
+- **已经开始的任务可以换到干活的检出。** 任务建在主检出、活在工作树里干时，别人在此期间合进来的、在主检出里没提交的，原来都算到它头上：
+  一个真实例子算进了两千多个文件，任务关不掉。现在在工作树里运行 `harness task move --here`，任务就在那里检查，从它的分支离开默认分支的
+  那个提交算起。它不能用来绕过检查：只能换到同一个仓库的检出，不接受任何人填的提交；原来从哪里算起，整份留在任务记录里；可能属于它自己、
+  却不再计入的文件和提交会被点名，并且要写理由（`--why`）。交接、`harness dod check` 和 `harness done` 都会显示换过。你所在的检出不是任务
+  检查的地方时，`harness task focus`、`harness dod check` 和停止被拒时的提示现在都会说明（[怎么用](docs/concepts.zh-CN.md#任务)）。
+
+## [0.2.18] - 2026-12-29 <!-- refolded 5 -->
+- **审计的 hold 没法靠重查解除。** `held(recheck)` 用日期、进程和 `util::now().timestamp_micros()`
+  拼出新一次审计的 id——可 `util::now` 在 harness 里一律截到整秒，于是同一秒内的两次重查带着同一个
+  id，第二次被当成第一次、一条检查都没跑，hold 就留在那里。`HARNESS_NOW` 钉住时钟时，一轮里只有
+  第一次重查真的跑过。现在用一个计数把它们区分开
+  （[#640](https://github.com/Danceiny/harness/issues/640)）。
 - **关闭 `harness team publish` 后，进度摘要一定会撤回。**
   团队监听正在准备的摘要，原先可能顶掉发件箱里的撤回；晚到的摘要也可能让它重新出现。
   现在准备和撤回依次进行，接收方只保留最新的一条。
@@ -1666,7 +1828,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.19...HEAD
+[0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16

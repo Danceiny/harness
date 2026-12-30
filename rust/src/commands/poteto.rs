@@ -390,6 +390,10 @@ pub fn cmd_hypothesis(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_issue(args: &Args) -> Result<i32> {
+    crate::issue::run(args)
+}
+
 pub fn cmd_interrogate(args: &Args) -> Result<i32> {
     let project = project()?;
     let task = resolve_task(args)?;
@@ -471,6 +475,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "upkeep" => cmd_upkeep,
         "takeover" => cmd_takeover,
         "hypothesis list" | "hypothesis add" | "hypothesis confirm" | "hypothesis refute" => cmd_hypothesis,
+        "issue generate" | "issue draft" | "issue review" | "issue publish" => cmd_issue,
         "interrogate" => cmd_interrogate,
         "correct" => cmd_correct,
         _ => return None,

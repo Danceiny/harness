@@ -482,7 +482,27 @@ pub fn cmd_integrate(args: &Args) -> Result<i32> {
     integrations::cmd_integrate(&planned, &mut |line| say(line), &mut problem)
 }
 
-pub fn cmd_doctor(_args: &Args) -> Result<i32> {
+pub fn cmd_doctor(args: &Args) -> Result<i32> {
+    if args.flag("features") {
+        let project = paths::require_project(None, true)?;
+        let cfg = config::load_engineer()?;
+        let questions = crate::distillation::status(&project)
+            .unwrap_or_else(|_| json!({"enabled":false,"mode":"unavailable"}));
+        say(&json!({
+            "version": crate::VERSION,
+            "question_memory": questions["enabled"],
+            "question_mode": questions["mode"],
+            "memory_candidates": crate::candidates::on(),
+            "planning_guidance": project.config()?.planning.enabled,
+            "tool_audit": crate::audit::on(&project),
+            "transcript_compression": crate::transcript_archive::enabled(),
+            "route_hints": cfg.route.enabled,
+            "memory_recall": cfg.memory.recall_in_brief,
+            "resource_reclaim": cfg.resources.auto_reclaim,
+            "advance_queue": cfg.stop.advance_queue,
+        }).to_string());
+        return Ok(EXIT_OK);
+    }
     let result = doctor::run(paths::find_project(None).as_ref());
     say(&format!("harness {}", crate::VERSION));
     for line in &result.lines {

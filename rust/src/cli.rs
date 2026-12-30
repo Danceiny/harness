@@ -628,7 +628,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "doctor",
             "Check that everything is set up and healthy.",
             false,
-            vec![],
+            vec![flag("features", "Show active project feature settings as JSON without originals.")],
             vec![],
         );
         entry(&mut all, "whoami", "Who this engineer is.", false, vec![], vec![]);

@@ -4,11 +4,11 @@
 
 Use a formal plan when a decision changes what another session should do. For a spelling fix, a direct answer usually suffices. For a retry rule, show the exit conditions and test a receipt arriving during backoff. If the user asks only for a plan, keep implementation separate.
 
-To invite the agent to plan when needed, add this to `.harness/project.toml`.
+Initialized projects suggest planning by default. To hide the guidance, set this in `.harness/project.toml`.
 
 ```toml
 [planning]
-enabled = true
+enabled = false
 ```
 
 An explicit save registers the task even with guidance disabled. **Registration makes independent review a condition of closing that task.** Check the adapter setup first. Turning off guidance leaves registered plans in force. A pre-tool hook can hold recognized implementation actions while the plan needs review. It still allows plan commands and selected read-only checks. This protection depends on the host sending those events.

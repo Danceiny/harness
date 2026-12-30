@@ -135,7 +135,7 @@ pub(crate) fn advice(project: &Project) -> Option<String> {
     Some(format!("Local question pattern (optional): {hint}"))
 }
 
-fn status(project: &Project) -> Res<Value> {
+pub(crate) fn status(project: &Project) -> Res<Value> {
     if !enabled(project) {
         return Ok(json!({"mode":"off","enabled":false}));
     }
@@ -164,7 +164,17 @@ fn status(project: &Project) -> Res<Value> {
             }
         });
     }
-    Store::open(project)?.status()
+    let scope = Store::scope(project)?;
+    if !present(&base().join("local").join(&scope)) {
+        let mut initial = insights::summarize(&Archive::default());
+        initial["mode"] = json!("local");
+        initial["enabled"] = json!(true);
+        initial["keep_days"] = json!(0);
+        initial["pending"] = json!(0);
+        initial["capture_gap"] = json!(false);
+        return Ok(initial);
+    }
+    Store::initialize(scope)?.status()
 }
 
 pub(super) fn control(project: &Project, args: &Args) -> Res<Option<Value>> {

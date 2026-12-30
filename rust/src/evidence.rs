@@ -1862,8 +1862,9 @@ pub fn keep_file(
     private_mkdir(&directory)?;
     let target = directory.join(name);
     let _guard = crate::transcript_archive::lock(project)?;
-    if name.ends_with(".jsonl") && std::env::var("HARNESS_ARCHIVE_TRANSCRIPTS").as_deref()==Ok("1") {
-        if let Some(saved) = crate::transcript_archive::save_new(source,&target)? {
+    if name.ends_with(".jsonl") && crate::transcript_archive::enabled() {
+        // A failed optimization must not lose an otherwise usable snapshot.
+        if let Ok(Some(saved)) = crate::transcript_archive::save_new(source, &target) {
             return Ok(Ok(saved.to_string_lossy().into_owned()));
         }
     }

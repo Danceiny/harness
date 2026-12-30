@@ -7,6 +7,16 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Check feature settings with `harness doctor --features` (Refs #692).** <!-- cli feature doctor-features -->
+  The installed CLI reports effective project and engineer settings in JSON, without message bodies. The ordinary doctor still checks host wiring.
+- **Personal corrections and recovered checks become local candidates by default (Refs #692).** <!-- cli feature feedback-candidates-default -->
+  The next brief distinguishes unconfirmed candidates. A repeated correction can become a local memory without calling a remote backend. An explicit opt-out also applies to MCP.
+- **Project briefs suggest planning when a decision affects later work (Refs #692).** <!-- cli feature planning-guidance-default -->
+  The guidance is on by default. Independent review still depends on registering a plan. Disabling suggestions preserves existing reviews.
+- **Look back at allowed actions without enabling an audit in advance (Refs #692).** <!-- cli feature tool-audit-default -->
+  Initialized projects keep 30 days or 5 MB by default. Entries omit command arguments and output. Existing exclusions and authorization decisions stand.
+- **New session snapshots use verified gzip when it saves space (Refs #692).** <!-- cli feature snapshot-compression-default -->
+  The original host file and existing archives stay untouched. Set HARNESS_ARCHIVE_TRANSCRIPTS=0 to keep future snapshots plain.
 - **Local question memory starts on the next prompt in an initialized project (Refs #692).** <!-- cli feature local-question-default -->
   Fresh installations and upgrades without a managed client use the same local default. A pause survives reinstall. An inbox configured to discard bodies also disables capture.
 - **Read exact local originals independently of inbox truncation (Refs #692).** <!-- cli feature private-question-originals -->

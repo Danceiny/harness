@@ -158,7 +158,7 @@ for stage in fresh upgrade disabled; do
   (cd "$D/project" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$D/home" HARNESS_HOME="$D/harness" \
     TMPDIR="$D/tmp" HARNESS_UPDATE=off HARNESS_APPLICATIONS="$D/nowhere" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
     HARNESS_HUMAN_CHANNEL=test python3 - "$stage" <<'PYTEST'
-import json, shlex, subprocess, sys, time
+import json, os, shlex, subprocess, sys, time
 from pathlib import Path
 
 stage = sys.argv[1]
@@ -193,6 +193,19 @@ def expect_questions(total):
 if stage == "fresh":
     subprocess.check_call(["git", "init", "-q"])
     run("init")
+
+enabled = stage != "disabled"
+if not enabled:
+    os.environ["HARNESS_ARCHIVE_TRANSCRIPTS"] = "0"
+settings = json.loads(run("doctor", "--features"))
+for key in ("question_memory", "memory_candidates", "tool_audit", "planning_guidance", "transcript_compression"):
+    assert settings[key] is enabled, (key, stage, settings)
+assert ("harness playbook planning" in run("brief")) is enabled, stage
+assert ("written down by themselves" in run("memory", "auto")) is enabled, stage
+assert ("Audit: on" in run("auth", "audit")) is enabled, stage
+assert all(settings[k] for k in ("route_hints","advance_queue","resource_reclaim","memory_recall")), settings
+
+if stage == "fresh":
     hook("codex", "UserPromptSubmit", "prompt", message_id="first", prompt="为什么只看第二次？")
     expect_questions(1)
 elif stage == "upgrade":
@@ -200,6 +213,11 @@ elif stage == "upgrade":
     hook("claude", "UserPromptSubmit", "prompt", message_id="first", prompt="第一次呢？")
     expect_questions(1)
     run("distill", "--off")
+    run("auth", "audit", "off", "--from", "M-1")
+    with (Path(os.environ["HARNESS_HOME"]) / "engineers/default/engineer.toml").open("a") as f:
+        f.write("\n[memory]\nauto = false\n")
+    with Path(".harness/project.toml").open("a") as f:
+        f.write("\n[planning]\nenabled = false\n")
 else:
     assert json.loads(run("distill", "--status"))["enabled"] is False
     hook("claude", "UserPromptSubmit", "prompt", message_id="ignored", prompt="还有什么遗漏？")
@@ -212,7 +230,7 @@ else:
     expect_questions(2)
 PYTEST
   ) || fail "local question capture after $stage install"
-  ok "installed prompt hook respects local question defaults ($stage)"
+  ok "installed feature defaults and host delivery ($stage)"
 done
 
 # Exercise ZCode's actual process contract. A shell line in command used to pass doctor

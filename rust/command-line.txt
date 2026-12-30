@@ -58,7 +58,7 @@ decision show
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 desktop-team	--foreground
 distill	--keep-days --off --on --status --tick
-doctor	
+doctor	--features
 dod	
 dod add	--check --from --on --signer --task --when -t
 dod attest	--evidence --quote --review --task -t

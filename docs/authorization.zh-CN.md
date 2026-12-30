@@ -270,11 +270,11 @@ harness auth grant external-message --scope sms --project shop      # every chec
 
 ### 哪些操作没有询问就执行了
 
-默认什么都不记。想回头查看的项目可以开启审计：
+初始化项目后默认记录放行摘要。项目可以调整保留限额。
 
 ```toml
 [audit]
-on = true        # default: false
+on = true        # default: true
 days = 30        # older entries go
 megabytes = 5    # so do the oldest beyond this
 ```
@@ -290,7 +290,7 @@ megabytes = 5    # so do the oldest beyond this
 
 每条只有时间、任务、工具、程序名和子命令（`git push`）、整条命令的摘要值和原因。参数和输出可能含密钥，不写入；编辑只记仓库内的文件路径。审计不改变任何判定。写不进去时操作照常执行，由 `harness doctor` 报告。
 
-工作进行中可以用 `harness auth audit on` 或 `off` 调整，`auto` 回到项目的设定。Agent 可以多记，少记要有你的话（`--from M-n`）；从 `project.toml` 删掉 `[audit]`，会像其他放松[契约](#项目契约)的改动一样先问你。
+工作进行中可以用 `harness auth audit on` 或 `off` 调整，`auto` 回到项目的设定。Agent 可以多记，少记要有你的话（`--from M-n`）；在 `project.toml` 将 `[audit]` 设为 `on = false`，会像其他放松[契约](#项目契约)的改动一样先问你。
 
 ### 由操作自己声明
 

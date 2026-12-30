@@ -698,7 +698,7 @@ fn local_failure_cannot_corrupt_an_original_or_decide_that_upload_succeeded() {
 #[test]
 fn unreadable_batches_do_not_block_new_originals() {
     let p = Pilot::new();
-    p.switch("--status");
+    p.tick();
     let dir = p.local_dir();
     fs::write(dir.join("wake"), "").unwrap();
     for n in 0..256 {

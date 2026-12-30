@@ -867,8 +867,8 @@ harness memory search deploy
 The most relevant memories appear in the session brief. With [OpenViking](integrations.md#openviking--bridge)
 configured, recall is semantic and new facts are sent there too.
 
-**Written down by itself.** Switched off until the human runs `harness memory auto on` in their own terminal. Then
-harness writes a **candidate** when a message is triaged as personal feedback (its `--note` if there is one, else the
+**Written down by itself.** Enabled by default. Use `harness memory auto off` in your own terminal to pause. Repeated corrections are saved locally without calling a remote backend. Candidate text is stored in `candidates.jsonl` separately from the encrypted question archive.
+Harness writes a **candidate** when a message is triaged as personal feedback (its `--note` if there is one, else the
 message), and when a check of the task or the project fails and later passes. No model is asked.
 
 ```sh

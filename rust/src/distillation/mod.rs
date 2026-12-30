@@ -8,7 +8,7 @@ mod learning;
 mod local;
 mod store;
 pub(crate) use capture::capture;
-pub(crate) use local::advice;
+pub(crate) use local::{advice, status};
 
 use crate::{commands, paths::Project, util};
 use archive::{Archive, Event, Receipt};

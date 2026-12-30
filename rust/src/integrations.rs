@@ -6303,6 +6303,8 @@ mod tests {
     /// of time from one that failed.
     #[test]
     fn a_cut_off_child_is_told_how_long_its_budget_really_was() {
+        // A concurrent fixture can leave only its own tool on PATH between these five calls.
+        let _env = crate::testutil::Env::set(&[("PATH", "/usr/bin:/bin")]);
         let sleeper = util::strings(&["sleep", "600"]);
         let why = run_with_stdin(&sleeper, b"", Duration::from_millis(300)).unwrap_err();
         assert_eq!(why, "timed out after 300ms");

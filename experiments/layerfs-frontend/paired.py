@@ -14,13 +14,12 @@ import json
 import os
 from pathlib import Path
 import platform
-import shutil
 import signal
 import subprocess
 import sys
 import time
 
-from failure import FAILURE_CATEGORIES, OK, judge_result, summarize_failures
+from failure import judge_result, summarize_failures
 from interleave import DEFAULT_PAIRS, parse_pairs, schedule, validate_schedule
 from measure import RoundSampler, disk_delta, disk_snapshot
 
@@ -276,7 +275,6 @@ def main():
         print(json.dumps(rows_plan, indent=2))
         return
 
-    run_index = 0
     for plan in rows_plan:
         for position, arm in enumerate(plan["order"]):
             arm_root = root / f"r{plan['round']}-{plan['pair']}-{arm}"
@@ -300,7 +298,6 @@ def main():
                 "pair", "round", "arm", "category", "exit_code", "duration_s",
                 "prep_s", "build_s", "total_s")}), flush=True)
             raw_path.write_text(json.dumps(raw, indent=2))
-            run_index += 1
 
     raw["failures"] = summarize_failures(raw["rows"])
     raw_path.write_text(json.dumps(raw, indent=2))

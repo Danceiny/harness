@@ -13,7 +13,6 @@ import json
 import math
 from pathlib import Path
 import re
-import sys
 
 from failure import FAILURE_CATEGORIES, OK, summarize_failures
 

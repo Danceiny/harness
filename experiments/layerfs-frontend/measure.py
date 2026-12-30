@@ -9,11 +9,9 @@ Roadmap accounting rules (docs/layerfs-roadmap.zh-CN.md, "样本与计时"):
   logical sizes must never be summed into a claimed saving.
 """
 
-import math
 import os
 from pathlib import Path
 import platform
-import shutil
 import subprocess
 import threading
 import time

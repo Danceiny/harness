@@ -1,3 +1,5 @@
+import { updates } from './update.mjs'
+import { revision } from './version'
 import type { OrcaWorkerApi } from 'orca/worker'
 import { commands } from './commands'
 import { registerPanel } from './panel.mjs'
@@ -12,6 +14,22 @@ type Terminal = { terminalId: string }
 
 export default function activate(orca: OrcaWorkerApi) {
   stopHarness = registerPanel(orca)
+  const update = updates(orca.storage, revision.slice(1))
+  // Orca wakes subscribers with the initial workspace, even without a panel.
+  // Further events and worker restarts in the same runtime are not a Quit.
+  let observed = false
+  const observe = () => {
+    if (observed) return
+    observed = true
+    void update('auto').then(result => orca.log(result.message), () => orca.log('Update state unavailable.'))
+  }
+  orca.events.on('workspace.changed', observe)
+  observe()
+  orca.panels.handle('harness.update', ({action}, {panel, signal}) => {
+    if (panel.surface !== 'panel' || panel.contributionId !== 'harness-tools' || signal.aborted ||
+        !['check','update','enable','disable'].includes(action)) throw Error('Unknown update request')
+    return update(action)
+  })
   // A panel can time out or be remounted while the host is still opening a tab.
   // Share the request until it resolves. Keep the tab id even if the shell renames it.
   const opening = new Map<string, Promise<Terminal>>()

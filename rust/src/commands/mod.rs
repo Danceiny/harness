@@ -43,6 +43,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     if let Err(error) = crate::projects::settled() {
         return Some(Err(error));
     }
+    // A session working in its own temporary home points the stop gate there, so the records it
+    // writes and the gate that reads them agree (issue #454, `crate::gate_home`).
+    crate::gate_home::record_current();
     resource::dispatch(name, args)
         .or_else(|| project::dispatch(name, args))
         .or_else(|| work::dispatch(name, args))

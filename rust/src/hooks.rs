@@ -189,6 +189,9 @@ struct Run {
     human: String,
     /// The one JSON object the ZCode dialect takes away (a decision, or an ask).
     zc: Option<Value>,
+    /// The engineer home this event reads, when the session pointed the hook at the home it is
+    /// using ([`crate::gate_home`]); dropped (and the previous home restored) when the run ends.
+    home: Option<crate::gate_home::HookHome>,
 }
 
 impl Run {
@@ -364,6 +367,7 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         zcode: false,
         human: String::new(),
         zc: None,
+        home: None,
     };
     run.zcode = run.agent == "zcode";
     if !run.session.is_empty() {
@@ -377,6 +381,16 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
             Ok(())
         });
     }
+    // The events that do not name where they land run in the directory's own project. A session
+    // working in its own temporary home points this hook there before anything reads the home
+    // (issue #454, [`crate::gate_home`]).
+    let stated = if matches!(run.event.as_str(), "pre-tool" | "permission-request") {
+        None
+    } else {
+        let project = adopted(&run);
+        run.home = Some(crate::gate_home::for_hook(&project, &run.session));
+        Some(project)
+    };
     // One model request that has already been made (Codex). Settling it is all this hook does: it
     // fires on every request of every turn, so it starts no other work.
     if run.event == "post-model" {
@@ -393,8 +407,10 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         Ok(())
     } else if run.event == "pre-tool" {
         pre_tool(&mut run) // finds for itself where the action lands
+    } else if run.event == "permission-request" {
+        permission_request(&mut run) // the same: the tool call names where it lands
     } else {
-        let project = adopted(&run);
+        let project = stated.expect("every other event has its project");
         let told = settled(&run.cwd, &project);
         run.project = Some(project);
         told.and_then(|()| dispatch(&mut run))
@@ -528,7 +544,6 @@ fn dispatch(run: &mut Run) -> Result<()> {
     match run.event.as_str() {
         "session-start" => session_start(run),
         "prompt" => prompt(run),
-        "permission-request" => permission_request(run),
         "post-tool" => post_tool(run),
         "post-tool-failure" => post_tool_failure(run),
         "stop" => {
@@ -1545,6 +1560,11 @@ fn prompt(run: &mut Run) -> Result<()> {
         &run.session,
     )?;
     run.say(&line);
+    // A pointer in play (honoured or refused) is named on the prompt line when no task is in
+    // hand; with no pointer the line is what it always was.
+    if task.is_none() && crate::gate_home::pointer_in_play() {
+        run.say(&format!("{MARK} {}", crate::gate_home::source_note()));
+    }
     if !own && !refused && !run.session.is_empty() {
         if let Some(note) = run.project.as_ref().and_then(|project| {
             crate::followup::hint(project, &run.agent, &run.session, &state.turn_task, &text)
@@ -1827,7 +1847,11 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     let segments = auth::read(&command, &run.cwd);
-    // The authority belongs to the engineer, not to a project: it is guarded in every directory.
+    // Where the call lands decides which checkout's state the gate reads; the authority belongs
+    // to the engineer, not to a project: it is guarded in every directory.
+    let landing = acting_in(run, &segments, &path);
+    let project = project_at(&landing);
+    run.home = Some(crate::gate_home::for_hook(&project, &run.session));
     if let Some(reason) = auth::tamper_reason(&tool, &segments, &path, tool_input.as_ref()) {
         journal::log(
             "auth.deny",
@@ -1850,8 +1874,6 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         run.refuse(&format!("{} Not run: {}", MARK, reason));
         return Ok(());
     }
-    let landing = acting_in(run, &segments, &path);
-    let project = project_at(&landing);
     let told = settled(&landing, &project);
     run.project = Some(project);
     if refuse_direct_issue(run, &tool, tool_input.as_ref(), &segments) {
@@ -3005,6 +3027,10 @@ fn stop(run: &mut Run) -> Result<()> {
             if final_refusal {
                 text += &turn_ends_note();
             }
+            if crate::gate_home::has_source_note() {
+                text.push_str("\n\n");
+                text.push_str(&crate::gate_home::source_note());
+            }
             run.refuse(&text);
             return Ok(());
         }
@@ -3148,6 +3174,12 @@ fn refuse_stop(
     }
     journal::log("stop.block", run.project.as_ref(), fields);
     let mut text = format!("{MARK} {STOP_REFUSED}\n{}", reasons.join("\n\n"));
+    // A negative answer names the engineer home the gate read, so a mismatch with the home the
+    // session writes to is visible at once instead of reading as absence (issue #454).
+    if crate::gate_home::has_source_note() {
+        text.push_str("\n\n");
+        text.push_str(&crate::gate_home::source_note());
+    }
     if final_refusal {
         text += &turn_ends_note();
     }
@@ -3609,6 +3641,9 @@ fn permission_request(run: &mut Run) -> Result<()> {
     let tool_input = run.payload.get("tool_input").cloned();
     let (command, path) = acted(&tool, tool_input.as_ref());
     let segments = auth::read(&command, &run.cwd);
+    let landing = acting_in(run, &segments, &path);
+    let project = project_at(&landing);
+    run.home = Some(crate::gate_home::for_hook(&project, &run.session));
     if let Some(reason) = auth::tamper_reason(&tool, &segments, &path, tool_input.as_ref()) {
         journal::log(
             "auth.deny",
@@ -3631,8 +3666,6 @@ fn permission_request(run: &mut Run) -> Result<()> {
         run.refuse(&format!("{} Not run: {}", MARK, reason));
         return Ok(());
     }
-    let landing = acting_in(run, &segments, &path);
-    let project = project_at(&landing);
     settled(&landing, &project)?;
     run.project = Some(project);
     if refuse_direct_issue(run, &tool, tool_input.as_ref(), &segments) {

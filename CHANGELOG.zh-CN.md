@@ -5,6 +5,14 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **在临时主目录里工作的会话，把 stop 闸门指向这个主目录（Refs [#454](https://github.com/Danceiny/harness/issues/454)）。** <!-- cli fix gate-home-pointer -->
+  在已接入 harness 的检出里，带着非默认 `HARNESS_HOME` 和会话运行的命令会写一个按检出的指针
+  （`<repo>/.harness/local/gate-home/<session>.json`，被忽略）和所指主目录里的绑定
+  （`<engineer home>/gate-home/<checkout>/<session>.json`）。stop hook 跑在 Agent 的长驻进程里、
+  那里没有 `HARNESS_HOME`，当绑定一致、且所指主目录是真实的工程师主目录、又不是（也不在）默认
+  `~/.harness`、检出目录或仓库的 git 目录里时，就读指针指向的主目录；别的项目、别的会话或伪造的
+  指针都会被拒绝。hook 自己的环境里有 `HARNESS_HOME` 或没有指针时，默认行为不变；阴性回答会说
+  明闸门读了哪个主目录以及原因（→ [stop 闸门与会话自己的主目录](docs/configuration.zh-CN.md#stop-闸门与会话自己的主目录)）。
 
 ## [0.2.19] - 2026-12-30
 - **项目关系按成员授权同步，由目标项目接单。**

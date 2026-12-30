@@ -64,6 +64,19 @@ pub(crate) fn board(tasks: &[Task]) -> Result<Vec<Value>> {
         .collect())
 }
 
+// The new session must read the target again even if ownership changed
+// during the same wall-clock second as the first worker's observation.
+fn readback_label(row: &Decision, worker: &str) -> String {
+    if row.worker == worker {
+        row.evidence_label.clone()
+    } else {
+        format!(
+            "reconcile-{}",
+            util::digest(&format!("{}:{worker}", row.evidence_label), 32)
+        )
+    }
+}
+
 /// Never interpolate proposal text into an agent prompt or treat it as an executable command.
 pub(crate) fn reminders(task: &Task) -> Vec<String> {
     read().unwrap_or_default().into_iter()
@@ -76,12 +89,13 @@ pub(crate) fn reminders(task: &Task) -> Vec<String> {
                 row.id, row.receipt
             )),
             "claimed" => {
-                let reconcile = if util::digest(&task.session, 32) == row.worker { "" } else { " --reconcile" };
+                let worker = util::digest(&task.session, 32);
+                let reconcile = if worker == row.worker { "" } else { " --reconcile" };
                 Some(format!(
                     "Business choice already claimed. Do not replay it. Inspect target state with \
                      `harness prove --label {} --task {} -- <readback>`, then \
                      `harness decision result --id {} --receipt {}{} --status <succeeded|failed> --result <observed> --evidence <E-ID>`.",
-                    row.evidence_label, row.task, row.id, row.receipt, reconcile
+                    readback_label(&row, &worker), row.task, row.id, row.receipt, reconcile
                 ))
             }
             _ => None,
@@ -235,13 +249,13 @@ fn execute(args: &Args, row: &mut Decision, task: &Task) -> Result<()> {
     if run.id != id
         || run.task != task.id
         || row.evidence_label.is_empty()
-        || run.label != row.evidence_label
+        || run.label != readback_label(row, &worker)
         || util::parse_iso(&run.started)? < util::parse_iso(&row.claimed_at)?
         || (row.worker != worker
             && util::parse_iso(&run.started)? < util::parse_iso(&task.updated)?)
         || (status == "succeeded" && (run.exit_code != 0 || run.timed_out || run.pipeline))
     {
-        bail!("need this task's post-claim readback with --label set to the claim's evidence_label, passing for success");
+        bail!("need this task's post-claim readback with --label set to the current task brief's readback label, passing for success");
     }
     row.reported_by = worker;
     row.status = status.into();
@@ -461,15 +475,27 @@ mod tests {
         result.set("evidence", json!(id));
         home.set_more("HARNESS_SESSION", "worker-b");
         assert!(apply(&result).is_err());
-        home.set_more("HARNESS_NOW", "2026-12-18T10:01:00Z");
+        // Keep HARNESS_NOW frozen across the handoff. Time alone cannot reject A's readback.
         task.session = "worker-b".into();
         tasks::save(&mut task).unwrap();
         assert!(apply(&claim).is_err(), "no second execution after handoff");
         assert!(reminders(&task)[0].contains("--reconcile"));
         assert!(apply(&result).is_err());
         result.set("reconcile", json!(true));
-        assert!(apply(&result).is_err(), "need readback after handoff");
-        let id = run(&task.id, 0, label);
+        assert!(
+            apply(&result).is_err(),
+            "need readback after same-second handoff"
+        );
+        let prompt = reminders(&task).remove(0);
+        let new_label = prompt
+            .split_once("--label ")
+            .unwrap()
+            .1
+            .split_whitespace()
+            .next()
+            .unwrap();
+        assert_ne!(new_label, label);
+        let id = run(&task.id, 0, new_label);
         result.set("evidence", json!(id));
         let recorded = apply(&result).unwrap();
         assert_ne!(recorded["worker"], recorded["reported_by"]);

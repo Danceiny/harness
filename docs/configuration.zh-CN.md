@@ -694,7 +694,7 @@ command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) 
 3. 负责该任务的模型在简报中看到选择后，在任务会话中执行
    `harness decision claim --id ID --receipt RECEIPT`。只有任务绑定的会话能领取，每次选择仅能领取一次。
    执行前须核对现有权限。执行中断后应先核实目标状态，系统不会自动重新分配。交接后的新任务会话应回读目标并通过 `harness decision result --reconcile` 记录观察结果，不可重复执行。
-4. 将 EVIDENCE_LABEL 替换为领取时返回的随机 `evidence_label`。通过 `harness prove --task TASK --label EVIDENCE_LABEL -- COMMAND` 回读目标系统，再执行
+4. 将 EVIDENCE_LABEL 替换为领取时返回的随机 `evidence_label`。若已交接，须改用新会话在 `harness brief` 中看到的核实标签，原会话的回读不可复用。通过 `harness prove --task TASK --label EVIDENCE_LABEL -- COMMAND` 回读目标系统，再执行
    `harness decision result --id ID --receipt RECEIPT --status succeeded --result "实际结果" --evidence E-ID`。
    若执行失败，使用 `failed`。执行者须提供领取后针对该任务的完整证据。成功记录须通过回读检查。
    系统无法判断命令是否实际检查了预期目标，仍需审阅关联证据。

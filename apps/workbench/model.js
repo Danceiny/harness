@@ -2,6 +2,25 @@
 
 export const isOpen = item => item.status === 'fail' || item.status === 'unchecked'
 
+// The CLI owns queue eligibility. A deadline alone does not schedule a follow-up.
+export const canRunNext = task => task.queue_action == null || task.queue_action === 'execute'
+export function queueStep(task, tr, clock = value => value) {
+  if (task.closed || task.queue_action == null) return ''
+  switch (task.queue_action) {
+    case 'execute': return tr('可执行','Can proceed')
+    case 'review': return tr('核对验收证据','Review evidence')
+    case 'plan': return tr('仅规划','Planning only')
+    case 'wait': return Number.isFinite(Date.parse(task.queue_until))
+      ? tr('等到 ','Wait until ') + clock(task.queue_until) : tr('等待复查','Waiting for follow-up')
+    case 'observe': return tr('到期复查','Follow-up due')
+    case 'shared': return task.queue_leader
+      ? tr('与 '+task.queue_leader+' 共用执行','Work shared with '+task.queue_leader)
+      : tr('共用执行','Shared work')
+    case 'blocked': return tr('受阻','Blocked')
+    default: return tr('待确认','Needs confirmation')
+  }
+}
+
 /** A pass counts only on the tree it was reached on. */
 export function verdict(item, tree) {
   if (item.status !== 'pass') return ['fail', 'waived', 'skip'].includes(item.status) ? item.status : 'unchecked'
@@ -108,7 +127,7 @@ export function queue(data, scope, project, query, order) {
 // Only visible, unchanged records are actionable, even after a background refresh.
 export function selectableBlocks(rows, picked) {
   return rows.filter(row => row.kind === 'blocked' && (row.state === 'blocked' || row.previous_block) && !row.closed &&
-    row.block_revision && (!picked || picked.get(row.id) === row.block_revision))
+    row.block_revision && (row.next_action !== 'check' || canRunNext(row)) && (!picked || picked.get(row.id) === row.block_revision))
 }
 
 // Only check unambiguous PR numbers, never bare issue IDs.

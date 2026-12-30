@@ -47,6 +47,11 @@ pub fn expand_user(path: &str) -> PathBuf {
 /// The home of the engineer this process works as, as [`crate::machine`] settles it: one directory per
 /// engineer under the machine home.
 pub fn home() -> PathBuf {
+    // A hook event whose session pointed the stop gate (or any hook) at the home it is using
+    // ([`crate::gate_home`]); otherwise the machine's default engineer home, as before.
+    if let Some(home) = crate::gate_home::overridden() {
+        return home;
+    }
     crate::machine::home_of_current()
 }
 

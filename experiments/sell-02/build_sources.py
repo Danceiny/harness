@@ -10,7 +10,9 @@ unchanged. sell02.py validate re-reads every source and refuses the run when a s
 differs from the upstream file. Standard library only; never touches the network or ~/.harness.
 """
 import argparse
-import json, pathlib, re, tomllib
+import json, pathlib, re, sys
+sys.dont_write_bytecode = True
+from manifest_reader import loads as read_manifest
 
 HERE = pathlib.Path(__file__).resolve().parent
 repo = HERE.parent.parent
@@ -381,7 +383,7 @@ def load(rel):
         if rel.endswith(".json"):
             cache[rel] = json.loads(p.read_text(encoding="utf-8"))
         elif rel.endswith(".toml"):
-            cache[rel] = tomllib.loads(p.read_text(encoding="utf-8"))
+            cache[rel] = read_manifest(p.read_text(encoding="utf-8"))
         else:
             cache[rel] = p.read_text(encoding="utf-8")
     return cache[rel]

@@ -522,6 +522,42 @@ pub fn glob_match(path: &str, pattern: &str) -> bool {
 pub const DEFAULT_MODE: u32 = 0o644;
 pub const PRIVATE_MODE: u32 = 0o600;
 
+thread_local! {
+    /// Whether this process has written a record under the engineer home (`paths::home()`) since
+    /// [`forget_writes`] was last called. A command that only reads leaves it false, so it can
+    /// point the stop gate at the home it used only when it actually wrote there (issue #454,
+    /// `crate::gate_home`).
+    static WROTE_ENGINEER_HOME: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether this process wrote a file under the engineer home since the last [`forget_writes`].
+pub fn wrote_engineer_home() -> bool {
+    WROTE_ENGINEER_HOME.with(|flag| flag.get())
+}
+
+/// Start counting the writes under the engineer home from zero.
+pub fn forget_writes() {
+    WROTE_ENGINEER_HOME.with(|flag| flag.set(false));
+}
+
+/// Note a successful write at `path`, for [`wrote_engineer_home`].
+fn note_write(path: &Path) {
+    if WROTE_ENGINEER_HOME.with(|flag| flag.get()) {
+        return; // already known: no more questions asked of the environment
+    }
+    let home = crate::paths::home();
+    let inside = path.starts_with(&home) || {
+        let real = realpath(&home);
+        path.starts_with(&real)
+            || path
+                .parent()
+                .is_some_and(|parent| parent.exists() && realpath(parent).starts_with(&real))
+    };
+    if inside {
+        WROTE_ENGINEER_HOME.with(|flag| flag.set(true));
+    }
+}
+
 /// Write ``text`` so that ``path`` is either the old content or the new one, whatever happens in between.
 pub fn atomic_write(path: &Path, text: &str, mode: u32) -> Result<()> {
     let parent = match path.parent() {
@@ -556,6 +592,7 @@ pub fn atomic_write(path: &Path, text: &str, mode: u32) -> Result<()> {
         let _ = fs::remove_file(&temp);
         return Err(HarnessError::new(format!("{}: {}", path.display(), error)));
     }
+    note_write(path);
     Ok(())
 }
 
@@ -739,6 +776,7 @@ pub fn append_text(path: &Path, text: &str) -> Result<()> {
         .create(true)
         .open(path)?
         .write_all(text.as_bytes())?;
+    note_write(path);
     Ok(())
 }
 

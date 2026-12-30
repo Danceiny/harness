@@ -409,5 +409,5 @@ build, uninstall) on Linux on every push; tests pass on macOS and Linux. Windows
 Threat model: [SECURITY.md](SECURITY.md) · [简体中文](SECURITY.zh-CN.md) — `harness` restrains an over-eager agent, not a hostile
 one. Contributions welcome ([CONTRIBUTING.md](CONTRIBUTING.md) · [简体中文](CONTRIBUTING.zh-CN.md)); `make verify` is the gate.
 
-For material measurements, put [Before / After](docs/fundamentals.md#a-claim-of-speed) in the PR with `harness report --pr` and link it from handoffs and release notes.
+For material measurements, put [Before / After](docs/fundamentals.md#a-claim-of-speed) in the PR with `harness report --pr` — a table, one metric a row — and link it from handoffs and release notes.
 [Changelog](CHANGELOG.md) · [简体中文](CHANGELOG.zh-CN.md) · Licensed under [MIT](LICENSE).

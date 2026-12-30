@@ -57,6 +57,12 @@ pub fn draft(goal: &str, done: &str, evidence: &str, due: &str) -> Result<Draft>
     if playbook == "timeline-rca" {
         dod.push("Timeline built before the cause is named".to_string());
     }
+    if playbook == "test-report" {
+        dod.push(
+            "Report quality reviewed against harness playbook test-report with evidence of independent handoff"
+                .to_string(),
+        );
+    }
     if playbook == "testing" {
         skips.push("skip: full test ladder — only the rung named in --done is required".to_string());
     }
@@ -158,6 +164,24 @@ fn looks_like_command(text: &str) -> bool {
 
 fn match_playbook(goal: &str, done: &str) -> (String, String) {
     let hay = format!("{goal} {done}").to_lowercase();
+    // Match whole English words so "latest report" cannot trigger a new acceptance item.
+    if [goal, done].iter().any(|field| {
+        let words = field.to_ascii_lowercase();
+        let tokens: Vec<_> = words
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|s| !s.is_empty())
+            .collect();
+        field.contains("测试报告")
+            || field.contains("测试准出")
+            || tokens
+                .windows(2)
+                .any(|pair| matches!(pair, ["test", "report" | "reports"]))
+    }) {
+        return (
+            "test-report".into(),
+            "review release advice and defect handoff separately from test results".into(),
+        );
+    }
     // First match wins — put the most specific intents first.
     let rules: &[(&str, &[&str], &str)] = &[
         (
@@ -239,6 +263,26 @@ mod tests {
     use super::*;
     use crate::testutil::Home;
     use std::fs;
+
+    #[test]
+    fn test_report_quality_survives_a_green_command() {
+        let home = Home::new("report-intake-");
+        for goal in ["Write regression test report", "编写测试报告并交接"] {
+            let d = draft(goal, "refund checks", "make verify", "2h").unwrap();
+            assert_eq!(d.playbook, "test-report");
+            assert_eq!(d.checks.len(), 1);
+            assert!(d.skips.is_empty());
+            let task = commit(home.dir.path(), None, &d, Some(false)).unwrap();
+            assert!(task.dod.iter().any(|item| {
+                item.text.contains("Report quality") && item.check.is_empty() && item.status == "open"
+            }));
+        }
+        let other = draft("Read latest report", "summary", "make verify", "").unwrap();
+        assert!(other.dod.is_empty());
+        let d = draft("Create test plan", "coverage", "make verify", "").unwrap();
+        assert_eq!(d.playbook, "testing");
+        assert!(d.dod.is_empty());
+    }
 
     #[test]
     fn drafts_a_command_check_for_make_evidence() {

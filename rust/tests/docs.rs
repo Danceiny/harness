@@ -2157,3 +2157,39 @@ fn both_editions_of_h2_say_an_evidence_id_cited_elsewhere_is_worth_the_records_r
         );
     }
 }
+
+#[test]
+fn test_report_handoff_is_available_in_the_binary() {
+    let scratch = Scratch::new();
+    for (command, required) in [
+        (
+            "template",
+            &[
+                "**Exit**",
+                "**Release advice**",
+                "**Execution**",
+                "LogID",
+                "Retries",
+                "Snapshot",
+            ][..],
+        ),
+        (
+            "playbook",
+            &[
+                "harness template test-report",
+                "BLOCKED",
+                "screenshot",
+                "HTTP / RPC",
+                "execution record",
+                "A warning never completes handoff",
+                "Stable reproduction is optional",
+            ][..],
+        ),
+    ] {
+        let (code, out, err) = scratch.run(&[command, "test-report"]);
+        assert_eq!(code, 0, "{err}");
+        for field in required {
+            assert!(out.contains(field), "{command} missing {field}");
+        }
+    }
+}

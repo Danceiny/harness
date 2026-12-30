@@ -1,0 +1,66 @@
+---
+name: test-report
+title: Test reports for release and defect handoff
+load_when: writing or reviewing a test report, recommending release, or handing a defect to the next engineer
+---
+# Test reports for release and defect handoff
+
+Start with `harness template test-report`. Write in the readers' language. Keep one stable
+report for everyone. Before replacing a reviewed round, freeze its build, results, evidence
+references and decisions in a dated snapshot. Link it from the new round. Compare against
+that named round. Flag changed scope and stale evidence before comparing counts.
+
+## Decide in three steps
+1. Count each planned case once on this build. PASS meets the expectation, FAIL contradicts
+   it, BLOCKED names an obstacle, NOT RUN awaits execution, N/A cites an agreed exclusion.
+   Split results by journey. Trace every required criterion to evidence from the tested
+   environment. Report untested paths separately from observed damage.
+2. Assess each scope against its agreed exit criteria. Any confirmed required failure
+   means **unmet**, even with blocked cases. Otherwise missing required proof means
+   **undetermined**. Only complete required proof means **met**. Never infer this from
+   a pass percentage. Preserve unknowns alongside failures.
+3. Recommend release, limited release, delay or stop. Name the affected users, alternatives,
+   costs and what would change the advice. Limited release needs demonstrated isolation
+   including existing data and background work. The release owner decides. Record their
+   decision separately when known.
+
+## Evidence by scenario
+Combine rows when the defect crosses boundaries. Use real captures. Redact secrets and
+personal data while retaining safe correlation IDs. Check links as the intended reader.
+Keep the ID next to a deep link scoped to the actual event, environment and time window.
+
+| Scenario | Required observations and direct entry points |
+|---|---|
+| UI | Readable screenshot with the discrepancy marked, or recording of the interaction. Include surrounding state and related request. |
+| HTTP / RPC | Endpoint or service and method, redacted request and response, LogID or Trace link to that call. |
+| Queue / scheduled task | Trigger, message or run ID, execution record, consumer logs and resulting state. A successful enqueue alone proves no downstream effect. |
+| Data / cross-service | Before and after records, expected invariant, correlated timeline and trace links across the failing boundary. |
+| Performance | Load, duration, baseline, observed metric and a time-scoped dashboard or run link. |
+| Third party | Redacted exchange, partner request ID, timestamp and accessible tracking record. |
+
+If an event is absent, show where and when you searched and the last observed event.
+For missing or inaccessible proof name the reason, substitute, owner and recovery step.
+An intermittent failure can qualify with the original traceable evidence, trigger path,
+initial frequency and separate retry results. Stable reproduction is optional. A clean
+retry does not prove a fix.
+
+## Report quality gate
+Add a separate report-quality item to the Definition of Done for manually created tasks.
+For report intake the item is drafted automatically. Record the review against the snapshot
+before attesting it. A failing product can have an accepted report.
+
+- [ ] A first-time reader can identify scope, verdict, recommendation and material changes.
+- [ ] Counts reconcile. Each required criterion links to matching proof or an explicit gap.
+- [ ] A replacement engineer can understand each defect, retrace the steps, open the
+      relevant evidence and start investigating without contacting the author.
+- [ ] Each blocker names an owner or dispatch route, next action, retest condition and review trigger.
+
+If any check fails, keep the report open. For urgent risk, warn immediately with observed
+facts, unknowns, containment advice and missing proof. A warning never completes handoff.
+
+## Example review
+Reject “99% green, conditionally passed, see logs.” It hides which guarantee remains unknown.
+Prefer “Refund now arrived on time. 99 passed, one blocked. Exit undetermined because duplicate
+delivery is untested. Keep release on hold. Payments will replay the callback when the fixture
+returns. Reassess after the ledger shows exactly one refund.” Link the actual run and ledger
+in the defect detail before signing off.

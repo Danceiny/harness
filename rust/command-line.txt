@@ -8,9 +8,9 @@ ask answer	--from --task -t
 ask board	
 ask followup	--by --note --task -t
 ask list	--json --task -t
-ask reply	
+ask reply	--commit --resolved
 ask reschedule	--by --note --task -t
-ask send	--channel --note --task --to --where -t
+ask send	--assist --channel --note --task --to --where -t
 ask withdraw	--task --why -t
 auth	
 auth approve	--always --note --once --reconsider --shown
@@ -333,6 +333,7 @@ team accept	--root
 team allow	--off
 team announce	--for --text
 team announcements	
+team assist	--member
 team cancel	--force
 team follow	
 team followup	--as
@@ -355,6 +356,7 @@ team transfers
 team transport	
 team unoffer	
 team use	--port
+team wake	--check --daily-limit --task -t
 template	
 testbed	
 testbed act	--param --task -t

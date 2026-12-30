@@ -109,11 +109,12 @@ The same in every agent tool that can pass the session id on, seen in live sessi
 
 ### Where the product makes a worktree, and when it leases it
 
-Counted from `rust/src` on 2026-12-28, outside test modules. Every scratch worktree harness itself makes is leased;
+Counted from `rust/src`, outside test modules. Every scratch worktree harness itself makes is leased;
 two of them take the lease after the worktree exists, so a crash in between leaves a tree in no book.
 
 | Site | What it makes | The lease |
 |---|---|---|
+| [team/update.rs](../../rust/src/team/update.rs) | a detached worktree for checking a teammate's repair | taken **before** the add, released after the private tree is gone |
 | [correct.rs](../../rust/src/correct.rs) | a scratch tree for a correction | taken **before** the add, released if the add fails |
 | [rsi.rs](../../rust/src/rsi.rs) (`rsi rollback`) | a detached scratch tree | taken **before** the add |
 | [rsi_seeds.rs](../../rust/src/rsi_seeds.rs) (`export_tree`) | a detached scratch tree | taken **before** the add, released if the add fails |

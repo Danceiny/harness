@@ -1,5 +1,7 @@
 //! A signed answer to a local blocked task can schedule one bounded Desktop recheck.
 //! Receipt handling never runs an agent. Only the listener drains this private queue.
+#[path = "update.rs"]
+mod update;
 use super::*;
 use crate::{paths, snapshot};
 use std::collections::BTreeSet;
@@ -23,6 +25,12 @@ struct Event {
     from: String,
     sign: String,
     revision: String,
+    #[serde(default)]
+    project: String,
+    #[serde(default)]
+    commit: String,
+    #[serde(default)]
+    verification: String,
     reply: String,
     at: i64,
     status: String,
@@ -42,6 +50,70 @@ impl Event {
     fn pending(&self) -> bool {
         matches!(self.status.as_str(), "queued" | "held")
     }
+    // A verified answer can arrive after the request was sent but before
+    // task block --ask. Pin the revision only once the exact local block exists.
+    fn ready(&mut self) -> bool {
+        let Ok(task) = tasks::load(&self.task) else {
+            self.update("skipped", "Original task unavailable");
+            return false;
+        };
+        if self.revision.is_empty() {
+            if task.state == "blocked" && task.blocked.as_ref().is_some_and(|b| b.ask == self.ask) {
+                self.revision = revision(&task);
+            } else if matches!(task.state.as_str(), "done" | "integrated" | "cancelled") {
+                self.update("skipped", "Original task closed");
+                return false;
+            } else {
+                self.update("held", "Waiting for the original question to be bound");
+                return false;
+            }
+        }
+        if self.revision != revision(&task) {
+            self.update("skipped", "Original task changed");
+            return false;
+        }
+        if !self.project.is_empty() {
+            let project = paths::Project::new(Path::new(&task.root));
+            if crate::governance::scheduler_paused().unwrap_or(true)
+                || crate::governance::admit(&task.id).is_err()
+                || task.hold.is_some()
+                || asks::open(&task.id).map_or(true, |open| open.iter().any(|a| a.id != self.ask))
+                || tasks::all_tasks()
+                    .map_or(true, |all| !tasks::waiting_for(&task, &all).is_empty())
+                || crate::auth::unanswered(Some(&project))
+                    .map_or(true, |pending| pending.iter().any(|r| r["task"] == task.id))
+            {
+                self.update(
+                    "held",
+                    "Waiting for another dependency, approval or scheduler",
+                );
+                return false;
+            }
+            if !crate::route::resolve("coder")
+                .is_ok_and(|t| crate::route::runner_available(&t.agent))
+            {
+                self.update("held", "Waiting for the configured coder");
+                return false;
+            }
+            if assist::local_check(&paths::home(), &project).is_err() {
+                self.update(
+                    "held",
+                    "Configure the original checkout's local verification command",
+                );
+                return false;
+            }
+        }
+        true
+    }
+
+    fn waiting_on(&self, ask: &Ask) -> bool {
+        ask.id == self.ask
+            && ask.status == asks::ASKED
+            && ask.sent.as_ref().is_some_and(|sent| {
+                sent.channel == "engineer" && sent.reference == format!("@{}", self.from)
+            })
+    }
+
     fn busy(&self) -> bool {
         tasks::load(&self.task).is_ok_and(|task| {
             task.state == "blocked"
@@ -73,6 +145,8 @@ impl Queue {
                 e.update("held", "Paused by user");
             } else if self.used >= self.daily_limit {
                 e.update("held", "Daily run budget reached");
+            } else if !e.ready() {
+                continue;
             } else if e.busy() {
                 e.update("held", "Another task is active in this checkout");
             } else {
@@ -90,7 +164,8 @@ impl Queue {
             .take(50)
             .map(|e| {
                 json!({"task":e.task,"ask":e.ask,"from":e.from,"at":e.at,
-                "status":e.status,"detail":e.detail,"evidence":e.evidence})
+                "status":e.status,"detail":e.detail,"evidence":e.evidence,
+                "project":e.project,"commit":e.commit,"verification":e.verification})
             })
             .collect();
         json!({"enabled":self.enabled,"daily_limit":self.daily_limit,"used":self.used,
@@ -166,17 +241,23 @@ pub(super) fn withdrawn(home: &Path, task: &str, ask: &str) -> Result<()> {
 
 /// Called only after envelope, identity and outgoing request checks. Never run a task
 /// supplied by another member; the local task must already wait on this exact question.
-pub(super) fn received(home: &Path, id: &str, ask: &str, from: &Member, reply: &str) -> Result<()> {
+pub(super) fn received(
+    home: &Path,
+    id: &str,
+    ask: &str,
+    from: &Member,
+    reply: &str,
+    envelope: &Envelope,
+    project: &str,
+) -> Result<()> {
     if home != paths::home() || !id.starts_with("T-") || reply.trim().is_empty() {
         return Ok(());
     }
     let Ok(task) = tasks::load(id) else {
         return Ok(());
     };
-    if task.id != id
-        || task.state != "blocked"
-        || !task.blocked.as_ref().is_some_and(|b| b.ask == ask)
-    {
+    let linked = task.state == "blocked" && task.blocked.as_ref().is_some_and(|b| b.ask == ask);
+    if task.id != id || (!linked && project.is_empty()) {
         return Ok(());
     }
     edit(&path(home), |q: &mut Queue| {
@@ -190,9 +271,16 @@ pub(super) fn received(home: &Path, id: &str, ask: &str, from: &Member, reply: &
             ask: ask.into(),
             from: from.name.clone(),
             sign: from.sign.clone(),
-            revision: revision(&task),
+            revision: if linked {
+                revision(&task)
+            } else {
+                String::new()
+            },
+            project: project.into(),
+            commit: text_of(&envelope.body, "commit"),
+            verification: String::new(),
             reply: reply.into(),
-            at: now(),
+            at: envelope.at,
             status: "queued".into(),
             detail: String::new(),
             evidence: String::new(),
@@ -242,6 +330,9 @@ fn process(home: &Path) -> Result<()> {
                 "Check interrupted; inspect the original task before retrying",
             );
         }
+        if live_roster(home, &State::load(home)?).is_err() {
+            return Ok(None);
+        }
         Ok(q.events.iter().find(|e| e.status == "queued").cloned())
     })?;
     let Some(mut event) = next else { return Ok(()) };
@@ -262,6 +353,22 @@ fn process(home: &Path) -> Result<()> {
     })
 }
 
+fn reserve(home: &Path, e: &Event) -> Result<bool> {
+    edit(&path(home), |q: &mut Queue| {
+        q.refresh();
+        let Some(record) = q
+            .events
+            .iter_mut()
+            .find(|r| r.ask == e.ask && r.task == e.task && r.status == "queued")
+        else {
+            return Ok(false);
+        };
+        q.used += 1;
+        record.update("running", "Rechecking the original task");
+        Ok(true)
+    })
+}
+
 fn recheck(home: &Path, e: &mut Event) -> Result<()> {
     let task = tasks::load(&e.task)?;
     if revision(&task) != e.revision || member(home, &e.from)?.sign != e.sign {
@@ -273,17 +380,65 @@ fn recheck(home: &Path, e: &mut Event) -> Result<()> {
         return Ok(());
     };
     let who = format!("@{}", e.from);
-    if ask.status != asks::ASKED
-        || !ask
-            .sent
-            .is_some_and(|s| s.channel == "engineer" && s.reference == who)
-    {
+    if !e.waiting_on(&ask) {
         e.update(
             "skipped",
             "Question withdrawn, answered or no longer addressed to this member",
         );
         return Ok(());
     }
+    if !e.project.is_empty() {
+        if !reserve(home, e)? {
+            e.update("held", "Waiting for a run slot");
+            return Ok(());
+        }
+        let root = Path::new(&task.root);
+        let project = paths::require_project(Some(root), true)?;
+        if project.root != root || assist::identity(&project) != e.project {
+            bail!("team: local project no longer matches the requested repair");
+        }
+        let check = assist::local_check(home, &project)?;
+        let _checkout = util::locked(
+            &paths::tasks_dir().join(format!("desktop-{}", paths::checkout(root))),
+            Duration::from_millis(100),
+        )?;
+        let current = || {
+            now() - e.at <= DAY * WAIT_DAYS
+                && !crate::governance::scheduler_paused().unwrap_or(true)
+                && crate::governance::admit(&task.id).is_ok()
+                && load::<Queue>(&path(home)).is_ok_and(|q| {
+                    q.enabled
+                        && !q.paused.contains(&task.id)
+                        && q.events.iter().any(|event| {
+                            event.task == task.id && event.ask == e.ask && event.status == "running"
+                        })
+                })
+                && member(home, &e.from).is_ok_and(|m| m.sign == e.sign)
+                && assist::local_check(home, &project).is_ok_and(|c| c == check)
+                && asks::open(&task.id)
+                    .is_ok_and(|open| matches!(open.as_slice(), [one] if e.waiting_on(one)))
+                && crate::auth::unanswered(Some(&project))
+                    .is_ok_and(|items| !items.iter().any(|r| r["task"] == task.id))
+                && tasks::all_tasks().is_ok_and(|all| tasks::waiting_for(&task, &all).is_empty())
+        };
+        let verified = update::apply(&task, &e.commit, &check, current)?;
+        if !current() {
+            bail!("team: original task paused or changed after verification");
+        }
+        e.verification = verified;
+        edit(&path(home), |q: &mut Queue| {
+            if let Some(r) = q
+                .events
+                .iter_mut()
+                .find(|r| r.task == e.task && r.ask == e.ask)
+            {
+                r.verification.clone_from(&e.verification);
+            }
+            Ok(())
+        })?;
+    }
+    // Record an assisted answer only after local verification. A failed check
+    // must leave the question open and the original task blocked.
     // A peer reply is a fact, never an approval. Use the same human gates, compact
     // work order, checkout lock and evidence receipt as Desktop's manual recheck.
     asks::answer_from(&e.task, &e.ask, &e.reply, &who)?;
@@ -304,20 +459,7 @@ fn recheck(home: &Path, e: &mut Event) -> Result<()> {
         e.update("skipped", "Task changed");
         return Ok(());
     }
-    let start = edit(&path(home), |q: &mut Queue| {
-        q.refresh();
-        let Some(record) = q
-            .events
-            .iter_mut()
-            .find(|r| r.ask == e.ask && r.task == e.task && r.status == "queued")
-        else {
-            return Ok(false);
-        };
-        q.used += 1;
-        record.update("running", "Rechecking the original task");
-        Ok(true)
-    })?;
-    if !start {
+    if e.project.is_empty() && !reserve(home, e)? {
         e.update("skipped", "Check no longer permitted");
         return Ok(());
     }
@@ -331,7 +473,9 @@ fn recheck(home: &Path, e: &mut Event) -> Result<()> {
         .unwrap_or_else(|| state.clone());
     e.update(
         match state.as_str() {
-            "progress" | "changed" | "review" => "checked",
+            "progress" => "checked",
+            "changed" | "review" if e.project.is_empty() => "checked",
+            "changed" | "review" => "review",
             _ => "failed",
         },
         &detail,
@@ -531,6 +675,122 @@ command = ["{}", "{{prompt}}"]
         }
         assert_eq!(case.status()["used"], 1);
         assert_eq!(tasks::load(&case.task.id).unwrap().state, "active");
+    }
+
+    #[test]
+    fn an_assisted_reply_requires_resolution_and_expires_from_its_original_send_time() {
+        let mut case = Case::new();
+        case._scratch
+            .set_more("HARNESS_NOW", &util::iso(util::now()));
+        case.enable();
+        let project = "git:example.test/demo/service";
+        edit(
+            &asks_path(&case.home),
+            |all: &mut BTreeMap<String, SentAsk>| {
+                all.get_mut(&ask_key(&case.task.id, &case.ask.id))
+                    .unwrap()
+                    .project = project.into();
+                Ok(())
+            },
+        )
+        .unwrap();
+        case.reply();
+        case.reply.body["resolved"] = json!(true);
+        case.reply.body["project"] = json!("git:example.test/other/service");
+        case.reply();
+        assert_eq!(case.status()["events"], json!([]));
+        case.reply.at = now() - WAIT_DAYS * DAY;
+        case.reply.body["project"] = json!(project);
+        case.reply();
+        assert_eq!(case.status()["events"][0]["status"], "held");
+        case._scratch.set_more(
+            "HARNESS_NOW",
+            &util::iso(util::now() + chrono::Duration::seconds(1)),
+        );
+        process(&case.home).unwrap();
+        assert_eq!(case.status()["events"][0]["status"], "skipped");
+        assert_eq!(case.status()["used"], 0);
+        assert!(!case.calls.exists());
+    }
+
+    #[test]
+    fn a_failed_local_retry_keeps_the_original_question_open() {
+        let mut case = Case::new();
+        let root = Path::new(&case.task.root);
+        testutil::git(root, &["git", "add", ".harness/project.toml"]);
+        testutil::git(
+            root,
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-qm",
+                "local policy",
+            ],
+        );
+        testutil::git(
+            root,
+            &[
+                "git",
+                "remote",
+                "add",
+                "origin",
+                "https://example.invalid/demo/service.git",
+            ],
+        );
+        let p = paths::Project::new(root);
+        let id = assist::identity(&p);
+        assist::set_check(&case.home, &p, "false").unwrap();
+        case.enable();
+        edit(
+            &asks_path(&case.home),
+            |all: &mut BTreeMap<String, SentAsk>| {
+                all.get_mut(&ask_key(&case.task.id, &case.ask.id))
+                    .unwrap()
+                    .project = id.clone();
+                Ok(())
+            },
+        )
+        .unwrap();
+        case.reply.body["resolved"] = json!(true);
+        case.reply.body["project"] = json!(id);
+        case.reply();
+        process(&case.home).unwrap();
+        let status = case.status();
+        let event = &status["events"][0];
+        assert_eq!(event["status"], "failed", "{status}");
+        assert!(
+            text_of(event, "detail").contains("local verification failed"),
+            "{status}"
+        );
+        assert_eq!(asks::open(&case.task.id).unwrap()[0].id, case.ask.id);
+        assert_eq!(tasks::load(&case.task.id).unwrap(), case.task);
+        assert!(!case.calls.exists());
+    }
+
+    #[test]
+    fn a_mailbox_write_failure_does_not_acknowledge_or_duplicate_the_resolution() {
+        let case = Case::new();
+        case.enable();
+        let path = path(&case.home);
+        let backup = path.with_extension("saved");
+        fs::rename(&path, &backup).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(take_reply(&case.home, &case.from, &case.reply).is_err());
+        fs::remove_dir(&path).unwrap();
+        fs::rename(&backup, &path).unwrap();
+        case.reply();
+        let rows = util::read_jsonl(&asks::peer_file(&case.home));
+        assert_eq!(
+            rows.iter()
+                .filter(|r| r["delivery"] == case.reply.id)
+                .count(),
+            1
+        );
+        assert_eq!(case.status()["events"].as_array().unwrap().len(), 1);
     }
 
     #[test]

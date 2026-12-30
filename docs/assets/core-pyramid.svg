@@ -1,0 +1,211 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 180 80" shape-rendering="crispEdges" role="img">
+  <title>One incident, two readers. The decision leads, followed by the reason and reproducible steps.</title>
+  <style>
+    text { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: bold; text-anchor: middle; }
+    @media (prefers-reduced-motion: reduce) { .pyramid-live { display: none; } .pyramid-poster { display: inline; } }
+  </style>
+  <defs>
+    <g id="pyramid-scout">
+      <g transform="translate(-6 -15)">
+        <path fill="#21203e" d="M5 0h3v1h-3ZM4 1h1v1h-1ZM8 1h1v1h-1ZM3 2h1v1h-1ZM9 2h1v1h-1ZM2 3h1v1h-1ZM10 3h1v1h-1ZM1 4h1v1h-1ZM10 4h1v1h-1ZM1 5h1v1h-1ZM11 5h1v1h-1ZM0 6h12v1h-12ZM1 7h1v1h-1ZM7 7h1v1h-1ZM10 7h1v1h-1ZM1 8h1v1h-1ZM7 8h1v1h-1ZM10 8h1v1h-1ZM2 9h2v1h-2ZM9 9h2v1h-2ZM1 10h1v1h-1ZM3 10h2v1h-2ZM9 10h2v1h-2ZM1 11h1v1h-1ZM4 11h1v1h-1ZM9 11h1v1h-1ZM11 11h1v1h-1ZM1 12h1v1h-1ZM4 12h1v1h-1ZM9 12h2v1h-2ZM2 13h8v1h-8ZM3 14h2v1h-2ZM8 14h2v1h-2Z"/>
+        <path fill="#ffce55" d="M5 1h3v1h-3ZM7 10h2v1h-2Z"/>
+        <path fill="#f97545" d="M4 2h5v1h-5ZM3 3h1v1h-1ZM6 3h4v1h-4ZM2 4h1v1h-1ZM4 4h6v1h-6ZM2 5h9v1h-9ZM4 9h5v1h-5ZM5 10h2v1h-2ZM5 11h4v1h-4ZM5 12h4v1h-4Z"/>
+        <path fill="#fff5d6" d="M4 3h2v1h-2ZM3 4h1v1h-1ZM2 7h3v1h-3ZM2 8h3v1h-3Z"/>
+        <path fill="#ffb079" d="M5 7h2v1h-2ZM8 7h2v1h-2ZM5 8h2v1h-2ZM8 8h2v1h-2ZM10 11h1v1h-1Z"/>
+        <path fill="#96605e" d="M2 10h1v1h-1ZM2 11h2v1h-2ZM2 12h2v1h-2Z"/>
+      </g>
+    </g>
+    <g id="pyramid-maker">
+      <g transform="translate(-6 -15)">
+        <path fill="#21203e" d="M5 0h3v1h-3ZM4 1h1v1h-1ZM8 1h1v1h-1ZM3 2h1v1h-1ZM9 2h1v1h-1ZM2 3h1v1h-1ZM10 3h1v1h-1ZM1 4h1v1h-1ZM10 4h1v1h-1ZM1 5h1v1h-1ZM11 5h1v1h-1ZM0 6h12v1h-12ZM1 7h1v1h-1ZM7 7h1v1h-1ZM10 7h1v1h-1ZM1 8h1v1h-1ZM7 8h1v1h-1ZM10 8h1v1h-1ZM2 9h2v1h-2ZM9 9h2v1h-2ZM1 10h1v1h-1ZM3 10h2v1h-2ZM9 10h2v1h-2ZM1 11h1v1h-1ZM4 11h1v1h-1ZM9 11h1v1h-1ZM11 11h1v1h-1ZM1 12h1v1h-1ZM4 12h1v1h-1ZM9 12h2v1h-2ZM2 13h8v1h-8ZM3 14h2v1h-2ZM8 14h2v1h-2Z"/>
+        <path fill="#ffce55" d="M5 1h3v1h-3ZM7 10h2v1h-2Z"/>
+        <path fill="#12b9ab" d="M4 2h5v1h-5ZM3 3h1v1h-1ZM6 3h4v1h-4ZM2 4h1v1h-1ZM4 4h6v1h-6ZM2 5h9v1h-9ZM4 9h5v1h-5ZM5 10h2v1h-2ZM5 11h4v1h-4ZM5 12h4v1h-4Z"/>
+        <path fill="#fff5d6" d="M4 3h2v1h-2ZM3 4h1v1h-1ZM2 7h3v1h-3ZM2 8h3v1h-3Z"/>
+        <path fill="#ffb079" d="M5 7h2v1h-2ZM8 7h2v1h-2ZM5 8h2v1h-2ZM8 8h2v1h-2ZM10 11h1v1h-1Z"/>
+        <path fill="#96605e" d="M2 10h1v1h-1ZM2 11h2v1h-2ZM2 12h2v1h-2Z"/>
+      </g>
+    </g>
+  </defs>
+  <!-- The reading room -->
+  <path fill="#594391" d="M0 0h180v4h-180Z"/>
+  <path fill="#624890" d="M0 4h180v4h-180Z"/>
+  <path fill="#6a4d90" d="M0 8h180v4h-180Z"/>
+  <path fill="#73528f" d="M0 12h180v4h-180Z"/>
+  <path fill="#7c578f" d="M0 16h180v4h-180Z"/>
+  <path fill="#855b8e" d="M0 20h180v4h-180Z"/>
+  <path fill="#8d608e" d="M0 24h180v4h-180Z"/>
+  <path fill="#96658d" d="M0 28h180v4h-180Z"/>
+  <path fill="#9f6a8c" d="M0 32h180v4h-180Z"/>
+  <path fill="#a86f8c" d="M0 36h180v4h-180Z"/>
+  <path fill="#b0748b" d="M0 40h180v4h-180Z"/>
+  <path fill="#b9798b" d="M0 44h180v4h-180Z"/>
+  <path fill="#c27e8a" d="M0 48h180v4h-180Z"/>
+  <path fill="#cb8389" d="M0 52h180v4h-180Z"/>
+  <path fill="#d38889" d="M0 56h180v4h-180Z"/>
+  <path fill="#dc8c88" d="M0 60h180v4h-180Z"/>
+  <path fill="#e59188" d="M0 64h180v4h-180Z"/>
+  <path fill="#ee9687" d="M0 68h180v4h-180Z"/>
+  <path fill="#f69b87" d="M0 72h180v4h-180Z"/>
+  <path fill="#ffa086" d="M0 76h180v4h-180Z"/>
+  <path fill="#fffef6" d="M24 10h6v1h-6ZM22 11h10v1h-10ZM20 12h14v1h-14ZM19 13h16v1h-16ZM19 14h16v1h-16ZM18 15h18v1h-18ZM17 16h20v1h-20ZM17 17h20v1h-20ZM17 18h20v1h-20ZM17 19h20v1h-20ZM17 20h20v1h-20ZM17 21h20v1h-20ZM17 22h20v1h-20ZM17 23h20v1h-20ZM17 24h20v1h-20ZM18 25h18v1h-18ZM19 26h16v1h-16ZM19 27h16v1h-16ZM20 28h14v1h-14ZM22 29h10v1h-10ZM24 30h6v1h-6Z"/>
+  <path fill="#fff5d6" d="M68 3h1v1h-1ZM131 30h1v1h-1ZM94 26h1v1h-1ZM8 8h1v1h-1ZM40 26h1v1h-1ZM46 22h1v1h-1ZM112 40h1v1h-1ZM0 2h1v1h-1ZM139 24h1v1h-1ZM112 0h1v1h-1ZM60 4h1v1h-1ZM40 10h1v1h-1ZM123 14h1v1h-1ZM160 17h1v1h-1ZM125 31h1v1h-1ZM106 7h1v1h-1ZM8 39h1v1h-1ZM96 5h1v1h-1ZM147 25h1v1h-1ZM171 23h1v1h-1ZM139 8h1v1h-1ZM36 25h1v1h-1ZM133 33h1v1h-1ZM45 17h1v1h-1ZM23 20h1v1h-1ZM47 27h1v1h-1ZM144 27h1v1h-1ZM153 1h1v1h-1ZM51 0h1v1h-1ZM52 33h1v1h-1ZM123 29h1v1h-1ZM34 10h1v1h-1ZM31 11h1v1h-1ZM22 8h1v1h-1ZM161 38h1v1h-1ZM55 19h1v1h-1ZM51 35h1v1h-1ZM145 27h1v1h-1ZM18 35h1v1h-1ZM43 13h1v1h-1Z"/>
+  <path fill="#bc739c" d="M30 23h23v2h-23ZM35 21h11v2h-11ZM26 26h7v1h-7ZM51 33h19v2h-19ZM56 31h9v2h-9ZM47 36h6v1h-6ZM107 26h12v2h-12ZM112 24h6v2h-6ZM103 29h4v1h-4ZM53 23h20v2h-20ZM58 21h10v2h-10ZM49 26h6v1h-6ZM164 31h24v2h-24ZM169 29h12v2h-12ZM160 34h8v1h-8ZM91 23h24v2h-24ZM96 21h12v2h-12ZM87 26h8v1h-8ZM163 13h11v2h-11ZM168 11h5v2h-5ZM159 16h3v1h-3ZM163 28h23v2h-23ZM168 26h11v2h-11ZM159 31h7v1h-7ZM29 8h21v2h-21ZM34 6h10v2h-10ZM25 11h7v1h-7Z"/>
+  <path fill="#6f487c" d="M0 51h5v80h-5ZM5 56h5v80h-5ZM10 42h5v80h-5ZM15 47h5v80h-5ZM20 46h5v80h-5ZM25 43h5v80h-5ZM30 48h5v80h-5ZM35 42h5v80h-5ZM40 44h5v80h-5ZM45 50h5v80h-5ZM50 56h5v80h-5ZM55 44h5v80h-5ZM60 43h5v80h-5ZM65 53h5v80h-5ZM70 53h5v80h-5ZM75 51h5v80h-5ZM80 48h5v80h-5ZM85 50h5v80h-5ZM90 55h5v80h-5ZM95 52h5v80h-5ZM100 42h5v80h-5ZM105 44h5v80h-5ZM110 46h5v80h-5ZM115 49h5v80h-5ZM120 42h5v80h-5ZM125 44h5v80h-5ZM130 50h5v80h-5ZM135 44h5v80h-5ZM140 54h5v80h-5ZM145 44h5v80h-5ZM150 44h5v80h-5ZM155 43h5v80h-5ZM160 53h5v80h-5ZM165 53h5v80h-5ZM170 45h5v80h-5ZM175 47h5v80h-5Z"/>
+  <path fill="#ffce55" d="M1 53h2v2h-2ZM11 44h2v2h-2ZM16 49h2v2h-2ZM36 44h2v2h-2ZM51 58h2v2h-2ZM66 55h2v2h-2ZM71 55h2v2h-2ZM76 53h2v2h-2ZM81 50h2v2h-2ZM86 52h2v2h-2ZM91 57h2v2h-2ZM106 46h2v2h-2ZM111 48h2v2h-2ZM116 51h2v2h-2ZM126 46h2v2h-2ZM136 46h2v2h-2ZM146 46h2v2h-2ZM151 46h2v2h-2ZM161 55h2v2h-2ZM166 55h2v2h-2ZM171 47h2v2h-2ZM176 49h2v2h-2Z"/>
+  <path fill="#483563" d="M0 62h5v80h-5ZM5 56h5v80h-5ZM10 60h5v80h-5ZM15 60h5v80h-5ZM20 58h5v80h-5ZM25 57h5v80h-5ZM30 60h5v80h-5ZM35 50h5v80h-5ZM40 59h5v80h-5ZM45 63h5v80h-5ZM50 59h5v80h-5ZM55 61h5v80h-5ZM60 57h5v80h-5ZM65 54h5v80h-5ZM70 60h5v80h-5ZM75 51h5v80h-5ZM80 58h5v80h-5ZM85 50h5v80h-5ZM90 64h5v80h-5ZM95 61h5v80h-5ZM100 51h5v80h-5ZM105 57h5v80h-5ZM110 57h5v80h-5ZM115 53h5v80h-5ZM120 64h5v80h-5ZM125 51h5v80h-5ZM130 61h5v80h-5ZM135 61h5v80h-5ZM140 54h5v80h-5ZM145 64h5v80h-5ZM150 64h5v80h-5ZM155 59h5v80h-5ZM160 64h5v80h-5ZM165 50h5v80h-5ZM170 54h5v80h-5ZM175 62h5v80h-5Z"/>
+  <path fill="#ffce55" d="M1 64h2v2h-2ZM6 58h2v2h-2ZM21 60h2v2h-2ZM26 59h2v2h-2ZM46 65h2v2h-2ZM51 61h2v2h-2ZM56 63h2v2h-2ZM71 62h2v2h-2ZM76 53h2v2h-2ZM96 63h2v2h-2ZM106 59h2v2h-2ZM116 55h2v2h-2ZM121 66h2v2h-2ZM126 53h2v2h-2ZM131 63h2v2h-2ZM136 63h2v2h-2ZM141 56h2v2h-2ZM146 66h2v2h-2ZM151 66h2v2h-2ZM161 66h2v2h-2ZM171 56h2v2h-2Z"/>
+  <path fill="#21203e" d="M0 68h180v12h-180Z"/>
+  <path fill="#db9263" d="M0 69h180v3h-180Z"/>
+  <path fill="#97525c" d="M0 73h180v1h-180Z"/>
+  <path fill="#523853" d="M-4 76h10v4h-10ZM7 76h10v4h-10ZM18 76h10v4h-10ZM29 76h10v4h-10ZM40 76h10v4h-10ZM51 76h10v4h-10ZM62 76h10v4h-10ZM73 76h10v4h-10ZM84 76h10v4h-10ZM95 76h10v4h-10ZM106 76h10v4h-10ZM117 76h10v4h-10ZM128 76h10v4h-10ZM139 76h10v4h-10ZM150 76h10v4h-10ZM161 76h10v4h-10ZM172 76h10v4h-10Z"/>
+  <g transform="translate(12 51)">
+    <path fill="#21203e" d="M-10 0h20v29h-20Z"/>
+    <path fill="#955570" d="M-9 0h14v29h-14Z"/>
+    <path fill="#ffb459" d="M-9 0h3v29h-3Z"/>
+    <path fill="#21203e" d="M-12 0h24v5h-24Z"/>
+    <path fill="#ce776a" d="M-11 0h22v3h-22Z"/>
+    <path fill="#ce776a" d="M-11 -3h4v4h-4Z"/>
+    <path fill="#ce776a" d="M-5 -3h4v4h-4Z"/>
+    <path fill="#ce776a" d="M1 -3h4v4h-4Z"/>
+    <path fill="#ce776a" d="M7 -3h4v4h-4Z"/>
+    <path fill="#21203e" d="M-4 8h6v8h-6Z"/>
+    <path fill="#ffce55" d="M-3 9h3v5h-3Z"/>
+    <path fill="#88516d" d="M4 14h4v2h-4Z"/>
+    <path fill="#21203e" d="M-4 20h6v8h-6Z"/>
+    <path fill="#ffce55" d="M-3 21h3v5h-3Z"/>
+    <path fill="#88516d" d="M4 26h4v2h-4Z"/>
+  </g>
+  <g transform="translate(168 51)">
+    <path fill="#21203e" d="M-10 0h20v29h-20Z"/>
+    <path fill="#955570" d="M-9 0h14v29h-14Z"/>
+    <path fill="#ffb459" d="M-9 0h3v29h-3Z"/>
+    <path fill="#21203e" d="M-12 0h24v5h-24Z"/>
+    <path fill="#ce776a" d="M-11 0h22v3h-22Z"/>
+    <path fill="#ce776a" d="M-11 -3h4v4h-4Z"/>
+    <path fill="#ce776a" d="M-5 -3h4v4h-4Z"/>
+    <path fill="#ce776a" d="M1 -3h4v4h-4Z"/>
+    <path fill="#ce776a" d="M7 -3h4v4h-4Z"/>
+    <path fill="#21203e" d="M-4 8h6v8h-6Z"/>
+    <path fill="#ffce55" d="M-3 9h3v5h-3Z"/>
+    <path fill="#88516d" d="M4 14h4v2h-4Z"/>
+    <path fill="#21203e" d="M-4 20h6v8h-6Z"/>
+    <path fill="#ffce55" d="M-3 21h3v5h-3Z"/>
+    <path fill="#88516d" d="M4 26h4v2h-4Z"/>
+  </g>
+  <g class="pyramid-live">
+    <!-- One record, two readers -->
+    <g transform="translate(12 51)">
+      <use xlink:href="#pyramid-scout" x="0" y="0"/>
+    </g>
+    <g transform="translate(168 51)">
+      <g transform="scale(-1 1)">
+        <use xlink:href="#pyramid-maker" x="0" y="0"/>
+      </g>
+    </g>
+    <g opacity="1">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.24;0.25;0.551;0.561;1" repeatCount="indefinite"/>
+      <path fill="#21203e" d="M1 55h25v11h-25Z"/>
+      <text x="13" y="63" fill="#ffce55" font-size="7">LEAD</text>
+    </g>
+    <g opacity="1">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.565;0.575;0.942;0.952;1" repeatCount="indefinite"/>
+      <path fill="#21203e" d="M154 55h25v11h-25Z"/>
+      <text x="167" y="63" fill="#64efd0" font-size="7">DEV</text>
+    </g>
+    <g>
+      <animate attributeName="opacity" dur="12s" values="1;1;0;0;1;1;0;0;1" keyTimes="0;0.084;0.138;0.161;0.231;0.925;0.955;0.969;1" repeatCount="indefinite"/>
+      <g transform="translate(0 0)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="0 40;0 40;0 36;0 5;0 0;0 0;0 -3;0 40;0 40" keyTimes="0;0.084;0.134;0.161;0.227;0.925;0.95;0.965;1" repeatCount="indefinite"/>
+        <path fill="#21203e" d="M66 9h50v17h-50Z"/>
+        <path fill="#21203e" d="M65 7h50v17h-50Z"/>
+        <path fill="#c33649" d="M66 8h48v15h-48Z"/>
+        <path fill="#fffef6" d="M67 8h46v1h-46Z"/>
+        <text x="90" y="19" fill="#fffef6" font-size="8">HOLD</text>
+      </g>
+    </g>
+    <path fill="#21203e" d="M49 29h84v17h-84Z"/>
+    <path fill="#21203e" d="M48 27h84v17h-84Z"/>
+    <path fill="#3451ae" d="M49 28h82v15h-82Z"/>
+    <path fill="#fffef6" d="M50 28h80v1h-80Z"/>
+    <text x="90" y="39" fill="#fffef6" font-size="8">2 CHARGES</text>
+    <g>
+      <animate attributeName="opacity" dur="12s" values="1;1;0;0;1;1;0;0;1" keyTimes="0;0.084;0.138;0.161;0.231;0.925;0.955;0.969;1" repeatCount="indefinite"/>
+      <g transform="translate(0 0)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="0 -40;0 -40;0 -44;0 5;0 0;0 0;0 -3;0 -40;0 -40" keyTimes="0;0.084;0.134;0.161;0.227;0.925;0.95;0.965;1" repeatCount="indefinite"/>
+        <path fill="#21203e" d="M31 49h120v17h-120Z"/>
+        <path fill="#21203e" d="M30 47h120v17h-120Z"/>
+        <path fill="#137158" d="M31 48h118v15h-118Z"/>
+        <path fill="#fffef6" d="M32 48h116v1h-116Z"/>
+        <text x="90" y="59" fill="#fffef6" font-size="8">PAY   &gt;   RETRY</text>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.262;0.272;0.55;0.56;1" repeatCount="indefinite"/>
+      <path fill="#ffce55" d="M23 12h36v1h-36Z"/>
+      <path fill="#ffce55" d="M23 12h1v20h-1Z"/>
+      <path fill="#ffce55" d="M59 10h2v5h-2ZM61 11h2v3h-2Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.574;0.584;0.938;0.948;1" repeatCount="indefinite"/>
+      <path fill="#64efd0" d="M150 53h9v2h-9Z"/>
+      <path fill="#64efd0" d="M158 47h2v8h-2Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.311;0.321;0.381;0.391;1" repeatCount="indefinite"/>
+      <g transform="translate(116 3)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="115 8;115 8;116 3;116 3" keyTimes="0;0.311;0.391;1" repeatCount="indefinite"/>
+        <path fill="#fffef6" d="M-3 0h7v1h-7ZM0 -3h1v7h-1ZM-1 -1h3v3h-3Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.625;0.635;0.695;0.705;1" repeatCount="indefinite"/>
+      <g transform="translate(131 51)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="131 51;131 51;132 46;132 46" keyTimes="0;0.625;0.705;1" repeatCount="indefinite"/>
+        <path fill="#fffef6" d="M-3 0h7v1h-7ZM0 -3h1v7h-1ZM-1 -1h3v3h-3Z"/>
+      </g>
+    </g>
+  </g>
+  <g class="pyramid-poster" display="none">
+    <g>
+      <g transform="translate(12 51)">
+        <use xlink:href="#pyramid-scout" x="0" y="0"/>
+      </g>
+      <g transform="translate(168 51)">
+        <g transform="scale(-1 1)">
+          <use xlink:href="#pyramid-maker" x="0" y="0"/>
+        </g>
+      </g>
+      <g opacity="1">
+        <path fill="#21203e" d="M1 55h25v11h-25Z"/>
+        <text x="13" y="63" fill="#ffce55" font-size="7">LEAD</text>
+      </g>
+      <g opacity="1">
+        <path fill="#21203e" d="M154 55h25v11h-25Z"/>
+        <text x="167" y="63" fill="#64efd0" font-size="7">DEV</text>
+      </g>
+      <g>
+        <g transform="translate(0 0)">
+          <path fill="#21203e" d="M66 9h50v17h-50Z"/>
+          <path fill="#21203e" d="M65 7h50v17h-50Z"/>
+          <path fill="#c33649" d="M66 8h48v15h-48Z"/>
+          <path fill="#fffef6" d="M67 8h46v1h-46Z"/>
+          <text x="90" y="19" fill="#fffef6" font-size="8">HOLD</text>
+        </g>
+      </g>
+      <path fill="#21203e" d="M49 29h84v17h-84Z"/>
+      <path fill="#21203e" d="M48 27h84v17h-84Z"/>
+      <path fill="#3451ae" d="M49 28h82v15h-82Z"/>
+      <path fill="#fffef6" d="M50 28h80v1h-80Z"/>
+      <text x="90" y="39" fill="#fffef6" font-size="8">2 CHARGES</text>
+      <g>
+        <g transform="translate(0 0)">
+          <path fill="#21203e" d="M31 49h120v17h-120Z"/>
+          <path fill="#21203e" d="M30 47h120v17h-120Z"/>
+          <path fill="#137158" d="M31 48h118v15h-118Z"/>
+          <path fill="#fffef6" d="M32 48h116v1h-116Z"/>
+          <text x="90" y="59" fill="#fffef6" font-size="8">PAY   &gt;   RETRY</text>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

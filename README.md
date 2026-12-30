@@ -2,37 +2,50 @@
 
 [简体中文](README.zh-CN.md)
 
-**Your coding agent says it is done. Is it?**
+**Models change. Your engineer grows.**
 
-harness does not let the agent stop until the check passes, holds what cannot be undone until you decide, and keeps the proof. Enforced in Claude Code and Codex; [other agents](#works-with) get less.
-
-![The agent says paying works. harness refuses to let it stop: two taps charge twice. The agent fixes it and the check passes. Then it wants to drop a production table; harness holds the command, the human denies it on a phone, and the task closes.](docs/assets/demo.png)
-
-*The agent is scripted. harness's answers are real, shortened to fit ([how it was made](scripts/demo/record.py)). The phone app is a preview.*
+Harness gives your team an AI engineer who stays with you across tools and sessions. Inspired by ByteStyle, the engineer leads with the conclusion, challenges assumptions in review and earns trust through a growing record of work.
 
 ## Core ideas
 
 <table>
   <tr>
     <td width="33%" valign="top">
-      <a href="docs/concepts.md#definition-of-done"><img src="docs/assets/core-check.svg" width="100%" alt="A failing check passes after a fix"><br>
-      <b>01 · Test the outcome</b></a><br>
-      Two taps should charge once. If the test finds a second charge, the agent has to keep working.
+      <a href="docs/principles.md"><img src="docs/assets/core-bytestyle.svg" width="100%" alt="Two engineers compare A and B and keep the case that exposed the difference as a regression test."><br>
+      <b>01 · Executable ByteStyle</b></a><br>
+      Invite competing approaches. Test them against real outcomes. Turn lessons into checks, and revisit rules the team keeps waiving.
     </td>
     <td width="33%" valign="top">
-      <a href="docs/authorization.md"><img src="docs/assets/core-approval.svg" width="100%" alt="A command pauses and the user denies it"><br>
-      <b>02 · Keep control</b></a><br>
-      The agent can edit code and run tests on its own. Dropping a production table waits for your approval.
+      <a href="docs/requirements/X1-conclusion-first.md"><img src="docs/assets/core-pyramid.svg" width="100%" alt="A double charge prompts a release hold for the lead and reproduction steps for the engineer."><br>
+      <b>02 · Pyramid Principle</b></a><br>
+      Lead with the conclusion, then the reasons and evidence. From one record, a lead sees the decision and an engineer sees how to reproduce the issue.
     </td>
     <td width="33%" valign="top">
-      <a href="docs/concepts.md#handoff"><img src="docs/assets/core-handoff.svg" width="100%" alt="A file connects two sessions"><br>
-      <b>03 · Resume the task</b></a><br>
-      The next session reads the handoff file to see which tests ran, what passed, and what still needs work.
+      <a href="docs/integrations.md"><img src="docs/assets/core-mean-review.svg" width="100%" alt="A reviewer questions a successful retry. The ledger reveals two charges. After a fix, replay shows one."><br>
+      <b>03 · Mean Review</b></a><br>
+      Challenge assumptions on both sides. Each exchange should uncover a fact and move the work forward. Fix and retest a mistake, or show why the original judgment holds.
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="docs/record.md"><img src="docs/assets/core-engineer.svg" width="100%" alt="Ada keeps her P5 task and P6 module experience across tools. P7 system experience remains open."><br>
+      <b>04 · Persistent Engineer</b></a><br>
+      Switch models without losing the engineer’s track record. Compare past work with the scope of the next level, from a single task to a whole system.
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/question-distillation/pilot.md"><img src="docs/assets/core-distillation.svg" width="100%" alt="A local replay checks whether a question recurs in later decisions before surfacing a hint."><br>
+      <b>05 · Judgment Distillation</b></a><br>
+      Your recurring questions can reveal blind spots. Harness checks earlier patterns against later decisions before suggesting what to look for next time.
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/authorization.md"><img src="docs/assets/core-trust.svg" width="100%" alt="After three approvals, routine mail to Ada can pass. Mail to Bob and a release still need approval."><br>
+      <b>06 · Progressive Trust</b></a><br>
+      Repeated approvals can clear routine messages to one recipient. A new recipient needs a new decision. Red lines always require approval.
     </td>
   </tr>
 </table>
 
-Claude Code and Codex share [memories and lessons](docs/concepts.md#memory-and-lessons) on the same machine. To sync over your local network, [pair your machines](docs/concepts.md#your-own-machines) and run `harness peer serve`.
+Claude Code and Codex share [memories and lessons](docs/concepts.md#memory-and-lessons) on the same machine. To sync over your local network, [pair your machines](docs/concepts.md#your-own-machines) and run `harness peer serve`. Use the [team network](docs/team-network.md) to exchange messages or [ask a downstream team](docs/project-relations.md) to check a specific version in a given environment.
 
 ## Quick start
 
@@ -50,8 +63,11 @@ One static binary for macOS and Linux. Nothing runs in the background unless you
 
 ## The first act
 
-Today the work is a coding task. You give the goal and the boundaries you will not give away. harness turns the rest into a
-contract, evidence bound to a commit, and a handoff the next session can open.
+In Claude Code and Codex, harness checks the acceptance criteria when the agent tries to stop, holds actions that need your approval, and keeps the evidence. [Other tools](#works-with) support fewer checks.
+
+![The agent says paying works. harness refuses to let it stop: two taps charge twice. The agent fixes it and the check passes. Then it wants to drop a production table; harness holds the command, the human denies it on a phone, and the task closes.](docs/assets/demo.png)
+
+*The agent is scripted. harness's answers are real, shortened to fit ([how it was made](scripts/demo/record.py)). The phone app is a preview.*
 
 A customer taps Pay twice. You say one sentence:
 

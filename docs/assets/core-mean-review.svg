@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 180 80" shape-rendering="crispEdges" role="img">
+  <title>A reviewer challenges a successful retry. Two charges become one after a fix and replay.</title>
+  <style>
+    text { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: bold; text-anchor: middle; }
+    @media (prefers-reduced-motion: reduce) { .mean-review-live { display: none; } .mean-review-poster { display: inline; } }
+  </style>
+  <defs>
+    <g id="mean-review-torch">
+      <path fill="#21203e" d="M-3 0h7v3h-7Z"/>
+      <path fill="#ad6260" d="M-1 3h3v6h-3Z"/>
+      <path fill="#c33649" d="M-4 -7h9v7h-9Z"/>
+      <path fill="#f97545" d="M-3 -6h7v6h-7Z"/>
+      <path fill="#ffce55" d="M-2 -5h5v5h-5Z"/>
+      <path fill="#fffef6" d="M-1 -4h3v4h-3Z"/>
+    </g>
+    <g id="mean-review-scout">
+      <g transform="translate(-6 -15)">
+        <path fill="#21203e" d="M5 0h3v1h-3ZM4 1h1v1h-1ZM8 1h1v1h-1ZM3 2h1v1h-1ZM9 2h1v1h-1ZM2 3h1v1h-1ZM10 3h1v1h-1ZM1 4h1v1h-1ZM10 4h1v1h-1ZM1 5h1v1h-1ZM11 5h1v1h-1ZM0 6h12v1h-12ZM1 7h1v1h-1ZM7 7h1v1h-1ZM10 7h1v1h-1ZM1 8h1v1h-1ZM7 8h1v1h-1ZM10 8h1v1h-1ZM2 9h2v1h-2ZM9 9h2v1h-2ZM1 10h1v1h-1ZM3 10h2v1h-2ZM9 10h2v1h-2ZM1 11h1v1h-1ZM4 11h1v1h-1ZM9 11h1v1h-1ZM11 11h1v1h-1ZM1 12h1v1h-1ZM4 12h1v1h-1ZM9 12h2v1h-2ZM2 13h8v1h-8ZM3 14h2v1h-2ZM8 14h2v1h-2Z"/>
+        <path fill="#ffce55" d="M5 1h3v1h-3ZM7 10h2v1h-2Z"/>
+        <path fill="#f97545" d="M4 2h5v1h-5ZM3 3h1v1h-1ZM6 3h4v1h-4ZM2 4h1v1h-1ZM4 4h6v1h-6ZM2 5h9v1h-9ZM4 9h5v1h-5ZM5 10h2v1h-2ZM5 11h4v1h-4ZM5 12h4v1h-4Z"/>
+        <path fill="#fff5d6" d="M4 3h2v1h-2ZM3 4h1v1h-1ZM2 7h3v1h-3ZM2 8h3v1h-3Z"/>
+        <path fill="#ffb079" d="M5 7h2v1h-2ZM8 7h2v1h-2ZM5 8h2v1h-2ZM8 8h2v1h-2ZM10 11h1v1h-1Z"/>
+        <path fill="#96605e" d="M2 10h1v1h-1ZM2 11h2v1h-2ZM2 12h2v1h-2Z"/>
+      </g>
+    </g>
+    <g id="mean-review-maker">
+      <g transform="translate(-6 -15)">
+        <path fill="#21203e" d="M5 0h3v1h-3ZM4 1h1v1h-1ZM8 1h1v1h-1ZM3 2h1v1h-1ZM9 2h1v1h-1ZM2 3h1v1h-1ZM10 3h1v1h-1ZM1 4h1v1h-1ZM10 4h1v1h-1ZM1 5h1v1h-1ZM11 5h1v1h-1ZM0 6h12v1h-12ZM1 7h1v1h-1ZM7 7h1v1h-1ZM10 7h1v1h-1ZM1 8h1v1h-1ZM7 8h1v1h-1ZM10 8h1v1h-1ZM2 9h2v1h-2ZM9 9h2v1h-2ZM1 10h1v1h-1ZM3 10h2v1h-2ZM9 10h2v1h-2ZM1 11h1v1h-1ZM4 11h1v1h-1ZM9 11h1v1h-1ZM11 11h1v1h-1ZM1 12h1v1h-1ZM4 12h1v1h-1ZM9 12h2v1h-2ZM2 13h8v1h-8ZM3 14h2v1h-2ZM8 14h2v1h-2Z"/>
+        <path fill="#ffce55" d="M5 1h3v1h-3ZM7 10h2v1h-2Z"/>
+        <path fill="#12b9ab" d="M4 2h5v1h-5ZM3 3h1v1h-1ZM6 3h4v1h-4ZM2 4h1v1h-1ZM4 4h6v1h-6ZM2 5h9v1h-9ZM4 9h5v1h-5ZM5 10h2v1h-2ZM5 11h4v1h-4ZM5 12h4v1h-4Z"/>
+        <path fill="#fff5d6" d="M4 3h2v1h-2ZM3 4h1v1h-1ZM2 7h3v1h-3ZM2 8h3v1h-3Z"/>
+        <path fill="#ffb079" d="M5 7h2v1h-2ZM8 7h2v1h-2ZM5 8h2v1h-2ZM8 8h2v1h-2ZM10 11h1v1h-1Z"/>
+        <path fill="#96605e" d="M2 10h1v1h-1ZM2 11h2v1h-2ZM2 12h2v1h-2Z"/>
+      </g>
+    </g>
+  </defs>
+  <!-- Ledger desk -->
+  <path fill="#21203e" d="M0 0h180v80h-180Z"/>
+  <path fill="#413553" d="M-9 0h17v7h-17ZM9 0h17v7h-17ZM27 0h17v7h-17ZM45 0h17v7h-17ZM63 0h17v7h-17ZM81 0h17v7h-17ZM99 0h17v7h-17ZM117 0h17v7h-17ZM135 0h17v7h-17ZM153 0h17v7h-17ZM171 0h17v7h-17ZM0 8h17v7h-17ZM18 8h17v7h-17ZM36 8h17v7h-17ZM54 8h17v7h-17ZM72 8h17v7h-17ZM90 8h17v7h-17ZM108 8h17v7h-17ZM126 8h17v7h-17ZM144 8h17v7h-17ZM162 8h17v7h-17ZM180 8h17v7h-17ZM-9 16h17v7h-17ZM9 16h17v7h-17ZM27 16h17v7h-17ZM45 16h17v7h-17ZM63 16h17v7h-17ZM81 16h17v7h-17ZM99 16h17v7h-17ZM117 16h17v7h-17ZM135 16h17v7h-17ZM153 16h17v7h-17ZM171 16h17v7h-17ZM0 24h17v7h-17ZM18 24h17v7h-17ZM36 24h17v7h-17ZM54 24h17v7h-17ZM72 24h17v7h-17ZM90 24h17v7h-17ZM108 24h17v7h-17ZM126 24h17v7h-17ZM144 24h17v7h-17ZM162 24h17v7h-17ZM180 24h17v7h-17ZM-9 32h17v7h-17ZM9 32h17v7h-17ZM27 32h17v7h-17ZM45 32h17v7h-17ZM63 32h17v7h-17ZM81 32h17v7h-17ZM99 32h17v7h-17ZM117 32h17v7h-17ZM135 32h17v7h-17ZM153 32h17v7h-17ZM171 32h17v7h-17ZM0 40h17v7h-17ZM18 40h17v7h-17ZM36 40h17v7h-17ZM54 40h17v7h-17ZM72 40h17v7h-17ZM90 40h17v7h-17ZM108 40h17v7h-17ZM126 40h17v7h-17ZM144 40h17v7h-17ZM162 40h17v7h-17ZM180 40h17v7h-17ZM-9 48h17v7h-17ZM9 48h17v7h-17ZM27 48h17v7h-17ZM45 48h17v7h-17ZM63 48h17v7h-17ZM81 48h17v7h-17ZM99 48h17v7h-17ZM117 48h17v7h-17ZM135 48h17v7h-17ZM153 48h17v7h-17ZM171 48h17v7h-17ZM0 56h17v7h-17ZM18 56h17v7h-17ZM36 56h17v7h-17ZM54 56h17v7h-17ZM72 56h17v7h-17ZM90 56h17v7h-17ZM108 56h17v7h-17ZM126 56h17v7h-17ZM144 56h17v7h-17ZM162 56h17v7h-17ZM180 56h17v7h-17ZM-9 64h17v7h-17ZM9 64h17v7h-17ZM27 64h17v7h-17ZM45 64h17v7h-17ZM63 64h17v7h-17ZM81 64h17v7h-17ZM99 64h17v7h-17ZM117 64h17v7h-17ZM135 64h17v7h-17ZM153 64h17v7h-17ZM171 64h17v7h-17Z"/>
+  <path fill="#574066" d="M-9 0h15v1h-15ZM9 0h15v1h-15ZM27 0h15v1h-15ZM45 0h15v1h-15ZM63 0h15v1h-15ZM81 0h15v1h-15ZM99 0h15v1h-15ZM117 0h15v1h-15ZM135 0h15v1h-15ZM153 0h15v1h-15ZM171 0h15v1h-15ZM0 8h15v1h-15ZM18 8h15v1h-15ZM36 8h15v1h-15ZM54 8h15v1h-15ZM72 8h15v1h-15ZM90 8h15v1h-15ZM108 8h15v1h-15ZM126 8h15v1h-15ZM144 8h15v1h-15ZM162 8h15v1h-15ZM180 8h15v1h-15ZM-9 16h15v1h-15ZM9 16h15v1h-15ZM27 16h15v1h-15ZM45 16h15v1h-15ZM63 16h15v1h-15ZM81 16h15v1h-15ZM99 16h15v1h-15ZM117 16h15v1h-15ZM135 16h15v1h-15ZM153 16h15v1h-15ZM171 16h15v1h-15ZM0 24h15v1h-15ZM18 24h15v1h-15ZM36 24h15v1h-15ZM54 24h15v1h-15ZM72 24h15v1h-15ZM90 24h15v1h-15ZM108 24h15v1h-15ZM126 24h15v1h-15ZM144 24h15v1h-15ZM162 24h15v1h-15ZM180 24h15v1h-15ZM-9 32h15v1h-15ZM9 32h15v1h-15ZM27 32h15v1h-15ZM45 32h15v1h-15ZM63 32h15v1h-15ZM81 32h15v1h-15ZM99 32h15v1h-15ZM117 32h15v1h-15ZM135 32h15v1h-15ZM153 32h15v1h-15ZM171 32h15v1h-15ZM0 40h15v1h-15ZM18 40h15v1h-15ZM36 40h15v1h-15ZM54 40h15v1h-15ZM72 40h15v1h-15ZM90 40h15v1h-15ZM108 40h15v1h-15ZM126 40h15v1h-15ZM144 40h15v1h-15ZM162 40h15v1h-15ZM180 40h15v1h-15ZM-9 48h15v1h-15ZM9 48h15v1h-15ZM27 48h15v1h-15ZM45 48h15v1h-15ZM63 48h15v1h-15ZM81 48h15v1h-15ZM99 48h15v1h-15ZM117 48h15v1h-15ZM135 48h15v1h-15ZM153 48h15v1h-15ZM171 48h15v1h-15ZM0 56h15v1h-15ZM18 56h15v1h-15ZM36 56h15v1h-15ZM54 56h15v1h-15ZM72 56h15v1h-15ZM90 56h15v1h-15ZM108 56h15v1h-15ZM126 56h15v1h-15ZM144 56h15v1h-15ZM162 56h15v1h-15ZM180 56h15v1h-15ZM-9 64h15v1h-15ZM9 64h15v1h-15ZM27 64h15v1h-15ZM45 64h15v1h-15ZM63 64h15v1h-15ZM81 64h15v1h-15ZM99 64h15v1h-15ZM117 64h15v1h-15ZM135 64h15v1h-15ZM153 64h15v1h-15ZM171 64h15v1h-15Z"/>
+  <path fill="#21203e" d="M0 66h180v14h-180Z"/>
+  <path fill="#db9263" d="M0 67h180v3h-180Z"/>
+  <path fill="#97525c" d="M0 71h180v1h-180Z"/>
+  <path fill="#523853" d="M-4 74h10v4h-10ZM7 74h10v4h-10ZM18 74h10v4h-10ZM29 74h10v4h-10ZM40 74h10v4h-10ZM51 74h10v4h-10ZM62 74h10v4h-10ZM73 74h10v4h-10ZM84 74h10v4h-10ZM95 74h10v4h-10ZM106 74h10v4h-10ZM117 74h10v4h-10ZM128 74h10v4h-10ZM139 74h10v4h-10ZM150 74h10v4h-10ZM161 74h10v4h-10ZM172 74h10v4h-10Z"/>
+  <path fill="#21203e" d="M38 8h106v55h-106Z"/>
+  <path fill="#21203e" d="M37 6h106v55h-106Z"/>
+  <path fill="#bd8051" d="M38 7h104v53h-104Z"/>
+  <path fill="#ffce55" d="M38 7h104v2h-104Z"/>
+  <path fill="#fff5d6" d="M40 9h100v49h-100Z"/>
+  <path fill="#21203e" d="M41 10h98v13h-98Z"/>
+  <path fill="#ddd4bd" d="M48 40h84v1h-84Z"/>
+  <path fill="#21203e" d="M0 66h180v14h-180Z"/>
+  <path fill="#db9263" d="M0 67h180v3h-180Z"/>
+  <path fill="#97525c" d="M0 71h180v1h-180Z"/>
+  <path fill="#523853" d="M-4 74h10v4h-10ZM7 74h10v4h-10ZM18 74h10v4h-10ZM29 74h10v4h-10ZM40 74h10v4h-10ZM51 74h10v4h-10ZM62 74h10v4h-10ZM73 74h10v4h-10ZM84 74h10v4h-10ZM95 74h10v4h-10ZM106 74h10v4h-10ZM117 74h10v4h-10ZM128 74h10v4h-10ZM139 74h10v4h-10ZM150 74h10v4h-10ZM161 74h10v4h-10ZM172 74h10v4h-10Z"/>
+  <path fill="#ae5a40" d="M33 61h114v3h-114Z"/>
+  <path fill="#ffce55" d="M32 60h116v2h-116Z"/>
+  <g class="mean-review-live">
+    <!-- Check the ledger behind the success message -->
+    <use xlink:href="#mean-review-torch" x="10" y="21"/>
+    <use xlink:href="#mean-review-torch" x="169" y="21"/>
+    <g transform="translate(20 66)">
+      <use xlink:href="#mean-review-scout" x="0" y="0"/>
+    </g>
+    <g transform="translate(151 66)">
+      <animateTransform attributeName="transform" type="translate" dur="11s" values="165 66;151 66;151 66;165 66" keyTimes="0;0.3;0.7;1" repeatCount="indefinite"/>
+      <g transform="translate(0 0)">
+        <g transform="scale(-1 1)">
+          <use xlink:href="#mean-review-maker" x="0" y="0"/>
+        </g>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="11s" values="1;1;0;0" keyTimes="0;0.245;0.255;1" repeatCount="indefinite"/>
+      <text x="90" y="19" fill="#64efd0" font-size="8">RETRY  OK</text>
+    </g>
+    <g opacity="1">
+      <animate attributeName="opacity" dur="11s" values="0;0;1;1;0;0" keyTimes="0;0.255;0.265;0.527;0.537;1" repeatCount="indefinite"/>
+      <text x="90" y="19" fill="#ffce55" font-size="8">AUDIT</text>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="11s" values="0;0;1;1;0;0" keyTimes="0;0.538;0.548;0.731;0.741;1" repeatCount="indefinite"/>
+      <text x="90" y="19" fill="#fff5d6" font-size="7">FIX + REPLAY</text>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="11s" values="0;0;1;1;0;0" keyTimes="0;0.742;0.752;0.975;0.985;1" repeatCount="indefinite"/>
+      <text x="90" y="19" fill="#64efd0" font-size="8">1 CHARGE</text>
+    </g>
+    <text x="66" y="35" fill="#484766" font-size="8">#17</text>
+    <text x="108" y="35" fill="#21203e" font-size="8">- $20</text>
+    <g opacity="1">
+      <animate attributeName="opacity" dur="11s" values="0;0;1;1;0;0" keyTimes="0;0.244;0.254;0.554;0.564;1" repeatCount="indefinite"/>
+      <text x="66" y="52" fill="#c33649" font-size="8">#17</text>
+      <text x="108" y="52" fill="#c33649" font-size="8">- $20</text>
+      <path fill="#c33649" d="M128 46h2v2h-2ZM128 51h2v2h-2ZM129 47h2v2h-2ZM129 50h2v2h-2ZM130 48h2v2h-2ZM130 49h2v2h-2ZM131 49h2v2h-2ZM131 48h2v2h-2ZM132 50h2v2h-2ZM132 47h2v2h-2ZM133 51h2v2h-2ZM133 46h2v2h-2Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="11s" values="0;0;1;1;0;0" keyTimes="0;0.735;0.745;0.975;0.985;1" repeatCount="indefinite"/>
+      <text x="86" y="52" fill="#484766" font-size="7">RETRY</text>
+      <path fill="#137158" d="M111 49h2v2h-2ZM112 50h2v2h-2ZM113 51h2v2h-2ZM114 50h2v2h-2ZM115 49h2v2h-2ZM116 48h2v2h-2ZM117 47h2v2h-2ZM118 46h2v2h-2Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="11s" values="0;0;1;1;0;0" keyTimes="0;0.08;0.09;0.51;0.52;1" repeatCount="indefinite"/>
+      <g transform="translate(108.09756 44)">
+        <animateTransform attributeName="transform" type="translate" dur="11s" values="144 39;144 39;73 27;72 44;109 44;151 44;151 44" keyTimes="0;0.1;0.2;0.31;0.433;0.505;1" repeatCount="indefinite"/>
+        <path fill="#21203e" d="M3 0h5v1h-5ZM2 1h1v1h-1ZM8 1h1v1h-1ZM1 2h1v1h-1ZM9 2h1v1h-1ZM0 3h1v1h-1ZM10 3h1v1h-1ZM0 4h1v1h-1ZM10 4h1v1h-1ZM0 5h1v1h-1ZM10 5h1v1h-1ZM0 6h1v1h-1ZM10 6h1v1h-1ZM1 7h1v1h-1ZM9 7h1v1h-1ZM2 8h1v1h-1ZM8 8h2v1h-2ZM3 9h5v1h-5ZM9 9h2v1h-2ZM10 10h2v1h-2ZM11 11h2v1h-2Z"/>
+        <path fill="#ffce55" d="M3 1h5v1h-5ZM2 2h1v1h-1ZM8 2h1v1h-1ZM1 3h1v1h-1ZM9 3h1v1h-1ZM1 4h1v1h-1ZM9 4h1v1h-1ZM1 5h1v1h-1ZM9 5h1v1h-1ZM1 6h1v1h-1ZM9 6h1v1h-1ZM2 7h1v1h-1ZM8 7h1v1h-1ZM3 8h5v1h-5Z"/>
+        <path fill="#fff3cc" d="M3 2h5v1h-5ZM2 3h2v1h-2ZM7 3h2v1h-2ZM2 4h1v1h-1ZM8 4h1v1h-1ZM2 5h1v1h-1ZM8 5h1v1h-1ZM2 6h1v1h-1ZM8 6h1v1h-1ZM3 7h5v1h-5Z"/>
+        <path fill="#fffef6" d="M4 3h1v1h-1ZM3 4h1v1h-1Z"/>
+        <path fill="#70cdda" d="M5 3h2v1h-2ZM4 4h4v1h-4ZM3 5h5v1h-5ZM3 6h5v1h-5Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="11s" values="0;0;1;1;0;0" keyTimes="0;0.05;0.06;0.36;0.37;1" repeatCount="indefinite"/>
+      <path fill="#21203e" d="M144 21h16v17h-16Z"/>
+      <path fill="#fffef6" d="M145 22h14v14h-14Z"/>
+      <text x="152" y="33" fill="#c33649" font-size="10">?</text>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="11s" values="0;0;1;1;0;0" keyTimes="0;0.31;0.32;0.54;0.55;1" repeatCount="indefinite"/>
+      <text x="21" y="43" fill="#ffce55" font-size="12">!</text>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="11s" values="0;0;1;1;0;0" keyTimes="0;0.752;0.762;0.822;0.832;1" repeatCount="indefinite"/>
+      <g transform="translate(141 53)">
+        <animateTransform attributeName="transform" type="translate" dur="11s" values="141 53;141 53;142 48;142 48" keyTimes="0;0.752;0.832;1" repeatCount="indefinite"/>
+        <path fill="#fffef6" d="M-3 0h7v1h-7ZM0 -3h1v7h-1ZM-1 -1h3v3h-3Z"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="11s" values="0;0;1;1;0;0" keyTimes="0;0.852;0.862;0.922;0.932;1" repeatCount="indefinite"/>
+      <g transform="translate(132 32)">
+        <animateTransform attributeName="transform" type="translate" dur="11s" values="132 32;132 32;133 27;133 27" keyTimes="0;0.852;0.932;1" repeatCount="indefinite"/>
+        <path fill="#fffef6" d="M-3 0h7v1h-7ZM0 -3h1v7h-1ZM-1 -1h3v3h-3Z"/>
+      </g>
+    </g>
+  </g>
+  <g class="mean-review-poster" display="none">
+    <g>
+      <use xlink:href="#mean-review-torch" x="10" y="21"/>
+      <use xlink:href="#mean-review-torch" x="169" y="21"/>
+      <g transform="translate(20 66)">
+        <use xlink:href="#mean-review-scout" x="0" y="0"/>
+      </g>
+      <g transform="translate(151 66)">
+        <g transform="translate(0 0)">
+          <g transform="scale(-1 1)">
+            <use xlink:href="#mean-review-maker" x="0" y="0"/>
+          </g>
+        </g>
+      </g>
+      <g opacity="1">
+        <text x="90" y="19" fill="#ffce55" font-size="8">AUDIT</text>
+      </g>
+      <text x="66" y="35" fill="#484766" font-size="8">#17</text>
+      <text x="108" y="35" fill="#21203e" font-size="8">- $20</text>
+      <g opacity="1">
+        <text x="66" y="52" fill="#c33649" font-size="8">#17</text>
+        <text x="108" y="52" fill="#c33649" font-size="8">- $20</text>
+        <path fill="#c33649" d="M128 46h2v2h-2ZM128 51h2v2h-2ZM129 47h2v2h-2ZM129 50h2v2h-2ZM130 48h2v2h-2ZM130 49h2v2h-2ZM131 49h2v2h-2ZM131 48h2v2h-2ZM132 50h2v2h-2ZM132 47h2v2h-2ZM133 51h2v2h-2ZM133 46h2v2h-2Z"/>
+      </g>
+    </g>
+  </g>
+</svg>

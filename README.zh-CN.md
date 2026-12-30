@@ -2,37 +2,50 @@
 
 [English](README.md)
 
-**编程 Agent 说做完了。真的吗？**
+**模型会换，工程师会成长。**
 
-检查没通过，harness 就不让 Agent 停下；不能撤销的操作先拦住，等你决定；证据都留着。在 Claude Code 和 Codex 里强制执行，[其他 Agent](#支持的工具)支持程度较低。
-
-![Agent 说付款功能正常。harness 不让它停：连点两次扣了两笔。Agent 改好后检查通过。接着它想删掉一张生产库的表，harness 拦下命令，人在手机上拒绝，任务随后关闭。](docs/assets/demo.zh-CN.png)
-
-*Agent 的言行是脚本。harness 的回答是真实输出，为了放得下做了删减（[制作过程](scripts/demo/record.py)）。手机 app 是预览版。*
+harness 让同一位 AI 工程师跨工具、跨会话为团队工作。它把字节范带进日常协作，汇报时结论先行，评审时敢于质疑。一次次交付，磨炼的是判断力，赢得的是信任。
 
 ## 核心理念
 
 <table>
   <tr>
     <td width="33%" valign="top">
-      <a href="docs/concepts.zh-CN.md#完成标准"><img src="docs/assets/core-check.svg" width="100%" alt="同一项检查从失败到通过"><br>
-      <b>01 · 用检查验收</b></a><br>
-      连点两次付款，只能扣一笔。测试发现重复扣款，Agent 就得继续修。
+      <a href="docs/principles.zh-CN.md"><img src="docs/assets/core-bytestyle.svg" width="100%" alt="两位工程师比较方案 A 和 B，把暴露差异的反例加入回归检查。"><br>
+      <b>01 · 可执行的字节范</b></a><br>
+      让不同角色各提方案，拿一手数据做选择。把教训写进检查，也定期复盘那些一再被豁免的规则。
     </td>
     <td width="33%" valign="top">
-      <a href="docs/authorization.zh-CN.md"><img src="docs/assets/core-approval.svg" width="100%" alt="命令暂停，用户拒绝执行"><br>
-      <b>02 · 由你决定放行</b></a><br>
-      Agent 可以直接改代码、跑测试。要删生产库的表，得先等你批准。
+      <a href="docs/requirements/X1-conclusion-first.zh-CN.md"><img src="docs/assets/core-pyramid.svg" width="100%" alt="同一次重复扣款，负责人看到暂缓发布的建议，工程师看到触发问题的操作。"><br>
+      <b>02 · 金字塔表达</b></a><br>
+      先说结论，再讲理由，证据随时可查。同一份记录，负责人先看要做的决定，工程师先看怎么复现。
     </td>
     <td width="33%" valign="top">
-      <a href="docs/concepts.zh-CN.md#交接"><img src="docs/assets/core-handoff.svg" width="100%" alt="两次会话通过文件交接"><br>
-      <b>03 · 换会话接着做</b></a><br>
-      下一场会话能从交接文件里看到哪些测试跑过、结果如何、还差什么。
+      <a href="docs/integrations.zh-CN.md"><img src="docs/assets/core-mean-review.svg" width="100%" alt="重试成功后，评审者追问是否只扣了一笔。核账发现两笔，修复后重放只扣一笔。"><br>
+      <b>03 · 大 mean 人</b></a><br>
+      敢反问，也经得起反问。每次交锋都该多弄清一个事实，多往前走一步。错了就修正、复验，站得住就讲清依据。
+    </td>
+  </tr>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="docs/record.zh-CN.md"><img src="docs/assets/core-engineer.svg" width="100%" alt="Ada 换了工具，P5 任务和 P6 模块经历仍在。P7 系统层面的经验还有待积累。"><br>
+      <b>04 · 永久工程师</b></a><br>
+      从交付一项任务到负责整个系统，换模型也能保留成长记录。对照目标职级，能看见还缺哪些经历。
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/question-distillation/pilot.zh-CN.md"><img src="docs/assets/core-distillation.svg" width="100%" alt="本地回放后续决策，反复出现的追问被提炼成下次开工的提示。"><br>
+      <b>05 · 判断力蒸馏</b></a><br>
+      你反复追问的，往往是工程师容易漏掉的。用后来的决策检验早先的疑问，反复出现的主题才会成为开工提醒。
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/authorization.zh-CN.md"><img src="docs/assets/core-trust.svg" width="100%" alt="发给 Ada 的消息连续三次获批后可自动放行。换成 Bob 或要发布时仍需请示。"><br>
+      <b>06 · 渐进式信任</b></a><br>
+      发给同一人的例行消息，连续获批后可以免问。换了收件人就重新确认。触及红线，每次都要你决定。
     </td>
   </tr>
 </table>
 
-同一台机器上的 Claude Code 和 Codex 共享[记忆与教训](docs/concepts.zh-CN.md#记忆与教训)。两台设备[配对](docs/concepts.zh-CN.md#你自己的几台机器)后，可运行 `harness peer serve` 在局域网内同步。
+在同一台机器上，Claude Code 和 Codex 共享[记忆与教训](docs/concepts.zh-CN.md#记忆与教训)。[配对自己的设备](docs/concepts.zh-CN.md#你自己的几台机器)后，可运行 `harness peer serve` 在局域网内同步。与同事协作时，通过[团队网络](docs/team-network.zh-CN.md)收发消息，也可以[跨项目协查](docs/project-relations.zh-CN.md)，请下游团队核对指定版本和环境。
 
 ## 快速开始
 
@@ -50,7 +63,11 @@ macOS 和 Linux 上都是单个静态二进制。不主动开启就没有常驻�
 
 ## 第一幕
 
-今天，这份工作是一个编程任务。你只给出目标和你不肯交出去的边界。harness 把其余的事收成契约、绑在提交上的证据，以及下一场会话打得开的交接。
+接入 Claude Code 或 Codex 后，harness 会在 Agent 尝试停下时核对验收条件，拦下需要你批准的操作，并保留验证记录。[其他工具](#支持的工具)支持的检查各有不同。
+
+![Agent 说付款功能正常。harness 不让它停：连点两次扣了两笔。Agent 改好后检查通过。接着它想删掉一张生产库的表，harness 拦下命令，人在手机上拒绝，任务随后关闭。](docs/assets/demo.zh-CN.png)
+
+*Agent 的言行是脚本。harness 的回答是真实输出，为了放得下做了删减（[制作过程](scripts/demo/record.py)）。手机 app 是预览版。*
 
 顾客点了两次 Pay。你只说一句：
 

@@ -5,6 +5,14 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **超时的 hook 自己作答，完不成的闸门会拒绝。**
+  工具把迟到的 hook 当作没有作答的 hook——Claude Code 会说那个 hook「没有及时回答，所以这次动作没有被
+  检查」，然后照常执行动作。现在 harness 有自己的钟：预算是 harness 写进工具自己文件里的那个超时，对程序
+  或锁的等待都在它那里被切断，答案到期时仍在干活的 hook 由第二个线程替它作答。闸门拒绝它没能权衡的操作
+  （「没有权衡任何东西：没有绊线、没有授权、没有批准」），不设闸门的事件放行并说明什么没有记下，
+  每次超时都写进日志，`harness doctor` 会显示。`harness hook auto`（借用适配器给它写的是 30 秒）在
+  这 30 秒内作答；`HARNESS_NOW` 钉住的时钟是回放，那里 hook 只结束真正挂起的等待。
+  （[#518](https://github.com/Danceiny/harness/issues/518)）
 - **多个仓库的待批请求可以当作一份编号清单来答复。** <!-- cli feature numbered-approval-list -->
   可信宿主用 `harness auth codex-list` 读出所有仓库的待决请求：每项有编号、仓库、请求编号、保存的动作和自己的绑定值，
   以及当前可用的确认入口和关闭入口的原因。人选择的选项只由宿主用 `harness auth codex-reply-list` 提交；Agent 会话不能运行。

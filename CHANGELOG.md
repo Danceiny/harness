@@ -7,6 +7,16 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A hook that runs out of time answers for itself, and a gate that could not finish refuses.** <!-- cli fix hook-timeout -->
+  A tool takes a hook that is late for one that did not answer — Claude Code says that the hook "didn't
+  answer in time, so it didn't check this action", and runs the action. harness keeps its own clock now:
+  the budget is the timeout harness wrote into the tool's own file, every wait for a program or a lock is
+  cut off at it, and a hook that is still at work when the answer is due is answered for by a second
+  thread. A gate refuses what it could not weigh ("Nothing was weighed: no wire, no grant, no approval"),
+  an event that gates nothing passes and says what it did not record, and every timeout is on the journal,
+  where `harness doctor` shows it. `harness hook auto` (the borrowed adapter wires it with 30 s) answers
+  inside that 30 s, and a clock `HARNESS_NOW` pins is a replay where a hook ends only what hangs.
+  ([#518](https://github.com/Danceiny/harness/issues/518))
 - **Pending approvals of several repositories can be answered as one numbered list.** <!-- cli feature numbered-approval-list -->
   A trusted host reads `harness auth codex-list`: each pending request of every repository gets a number, its repository, its
   request id, the stored action and its own binding, plus the confirmation entries that are open for it and why a closed one

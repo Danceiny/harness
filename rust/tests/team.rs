@@ -131,6 +131,7 @@ impl Machine {
             .current_dir(self.repo())
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.at.join("user"))
             .env("HARNESS_HOME", self.at.join("home"))

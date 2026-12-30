@@ -723,7 +723,11 @@ pub fn locked_within(path: &Path, timeout: Duration) -> Result<Option<LockGuard>
         .create(true)
         .mode(0o644)
         .open(&lock)?;
-    let deadline = Instant::now() + if timeout == LOCK_TIMEOUT { patience(timeout) } else { timeout };
+    // A hook that has to answer in time waits for a lock no longer than it has ([`crate::deadline`]).
+    let asked = if timeout == LOCK_TIMEOUT { patience(timeout) } else { timeout };
+    let limit = crate::deadline::within(asked);
+    let shortened = limit < asked;
+    let deadline = Instant::now() + limit;
     loop {
         // SAFETY: `file` is an open descriptor that outlives the call.
         let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
@@ -735,6 +739,9 @@ pub fn locked_within(path: &Path, timeout: Duration) -> Result<Option<LockGuard>
             return Err(HarnessError::new(format!("{}: {}", lock.display(), error)));
         }
         if Instant::now() > deadline {
+            if shortened {
+                crate::deadline::passed();
+            }
             return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(50));
@@ -1033,6 +1040,9 @@ fn run_timed(
 /// join was two thirds of the cost of a hung child on a busy machine; the threads are left to end on their
 /// own, which they do as soon as the dead child's ends of the pipes are closed (#406).
 ///
+/// A hook that has to answer in time waits for no longer than it has ([`crate::deadline`]): what is cut
+/// off by that is remembered, so the gate it belongs to knows that it did not hear everything.
+///
 /// `input` is for a child whose standard input is a pipe; it reads at its own pace, so that is a thread's
 /// work too.
 fn run_timed_napping(
@@ -1041,6 +1051,14 @@ fn run_timed_napping(
     timeout: Duration,
     mut nap: impl FnMut(Duration),
 ) -> std::result::Result<Captured, String> {
+    // Nothing is started that there is no time left to wait for.
+    if crate::deadline::left().is_some_and(|left| left.is_zero()) {
+        crate::deadline::passed();
+        return Err(timed_out(Duration::ZERO));
+    }
+    let asked = timeout;
+    let timeout = crate::deadline::within(timeout);
+    let shortened = timeout < asked;
     let mut child = command
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1066,6 +1084,9 @@ fn run_timed_napping(
                 if left.is_zero() {
                     let _ = child.kill();
                     let _ = child.wait();
+                    if shortened {
+                        crate::deadline::passed();
+                    }
                     return Err(timed_out(timeout));
                 }
                 nap(left.min(step));
@@ -2229,5 +2250,70 @@ mod tests {
         stamp(&dir.path().join(".git/index"));
         assert_ne!(git_content_id(dir.path(), ""), before);
         assert_eq!(git_content_id_unwritten(dir.path(), ""), git_content_id(dir.path(), ""));
+    }
+
+    // --- a hook that has to answer in time (#518) ---------------------------------------------------
+
+    #[test]
+    fn a_child_is_not_waited_for_past_the_deadline_and_the_hook_is_told_it_ran_out_of_time() {
+        let _clock = crate::deadline::start(Duration::from_secs(1));
+        let started = std::time::Instant::now();
+        let captured = capture_raw(
+            &strings(&["sh", "-c", "exec sleep 30"]),
+            Path::new("."),
+            Duration::from_secs(60),
+            &[],
+        );
+        assert_eq!(captured.code, NOT_RUN);
+        assert!(captured.err.starts_with(b"timed out"), "{:?}", captured.err);
+        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        assert!(crate::deadline::expired());
+    }
+
+    #[test]
+    fn a_wait_that_ends_by_a_limit_of_its_own_is_not_a_hook_that_ran_out_of_time() {
+        let _clock = crate::deadline::start(Duration::from_secs(600));
+        let captured = capture_raw(
+            &strings(&["sh", "-c", "exec sleep 30"]),
+            Path::new("."),
+            Duration::from_millis(300),
+            &[],
+        );
+        assert_eq!(captured.code, NOT_RUN);
+        assert!(!crate::deadline::expired());
+    }
+
+    #[test]
+    fn nothing_is_started_once_the_deadline_has_passed() {
+        let _clock = crate::deadline::start(Duration::from_millis(1));
+        std::thread::sleep(Duration::from_millis(50));
+        let captured = capture_raw(
+            &strings(&["sh", "-c", "echo started"]),
+            Path::new("."),
+            Duration::from_secs(60),
+            &[],
+        );
+        assert_eq!(captured.code, NOT_RUN);
+        assert!(captured.out.is_empty(), "{:?}", captured.out);
+        assert!(crate::deadline::expired());
+    }
+
+    #[test]
+    fn a_lock_held_by_somebody_else_is_given_up_on_at_the_deadline() {
+        let scratch = TempDir::new("deadline-lock-").unwrap();
+        let path = scratch.path().join("state");
+        let held = OpenOptions::new()
+            .create(true)
+            .read(true)
+            .write(true)
+            .open(format!("{}.lock", path.display()))
+            .unwrap();
+        // SAFETY: the descriptor is open for as long as the file is.
+        assert_eq!(unsafe { libc::flock(held.as_raw_fd(), libc::LOCK_EX) }, 0);
+        let _clock = crate::deadline::start(Duration::from_secs(1));
+        let started = std::time::Instant::now();
+        assert!(locked_within(&path, LOCK_TIMEOUT).unwrap().is_none());
+        assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+        assert!(crate::deadline::expired());
     }
 }

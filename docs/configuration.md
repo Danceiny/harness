@@ -778,6 +778,7 @@ command comes out of an agent's shell.
 |---|---|
 | `HARNESS_HOME` | The engineer home (default `~/.harness`). A different home is a different engineer. Hooks name no home: they inherit this from the environment the agent tool was started from, so a second engineer under the same OS user sets it there. When it is not set there, a session working in its own temporary home points the stop gate at that home (→ [the stop gate and a session's own home](#the-stop-gate-and-a-sessions-own-home)) |
 | `HARNESS_HOOKS=off` | Silence every hook (the kill switch) |
+| `HARNESS_HOOK_TIMEOUT` | The seconds a hook may take, as the tool's own file says it (harness wrote that number there). It is the budget a hook answers in: a gate that runs out of it refuses, and any other event passes and says what it did not record. Set it where a hook was wired by hand, or where the file was edited afterwards. A test that starts `harness hook` directly, with no tool cutting it off, sets it beside `HARNESS_PATIENCE` |
 | `HARNESS_UPDATE=off` | No automatic [updates](updates.md) |
 | `HARNESS_PROJECT` | Treat this directory as the project, instead of discovering it from the working directory |
 | `HARNESS_HUMAN_CHANNEL` | Set by a chat bridge that relays the human's decisions; counts only when the name is listed in `[auth] channels` |

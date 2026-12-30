@@ -828,5 +828,5 @@ binary's sha256 and reported version. `--root <repo root>` pins another checkout
 
 A form-capable client displays the stored action and one required field: the decision to select or, for a red line, its
 target to type. Accept with that field filled grants once; an accept without it decides nothing, because a client set to
-ask nobody may send one by itself. Decline denies, also when the client declines unasked, and cancellation leaves it pending. Re-read the receipt before retrying. Ordinary question
+ask nobody may send one by itself. Decline and cancellation leave the request pending. Submit Deny in the form to refuse. To reverse a fresh denial once, review it with `harness auth show <id>` and run `harness auth approve <id> <target> --reconsider` in your own terminal. The original denial stays in the record. Re-read the receipt before retrying. Ordinary question
 replies cannot be imported. CI uses simulated client events and isolated accounts.

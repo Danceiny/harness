@@ -49,6 +49,12 @@ pub(super) fn describe(
     requests: &[Value],
     waiting: &[Value],
 ) {
+    if row["queue_action"]
+        .as_str()
+        .is_some_and(|action| action != "execute")
+    {
+        return;
+    }
     let prior = matches!(task.state.as_str(), "active" | "queued")
         && task.history.last().is_some_and(|line| {
             line.what == format!("blocked -> {}: Unblocked in Harness Desktop", task.state)
@@ -137,7 +143,8 @@ pub(crate) fn run(id: &str, shown: &str) -> Result<Value> {
     }
     let report = |status: &str| json!({"status":status, "at":util::iso(util::now())});
     let initial = checked(id, shown)?;
-    let _claim = crate::governance::claim(id)?;
+    // route::delegate checks eligibility and owns the worker slot through exit.
+    // Reserving it here as well would block our own second read and delegation.
     let root = Path::new(initial["root"].as_str().unwrap_or_default());
     let Ok(project) = paths::require_project(Some(root), true) else {
         return Ok(report("project"));

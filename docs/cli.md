@@ -46,7 +46,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness init` | Adopt the repository you are in: find its verification command, write `.harness/project.toml`, with the test levels it finds drafted as comments and the missing ones named, and register it in the project registry. `--accept` (*human*) takes a loosened project contract as it stands for this checkout |
 | `harness integrate` | Wire harness into the agent tools on this machine; `--list`, `--dry-run`, `--scope`; `--remove` (*human*). A file it cannot read or write is named and left as it is (exit 1); the other tools are still wired. Outside a repository the user-scope tools are wired and a project-only tool (`dsh`) is skipped with a line saying why; `--scope project|local` without a project stays an error |
 | `harness doctor --features` | Show active project settings for questions, candidates, planning hints, tool audit, snapshot compression and other local features as JSON. Run the ordinary health check separately for host wiring. |
-| `harness doctor` | Check everything: runtime, engineer, policy, project, agent tools, tiers, bridges. Reports Claude Code `disableAllHooks: true` when that key is readable. When the project pins `[packs]`, reports whether the pinned copy is synced and its manifest valid (and the declared domain / stack ids resolve). Exit 1 on a failure |
+| `harness doctor` | Check everything: runtime, engineer, policy, project, agent tools, tiers, bridges. Names the `harness` on `PATH`, its version and whether its receipt says it came from a release tag or a build, and warns when that binary is older than the checkout's `rust/Cargo.toml`. Reports Claude Code `disableAllHooks: true` when that key is readable. When the project pins `[packs]`, reports whether the pinned copy is synced and its manifest valid (and the declared domain / stack ids resolve). Exit 1 on a failure |
 | `harness whoami` | Who this engineer is |
 | `harness worker` | The worker record (`harness.worker/v1`): a seat that keeps its owner, organization, budget balance, deliverables, open items and execution history when the agent tool changes. `init` writes it (`--org`, `--owner`, `--round`); `show` reads it (`--json`, `--worker`); `use` appends a versioned execution (its session: `HARNESS_SESSION`, else the agent session noted above the command, else none); `deliver` records a content-addressed deliverable under one delivery key and marks that key effective in the worker's round, once; `check` validates it and says, for every deliverable and execution, whether its proof is here, in a store this machine cannot read, or nowhere; `migrate` derives one from old Engineer data → [worker record](worker-record.md) |
 | `harness version` | The version |
@@ -66,7 +66,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 
 | Command | What it does |
 |---|---|
-| `harness brief` | Where things stand: task, clock, open items, what waits for the human. `--mode trimmed` picks the trimmed layout (→ [the session brief](concepts.md#the-session-brief)) |
+| `harness brief` | Where things stand: task, clock, open items, what waits for the human. `--mode trimmed` picks the trimmed layout. Names both versions when the `harness` on `PATH` is older than the checkout it works in (→ [the session brief](concepts.md#the-session-brief)) |
 | `harness board` | Every open task and why it matters: harm under way, then the human's stated order, then severity and priority; `--team` adds every engineer on this machine, read-only; `--json` is one [snapshot for another program](#json-for-another-program) |
 | `harness summary export` | Preview (default, writes nothing) or export this engineer's read-only team progress summary (`harness.team.summary/v1`) for other machines: open items, deadlines, blockers, pending decisions and evidence ids (`--out FILE`, `--json`; `--dry-run` previews even with `--out`) → [team progress summaries](concepts.md#team-progress-summaries-across-machines) |
 | `harness summary merge` | Merge summary files from several machines into one file ordered by overdue risk and waiting-on-decision, marking each source's `generated_at` and marking sources older than `--stale-after` (default `24h`) as not latest (`--out FILE`, `--json`) → [team progress summaries](concepts.md#team-progress-summaries-across-machines) |
@@ -226,7 +226,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lane resume` | Go on with stopped or interrupted lanes, from the handoff |
 | `harness lane drop` | Forget lanes and give their worktrees back; refused while anything in them is uncommitted |
 | `harness report` | A conclusion-first report skeleton for an audience, or for several (`--for lead,quality`); `harness report lint` checks a draft for its reader, compares several, and that its root cause cites a confirmed hypothesis |
-| `harness report --pr` | Print the searchable `## Before / After` block for material PR measurements. `harness report lint --pr body.md` checks its fields. [What to keep](fundamentals.md#a-claim-of-speed) |
+| `harness report --pr` | Print the searchable `## Before / After` block for material PR measurements: a table with one metric a row. `harness report lint --pr body.md` checks its fields. [What to keep](fundamentals.md#a-claim-of-speed) |
 
 ## Project relations
 
@@ -274,6 +274,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness memory withdraw` | Take a memory you passed on back from everybody who got it |
 | `harness memory search` | Search memory (and OpenViking, when configured) |
 | `harness mcp serve` | Serve the brief, memory search and candidate notes to a tool that speaks MCP |
+| `harness mcp relay` | Record a launch receipt and exec an MCP stdio server with stdio untouched (`--service <name>`); harness can then reclaim it if orphaned → [host resources](host-resources.md#mcp-stdio-instances-across-processes) |
 | `harness lesson add` | Note what went wrong and the rule that prevents it; `--same L-n` when it came back |
 | `harness lesson list` | List lessons |
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |
@@ -358,6 +359,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness resource run` | Run a foreground command in a shared slot: `--priority interactive\|normal\|low`, `--interactive`, `--parent <id>`, `--task <id>`, `--adaptive`; see [host resources](host-resources.md#operating-p1-2-pressure-priority-and-parent-budget) |
 | `harness resource disk` | Measure managed scratch and optional paths in KiB; only `--apply` removes idle managed scratch |
 | `harness resource costs` | Learned p95 cost per cached check and the executions avoided by cache hits and in-flight joins in this checkout (`--json`); see [host resources](host-resources.md#operating-p2-1-coalesce-deterministic-verification-and-learn-command-costs) |
+| `harness resource mcp` | Count MCP stdio instances across processes with RSS/CPU, ownership (`harness` or `external`), evidence and redacted arguments: `--service <name>`, `--json` (`harness.resource.mcp/v1`), `--apply` reclaims harness-managed orphans after `--grace <duration>` (default 10m); read-only without `--apply`, see [host resources](host-resources.md#mcp-stdio-instances-across-processes) |
 
 ## Bridges
 
@@ -516,6 +518,7 @@ A panel or an app reads harness through these, never through the files:
 | `harness ask list --json` | `harness.asks/v1` |
 | `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |
 | `harness handoff --json` | `harness.handoff/v1`: the text as last written, not brought up to date first |
+| `harness resource mcp --json` | `harness.resource.mcp/v1` |
 | `harness summary export --json` · `harness summary merge --json` | `harness.team.summary/v1`, `kind` `engineer` or `merge` |
 
 They run no check and write nothing, in the repository or in the engineer home. `harness dod check` is not

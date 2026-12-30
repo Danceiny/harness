@@ -115,6 +115,13 @@ when a compact list takes less space than a warning. Otherwise, on overflow, it 
 the first ID, reports how many more are pending and directs the
 reader to `harness auth list`. Check those requests before acting. Reading a brief grants no permission.
 
+When the `harness` on `PATH` is older than the checkout the session works in, the brief adds one line naming
+both versions and the headlines of what the checkout's `CHANGELOG.md` says was merged since: the behaviour
+the binary it runs may not have. The check reads `rust/Cargo.toml` and the binary on `PATH` offline and
+says nothing when there is no harness checkout, no `harness` on `PATH`, or the versions are equal or the
+one on `PATH` is newer. `harness doctor` names the binary on `PATH`, its version and whether it came from
+a release tag or a build of a checkout.
+
 The frozen RSI-008 check still vetoes a brief missing any pending ID, contract weakening, blocked task's
 reason or need, goal, open item or next step. A pointer to omitted IDs still fails that check.
 
@@ -543,10 +550,14 @@ itself stay per project (the place), because a grant covers every checkout of th
 refused with the list of what is open. Where it does not, `harness drive` holds the loop from outside. An
 agent that keeps trying to stop without any progress in between (three refusals, by default) is not looped
 forever: the task becomes `stalled` and the human is notified. Every stop of a turn is judged, also one that
-follows a refusal. A turn that waits for a running subagent or check may pause once for each wait. With nothing in hand but tasks waiting, a stop
-is refused once, naming the next one (`[stop] advance_queue`). A project file or task record that cannot be
+follows a refusal. A turn that waits for a running subagent or check may pause once for each wait. A project file or task record that cannot be
 read is itself a reason to refuse — a gate that cannot see does not open — and if the gate itself crashes it
 still holds, then hands the task to the human.
+
+**Queue requests apply to one turn.** With `[stop] advance_queue` enabled and nothing in hand, the
+standalone request “Continue the queue” lets the stop hook name the next eligible task and refuse
+one stop. Asking about the queue, quoting the request or asking for one delivery leaves unrelated
+tasks out of the reply. A host that sends neither a prompt nor an answer keeps the one-time offer.
 
 **A list of what is left is work to do.** A final message that lists open items ("TODO", "遗留", "待办",
 "remaining", "pending", "follow-up") is refused until they are done. An unlabeled bullet counts beside a
@@ -554,6 +565,15 @@ claim of an outcome. An item may stay only when its line cites a blocked task (`
 "…" --need "…" --why-human "…" --ask <id>`, after `harness ask add` and `harness ask send`) or a pending
 request. The same wording of a claim is refused once for missing evidence; the later ones
 are counted for the record.
+
+When the current message is tied to an active task in another worktree of this repository,
+use that task ID for the follow-up check in the reporting checkout. The first refusal remembers
+the link. A later run must pass on the reporting version and belong to the same task. This does
+not move focus, close the task or transfer evidence between commits.
+For actions awaiting a decision, cite a distinct request on each line of the TODO list.
+The hook checks the linked task's own worktree and rejects requests from another task or
+session. A pending request records why an action is on hold. It grants no permission
+and cannot support a claim that the action took place.
 
 **No task is no escape hatch.** In an initialized repository, a session with no task in hand (harness
 installed mid-session, or no task created) that stops after claiming an outcome is refused once and pointed
@@ -869,7 +889,9 @@ harness memory search deploy
 ```
 
 The most relevant memories appear in the session brief. With [OpenViking](integrations.md#openviking--bridge)
-configured, recall is semantic and new facts are sent there too.
+configured, new facts are sent there too, and the brief asks the server once at session start (up to 500 ms, at
+most `recall_limit` hits) and shows them as one `Recall:` line after the local `Remember:` line, skipping what the
+local line already shows. `recall_in_brief = false` sends nothing.
 
 **Written down by itself.** Enabled by default. Use `harness memory auto off` in your own terminal to pause. Repeated corrections are saved locally without calling a remote backend. Candidate text is stored in `candidates.jsonl` separately from the encrypted question archive.
 Harness writes a **candidate** when a message is triaged as personal feedback (its `--note` if there is one, else the

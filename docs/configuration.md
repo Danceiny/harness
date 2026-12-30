@@ -101,7 +101,7 @@ max_blocks_without_progress = 3    # refusals in a row with no progress in betwe
                                    # another open item, a changed tree or new evidence, not just any tool call
 max_blocks_same_gaps = 10          # refusals against the same open items even with progress in between
 max_blocks_per_turn = 12           # refusals in one turn, whatever the reasons
-advance_queue = true               # nothing in hand but tasks waiting: refuse the stop once, naming the next task
+advance_queue = true               # offer the next task once on an explicit queue request or without prompt or reply text
 
 # --- the route checkpoint note (M3, #257) -------------------------------------------------------
 # A note, never a refusal: the post-tool-failure hook asks for a one-line `harness checkpoint -m`
@@ -138,8 +138,8 @@ mode = "default"             # "default" (recorded layout) | "trimmed" (must-hav
 [memory]
 auto = true                  # propose memories and lessons locally
 backend = "auto"             # "auto" | "files" | "openviking" (| "mem0" reserved, experimental)
-recall_in_brief = true
-recall_limit = 3
+recall_in_brief = true        # false: the session brief sends no search
+recall_limit = 3              # hits shown in the brief's Recall: line (0: none)
 
 [memory.openviking]
 url = ""                     # empty: use what the `ov` CLI is configured for; http:// or https://
@@ -776,7 +776,7 @@ command comes out of an agent's shell.
 
 | Variable | Meaning |
 |---|---|
-| `HARNESS_HOME` | The engineer home (default `~/.harness`). A different home is a different engineer. Hooks name no home: they inherit this from the environment the agent tool was started from, so a second engineer under the same OS user sets it there |
+| `HARNESS_HOME` | The engineer home (default `~/.harness`). A different home is a different engineer. Hooks name no home: they inherit this from the environment the agent tool was started from, so a second engineer under the same OS user sets it there. When it is not set there, a session working in its own temporary home points the stop gate at that home (→ [the stop gate and a session's own home](#the-stop-gate-and-a-sessions-own-home)) |
 | `HARNESS_HOOKS=off` | Silence every hook (the kill switch) |
 | `HARNESS_UPDATE=off` | No automatic [updates](updates.md) |
 | `HARNESS_PROJECT` | Treat this directory as the project, instead of discovering it from the working directory |
@@ -790,6 +790,42 @@ command comes out of an agent's shell.
 
 The installer reads `HARNESS_VERSION`, `HARNESS_INSTALL`, `HARNESS_INSTALL_DIR`, `HARNESS_BIN_DIR`,
 `HARNESS_REPO`, `HARNESS_RELEASE_URL` and `HARNESS_REF`; see `install.sh --help`.
+
+### The stop gate and a session's own home
+
+`AGENTS.md` tells a test or an experiment to use a temporary `HARNESS_HOME`, and such a session
+exports it for each command it runs (`harness task …`, `harness prove -- …`, `harness auth …`).
+The stop hook does not run per command: it runs in the agent's own long-lived process, where
+`HARNESS_HOME` is unset, and by default reads `~/.harness/engineers/<name>`. It would then answer
+"no task in hand" and "no run recorded" for records that live in the session's temporary home.
+
+So a command that runs in an adopted checkout with a non-default `HARNESS_HOME` and a session
+(`HARNESS_SESSION`) writes two small files:
+
+- `<repo>/.harness/local/gate-home/<session>.json` — a pointer, per checkout and session, never
+  committed (`local/` is ignored);
+- `<engineer home>/gate-home/<checkout>/<session>.json` — a binding inside the pointed-to home,
+  written by the same command, naming the same home, machine home, project id, checkout digest
+  (git dir digest, like `tasks/focus-<checkout>`), root and session.
+
+The stop gate (and every hook event of that checkout's session) then reads the engineer home the
+pointer names, for the whole event, as a command with that `HARNESS_HOME` would. The pointer is
+input from a repository that can be edited, so it is honoured only when:
+
+- the pointer and the binding inside the named home agree field for field;
+- the named directory is a real engineer home: `<machine home>/engineers/<name>/engineer.toml`;
+- neither the home nor its machine home is `~/.harness`, inside it, inside the checkout, or inside
+  the repository's git directory — so a forged pointer in an untrusted repository cannot send the
+  gate to the human's real home or to a fake home the repository planted;
+- the project id, checkout digest, root and session match this checkout and this session — so
+  another project's or another session's pointer is refused.
+
+With `HARNESS_HOME` set in the hook's own environment (the agent tool was started with it) that
+home is used as before and a pointer is ignored. With no pointer at all the default home is read
+as before. A negative answer from the stop gate (and the prompt line when no task is in hand)
+names the home the gate read and why — the default home, the pointed-to home, or the default home
+with the pointer that was ignored and the reason — so a mismatch is visible instead of silent.
+Nothing is written to the default home by a session whose commands run with its own `HARNESS_HOME`.
 
 ## Where state lives
 
@@ -832,10 +868,14 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
                                   legacy shared files; read once as a seed by the checkout of the
                                   task their dod-last.json names (or the main checkout), never
                                   trusted by a sibling checkout and never deleted
+  gate-home/<checkout>/<session>.json
+                                  the binding of a session's stop-gate pointer: this engineer home
+                                  was the one the session's commands ran with (mode 600)
 
 <repo>/.harness/
   project.toml                    the project contract                          committed
   local/                          session state, caches, backups                ignored
+    gate-home/<session>.json      the pointer: which engineer home this checkout's session reads
 ```
 
 Code and documents are committed and pushed, so any machine can continue. Task records and handoffs are

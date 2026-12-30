@@ -2,7 +2,7 @@
 # SELL-02 replay (issue #33): regenerate the source bindings in a scratch directory, check they
 # are byte-identical to the committed inputs/sources.json, validate the four versioned inputs,
 # recompute the report and check it is byte-identical to the committed results, and run the
-# 23 tests. Offline only: no network, no publishing, no customer contact, no telemetry;
+# 24 tests. Offline only: no network, no publishing, no customer contact, no telemetry;
 # nothing touches the real ~/.harness (the scripts read only the files named on the command
 # line).
 #

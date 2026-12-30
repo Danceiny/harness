@@ -7,6 +7,70 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Show and reclaim orphaned MCP stdio instances safely (Refs [#637](https://github.com/Danceiny/harness/issues/637)).** <!-- cli feature mcp-instance-ownership -->
+  `harness resource mcp [--service <name>] [--json]` lists each live MCP stdio instance across processes with RSS/CPU, parent,
+  ownership (`harness` or `external`), the evidence behind the judgement and redacted arguments; a redundant group
+  says where it came from and what to do. Legitimate parallel sessions and active, shared or unknown-ownership
+  processes are never killed. `harness mcp relay -- <server>` records a launch receipt and execs with stdio untouched;
+  `--apply` reclaims harness-managed orphans only after the grace period (default 10m), idempotently, while
+  externally managed instances stay diagnose-only. PID reuse is handled by the lease start token.
+- **The session brief now asks OpenViking once and shows its hits (Refs [#260](https://github.com/Danceiny/harness/issues/260)).** <!-- cli feature brief-openviking-recall -->
+  Both brief modes send one search at session start with the task's title, goal and project id, wait at most 500 ms,
+  and add up to `recall_limit` hits as one `Recall:` line after the local `Remember:` line; a fact the local line
+  already shows is not repeated, `recall_in_brief = false` sends nothing, and a slow or down server leaves the
+  brief as it was. The OpenViking check in `harness doctor` and `harness integrate openviking` is now a round trip:
+  it commits a fact with a unique `harness-probe-…` marker, searches for it and fails when the marker does not come
+  back, so a healthy server that stores nothing no longer passes. Measured against a stand-in on a synthetic
+  3-task sample (3/3 needed facts shown with recall, 2/3 without; 0 local repeats; a hanging server still gives a
+  brief, p95 995 ms default / 546 ms trimmed); no real OpenViking server was available, so real recall quality and
+  the keep-or-delete decision remain open.
+
+- **A session working in its own temporary home points the stop gate at it (Refs [#454](https://github.com/Danceiny/harness/issues/454)).** <!-- cli fix gate-home-pointer -->
+  A command run in an adopted checkout with a non-default `HARNESS_HOME` and a session writes a
+  per-checkout pointer (`<repo>/.harness/local/gate-home/<session>.json`, ignored) and a binding in
+  the home it names (`<engineer home>/gate-home/<checkout>/<session>.json`). The stop hook, which
+  runs in the agent's long-lived process where `HARNESS_HOME` is unset, reads the home the pointer
+  names when the binding agrees and it is a real engineer home that is not (or inside) the default
+  `~/.harness`, the checkout, or the repository's git directory; another project's, another
+  session's or a forged pointer is refused. With `HARNESS_HOME` in the hook's own environment or no
+  pointer, the default behavior is unchanged; a negative answer names the home the gate read and
+  why (→ [the stop gate and a session's own home](docs/configuration.md#the-stop-gate-and-a-sessions-own-home)).
+- **Finish a scoped answer without taking an unrelated job.** A direct request can still advance the queue. <!-- cli fix scoped-queue -->
+  Keep future observations and planning or acceptance reviews off the automatic work list.
+  Task IDs in a handoff no longer count as commit citations. A retry can cite a new local check
+  for the task this message already names in a sibling worktree. Each pending action can cite
+  its own approval request from that task without treating the request as a grant.
+
+- **Show the remaining queue action in the workbench.** See when to revisit a task, which record owns shared work, <!-- desktop fix queue-action -->
+  and when a review is needed before sending work to an agent.
+
+- **The Linux half of `scripts/release-local.sh` can build under a base directory other than `/tmp`, and both musl binaries were built and verified for real inside a memory-capped scope.** <!-- cli feature release-local-remote-dir -->
+  `--linux-dir <dir>` (or `RELEASE_LOCAL_REMOTE_DIR`, default `/tmp`) is where the host creates its
+  `release-local.XXXXXX` work directory, for hosts whose infection scans flag executables run from
+  `/tmp` or whose `/tmp` is not writable; the base is created if missing and left in place, only the
+  `release-local.*` directory under it is removed on exit, and paths with spaces are quoted. Both
+  musl binaries (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) were built by
+  `scripts/release-local-remote.sh` from main 0.2.19 on an Ubuntu 24.04 x86_64 host (4 CPUs) with the
+  default two cargo jobs inside a `systemd-run` scope capped at 6 GB (`MemoryMax=6000M`,
+  `MemorySwapMax=4G`): x86_64 took 29m 29s and aarch64 31m 42s (62 minutes together), the cgroup
+  peaked at 4.14 GB (3.85 GiB) with no OOM, the x86_64 binary's version output was "harness 0.2.19", and
+  `readelf -h` reports X86-64 and AArch64 for the two. The remote script now refuses to start when
+  `MemAvailable` is below 4 GB plus 1 GB per cargo job: one rustc reached 3.2 GB and was
+  OOM-killed on a host whose swap was full, and 4.33 GB inside a 4.3 GB cgroup cap before the final
+  crate finished. Build on a spare host, not a production one, and cap the build with a cgroup
+  (`MemoryMax`) on a shared host.
+- **Before / After measurements are a table now.** <!-- cli feature before-after-table -->
+  `harness report --pr` prints the numbers in a table, one metric a row, so that the two number columns are
+  read against each other at a glance; what a reader needs beside them — how to repeat the measurement, what
+  proves it, where it stops — is written under the table. `harness report lint --pr body.md` reads the table
+  and checks it as it checked the list the table replaces: the fields, the unit, a gain claim that needs a
+  comparable baseline, evidence a reader on another machine can open. A pull request written before the table
+  keeps passing; the pull request template, the measurement guide and the playbooks say which form to write.
+- **Only the registered `desktop` channel can move a task's acceptance from the app (Refs [#552](https://github.com/Danceiny/harness/issues/552)).** <!-- desktop fix accept-desktop-channel -->
+  Another registered channel such as `phone` or a chat bridge is refused with exit 4 and told to run
+  `harness auth channel desktop`. The checklist names that command while the channel is missing, the phone
+  reads the checklist without the revision or per-item write actions, and a refusal on a closed task, a
+  wrong folder or a changed tree asks the user to refresh.
 - **`harness task new` and `harness task edit` say when the 200-character cap cuts a reason (#460).** <!-- cli fix reason-cut-notice -->
   `--why-important` and `--why-urgent` are kept to 200 characters by `util::one_line`, which takes the **end**, so a
   long reason loses the clause it ends with — the one naming what the work unblocks. The stored `task.json` was and is
@@ -14,6 +78,8 @@ All notable changes to this project are recorded here. The format follows
   original length, what was kept and how many characters harness dropped from the end, and points to `--goal` for the
   full text. Reasons at or under the cap (exactly 200 included) print no notice. The cap is unchanged, the stored
   string keeps the same shape and no field is added, so old records load and round-trip as before.
+- **The frontend experiment now reruns paired arms in a seeded interleaved order with memory, disk and failure accounting (Refs #534).** `experiments/layerfs-frontend/paired.py` alternates the first arm of every pair across rounds, shuffles pairs per round from `--seed`, samples host pressure every 0.5 s and the round's process-tree RSS every 1.0 s (baseline to peak, shared pages double-counted), records per-tree logical and allocated sizes plus whole-filesystem free-space change with shared-host attribution marked unknown, and classifies each arm as import failure, timeout, artifact error or other. `paired_report.py` emits only allowlisted fields and proves both orders ran; a median appears only at five successful samples or more. A 2026-12-30 run (seed 5334, 2 rounds x 3 pairs, Mac and Linux, all 12 arm runs ok per host) is recorded in `mac-paired.json` and `linux-paired.json`; no speedup, percentile or saving is claimed.
+
 - **CONTRIBUTING no longer tells the tagger to fold entries into the dated section.** <!-- docs fix contributing-fold-guidance -->
   #440 had added a rule to fold work that lands between the release commit and the tag into the dated
   section, re-dating it at tag time and marking the heading with `<!-- refolded N -->`;
@@ -21,6 +87,9 @@ All notable changes to this project are recorded here. The format follows
   say what the test holds: entries after the release commit stay under `[Unreleased]` for the next
   version, the dated section is what the release commit carried, and changing the heading string does
   not get past the check.
+
+- **A session is told when the `harness` on its `PATH` is older than the checkout it works in (Refs [#456](https://github.com/Danceiny/harness/issues/456)).** <!-- cli feature stale-binary-notice -->
+  The session brief adds one line: both versions, and the headlines of what the checkout's `CHANGELOG.md` says was merged since, so a session does not report an old binary's behaviour as current. The comparison is offline (`rust/Cargo.toml` against `harness version`), silent when there is no harness checkout, no harness on `PATH`, or the versions are equal or `PATH`'s is newer. `harness doctor` names the binary on `PATH`, its version and whether it came from a release tag or a build.
 
 ## [0.2.20] - 2026-12-30
 - **Check feature settings with `harness doctor --features` (Refs #692).** <!-- cli feature doctor-features -->

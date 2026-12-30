@@ -35,8 +35,15 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "resource reclaim" => Some(cmd_reclaim(args)),
         "resource disk" => Some(cmd_disk(args)),
         "resource costs" => Some(cmd_costs(args)),
+        "resource mcp" => Some(cmd_mcp(args)),
         _ => None,
     }
+}
+
+/// `harness resource mcp [--service NAME] [--json] [--apply] [--grace DURATION]`: ownership, resource
+/// use and evidence for MCP stdio instances across processes (#637). Read-only without `--apply`.
+fn cmd_mcp(args: &Args) -> Result<i32> {
+    crate::mcp_instances::cmd_resource(args)
 }
 
 /// `harness resource costs [--json]`: the p95 cost of each cached check and how much running it
@@ -837,6 +844,34 @@ fn public_pressure(state: &Value, cfg: &PressureConfig) -> Value {
 pub(crate) fn pressure_level() -> Result<String> {
     let state = observe_pressure(&root()?, &config(false)?.pressure, util::LOCK_TIMEOUT)?;
     Ok(state["level"].as_str().unwrap_or("ok").to_string())
+}
+
+/// Scheduling never lets the single-slot exception override critical pressure.
+/// A preview samples without updating the machine's pressure history.
+pub(crate) fn schedule_capacity(slots: usize, preview: bool) -> Result<(usize, String)> {
+    let cfg = config(true)?;
+    let level = if preview {
+        let sample = match env::var_os("HARNESS_RESOURCE_PRESSURE_FILE") {
+            Some(file) => sample_fixture(Path::new(&file)),
+            None => sample_host(&Value::Null, 0, epoch_ms()),
+        };
+        sample.level.unwrap_or("unknown").to_owned()
+    } else {
+        let p = observe_pressure(&root()?, &cfg.pressure, util::LOCK_TIMEOUT)?;
+        if p["available"] != true {
+            "unknown".to_owned()
+        } else if p["raw_level"] == "critical" {
+            "critical".to_owned()
+        } else {
+            p["level"].as_str().unwrap_or("unknown").to_owned()
+        }
+    };
+    let ceiling = Plan { slots: slots.min(cfg.slots), jobs: 1 };
+    let cap = match level.as_str() {
+        "ok" | "elevated" => heavy_limit(sample_plan(ceiling).slots, &level),
+        _ => 0,
+    };
+    Ok((cap, level))
 }
 
 /// Sample pressure, apply hysteresis and persist the state. Missing data reads as `ok`.

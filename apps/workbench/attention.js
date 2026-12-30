@@ -1,5 +1,5 @@
 // A repo, branch or shared title is not evidence of a shared outcome.
-import { matching, queue } from './model.js'
+import { matching, queue, queueStep, canRunNext } from './model.js'
 
 export function outcomes(data) {
   const rows = queue(data, 'tracking', '', '', 'default')
@@ -71,9 +71,9 @@ export function resumeText(task, doc, brief, tr) {
   const proof = (doc.acceptance?.items || []).filter(i => i.evidence).map(i => `${i.id} · ${i.evidence}`)
   const line = (zh, en, value) => value && `${tr(zh,en)} · ${value}`
   return [
-    task.title, task.id, doc.path, brief,
+    task.title, task.id, doc.path, queueStep(task,tr), brief,
     line('当前','Current',c.current), line('决定','Decisions',c.decisions),
-    line('检查点','Checkpoint',c.checkpoint), line('下一步','Next',c.next),
+    line('检查点','Checkpoint',c.checkpoint), canRunNext(task) ? line('下一步','Next',c.next) : line('原记录','Previous note',c.next),
     ...(c.open || []).slice(0,8).map(i => `[ ] ${i.id} ${i.text}`),
     c.open?.length > 8 && tr(`另有 ${c.open.length - 8} 项，见交接原文`,`${c.open.length - 8} more in handoff`),
     line('参考','References',c.references),
@@ -111,6 +111,7 @@ export function attentionMemory(storage,engineer) {
   const identity=r=>key(r.key)
   // Checkpoint timestamps and agent activity alone do not change a decision.
   const signature=r=>key(JSON.stringify([r.title,r.state,initiative(r),due(r),conclusion(r),
+    ...(r.queue_action ? [r.queue_action,r.queue_until,r.queue_leader] : []),
     r.goal,r.escalation,r.blocked,r.attention,r.claim?.version,r.claim?.owner,r.claim?.status,r.claim?.result,
     r.related?.map(c=>[c.key,c.claim?.version,c.claim?.status,c.claim?.owner,c.claim?.result]),
     r.progress?.source?.stale,r.progress?.evidence,r.progress?.pending_decisions]))

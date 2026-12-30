@@ -56,7 +56,7 @@ Rust crate 采用 **rustfmt 的默认格式**，这个决定写在 `rust/rustfmt
 
 - 任何会改变用户所依赖行为的改动，先[开 issue](docs/issues.zh-CN.md)。
 - 每个拉取请求只做一项改动，并在描述里说明原因：原来哪里不对、现在是什么、你怎么知道。
-- 重要实测放在拉取请求正文的 `## Before / After` 下，按[实测留档](docs/fundamentals.zh-CN.md#性能结论)填写，交接和发布说明中都链接该拉取请求。用 `harness report --pr` 打印模板，用 `harness report lint --pr body.md` 检查正文。
+- 重要实测放在拉取请求正文的 `## Before / After` 下，用表格写，一行一个指标。按[实测留档](docs/fundamentals.zh-CN.md#性能结论)填写，交接和发布说明中都链接该拉取请求。用 `harness report --pr` 打印模板，用 `harness report lint --pr body.md` 检查正文。
 - **动一个东西之前，先说你要动它。** 同一个仓库同时有多个会话在干活。给其他会话发一行，点名你要开始动的
   文件或测试，不必等回复；别人点过名的，你别碰。2026-12-29，两个会话相隔数小时各自独立地发现、修复、
   过门禁并开了 PR，修的是同样两个缺陷——`tools.rs` 里的裸 `TempDir`（#591、#597），以及 git 对 UTC 的两种

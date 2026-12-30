@@ -120,6 +120,7 @@ fn verdicts(cases: &[Case], judge: impl Fn(&Case) -> Verdict + Sync) -> Vec<Verd
 /// Replays one area's cases against the harness binary and prints `golden <area>: …` at the end.
 fn replay(area: &str) {
     let bin = env!("CARGO_BIN_EXE_harness");
+    support::baseline::begin();
     let (cases, expected) = load_area(area);
     assert!(!cases.is_empty(), "area {} has no cases", area);
     let template = Template::build(bin);
@@ -136,8 +137,8 @@ fn replay(area: &str) {
     for failure in &failures {
         println!("{}", failure);
     }
+    support::baseline::finish(area, &accepted).unwrap_or_else(|e| panic!("golden {}: {}", area, e));
     if !accepted.is_empty() {
-        support::record(area, &accepted).unwrap_or_else(|e| panic!("golden {}: {}", area, e));
         let ids: Vec<&str> = accepted.iter().map(|(id, _)| id.as_str()).collect();
         println!(
             "golden {}: accepted {} case(s) — read the diff of expected/{}.json: {}",

@@ -174,7 +174,9 @@ pub fn curl_call(
     } else {
         format!("{base}/{path}")
     };
-    let seconds = timeout.as_secs().max(1).to_string();
+    // curl accepts a fractional --max-time; rounding a sub-second budget up to one whole second
+    // would let the brief wait past the 500 ms cap its caller set.
+    let seconds = format!("{:.3}", timeout.as_secs_f64().max(0.05));
     let mut command = Command::new(&curl);
     command
         .args([

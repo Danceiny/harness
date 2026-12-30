@@ -229,7 +229,8 @@ for (const decision of ['accept', 'decline']) {
       assert.doesNotMatch(params.message, /"origin":/);
       assert.deepEqual(params.requestedSchema.required, ['decision']);
       if (++clicks === 1) return {action:'cancel'};
-      return decision === 'decline' ? {action:'decline'} :
+      if (clicks === 2) return {action:'decline'};
+      return decision === 'decline' ? {action:'accept',content:{decision:'Deny'}} :
         {action:'accept',content:{decision:params.requestedSchema.properties.decision.enum[0]}};
     });
     await client.connect(new StdioClientTransport({command:process.execPath,
@@ -241,6 +242,8 @@ for (const decision of ['accept', 'decline']) {
         assert.ok(!result.isError, result.content[0].text);
         return JSON.parse(result.content[0].text);
       };
+      assert.equal((await present()).next, 'dismissed');
+      assert.equal(read(3).state, 'pending');
       assert.equal((await present()).next, 'dismissed');
       assert.equal(read(3).state, 'pending');
       const receipt = await present();
@@ -255,7 +258,7 @@ for (const decision of ['accept', 'decline']) {
         assert.match(check(), /FAIL +contract/);
         assert.equal(read(4).state, 'denied');
       }
-      assert.equal(clicks, 2);
+      assert.equal(clicks, 3);
     } finally { await client.close(); }
   });
 }

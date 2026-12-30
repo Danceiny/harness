@@ -75,6 +75,9 @@ struct Rules {
     guards: Vec<Regex>,
     evidence: Regex,
     commit: Regex,
+    task_id: Regex,
+    historical_merge: Regex,
+    table_merge: Regex,
 }
 
 fn compiled(texts: &[&str]) -> Vec<Regex> {
@@ -91,7 +94,60 @@ fn rules() -> &'static Rules {
         guards: compiled(&GUARDS),
         evidence: Regex::new(EVIDENCE_ID).expect("the evidence id pattern compiles"),
         commit: Regex::new(COMMIT).expect("the commit pattern compiles"),
+        task_id: Regex::new(r"(?-u:\b)T-[A-Za-z0-9_.-]+").expect("the task id pattern compiles"),
+        historical_merge: merge_status(
+            r"(?:历史记录显示|旧交接记录显示|(?:the )?(?:history|handoff) (?:says|shows) )",
+        ),
+        table_merge: merge_status(r"(?:后续(?:实施|实现)?)?"),
     })
+}
+
+fn merge_status(source: &str) -> Regex {
+    Regex::new(&format!(
+        r"(?i)^{source}\s*(?:PR(?:\s*#?\d+)?|\[#\d+\]\(https?://[^\s()]+/pull/\d+\))\s*(?:已(?:经)?合(?:并|入)|was merged)[，。；,.!;！]?$"
+    ))
+    .expect("the merge status pattern compiles")
+}
+
+/// A handoff table can mention an earlier PR. Only its standalone status is attributed
+/// to the old record. A new claim, even in an adjacent clause, still needs its own proof.
+fn historical_merge(rules: &Rules, line: &str, sentence: &str) -> bool {
+    if rules.historical_merge.is_match(sentence) {
+        return true;
+    }
+    if !line.starts_with('|') || !line.contains("/HANDOFF.md") || !rules.task_id.is_match(line) {
+        return false;
+    }
+    let mut cells = sentence.trim_end_matches('|').rsplit('|');
+    let status = cells.next().unwrap_or_default().trim();
+    rules.table_merge.is_match(status)
+        && !cells.any(|cell| rules.says.iter().any(|says| says.is_match(cell)))
+}
+
+/// Non-Latin task titles can yield an eight-hex-digit slug. A task or a file path
+/// cannot prove a claim, nor should it make an otherwise valid citation fail.
+fn commits(rules: &Rules, line: &str) -> Vec<String> {
+    let rest = rules.evidence.replace_all(line, " ");
+    let rest = rules.task_id.replace_all(&rest, " ");
+    rules
+        .commit
+        .find_iter(&rest)
+        .filter_map(|m| {
+            let before = &rest[..m.start()];
+            let after = &rest[m.end()..];
+            let revision_link = ["/commit/", "/commits/", "/blob/", "/tree/"]
+                .iter()
+                .any(|prefix| before.ends_with(prefix));
+            if !revision_link && (before.ends_with(['/', '\\']) || after.starts_with(['/', '\\'])) {
+                return None;
+            }
+            // A run of digits alone is a number, not a commit.
+            m.as_str()
+                .bytes()
+                .any(|c| c.is_ascii_alphabetic())
+                .then(|| m.as_str().to_string())
+        })
+        .collect()
 }
 
 fn found(pattern: &Regex, text: &str) -> Vec<String> {
@@ -148,6 +204,29 @@ fn sentences(line: &str) -> Vec<&str> {
     out
 }
 
+/// In a labeled list, a proposed PR merge with an approval number is an
+/// action to check in the list gate. Never suppress a separate outcome or
+/// a claim that the merge has already taken place.
+fn proposed_merge(message: &str, line: &str, sentence: &str) -> bool {
+    if !sentence.starts_with("合并") || !is_bullet(line) || !line.contains("R-") {
+        return false;
+    }
+    static ACTION: OnceLock<Regex> = OnceLock::new();
+    let action = ACTION.get_or_init(|| {
+        Regex::new(concat!(
+            r"^合并\s*PR(?:\s*#?\d+)?(?:\s*并(?:安装|更新|部署)\s*[\p{Han}A-Za-z0-9_-]+)?",
+            r"\s*[（(]R-\d{8}-[a-f0-9]{6}[）)][。.！!]?$",
+        ))
+        .expect("the proposed merge pattern compiles")
+    });
+    action.is_match(sentence)
+        && !sentence.contains(['已', '了'])
+        && !rules().says.iter().any(|rule| rule.is_match(&sentence["合并".len()..]))
+        && leftovers(message)
+            .iter()
+            .any(|item| item.label != UNLABELED && bare(&item.text) == bare(line).trim_end_matches('.'))
+}
+
 /// The claims of `message`, in the order it makes them. Code fences, headings, a table's rule line
 /// and a quotation are not read.
 pub fn claims(message: &str) -> Vec<Claim> {
@@ -164,14 +243,7 @@ pub fn claims(message: &str) -> Vec<Claim> {
             continue;
         }
         let evidence = found(&rules.evidence, line);
-        let commits = {
-            let rest = rules.evidence.replace_all(line, "");
-            found(&rules.commit, &rest)
-                .into_iter()
-                // A run of digits alone is a number, not a commit.
-                .filter(|found| found.chars().any(|ch| matches!(ch, 'a'..='f')))
-                .collect::<Vec<String>>()
-        };
+        let commits = commits(rules, line);
         for sentence in sentences(bare(line)) {
             let sentence = sentence.trim();
             if sentence.is_empty() || sentence.contains(['?', '？']) {
@@ -181,6 +253,13 @@ pub fn claims(message: &str) -> Vec<Claim> {
                 continue;
             }
             if rules.says.iter().any(|says| says.is_match(sentence)) {
+                // Explicit run and revision citations always go through the normal checks.
+                if evidence.is_empty()
+                    && commits.is_empty()
+                    && (historical_merge(rules, line, sentence) || proposed_merge(message, line, sentence))
+                {
+                    continue;
+                }
                 out.push(Claim {
                     said: util::truncate(sentence, 160),
                     evidence: evidence.clone(),
@@ -500,7 +579,7 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
 /// A label that announces a list of what is still left: "遗留", "**Remaining**", "TODO left:",
 /// "Follow-ups:", "Pending:". Matched at the start of a line (after a list or heading marker).
 /// A generic "next step" is no label: the contract asks every report for one.
-const LEFTOVER_LABEL: &str = r"(?i)(?:^|(?P<lead>[.!?。！？;；—–]\s+|\s+[—–-]\s+))(?:[#*+\-]+\s*)?(?:\*\*|__)?\s*(?P<label>遗留(?:事项|问题|任务|工作)?|待办(?:事项|列表|清单|任务)?|待处理(?:事项|问题|任务|工作)?|剩余(?:事项|工作|任务|问题)|未完成(?:事项|工作|任务|项)?|后续(?:事项|工作|任务)|remaining(?:\s+(?:work|items?|todos?|tasks?))?|leftovers?|left\s+over|pending(?:\s+(?:items?|work|tasks?))?|follow[- ]?ups?|to-?dos?(?:\s+(?:left|list|items?))?|still\s+(?:to\s+do|open|left|remaining)|what(?:'s| is| remains)\s+(?:left|open|next)|open\s+items?|not\s+done(?:\s+yet)?|outstanding)(?P<after>.*)$";
+const LEFTOVER_LABEL: &str = r"(?i)(?:^|(?P<lead>[.!?。！？;；—–]\s+|\s+[—–-]\s+|(?:均为|列为|标为)\s*))(?:[#*+\-]+\s*)?(?:\*\*|__)?\s*(?P<label>遗留(?:事项|问题|任务|工作)?|待办(?:事项|列表|清单|任务)?|待处理(?:事项|问题|任务|工作)?|剩余(?:事项|工作|任务|问题)|未完成(?:事项|工作|任务|项)?|后续(?:事项|工作|任务)|remaining(?:\s+(?:work|items?|todos?|tasks?))?|leftovers?|left\s+over|pending(?:\s+(?:items?|work|tasks?))?|follow[- ]?ups?|to-?dos?(?:\s+(?:left|list|items?))?|still\s+(?:to\s+do|open|left|remaining)|what(?:'s| is| remains)\s+(?:left|open|next)|open\s+items?|not\s+done(?:\s+yet)?|outstanding)(?P<after>.*)$";
 
 /// A bullet that says something is still open even without a label above it.
 const LEFTOVER_WORDS: &str = r"(?i)\b(?:pending|follow[- ]?up|todo|tbd|not\s+done|still\s+(?:open|pending|left|to\s+be|needs?|has\s+to)|needs?\s+(?:to\s+be|another|a\s+release|a\s+deploy)|waiting\s+(?:on|for)|awaiting|blocked\s+(?:on|by|until)|until\s+[^.;!?]{0,40}\b(?:ships?|lands?|merges?|closes?|deploys?|happens?|releases?))\b|遗留|待(?:办|发布|部署|确认|合并|完成)|还需|尚未|还没|未完成|等(?:待|下一|发布|部署|确认|合并)|后再|才能";
@@ -574,7 +653,7 @@ fn after_label(after: &str) -> Option<&str> {
     static OPENING: OnceLock<Regex> = OnceLock::new();
     let opening = OPENING.get_or_init(|| {
         Regex::new(
-            r"(?i)^(?:\*\*|__)?\s*(?:(?:items?|work|tasks?|todos?|things|list|事项|问题|任务|工作|列表|清单)(?:\*\*|__)?\s*)?(?:[（(][^)）]{0,12}[)）](?:\*\*|__)?\s*)?(?P<end>[:：]|$)",
+            r"(?i)^(?:\*\*|__)?\s*(?:(?:items?|work|tasks?|todos?|things|list|事项|问题|任务|工作|列表|清单)(?:\*\*|__)?\s*)?(?:[（(][^)）]{0,12}[)）](?:\*\*|__)?\s*)?(?P<end>[:：]|。(?:\*\*|__)?$|$)",
         )
         .expect("the label opening pattern compiles")
     });
@@ -1238,6 +1317,20 @@ mod tests {
     }
 
     #[test]
+    fn only_the_proposed_merge_in_a_waiting_list_is_not_a_delivery_claim() {
+        let item = "1. 合并 PR 并更新本机（R-20260101-abcdef）。";
+        let list = format!("**以下三项实际操作需要独立授权，目前均为 TODO。**\n\n{item}");
+        assert!(claims(&list).is_empty());
+        assert_eq!(leftovers(&list).len(), 1);
+        assert_eq!(claims(item).len(), 1);
+        for extra in ["已合并 PR", "合并到 main", "合并 PR 并部署成功", "合并 PR deadbeef"] {
+            let claim = list.replace("合并 PR 并更新本机", extra);
+            assert!(!claims(&claim).is_empty(), "{extra}");
+        }
+        assert_eq!(said(&format!("{list} 已部署。")), strs(&["已部署。"]));
+    }
+
+    #[test]
     fn what_is_no_open_todo_is_left_alone() {
         for message in [
             "Remaining balance is 10",
@@ -1266,6 +1359,54 @@ mod tests {
         assert_eq!(found[0].evidence, ["E-20261218-abc123"]);
         assert_eq!(found[1].commits, ["1a2b3c4"]);
         assert!(found[2].evidence.is_empty() && found[2].commits.is_empty());
+    }
+
+    #[test]
+    fn task_digests_and_handoff_paths_neither_supply_nor_invalidate_proof() {
+        let world = world("claims-task-refs-");
+        let task = "T-demo-20261218-ab12cd34-F-deadbee";
+        let links = format!("{task} [old](tasks/T-demo-ba5eba11/HANDOFF.md) /logs/feed1234/a.md");
+        let unsupported = format!("Tests pass. {links}");
+        assert!(claims(&unsupported)[0].commits.is_empty());
+        assert!(problems(&unsupported, &world.task)[0].contains("cites no evidence"));
+        let run = prove(&world, "true");
+        assert!(problems(&format!("{unsupported} {}", run.id), &world.task).is_empty());
+        let mixed = format!(
+            "{unsupported} {} [commit](https://example.org/team/repo/commit/abcdef1) deadbeef",
+            run.id
+        );
+        let bad = problems_in_project(&mixed, &world.project);
+        assert_eq!(bad.len(), 2, "{bad:?}");
+        assert!(bad[0].contains("cites abcdef1") && bad[1].contains("cites deadbeef"));
+    }
+
+    #[test]
+    fn an_old_merge_in_an_inventory_is_distinct_from_this_turns_claims() {
+        let old = "| [old](tasks/T-demo-ba5eba11/HANDOFF.md) | P0 | 后续实施 [#12](https://example.org/a/b/pull/12) 已合并 |";
+        assert!(claims(old).is_empty());
+        assert!(claims("历史记录显示 PR 已合并。 T-demo-1234abcd").is_empty());
+        assert!(claims("The handoff says PR #12 was merged.").is_empty());
+        assert_eq!(
+            said("历史记录显示 PR 已合并。本次已部署。"),
+            ["本次已部署。"]
+        );
+        assert_eq!(
+            claims("历史记录显示 PR 已合并。 T-demo-1234abcd deadbeef")[0].commits,
+            ["deadbeef"]
+        );
+        assert_eq!(
+            claims(&format!("{old} E-20261218-abcdef"))[0].evidence,
+            ["E-20261218-abcdef"]
+        );
+        for current in [
+            "PR #12 was merged.",
+            "本次 PR 已合并。 T-demo-1234abcd",
+            "| [old](tasks/T-demo-1234abcd/HANDOFF.md) | 本次 PR 已合并 |",
+            "| [old](tasks/T-demo-1234abcd/HANDOFF.md) | 已部署 | PR 已合并 |",
+            "历史记录显示 PR 已合并且测试通过。",
+        ] {
+            assert!(!claims(current).is_empty(), "{current}");
+        }
     }
 
     #[test]

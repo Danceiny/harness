@@ -17,8 +17,78 @@ All notable changes to this project are recorded here. The format follows
   session's or a forged pointer is refused. With `HARNESS_HOME` in the hook's own environment or no
   pointer, the default behavior is unchanged; a negative answer names the home the gate read and
   why (→ [the stop gate and a session's own home](docs/configuration.md#the-stop-gate-and-a-sessions-own-home)).
+- **Finish a scoped answer without taking an unrelated job.** A direct request can still advance the queue. <!-- cli fix scoped-queue -->
+  Keep future observations and planning or acceptance reviews off the automatic work list.
+  Task IDs in a handoff no longer count as commit citations. A retry can cite a new local check
+  for the task this message already names in a sibling worktree. Each pending action can cite
+  its own approval request from that task without treating the request as a grant.
 
-## [0.2.19] - 2026-12-30
+- **Show the remaining queue action in the workbench.** See when to revisit a task, which record owns shared work, <!-- desktop fix queue-action -->
+  and when a review is needed before sending work to an agent.
+
+- **The Linux half of `scripts/release-local.sh` can build under a base directory other than `/tmp`, and both musl binaries were built and verified for real inside a memory-capped scope.** <!-- cli feature release-local-remote-dir -->
+  `--linux-dir <dir>` (or `RELEASE_LOCAL_REMOTE_DIR`, default `/tmp`) is where the host creates its
+  `release-local.XXXXXX` work directory, for hosts whose infection scans flag executables run from
+  `/tmp` or whose `/tmp` is not writable; the base is created if missing and left in place, only the
+  `release-local.*` directory under it is removed on exit, and paths with spaces are quoted. Both
+  musl binaries (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) were built by
+  `scripts/release-local-remote.sh` from main 0.2.19 on an Ubuntu 24.04 x86_64 host (4 CPUs) with the
+  default two cargo jobs inside a `systemd-run` scope capped at 6 GB (`MemoryMax=6000M`,
+  `MemorySwapMax=4G`): x86_64 took 29m 29s and aarch64 31m 42s (62 minutes together), the cgroup
+  peaked at 4.14 GB (3.85 GiB) with no OOM, the x86_64 binary's version output was "harness 0.2.19", and
+  `readelf -h` reports X86-64 and AArch64 for the two. The remote script now refuses to start when
+  `MemAvailable` is below 4 GB plus 1 GB per cargo job: one rustc reached 3.2 GB and was
+  OOM-killed on a host whose swap was full, and 4.33 GB inside a 4.3 GB cgroup cap before the final
+  crate finished. Build on a spare host, not a production one, and cap the build with a cgroup
+  (`MemoryMax`) on a shared host.
+- **Before / After measurements are a table now.** <!-- cli feature before-after-table -->
+  `harness report --pr` prints the numbers in a table, one metric a row, so that the two number columns are
+  read against each other at a glance; what a reader needs beside them — how to repeat the measurement, what
+  proves it, where it stops — is written under the table. `harness report lint --pr body.md` reads the table
+  and checks it as it checked the list the table replaces: the fields, the unit, a gain claim that needs a
+  comparable baseline, evidence a reader on another machine can open. A pull request written before the table
+  keeps passing; the pull request template, the measurement guide and the playbooks say which form to write.
+- **Only the registered `desktop` channel can move a task's acceptance from the app (Refs [#552](https://github.com/Danceiny/harness/issues/552)).** <!-- desktop fix accept-desktop-channel -->
+  Another registered channel such as `phone` or a chat bridge is refused with exit 4 and told to run
+  `harness auth channel desktop`. The checklist names that command while the channel is missing, the phone
+  reads the checklist without the revision or per-item write actions, and a refusal on a closed task, a
+  wrong folder or a changed tree asks the user to refresh.
+- **`harness task new` and `harness task edit` say when the 200-character cap cuts a reason (#460).** <!-- cli fix reason-cut-notice -->
+  `--why-important` and `--why-urgent` are kept to 200 characters by `util::one_line`, which takes the **end**, so a
+  long reason loses the clause it ends with — the one naming what the work unblocks. The stored `task.json` was and is
+  the cut string, and the command reported a plain success. Now, when the cap cuts, the command names the flag, the
+  original length, what was kept and how many characters harness dropped from the end, and points to `--goal` for the
+  full text. Reasons at or under the cap (exactly 200 included) print no notice. The cap is unchanged, the stored
+  string keeps the same shape and no field is added, so old records load and round-trip as before.
+- **`HARNESS_GOLDEN_JOBS` names the count outright, and the ceiling of 8 holds only for the other two sources (Refs #14).** <!-- cli fix golden-jobs-names-the-count -->
+  A host's `HARNESS_RESOURCE_JOBS` budget and the machine's cores are each held to 8, because past that each
+  extra worker buys less than the seat it copies costs; `HARNESS_GOLDEN_JOBS` is the number itself and nothing
+  caps it. The note under 0.2.17 read as though the ceiling held all three sources. It held two.
+- **The same-binary refusal reads the corpus's case ids, and replays none of them to tell two contradictions apart (Refs #14).** <!-- cli feature same-binary-reject-reads-the-corpus -->
+  A candidate that compiles to the base's own bytes cannot change a recorded case, so a declared expected case
+  change is a contradiction either way — but the two kinds differ, and the corpus is in hand to tell them apart.
+  The refusal now reads the case files: an id the corpus holds is reported as declared and unchanged, an id it
+  does not hold as unknown, and the reason names which is which. `total` and `same` stay at zero on that path,
+  because no case ran, and the reason says which counts mean something rather than leaving a reader to divide
+  them out. Where the files cannot be read, nothing is claimed about any id. The scratch root is settled once
+  for the whole run as well, the probe included, so neither a probe nor a sweep of `/tmp` sits on a per-world path.
+- **The frontend experiment now reruns paired arms in a seeded interleaved order with memory, disk and failure accounting (Refs #534).** `experiments/layerfs-frontend/paired.py` alternates the first arm of every pair across rounds, shuffles pairs per round from `--seed`, samples host pressure every 0.5 s and the round's process-tree RSS every 1.0 s (baseline to peak, shared pages double-counted), records per-tree logical and allocated sizes plus whole-filesystem free-space change with shared-host attribution marked unknown, and classifies each arm as import failure, timeout, artifact error or other. `paired_report.py` emits only allowlisted fields and proves both orders ran; a median appears only at five successful samples or more. A 2026-12-30 run (seed 5334, 2 rounds x 3 pairs, Mac and Linux, all 12 arm runs ok per host) is recorded in `mac-paired.json` and `linux-paired.json`; no speedup, percentile or saving is claimed.
+
+- **CONTRIBUTING no longer tells the tagger to fold entries into the dated section.** <!-- docs fix contributing-fold-guidance -->
+  #440 had added a rule to fold work that lands between the release commit and the tag into the dated
+  section, re-dating it at tag time and marking the heading with `<!-- refolded N -->`;
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` rejects exactly that. Both languages now
+  say what the test holds: entries after the release commit stay under `[Unreleased]` for the next
+  version, the dated section is what the release commit carried, and changing the heading string does
+  not get past the check.
+
+## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
+- **Keep Harness's own process name stable on macOS.** <!-- cli fix macos-self-process-name -->
+  A second read now identifies the same running CLI even if the system returns a shortened name.
+
+- **Install the matching CLI for the Orca workbench.** <!-- cli fix orca-private-cli-version -->
+  The plugin checks the private CLI version at installation and leaves the global CLI and agent settings intact.
+
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->
   Checkpoints pick up leads. Two sources can share one repair and track their waiting steps separately.
 

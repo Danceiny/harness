@@ -48,7 +48,9 @@ pub(super) fn scan(r: &Value) -> Result<Value> {
     };
     let inputs = Inputs::new()?;
     let mut s = inputs.inspect(&group)?;
+    let queue = Queue::load(util::now());
     for (t, row) in group.iter().zip(s.rows.iter_mut()) {
+        queue.annotate(t, &all, row);
         let budget = r["budget"]
             .as_u64()
             .unwrap_or(if t.blocked.is_some() || t.dod.len() > 3 {

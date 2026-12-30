@@ -24,8 +24,13 @@ Options:
   --linux-host <host>   ssh host for the Linux targets (default: $RELEASE_LINUX_HOST). The host
                         needs ssh access; when musl-tools or gcc-aarch64-linux-gnu are missing it
                         is installed with passwordless sudo. A minimal Rust toolchain of the same
-                        version as this Mac's is installed under a temporary /tmp/release-local.*
-                        directory when the host has none, and that directory is removed on exit.
+                        version as this Mac's is installed under the temporary work directory
+                        when the host has none, and that directory is removed on exit.
+  --linux-dir <dir>     Base directory on the Linux host for the temporary release-local.XXXXXX
+                        work directory (default: /tmp, or $RELEASE_LOCAL_REMOTE_DIR). Pass it when
+                        the host's /tmp is scanned for executables or not writable. Absolute path;
+                        spaces are fine. The base is created if missing and left in place; only
+                        the release-local.* directory made under it is removed on exit.
   --work-dir <dir>      Work directory (default: build/release-local in the repository root, or
                         $RELEASE_LOCAL_WORK_DIR). Holds src/ (a clean git worktree), target/,
                         dist/ and pack/. Re-running reuses a tar.gz that matches its .sha256.
@@ -42,10 +47,15 @@ Prerequisites:
     the x86_64-apple-darwin standard library is missing it is downloaded from
     https://static.rust-lang.org/dist/ into the work directory; ~/.rustup is never modified.
   - One Linux host with ssh, sudo (for musl-tools gcc-aarch64-linux-gnu), tar and sha256sum.
-    The host is only used inside a fresh /tmp/release-local.XXXXXX directory, removed on exit.
+    The host is only used inside a fresh release-local.XXXXXX directory under /tmp (or --linux-dir),
+    removed on exit. It needs about 4 GB plus 1 GB per cargo job of available memory (a single
+    rustc of the final crate exceeded 4.3 GB before finishing); the remote script refuses to start
+    when MemAvailable is lower. Use a spare host, not a production one; on a shared host cap the
+    build (for example inside a systemd scope with MemoryMax) so a shortfall kills only the build.
   - python3 and git (with full history for scripts/check-patch.py).
-  - Env: RELEASE_LINUX_HOST (unless --linux-host), RELEASE_LOCAL_WORK_DIR, RELEASE_LOCAL_JOBS
-    (parallel cargo jobs on the Linux host, default 2).
+  - Env: RELEASE_LINUX_HOST (unless --linux-host), RELEASE_LOCAL_REMOTE_DIR (unless --linux-dir),
+    RELEASE_LOCAL_WORK_DIR, RELEASE_LOCAL_JOBS (parallel cargo jobs on the Linux host, default 2),
+    RELEASE_LOCAL_MIN_MEMORY_MB (override the remote memory check).
 
 Products (same names and format as release.yml):
   dist/harness-vX.Y.Z-<target>.tar.gz          holding `harness` at the archive root
@@ -62,6 +72,7 @@ now() { date +%s; }
 
 commit="" dry_run=0 no_publish=0 skip_verify=0
 linux_host="${RELEASE_LINUX_HOST:-}"
+linux_dir="${RELEASE_LOCAL_REMOTE_DIR:-/tmp}"
 work_dir="${RELEASE_LOCAL_WORK_DIR:-}"
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -73,6 +84,10 @@ while [ "$#" -gt 0 ]; do
       [ "$#" -ge 2 ] || die "--linux-host needs a host"
       linux_host=$2; shift ;;
     --linux-host=*) linux_host=${1#*=} ;;
+    --linux-dir)
+      [ "$#" -ge 2 ] || die "--linux-dir needs a directory"
+      linux_dir=$2; shift ;;
+    --linux-dir=*) linux_dir=${1#*=} ;;
     --work-dir)
       [ "$#" -ge 2 ] || die "--work-dir needs a directory"
       work_dir=$2; shift ;;
@@ -85,6 +100,18 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 [ -n "$commit" ] || { usage >&2; die "missing <commit>"; }
+# The remote base directory: absolute, no trailing slash (except "/" itself), no single quote or
+# newline so it can be single-quoted into the ssh command lines safely; spaces are allowed.
+case "$linux_dir" in
+  "") die "--linux-dir must not be empty" ;;
+  /*) ;;
+  *) die "--linux-dir must be an absolute path: $linux_dir" ;;
+esac
+case "$linux_dir" in
+  *"'"* | *'
+'*) die "--linux-dir must not contain a single quote or a newline: $linux_dir" ;;
+esac
+while [ "${linux_dir%/}" != "$linux_dir" ] && [ "$linux_dir" != / ]; do linux_dir=${linux_dir%/}; done
 
 # cargo and rustc: PATH first, then a rustup toolchain directory when the Mac's home has one.
 if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
@@ -153,8 +180,8 @@ product_valid() {
 }
 
 if [ "$dry_run" = 1 ]; then
-  printf 'commit: %s\ntag: %s\nversion: %s\nrust: %s\nlinux host: %s\nwork dir: %s\ndist: %s\n' \
-    "$commit" "$tag" "$version" "$rust_version" "${linux_host:-<unset: --linux-host or RELEASE_LINUX_HOST>}" "$work_dir" "$dist"
+  printf 'commit: %s\ntag: %s\nversion: %s\nrust: %s\nlinux host: %s\nlinux dir: %s\nwork dir: %s\ndist: %s\n' \
+    "$commit" "$tag" "$version" "$rust_version" "${linux_host:-<unset: --linux-host or RELEASE_LINUX_HOST>}" "$linux_dir" "$work_dir" "$dist"
   echo "targets and products:"
   for t in $targets; do
     asset="$(asset_of "$t")"
@@ -176,6 +203,9 @@ fi
 
 [ -n "$linux_host" ] || die "no Linux host: pass --linux-host <ssh-host> or set RELEASE_LINUX_HOST (see --help)"
 
+# Single-quote a word for a remote shell: spaces stay in one word, `$` and globs stay literal.
+sq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
+
 # --- clean checkout ---------------------------------------------------------------------------
 if [ -e "$src/.git" ]; then
   if [ "$(git -C "$src" rev-parse HEAD 2>/dev/null || true)" != "$commit" ]; then
@@ -192,7 +222,7 @@ cleanup() {
   code=$?
   trap - EXIT HUP INT TERM
   if [ -n "$remote" ]; then
-    ssh "$linux_host" "rm -rf -- '$remote'" >/dev/null 2>&1 ||
+    ssh -o BatchMode=yes "$linux_host" "rm -rf -- $(sq "$remote")" >/dev/null 2>&1 ||
       printf 'release-local: warning: could not remove %s on %s\n' "$remote" "$linux_host" >&2
   fi
   if [ -e "$src/.git" ]; then
@@ -350,36 +380,50 @@ for t in $linux_targets_all; do
 done
 if [ -n "$missing_linux" ]; then
   started=$(now)
-  say "Linux host $linux_host: ssh check"
-  remote="$(ssh -o BatchMode=yes "$linux_host" 'mktemp -d /tmp/release-local.XXXXXX' 2>/dev/null)" ||
-    { remote=""; die "cannot ssh to $linux_host (passwordless key expected)"; }
+  say "Linux host $linux_host: ssh check ($linux_dir)"
+  ssh_err="$work_dir/.remote-ssh.err"
+  remote_tpl="$linux_dir/release-local.XXXXXX"
+  [ "$linux_dir" != / ] || remote_tpl="/release-local.XXXXXX"
+  if ! remote="$(ssh -o BatchMode=yes "$linux_host" "mkdir -p $(sq "$linux_dir") && mktemp -d $(sq "$remote_tpl")" 2> "$ssh_err")"; then
+    remote=""
+    cat "$ssh_err" >&2
+    die "cannot ssh to $linux_host or create a temp dir under $linux_dir there (passwordless key expected; check --linux-dir)"
+  fi
+  rm -f "$ssh_err"
+  # The path the host printed must be one mktemp made under the base: <base>/release-local.XXXXXX.
+  expect_prefix="$linux_dir/"
+  [ "$linux_dir" != / ] || expect_prefix="/"
   case "$remote" in
-    /tmp/release-local.*) ;;
-    *) die "unexpected remote temp dir from $linux_host: '$remote'" ;;
+    "$expect_prefix"release-local.??????) ;;
+    *) remote=""; die "unexpected remote temp dir from $linux_host (expected under $linux_dir): '$remote'" ;;
+  esac
+  case "$remote" in
+    *"'"* | *'
+'*) remote=""; die "unexpected remote temp dir name from $linux_host" ;;
   esac
   say "Linux host $linux_host: $remote"
   # Compressed: a drop in a long connection (a busy laptop's Wi-Fi, a host's ssh timeout) broke
   # the plain 40 MB tar mid-stream on a real run.
   git -C "$root" archive --format=tar.gz "$commit" |
     ssh -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 "$linux_host" \
-      "mkdir -p '$remote/src' && tar -xzf - -C '$remote/src'" ||
+      "mkdir -p $(sq "$remote/src") && tar -xzf - -C $(sq "$remote/src")" ||
     die "could not copy the source archive to $linux_host"
-  ssh -o BatchMode=yes "$linux_host" "cat > '$remote/release-local-remote.sh'" < "$root/scripts/release-local-remote.sh" ||
+  ssh -o BatchMode=yes "$linux_host" "cat > $(sq "$remote/release-local-remote.sh")" < "$root/scripts/release-local-remote.sh" ||
     die "could not copy scripts/release-local-remote.sh to $linux_host"
   say "Linux host $linux_host: building$missing_linux"
   # Keepalives: a jump host between this Mac and the build host dropped a plain ssh session that
   # was quiet for about 30 seconds (compiling sends nothing on the wire), killing the build with it.
   # shellcheck disable=SC2086
   ssh -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 "$linux_host" \
-    "sh '$remote/release-local-remote.sh' '$remote' '$tag' '$rust_version' '$jobs'$missing_linux" ||
+    "sh $(sq "$remote/release-local-remote.sh") $(sq "$remote") $(sq "$tag") $(sq "$rust_version") $(sq "$jobs")$missing_linux" ||
     die "the Linux build failed on $linux_host"
   for t in $missing_linux; do
     asset="$(asset_of "$t")"
     part="$dist/.$asset.part"
-    ssh -o BatchMode=yes "$linux_host" "cat '$remote/dist/$asset'" > "$part" ||
+    ssh -o BatchMode=yes "$linux_host" "cat $(sq "$remote/dist/$asset")" > "$part" ||
       { rm -f "$part"; die "$linux_host did not produce $asset"; }
     mv "$part" "$dist/$asset"
-    ssh -o BatchMode=yes "$linux_host" "cat '$remote/dist/$asset.sha256'" > "$dist/$asset.sha256" ||
+    ssh -o BatchMode=yes "$linux_host" "cat $(sq "$remote/dist/$asset.sha256")" > "$dist/$asset.sha256" ||
       die "$linux_host did not produce $asset.sha256"
     [ "$(awk '{ print $2 }' "$dist/$asset.sha256")" = "$asset" ] ||
       die "$asset.sha256 does not name $asset"

@@ -182,7 +182,7 @@ impl<R: BufRead> Read for Frames<R> {
     }
 }
 
-fn unpacked<'a>(path: &Path, file: impl Read + 'a) -> Box<dyn Read + 'a> {
+pub(crate) fn unpacked<'a>(path: &Path, file: impl Read + 'a) -> Box<dyn Read + 'a> {
     let extension = path.extension().unwrap_or_default().to_string_lossy();
     match extension.as_ref() {
         "zst" | "zstd" => Box::new(Frames {
@@ -234,7 +234,7 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or_default()
 }
 
-fn moment(value: &Value) -> Option<Moment> {
+pub(crate) fn moment(value: &Value) -> Option<Moment> {
     match value {
         Value::String(written) => util::parse_iso(written).ok(),
         // Milliseconds, or seconds where a tool writes those.

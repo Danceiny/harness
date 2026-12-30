@@ -1,7 +1,7 @@
 // The acceptance desk. It draws what the harness CLI answered, and passes on the human's yes or no. Text from a
 // record only ever becomes a text node: a task title is not markup.
 import { icon } from './symbols.js'
-import { runOutcome, evidenceIds, repositoryChecks, matching, pullNumber, selectableBlocks, queue, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
+import { runOutcome, evidenceIds, repositoryChecks, matching, pullNumber, selectableBlocks, queue, queueStep, canRunNext, counts, holds, isOpen, mayAnswer, minutesBetween, mustName, named, sorted, span, standing, verdict, waiting } from './model.js'
 import { WORDS } from './words.js'
 
 const INSTALL = 'curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh'
@@ -76,7 +76,10 @@ function receive(reading, force=false) {
       const find = doc => id && doc && (doc.open.find(t=>t.id===id) || doc.closed.find(t=>t.id===id))
       const old = find(previous), next = find(reading.board)
       const sameOwner = previous && JSON.stringify(previous.engineer)===JSON.stringify(reading.board.engineer)
-      if (!sameOwner) forget()
+      if (!sameOwner) {
+        forget()
+        if (section === 'governance') governance?.reload()
+      }
       else {
         // Keep at most the visible detail across snapshots. Never carry a
         // revision into another checkout or across an open/closed transition.
@@ -153,7 +156,7 @@ async function leave() {
 // Every frame of the example is another moment: nothing read in one is true in the next.
 function forget() {
   Object.assign(state, { runs: {}, handoffs: {}, shown: new Set() })
-
+  governance?.reset()
 }
 
 async function decide(one, approve) {
@@ -347,7 +350,7 @@ function taskRow(task) {
     return el('li', {}, button('task-' + task.id, [
       el('span', { class: 'title' }, task.title),
       el('span', { class: task.blocked ? 'warn' : 'priority' }, task.blocked ? tr('受阻', 'Blocked') : task.priority),
-      el('span', { class: 'dim' }, dot(task.root.split('/').pop(), task.branch, due(task))),
+      el('span', { class: 'dim' }, dot(queueStep(task,tr,clock),task.root.split('/').pop(), task.branch, due(task))),
     ], () => go(task.id), { class: 'row' }))
   }
   const { passed, total } = counts(task)
@@ -357,7 +360,7 @@ function taskRow(task) {
   return el('li', {}, button(`task-${task.id}`, [
     el('span', { class: 'title' }, task.title),
     el('span', { class: `stand ${TONES[stand] ?? ''}` }, stands(task)),
-    el('span', { class: 'dim' }, dot(task.root.split('/').pop(), task.closed ? ago(task.closed) : due(task))),
+    el('span', { class: 'dim' }, dot(queueStep(task,tr,clock),task.root.split('/').pop(), task.closed ? ago(task.closed) : due(task))),
     missing && el('span', { class: 'missing' }, `✗ ${missing}`),
     !task.closed && total > 0 && stand === 'open' && el('progress', { max: total, value: passed, 'aria-label': stands(task) }),
   ], () => go(task.id), { class: 'row' }))
@@ -488,7 +491,7 @@ function detail(task) {
     el('h1', {}, task.title),
     el('p', { class: `stand ${TONES[standing(task)] ?? ''}` }, dot(pending && task.state !== 'integrated' ? task.priority : stands(task), due(task))),
     !task.closed && task.blocked && blockedCard(task),
-    fields([[w.goal, task.goal], [w.outcome, taskSummary(task)]]),
+    fields([[tr('下一步','Next'),queueStep(task,tr,clock)], [w.goal, task.goal], [w.outcome, taskSummary(task)]]),
     el('section', {}, el('h2', {}, w.acceptance),
       pending && (loaded?.problem || loaded?.text !== undefined ? button('check-again', w.refresh, () => loadHandoff(task.id)) :
         el('p', { class: 'dim' }, tr('正在核对这项任务的代码状态…', 'Checking this task’s working tree…'))),
@@ -627,6 +630,7 @@ const txt = (value, cls = '') => el('span', { class: cls }, value)
 const cut = value => el('span', { class: 'cut', title: value }, value)
 const tool = (key, glyph, label, action, props = {}) => button(key, icon(glyph), action, { class: 'tool', title: label, 'aria-label': label, ...props })
 const captions = () => ({
+  governance: tr('任务治理','Task governance'),
   bulletins:tr('黑板','Blackboard'), initiative:tr('项目','Projects'), shared:tr('团队协作','Shared work'), team: tr('团队设置','Team settings'), impact: tr('效能复盘','Impact'), all: tr('进展', 'Progress'), waiting: tr('工作台', 'Workbench'), open: tr('进行中', 'In progress'),
   closed: tr('最近结束', 'Recently closed'), asks: tr('等待回复', 'Waiting on others'), project,
   blocked: tr('受阻任务', 'Blocked'), request: tr('审批请求', 'Approvals'), ask: tr('等待回复', 'Waiting on others'),
@@ -638,6 +642,7 @@ let showResults=false
 let picked = new Map(), onlyLate = false, batch = null
 function resetDesk() {
   raw=false; teamFilter=''
+  governance?.cancel()
   review?.reset()
   picked.clear()
   onlyLate = false
@@ -652,6 +657,7 @@ function select(name, folder = '') {
   state.page = null
   if (!state.demo) collaboration?.reload()
   if (name === 'impact') return loadImpact(period)
+  if (name === 'governance') return governance.reload()
   draw()
 }
 function choose(key, reveal = true) {
@@ -692,7 +698,8 @@ function sidebar(data) {
         navigate('open','circle'), navigate('asks','ask',data?.asks.length), navigate('closed','done')
       ] : [
         navigate('waiting','inbox',data && desktopRows('attention').length),
-        navigate('all','layers'), tauri && navigate('bulletins','list'), tauri && navigate('team','team'), tauri && navigate('impact','chart')
+        navigate('all','layers'), tauri && navigate('bulletins','list'), tauri && navigate('team','team'), tauri && navigate('impact','chart'),
+        governance && navigate('governance','history')
       ]),
       projects.size > 0 && el('section', { class:'projects' }, el('h2', {},tr('项目','Projects')),
         [...projects].sort((a,b) => b[1]-a[1]).map(([name, total]) =>
@@ -760,7 +767,7 @@ function queueItem(row) {
   const name = row.title || row.what
   if (row.kind==='initiative') {
     const lead = row.lead
-    const note = attention.conclusion(lead)
+    const note = dot(queueStep(lead,tr,clock),attention.conclusion(lead))
     return button('row-'+row.key, el('div',{class:'summary'},
       el('div',{class:'subject',title:name},name),
       note && el('div',{class:'minor'},cut(note))),
@@ -770,6 +777,7 @@ function queueItem(row) {
   const late = !row.closed && deadline && minutesBetween(now(),deadline)<0
   const priority = row.priority
   const reason = section !== 'blocked' && blocker(row)
+  const hint = section === 'blocked' ? blocker(row) : queueStep(row,tr,clock)
   const date = order === 'recent' ? row.closed || row.updated || row.created : row.closed || deadline
   const glyph = date && date === deadline
   return button('row-' + row.key, [
@@ -782,7 +790,7 @@ function queueItem(row) {
         row.kind==='initiative' && txt(row.items.length+' '+tr('项','items')),
         row.steps?.length>0 && txt('+'+row.steps.length),
         date && txt([glyph && icon('calendar',12), dateLabel(date)], late && glyph ? 'when bad' : 'when')),
-      section==='blocked' && el('div',{class:'next-hint'},blocker(row))),
+      hint && el('div',{class:'next-hint'},hint)),
   ], () => choose(row.key, false), { class:'ticket', 'aria-current': selected === row.key ? 'true' : undefined })
 }
 function blockTools() {
@@ -866,7 +874,7 @@ function blockFooter() {
 async function continueSelected(one) {
   const direct=!!one?.previous_block && one?.block_revision && one.key===selected && !one.closed
   if (state.demo || onPhone || !tauri || state.problem || refreshing || batch?.running || (!direct && section !== 'blocked')) return
-  const rows = direct?[one]:selectableBlocks(visible,picked)
+  const rows = direct?[one].filter(canRunNext):selectableBlocks(visible,picked)
   if (!rows.length) return
   const run = batch = {running:true,done:0,items:rows.map(task=>({task,result:{status:task.next_action==='check'?'planned':task.next_action}}))}
   picked.clear()
@@ -1031,10 +1039,10 @@ function taskBody(task) {
   return [
     task.state === 'integrated' && el('p',{class:'goal'},w.standing.integrated()),
     !task.closed && task.previous_block && el('p',{class:'dim'},tr('以下是上次记录的问题，当前进展待核实。','The last issue may need a fresh check.')),
-    !task.closed && task.previous_block && task.block_revision && !state.demo && button('check-again',
+    !task.closed && canRunNext(task) && task.previous_block && task.block_revision && !state.demo && button('check-again',
       task.next_action==='check'?tr('检查并继续','Check and continue'):tr('检查原因','Check blockers'),
       ()=>continueSelected(task),{disabled:refreshing||!!state.problem||!!batch?.running}),
-    !task.closed && task.next_action &&
+    !task.closed && task.next_action && (task.next_action!=='check' || canRunNext(task)) &&
       !(task.next_action==='human' && blocked?.need) && receipt(task,{status:task.next_action}),
     task.last_attempt && el('details',{'data-key':'last-run'},el('summary',{},tr('上次处理结果','Previous result'),' · ',clock(task.last_attempt.at)),receipt(task,task.last_attempt)),
     blocked && el('section',{class:'decision-note'},
@@ -1122,6 +1130,7 @@ function inspector(row) {
           try { await navigator.clipboard.writeText(id); say(tr('编号已复制','ID copied')) } catch { say(id) }
         },{class:'copy-id',title:tr('复制编号','Copy ID')})),
       el('h1',{},row.title || row.what),
+      isTask && row.queue_action && el('p',{class:'next-hint'},queueStep(row,tr,clock)),
       isTask && !state.demo && review.lead(row,tab==='notes' ? state.handoffs[row.id]?.checkpoints?.at(-1) : null),
       (isTask || row.kind==='shared') && !state.demo && review.questions(row,state.handoffs[row.id]),
       row.kind==='initiative' ? review.overview(row) : row.kind==='shared' ? collaboration.detail(row) : isTask ? taskBody(row) : requestBody(row))),
@@ -1171,13 +1180,15 @@ function paintDesk(view) {
   }
   if (!row && data && !showResults) { selected = ''; expanded = narrowDetail = false }
   const phone = state.page === PHONES
-  const dashboard = ['team','bulletins','impact'].includes(section) && !phone
+  const dashboard = ['team','bulletins','impact','governance'].includes(section) && !phone
   const single = dashboard || phone || !data || (state.demo && !queue(data,'all','','','default').length)
   const detailMode = narrow.matches ? narrowDetail : expanded
   document.body.className = ['desktop',drawer && 'drawer',!single && detailMode && 'reading',single && 'single'].filter(Boolean).join(' ')
   bar.replaceChildren(...drawn(sidebar(data)))
   bar.querySelector('.side-scroll').scrollTop = railTop
-  const full = dashboard ? (section === 'impact' ? impactPage() : collaboration.page(section==='bulletins')) : phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) : single ? landing() : null
+  const full = phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) :
+    section === 'governance' ? governance.page() : section === 'impact' ? impactPage() :
+    dashboard ? collaboration.page(section==='bulletins') : single ? landing() : null
   view.replaceChildren(...drawn([
     drawer && small.matches && button('dismiss','',()=>{drawer=false;draw()},{class:'scrim','aria-label':words().back}),
     state.demo && guide(),
@@ -1221,7 +1232,7 @@ function handleKey(event) {
     return
   }
   if (event.isComposing) return
-  if (['team','bulletins','impact'].includes(section) && state.page !== PHONES && !drawer) {
+  if (['team','bulletins','impact','governance'].includes(section) && state.page !== PHONES && !drawer) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==='k') {
       event.preventDefault(); select('all'); document.getElementById('lookup')?.select(); return
     }
@@ -1327,6 +1338,12 @@ const accepting = !onPhone ? (await import('./accept.js')).acceptPanel({
   },
 }) : null
 const attention = !onPhone ? await import('./attention.js') : null
+const governance = tauri && !onPhone ? (await import('./governance.js')).governDesk({
+  el,button,tr,draw,wrong,refresh,board,openTask,clock,
+  live:()=>!state.demo && !panel?.expired, stale:()=>!board() || !!state.problem,
+  invoke:input=>tauri.core.invoke('govern',{input}),
+  menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
+}) : null
 const collaboration = tauri && !onPhone ? (await import('./team.js')).teamDesk({
   el,button,tr,draw,say,wrong,refresh,board,openTask,select,live:()=>!state.demo && !panel?.expired,
   invoke:(cmd,args)=>tauri.core.invoke(cmd,args),

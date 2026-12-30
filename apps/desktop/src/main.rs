@@ -100,6 +100,15 @@ fn impact(days: u32, usage: bool) -> Result<Value, Problem> {
     harness::impact(&binary()?, days, usage)
 }
 
+#[tauri::command(async)]
+fn govern(app: AppHandle, input: Value) -> Result<Value, Problem> {
+    let result = harness::govern(&binary()?, &input)?;
+    if input["action"] != "overview" {
+        app.state::<Desk>().lock().recent = None;
+    }
+    Ok(result)
+}
+
 /// Desktop only. Recheck the selected block against the last good board and on disk.
 #[tauri::command(async)]
 fn continue_task(app: AppHandle, id: String, revision: String) -> Result<Value, Problem> {
@@ -255,12 +264,22 @@ fn phone_remove(phones: State<Phones>, id: String) -> Result<Value, Problem> {
     Ok(phones.show())
 }
 
+/// The questions a paired phone may ask. Acceptance writes and settings are desktop-only.
+const PHONE_ASKS: [&str; 4] = ["board", "handoff", "evidence", "decide"];
+
+fn phone_may_ask(ask: &str) -> bool {
+    PHONE_ASKS.contains(&ask)
+}
+
 /// All a paired phone can ask: what the window can, with an answer under the phone's own name.
 fn for_phone(app: &AppHandle, ask: &str, with: &Value) -> Result<Value, Problem> {
+    if !phone_may_ask(ask) {
+        return Err(harness::failed(format!("not a question: {ask}")));
+    }
     let text = |name: &str| with[name].as_str().unwrap_or_default();
     match ask {
         "board" => Ok(json!(read(app))),
-        "handoff" => harness::handoff(&binary()?, text("id")),
+        "handoff" => harness::phone_handoff(&binary()?, text("id")),
         "evidence" => {
             // The CLI runs in this folder, and runs what is configured there: only a task's own.
             let board = app.state::<Desk>().lock().board.clone();
@@ -278,7 +297,7 @@ fn for_phone(app: &AppHandle, ask: &str, with: &Value) -> Result<Value, Problem>
             text("target"),
         )
         .map(|()| Value::Null),
-        other => Err(harness::failed(format!("not a question: {other}"))),
+        _ => Err(harness::failed(format!("not a question: {ask}"))),
     }
 }
 
@@ -428,6 +447,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             board,
             impact,
+            govern,
             orca_chats,
             orca_read,
             orca_send,
@@ -515,4 +535,28 @@ fn main() {
                 open(_app, None);
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Acceptance writes are desktop-only: neither the phone endpoint nor the ordinary board
+    /// exposes them, so the phone's allow-list cannot name `accept` or `setup_approvals`.
+    #[test]
+    fn a_phone_may_not_ask_for_acceptance_writes() {
+        for allowed in ["board", "handoff", "evidence", "decide"] {
+            assert!(phone_may_ask(allowed), "{allowed}");
+        }
+        for denied in [
+            "accept",
+            "setup_approvals",
+            "continue_task",
+            "govern",
+            "team",
+            "impact",
+        ] {
+            assert!(!phone_may_ask(denied), "{denied}");
+        }
+    }
 }

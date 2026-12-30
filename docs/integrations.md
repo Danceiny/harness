@@ -422,8 +422,15 @@ the long-term memory behind its own files.
 
 - `harness memory add` writes the file **and** commits the fact to OpenViking as a session.
 - `harness memory search` adds what the server recalls to what the files hold.
-- The session brief recalls what is relevant to the task in hand.
+- At session start the brief asks the server once, with the task's title, goal and project id, and waits at most
+  500 ms (`BRIEF_RECALL_SECONDS`); up to `recall_limit` hits (default 3) are added as one `Recall:` line after the
+  local `Remember:` line, minus anything the local line already shows. `recall_in_brief = false` sends nothing; a
+  timeout or error leaves the brief unchanged, and a desktop preview asks nothing.
 - A closed task leaves a case record: what was asked, what was done, what proved it.
+- `harness doctor` and `harness integrate openviking` check the server with a round trip, not `/health`: one session
+  is committed carrying a unique `harness-probe-…` marker, searched for, and passes only when the marker comes back.
+  A server that answers but stores nothing fails the check. The probe writes one small, clearly marked fact per
+  check that holds no project content; it can be deleted from the server later.
 
 ```toml
 # engineer.toml
@@ -439,12 +446,13 @@ With `backend = "auto"` and no `url`, harness uses the server the `ov` CLI is co
 down never stops the work: the files remain the source of truth.
 
 **Verified (contract mock):** published HTTP API exercised by the in-crate stand-in server in
-`bridge::openviking` tests (find/sessions/commit). Plain `http://` uses the std client; `https://`
-goes through `curl` on PATH (no Rust TLS dependency) — covered by
-`https_urls_are_routed_through_curl_on_path`. **Live server:** optional
+`bridge::openviking` tests (find/sessions/commit, the brief's recall in both brief modes, the round-trip probe
+against a storing and a non-storing server). Plain `http://` uses the std client; `https://` goes through `curl` on
+PATH (no Rust TLS dependency) — covered by `https_urls_are_routed_through_curl_on_path`. **Live server:** optional
 `rust/tests/openviking_live.sh` against `OPENVIKING_URL` (official container
-`ghcr.io/volcengine/openviking`); not part of default `make verify`. Mem0 is reserved as an
-experimental second backend only; see [landscape](integrations-landscape.md).
+`ghcr.io/volcengine/openviking`); not part of default `make verify`. No real OpenViking server was run for the
+recall or the round-trip probe as of 2026-12-30, so the level stays `bridge` with stand-in evidence only. Mem0 is
+reserved as an experimental second backend only; see [landscape](integrations-landscape.md).
 
 ## LayerFS — workspace identity
 

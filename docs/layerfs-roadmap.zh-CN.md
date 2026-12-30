@@ -123,3 +123,24 @@ Mac 的 E 在导入整个依赖树时超时。另设外置依赖对照，每个 
 四组均验证并发重叠、任务标记正确、其余产物与各自平台基线逐文件一致。Git 总是先执行，可能存在缓存和负载偏差。Mac 首轮 Git 构建阶段仅 79.85 秒，复测波动比两种后端间的差值还大，不能据此承诺加速。Mac 在源码分支上独立复测了相同恢复探针，显式丢弃再挂载耗时 3.84 秒，兄弟工作区保持独立。
 
 复核用的脱敏记录包括 [Linux 批次](../experiments/layerfs-frontend/linux.json)、[Linux 双 agent](../experiments/layerfs-frontend/linux-agents.json)、[Mac Git](../experiments/layerfs-frontend/mac-git.json)、[Mac 导入失败](../experiments/layerfs-frontend/mac-import.json)、[Mac 双 agent](../experiments/layerfs-frontend/mac-agents.json)和 [Mac 恢复](../experiments/layerfs-frontend/mac-recovery.json)。
+
+### 2026-12-30 交错配对复测
+
+在上一节之后做了第二轮配对复测：2 轮 × 3 对（Git 与 LayerFS 预备依赖、Git 与 LayerFS 源码、LayerFS 预备依赖与 LayerFS 源码），种子 5334，每个 arm 两路并发，两端使用同一份脱敏导出。每一对的先后顺序每轮交替，各对的轮次顺序按种子打乱；脱敏报告证明实际执行顺序与调度一致，且每一对两种顺序都跑过。每台主机 12 个 arm 轮次全部 ok：导入失败 0、超时 0、产物错误 0。每格 2 个样本低于中位数门槛，因此只报原始范围与逐轮数值，不报分位数或显著性。
+
+| 平台与 arm | 准备（秒） | 构建（秒） | 合计（秒） | 子进程 CPU（秒） | 进程树峰值 RSS（MB） | arm 逻辑大小（MB） | store 逻辑大小（MB） | 文件数 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mac Git | 2.16-2.53 | 2.59-3.04 | 4.87-5.54 | 14.96-15.64 | 863-1321 | 278.5 | 不适用 | 26461 |
+| Mac LayerFS 预备依赖 | 2.91-3.00 | 2.79-4.75 | 5.79-7.73 | 12.82-13.30 | 1211-1376 | 140.4 | 34.9 | 13408 |
+| Mac LayerFS 源码 | 5.86-7.20 | 2.61-3.57 | 8.48-10.51 | 23.47-25.48 | 953-1121 | 7.3 | 34.6-37.7 | 527 |
+| Linux Git | 14.04-15.22 | 11.07-12.24 | 25.95-27.02 | 68.67-70.68 | 1051-1072 | 284.6 | 不适用 | 26775 |
+| Linux LayerFS 预备依赖 | 13.45-14.46 | 12.61-13.08 | 26.10-27.33 | 54.28-57.76 | 1117-1137 | 143.5 | 36.1 | 13597 |
+| Linux LayerFS 源码 | 22.61-23.27 | 12.32-13.54 | 34.93-36.37 | 71.41-76.72 | 1100-1125 | 7.3 | 36.1 | 719 |
+
+每对逐轮差值按「前者减后者」：Git 减 LayerFS 预备依赖的合计差值在 Mac 为 -1.23 与 -2.19 秒，在 Linux 为 -0.08 与 0.23 秒；Git 减 LayerFS 源码在 Mac 为 -5.23/-5.14 秒，在 Linux 为 -10.27/-7.90 秒；LayerFS 预备依赖减 LayerFS 源码在 Mac 为 -3.68/-2.68 秒，在 Linux 为 -8.88/-9.39 秒。正数表示前者更慢。两对样本只说明方向，不构成已测得的效应量。
+
+内存：主机压力每 0.5 秒采样（macOS 用 `vm_stat`、`memory_pressure` 与 `vm.swapusage`；Linux 用 `/proc/meminfo` 的 MemAvailable/MemTotal）；本轮进程树 RSS 总和每 1.0 秒采样，取基线与峰值增量（树包含进程闭包，以及参数带有本轮临时根路径的已脱离进程，含 macos-host 的 LayerFS 守护进程）。Mac 主机可用内存比例为 58-59%（同机 load1 16.3-17.8，至少 19 个其他进程 CPU 超过 10%），Linux 为 60-74%（load1 1.8-4.7，含本轮自己的两个 worker）。RSS 求和对共享库与映射页重复计数，不含页缓存与内核内存，主机计数也包含同机其他任务；内存只报实测读数，不归为独占占用。
+
+磁盘：记录每棵树的逻辑 `st_size` 字节、分配 `st_blocks` 字节、文件数，以及整机文件系统剩余空间的前后差值（跳过挂载点；LayerFS store 单独计树）。Linux 整机剩余空间变化为 Git 374.0-374.5 MB、LayerFS 预备依赖 227.2-228.1 MB、LayerFS 源码 50.0-50.7 MB；Mac 共享主机的剩余空间受其他写入者影响，各轮在 49 MB 到 406 MB 之间波动。两端 `physical_attribution` 均为 **unknown**：剩余空间变化包含同机其他写入者，且共享块（APFS 克隆、LayerFS 共享对象、页缓存）没有单一归属，因此各目录的逻辑大小分开列出，不相加推断节省量。
+
+限制：每对两轮（低于 5 个样本的中位数门槛）；导出的前端很小（约 1.4 MB 源码、577 个包），不能外推到更大项目；Mac 主机同时运行其他编译与 agent 会话；每条命令超时仍为 300 秒；Linux 宿主机挂载需要把发布版 `layerfs-daemon` 放在 `<root>/bundle/linux-x86_64/`；守护进程崩溃、重启与租约续期仍未测。两端 Node 主版本为 Mac 26、Linux 22，只在平台内比较。配对运行、原始行与报告见 [Mac 配对报告](../experiments/layerfs-frontend/mac-paired.json)、[Linux 配对报告](../experiments/layerfs-frontend/linux-paired.json) 以及[实验 README](../experiments/layerfs-frontend/README.md) 中 `paired.py --seed 5334` 的命令。

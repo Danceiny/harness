@@ -344,6 +344,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
     route::resolve(&orders.role)?; // an unknown role is told here, not in a log
     let _turn = util::locked(&paths::home().join("lane-start"), util::patience(Duration::from_secs(60)))?;
     let before = of(&task.id)?;
+    let claim = crate::governance::claim(&task.id)?;
     if let Some(lane) = &before {
         if lane.phase != ENDED && (alive(lane) || launching(lane)) {
             bail!("{} already has a lane: {}", task.id, line(lane));
@@ -377,6 +378,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
     match before.filter(|lane| util::git(&front, &["rev-parse", "-q", "--verify", &format!("refs/heads/{}", lane.branch)]).0 == 0) {
         Some(old) => {
             // The work that is there goes on where it is.
+            let old_pid = old.pid;
             lane.branch = old.branch;
             lane.base = old.base;
             lane.worktree = old.worktree;
@@ -391,6 +393,11 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
             } else {
                 util::git(&front, &["worktree", "prune"]);
                 add_worktree(&front, &tree, &[lane.worktree.as_str(), lane.branch.as_str()])?;
+            }
+            if old_pid != 0 {
+                // Orphan workers inherit this lock even after leaving the tree.
+                let _family = hold(&task.id)?;
+                crate::drive_guard::stopped_lane(&lane.root(), &task.id, old_pid)?;
             }
         }
         None if !orders.worktree.is_empty() => {
@@ -440,6 +447,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
     }
     tasks::move_to(task, &tree.root)?;
     put(&lane)?;
+    drop(claim);
     if let Some(Err(why)) = orca.as_ref().map(|orca| orca.terminal(&lane)) {
         notes.push(format!("Orca did not open a terminal ({why}), it runs in the background"));
     } else if orca.is_some() && reported(&lane.task) {
@@ -797,6 +805,7 @@ fn work(lane: &Lane, say: &mut dyn FnMut(&str)) -> Result<String> {
     }
     let project = Project::new(lane.root());
     let mut task = tasks::load(&lane.task)?;
+    crate::governance::admit(&task.id)?;
     if matches!(task.state.as_str(), "done" | "cancelled" | "integrated" | "blocked") {
         return Ok(format!("task is {}", task.state));
     }
@@ -954,6 +963,9 @@ pub fn stop(lane: &Lane) -> Result<String> {
         let (ok, message) = leases::stop_family(lane.pid, &lane.started);
         if !ok {
             bail!("the lane of {} was not stopped: {message}", lane.task);
+        }
+        if message == "stopped" {
+            crate::drive_guard::stopped_lane(&lane.root(), &lane.task, lane.pid)?;
         }
     }
     let open = tasks::load(&lane.task)

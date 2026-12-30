@@ -461,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "harness"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
  "chrono",
  "clap",
@@ -484,7 +484,7 @@ dependencies = [
 
 [[package]]
 name = "harness-bridge"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
  "serde_json",
 ]

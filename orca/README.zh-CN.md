@@ -14,6 +14,16 @@ Orca 插件独立运行，只需本机 Harness CLI。Mac 和 Linux 都可以使�
 
 插件的受信任 Node 工作进程直接调用 Orca 主机的 CLI。语言和阅读偏好保存在插件存储区。切换工作区前请保存草稿。切换到 SSH 工作区不会将本机工作台复制到远端。**Harness Tools** 的终端操作会在所选工作区执行，安装工作台 CLI 时请确认选中的是本机。
 
+### 任务治理
+
+在「任务治理」中启用本地索引，按批扫描本机项目。可以按项目筛选整理记录，核对原任务和来源版本，撤销一项操作及依赖它的记录。上下文压缩和蒸馏出的知识分开显示。「证据保留」提供保护与到期统计，预览不会删除文件。
+
+「历史待办」来自过往会话。核对请求原文和来源后，选择「转入任务」。确认后，任务进入原项目的队列，不会自动派工。
+
+此视图需要支持 `harness govern overview --json` 的 CLI。使用旧版时，选择 **Harness Tools → Install workbench CLI** 并刷新。
+
+### 从源码安装
+
 从当前源码安装时，在仓库根目录运行以下命令，按提示检查权限后确认。
 
 ```sh
@@ -65,7 +75,7 @@ Harness Tools 在新终端中执行固定命令，不读取输出。移除插件
 
 ## 从仓库根目录发布
 
-用 `node --test orca/standalone.test.mjs` 验证独立插件包。测试在临时账户中从空工作台开始，记录任务和检查点，重启后读取 Compact 和交接。
+用 `node --test orca/standalone.test.mjs` 验证独立插件包。测试在临时账户中记录任务和检查点，重启后读取 Compact 和交接，再验证撤销、历史待办转入和保留预览。
 
 统一使用一个标签，版本号须与 Cargo 包、两个插件清单和 `orca/src/version.ts` 一致。install.sh 改动后，更新 `orca/src/commands.ts` 中的安装程序摘要。将 rust/data/skill 下的技能以普通文件的形式同步到 skills/harness。分发测试会检查这些条件。不要将实验生成的二进制文件提交到 Git。
 
@@ -87,7 +97,7 @@ printf 'Tag this release commit %s\n' "$release"
 
 随后在 main 上启动 `Release` 工作流，传入通过评审的提交的完整 ID（运行 `gh workflow run release.yml --ref main -f commit=<id>`，或选择 Actions → Release → Run workflow）。工作流会为每个平台构建产物，全部就绪后才会生成相同的子提交、打标签并发布。省略 ID 时只试构建。仍可手动推送标签。
 
-当 GitHub-hosted runner 长时间排队或放弃了 macOS 构建，或者通过评审的提交之后 `main` 改过 workflow 文件（此时工作流自己的令牌推标签会被拒绝：`refusing to allow a GitHub App to create or update workflow ... without workflows permission`），改在本机 Mac 和一台 Linux 主机上构建并发布。`scripts/release-local.sh` 执行与 `what is released` 相同的检查，在本机构建两个 macOS 二进制（arm64 原生、x86_64 交叉编译并在 Rosetta 下启动），通过 ssh 在你指定的主机上构建两个 Linux 二进制（只用该主机上的 `/tmp/release-local.*` 目录，结束时删除），逐项校验后按同样格式打包 `harness-<tag>-<target>.tar.gz`、`.sha256` 和 `SHA256SUMS`，生成同样的发布子提交，用你自己的凭据推标签，并用同样的上一版本说明校验创建 release。需要带命令行工具和 Rosetta 的 macOS、`PATH` 上有 Rust 工具链、已登录的 `gh`，以及一台能 ssh 且可 sudo 安装 `musl-tools gcc-aarch64-linux-gnu` 的 Linux 主机。`release.yml` 仍是 CI 路径。
+当 GitHub-hosted runner 长时间排队或放弃了 macOS 构建，或者通过评审的提交之后 `main` 改过 workflow 文件（此时工作流自己的令牌推标签会被拒绝：`refusing to allow a GitHub App to create or update workflow ... without workflows permission`），改在本机 Mac 和一台 Linux 主机上构建并发布。`scripts/release-local.sh` 执行与 `what is released` 相同的检查，在本机构建两个 macOS 二进制（arm64 原生、x86_64 交叉编译并在 Rosetta 下启动），通过 ssh 在你指定的主机上构建两个 Linux 二进制（在该主机的 `/tmp` 下建 `release-local.*` 目录；若该主机的 `/tmp` 会被扫描可执行文件或不可写，用 `--linux-dir <dir>` 换一个基目录；结束时只删掉这一个目录），逐项校验后按同样格式打包 `harness-<tag>-<target>.tar.gz`、`.sha256` 和 `SHA256SUMS`，生成同样的发布子提交，用你自己的凭据推标签，并用同样的上一版本说明校验创建 release。需要带命令行工具和 Rosetta 的 macOS、`PATH` 上有 Rust 工具链、已登录的 `gh`，以及一台能 ssh 且可 sudo 安装 `musl-tools gcc-aarch64-linux-gnu` 的 Linux 主机；该主机还需约 4 GB 加每个 cargo 任务 1 GB（`RELEASE_LOCAL_JOBS`，默认 2）的可用内存，因为最后一个 crate 的单个 rustc 在完成前用掉超过 4.3 GB，可用内存（`MemAvailable`）不足时远端脚本会拒绝开始（可用 `RELEASE_LOCAL_MIN_MEMORY_MB` 覆盖）；请用空闲的主机而不是生产主机，在共享主机上把构建放进有内存上限（`MemoryMax`）的 scope 里，内存不足时只会杀掉构建本身。`release.yml` 仍是 CI 路径。
 
 ```sh
 sh scripts/release-local.sh <commit> --dry-run    # 只检查：标签、目标、已构建的产物

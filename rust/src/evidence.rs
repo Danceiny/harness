@@ -836,6 +836,7 @@ fn run_into_log(
             // The gate runs in its own group. If this process dies, the place slot stays
             // held until that group is gone.
             crate::place_slots::note_group(child.id());
+            crate::drive_guard::note_group(child.id());
             child
         }
         Err(error) => {
@@ -1959,7 +1960,7 @@ pub fn expired(project_id: Option<&str>) -> Result<Vec<(PathBuf, u64)>> {
     let cutoff = (util::now() - retention).format("%Y-%m-%d").to_string();
     let root = paths::home().join("evidence");
     let mut out = Vec::new();
-    if !root.is_dir() {
+    if !root.try_exists()? || !root.symlink_metadata()?.is_dir() {
         return Ok(out);
     }
     let mut stores: Vec<PathBuf> = fs::read_dir(&root)?
@@ -1972,7 +1973,7 @@ pub fn expired(project_id: Option<&str>) -> Result<Vec<(PathBuf, u64)>> {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
-        if !store.is_dir() || project_id.is_some_and(|chosen| name != chosen) {
+        if !store.symlink_metadata()?.is_dir() || project_id.is_some_and(|chosen| name != chosen) {
             continue;
         }
         let mut days: Vec<PathBuf> = fs::read_dir(&store)?
@@ -1985,20 +1986,28 @@ pub fn expired(project_id: Option<&str>) -> Result<Vec<(PathBuf, u64)>> {
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            if day.is_dir() && name.chars().count() == 10 && name < cutoff {
+            if day.symlink_metadata()?.is_dir() && name.len() == 10 && name < cutoff
+                && chrono::NaiveDate::parse_from_str(&name, "%Y-%m-%d").is_ok()
+            {
                 out.push((day, 0));
             }
         }
     }
+    reclaimable(&mut out);
+    Ok(out)
+}
+
+/// Recount after excluding protected days: a link into a kept day does not free the file.
+pub(crate) fn reclaimable(days: &mut [(PathBuf, u64)]) {
     let mut links: BTreeMap<(u64, u64), u64> = BTreeMap::new();
-    for (day, size) in &mut out {
+    for (day, size) in days {
+        *size = 0;
         each_file(day, &mut |meta| {
             let found = links.entry((meta.dev(), meta.ino())).or_default();
             *found += 1;
             *size += if *found == meta.nlink() { meta.len() } else { 0 };
         });
     }
-    Ok(out)
 }
 
 /// Remove the given day directories and their index lines; returns the bytes freed.
@@ -2019,7 +2028,7 @@ pub fn purge(day_dirs: &[(PathBuf, u64)]) -> Result<u64> {
             .flatten()
             .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect();
-        let _ = fs::remove_dir_all(day);
+        fs::remove_dir_all(day)?;
         crate::seal::forget(&store, &ids)?;
         freed += size.saturating_sub(util::dir_size(day)); // only what went
         let index = store.join("index.jsonl");

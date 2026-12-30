@@ -1,7 +1,6 @@
 //! Local report facts. Product exit and the ability to hand off are independent.
 use super::{say, EXIT_NOT_DONE, EXIT_OK};
 use crate::bail;
-use crate::cli::Args;
 use crate::util::{HarnessError, Result};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -295,9 +294,9 @@ impl Report {
     }
 }
 
-pub(super) fn run(args: &Args) -> Result<i32> {
-    let [action, file] = args.positionals.as_slice() else {
-        if args.positionals == ["init"] {
+pub(super) fn run(args: &[String]) -> Result<i32> {
+    let [action, file] = args else {
+        if args == ["init"] {
             say(include_str!("../../data/test-report.toml"));
             return Ok(EXIT_OK);
         }

@@ -1876,17 +1876,9 @@ fn specs() -> &'static Vec<CmdSpec> {
                 task_opt(),
             ],
             vec![
-                text_opt("action", "check a draft instead of printing a skeleton"),
+                text_opt("action", "lint a draft, or test init | test check FILE | test render FILE for structured TOML"),
                 words("file", "for lint: a file, or - for stdin; several are versions of one report and are compared"),
             ],
-        );
-        entry(
-            &mut all,
-            "report test",
-            "init prints TOML; check FILE validates handoff (2 if incomplete); render FILE prints Markdown.",
-            false,
-            vec![],
-            vec![text("action", "init, check or render"), text_opt("file", "test report TOML")],
         );
         entry(
             &mut all,

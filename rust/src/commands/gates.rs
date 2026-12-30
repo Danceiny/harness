@@ -2615,12 +2615,14 @@ fn open_items(task: &Task) -> Result<Vec<(String, String)>> {
     Ok(tasks::gaps(&results).into_iter().filter(|item| task.dod.iter().any(|own| own.id == item.id)).map(|item| (item.id.clone(), item.text.clone())).collect())
 }
 
-pub fn cmd_report_test(args: &Args) -> Result<i32> {
-    super::test_report::run(args)
-}
-
 pub fn cmd_report(args: &Args) -> Result<i32> {
     let action = args.first("");
+    if action == "test" {
+        if args.flag("pr") || !args.opt("audience").is_empty() || !args.opt("task").is_empty() {
+            bail!("use report test without --pr, --for or --task");
+        }
+        return super::test_report::run(&args.positionals[1..]);
+    }
     if action != "" && action != "lint" {
         bail!(
             "`harness report --for <audience>` prints a skeleton; `harness report lint <file>` \
@@ -4744,7 +4746,6 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "tools" => cmd_tools,
         "x" => cmd_x,
         "report" => cmd_report,
-        "report test" => cmd_report_test,
         "retro" => cmd_retro,
         "growth" => cmd_growth,
         "estimate" => cmd_estimate,

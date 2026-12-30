@@ -236,7 +236,6 @@ relation trace	--environment --resource --task --version -t
 relation waits	--task -t
 relation withdraw	--id
 report	--for --pr --task -t
-report test	
 resource	
 resource archive	--apply --restore
 resource costs	--json

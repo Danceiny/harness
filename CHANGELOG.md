@@ -12,8 +12,41 @@ All notable changes to this project are recorded here. The format follows
   `harness auth channel desktop`. The checklist names that command while the channel is missing, the phone
   reads the checklist without the revision or per-item write actions, and a refusal on a closed task, a
   wrong folder or a changed tree asks the user to refresh.
+- **`harness task new` and `harness task edit` say when the 200-character cap cuts a reason (#460).** <!-- cli fix reason-cut-notice -->
+  `--why-important` and `--why-urgent` are kept to 200 characters by `util::one_line`, which takes the **end**, so a
+  long reason loses the clause it ends with — the one naming what the work unblocks. The stored `task.json` was and is
+  the cut string, and the command reported a plain success. Now, when the cap cuts, the command names the flag, the
+  original length, what was kept and how many characters harness dropped from the end, and points to `--goal` for the
+  full text. Reasons at or under the cap (exactly 200 included) print no notice. The cap is unchanged, the stored
+  string keeps the same shape and no field is added, so old records load and round-trip as before.
+- **`HARNESS_GOLDEN_JOBS` names the count outright, and the ceiling of 8 holds only for the other two sources (Refs #14).** <!-- cli fix golden-jobs-names-the-count -->
+  A host's `HARNESS_RESOURCE_JOBS` budget and the machine's cores are each held to 8, because past that each
+  extra worker buys less than the seat it copies costs; `HARNESS_GOLDEN_JOBS` is the number itself and nothing
+  caps it. The note under 0.2.17 read as though the ceiling held all three sources. It held two.
+- **The same-binary refusal reads the corpus's case ids, and replays none of them to tell two contradictions apart (Refs #14).** <!-- cli feature same-binary-reject-reads-the-corpus -->
+  A candidate that compiles to the base's own bytes cannot change a recorded case, so a declared expected case
+  change is a contradiction either way — but the two kinds differ, and the corpus is in hand to tell them apart.
+  The refusal now reads the case files: an id the corpus holds is reported as declared and unchanged, an id it
+  does not hold as unknown, and the reason names which is which. `total` and `same` stay at zero on that path,
+  because no case ran, and the reason says which counts mean something rather than leaving a reader to divide
+  them out. Where the files cannot be read, nothing is claimed about any id. The scratch root is settled once
+  for the whole run as well, the probe included, so neither a probe nor a sweep of `/tmp` sits on a per-world path.
 
-## [0.2.19] - 2026-12-30
+- **CONTRIBUTING no longer tells the tagger to fold entries into the dated section.** <!-- docs fix contributing-fold-guidance -->
+  #440 had added a rule to fold work that lands between the release commit and the tag into the dated
+  section, re-dating it at tag time and marking the heading with `<!-- refolded N -->`;
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` rejects exactly that. Both languages now
+  say what the test holds: entries after the release commit stay under `[Unreleased]` for the next
+  version, the dated section is what the release commit carried, and changing the heading string does
+  not get past the check.
+
+## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
+- **Keep Harness's own process name stable on macOS.** <!-- cli fix macos-self-process-name -->
+  A second read now identifies the same running CLI even if the system returns a shortened name.
+
+- **Install the matching CLI for the Orca workbench.** <!-- cli fix orca-private-cli-version -->
+  The plugin checks the private CLI version at installation and leaves the global CLI and agent settings intact.
+
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->
   Checkpoints pick up leads. Two sources can share one repair and track their waiting steps separately.
 

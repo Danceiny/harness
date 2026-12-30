@@ -249,6 +249,34 @@ fn regex_id(text: &str) -> Option<String> {
     None
 }
 
+/// Every file under `root` with its size, to prove a read-only command wrote nothing.
+fn list_tree(root: &Path) -> Vec<(String, u64)> {
+    let mut out = Vec::new();
+    let mut open = vec![root.to_path_buf()];
+    while let Some(place) = open.pop() {
+        let Ok(entries) = fs::read_dir(&place) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let meta = fs::symlink_metadata(&path).unwrap();
+            if meta.is_dir() {
+                open.push(path);
+            } else {
+                out.push((
+                    path.strip_prefix(root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .into_owned(),
+                    meta.len(),
+                ));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
 fn stderr(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
@@ -580,4 +608,40 @@ fn a_decoy_home_in_the_hooks_environment_stays_what_the_environment_says() {
             .any(|entry| entry.file_name().to_string_lossy().contains("tasks")),
         "the gate did not read the session's task from the decoy home"
     );
+}
+
+#[test]
+fn a_read_only_command_writes_no_pointer_and_the_gate_still_names_the_default_home() {
+    let world = World::new("readonly");
+    let repo = world.repo("repo", "demo");
+    // A read-only command in a session with its own HARNESS_HOME writes nothing under the engineer
+    // home and leaves no pointer in the checkout (rsi-014's "reading the queue is read-only").
+    let before = list_tree(&world.base);
+    let listing = world.ok(&repo, &["task", "list"]);
+    assert!(!listing.is_empty());
+    let after = list_tree(&world.base);
+    assert_eq!(before, after, "a read-only command writes nothing");
+    assert!(
+        !world.pointer_path(&repo, SESSION).exists(),
+        "a command that only read wrote no pointer"
+    );
+    assert!(
+        !world.engineer.join("gate-home").exists(),
+        "a command that only read wrote no binding"
+    );
+    // With no pointer the stop hook reads the default home, as before, and says so on a refusal.
+    let stop = world.stop_hook(&repo, SESSION, "Everything is fixed.");
+    assert_eq!(
+        stop.status.code(),
+        Some(2),
+        "stdout={} stderr={}",
+        String::from_utf8_lossy(&stop.stdout),
+        stderr(&stop)
+    );
+    let said = stderr(&stop);
+    assert!(
+        said.contains(&world.default_engineer.to_string_lossy().to_string()),
+        "{said}"
+    );
+    assert!(!said.contains("was ignored"), "{said}");
 }

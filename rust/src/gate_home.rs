@@ -149,32 +149,44 @@ fn current_session() -> String {
 /// and the command runs inside a session in an adopted checkout. Best-effort: never fails the
 /// command, and never writes to the default home.
 pub fn record_current() {
-    let Ok(chosen) = std::env::var("HARNESS_HOME") else {
-        return;
-    };
-    if chosen.trim().is_empty() {
-        return;
+    // In the unit tests the running program is the tests, and their working directory is the
+    // real checkout: a case that sets a scratch home and session must not leave a pointer in it.
+    #[cfg(test)]
+    return;
+    #[cfg(not(test))]
+    {
+        // Only a command that wrote records under the engineer home points the gate at it: a command
+        // that only reads leaves the home and the checkout untouched (rsi-014's read-only queue).
+        if !util::wrote_engineer_home() {
+            return;
+        }
+        let Ok(chosen) = std::env::var("HARNESS_HOME") else {
+            return;
+        };
+        if chosen.trim().is_empty() {
+            return;
+        }
+        let machine_home = util::realpath(&machine::machine_home());
+        if machine_home == util::realpath(&default_machine_home()) {
+            return;
+        }
+        let home = paths::home();
+        // Only a real engineer home is worth pointing at; the hook would refuse anything else.
+        if !home.join("engineer.toml").is_file() {
+            return;
+        }
+        let Some(project) = paths::find_project(None) else {
+            return;
+        };
+        if !project.initialized() || !local_ignored(&project) {
+            return;
+        }
+        let session = current_session();
+        if session.is_empty() {
+            return;
+        }
+        let _ = record(&project, &machine_home, &home, &session);
     }
-    let machine_home = util::realpath(&machine::machine_home());
-    if machine_home == util::realpath(&default_machine_home()) {
-        return;
-    }
-    let home = paths::home();
-    // Only a real engineer home is worth pointing at; the hook would refuse anything else.
-    if !home.join("engineer.toml").is_file() {
-        return;
-    }
-    let Some(project) = paths::find_project(None) else {
-        return;
-    };
-    if !project.initialized() || !local_ignored(&project) {
-        return;
-    }
-    let session = current_session();
-    if session.is_empty() {
-        return;
-    }
-    let _ = record(&project, &machine_home, &home, &session);
 }
 
 fn record(project: &Project, machine_home: &Path, home: &Path, session: &str) -> util::Result<()> {

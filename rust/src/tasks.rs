@@ -1367,6 +1367,14 @@ fn save_touch(task: &mut Task, touch: bool) -> Result<()> {
         let _activation = crate::governance::activating(task)?;
         let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
         let disk_record = util::read_json(&path)?;
+        // Never let a stale background transition overwrite an interactive
+        // pause, cancellation or definition change between discovery and save.
+        if crate::drive_guard::scheduled()
+            && baseline.as_ref().is_some_and(|old| old["state"] != task.state)
+            && disk_record != baseline
+        {
+            bail!("task changed during scheduled transition; reload it");
+        }
         if task.state == "done" && baseline.as_ref().is_some_and(|old| old["state"] != "done")
             && (crate::plan::registered(task) || disk_record.as_ref().is_some_and(|r| !r["plan"].is_null()))
         {
@@ -1661,6 +1669,11 @@ pub fn get_focus() -> String {
 pub fn set_focus_in(root: &Path, task_id: &str) -> Result<()> {
     let path = focus_file_for(root);
     let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    if !task_id.is_empty() && crate::drive_guard::scheduled()
+        && focused_in(root).is_some_and(|t| t.id != task_id && t.state == "active")
+    {
+        bail!("scheduled drive cannot take an occupied focus");
+    }
     if task_id.is_empty() {
         util::atomic_write(&path, "", util::DEFAULT_MODE)?;
     } else {
@@ -2774,6 +2787,8 @@ pub fn watch(shipped: &Task, signal: &str, when: &str) -> Result<Task> {
         Path::new(&shipped.root), Some(Path::new(&shipped.root)), &title, &goal, when, Some(false), true,
         &[&signal], &[], &[], Some(false),
     )?;
+    // A later title edit must not make the observation eligible early.
+    task.rest.insert("observe_at_deadline".to_string(), Value::Bool(true));
     relate(&mut task, &shipped.id)?;
     Ok(task)
 }
@@ -4746,6 +4761,12 @@ pub fn focus(task: &mut Task, reopen: &str) -> Result<()> {
 /// was in hand there is paused, not forgotten. Every other checkout keeps its own focus and its
 /// own task in hand.
 pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
+    let _slot = crate::governance::reserve_focus(&task.id)?;
+    focus_claimed_in(root, task, reopen)
+}
+
+// The driver already holds the task slot for its entire run.
+pub(crate) fn focus_claimed_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
     crate::governance::admit(&task.id)?;
     paths::settled(root)?;
     paths::settled(Path::new(&task.root))?;
@@ -4771,6 +4792,9 @@ pub fn focus_in(root: &Path, task: &mut Task, reopen: &str) -> Result<()> {
     }
     if let Some(mut current) = focused_in(root) {
         if current.id != task.id && current.state == "active" {
+            if crate::drive_guard::scheduled() {
+                bail!("scheduled drive cannot pause another task");
+            }
             set_state(
                 &mut current,
                 "paused",

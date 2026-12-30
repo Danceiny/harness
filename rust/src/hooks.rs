@@ -189,6 +189,9 @@ struct Run {
     human: String,
     /// The one JSON object the ZCode dialect takes away (a decision, or an ask).
     zc: Option<Value>,
+    /// The engineer home this event reads, when the session pointed the hook at the home it is
+    /// using ([`crate::gate_home`]); dropped (and the previous home restored) when the run ends.
+    home: Option<crate::gate_home::HookHome>,
 }
 
 impl Run {
@@ -364,6 +367,7 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         zcode: false,
         human: String::new(),
         zc: None,
+        home: None,
     };
     run.zcode = run.agent == "zcode";
     if !run.session.is_empty() {
@@ -377,6 +381,16 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
             Ok(())
         });
     }
+    // The events that do not name where they land run in the directory's own project. A session
+    // working in its own temporary home points this hook there before anything reads the home
+    // (issue #454, [`crate::gate_home`]).
+    let stated = if matches!(run.event.as_str(), "pre-tool" | "permission-request") {
+        None
+    } else {
+        let project = adopted(&run);
+        run.home = Some(crate::gate_home::for_hook(&project, &run.session));
+        Some(project)
+    };
     // One model request that has already been made (Codex). Settling it is all this hook does: it
     // fires on every request of every turn, so it starts no other work.
     if run.event == "post-model" {
@@ -393,8 +407,10 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         Ok(())
     } else if run.event == "pre-tool" {
         pre_tool(&mut run) // finds for itself where the action lands
+    } else if run.event == "permission-request" {
+        permission_request(&mut run) // the same: the tool call names where it lands
     } else {
-        let project = adopted(&run);
+        let project = stated.expect("every other event has its project");
         let told = settled(&run.cwd, &project);
         run.project = Some(project);
         told.and_then(|()| dispatch(&mut run))
@@ -528,7 +544,6 @@ fn dispatch(run: &mut Run) -> Result<()> {
     match run.event.as_str() {
         "session-start" => session_start(run),
         "prompt" => prompt(run),
-        "permission-request" => permission_request(run),
         "post-tool" => post_tool(run),
         "post-tool-failure" => post_tool_failure(run),
         "stop" => {
@@ -937,6 +952,12 @@ struct SessionState {
     /// The task in hand when it began.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     turn_task: String,
+    /// Bind a challenged list to the exact inbox message, never just the last task we saw.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    turn_message: String,
+    /// The human explicitly requested queue work in this turn. Never retain the prompt here.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    turn_queue: bool,
     /// The delegated or driven run this session is, by the name its parent gave it ([`crate::usage`]).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     run: String,
@@ -1528,6 +1549,8 @@ fn prompt(run: &mut Run) -> Result<()> {
         let spoke = util::iso(util::now());
         state.prompted_ns = file_clock();
         state.turn = spoke.clone();
+        state.turn_message = record.as_ref().map(|m| m.id.clone()).unwrap_or_default();
+        state.turn_queue = requests_queue(&text);
         state.reply = None;
         state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
         state.stop = StopState {
@@ -1545,6 +1568,11 @@ fn prompt(run: &mut Run) -> Result<()> {
         &run.session,
     )?;
     run.say(&line);
+    // A pointer in play (honoured or refused) is named on the prompt line when no task is in
+    // hand; with no pointer the line is what it always was.
+    if task.is_none() && crate::gate_home::pointer_in_play() {
+        run.say(&format!("{MARK} {}", crate::gate_home::source_note()));
+    }
     if !own && !refused && !run.session.is_empty() {
         if let Some(note) = run.project.as_ref().and_then(|project| {
             crate::followup::hint(project, &run.agent, &run.session, &state.turn_task, &text)
@@ -1827,7 +1855,11 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         return Ok(());
     }
     let segments = auth::read(&command, &run.cwd);
-    // The authority belongs to the engineer, not to a project: it is guarded in every directory.
+    // Where the call lands decides which checkout's state the gate reads; the authority belongs
+    // to the engineer, not to a project: it is guarded in every directory.
+    let landing = acting_in(run, &segments, &path);
+    let project = project_at(&landing);
+    run.home = Some(crate::gate_home::for_hook(&project, &run.session));
     if let Some(reason) = auth::tamper_reason(&tool, &segments, &path, tool_input.as_ref()) {
         journal::log(
             "auth.deny",
@@ -1850,8 +1882,6 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         run.refuse(&format!("{} Not run: {}", MARK, reason));
         return Ok(());
     }
-    let landing = acting_in(run, &segments, &path);
-    let project = project_at(&landing);
     let told = settled(&landing, &project);
     run.project = Some(project);
     if refuse_direct_issue(run, &tool, tool_input.as_ref(), &segments) {
@@ -2452,12 +2482,43 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
     }
 }
 
+/// Only an unambiguous, standalone instruction expands this turn's scope. A mention in a
+/// question, quotation, negation or pasted hook is not permission to interrupt an answer.
+/// Read the cleaned prompt before inbox truncation, even when text storage is off.
+fn requests_queue(text: &str) -> bool {
+    static REQUEST: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?ix)\A(?:
+                (?:请|麻烦)?(?:你)?(?:继续)?(?:按优先级)?
+                (?:推进|处理|执行|领取|接手|做|跑|继续)
+                (?:任务队列|队列(?:里|中)?(?:的)?(?:下一个|所有|全部)?(?:任务)?|下一个任务)
+              | (?:please\s+)?(?:advance|continue(?:\s+with)?|process|drain|work\s+through|take|pick\s+up)
+                \s+(?:the\s+)?(?:task\s+queue|queue|queued\s+tasks|next\s+(?:queued\s+)?task(?:\s+in\s+the\s+queue)?)
+            )[.!。！]?\z",
+        )
+        .expect("standalone queue request")
+    });
+    REQUEST.is_match(text.trim())
+}
+
 /// (runnable tasks, the first of them) when work is waiting and nothing is being worked on.
 fn next_in_queue(
     run: &Run,
     state: &SessionState,
     task: Option<&Task>,
 ) -> Result<(Vec<Task>, Option<Task>)> {
+    // A host sending neither a prompt nor an answer can still use the old automatic
+    // queue protocol. An answer alone never supplies consent to expand the turn.
+    if !state.turn_queue
+        && (!state.stop.prompted.is_empty()
+            || run
+                .payload
+                .get("last_assistant_message")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.trim().is_empty()))
+    {
+        return Ok((Vec::new(), None));
+    }
     if !state.detached.is_empty() {
         // This session explicitly detached from checkout tasks: do not nudge it into another one.
         return Ok((Vec::new(), None));
@@ -2482,6 +2543,8 @@ fn next_in_queue(
     }
     let root = &project.root;
     let all = tasks::all_tasks()?;
+    let moment = util::now();
+    let queue = crate::governance::Queue::load(moment);
     let mut runnable: Vec<Task> = all
         .iter()
         .filter(|other| {
@@ -2489,11 +2552,10 @@ fn next_in_queue(
                 && !state.is_detached(&other.id)
                 && (other.state == "queued"
                     || (other.state == "paused" && other.hold.is_none()))
-                && tasks::is_ready(other, &all)
+                && queue.eligible(other, &all)
         })
         .cloned()
         .collect();
-    let moment = util::now();
     crate::order::sort(&mut runnable, moment);
     let first = runnable.first().cloned();
     Ok((runnable, first))
@@ -2634,20 +2696,30 @@ fn stop(run: &mut Run) -> Result<()> {
     // Even an agent that says nothing about success can give the work back to the
     // human. Check before the active-task branch, including blocked and taskless turns.
     let project = run.project.as_ref().expect("adopted above");
+    // A list of what is still to do is work to carry on with (#494, #41), with or without a task.
+    let exempt = (task.is_none() && !state.detached.is_empty()) || run.text("permission_mode") == "plan";
+    let todo = todos::challenge(
+        project,
+        &run.session,
+        &state.turn_message,
+        task.as_ref(),
+        message,
+        exempt,
+        &mut state.stop.todos,
+    );
     if let Some(reason) = ownership::challenge(
         project,
         &run.session,
         task.as_ref(),
         message,
+        todo.as_deref().unwrap_or_default(),
         &mut state.stop.ownership,
     ) {
         marks.push("ownership".to_string());
         reasons.push(reason);
     }
 
-    // A list of what is still to do is work to carry on with (#494, #41), with or without a task.
-    let exempt = (task.is_none() && !state.detached.is_empty()) || run.text("permission_mode") == "plan";
-    let todo = todos::challenge(project, &run.session, task.as_ref(), message, exempt, &mut state.stop.todos);
+    let todo = todo.err();
     let left_over = todo.is_some();
     if let Some(todo) = todo {
         if state.stop.leftover_blocks >= 1 {
@@ -2932,13 +3004,20 @@ fn stop(run: &mut Run) -> Result<()> {
                             if !left_over {
                                 marks.push(format!("no-task:{}", util::digest(message, 8)));
                             }
-                            let mut text = "Your last message says an outcome is reached, but no task is \
+                            let mut text = if let Some(id) = state.stop.todos.as_ref()
+                                .map(|gap| &gap.linked)
+                                .filter(|id| !id.is_empty())
+                            {
+                                format!("This turn is linked to {id} in another worktree. Check the reported result here against that task. A run on a different commit cannot support a claim about this checkout.")
+                            } else {
+                                "Your last message says an outcome is reached, but no task is \
                                             in hand: a sentence is not a record, and work in this repository \
                                             is tracked by tasks.\nStart one for what you did or claim: \
                                             `harness task new \"<title>\" --due <when> --dod \
                                             \"<acceptance>\"` (add `--from M-n` when it answers the \
                                             human's message)."
-                                .to_string();
+                                .to_string()
+                            };
                             if !unsupported.is_empty() {
                                 text.push_str(&format!(
                                     "\nAnd no run stands behind the claim:\n{}",
@@ -2989,21 +3068,33 @@ fn stop(run: &mut Run) -> Result<()> {
             } else {
                 String::new()
             };
-            let mut text = format!(
-                "{} {} task(s) are waiting in the queue and nothing is in hand.{} Next by priority: \
-                 {} ({}, {}, {}). Take it: `harness task focus {}`. Stop instead only if the \
-                 human asked for no more than what you just did — then say so in your reply.",
-                MARK,
-                runnable.len(),
-                waiting_on,
-                util::truncate(&first.title, 60),
-                first.id,
-                tasks::priority(&first, None),
-                crate::clock::line(Some(brief::times_of(&first)), None)?,
-                first.id
-            );
+            let mut text = if state.turn_queue {
+                format!(
+                    "{MARK} Continue the requested queue within the original scope. Next: {} ({}). \
+                     Check the handoff and any observation window first: `harness task focus {}`.",
+                    util::truncate(&first.title, 60), first.id, first.id
+                )
+            } else {
+                format!(
+                    "{} {} task(s) are waiting in the queue and nothing is in hand.{} Next by priority: \
+                     {} ({}, {}, {}). Take it: `harness task focus {}`. Stop instead only if the \
+                     human asked for no more than what you just did — then say so in your reply.",
+                    MARK,
+                    runnable.len(),
+                    waiting_on,
+                    util::truncate(&first.title, 60),
+                    first.id,
+                    tasks::priority(&first, None),
+                    crate::clock::line(Some(brief::times_of(&first)), None)?,
+                    first.id
+                )
+            };
             if final_refusal {
                 text += &turn_ends_note();
+            }
+            if crate::gate_home::has_source_note() {
+                text.push_str("\n\n");
+                text.push_str(&crate::gate_home::source_note());
             }
             run.refuse(&text);
             return Ok(());
@@ -3148,6 +3239,12 @@ fn refuse_stop(
     }
     journal::log("stop.block", run.project.as_ref(), fields);
     let mut text = format!("{MARK} {STOP_REFUSED}\n{}", reasons.join("\n\n"));
+    // A negative answer names the engineer home the gate read, so a mismatch with the home the
+    // session writes to is visible at once instead of reading as absence (issue #454).
+    if crate::gate_home::has_source_note() {
+        text.push_str("\n\n");
+        text.push_str(&crate::gate_home::source_note());
+    }
     if final_refusal {
         text += &turn_ends_note();
     }
@@ -3201,6 +3298,8 @@ fn turn_over(run: &Run) -> Result<()> {
     let mut state = load_session(run);
     let prompted = std::mem::take(&mut state.turn);
     let task = std::mem::take(&mut state.turn_task);
+    state.turn_message.clear();
+    state.turn_queue = false;
     if prompted.is_empty() {
         return Ok(());
     }
@@ -3609,6 +3708,9 @@ fn permission_request(run: &mut Run) -> Result<()> {
     let tool_input = run.payload.get("tool_input").cloned();
     let (command, path) = acted(&tool, tool_input.as_ref());
     let segments = auth::read(&command, &run.cwd);
+    let landing = acting_in(run, &segments, &path);
+    let project = project_at(&landing);
+    run.home = Some(crate::gate_home::for_hook(&project, &run.session));
     if let Some(reason) = auth::tamper_reason(&tool, &segments, &path, tool_input.as_ref()) {
         journal::log(
             "auth.deny",
@@ -3631,8 +3733,6 @@ fn permission_request(run: &mut Run) -> Result<()> {
         run.refuse(&format!("{} Not run: {}", MARK, reason));
         return Ok(());
     }
-    let landing = acting_in(run, &segments, &path);
-    let project = project_at(&landing);
     settled(&landing, &project)?;
     run.project = Some(project);
     if refuse_direct_issue(run, &tool, tool_input.as_ref(), &segments) {
@@ -5781,6 +5881,51 @@ mod tests {
     }
 
     #[test]
+    fn first_retry_checks_the_turns_existing_task_without_moving_its_focus() {
+        let mut world = world();
+        let repo = world.repo();
+        let project = Project::new(&repo);
+        let tree = world.dir.path().join("branch");
+        testutil::git(&repo, &["git", "worktree", "add", "--quiet", "--detach", tree.to_str().unwrap()]);
+        assert!(tree.join(".harness/project.toml").is_file());
+        let task = tasks::create(
+            &tree, None, "Review the change", "", "1h", None, true,
+            &["Read the receipt"], &[], &[], Some(true),
+        ).unwrap();
+        world.home.set_more("HARNESS_NOW", "2026-12-18T10:10:00Z");
+        let check = |id: &str, cmd: &str| {
+            crate::evidence::run_recorded(
+                &project, &crate::evidence::CommandSpec::Shell(cmd.into()), "", id,
+                None, &[], false, Some(&repo),
+            ).unwrap().id
+        };
+        let old = check(&task.id, "test -d .");
+        world.home.set_more("HARNESS_NOW", "2026-12-18T10:11:00Z");
+        for (n, case) in ["wrong-task", "unbound", "failed", "old", "valid"].iter().enumerate() {
+            let event = json!({"session_id":case,"prompt":format!("Review the report {n}")});
+            world.hook("prompt", event);
+            inbox::triage(&project, &format!("M-{}", n+1), "change", &task.id, "").unwrap();
+            let first = world.hook("stop", json!({"session_id":case,
+                "last_assistant_message":"Tests pass.\n\nTODO\n1. Check the PR\n2. Check the list\n3. Check scope"}));
+            assert_eq!(first.code, 2, "{}", first.stderr);
+            assert!(first.stderr.contains(&format!("prove --task {}",task.id)), "{}", first.stderr);
+            assert!(!first.stderr.contains("harness task new"), "{}", first.stderr);
+            let receipt = match *case {
+                "wrong-task" => check("T-other", "test -d ."),
+                "unbound" => check("", "test -d ."),
+                "failed" => check(&task.id, "exit 1"),
+                "old" => old.clone(),
+                _ => check(&task.id, "test -d ."),
+            };
+            let retry = world.hook("stop", json!({"session_id":case, "stop_hook_active":true,
+                "last_assistant_message": format!("Check receipt {receipt}")}));
+            assert_eq!(retry.code, if *case == "valid" { 0 } else { 2 }, "{case}: {}", retry.stderr);
+        }
+        assert_eq!(tasks::get_focus_in(&tree), task.id);
+        assert!(tasks::get_focus_in(&repo).is_empty());
+    }
+
+    #[test]
     fn a_todo_list_left_alone_ends_at_the_stall_limit_and_yields_to_the_human() {
         let mut world = world();
         let list = json!({"last_assistant_message": "Remaining:\n- Rerun the suite"});
@@ -5834,6 +5979,66 @@ mod tests {
         assert!(two.stderr.contains("harness task fork"), "{}", two.stderr);
         let one = world.hook("stop", json!({"last_assistant_message": "TODO:\n- Ship the fix"}));
         assert_eq!(one.code, 0, "{}", one.stderr);
+    }
+
+    #[test]
+    fn a_linked_wait_needs_a_separate_matching_request_per_item() {
+        let mut world = world();
+        let repo = world.repo();
+        let tree = world.dir.path().join("sibling");
+        testutil::git(&repo, &["git", "worktree", "add", "--quiet", "--detach", tree.to_str().unwrap()]);
+        let task = tasks::create(
+            &tree, None, "Review the actions", "", "1h", None, true,
+            &["Review separately"], &[], &[], Some(true),
+        ).unwrap();
+        let project = Project::new(&repo);
+        let source = Project::new(&tree);
+        let request = |p: &Project, key: &str, owner: &str, session: &str| {
+            let (r, _) = auth::file_request(
+                Some(p), "owner-decision", key, key, "", "", "manual", owner, session, "", "", "",
+            ).unwrap();
+            r["id"].as_str().unwrap().to_string()
+        };
+        let merge = request(&source, "merge", &task.id, "");
+        let install = request(&source, "install", &task.id, "");
+        let index = request(&source, "index", &task.id, "");
+        let withdrawn = request(&source, "withdrawn", &task.id, "");
+        auth::withdraw(&withdrawn, "The proposed operation was cancelled").unwrap();
+        let cases = [
+            ("wrong-checkout", request(&project, "other-tree", &task.id, "")),
+            ("wrong-task", request(&source, "other", "T-other", "")),
+            ("wrong-session", request(&source, "another", &task.id, "someone-else")),
+            ("repeated", merge.clone()),
+            ("withdrawn", withdrawn),
+            ("unknown", "R-20000101-ffffff".to_string()),
+            ("claim", index.clone()),
+            ("dropped", index.clone()),
+            ("delegate", index.clone()),
+            ("extra", index.clone()),
+            ("valid", index),
+        ];
+        for (n, (sid, last)) in cases.iter().enumerate() {
+            world.hook("prompt", json!({"session_id":sid, "prompt":format!("Check the rollout {n}")}));
+            inbox::triage(&project, &format!("M-{}", n+1), "change", &task.id, "").unwrap();
+            let first = world.hook("stop", json!({"session_id":sid,
+                "last_assistant_message":"TODO\n1. Merge the PR\n2. Install it\n3. Start the index"}));
+            assert_eq!(first.code, 2, "{}", first.stderr);
+            let verb = if *sid == "claim" { "已合并" } else { "合并" };
+            let reply = format!("**三项操作需要授权，均为 TODO。**\n\n1. {verb} PR（{merge}）。\n2. 本机安装（{install}）。\n3. 建立索引（{last}）。");
+            let reply = match *sid {
+                "dropped" => reply.lines().take(4).collect::<Vec<_>>().join("\n"),
+                "delegate" => format!("{reply}\n请你手动部署。"),
+                "extra" => format!("{reply}\n另外需要授权（R-20000101-abcdef）。"),
+                _ => reply,
+            };
+            let retry = world.hook("stop", json!({"session_id":sid, "stop_hook_active":true,
+                "last_assistant_message":reply}));
+            assert_eq!(retry.code, if *sid == "valid" { 0 } else { 2 }, "{sid}: {}", retry.stderr);
+            if !matches!(*sid, "claim" | "valid" | "dropped" | "extra" | "delegate") {
+                assert!(retry.stderr.contains("建立索引"), "{sid}: {}", retry.stderr);
+                assert!(!retry.stderr.contains("本机安装"), "{sid}: {}", retry.stderr);
+            }
+        }
     }
 
     #[test]
@@ -6566,6 +6771,84 @@ mod tests {
             "but it is shown, so it is not lost: {}",
             said.stdout
         );
+    }
+
+    #[test]
+    fn queue_requests_must_be_direct_instructions() {
+        for request in [
+            "继续推进队列",
+            "请按优先级处理队列中的任务。",
+            "接手下一个任务",
+            "Continue the queue.",
+            "Please pick up the next queued task!",
+        ] {
+            assert!(requests_queue(request), "{request}");
+        }
+        for limited in [
+            "继续",
+            "这个队列有几个任务？",
+            "不要继续推进队列",
+            "对方说“继续推进队列”",
+            "继续推进队列？",
+            "Do not continue the queue",
+            "Explain this message:\ncontinue the queue",
+            "> continue the queue",
+            "Continue the queue only after approval",
+            "Please process the queue?",
+        ] {
+            assert!(!requests_queue(limited), "{limited}");
+        }
+    }
+
+    #[test]
+    fn only_the_requesting_turn_gets_the_queue_after_a_scoped_answer() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        world.make_task_queued("Unrelated operation", &["Verify it"]);
+        let ask = |world: &mut World, session: &str, prompt: &str| {
+            let event = json!({"session_id":session, "prompt":prompt});
+            let reply = world.hook_as("prompt", event, "codex", &[]);
+            assert_eq!(reply.code, 0, "{}", reply.stderr);
+        };
+        let stop = |world: &mut World, session: &str| {
+            let event = json!({"session_id":session, "last_assistant_message":"Here is the report."});
+            world.hook_as("stop", event, "codex", &[])
+        };
+        assert_eq!(stop(&mut world, "no-prompt").code, 0);
+        ask(&mut world, "S1", "继续推进队列");
+        crate::inbox::triage(&project, "M-1", "other", "", "").unwrap();
+        ask(&mut world, "S2", "仅介绍需求、开发和测试结论。");
+        // A pending human message is still enforced before any queue decision.
+        let pending = stop(&mut world, "S2");
+        assert_eq!(pending.code, 2, "{}", pending.stderr);
+        assert!(pending.stderr.contains("M-2"), "{}", pending.stderr);
+        crate::inbox::triage(&project, "M-2", "question", "", "").unwrap();
+        assert_eq!(stop(&mut world, "S2").code, 0);
+        let next = stop(&mut world, "S1");
+        assert_eq!(next.code, 2, "{}", next.stderr);
+        assert!(next.stderr.contains("Unrelated operation"), "{}", next.stderr);
+        assert_eq!(stop(&mut world, "S1").code, 0);
+        ask(&mut world, "S1", "Describe the queue.");
+        crate::inbox::triage(&project, "M-3", "question", "", "").unwrap();
+        assert_eq!(stop(&mut world, "S1").code, 0);
+        ask(&mut world, "S1", "Describe the first item.");
+        crate::inbox::triage(&project, "M-4", "question", "", "").unwrap();
+        assert_eq!(stop(&mut world, "S1").code, 0);
+    }
+
+    #[test]
+    fn closing_one_requested_task_does_not_expand_its_scope() {
+        let mut world = world();
+        let id = world.make_task("Add retry", "", &["Retries proven"], &[]);
+        world.make_task_queued("Unrelated operation", &["Verify it"]);
+        world.hook("prompt", json!({"prompt":"Add retry only."}));
+        crate::inbox::triage(&Project::new(world.repo()), "M-1", "task", &id, "").unwrap();
+        let pending = world.hook("stop", json!({}));
+        assert_eq!(pending.code, 2, "{}", pending.stderr);
+        assert!(pending.stderr.contains(&id), "{}", pending.stderr);
+        tasks::set_state(&mut tasks::load(&id).unwrap(), "done", "finished", None).unwrap();
+        let end = world.hook("stop", json!({"stop_hook_active":true}));
+        assert_eq!(end.code, 0, "{}", end.stderr);
     }
 
     #[test]

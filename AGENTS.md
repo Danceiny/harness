@@ -19,6 +19,11 @@ This repository is the harness itself. If you are an agent changing it:
   `install.sh` without one — nor with that alone, which moves the engineer home and nothing else. The agent
   tools are wired under `HOME`, so an install still writes the real `~/.claude`, and taking harness back out
   is the human's to do, not an agent's. Run the installer through `tests/installer.sh`, which moves both.
+  A session that runs its `harness` commands with `HARNESS_HOME=<temp>` and `HARNESS_SESSION` set points the
+  stop hook at that home through `.harness/local/gate-home/<session>.json` in the checkout (never committed,
+  `local/` is ignored) plus a binding inside the home; the hook, which has no `HARNESS_HOME`, reads that home
+  while the binding agrees and it is not the default `~/.harness`, the checkout or its git directory, and a
+  negative answer names the home it read (`docs/configuration.md#the-stop-gate-and-a-sessions-own-home`).
 - A failing test is a finding about the product. Fix the product.
 - Documentation is tested (`rust/tests/docs.rs`): every `harness …` written in it must be on the binary's
   command line (`rust/command-line.txt`, written from the grammar) with those options, and links must resolve.

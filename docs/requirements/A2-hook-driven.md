@@ -28,7 +28,9 @@ Out of scope: how many tasks run side by side (A8), and noticing work on the wro
 
 - `stop` refuses while the task has open items, a human message is untriaged, a claim has no run behind it, a block
   has asked nobody, or the final message has the wrong shape (X1). The refusal names the next step.
-- With nothing in hand and tasks waiting, one stop is refused with the next task named (`advance_queue`).
+- With nothing in hand, `advance_queue` can refuse one stop to name the next eligible task. A prompt
+  must ask directly to continue the queue in this turn. Ordinary questions and single-task requests end
+  without a queue interruption. Hosts sending neither a prompt nor an answer retain the one-time offer.
 - A stop passes when the task is done, is blocked with the need sent to somebody, or the human said stop.
 - The way out of a loop: 3 refusals with no progress, 10 against the same items, or 12 in one turn. The next stop then
   passes, the task becomes stalled and the human is notified. ZCode is refused at most 3 times in a turn.

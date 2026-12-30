@@ -35,8 +35,12 @@ pub const NO_ONE: &str = "_none";
 const HOME_DIRS: &[&str] = &["memory", "journal", "evidence", "inbox", "projects"];
 const LONGEST_NAME: usize = 32;
 
-/// The machine home: `$HARNESS_HOME`, else `~/.harness`.
+/// The machine home: `$HARNESS_HOME`, else `~/.harness`. Inside a hook event whose session
+/// pointed the hook at its own home ([`crate::gate_home`]), that home's machine home.
 pub fn machine_home() -> PathBuf {
+    if let Some(home) = crate::gate_home::overridden_machine_home() {
+        return home;
+    }
     match std::env::var("HARNESS_HOME") {
         Ok(chosen) if !chosen.is_empty() => paths::expand_user(&chosen),
         _ => paths::user_home().join(".harness"),

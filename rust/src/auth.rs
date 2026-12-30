@@ -4664,7 +4664,27 @@ pub(crate) fn decide_checked(
                         line
                     );
                 }
-                if state_name != PENDING && state_name != NEEDS_PLAN {
+                // Only the explicit terminal flow supplies a denied snapshot.
+                let reconsider = own_hands && approve && once && !always && !named.is_empty()
+                    && displayed.is_some_and(|old| state_of(old) == "denied")
+                    && state_name == "denied";
+                if reconsider {
+                    let old = &state["requests"][request_id.as_str()];
+                    let hours = settings().request_ttl_hours;
+                    let ttl = chrono::TimeDelta::hours(if hours == 0 { 24 } else { hours });
+                    if when(old.get("created")).is_none_or(|at| util::now() - at > ttl)
+                        || load_policy(None, false).mode(text_field(old, "scenario")) == DENY
+                        || state["requests"].as_object().unwrap().iter().any(|(id, other)| {
+                            id != &request_id && other["project"] == old["project"]
+                                && other["scope"] == old["scope"] && other["scenario"] == old["scenario"]
+                                && other["checkout"] == old["checkout"] && other["created"].as_str() >= old["created"].as_str()
+                        })
+                    {
+                        bail!("request {} expired, superseded or forbidden by policy; review the current request", request_id);
+                    }
+                } else if state_name == "denied" && via == "tty" && approve {
+                    bail!("request {} is already denied. Review it with harness auth show {}. To change your decision once, use harness auth approve {} <target> --reconsider", request_id, request_id, request_id);
+                } else if state_name != PENDING && state_name != NEEDS_PLAN {
                     bail!("request {} is already {}{}", request_id, state_name, asked_as(state, &request_id));
                 }
                 if displayed.is_some_and(|old| old != &state["requests"][request_id.as_str()]) {
@@ -4757,6 +4777,13 @@ pub(crate) fn decide_checked(
                 );
                 {
                     let request = &mut state["requests"][request_id.as_str()];
+                    if reconsider {
+                        request["prior_denial"] = serde_json::json!({
+                            "via": request["via"], "by": request["by"], "decided": request["decided"],
+                            "note": request["note"], "state": "denied", "once": request["once"]
+                        });
+                        request.as_object_mut().unwrap().remove("note");
+                    }
                     request["decided"] = Value::String(util::iso(util::now()));
                     request["via"] = Value::String(via.clone());
                     request["by"] = Value::String(vouched_for(&via));
@@ -4838,7 +4865,7 @@ pub(crate) fn decide_checked(
                 }
                 outcome.request = state["requests"][request_id.as_str()].clone();
                 // On a red line since it was asked: whoever answers has named the target of this one alone.
-                if !red {
+                if !red && !reconsider {
                     outcome.also = answer_the_same(state, &outcome.request);
                 }
                 recorded = Some((scenario, scope, project));
@@ -9770,7 +9797,28 @@ mod tests {
     }
 
     #[test]
-    fn a_denial_is_final_for_that_request() {
+    fn only_a_fresh_terminal_reconsideration_can_reverse_a_denial_once() {
+        let _home = Home::new("auth-reconsider-");
+        let (_dir, work) = work_dir("auth-reconsider-");
+        let id = force_push(&work).request["id"].as_str().unwrap().to_owned();
+        let original = plan_if_needed(&id);
+        let target = target_of(&original);
+        let denied = decide(&id, false, "channel:codex", true, "original", false, "").unwrap().request;
+        let change = |via, name, shown| decide_checked(&id,true,via,true,"",false,"",name,Some(shown));
+        assert!(change("channel:codex", &target, &denied).is_err());
+        assert!(change("tty", "other", &denied).is_err());
+        assert!(change("tty", &target, &original).is_err());
+        let revised = change("tty", &target, &denied).unwrap();
+        assert_eq!(revised.request["prior_denial"]["note"], "original");
+        assert_eq!(revised.request["once"], true);
+        assert!(revised.grant.is_null());
+        assert!(change("tty", &target, &denied).is_err());
+        assert_eq!(force_push(&work).action, ALLOW);
+        assert_eq!(force_push(&work).action, ASK);
+    }
+
+    #[test]
+    fn a_denial_is_final_for_ordinary_replies() {
         let _home = Home::new("auth-final-");
         let (_dir, work) = work_dir("auth-final-");
         let decision = force_push(&work);

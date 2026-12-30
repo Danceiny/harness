@@ -1605,6 +1605,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "this time only: keep it out of the count towards a standing grant",
                 ),
                 flag("always", "and from now on: a standing grant for exactly this"),
+                flag("reconsider", "reverse a denial once from your own terminal, naming the target"),
                 opt("note", ""),
                 opt("shown", "the request's digest in `--json`: refuse if it has changed since"),
             ],
@@ -1788,6 +1789,21 @@ fn specs() -> &'static Vec<CmdSpec> {
                 task_opt(),
             ],
             vec![words_required("instruction", "")],
+        );
+        entry(
+            &mut all,
+            "schedule",
+            "Preview global work, or explicitly run a resource-limited scheduler.",
+            false,
+            vec![
+                flag("watch", "keep dispatching until stopped"),
+                flag("once", "dispatch one batch and wait for it"),
+                flag("stop", "stop new dispatches without killing workers"),
+                int("slots", "4", "maximum concurrent workers"),
+                int("passes", "0", "model runner passes available per day, required for execution"),
+                int("interval", "15", "seconds between scheduling checks"),
+            ],
+            vec![],
         );
         entry(
             &mut all,
@@ -4165,6 +4181,7 @@ Think and delegate
   route        which model tier does what
   delegate     hand one bounded piece of work to a tier
   drive        hold a headless agent on the task until it is done
+  schedule     preview or run queued work across projects
   lane         work on tasks in the background, a worktree each
   report       a conclusion-first report for an audience; lint one
   template     task brief, design note, incident review, ...

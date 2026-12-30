@@ -9,13 +9,14 @@ root=$(cd "$(dirname "$0")/.." && pwd -P)
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/release-local-test.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
-unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR RELEASE_LINUX_HOST RELEASE_LOCAL_WORK_DIR
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR RELEASE_LINUX_HOST RELEASE_LOCAL_WORK_DIR \
+  RELEASE_LOCAL_REMOTE_DIR RELEASE_LOCAL_JOBS RELEASE_LOCAL_RUN_WAIT
 export HOME="$tmp/home" HARNESS_HOME="$tmp/home/.harness" GIT_CONFIG_NOSYSTEM=1
 export GIT_CONFIG_GLOBAL=/dev/null GIT_TEMPLATE_DIR=''
 export GIT_AUTHOR_NAME=test GIT_COMMITTER_NAME=test
 export GIT_AUTHOR_EMAIL=test@example.invalid GIT_COMMITTER_EMAIL=test@example.invalid
 export STUB_VERSION=9.8.7 STUB_SYSROOT="$tmp/sysroot"
-export STUB_LOG="$tmp/log/calls"
+export STUB_LOG="$tmp/log/calls" STUB_MKTEMP_N="$tmp/log/mktemp-n" STUB_HOME="$tmp"
 export RELEASE_LOCAL_RUN_WAIT=0
 mkdir -p "$HOME" "$HARNESS_HOME" "$tmp/bin" "$tmp/log" "$STUB_SYSROOT/lib/rustlib/x86_64-apple-darwin/lib" "$STUB_SYSROOT/bin"
 : > "$STUB_LOG"
@@ -147,6 +148,28 @@ case "$1" in
     esac ;;
 esac
 STUB
+cat > "$tmp/bin/mktemp" <<'STUB'
+#!/bin/sh
+echo "mktemp $*" >> "$STUB_LOG"
+# Only a release-local template is handled here (a fixed six-character suffix is enough for the
+# test); everything else goes to the system mktemp.
+case "$*" in
+  *release-local.XXXXXX*)
+    if [ "$1" = -d ]; then
+      n=0
+      [ ! -f "$STUB_MKTEMP_N" ] || n=$(cat "$STUB_MKTEMP_N")
+      n=$((n + 1))
+      printf '%s' "$n" > "$STUB_MKTEMP_N"
+      dir="${2%XXXXXX}abc00$n"
+      mkdir -p "$dir"
+      printf '%s\n' "$dir"
+      exit 0
+    fi ;;
+esac
+exec /usr/bin/mktemp "$@"
+STUB
+# Inside the stubbed remote shell no GITHUB_* variable is inherited: the stub runs `sh -c "$*"`
+# in this test's environment, and the remote commands must not depend on the runner's.
 cat > "$tmp/bin/ssh" <<'STUB'
 #!/bin/sh
 echo "ssh $*" >> "$STUB_LOG"
@@ -158,8 +181,17 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 host=$1; shift
-[ "$host" = fake-linux ] || { echo "ssh stub: unknown host $host" >&2; exit 255; }
-exec sh -c "$*"
+case "$host" in
+  fake-linux | fake-home | fake-space | fake-bad) ;;
+  *) echo "ssh stub: unknown host $host" >&2; exit 255 ;;
+esac
+if [ "$host" = fake-bad ] && [ "$(printf '%s' "$*" | sed -n 's/.*\(mktemp\) -d.*/yes/p')" = yes ]; then
+  # A host that answers with a path outside the base it was asked for.
+  echo "/elsewhere/release-local.abc123"
+  exit 0
+fi
+exec env -u GITHUB_REF -u GITHUB_REF_TYPE -u GITHUB_REF_NAME -u GITHUB_SHA -u GITHUB_OUTPUT \
+  -u GITHUB_REPOSITORY -u GITHUB_WORKSPACE sh -c "$*"
 STUB
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH"
@@ -288,10 +320,14 @@ called "cargo test --manifest-path" && fail "the distribution test should run fr
 for t in aarch64-apple-darwin x86_64-apple-darwin; do
   called "cargo build --release --locked --target $t" || fail "macOS target not built: $t"
 done
-grep -F "ssh -o BatchMode=yes fake-linux mktemp -d /tmp/release-local.XXXXXX" "$STUB_LOG" >/dev/null ||
-  { cat "$STUB_LOG" >&2; fail "no remote temp dir"; }
+grep -F "ssh -o BatchMode=yes fake-linux mkdir -p '/tmp' && mktemp -d '/tmp/release-local.XXXXXX'" "$STUB_LOG" >/dev/null ||
+  { cat "$STUB_LOG" >&2; fail "no remote temp dir under the default base /tmp"; }
 grep -E "release-local-remote\.sh' '/tmp/release-local\.[^']+' 'v9\.8\.7' '1\.96\.0' '2' x86_64-unknown-linux-musl aarch64-unknown-linux-musl" "$STUB_LOG" >/dev/null ||
   { cat "$STUB_LOG" >&2; fail "remote script not given dir, tag, rust version, jobs and both targets"; }
+# the default base dir is cleaned up on the host: the script removes only its own release-local dir
+grep -F "rm -rf -- '/tmp/release-local.abc001'" "$STUB_LOG" >/dev/null ||
+  { cat "$STUB_LOG" >&2; fail "default remote temp dir was not removed"; }
+[ ! -e /tmp/release-local.abc001 ] || fail "default remote temp dir was left behind"
 called "codesign --force --sign - " || fail "unsigned x86_64 binary was not signed ad hoc"
 grep -F "aarch64-apple-darwin: harness 9.8.7; lipo -archs: arm64; codesign: valid" "$tmp/nopub" >/dev/null ||
   { cat "$tmp/nopub" >&2; fail "arm64 checks not reported"; }
@@ -357,6 +393,93 @@ printf '%s  harness-other.tar.gz\n' 00000000000000000000000000000000000000000000
 run "$tip_commit" --no-publish $host_args > "$tmp/tampered2" 2>&1 || { cat "$tmp/tampered2" >&2; fail "rebuild after sha mismatch failed"; }
 called "cargo build --release --locked --target aarch64-apple-darwin" || fail "product with a bad .sha256 was not rebuilt"
 called "gh release create" && fail "no-publish created a release" || true
+
+# --- --linux-dir / RELEASE_LOCAL_REMOTE_DIR: the remote base directory ------------------------
+# --help names it; --dry-run prints the resolved base; a bad base is refused before any ssh.
+grep -F -- '--linux-dir' "$tmp/help" >/dev/null || fail "--help does not mention --linux-dir"
+grep -F 'RELEASE_LOCAL_REMOTE_DIR' "$tmp/help" >/dev/null || fail "--help does not mention RELEASE_LOCAL_REMOTE_DIR"
+: > "$STUB_LOG"
+run "$tip_commit" --dry-run --linux-host fake-linux --linux-dir "$tmp/home/release-local" --work-dir "$work" > "$tmp/dry-dir"
+grep -F "linux dir: $tmp/home/release-local" "$tmp/dry-dir" >/dev/null || { cat "$tmp/dry-dir" >&2; fail "dry run does not print --linux-dir"; }
+! called "ssh " || fail "dry run connected"
+for bad in relative/path ""; do
+  if run "$tip_commit" --dry-run --linux-host fake-linux --linux-dir "$bad" --work-dir "$work" > "$tmp/out" 2> "$tmp/err"; then
+    fail "accepted --linux-dir '$bad'"
+  fi
+  grep -F -- '--linux-dir' "$tmp/err" >/dev/null || { cat "$tmp/err" >&2; fail "wrong refusal for --linux-dir '$bad'"; }
+done
+if run "$tip_commit" --dry-run --linux-host fake-linux --linux-dir "/tmp/a'b" --work-dir "$work" > "$tmp/out" 2> "$tmp/err"; then
+  fail "accepted a --linux-dir with a single quote"
+fi
+grep -F 'single quote' "$tmp/err" >/dev/null || { cat "$tmp/err" >&2; fail "wrong refusal for a single quote in --linux-dir"; }
+# an explicit base (under $HOME on the host) is created, used and only its own dir is removed
+rm -rf "$tmp/home/release-local" "$work"
+: > "$STUB_LOG"
+run "$tip_commit" --no-publish --linux-host fake-home --linux-dir "$tmp/home/release-local" --work-dir "$work" > "$tmp/dir-home" 2>&1 ||
+  { cat "$tmp/dir-home" >&2; fail "--linux-dir under HOME failed"; }
+grep -F "ssh -o BatchMode=yes fake-home mkdir -p '$tmp/home/release-local' && mktemp -d '$tmp/home/release-local/release-local.XXXXXX'" "$STUB_LOG" >/dev/null ||
+  { cat "$STUB_LOG" >&2; fail "explicit base not created and templated under"; }
+grep -E "release-local-remote\.sh' '$tmp/home/release-local/release-local\.[^']+' 'v9\.8\.7'" "$STUB_LOG" >/dev/null ||
+  { cat "$STUB_LOG" >&2; fail "remote script not given the dir under the explicit base"; }
+grep -F "rm -rf -- '$tmp/home/release-local/release-local." "$STUB_LOG" >/dev/null ||
+  { cat "$STUB_LOG" >&2; fail "explicit-base remote dir was not removed"; }
+[ -d "$tmp/home/release-local" ] || fail "the base dir itself must be left in place"
+[ -z "$(find "$tmp/home/release-local" -mindepth 1 2>/dev/null)" ] || fail "a release-local dir was left under the explicit base"
+# the same base through the environment variable
+rm -rf "$tmp/home/release-local" "$work"
+: > "$STUB_LOG"
+RELEASE_LOCAL_REMOTE_DIR="$tmp/home/release-local" run "$tip_commit" --no-publish --linux-host fake-home --work-dir "$work" > "$tmp/dir-env" 2>&1 ||
+  { cat "$tmp/dir-env" >&2; fail "RELEASE_LOCAL_REMOTE_DIR failed"; }
+grep -F "mktemp -d '$tmp/home/release-local/release-local.XXXXXX'" "$STUB_LOG" >/dev/null ||
+  { cat "$STUB_LOG" >&2; fail "RELEASE_LOCAL_REMOTE_DIR was not used as the base"; }
+# --linux-dir wins over the environment
+rm -rf "$tmp/home/release-local" "$tmp/home/other-base" "$work"
+: > "$STUB_LOG"
+RELEASE_LOCAL_REMOTE_DIR="$tmp/home/release-local" run "$tip_commit" --no-publish --linux-host fake-home --linux-dir "$tmp/home/other-base" --work-dir "$work" > "$tmp/dir-both" 2>&1 ||
+  { cat "$tmp/dir-both" >&2; fail "--linux-dir over the env failed"; }
+grep -F "mktemp -d '$tmp/home/other-base/release-local.XXXXXX'" "$STUB_LOG" >/dev/null ||
+  { cat "$STUB_LOG" >&2; fail "--linux-dir did not win over RELEASE_LOCAL_REMOTE_DIR"; }
+! grep -F "$tmp/home/release-local" "$STUB_LOG" >/dev/null || fail "the env base was used although --linux-dir was given"
+# a base with a space is quoted as one word on every ssh command
+rm -rf "$tmp/home/release local" "$work"
+: > "$STUB_LOG"
+run "$tip_commit" --no-publish --linux-host fake-space --linux-dir "$tmp/home/release local" --work-dir "$work" > "$tmp/dir-space" 2>&1 ||
+  { cat "$tmp/dir-space" >&2; fail "--linux-dir with a space failed"; }
+grep -F "mkdir -p '$tmp/home/release local' && mktemp -d '$tmp/home/release local/release-local.XXXXXX'" "$STUB_LOG" >/dev/null ||
+  { cat "$STUB_LOG" >&2; fail "base with a space was not single-quoted"; }
+grep -E "release-local-remote\.sh' '$tmp/home/release local/release-local\.[^']+' 'v9\.8\.7'" "$STUB_LOG" >/dev/null ||
+  { cat "$STUB_LOG" >&2; fail "remote dir with a space was not single-quoted"; }
+grep -F "cat '$tmp/home/release local/release-local." "$STUB_LOG" >/dev/null ||
+  { cat "$STUB_LOG" >&2; fail "fetch did not quote the path with a space"; }
+[ -f "$work/dist/harness-v9.8.7-x86_64-unknown-linux-musl.tar.gz" ] || fail "fetch from a base with a space produced no archive"
+[ -z "$(find "$tmp/home/release local" -mindepth 1 2>/dev/null)" ] || fail "a release-local dir was left under the base with a space"
+# a host that answers with a path outside the base is refused, and nothing under it is removed
+rm -rf "$work"
+: > "$STUB_LOG"
+if run "$tip_commit" --no-publish --linux-host fake-bad --linux-dir "$tmp/home/release-local" --work-dir "$work" > "$tmp/out" 2> "$tmp/err"; then
+  fail "accepted a remote dir outside --linux-dir"
+fi
+grep -F "unexpected remote temp dir" "$tmp/err" >/dev/null || { cat "$tmp/err" >&2; fail "wrong refusal for a remote dir outside the base"; }
+! grep -F "rm -rf -- /elsewhere" "$STUB_LOG" >/dev/null || fail "removed a dir outside the base"
+rm -rf "$tmp/home/release-local" "$tmp/home/other-base" "$tmp/home/release local" "$work"
+
+# --- release-local-remote.sh refuses a host without the memory the build needs ---------------
+rm -rf "$tmp/guard"
+mkdir -p "$tmp/guard/src/rust"
+printf 'MemTotal:        8000000 kB\nMemAvailable:    1200000 kB\n' > "$tmp/guard/low"
+printf 'MemTotal:        8000000 kB\nMemAvailable:    8000000 kB\n' > "$tmp/guard/high"
+: > "$STUB_LOG"
+if RELEASE_LOCAL_MEMINFO="$tmp/guard/low" sh "$root/scripts/release-local-remote.sh" "$tmp/guard" v9.8.7 1.96.0 1 x86_64-unknown-linux-musl > "$tmp/out" 2> "$tmp/err"; then
+  fail "remote script started on 1.2 GB MemAvailable"
+fi
+grep -F '1171 MB of memory is available' "$tmp/err" >/dev/null || { cat "$tmp/err" >&2; fail "memory guard message wrong"; }
+grep -F 'about 5120 MB' "$tmp/err" >/dev/null || fail "memory guard did not account for jobs"
+! called "cargo build" || fail "remote script built although memory was short"
+# the same file says plenty: the guard passes and the build is attempted
+: > "$STUB_LOG"
+RELEASE_LOCAL_MEMINFO="$tmp/guard/high" sh "$root/scripts/release-local-remote.sh" "$tmp/guard" v9.8.7 1.96.0 1 x86_64-unknown-linux-musl > "$tmp/out" 2> "$tmp/err" || true
+called "cargo build" || { cat "$tmp/err" >&2; fail "memory guard blocked a host with 8 GB"; }
+rm -rf "$tmp/guard"
 
 # --- release.yml's `what is released` job, run against the same repositories -----------------
 workflow="$root/.github/workflows/release.yml"

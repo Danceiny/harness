@@ -36,6 +36,14 @@ fn env_with_binary() -> Vec<(String, String)> {
     )]
 }
 
+/// A child of an agent session must not look like one: the experiment's scratch home and session
+/// must not point the stop gate of the checkout the tests run in (`gate_home::record_current`).
+fn without_ambient_session(command: &mut Command) {
+    for name in ["HARNESS_SESSION", "HARNESS_PROJECT"] {
+        command.env_remove(name);
+    }
+}
+
 #[test]
 fn the_rsi014_deferral_clock_tests_hold() {
     let Some(python) = python() else {
@@ -45,6 +53,7 @@ fn the_rsi014_deferral_clock_tests_hold() {
     let script = root().join("experiments/rsi-014/tests/test_deferral.py");
     let mut cmd = Command::new(&python);
     cmd.arg(&script).current_dir(root());
+    without_ambient_session(&mut cmd);
     for (key, value) in env_with_binary() {
         cmd.env(key, value);
     }
@@ -99,6 +108,7 @@ fn the_rsi014_replay_runs_end_to_end() {
     let script = root.join("experiments/rsi-014/replay.sh");
     let mut cmd = Command::new("sh");
     cmd.arg(&script).current_dir(&root);
+    without_ambient_session(&mut cmd);
     cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
     cmd.env("HARNESS_BIN", env!("CARGO_BIN_EXE_harness"));
     let output = cmd.output().expect("sh runs");

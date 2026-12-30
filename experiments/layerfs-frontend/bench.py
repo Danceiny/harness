@@ -39,8 +39,9 @@ def digest(path):
 
 
 def install(path):
+    from prepare import INSTALL
     try:
-        run('npm', 'ci', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', cwd=path)
+        run(*INSTALL, cwd=path)
     except subprocess.TimeoutExpired as exc:
         raise ImportFailure(f'npm ci timed out: {exc}') from exc
     except subprocess.CalledProcessError as exc:

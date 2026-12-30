@@ -329,6 +329,59 @@ ok "an installation from before the binary is moved aside, not overwritten"
 
 # --- taking it out ------------------------------------------------------------------------------------------
 
+D="$(fresh uninstall-cli)"; release "$D/rel"
+reinstall() {
+  install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --name Grace --no-integrate ||
+    { cat "$D/install.out"; fail "CLI uninstall fixture"; }
+}
+reinstall
+identity="$D/harness/engineers/default/engineer.toml"
+cp "$identity" "$D/original"
+mkdir -p "$D/home/.claude" "$D/home/.codex" "$D/repo"
+printf '{"env":{"LOCAL":"preserve"}}\n' > "$D/home/.claude/settings.json"
+cp "$D/home/.claude/settings.json" "$D/settings.before"
+git init -q "$D/repo"
+harness "$D" integrate claude codex > "$D/wiring"
+harness "$D" -C "$D/repo" init > "$D/project"
+harness "$D" -C "$D/repo" integrate claude --scope project >> "$D/project"
+cp "$D/repo/AGENTS.md" "$D/contract.before"
+for marker in CLAUDECODE HARNESS_DELEGATED HARNESS_DRIVEN; do
+  status=0
+  (cd "$D" && env -i PATH="$PATH" HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_UPDATE=off \
+    HARNESS_APPLICATIONS="$D/nowhere" "$marker=1" "$D/bin/harness" uninstall --yes --projects) > "$D/agent" 2>&1 || status=$?
+  [ "$status" -eq 4 ] && [ -x "$D/bin/harness" ] && cmp -s "$identity" "$D/original" &&
+    cmp -s "$D/contract.before" "$D/repo/AGENTS.md" || { cat "$D/agent"; fail "$marker uninstall was not refused unchanged"; }
+done
+ok "--yes cannot authorize an agent-originated uninstall"
+harness "$D" uninstall --dry-run > "$D/preview" || { cat "$D/preview"; fail "uninstall preview"; }
+[ -L "$D/bin/harness" ] && [ -x "$D/inst/bin/harness" ] && [ ! -e "$D/inst/update.lock" ] && cmp -s "$identity" "$D/original" ||
+  fail "uninstall preview changed the installation"
+harness "$D" uninstall --keep-data --yes > "$D/out" || { cat "$D/out"; fail "scripted uninstall"; }
+[ ! -L "$D/bin/harness" ] && [ ! -e "$D/inst" ] && cmp -s "$identity" "$D/original" ||
+  fail "uninstall --keep-data removed identity or left an installation"
+cmp "$D/settings.before" "$D/home/.claude/settings.json" || fail "user settings changed"
+cmp "$D/contract.before" "$D/repo/AGENTS.md" || fail "default removal changed project wiring"
+[ ! -e "$D/home/.codex/hooks.json" ] || fail "Codex hooks were left behind"
+ok "the CLI previews without writes and supports scripted removal keeping data"
+
+reinstall
+mkdir "$D/not-an-update"
+touch "$D/not-an-update/harness"
+ln -s "$D/not-an-update" "$D/inst/.update"
+if harness "$D" uninstall --yes > "$D/out" 2>&1; then fail "uninstall accepted a redirected update directory"; fi
+[ -x "$D/bin/harness" ] && [ -f "$identity" ] && [ -f "$D/not-an-update/harness" ] || fail "uninstall followed a symlink"
+rm "$D/inst/.update"
+mkdir "$D/inst/.update"
+touch "$D/inst/.update/notes"
+if harness "$D" uninstall --yes > "$D/out" 2>&1; then fail "uninstall removed an unknown update file"; fi
+[ -x "$D/bin/harness" ] && [ -f "$identity" ] && [ -f "$D/inst/.update/notes" ] || fail "unsafe uninstall was not stopped before removal"
+rm "$D/inst/.update/notes"
+touch "$D/inst/.update/SHA256SUMS"
+harness "$D" uninstall --projects --yes > "$D/out" || { cat "$D/out"; fail "retrying full uninstall"; }
+[ ! -e "$D/repo/AGENTS.md" ] && [ ! -e "$D/repo/.harness/project.toml" ] || fail "project wiring remains"
+[ ! -L "$D/bin/harness" ] && [ ! -e "$D/inst" ] && [ ! -e "$D/harness" ] || fail "uninstall left the installation or data"
+ok "unsafe update contents block removal, then a full uninstall can be retried"
+
 D="$(fresh uninstall)"; release "$D/rel"
 install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst" --bin "$D/bin" --name "Grace" --role "SRE" --no-integrate || fail "install"
 install "$D" -- --uninstall --dir "$D/inst" && fail "--uninstall runs without the human"

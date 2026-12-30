@@ -1826,7 +1826,7 @@ fn human_phrase() -> &'static FancyRegex {
     // Between words as typed, or as items of a list in some language, indented or not.
     static_regex(
         &SLOT,
-        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|codex-reply-list|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
+        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|codex-reply-list|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|uninstall\b|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
     )
 }
 
@@ -2152,6 +2152,9 @@ fn human_only(segment: &Segment) -> Option<String> {
     }
     if first == "setup" && in_words(&words, "--force") {
         return Some("Rewriting this engineer's settings is the human's to do (`harness setup --force` in their terminal).".to_string());
+    }
+    if first == "uninstall" && !in_words(&words, "--dry-run") {
+        return Some("Taking harness off this machine is the human's to do.".to_string());
     }
     if first == "integrate" && in_words(&words, "--remove") {
         return Some("Unwiring harness from the agent tools is the human's to do.".to_string());
@@ -5318,6 +5321,73 @@ pub fn requests(project: Option<&Project>, states: &[&str]) -> Result<Vec<Value>
     Ok(out)
 }
 
+/// Only interactive summaries consult GitHub. Ordinary permission checks, the
+/// per-tool hook and unattended ledger reads never depend on network access.
+pub(crate) fn refreshed_requests(project: Option<&Project>, states: &[&str]) -> Result<Vec<Value>> {
+    use crate::github_sync::{merge_observation, merge_target, MergeObservation};
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut listed = requests(project, states)?;
+    let mut targets = listed.iter_mut()
+        .filter(|r| state_of(r) == PENDING)
+        .filter_map(|r| merge_target(r).map(|target| (r, target)))
+        .collect::<Vec<_>>().into_iter();
+    // Reserve time for later requests even when the oldest PR never answers.
+    while let Some((request, (repo, number, expected))) = targets.next() {
+        let observed = deadline.checked_duration_since(Instant::now()).and_then(|left| {
+            let share = left / (targets.len() + 1) as u32;
+            merge_observation(&repo, number, expected.as_deref(), share.min(Duration::from_millis(1500)))
+        });
+        let note = match observed {
+            Some(MergeObservation::Open) => continue,
+            Some(MergeObservation::Obsolete(note)) => note,
+            None => {
+                // Display only. A failed read cannot alter an outstanding decision or its digest.
+                request["merge_unknown"] = json!(true);
+                continue;
+            }
+        };
+        // Compare after the remote read, under the usual ledger lock. Never
+        // overwrite a concurrent answer or retire the same request twice.
+        let id = text_field(request, "id").to_owned();
+        let mut retired = false;
+        util::update_json(
+            &paths::auth_state(),
+            empty_state(),
+            util::PRIVATE_MODE,
+            |ledger| {
+                normalise(ledger)?;
+                let Some(current) = ledger["requests"].get_mut(&id) else {
+                    *request = Value::Null;
+                    return Ok(());
+                };
+                if current == request {
+                    current["state"] = json!("withdrawn");
+                    current["decided"] = json!(util::iso(util::now()));
+                    current["note"] = json!(note);
+                    current["external_merge_observation"] = json!(true);
+                    retired = true;
+                }
+                *request = current.clone();
+                Ok(())
+            },
+        )?;
+        if retired {
+            journal::log(
+                "auth.external",
+                None,
+                vec![
+                    ("request", json!(id)),
+                    ("project_id", request["project"].clone()),
+                    ("task", request["task"].clone()),
+                    ("result", json!(note)),
+                ],
+            );
+        }
+    }
+    listed.retain(|r| !r.is_null() && (states.is_empty() || states.contains(&state_of(r))));
+    Ok(listed)
+}
+
 pub fn pending(project: Option<&Project>) -> Result<Vec<Value>> {
     requests(project, &[PENDING])
 }
@@ -5714,13 +5784,17 @@ pub fn revoke(grant_id: &str) -> Result<Value> {
 
 // Set by agent tools in the shells they run commands in. The ZCode markers come
 // last: a ZCode session never sets `CLAUDECODE`, and its hooks always run inline.
-pub const AGENT_MARKERS: [&str; 9] = [
+// The two of harness are for a client it started itself: that goes without the marks of the session around it
+// (`crate::front`), and its own tool may set none.
+pub const AGENT_MARKERS: [&str; 11] = [
     "CLAUDECODE",
     "CODEX_SANDBOX",
     "CODEX_SANDBOX_NETWORK_DISABLED",
     "CODEX_THREAD_ID", // Codex sets it with or without its sandbox
     "GEMINI_CLI",
     "CURSOR_AGENT",
+    "HARNESS_DELEGATED",
+    "HARNESS_DRIVEN",
     "ZCODE_SESSION_ID",
     "ZCODE_PROJECT_DIR",
     "ZCODE_ENV",
@@ -8507,6 +8581,8 @@ mod tests {
         let installer = install_sh();
         for command in [
             "harness setup --force",
+            "harness uninstall --yes",
+            "harness uninstall --keep-data --projects",
             "harness integrate --remove",
             "harness integrate claude --remove",
             "harness init --accept",
@@ -8859,6 +8935,19 @@ mod tests {
         );
         home.set_more("HARNESS_HUMAN_CHANNEL", "whatever-i-like");
         assert_eq!(human_channel(), "", "a name nobody registered is nobody");
+    }
+
+    #[test]
+    fn a_client_harness_started_is_not_the_human_when_its_tool_sets_no_mark() {
+        let mut home = Home::new("auth-client-");
+        write_engineer_toml(&home, "[auth]\nchannels = [\"test\"]\n");
+        home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        assert_eq!(human_channel(), "channel:test", "no mark is set in this test");
+        for mark in ["HARNESS_DELEGATED", "HARNESS_DRIVEN"] {
+            home.set_more(mark, "1");
+            assert_eq!(human_channel(), "", "{mark}");
+            home.set_more(mark, "");
+        }
     }
 
     // --- the policy overlay ----------------------------------------------------------------------

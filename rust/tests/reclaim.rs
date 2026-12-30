@@ -25,6 +25,7 @@ fn agent(dir: &Path, script: &str) -> Output {
         .current_dir(dir.join("repo"))
         .env_clear()
         .env("HARNESS_PATIENCE", "600")
+        .env("HARNESS_HOOK_TIMEOUT", "600")
         .env("PATH", std::env::var("PATH").unwrap())
         .env("HOME", dir.join("user"))
         .env("HARNESS_HOME", dir.join("home"))
@@ -57,19 +58,22 @@ fn world(name: &str) -> PathBuf {
     dir
 }
 
-/// A server left behind, with a worktree beside it, and the hook that sees the command return.
+/// The hook before a command (its answer goes nowhere), or the one after it.
+fn call(event: &str, session: &str, command: &str) -> String {
+    let more = format!(",\"tool_name\":\"Bash\",\"tool_input\":{{\"command\":\"{command}\"}},\"tool_response\":{{\"stdout\":\"\"}}");
+    hook(event, session, &more)
+}
+
+/// A server left behind, with a worktree beside it, and the hooks that see the command begin and return.
 fn leaves_things(session: &str) -> String {
     let command = "nohup sleep 300 & git worktree add -b side ../side";
     hook("session-start", session, "")
+        + &call("pre-tool", session, command)
         + &format!(
             "HARNESS_SESSION={session} sh -c 'nohup sleep 300 >/dev/null 2>&1 & echo $! >../pid; \
              git worktree add -q -b side ../side'; sleep 0.3; "
         )
-        + &hook(
-            "post-tool",
-            session,
-            &format!(",\"tool_name\":\"Bash\",\"tool_input\":{{\"command\":\"{command}\"}},\"tool_response\":{{\"stdout\":\"\"}}"),
-        )
+        + &call("post-tool", session, command)
 }
 
 fn running(dir: &Path) -> bool {
@@ -129,7 +133,7 @@ fn the_switch_in_the_configuration_leaves_everything_to_the_human() {
 }
 
 /// `docker compose up -d` prints no ids: compose is asked which containers the project has, and the engine
-/// when and where each was made. Only the one made after the session began, in its directory, is taken.
+/// when and where each was made. Only the one made while the command ran, in its directory, is taken.
 #[test]
 fn what_compose_started_in_a_session_is_given_back_and_what_was_there_before_stays() {
     let dir = world("compose");
@@ -152,12 +156,9 @@ fn what_compose_started_in_a_session_is_given_back_and_what_was_there_before_sta
     let command = "docker compose up -d";
     let script = format!("export PATH=\"{}:$PATH\"; ", bin.display())
         + &hook("session-start", "S1", "")
-        + "sleep 1; "
-        + &hook(
-            "post-tool",
-            "S1",
-            &format!(",\"tool_name\":\"Bash\",\"tool_input\":{{\"command\":\"{command}\"}},\"tool_response\":{{\"stdout\":\"\"}}"),
-        )
+        + &call("pre-tool", "S1", command)
+        + "sleep 1; " // this engine tells the time to the second
+        + &call("post-tool", "S1", command)
         + &hook("session-end", "S1", ",\"reason\":\"exit\"");
     let out = agent(&dir, &script);
     let said = String::from_utf8_lossy(&out.stdout);

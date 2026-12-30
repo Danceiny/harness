@@ -185,6 +185,38 @@ impl Toy {
         cdir
     }
 
+    /// A candidate that changes one file of the repository to `content`.
+    fn candidate_file(&self, name: &str, rel: &str, content: &str, allowed: &[&str]) -> PathBuf {
+        let worktree = self.dir.join(format!("wt-{name}"));
+        git(&self.repo, &["worktree", "add", "-q", "--detach", &worktree.to_string_lossy(), &self.base]);
+        fs::write(worktree.join(rel), content).unwrap();
+        git(&worktree, &["add", "-A"]);
+        git(&worktree, &["commit", "-q", "-m", &format!("candidate {name}")]);
+        let candidate_sha = git(&worktree, &["rev-parse", "HEAD"]);
+        let diff_sha256 = harness::rsi::diff_sha256(&self.repo, &self.base, &candidate_sha).unwrap();
+        let manifest = serde_json::json!({
+            "schema": "harness.rsi.candidate/v1",
+            "id": format!("cand_toy_{name}"),
+            "host": "test",
+            "hypothesis": format!("change {rel}"),
+            "targets": [format!("source:{rel}")],
+            "bad_evidence": ["external:toy/bad"],
+            "good_evidence": ["external:toy/good"],
+            "source": {
+                "base_sha": self.base,
+                "candidate_sha": candidate_sha,
+                "diff_sha256": diff_sha256,
+                "allowed_paths": allowed,
+                "rollback": format!("git revert --no-edit {candidate_sha}"),
+                "worktree": worktree.to_string_lossy(),
+            }
+        });
+        let cdir = self.dir.join(format!("cand-{name}"));
+        fs::create_dir_all(&cdir).unwrap();
+        fs::write(cdir.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap() + "\n").unwrap();
+        cdir
+    }
+
     fn spec(&self, min_repeats: usize, rotate_after: usize) -> PathBuf {
         let spec = serde_json::json!({
             "schema": "harness.rsi.holdout/v1",
@@ -207,6 +239,20 @@ impl Toy {
         self.run_as(name, candidate, spec, extra, &home, "")
     }
 
+    /// [`Toy::run`] against a build directory of the caller's choosing, as a copied repository
+    /// `target/` is given to `harness rsi reverify` in the pilots.
+    fn run_in_target(
+        &self,
+        name: &str,
+        candidate: &Path,
+        spec: &Path,
+        target: &Path,
+        extra: &[&str],
+    ) -> (i32, String, String) {
+        let home = self.dir.join("home").join(name);
+        self.run_in(name, candidate, spec, extra, &home, "", Some(target))
+    }
+
     /// [`Toy::run`] in a named machine home, as a named engineer: the verifier's side of a
     /// machine that hosts both parties.
     fn run_as(
@@ -217,6 +263,20 @@ impl Toy {
         extra: &[&str],
         home: &Path,
         engineer: &str,
+    ) -> (i32, String, String) {
+        self.run_in(name, candidate, spec, extra, home, engineer, None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn run_in(
+        &self,
+        name: &str,
+        candidate: &Path,
+        spec: &Path,
+        extra: &[&str],
+        home: &Path,
+        engineer: &str,
+        target: Option<&Path>,
     ) -> (i32, String, String) {
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
         let cargo_dir = Path::new(&cargo)
@@ -236,7 +296,7 @@ impl Toy {
             "--rsi".to_string(),
             rsi.to_string_lossy().into_owned(),
             "--target-dir".to_string(),
-            self.dir.join("target").to_string_lossy().into_owned(),
+            target.unwrap_or(&self.dir.join("target")).to_string_lossy().into_owned(),
             "--out".to_string(),
             out.to_string_lossy().into_owned(),
             "--json".to_string(),
@@ -1469,3 +1529,123 @@ fn golden_corpus_replays_against_an_external_binary_given_from_outside() {
 }
 
 
+
+/// The two tests below hand `harness rsi reverify` a `--target-dir` that is a copy of a
+/// repository's own `target/` with the repository already built, which is what
+/// `copy_build_directory` in `experiments/rsi-012/pilot.py` does. The base arm must reuse the
+/// already compiled binary instead of compiling the exported base tree cold (the cold compile
+/// was the bulk of the `rsi012` part's wall time), and a candidate whose change is outside
+/// what cargo recorded must still be rebuilt.
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::Digest as _;
+    sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Copy a directory tree preserving modification times, as `shutil.copy2` does in the pilot.
+fn copy_preserving_mtimes(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().flatten() {
+        let target = to.join(entry.file_name());
+        let meta = entry.metadata().unwrap();
+        if meta.is_dir() {
+            copy_preserving_mtimes(&entry.path(), &target);
+        } else {
+            fs::copy(entry.path(), &target).unwrap();
+            let times = fs::FileTimes::new().set_accessed(meta.accessed().unwrap()).set_modified(meta.modified().unwrap());
+            fs::File::options().write(true).open(&target).unwrap().set_times(times).unwrap();
+        }
+    }
+}
+
+/// Build the toy repository once into `target` and return the sha256 of the binary it produced.
+fn build_toy_into(toy: &Toy, target: &Path) -> String {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+    let built = Command::new(&cargo)
+        .args(["build", "--locked", "--bin", "harness"])
+        .current_dir(toy.repo.join("rust"))
+        .env("CARGO_TARGET_DIR", target)
+        .output()
+        .expect("cargo builds the toy");
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    sha256_hex(&fs::read(target.join("debug").join("harness")).unwrap())
+}
+
+#[test]
+fn a_copied_warm_target_reuses_the_repositorys_build_for_both_arms() {
+    let toy = Toy::new("warm-reuse");
+    let spec = toy.spec(2, 2);
+    let target = toy.dir.join("target");
+    let prebuilt_sha = build_toy_into(&toy, &target);
+    let copied = toy.dir.join("copied-target");
+    copy_preserving_mtimes(&target, &copied);
+
+    let readme_only = toy.candidate_outside_the_crate("readme");
+    let (code, stdout, stderr) = toy.run_in_target("warm-reuse", &readme_only, &spec, &copied, &[]);
+    assert_eq!(code, 2, "reject exit\nstdout: {stdout}\nstderr: {stderr}");
+    let report: serde_json::Value = serde_json::from_str(&stdout).expect("report JSON");
+    assert_eq!(
+        report["build"]["base_binary_sha256"].as_str(),
+        Some(prebuilt_sha.as_str()),
+        "the base arm recompiled the exported tree instead of reusing the copied build: {}",
+        report["build"]
+    );
+    assert_eq!(
+        report["build"]["candidate_binary_sha256"].as_str(),
+        Some(prebuilt_sha.as_str()),
+        "the candidate arm recompiled for a candidate the compiler cannot see: {}",
+        report["build"]
+    );
+}
+
+#[test]
+fn a_copied_warm_target_rebuilds_when_an_included_outside_file_changes() {
+    let mut toy = Toy::new("warm-outside");
+    fs::write(
+        toy.repo.join("rust/src/main.rs"),
+        "fn main() {\n    println!(\"{}\", include_str!(\"../../VALUE.txt\").trim());\n}\n",
+    )
+    .unwrap();
+    fs::write(toy.repo.join("VALUE.txt"), "old\n").unwrap();
+    git(&toy.repo, &["add", "-A"]);
+    git(&toy.repo, &["commit", "-q", "-m", "base reads VALUE.txt"]);
+    toy.base = git(&toy.repo, &["rev-parse", "HEAD"]);
+
+    let target = toy.dir.join("target");
+    let prebuilt_sha = build_toy_into(&toy, &target);
+    let copied = toy.dir.join("copied-target");
+    copy_preserving_mtimes(&target, &copied);
+
+    let spec_path = toy.dir.join("outside-holdout.json");
+    let spec = serde_json::json!({
+        "schema": "harness.rsi.holdout/v1",
+        "min_gain": 1.0,
+        "min_repeats": 1,
+        "rotate_after": 5,
+        "fixture_strings": [],
+        "folds": [{
+            "id": "fold-a",
+            "seeds": [],
+            "checks": [{"id": "prints-new", "run": "\"$BIN\" | grep -qx new", "about": "prints the changed word"}]
+        }]
+    });
+    fs::write(&spec_path, serde_json::to_string_pretty(&spec).unwrap() + "\n").unwrap();
+
+    let candidate = toy.candidate_file("outside", "VALUE.txt", "new\n", &["VALUE.txt"]);
+    let (code, stdout, stderr) = toy.run_in_target("warm-outside", &candidate, &spec_path, &copied, &[]);
+    assert_eq!(code, 0, "accept exit\nstdout: {stdout}\nstderr: {stderr}");
+    let report: serde_json::Value = serde_json::from_str(&stdout).expect("report JSON");
+    assert_eq!(
+        report["build"]["base_binary_sha256"].as_str(),
+        Some(prebuilt_sha.as_str()),
+        "the base arm recompiled instead of reusing the copied build: {}",
+        report["build"]
+    );
+    assert_ne!(
+        report["build"]["candidate_binary_sha256"].as_str(),
+        Some(prebuilt_sha.as_str()),
+        "the candidate changed an included file outside the crate and was not rebuilt: {}",
+        report["build"]
+    );
+    assert_eq!(report["verdict"]["decision"], "accept", "{report}");
+}

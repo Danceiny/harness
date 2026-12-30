@@ -124,6 +124,7 @@ impl World {
             .current_dir(at)
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .envs(self.environment())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -274,7 +275,7 @@ fn codex_lines(id: &str, cwd: &Path, origin: &str, source: Value, words: &str) -
     ]
 }
 
-/// A clock that says so many hours later than this machine's.
+/// A clock that says so many hours later than this machine's. A day written out would come, and be past from then on.
 fn hours_on(hours: i64) -> String {
     let then = chrono::Utc::now() + chrono::TimeDelta::hours(hours);
     then.format("%Y-%m-%dT%H:%M:%SZ").to_string()
@@ -1141,6 +1142,7 @@ fn what_is_written_down_while_an_import_reads_stands() {
         .current_dir(world.repo())
         .env_clear()
         .env("HARNESS_PATIENCE", "600")
+        .env("HARNESS_HOOK_TIMEOUT", "600")
         .envs(world.environment())
         .stdout(Stdio::piped())
         .spawn()
@@ -1191,34 +1193,24 @@ fn a_worktree_from_before_she_went_on_with_a_session_is_not_its_to_remove() {
         let path = path.to_str().unwrap();
         world.git(&world.repo(), &["worktree", "add", "-q", "-b", name, path]);
     };
-    // The agent tries to make one that is there already, which reads as if it had.
-    let tried = |name: &str| {
+    // The agent tries to make one that may be there already, which reads as if it had made it.
+    let tried = |name: &str, there: bool| {
         let command = format!("git worktree add ../{name} || ls ../{name}");
         let more = json!({"transcript_path": transcript, "tool_name": "Bash", "tool_input": {"command": command}, "tool_response": {"stdout": "", "stderr": ""}});
+        world.hook("pre-tool", CLAUDE, more.clone());
+        if !there {
+            worktree(name);
+        }
         world.hook("post-tool", CLAUDE, more);
         world.run(&["lease", "list"]).contains(name)
     };
     worktree("hers");
     let resumed = json!({"transcript_path": transcript, "source": "resume"});
     world.hook("session-start", CLAUDE, resumed);
-    assert!(!tried("hers"), "it goes when the session ends");
+    assert!(!tried("hers", true), "it goes when the session ends");
     let said = json!({"transcript_path": transcript, "prompt": "Go on in a worktree"});
     world.hook("prompt", CLAUDE, said);
-    worktree("its");
-    // Both in the second she spoke in: one before her word, one after it.
-    let mut record = read(&world.record(CLAUDE));
-    let spoke = record["prompted_ns"].as_i64().expect("a precise prompt");
-    let second = spoke - spoke.rem_euclid(1_000_000_000);
-    let at = |ms: i64| second + ms * 1_000_000;
-    record["prompted_ns"] = json!(at(500));
-    fs::write(world.record(CLAUDE), record.to_string()).unwrap();
-    for (name, ms) in [("hers", 100), ("its", 900)] {
-        let git = world.user(&format!("work/{name}/.git"));
-        let file = fs::File::options().write(true).open(git).unwrap();
-        file.set_modified(chrono::DateTime::from_timestamp_nanos(at(ms)).into())
-            .unwrap();
-    }
-    assert!(tried("its") && !tried("hers"));
+    assert!(tried("its", false) && !tried("hers", true));
 }
 
 #[test]
@@ -1246,6 +1238,7 @@ fn what_she_made_before_she_last_spoke_is_hers_in_whichever_repository_that_was(
         hook(&mut world, 1, spoke, "prompt", said);
         let command = format!("git worktree add {path} || ls {path}");
         let more = json!({"tool_name": "Bash", "tool_input": {"command": command}, "tool_response": {"stdout": "", "stderr": ""}});
+        hook(&mut world, 2, tries, "pre-tool", more.clone());
         hook(&mut world, 2, tries, "post-tool", more);
         let (held, _) = world.told_at(tries, &["lease", "list", "--all"], "");
         assert!(
@@ -1542,9 +1535,7 @@ fn a_person_can_have_a_session_forgotten_and_an_agent_cannot() {
     assert_eq!(world.listed().len(), all);
 
     // It went on and ended on another day: its files are kept a second time, and the record names those alone.
-    world
-        .env
-        .insert("HARNESS_NOW", "2027-01-05T10:00:00Z".to_string());
+    world.env.insert("HARNESS_NOW", hours_on(7 * 24));
     let own = world.user(&format!(".claude/projects/-work-atlas/{CLAUDE}.jsonl"));
     world.hook(
         "session-end",
@@ -1553,8 +1544,8 @@ fn a_person_can_have_a_session_forgotten_and_an_agent_cannot() {
     );
     // A tool harness reads nothing of wrote this one, in a file of another kind, and it ended twice as well.
     let other = world.write("other/other-1.json", b"{}");
-    for day in ["2027-01-05T10:00:00Z", "2027-01-06T10:00:00Z"] {
-        world.env.insert("HARNESS_NOW", day.to_string());
+    for days in [7, 8] {
+        world.env.insert("HARNESS_NOW", hours_on(days * 24));
         let end = json!({"transcript_path": other, "reason": "exit"});
         world.hook("session-end", "other-1", end);
     }
@@ -1841,9 +1832,7 @@ fn a_session_that_comes_from_another_directory_is_known_with_its_tool_and_its_ti
     );
     let starts = json!({"transcript_path": transcript, "source": "startup"});
     world.hook("session-start", second, starts);
-    world
-        .env
-        .insert("HARNESS_NOW", "2027-01-05T10:00:00Z".to_string());
+    world.env.insert("HARNESS_NOW", hours_on(24));
     world.hook_at(
         &late,
         "prompt",
@@ -2045,6 +2034,7 @@ fn the_command_a_session_is_shown_with_makes_the_task_from_wherever_it_is_typed(
             .current_dir(at)
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .envs(world.environment())
             .output()
             .unwrap();
@@ -2407,9 +2397,15 @@ fn a_model_gets_digests_only_after_a_yes_and_only_what_it_can_quote_is_taken() {
     assert_eq!(noted(&world, "claude", "calls"), "", "no model was started");
     assert!(!world.home().join("distilled.jsonl").exists());
 
-    world
-        .env
-        .insert("CLAUDE_CODE_ENTRYPOINT", "claude-desktop".to_string());
+    let of_the_app = [
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_EFFORT_LEVEL",
+    ];
+    for name in of_the_app {
+        world.env.insert(name, "made-up".to_string());
+    }
     let (said, code) = approved(&mut world, &["session", "distill", "44444444"]);
     assert_eq!(code, Some(0), "{said}");
     assert_eq!(noted(&world, "claude", "calls"), "called\n");
@@ -2436,10 +2432,12 @@ fn a_model_gets_digests_only_after_a_yes_and_only_what_it_can_quote_is_taken() {
     }
     let env = noted(&world, "claude", "env");
     assert!(env.contains("HARNESS_DELEGATED=1\n"), "{env}");
-    assert!(
-        !env.contains("CLAUDE_CODE_ENTRYPOINT"),
-        "or it asks the provider of the app around it, not the person's own: {env}"
-    );
+    for name in of_the_app {
+        assert!(
+            !env.contains(name),
+            "or it asks the provider of the app around it, not the person's own: {name}"
+        );
+    }
     assert_eq!(noted(&world, "claude", "cwd"), "/\n");
 
     assert!(

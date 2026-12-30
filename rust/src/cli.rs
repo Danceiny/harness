@@ -598,6 +598,19 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "uninstall",
+            "Remove this installation, user integrations and all engineers' data by default.",
+            false,
+            vec![
+                flag("keep_data", "retain engineer data and leased resources for reinstallation").with_long("keep-data"),
+                flag("projects", "also remove managed wiring in registered repositories"),
+                flag("dry_run", "preview without changing files or services").with_long("dry-run"),
+                flag("yes", "skip confirmation (never permits agent self-removal)"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "integrate",
             "Wire harness into the agent tools on this machine.",
             false,
@@ -1312,6 +1325,29 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "dod packet",
+            "Export the document and reader questions without the answer key. This does not grade a trial.",
+            false,
+            vec![required("plan", "private JSON plan"), required("file", "document for one reader")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "dod trial",
+            "Check a blind reader's predictions and replay their work sample. No sign-off.",
+            false,
+            vec![
+                required("plan", "private JSON plan"),
+                required("file", "current document"),
+                required("answers", "reader response JSON"),
+                required("controls", "private positive and negative work samples"),
+                required("verifier", "trusted executable script receiving a sample path"),
+                required("pin", "precommitted SHA256 hashes of plan:controls:verifier"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "dod review",
             "Open or reopen a manual item for review of a finished file. Print a standalone reviewer brief.",
             false,
@@ -1902,7 +1938,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 task_opt(),
             ],
             vec![
-                text_opt("action", "check a draft instead of printing a skeleton"),
+                text_opt("action", "lint a draft, or test guide GOAL | init [GOAL] | example | check FILE | render FILE | html FILE | validate FILE | deliver FILE OUTPUT [SHA256]"),
                 words("file", "for lint: a file, or - for stdin; several are versions of one report and are compared"),
             ],
         );
@@ -4164,6 +4200,7 @@ Start
   project      the engineer's projects: list · add · remove · use · current
   relation     discover dependencies, assess impact and coordinate with project peers
   init         adopt the repository you are in
+  uninstall    remove this installation and its data (--keep-data to retain)
   integrate    wire harness into the agent tools on this machine
   doctor       check that everything is set up and healthy
   whoami       who this engineer is

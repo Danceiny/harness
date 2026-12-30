@@ -162,6 +162,8 @@ fn the_recorded_run_exports_imports_replays_and_refuses() {
     assert_eq!(class_of("org-pack/rules/release-brevity-draft.md").as_deref(), Some("not-approved"));
     assert_eq!(class_of("org-pack/approval.json").as_deref(), Some("approval-record"));
     assert_eq!(class_of("machine.toml").as_deref(), Some("runtime"));
+    assert_eq!(class_of("engineers/mira/gate-home/").as_deref(), Some("runtime"));
+    assert_eq!(class_of("engineers/mira/distillation/").as_deref(), Some("raw-logs"));
 
     // import: installed, every regression case passed through harness prove with an evidence id
     let import = &report["import"];
@@ -290,6 +292,7 @@ fn the_orgx1_python_tests_and_the_replay_hold() {
     for name in [
         "test_export_includes_only_the_four_approved_assets",
         "test_question_archive_is_excluded_as_one_opaque_directory",
+        "test_gate_home_hides_session_paths_without_changing_approved_items",
         "test_default_exclusions_cover_raw_logs_customer_data_credentials_authorizations_old_verdicts",
         "test_manifest_records_identity_provenance_conditions_maintainer_revocation",
         "test_unapproved_asset_is_excluded_with_its_reason_and_never_exported",

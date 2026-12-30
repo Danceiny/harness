@@ -445,7 +445,7 @@ pub fn delegate(
     let run = run_token(task);
     let meta = evidence::run_recorded_env(
         project,
-        &evidence::CommandSpec::Args(argv),
+        &evidence::CommandSpec::Client(argv),
         &format!("delegate-{}", who),
         &task.id,
         timeout,
@@ -594,7 +594,7 @@ pub fn drive(
         guard.start(&current, &run, &mut env)?;
         let meta = evidence::run_recorded_env(
             project,
-            &evidence::CommandSpec::Args(argv),
+            &evidence::CommandSpec::Client(argv),
             &format!("drive-{}", iteration),
             &current.id,
             Some(if guard.scheduled { remaining } else { remaining.max(60.0) }),
@@ -1034,7 +1034,7 @@ mod tests {
         assert!(env.contains("HARNESS_DELEGATED=1"), "{}", env);
         assert!(env.contains("HARNESS_ROLE=coder"), "{}", env);
         assert!(
-            std::env::var("HARNESS_DELEGATED").is_err(),
+            std::env::var("HARNESS_DELEGATED").unwrap_or_default().is_empty(),
             "the mark must not leak into the caller's session"
         );
         assert_eq!(evidence.exit_code, 0);
@@ -1230,7 +1230,7 @@ mod tests {
         assert!(pass["duration_s"].is_number(), "{pass}");
         assert!(world.call(1, "env").contains(&format!("HARNESS_RUN={}", pass["run"].as_str().unwrap())));
         assert!(
-            std::env::var("HARNESS_DRIVEN").is_err(),
+            std::env::var("HARNESS_DRIVEN").unwrap_or_default().is_empty(),
             "the mark must not leak into the caller's session"
         );
     }

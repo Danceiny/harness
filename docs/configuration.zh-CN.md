@@ -478,6 +478,12 @@ rev = ""                     # tag or commit on the org-packs repo
 
 `when` 把条目限定在改动了匹配路径的任务上。「改动了」指相对分支离开默认分支的位置——已提交或未提交——不同的所有内容；在默认分支上那个位置正落在 `HEAD` 上、什么也显不出来，则指相对任务开始时。因此条目在工作提交并推送之后仍然适用，在特性分支和默认分支上都一样；而一个为了跟上默认分支而合入它的分支，不会被算上它带进来的那些上游文件。没有 `when` 时，条目适用于每个任务。在一个检出里新建、在另一个检出里干活的任务，运行 `harness task move --here` 之后在后者那里计量（→ [概念](concepts.zh-CN.md#任务)）。
 
+合并不改变这一点。检出所在的提交全都进了默认分支之后，任务只对自己的提交在合并前那一刻比默认分支多出来的内容负责，每个合并请求都算，别人在这期间合入的改动不算。分支如果是压缩（squash）成一个提交合入的，或者是在服务器上变基后合入的，凡是它自己的提交和默认分支上新来的提交都改过的文件都算。合并之前就放弃或改写掉的内容不会再算回来，除非别人也改了同一个文件。
+
+哪些提交属于这个任务，看这个检出的 git 日志（`git reflog`）和任务名下记录的运行：在这里做出来的提交，这里的分支在默认分支拿到它们之前就移到的提交，以及 harness 在上面运行过东西的提交。这样还说不清时，从任务开始以来的所有改动都算：任务直接在默认分支上干活；对它做过什么一无所知；日志有缺口、比任务开始得晚，或者任务已经开始超过三十天，日志可能丢了行。检出所在的提交还没有全部进默认分支时，只算当前这个分支，先前别的分支合入的不算。
+
+对于单仓库任务，若完整的检出日志与任务运行记录能确认只快进同步过远端默认分支，且工作区干净，`reviewed` 会跳过评审并说明没有可供签认的改动。其他门禁照常执行。本地提交即使已推送，仍照常检查。
+
 `[tools]` 是团队为运维操作拿到一个可发现入口的方式——部署、迁移、日志查询、测试账号——而不是一页 shell 片段 wiki。每次运行都记录为证据，不可撤销的操作照常走授权。
 
 同样的表可以写在三个文件里：组织的（由 `engineer.toml` 的 `[org] tools` 指明）、工程师的、项目的。执行什么，以最近的文件为准，项目优先。`scenario` 则累加：近的文件只能多要求，不能少要求。`harness tools` 显示条目来自哪里、遮住了谁。
@@ -680,6 +686,7 @@ command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) 
 |---|---|
 | `HARNESS_HOME` | 工程师主目录（默认 `~/.harness`）。不同的主目录就是不同的工程师。hook 不指定主目录：它们从启动 Agent 工具的环境中继承，所以同一操作系统用户下的第二位工程师要在那里设置它。那里没有设置时，在临时主目录里工作的会话可以把 stop 闸门指向自己在用的主目录（→ [stop 闸门与会话自己的主目录](#stop-闸门与会话自己的主目录)） |
 | `HARNESS_HOOKS=off` | 让所有 hook 静默（总开关） |
+| `HARNESS_HOOK_TIMEOUT` | hook 可以用的秒数，与工具自己的文件里写的一样（那个数字是 harness 写进去的）。这是 hook 作答的预算：超时的闸门会拒绝，其他事件放行并说明什么没有记下。hook 是手写的、或文件后来被改过时，用它来说明。测试直接启动 `harness hook`、没有工具在旁边切断时，把它和 `HARNESS_PATIENCE` 一起设上 |
 | `HARNESS_UPDATE=off` | 不[自动升级](updates.zh-CN.md) |
 | `HARNESS_PROJECT` | 把这个目录当作项目，而不是从工作目录发现 |
 | `HARNESS_HUMAN_CHANNEL` | 由转发人的决定的聊天桥设置；只有名字列在 `[auth] channels` 中才被承认 |
@@ -740,6 +747,8 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   inbox/<project>.jsonl
   journal/<month>.jsonl
   leases.json
+  calls/<digest>                  一条 `git worktree add` 或 `docker compose up -d` 何时开始：以文件的时间为准；
+                                  超过一周的，在写下一个时删除
   projects.json                   项目注册表（schema harness.projects/v1，mode 600）：每个已登记项目一条——id、
                                   名称、roots（绝对路径）、last_seen；由 `harness init` 和
                                   `harness project add` 在锁内写入

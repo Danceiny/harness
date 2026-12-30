@@ -39,6 +39,7 @@ fn call(root: &Path, args: &[&str], input: &str, code: i32) -> String {
     let mut child = Command::new(env!("CARGO_BIN_EXE_harness"))
         .env_clear()
         .env("HARNESS_PATIENCE", "600")
+        .env("HARNESS_HOOK_TIMEOUT", "600")
         .env("PATH", "/usr/bin:/bin")
         .env("HOME", home)
         .env("HARNESS_HOME", home.join("machine"))

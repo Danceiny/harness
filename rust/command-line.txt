@@ -66,8 +66,10 @@ dod add	--check --from --on --signer --task --when -t
 dod attest	--evidence --quote --review --task -t
 dod check	--json --no-run --task -t
 dod list	--task -t
+dod packet	--file --plan
 dod review	--against --extract --file --task -t
 dod rm	--task --why -t
+dod trial	--answers --controls --file --pin --plan --verifier
 dod waive	--because --compensate --said --task --until --why -t
 done	--ekb-strict --no-sync --summary --task -m -t
 drive	--max-iterations --quiet --role --task --time-limit -q -r -t
@@ -372,6 +374,7 @@ tool generate
 tool learn	--check --failed --name --passed --run --task --what -t
 tool note	--because --task -t
 tools	--json
+uninstall	--dry-run --keep-data --projects --yes
 upkeep	
 verify	--part --publishable --task --whole --workspace -t
 version	

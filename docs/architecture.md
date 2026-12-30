@@ -99,6 +99,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `candidates` | What is written down by itself, kept apart until confirmed |
 | `sessions` | The tools' past sessions: a reader for each way of writing one down, the project it belongs to, its record |
 | `lanes` | Tasks worked on in the background, one worktree each: turn, process, standing, news |
+| `front` | The variables of the session at hand that a client harness starts must not inherit |
 | `leases`, `reclaim` | What tasks start, finding it, and giving it back |
 | `integrations`, `bootstrap`, `doctor` | Wiring agent tools; setup and init; health checks |
 | `bridge::{loopx,openviking}`, `notify` | Bridges (module boundary for Wave-5 extraction; see [landscape](integrations-landscape.md)) |
@@ -476,6 +477,25 @@ a switch that turns the gates off — least of all one the agent can reach by da
 
 **Cost.** While harness is broken, an action that trips a built-in tripwire cannot be approved at all; the
 human repairs first.
+
+### A hook answers in time
+
+**Decision.** Every hook keeps its own clock. The budget is the timeout the tool gives it — the number
+harness itself wrote into the tool's hooks file — less what is kept to write the answer. Everything harness
+waits for (a program, a lock) is cut off at that budget, and a hook that is still at work when the answer
+is due is answered for by a second thread: a gate refuses, an event that gates nothing passes and says what
+it did not record, and either way the timeout is on the journal, where `harness doctor` shows it.
+
+**Why.** A tool takes a hook that is late for one that did not answer: Claude Code says that the hook
+"didn't answer in time, so it didn't check this action", and runs the action. For a gate that is the wrong
+direction: the check that did not happen reads as a check that passed. The budget alone is not the fix,
+because the waits inside it add up to more than it — a lock waits fifteen seconds, one answer of git three,
+and a hook asks for several — so on a busy machine a gate could be cut off by a wait that was never near
+its own limit.
+
+**Cost.** A gate that cannot finish refuses the action, and the agent has to try again: a machine that
+stays busy makes an agent's turns cost more than they should. The refusal says what was not weighed, so a
+person can see why, and the record says how long the hook had and how much of it it used.
 
 ### Verification results are cached against the tree
 

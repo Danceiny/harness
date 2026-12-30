@@ -37,7 +37,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::os::unix::fs::MetadataExt as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
@@ -748,30 +748,289 @@ fn files_under(dir: &Path) -> Vec<PathBuf> {
 fn align_times_with(tree: &Path, reference: &Path) -> usize {
     let mut aligned = 0;
     for rel in files_under(tree) {
-        let ours = tree.join(&rel);
-        let theirs = reference.join(&rel);
-        let (Ok(mine), Ok(other)) = (fs::read(&ours), fs::read(&theirs)) else {
-            continue;
-        };
-        if mine != other {
-            continue;
-        }
-        let Ok(when) = fs::metadata(&theirs).and_then(|meta| meta.modified()) else {
-            continue;
-        };
-        if let Ok(handle) = fs::File::options().write(true).open(&ours) {
-            if handle.set_times(fs::FileTimes::new().set_modified(when)).is_ok() {
-                aligned += 1;
-            }
+        if align_one(tree, &rel, &reference.join(&rel)) {
+            aligned += 1;
         }
     }
     aligned
 }
 
+/// Give `ours` the mtime of `theirs` when both exist with the same bytes; false otherwise.
+fn align_one(tree: &Path, rel: &Path, theirs: &Path) -> bool {
+    let ours = tree.join(rel);
+    let (Ok(mine), Ok(other)) = (fs::read(&ours), fs::read(theirs)) else {
+        return false;
+    };
+    if mine != other {
+        return false;
+    }
+    let Ok(when) = fs::metadata(theirs).and_then(|meta| meta.modified()) else {
+        return false;
+    };
+    set_modified(&ours, when)
+}
+
+/// Set one file's modification time to `when`; false when the file cannot be opened for writing.
+fn set_modified(path: &Path, when: std::time::SystemTime) -> bool {
+    if let Ok(handle) = fs::File::options().write(true).open(path) {
+        return handle.set_times(fs::FileTimes::new().set_modified(when)).is_ok();
+    }
+    false
+}
+
+/// A time strictly older than what the last build in `target_dir` wrote: cargo treats a recorded
+/// input as fresh while its mtime is no newer than the dep-info file the build left, so a
+/// recorded input set to a time before both that file and every compiled output is fresh even
+/// when a checkout switch made its own mtime newer than a target directory copied from another
+/// checkout. Returns None when the target directory holds no fingerprint of the harness crate.
+fn fresh_before_outputs(target_dir: &Path) -> Option<std::time::SystemTime> {
+    let debug = target_dir.join("debug");
+    let mut oldest: Option<std::time::SystemTime> = None;
+    let mut consider = |path: &Path| {
+        if let Ok(when) = fs::metadata(path).and_then(|meta| meta.modified()) {
+            oldest = Some(oldest.map_or(when, |have| have.min(when)));
+        }
+    };
+    consider(&debug.join("harness"));
+    // Both cargo target layouts keep the harness units' dep-info and outputs here.
+    let mut fingerprints = vec![debug.join("build").join("harness"), debug.join("build").join("harness-bridge")];
+    for unit in fs::read_dir(debug.join(".fingerprint")).into_iter().flatten().flatten() {
+        let name = unit.file_name().to_string_lossy().into_owned();
+        if name.starts_with("harness-") {
+            fingerprints.push(unit.path());
+        }
+    }
+    for directory in fingerprints {
+        for unit in fs::read_dir(&directory).into_iter().flatten().flatten() {
+            let fingerprint = unit.path().join("fingerprint");
+            let fingerprint = if fingerprint.is_dir() { fingerprint } else { unit.path() };
+            for entry in fs::read_dir(&fingerprint).into_iter().flatten().flatten() {
+                if entry.file_name().to_string_lossy().starts_with("dep-") && entry.path().is_file() {
+                    consider(&entry.path());
+                }
+            }
+            let out = unit.path().join("out");
+            for entry in fs::read_dir(&out).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_file()
+                    && !path.extension().is_some_and(|ext| ext == "d")
+                    && !path.file_name().is_some_and(|name| name.to_string_lossy().ends_with(".o"))
+                {
+                    consider(&path);
+                }
+            }
+        }
+        // Old cargo layout keeps the harness crate's library and binary outputs in deps/ beside
+        // the fingerprint directory, under its hash.
+        let dir_name = directory.file_name().map(|name| name.to_string_lossy().into_owned());
+        let hash = dir_name.as_deref().and_then(|name| name.rsplit_once('-')).map(|(_, h)| h.to_string());
+        if let Some(hash) = hash {
+            for entry in fs::read_dir(debug.join("deps")).into_iter().flatten().flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.contains(&hash) && !name.ends_with(".d") && !name.ends_with(".o") {
+                    consider(&entry.path());
+                }
+            }
+        }
+    }
+    oldest.map(|when| when - std::time::Duration::from_secs(2))
+}
+
+/// One dependency record cargo wrote for the last build in a target directory: the path it
+/// recorded (absolute, naming the tree the target was last built from) and the same file's path
+/// relative to the repository root (so a copy of the tree can be found).
+#[derive(Clone)]
+struct DepRecord {
+    old: PathBuf,
+    rel: PathBuf,
+}
+
+/// Map a recorded absolute input path (one that went through the repository's `rust/` directory)
+/// to its path relative to that repository's root.
+fn rel_of_recorded(path: &Path) -> Option<PathBuf> {
+    let text = path.to_string_lossy();
+    let at = text.find("/rust/")?;
+    normalize_rel(Path::new("rust").join(&text[at + 6..]).as_path())
+}
+
+/// Lexically normalize `relative` so that `..` components are removed; None when it climbs above
+/// the root.
+fn normalize_rel(relative: &Path) -> Option<PathBuf> {
+    let mut out = PathBuf::new();
+    for component in relative.components() {
+        match component {
+            Component::Normal(part) => out.push(part),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// The repository root the build in `target_dir` was last made from, read from
+/// `debug/harness.d`: from the head (`/old/rust/../target/debug/harness: ...` -> `/old`), or,
+/// when cargo ran with an absolute `CARGO_TARGET_DIR` so the head names no repository, from the
+/// first recorded input (every input under the crate has `/rust/` in it). None when the directory
+/// holds no `debug/harness.d`.
+fn recorded_root(target_dir: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(target_dir.join("debug").join("harness.d")).ok()?;
+    let text = text.replace("\\\n", " ");
+    let first = text.lines().next()?;
+    let (head, rest) = first.split_once(": ")?;
+    if let Some(at) = head.find("/rust/") {
+        return Some(PathBuf::from(&head[..at]));
+    }
+    rest.split_whitespace().find_map(|token| {
+        let value = Path::new(token);
+        if !value.is_absolute() {
+            return None;
+        }
+        token.find("/rust/").map(|at| PathBuf::from(&token[..at]))
+    })
+}
+
+/// Every input cargo recorded for the `harness` crate's units in `target_dir`, as paths relative
+/// to the repository root (deduplicated). Read from the text `.d` files cargo writes beside each
+/// unit's output (`debug/build/harness*/<unit>/out/*.d`), which list crate-relative paths; and
+/// from `debug/harness.d`, which lists the same inputs (and library inputs) as absolute paths
+/// under the tree the target was last built from. Either spelling is mapped to the relative
+/// path: a crate-relative `src/../../CHANGELOG.md` and an absolute
+/// `/old/rust/src/../../CHANGELOG.md` both become `CHANGELOG.md`.
+fn dep_records(target_dir: &Path) -> Vec<DepRecord> {
+    let debug = target_dir.join("debug");
+    let mut seen: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut records = Vec::new();
+    let mut push = |rel: PathBuf, old: PathBuf| {
+        if seen.insert(rel.clone()) {
+            records.push(DepRecord { old, rel });
+        }
+    };
+    let normal = |raw: &Path| -> Option<PathBuf> {
+        let at = raw.to_string_lossy().find("/rust/")?;
+        normalize_rel(Path::new("rust").join(&raw.to_string_lossy()[at + 6..]).as_path())
+    };
+    // Unit dep-info files: crate-relative paths for files inside `rust/`, and a path through
+    // `..` for files outside it (`src/../../CHANGELOG.md`).
+    for crate_dir in ["build/harness", "build/harness-bridge"] {
+        for unit in fs::read_dir(debug.join(crate_dir)).into_iter().flatten().flatten() {
+            for entry in fs::read_dir(unit.path().join("out")).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.extension().is_none_or(|ext| ext != "d") {
+                    continue;
+                }
+                let Ok(text) = fs::read_to_string(&path) else { continue };
+                for line in text.replace("\\\n", " ").lines() {
+                    let Some((_, right)) = line.split_once(": ") else { continue };
+                    for token in right.split_whitespace() {
+                        if token.starts_with('/') {
+                            if let Some(rel) = normal(Path::new(token)) {
+                                push(rel, PathBuf::from(token));
+                            }
+                        } else if let Some(rel) = normalize_rel(Path::new("rust").join(token).as_path()) {
+                            push(rel, PathBuf::new());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // The top-level file carries absolute paths, including the library's inputs and the files
+    // the crate includes from outside `rust/`.
+    for name in ["harness.d", "libharness.d"] {
+        let Ok(text) = fs::read_to_string(debug.join(name)) else { continue };
+        for line in text.replace("\\\n", " ").lines() {
+            let Some((_, right)) = line.split_once(": ") else { continue };
+            for token in right.split_whitespace() {
+                if !token.starts_with('/') {
+                    continue;
+                }
+                if let Some(rel) = normal(Path::new(token)) {
+                    push(rel, PathBuf::from(token));
+                }
+            }
+        }
+    }
+    records
+}
+
+/// Give every recorded input of `tree` whose bytes equal the same file in the repository the
+/// target directory was last built from (`old_root`) that file's modification time, clamped
+/// below what the last build wrote, so cargo reuses the existing build. Returns true when a
+/// recorded input OUTSIDE the crate (`rust/..`) differs, because such a file is held by a path
+/// cargo will not re-read from `tree`: the caller must force the harness crate to recompile.
+fn align_warm_tree(tree: &Path, target_dir: &Path) -> bool {
+    let Some(old_root) = recorded_root(target_dir) else { return true };
+    if !old_root.join("rust").is_dir() {
+        return true;
+    }
+    let mut outside_differs = false;
+    let cutoff = fresh_before_outputs(target_dir);
+    for record in dep_records(target_dir) {
+        let new_path = tree.join(&record.rel);
+        let old_path = old_root.join(&record.rel);
+        let same = fs::read(&new_path).ok().zip(fs::read(&old_path).ok()).is_some_and(|(a, b)| a == b);
+        if same {
+            let old_when = fs::metadata(&old_path).and_then(|meta| meta.modified()).ok();
+            let when = match (old_when, cutoff) {
+                (Some(old), Some(cutoff)) => old.min(cutoff),
+                (Some(old), None) => old,
+                (None, Some(cutoff)) => cutoff,
+                (None, None) => continue,
+            };
+            let _ = set_modified(&new_path, when);
+        } else if !record.rel.starts_with("rust") {
+            outside_differs = true;
+        }
+    }
+    outside_differs
+}
+
+/// True when any recorded input outside the crate (`rust/..`) differs between `tree` and
+/// `reference`. Cargo recorded such a file by the absolute path it was read from, not by a path
+/// relative to the crate, so without forcing a recompile it would compare the first arm's own
+/// outside file and reuse its build for a candidate that changed e.g. `../../CHANGELOG.md`.
+fn outside_crate_differs(tree: &Path, reference: &Path, target_dir: &Path) -> bool {
+    dep_records(target_dir).into_iter().any(|record| {
+        !record.rel.starts_with("rust")
+            && fs::read(tree.join(&record.rel)).ok() != fs::read(reference.join(&record.rel)).ok()
+    })
+}
+
+/// Remove the fingerprints of the `harness` crate's library and binary units in `target_dir`, so
+/// that cargo recompiles them instead of trusting a stale comparison of an input outside the crate.
+fn reset_harness_fingerprints(target_dir: &Path) {
+    let debug = target_dir.join("debug");
+    // New cargo layout: `debug/build/harness/<unit>/fingerprint/{lib,bin}-harness.json`.
+    for unit in fs::read_dir(debug.join("build").join("harness")).into_iter().flatten().flatten() {
+        let fingerprint = unit.path().join("fingerprint");
+        if fingerprint.join("lib-harness.json").is_file() || fingerprint.join("bin-harness.json").is_file() {
+            let _ = fs::remove_dir_all(&fingerprint);
+        }
+    }
+    // Old cargo layout: `debug/.fingerprint/harness-<hash>/{lib,bin}-harness.json`.
+    for unit in fs::read_dir(debug.join(".fingerprint")).into_iter().flatten().flatten() {
+        let name = unit.file_name().to_string_lossy().into_owned();
+        if !name.starts_with("harness-") || name.starts_with("harness-bridge") {
+            continue;
+        }
+        let fingerprint = unit.path();
+        if fingerprint.join("lib-harness.json").is_file() || fingerprint.join("bin-harness.json").is_file() {
+            let _ = fs::remove_dir_all(&fingerprint);
+        }
+    }
+}
+
 /// Build `harness` from `tree/rust` into a per-arm binary at `out_binary`. Returns
 /// `(sha256 of binary, seconds)`.
 ///
-/// `reference` is the arm already built into this same target directory, if any.
+/// `reference` is the arm already built into this same target directory, if any. `None` means the
+/// tree is the repository the copied target directory was built from: the inputs its dependency
+/// records name are aligned to the last build's outputs (never newer), so cargo reuses them.
 fn build_arm(
     tree: &Path,
     target_dir: &Path,
@@ -791,10 +1050,21 @@ fn build_arm(
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .status();
-    // Then, for the arm built second, move back only the files whose bytes match the arm already
-    // built, so that cargo rebuilds this arm for a change it can see and reuses it otherwise.
-    if let Some(reference) = reference {
-        align_times_with(tree, reference);
+    // Then move back the recorded inputs whose bytes equal what the target directory was last
+    // built from (the reference arm, or — for the first arm — the tree the dependency records
+    // name), so cargo reuses that build when the compiler would see no change. A file outside
+    // the crate that differs is recorded by an absolute old path cargo will not look at again, so
+    // there the crate's fingerprints are reset to force the rebuild instead.
+    let force = match reference {
+        None => align_warm_tree(tree, target_dir),
+        Some(reference) => {
+            let differs = outside_crate_differs(tree, reference, target_dir);
+            align_times_with(tree, reference);
+            differs
+        }
+    };
+    if force {
+        reset_harness_fingerprints(target_dir);
     }
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
     let output = Command::new(&cargo)

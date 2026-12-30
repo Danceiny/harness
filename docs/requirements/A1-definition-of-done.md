@@ -45,6 +45,10 @@ authorization requests and standing grants record the approver the same way, and
 
 - **An attestation by an agent** names a run (`E-…`) that passed since the task began and is not a bare `echo` or `true`,
   or a message of the human (`M-…`), quoted on the record. Another agent session can attest a file it reviewed.
+  A run cannot support a quote copied from an inline Python, Node, Ruby or Perl program or from the arguments
+  of echo or printf, even if it prints those words. Quote an observed result. A count of drafts can support
+  a count, but it cannot establish originality. Give that judgment its own review item. This check recognizes
+  literal text in the command, not a result assembled at runtime or read from another script.
 - **`checks`** compares the task with the commit it began at. It appears when what the gate runs is different, or when
   there are fewer tests or assertions or more skips. The session that did the work cannot clear it.
 - `harness done` refuses while an item is open, and the stop gate holds the turn. After three stops without progress the
@@ -73,6 +77,74 @@ What must stay true: no generic item can be dropped for one task, and nothing le
 - **An assertion is replaced by a weaker one**, or the test runner's own configuration changes. `checks` does not see it.
 - **Whether a session is another one** is read from its environment, which an agent can set.
 - **A weak acceptance item** passes honestly and proves little.
+
+### Operator-defined table checks
+
+For a recurring tabular deliverable, an operator can put a JSON array in
+`file-checks.json` beside the engineer's `engineer.toml` before task creation.
+
+```json
+[{"root":"/work/project","file":"/work/project/weeks.md","item":"Week numbers",
+  "rules":{"rows":2,"columns":[{"name":"Week","sequence":true},{"name":"Draft","unique":true}]},
+  "positive":["|Week|Draft|\n|---|---|\n|1|a|\n|2|b|"],
+  "negative":["|Week|Draft|\n|---|---|\n|1|a|\n|2|a|"],
+  "accept_delivery":false}]
+```
+
+Use canonical absolute paths. Only a matching project and exact original manual
+`--dod` text bind the item. Editing any part of the registry invalidates the pin.
+Each evaluation replays both control sets, then reads the current UTF-8 file (up
+to 1 MiB). A rejected positive, an accepted negative or a copied positive fails.
+Use one pipe table with outer pipes and no escaped pipes. Columns can also have
+`allowed` (exact strings) or `min_chars`. Comparison uses trimmed source cells.
+Explicit `accept_delivery: true` only delegates tables where every column is a sequence or an explicit list of allowed values. Free text always requires independent review. Delegation respects existing
+reviews and signers. Keep subjective criteria separate. A passing table cannot
+establish that cited sources support the claims. Protect the operator configuration
+and task state from agent writes. Digests detect drift within that trust model.
+
+A local registry alone cannot grant automatic acceptance. On Unix an administrator
+must independently list the exact registry's SHA-256 digest, one per line, in
+`/etc/harness/approved-file-checks` before task creation and keep it listed until
+acceptance. The file and its resolved directory chain must be root-owned and
+not writable by group or others. Run agents without administrative privileges.
+Other platforms and missing approvals default to independent review. This assumes a
+trusted binary, protected state, and no write access through ACLs.
+
+For writing columns, `distinct_text: true` compares lowercased Unicode letters
+only. Use this when varying numbers or punctuation should not count as a new draft.
+It can reject legitimate variants and cannot judge the substance of different sentences.
+
+### Blind reader trials
+
+For a claim such as “a maintainer can reproduce the incident from this report”,
+pick observable outcomes from an independent run before collecting responses.
+Keep the private plan, controls and verifier away from the writer and reader.
+
+1. The plan is UTF-8 JSON with a private random `nonce` (16 bytes or more), a public
+   `brief` and 1–64 `probes`. Each has a distinct `id`, a `question` and a private
+   boolean or integer `expected`. Include the work sample assignment in the brief.
+2. Run `harness dod packet --plan plan.json --file draft.md` and give only its
+   JSON output to a fresh reader. It contains the document verbatim. Remove
+   identifying metadata in the input first if necessary. The reader returns
+   `packet` unchanged, `answers` with one `id`, `value` and exact `quote` per
+   question, and `specimen` as text. Use null for an unknown value.
+3. Use a trusted local executable script that reads its only argument as a path
+   to data in a scratch directory. Never execute the specimen. Exit 0 for a
+   reproduced result, 1 for a counterexample and another code for errors.
+   The private controls JSON has `max_bytes` and two arrays of 1–8 samples,
+   `accept` and `reject`. Pin the SHA-256 hex digests of the plan, controls and
+   executable in that order, separated by colons, in the operator's check.
+4. Run `harness dod trial --plan plan.json --file draft.md --answers reply.json --controls controls.json --verifier ./verify-sample --pin PIN`.
+   For a project check, set `live = true` so edits to external replies or files cannot reuse a cached pass. All outcomes, citations and the
+   specimen must pass. Any failed control invalidates the verifier. An unknown
+   answer or failed action leaves the check open. The report distinguishes them.
+
+The operator runs the reader and keeps the replies. A packet binds content to
+a plan. It cannot authenticate a reader, detect collusion or guarantee that a
+citation logically supports an answer. Protect the inputs and keep the key
+private. The script runs with the caller's permissions. Each check takes at
+most 15 seconds per specimen. The result measures one ability, without
+authorizing distribution or satisfying a separate sign-off.
 
 ## Implementation
 

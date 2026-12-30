@@ -271,7 +271,7 @@
       {
         "class": "runtime",
         "path": "engineers/mira/gate-home/",
-        "reason": "local checkout and session bindings stay local"
+        "reason": "private checkout and session bindings stay on the source machine"
       },
       {
         "class": "runtime",

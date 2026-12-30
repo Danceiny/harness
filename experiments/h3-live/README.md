@@ -12,7 +12,7 @@ session is not touched. The agent is still a stand-in: no live agent tool sessio
 
 Nothing is registered by hand. The hooks register from what the commands printed (the full container id) and
 from the processes that carry the session's id, and for compose from what compose lists in the command's directory and
-the engine says was made there after the session began; `session-end`, or the next hook after a crash, gives them back.
+the engine says was made there while the command ran; `session-end`, or the next hook after a crash, gives them back.
 
 ## Reproduce
 

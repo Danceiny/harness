@@ -61,7 +61,7 @@ impl Machine {
 
     fn command(&self, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_harness"));
-        command.args(args).current_dir(self.repo()).env_clear().env("HARNESS_PATIENCE", "600").env("PATH", std::env::var("PATH").unwrap());
+        command.args(args).current_dir(self.repo()).env_clear().env("HARNESS_PATIENCE", "600").env("HARNESS_HOOK_TIMEOUT", "600").env("PATH", std::env::var("PATH").unwrap());
         command.env("HOME", self.0.join("user")).env("HARNESS_HOME", self.0.join("home")).env("GIT_CONFIG_GLOBAL", "/dev/null");
         command.env("GIT_CONFIG_NOSYSTEM", "1").env("CLAUDECODE", "1").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         command

@@ -450,6 +450,10 @@ fn accept_contract(project: Option<&Project>) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+fn cmd_uninstall(args: &Args) -> Result<i32> {
+    crate::uninstall::run(args)
+}
+
 pub fn cmd_integrate(args: &Args) -> Result<i32> {
     let scope = args.opt("scope").to_string();
     // The same refusals the kernel makes, in the Python's order: scope first, then the gate.
@@ -588,6 +592,14 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
         bail!("choose either --resume or --mode");
     }
     let resolved = crate::projects::resolution();
+    if let Some(project) = resolved.project.as_ref().filter(|p| p.initialized()) {
+        let refreshed = crate::auth::refreshed_requests(Some(project), &[crate::auth::PENDING])?;
+        let unknown: Vec<_> = refreshed.iter().filter(|r| r["merge_unknown"] == true)
+            .filter_map(|r| r["id"].as_str()).collect();
+        if !unknown.is_empty() {
+            say(&format!("GitHub status unknown, still pending: {}", unknown.join(", ")));
+        }
+    }
     match resolved
         .project
         .as_ref()
@@ -2777,6 +2789,14 @@ pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_dod_packet(args: &Args) -> Result<i32> {
+    crate::reader_trial::run(args, false)
+}
+
+pub fn cmd_dod_trial(args: &Args) -> Result<i32> {
+    crate::reader_trial::run(args, true)
+}
+
 pub fn cmd_dod_review(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
     let file = args.opt("file");
@@ -3729,6 +3749,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "setup" => cmd_setup,
         "init" => cmd_init,
         "integrate" => cmd_integrate,
+        "uninstall" => cmd_uninstall,
         "doctor" => cmd_doctor,
         "whoami" => cmd_whoami,
         "version" => cmd_version,
@@ -3781,6 +3802,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "dod add" => cmd_dod_add,
         "dod rm" => cmd_dod_rm,
         "dod waive" => cmd_dod_waive,
+        "dod packet" => cmd_dod_packet,
+        "dod trial" => cmd_dod_trial,
         "dod review" => cmd_dod_review,
         "dod attest" => cmd_dod_attest,
         "review" => cmd_review,

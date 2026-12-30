@@ -88,6 +88,10 @@ pub const PLAYBOOKS: &[(&str, &str)] = &[
         include_str!("../data/playbooks/technical-architecture.md"),
     ),
     (
+        "test-report.md",
+        include_str!("../data/playbooks/test-report.md"),
+    ),
+    (
         "testing.md",
         include_str!("../data/playbooks/testing.md"),
     ),
@@ -151,6 +155,10 @@ pub const TEMPLATES: &[(&str, &str)] = &[
     (
         "test-plan",
         include_str!("../data/templates/test-plan.md"),
+    ),
+    (
+        "test-report",
+        include_str!("../data/templates/test-report.md"),
     ),
     (
         "pack-repo",

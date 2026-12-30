@@ -57,6 +57,16 @@ fn origin(url: &str) -> Option<String> {
 }
 
 fn view(repo: &str, kind: &str, number: u64, fields: &str) -> Option<Value> {
+    view_within(repo, kind, number, fields, Duration::from_secs(20))
+}
+
+fn view_within(
+    repo: &str,
+    kind: &str,
+    number: u64,
+    fields: &str,
+    budget: Duration,
+) -> Option<Value> {
     let home = std::env::var_os("HOME")?;
     let local = Path::new(&home).join(".local/bin/gh");
     let gh = [
@@ -78,13 +88,13 @@ fn view(repo: &str, kind: &str, number: u64, fields: &str) -> Option<Value> {
         "--json",
         fields,
     ]);
-    if kind == "pr" {
+    if kind == "pr" && fields.split(',').any(|f| f == "commits") {
         argv.extend(util::strings(&["--jq", ".commits |= map(.oid)"]));
     }
     let (code, out, _) = util::capture(
         &argv,
         Path::new("/"),
-        Duration::from_secs(20),
+        budget,
         &[
             ("GH_PROMPT_DISABLED".into(), "1".into()),
             ("GH_NO_UPDATE_NOTIFIER".into(), "1".into()),
@@ -98,6 +108,141 @@ fn view(repo: &str, kind: &str, number: u64, fields: &str) -> Option<Value> {
 
 fn oid(s: &str) -> bool {
     s.len() == 40 && s.bytes().all(|c| c.is_ascii_hexdigit())
+}
+
+/// A stored, explicit GitHub PR command is the only source of an external target.
+/// Never infer it from a title, the current checkout, or today's branch.
+pub(crate) fn merge_target(request: &Value) -> Option<(String, u64, Option<String>)> {
+    if request["scenario"] != "shared-change"
+        || request["rule"] != "shared-change.pull-request-merge"
+    {
+        return None;
+    }
+    let scope = request["scope"]
+        .as_str()?
+        .strip_prefix("pull-request-merge:")?;
+    let command = request["command"].as_str()?;
+    if auth::fingerprint(command) != request["fingerprint"] || command.contains("GH_HOST") {
+        return None;
+    }
+    let segments = auth::read(command, "");
+    // Typical capture wrappers keep just the last few output lines and report
+    // the status. No second operation can be covered by this observation.
+    let mut actions = segments.iter().filter(|s| {
+        if !s.remote.is_empty() || !s.redirects.is_empty() {
+            return true;
+        }
+        match (s.name(), s.args()) {
+            ("cd", [_]) => false,
+            ("tail", [n])
+                if n.strip_prefix('-')
+                    .and_then(|v| v.parse::<u32>().ok())
+                    .is_some() =>
+            {
+                false
+            }
+            ("echo", [status]) if status == "rc=$?" => false,
+            _ => true,
+        }
+    });
+    let gh = actions.next()?;
+    if actions.next().is_some() || gh.name() != "gh" || !gh.remote.is_empty() || !gh.env.is_empty()
+    {
+        return None;
+    }
+    let mut args = gh.args().iter().map(String::as_str);
+    if args.next()? != "pr" || args.next()? != "merge" {
+        return None;
+    }
+    let (mut repo, mut number, mut head) = (None, None, None);
+    while let Some(word) = args.next() {
+        match word {
+            "--repo" | "-R" if repo.is_none() => repo = args.next(),
+            "--match-head-commit" if head.is_none() => head = args.next(),
+            "--merge" | "-m" | "--squash" | "-s" | "--rebase" | "-r" | "--auto" | "--admin" => (),
+            _ if word.starts_with("--repo=") && repo.is_none() => {
+                repo = word.strip_prefix("--repo=")
+            }
+            _ if word.starts_with("--match-head-commit=") && head.is_none() => {
+                head = word.strip_prefix("--match-head-commit=")
+            }
+            _ if number.is_none() && word.bytes().all(|b| b.is_ascii_digit()) => {
+                number = word.parse::<u64>().ok()
+            }
+            _ => return None,
+        }
+    }
+    let repo = repo?;
+    if !repo.eq_ignore_ascii_case(scope)
+        || origin(&format!("https://github.com/{repo}")).as_deref() != Some(repo)
+        || head.is_some_and(|s| !oid(s))
+    {
+        return None;
+    }
+    Some((
+        scope.to_owned(),
+        number.filter(|n| *n > 0)?,
+        head.map(str::to_owned),
+    ))
+}
+
+pub(crate) enum MergeObservation {
+    Open,
+    Obsolete(String),
+}
+
+/// Only a matching response can make a question obsolete. Keep the external
+/// outcome separate from human decisions, even for a successful merge.
+pub(crate) fn merge_observation(
+    repo: &str,
+    number: u64,
+    expected: Option<&str>,
+    budget: Duration,
+) -> Option<MergeObservation> {
+    let pr = view_within(
+        repo,
+        "pr",
+        number,
+        "number,url,state,headRefOid,mergedAt,mergeCommit,closedAt",
+        budget,
+    )?;
+    let url = format!("https://github.com/{repo}/pull/{number}");
+    let head = pr["headRefOid"].as_str()?;
+    if pr["number"] != number || !pr["url"].as_str()?.eq_ignore_ascii_case(&url) || !oid(head) {
+        return None;
+    }
+    let outcome = match pr["state"].as_str()? {
+        "MERGED" => {
+            let at = pr["mergedAt"].as_str()?;
+            util::parse_iso(at).ok()?;
+            let commit = pr["mergeCommit"]["oid"].as_str().filter(|s| oid(s))?;
+            format!("merged at {at} ({commit})")
+        }
+        "CLOSED" if pr.get("mergedAt")?.is_null() && pr["mergeCommit"].is_null() => {
+            let at = pr["closedAt"].as_str()?;
+            util::parse_iso(at).ok()?;
+            format!("closed without merge at {at}")
+        }
+        "OPEN"
+            if pr.get("mergedAt")?.is_null()
+                && pr.get("closedAt")?.is_null()
+                && pr["mergeCommit"].is_null() =>
+        {
+            "open".to_owned()
+        }
+        _ => return None,
+    };
+    if let Some(wanted) = expected.filter(|s| !s.eq_ignore_ascii_case(head)) {
+        return Some(MergeObservation::Obsolete(format!(
+            "{url}: target changed from {wanted} to {head}; {outcome}"
+        )));
+    }
+    if outcome == "open" {
+        return Some(MergeObservation::Open);
+    }
+    Some(MergeObservation::Obsolete(format!(
+        "{url}: {outcome}; head {head}"
+    )))
 }
 
 fn verified(issue: &Value, pr: &Value, url: &str, branch: &str, head: &str) -> bool {

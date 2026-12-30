@@ -101,6 +101,7 @@ impl World {
             .current_dir(dir)
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", &self.user)
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -125,6 +126,12 @@ impl World {
                 "user.name=t",
                 "-c",
                 "user.email=t@example.invalid",
+                // A detached maintenance process can create or remove
+                // .git/objects/maintenance.lock between the read-only snapshots.
+                "-c",
+                "maintenance.auto=false",
+                "-c",
+                "gc.auto=0",
                 "commit",
                 "-q",
                 "--allow-empty",
@@ -142,6 +149,7 @@ impl World {
             .current_dir(dir)
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", &self.user)
             .env("HARNESS_HOME", &self.machine)
@@ -205,6 +213,7 @@ impl World {
             .current_dir(&self.base)
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", &self.user)
             .env("HARNESS_HOUSEKEEPING", "off")

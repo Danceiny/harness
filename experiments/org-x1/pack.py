@@ -211,26 +211,27 @@ def build_manifest(org_home, pack_src, meta):
             })
             payload[manifest_rel] = data
 
-    # 2. Keep the private archive opaque. Even a filename inside it can
-    # identify a checkout, author or message. Do not traverse it or include
-    # a record count in the transferable exclusion report.
+    # 2. A file name can identify a checkout, session or message. Report one
+    # exclusion per private directory without enumerating its contents.
+    private_dirs = {
+        "obelisk-recall": ("raw-logs", "approved excerpts and repository scope stay local"),
+        "distillation": ("raw-logs", "private question archives, delivery queues and keys stay local"),
+        "gate-home": ("runtime", "private checkout and session bindings stay on the source machine"),
+    }
     outside = []
     for current, dirs, files in os.walk(org_home):
         parent = Path(current)
         parts = parent.relative_to(org_home).parts
         if len(parts) == 2 and parts[0] == "engineers":
-            for name, category, reason in (
-                ("distillation", "raw-logs", "private question archives, delivery queues and keys stay local"),
-                ("obelisk-recall", "raw-logs", "approved excerpts and repository scope stay local"),
-                ("gate-home", "runtime", "local checkout and session bindings stay local"),
-            ):
-                if name in dirs:
-                    dirs.remove(name)
-                    excluded.append({
-                        "path": rel_posix(parent / name, org_home) + "/",
-                        "class": category,
-                        "reason": reason,
-                    })
+            for name, (category, reason) in private_dirs.items():
+                if name not in dirs:
+                    continue
+                dirs.remove(name)
+                excluded.append({
+                    "path": rel_posix(parent / name, org_home) + "/",
+                    "class": category,
+                    "reason": reason,
+                })
         outside.extend(parent / name for name in files)
     for path in sorted(outside):
         if not path.is_file():

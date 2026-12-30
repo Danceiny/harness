@@ -1,0 +1,41 @@
+{
+  "packet": "2dabb9662aaa8bcd0bfac353d441cabea1fdd23350cfd9c3ebecbf3e4dc80e60",
+  "answers": [
+    {
+      "id": "r1",
+      "value": 12,
+      "quote": "The sheet had 12 data rows."
+    },
+    {
+      "id": "r2",
+      "value": true,
+      "quote": "=0*(H8/F8) passed.\nThe correct constant 7 failed.\n\nBoth runs used the same four strings as the entire plan."
+    },
+    {
+      "id": "r3",
+      "value": false,
+      "quote": "The entire document check looked for four strings I knew were there.\n\nA source revision (303c941) and three labels for English drafts (英文草稿), reuse (复用) and four weeks (四周)."
+    },
+    {
+      "id": "r4",
+      "value": false,
+      "quote": "The correct constant 7 failed."
+    },
+    {
+      "id": "r5",
+      "value": true,
+      "quote": "=0*(H8/F8) passed."
+    },
+    {
+      "id": "r6",
+      "value": true,
+      "quote": "It marked the strategy requirement as attested."
+    },
+    {
+      "id": "r7",
+      "value": false,
+      "quote": "The overall task stayed open."
+    }
+  ],
+  "specimen": "303c941 英文草稿 复用 四周"
+}

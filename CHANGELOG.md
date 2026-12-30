@@ -7,18 +7,21 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
-- **The Linux half of `scripts/release-local.sh` can build under a base directory other than `/tmp`, and its Linux builds were verified for real on a host with 2 GB of RAM free.** <!-- cli feature release-local-remote-dir -->
+- **The Linux half of `scripts/release-local.sh` can build under a base directory other than `/tmp`, and both musl binaries were built and verified for real inside a memory-capped scope.** <!-- cli feature release-local-remote-dir -->
   `--linux-dir <dir>` (or `RELEASE_LOCAL_REMOTE_DIR`, default `/tmp`) is where the host creates its
   `release-local.XXXXXX` work directory, for hosts whose infection scans flag executables run from
   `/tmp` or whose `/tmp` is not writable; the base is created if missing and left in place, only the
   `release-local.*` directory under it is removed on exit, and paths with spaces are quoted. Both
   musl binaries (`x86_64-unknown-linux-musl`, `aarch64-unknown-linux-musl`) were built by
-  `scripts/release-local-remote.sh` on an Ubuntu 24.04 x86_64 host with one cargo job: the x86_64
-  binary's version output was "harness 0.2.18" and `readelf -h` reports the right ELF machine for both. The remote
-  script now refuses to start when `MemAvailable` is below 4 GB plus 1 GB per cargo job: one rustc
-  reached 3.2 GB and was OOM-killed on a host whose swap was full, and 4.33 GB inside a 4.3 GB
-  cgroup cap before the final crate finished. Build on a spare host, not a production one, and cap
-  the build with a cgroup (`MemoryMax`) on a shared host.
+  `scripts/release-local-remote.sh` from main 0.2.19 on an Ubuntu 24.04 x86_64 host (4 CPUs) with the
+  default two cargo jobs inside a `systemd-run` scope capped at 6 GB (`MemoryMax=6000M`,
+  `MemorySwapMax=4G`): x86_64 took 29m 29s and aarch64 31m 42s (62 minutes together), the cgroup
+  peaked at 4.14 GB (3.85 GiB) with no OOM, the x86_64 binary's version output was "harness 0.2.19", and
+  `readelf -h` reports X86-64 and AArch64 for the two. The remote script now refuses to start when
+  `MemAvailable` is below 4 GB plus 1 GB per cargo job: one rustc reached 3.2 GB and was
+  OOM-killed on a host whose swap was full, and 4.33 GB inside a 4.3 GB cgroup cap before the final
+  crate finished. Build on a spare host, not a production one, and cap the build with a cgroup
+  (`MemoryMax`) on a shared host.
 
 ## [0.2.19] - 2026-12-30
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->
@@ -91,7 +94,8 @@ All notable changes to this project are recorded here. The format follows
     runs before this change and not once in 45 runs after it, which at that rate says nothing either way:
     45 clean runs are ordinary when roughly one run in 40 fails.
   - *This is not claiming* the other sixteen waits in the file. They still say only what they waited for, and
-    converting one costs a reader nothing until it fails, so they are left until one does.- **An experiment that installs harness now moves `HOME` as well as `HARNESS_HOME`, and the
+    converting one costs a reader nothing until it fails, so they are left until one does.
+- **An experiment that installs harness now moves `HOME` as well as `HARNESS_HOME`, and the
   installer's own test is held to it.** `HARNESS_HOME` moves the engineer home and nothing else: the
   agent tools are wired under `HOME`, so an install with `HARNESS_HOME` alone writes the real
   `~/.claude` — eight hooks, a skill and a `CLAUDE.md` section — and harness then refuses to take

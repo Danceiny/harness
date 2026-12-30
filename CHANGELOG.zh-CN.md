@@ -5,6 +5,14 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **会话简报现在会问一次 OpenViking，并显示命中（Refs [#260](https://github.com/Danceiny/harness/issues/260)）。** <!-- cli feature brief-openviking-recall -->
+  两种简报模式在会话开始时各自发一次搜索，带任务标题、目标和项目 id，最多等 500 毫秒，把最多 `recall_limit` 条命中
+  作为一条 `Recall:` 行放在本地 `Remember:` 行之后；本地行已有的不重复，`recall_in_brief = false` 不发请求，
+  服务器慢或停机时简报保持原样。`harness doctor` 和 `harness integrate openviking` 里的 OpenViking 检查改为往返：
+  提交一条带唯一标记 `harness-probe-…` 的事实、搜它，标记搜不回来就失败，因此「健康但不存数据」的服务器不再通过。
+  在替身服务器与 3 条合成任务上测过（有召回 3/3 需要的记忆显示、无召回 2/3；本地重复 0；服务器挂起时简报仍出现，
+  p95 默认 995 毫秒 / 精简 546 毫秒）；没有可用真实 OpenViking 服务器，所以真实召回质量与是否保留仍待定。
+
 - **回答单个问题后，不再要求接手无关任务。** 明确要求推进队列时，仍会推荐当前可执行的工作。未来回访、仅规划和待核验事项单独列明。交接里的任务编号不再被当成 Git 提交。同轮复查认得消息已关联的同仓其他工作区任务，仍须在答复目录重新取证。每项等待决定的操作可以引用原任务各自的待批记录，不改变授权。
 
 - **工作台标明排队任务的下一步。** 可以看到何时复查、共用哪个执行入口，以及哪些事项需要先核验再派工。

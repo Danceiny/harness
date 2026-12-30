@@ -137,8 +137,8 @@ mode = "default"             # "default" (recorded layout) | "trimmed" (must-hav
 # --- memory ------------------------------------------------------------------------------------
 [memory]
 backend = "auto"             # "auto" | "files" | "openviking" (| "mem0" reserved, experimental)
-recall_in_brief = true
-recall_limit = 3
+recall_in_brief = true        # false: the session brief sends no search
+recall_limit = 3              # hits shown in the brief's Recall: line (0: none)
 
 [memory.openviking]
 url = ""                     # empty: use what the `ov` CLI is configured for; http:// or https://

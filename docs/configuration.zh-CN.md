@@ -135,8 +135,8 @@ mode = "default"             # "default"（已录制版式）| "trimmed"（必�
 # --- memory ------------------------------------------------------------------------------------
 [memory]
 backend = "auto"             # "auto" | "files" | "openviking" (| "mem0" reserved, experimental)
-recall_in_brief = true
-recall_limit = 3
+recall_in_brief = true        # false：会话简报不发搜索
+recall_limit = 3              # 简报 Recall: 行最多显示几条（0：不显示）
 
 [memory.openviking]
 url = ""                     # empty: use what the `ov` CLI is configured for; http:// or https://

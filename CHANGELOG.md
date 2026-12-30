@@ -7,6 +7,17 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The session brief now asks OpenViking once and shows its hits (Refs [#260](https://github.com/Danceiny/harness/issues/260)).** <!-- cli feature brief-openviking-recall -->
+  Both brief modes send one search at session start with the task's title, goal and project id, wait at most 500 ms,
+  and add up to `recall_limit` hits as one `Recall:` line after the local `Remember:` line; a fact the local line
+  already shows is not repeated, `recall_in_brief = false` sends nothing, and a slow or down server leaves the
+  brief as it was. The OpenViking check in `harness doctor` and `harness integrate openviking` is now a round trip:
+  it commits a fact with a unique `harness-probe-…` marker, searches for it and fails when the marker does not come
+  back, so a healthy server that stores nothing no longer passes. Measured against a stand-in on a synthetic
+  3-task sample (3/3 needed facts shown with recall, 2/3 without; 0 local repeats; a hanging server still gives a
+  brief, p95 995 ms default / 546 ms trimmed); no real OpenViking server was available, so real recall quality and
+  the keep-or-delete decision remain open.
+
 - **Finish a scoped answer without taking an unrelated job.** A direct request can still advance the queue. <!-- cli fix scoped-queue -->
   Keep future observations and planning or acceptance reviews off the automatic work list.
   Task IDs in a handoff no longer count as commit citations. A retry can cite a new local check

@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Test RSI build reuse with the same Cargo environment for both builds (#439).** Host compiler flags and user configuration no longer cause a spurious rebuild in the test. <!-- test rsi-warm-environment -->
 - **`harness rsi reverify` reuses a repository's own build instead of compiling the base tree cold again (Refs [#439](https://github.com/Danceiny/harness/issues/439)).** <!-- cli fix reverify-warm-build -->
   The two RSI-012 pilots copy the repository's `target/` into a scratch directory and run
   `harness rsi reverify --target-dir` against the copy; every arm still compiled `harness` from

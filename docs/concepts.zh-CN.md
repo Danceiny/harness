@@ -187,7 +187,7 @@ harness task new "Add retry to the payment client" --due 3h \
 
 **优先级**是紧急/重要象限，不是谁编造的数字：紧急且重要是 P0，仅重要是 P1，仅紧急是 P2，都不是是 P3。24 小时内的截止时间会让任务变成紧急，除非你说 `--not-urgent`。`harness board` 按此顺序列出所有未关闭任务。
 
-**说明理由。** `harness task new` 和 `harness task edit` 的 `--why-urgent`、`--why-important` 记录为什么紧急、为什么重要。看板会显示理由，也会指出哪一项没有理由。`--goal` 写为谁做、改变什么，它也算理由。什么理由都没有时，会话简报和派出去的工单会直接写明「除了标题，没有别的」，并说清怎么办：人还说过什么，就按原话补上（`harness task edit --goal "<for whom, what changes>"`），没有就写明假设、继续做、去问。子任务自己没写时，用父任务的；目标只是把标题重复一遍的，不算理由。标了 `--not-important` 的任务不催。`--harm now` 表示损害正在发生（必须用 `--why-urgent` 写出事实），`--harm possible` 表示只是可能发生。
+**说明理由。** `harness task new` 和 `harness task edit` 的 `--why-urgent`、`--why-important` 记录为什么紧急、为什么重要。看板会显示理由，也会指出哪一项没有理由。`--goal` 写为谁做、改变什么，它也算理由。什么理由都没有时，会话简报和派出去的工单会直接写明「除了标题，没有别的」，并说清怎么办：人还说过什么，就按原话补上（`harness task edit --goal "<for whom, what changes>"`），没有就写明假设、继续做、去问。子任务自己没写时，用父任务的；目标只是把标题重复一遍的，不算理由。标了 `--not-important` 的任务不催。`--harm now` 表示损害正在发生（必须用 `--why-urgent` 写出事实），`--harm possible` 表示只是可能发生。`--why-urgent` 或 `--why-important` 的理由保留 200 字符，从末尾截断；超长被截时，命令在写下的当时就说明：点名是哪个标志、原长多少、harness 从末尾丢了多少字符。记录里仍存截断后的文本，未超限（正好 200 字符也算）不提示。
 
 **谁排在前面。** 首先是正在发生的损害：`--harm now`，或阶梯最高级。其次是人说过的顺序：`harness task order <id> <id>`（Agent 要用 `--from M-n` 写明是哪条消息）让这些任务在它们占据的位置上按此排列，直到换成新的顺序或用 `--clear` 取消。其余按 severity、优先级和截止时间排，都相同时，人最近提到的任务在前。新消息、截止时间或损害让某个任务前移时，下一次提示会说明是哪个、为什么。如果某个任务变得更紧迫，但人定的顺序把它留在后面，也会说明。
 

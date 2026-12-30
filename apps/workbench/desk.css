@@ -337,6 +337,7 @@
 .desktop .item .accept-detail { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; margin:5px 0 0; }
 .acceptbar { flex:none; max-height:42%; overflow:auto; padding:12px max(22px, calc((100% - 820px) / 2 + clamp(25px,2.75vw,44px))); border-top:1px solid var(--line); background:var(--paper); font-size:13px; }
 .acceptbar > p { display:flex; align-items:center; gap:8px; margin:0 0 9px; }
+.acceptbar pre { margin:0 0 9px; padding:8px 10px; max-width:fit-content; background:var(--soft); border-radius:8px; font-size:12px; }
 .acceptactions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
 .desktop .acceptactions button { padding:6px 12px; font-size:13px; }
 .desktop .acceptactions .primary { font-weight:600; }

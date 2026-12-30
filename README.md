@@ -2,11 +2,21 @@
 
 [简体中文](README.zh-CN.md)
 
-**Models change. Your engineer grows.**
+**Your coding agent says it is done. Is it?**
 
-Harness gives your team an AI engineer who stays with you across tools and sessions. Inspired by ByteStyle, the engineer leads with the conclusion, challenges assumptions in review and earns trust through a growing record of work.
+harness does not let the agent stop until the check passes, holds what cannot be undone until you decide, and keeps the proof. Enforced in Claude Code and Codex; [other agents](#works-with) get less.
+
+![The agent says paying works. harness refuses to let it stop: two taps charge twice. The agent fixes it and the check passes. Then it wants to drop a production table; harness holds the command, the human denies it on a phone, and the task closes.](docs/assets/demo.png)
+
+*The agent is scripted. harness's answers are real, shortened to fit ([how it was made](scripts/demo/record.py)). The phone app is a preview.*
 
 ## Core ideas
+
+**You can buy more compute. You can’t buy a 25th hour.**
+
+How much verified value do you get for each hour of your attention? That’s the [north star for harness](docs/economics.md).
+
+A persistent engineer puts ByteStyle into practice by leading with the conclusion and challenging assumptions in review. Each assignment is a chance to sharpen judgment and earn trust.
 
 <table>
   <tr>
@@ -63,11 +73,8 @@ One static binary for macOS and Linux. Nothing runs in the background unless you
 
 ## The first act
 
-In Claude Code and Codex, harness checks the acceptance criteria when the agent tries to stop, holds actions that need your approval, and keeps the evidence. [Other tools](#works-with) support fewer checks.
-
-![The agent says paying works. harness refuses to let it stop: two taps charge twice. The agent fixes it and the check passes. Then it wants to drop a production table; harness holds the command, the human denies it on a phone, and the task closes.](docs/assets/demo.png)
-
-*The agent is scripted. harness's answers are real, shortened to fit ([how it was made](scripts/demo/record.py)). The phone app is a preview.*
+Today the work is a coding task. You give the goal and the boundaries you will not give away. harness turns the rest into a
+contract, evidence bound to a commit, and a handoff the next session can open.
 
 A customer taps Pay twice. You say one sentence:
 

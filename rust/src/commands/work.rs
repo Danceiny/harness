@@ -586,6 +586,14 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
         bail!("choose either --resume or --mode");
     }
     let resolved = crate::projects::resolution();
+    if let Some(project) = resolved.project.as_ref().filter(|p| p.initialized()) {
+        let refreshed = crate::auth::refreshed_requests(Some(project), &[crate::auth::PENDING])?;
+        let unknown: Vec<_> = refreshed.iter().filter(|r| r["merge_unknown"] == true)
+            .filter_map(|r| r["id"].as_str()).collect();
+        if !unknown.is_empty() {
+            say(&format!("GitHub status unknown, still pending: {}", unknown.join(", ")));
+        }
+    }
     match resolved
         .project
         .as_ref()

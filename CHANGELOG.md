@@ -117,6 +117,8 @@ All notable changes to this project are recorded here. The format follows
 
 - **Check the right session when two tasks share a checkout.** Unchanged files that were untracked at task creation no longer trigger the build by themselves. Staging or editing them brings checks back. <!-- cli fix task-session-isolation -->
 
+- **Refresh pending merge requests against GitHub when listing approvals or opening a brief.** A matching external merge retires the request without recording human consent. Failed lookups leave it pending. <!-- cli fix external-merge-refresh -->
+
 ## [0.2.20] - 2026-12-30
 - **Check feature settings with `harness doctor --features` (Refs #692).** <!-- cli feature doctor-features -->
   The installed CLI reports effective project and engineer settings in JSON, without message bodies. The ordinary doctor still checks host wiring.

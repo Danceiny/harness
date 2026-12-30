@@ -291,3 +291,125 @@ esac
     let row = fs::read_to_string(dir.join("remote.json")).unwrap();
     assert!(row.contains("one debit row") && !row.contains("notes.md"));
 }
+
+#[test]
+fn merge_approval_is_retired_only_for_the_exact_external_result() {
+    use std::io::Write;
+    let w = World::new("merge-approval");
+    let bin = w.base.join("home/.local/bin");
+    fs::create_dir_all(&bin).unwrap();
+    harness::util::atomic_write(
+        &bin.join("gh"),
+        r#"#!/bin/sh
+set -eu
+[ "$1 $2" = "pr view" ]
+[ "$4 $5" = "--repo github.com/acme/shop" ]
+cat "$HOME/pr-$3"
+"#,
+        0o700,
+    )
+    .unwrap();
+    let file = |command: &str| {
+        let mut child = w
+            .command(BIN)
+            .args(["hook", "pre-tool", "--agent", "codex"])
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let payload = json!({"tool_name":"Bash","tool_input":{"command":command},"cwd":w.repo(),"session_id":"agent","tool_use_id":command});
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(payload.to_string().as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    file(
+        r#"cd /tmp/demo && timeout 60 gh pr merge 689 --repo Acme/shop --merge 2>&1 | tail -3; echo "rc=$?""#,
+    );
+    let brief = || w.ok(&["brief"], &[]);
+    let before = brief();
+    assert!(before.contains("merge 689") && before.contains("GitHub status unknown"));
+    let merged = json!({"number":689,"url":"https://github.com/acme/shop/pull/689","state":"MERGED","headRefOid":"a".repeat(40),"mergedAt":"2026-12-01T09:59:00Z","mergeCommit":{"oid":"b".repeat(40)}});
+    let save = |pr: &serde_json::Value| {
+        fs::write(
+            w.base.join(format!("home/pr-{}", pr["number"])),
+            pr.to_string(),
+        )
+        .unwrap()
+    };
+    save(&merged);
+    let after = brief();
+    assert!(!after.contains("merge 689"), "{after}");
+    let list = || w.ok(&["auth", "list"], &[]);
+    assert!(!list().contains("merge 689"));
+    let all = || w.ok(&["auth", "list", "--all", "--json"], &[]);
+    let record = all();
+    assert!(
+        record.contains("merged") && record.contains("2026-12-01T09:59:00Z"),
+        "{record}"
+    );
+    assert_eq!(record, all());
+    assert!(!record.contains("approved"));
+    let id = serde_json::from_str::<serde_json::Value>(&record).unwrap()["requests"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (code, show) = w.run(&["auth", "show", &id], &[]);
+    assert_eq!(code, 4, "{show}");
+    assert!(show.contains("withdrawn") && !show.contains("Answered"));
+    let pr = |n: u64, state: &str| json!({"number":n,"url":format!("https://github.com/acme/shop/pull/{n}"),"state":state,"headRefOid":"c".repeat(40),"mergedAt":null,"closedAt":(state=="CLOSED").then_some("2026-12-01T09:58:00Z")});
+    file("gh pr merge 690 -R acme/shop");
+    assert!(list().contains("GitHub status unknown"));
+    let mut wrong = merged.clone();
+    wrong["number"] = json!(690);
+    wrong["url"] = json!("https://github.com/other/shop/pull/690");
+    save(&wrong);
+    assert!(list().contains("GitHub status unknown"));
+    let mut contradictory = pr(690, "OPEN");
+    contradictory["closedAt"] = json!("2026-12-01T09:58:00Z");
+    save(&contradictory);
+    assert!(list().contains("GitHub status unknown"));
+    save(&pr(690, "OPEN"));
+    let open = list();
+    assert!(
+        open.contains("merge 690") && !open.contains("unknown"),
+        "{open}"
+    );
+    file(
+        "gh pr merge 691 -R acme/shop --match-head-commit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    );
+    save(&pr(691, "OPEN"));
+    file("gh pr merge 692 -R acme/shop");
+    save(&pr(692, "CLOSED"));
+    let pending = list();
+    assert!(
+        pending.contains("merge 690")
+            && !pending.contains("merge 691")
+            && !pending.contains("merge 692"),
+        "{pending}"
+    );
+    let audit = all();
+    assert!(
+        audit.contains("target changed") && audit.contains("closed without merge"),
+        "{audit}"
+    );
+    assert_eq!(audit.matches("withdrawn").count(), 3);
+    assert_eq!(audit, all());
+    assert!(!audit.contains("approved"));
+    let journal = fs::read_to_string(w.home().join("journal/2026-12.jsonl")).unwrap();
+    assert_eq!(journal.matches("auth.external").count(), 3);
+    assert!(!journal.contains("auth.approve"));
+    file("gh pr merge 689 -R acme/shop --delete-branch");
+    assert!(list().contains("--delete-branch"));
+    file("gh pr merge 689 -R acme/shop && cargo build");
+    assert!(list().contains("merge 689"));
+}

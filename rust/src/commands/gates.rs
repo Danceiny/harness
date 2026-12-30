@@ -164,6 +164,12 @@ fn request_within(request: &Value, width: usize) -> String {
     // An answered request names the approver it recorded; a record from before approvers were
     // kept, or one whose channel names nobody, reads as unverified (#234).
     let via = text_of(request, "via");
+    if request["merge_unknown"] == true {
+        return format!("{base} — GitHub status unknown");
+    }
+    if request["external_merge_observation"] == true {
+        return format!("{base} — {}", text_of(request, "note"));
+    }
     if via.is_empty() || via == "asker" {
         return base;
     }
@@ -195,7 +201,7 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
     } else {
         &[auth::PENDING, auth::NEEDS_PLAN]
     };
-    let listed = auth::requests(
+    let listed = auth::refreshed_requests(
         if args.flag("everywhere") {
             None
         } else {
@@ -800,7 +806,9 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
         text_of(&request, "origin")
     ));
     let decided = text_of(&request, "decided");
-    if !decided.is_empty() {
+    if !decided.is_empty() && request["external_merge_observation"] == true {
+        say(&format!("Observed: {decided}"));
+    } else if !decided.is_empty() {
         say(&format!(
             "Answered: {} via {}{}",
             decided,

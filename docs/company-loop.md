@@ -2,41 +2,7 @@
 
 [简体中文](company-loop.zh-CN.md) · [Back to the README](../README.md)
 
-## Where this is going
-
-- **Vision:** Turn ideas into self-improving businesses.
-- **Promise:** Give me an idea. I'll help you build it, find customers, sell it, and improve it.
-- **Mechanism:** Invest tokens. Accumulate capabilities. Compound returns.
-
-What you install today (0.2) is the first working seat of that system: a named engineer that runs alongside your coding
-agent. [What runs today and what does not](#what-runs-today-vs-what-we-are-building) is kept apart.
-
-## The bottleneck is no longer building
-
-Models now write code faster than a human can read it. The marginal cost of generating software is
-falling toward zero; the cost of trusting what was generated has not moved.
-
-Most tools in this space ask: *How much more can AI build?*
-harness is built around the other question: ***How much more can humans confidently delegate?***
-
-You can buy more tokens and more compute. You cannot buy a twenty-fifth hour in the day. Add ten
-coding agents without an organization around them and the founder becomes the bottleneck for all ten
-— splitting every goal, nudging stalled sessions, reading every diff, and guessing which test ran on
-the commit about to ship.
-
-That leads to our core product principle:
-
-**Spend tokens to save human attention.**
-
-Every run spends four distinct resources: **tokens**, **compute**, **calendar time**, and **human
-attention**. Only the first two scale cleanly with money. In [docs/economics.md](economics.md)
-we split the bill into four cost ledgers by *who pays* — **session tax** (the running agent),
-**maintenance tax** (every future session), **human attention cost** (the owner at the desk), and
-**coordination cost** (waiting on other people or external systems). Trading cheap tokens for lower
-human attention is a good trade; hiding a bad check so a customer finds it later is not.
-
-Our north star metric is **Verified Value per Human Attention Hour**: how much checked, usable output
-a company produces for every hour a human spends directing, reviewing, or correcting it.
+Start with [the promise](../README.md#where-this-is-going) and follow the work across engineering, sales and independent verification. See [what runs today and what is planned](#what-runs-today-vs-what-we-are-building).
 
 ## The company loop
 

@@ -546,6 +546,13 @@ project, but the `approvals` Definition-of-Done item holds only the checkout tha
 scenario and scope in two checkouts are two requests. The count towards a standing grant and the grant
 itself stay per project (the place), because a grant covers every checkout of the repository.
 
+When a task has a recorded session, its inbox check uses that session even after a shell
+restart. A request naming the task follows it. A request without a task still blocks if the
+session matches or ownership is unknown. Starting a task in a checkout with only untracked
+files records their starting content. New project files under `.harness/` and a new
+`AGENTS.md` still require verification. If those files stay unchanged and untracked, they
+alone do not trigger a build. Editing or staging them brings the repository checks back.
+
 **It is enforced, not suggested.** Where the agent tool has a stop hook, ending a turn with open items is
 refused with the list of what is open. Where it does not, `harness drive` holds the loop from outside. An
 agent that keeps trying to stop without any progress in between (three refusals, by default) is not looped

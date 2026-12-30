@@ -4330,6 +4330,9 @@ mod tests {
         assert!(error.message.contains("refusing to export"), "{}", error.message);
         assert!(error.message.contains("cn-phone"), "{}", error.message);
         assert!(error.message.contains(&format!("{evidence_id} output.log line 1")), "{}", error.message);
+        // The run's inner argv is kept too (#458): the phone the script printed is named there as
+        // a place of its own, by path and never by value.
+        assert!(error.message.contains(&format!("{evidence_id} meta.argv[0][1] line 1")), "{}", error.message);
         assert!(!error.message.contains("13800000000"), "the value must not be shown: {}", error.message);
         assert!(!bundle_path.exists(), "nothing was written");
         // The inventory was listed before the refusal.
@@ -4339,17 +4342,22 @@ mod tests {
         assert!(out.contains("--with-logs"), "{out}");
 
         // An agent cannot allow it; a person can, and the allowance is recorded in the bundle.
-        let finding = error.message
-            .split_whitespace()
-            .find(|word| word.starts_with("S-"))
-            .expect("the refusal names a finding id")
-            .trim_end_matches(',')
-            .to_string();
+        // Both findings — the log line and the argv word — have to be allowed by id.
+        let mut findings: Vec<String> = Vec::new();
+        for word in error.message.split_whitespace().filter(|word| word.starts_with("S-")) {
+            let id = word.trim_end_matches(',').to_string();
+            if !findings.contains(&id) {
+                findings.push(id);
+            }
+        }
+        assert_eq!(findings.len(), 2, "{:?}", findings);
+        let allowed = Value::Array(findings.iter().map(|finding| word(finding)).collect());
+        let finding = findings[0].clone();
         home.set_more("HARNESS_DELEGATED", "1");
         let error = run_in(&root, || {
             cmd_task_export(&args(
                 "task export",
-                &[("out", word(&bundle)), ("allow_sensitive", Value::Array(vec![word(&finding)]))],
+                &[("out", word(&bundle)), ("allow_sensitive", allowed.clone())],
                 &[&task_id],
             ))
         })
@@ -4361,18 +4369,21 @@ mod tests {
         let (result, cell) = run_in(&root, || {
             cmd_task_export(&args(
                 "task export",
-                &[("out", word(&bundle)), ("allow_sensitive", Value::Array(vec![word(&finding)]))],
+                &[("out", word(&bundle)), ("allow_sensitive", allowed.clone())],
                 &[&task_id],
             ))
         });
         assert_ok(&result);
         let out = out_of(&cell);
-        assert!(out.contains(&format!("allowed {finding}")), "{out}");
+        for finding in &findings {
+            assert!(out.contains(&format!("allowed {finding}")), "{out}");
+        }
         assert!(out.contains("raw logs: not carried"), "{out}");
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&bundle_path).unwrap()).unwrap();
         assert_eq!(value["evidence"][0]["log_included"], false);
         assert_eq!(value["sensitive_allowances"][0]["finding"], finding.as_str());
         assert_eq!(value["sensitive_allowances"][0]["via"], "channel:test");
+        assert_eq!(value["sensitive_allowances"][1]["finding"], findings[1].as_str());
 
         // Import: the record keeps command, exit code and log digest; the raw log is not carried and
         // the import says so. It is not verified.
@@ -4388,7 +4399,8 @@ mod tests {
         let shown = cli_in(&root, &["evidence", "show", &evidence_id]);
         assert!(shown.contains("raw output not carried"), "{shown}");
         assert!(shown.contains("omitted, not verified"), "{shown}");
-        assert!(!shown.contains("phone=13800000000"), "the raw log is not here: {shown}");
+        // The raw log is not carried; the inner argv the person allowed is part of the record.
+        assert!(shown.contains("argv: echo phone=13800000000"), "{shown}");
     }
 
     #[test]

@@ -50,6 +50,7 @@ mod followup_worker;
 mod footprint;
 pub mod formal;
 pub mod freeze;
+pub mod gate_home;
 mod far;
 pub mod fundamentals;
 mod gitdir;

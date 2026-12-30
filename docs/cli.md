@@ -256,6 +256,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness session import` | Bring the past sessions of the agent tools on this machine under harness: `--dry-run` says what is there, `--agent` names a tool (repeatable). Safe to repeat → [past sessions](sessions.md) |
 | `harness session list` | This repository's sessions, latest first: `--all`, `--project`, `--agent`, `--limit`; `--automated` adds the ones programs opened |
 | `harness session show` | One session: where it worked, where its transcript is, how to go on with it. `--digest` prints what a model would get of it |
+| `harness distill` | [Local question memory and organization pilot](question-distillation/pilot.md). Check `--status`, pause with `--off`, resume with `--on`, retry with `--tick` or change local retention with `--keep-days`. |
 | `harness session distill` | Have the scribe's model read digests of past sessions and propose what to remember; asks before anything is sent. `--dry-run` sends nothing, `--since` (30d), `--all` for every project, `--keep` remembers without asking again → [what is sent](sessions.md#what-they-are-worth-remembering) |
 | `harness session keep` | What was proposed: list it, keep `K-n` or `all`, `--drop` to turn down; *human*, or `--from M-n` |
 | `harness session forget` | Drop what harness has of a session, never the tool's own file (`--imported`: every session an import added and nobody went on with since); *human* |

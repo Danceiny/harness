@@ -1463,10 +1463,16 @@ fn prompt(run: &mut Run) -> Result<()> {
     let mut notes: Vec<String> = Vec::new();
     let mut record: Option<Message> = None;
     if !own && !text.is_empty() {
-        if let Some(project) = &run.project {
+        if let Some(project) = run.project.as_ref().filter(|_| !run.delegated() && !refused) {
+            let prior = load_session(run);
+            if prior.stop.prompted.is_empty() && !run.session.is_empty() {
+                if let Some(advice) = crate::distillation::advice(project) {
+                    notes.push(advice);
+                }
+            }
             crate::distillation::capture(
                 project, &run.agent, &run.session,
-                || session_task(run, &load_session(run)).ok().flatten().map_or_else(String::new, |t| t.id),
+                || session_task(run, &prior).ok().flatten().map_or_else(String::new, |t| t.id),
                 &run.payload, "prompt",
             );
         }

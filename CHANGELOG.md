@@ -7,6 +7,22 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Local question memory starts on the next prompt in an initialized project (Refs #692).** <!-- cli feature local-question-default -->
+  Fresh installations and upgrades without a managed client use the same local default. A pause survives reinstall. An inbox configured to discard bodies also disables capture.
+- **Read exact local originals independently of inbox truncation (Refs #692).** <!-- cli feature private-question-originals -->
+  Private snapshots keep authors, revisions and original wording in a sealed archive scoped to one checkout. Reading raw text requires a human terminal. Personal archives stay local.
+- **Set a lifetime for originals or withdraw one source (Refs #692).** <!-- cli feature question-source-retention -->
+  A local retention window expires old sources during processing. Withdrawal also invalidates advice and prevents redelivery, even while capture is paused. The default keeps originals until withdrawal.
+- **Claude Code captures structured responses on install and refresh (Refs #692).** <!-- cli fix structured-answer-install -->
+  Both question tools share a single installed route. A stable tool use ID prevents retries from counting a selection or a typed answer twice.
+- **New sessions can suggest a check that recurs across decisions (Refs #692).** <!-- cli feature local-question-replay -->
+  A later decision must independently repeat a pattern from earlier decisions. A short, fixed reminder expires after 30 days without new questions. Replay calls no model.
+- **Recover pending originals after an interruption (Refs #692).** <!-- cli feature sealed-queue-recovery -->
+  Hooks coalesce local worker launches. A batch verifies the archive receipt before removing a queued copy and rotates past damaged records for later recovery.
+- **Managed delivery and verified publication inherit active grants (Refs #692).** <!-- cli feature managed-worker-defaults -->
+  Omitted worker switches default on. Explicit false values, host capture lists, role checks and independent publication gates still apply. An invalid managed client stops capture.
+- **Inspect the active policy and outstanding work without revealing originals (Refs #692).** <!-- cli feature effective-distill-status -->
+  The status command identifies local, managed and paused modes. It distinguishes a pending queue under an old client from work the current grant may deliver.
 - **`HARNESS_GOLDEN_JOBS` names the count outright, and the ceiling of 8 holds only for the other two sources (Refs #14).** <!-- cli fix golden-jobs-names-the-count -->
   A host's `HARNESS_RESOURCE_JOBS` budget and the machine's cores are each held to 8, because past that each
   extra worker buys less than the seat it copies costs; `HARNESS_GOLDEN_JOBS` is the number itself and nothing

@@ -57,7 +57,7 @@ decision resolve	--note --verdict
 decision show	
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 desktop-team	--foreground
-distill	--tick
+distill	--keep-days --off --on --status --tick
 doctor	
 dod	
 dod add	--check --from --on --signer --task --when -t

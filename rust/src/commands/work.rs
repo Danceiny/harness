@@ -3617,7 +3617,7 @@ fn in_another_home() -> bool {
 }
 
 fn cmd_distill(args: &Args) -> Result<i32> {
-    crate::distillation::command(&commands::project()?, args.flag("tick"))
+    crate::distillation::command(&commands::project()?, args)
 }
 
 fn cmd_followup_request(args: &Args) -> Result<i32> {

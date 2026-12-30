@@ -250,6 +250,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness session import` | 把本机各个 Agent 工具里过去的会话收到 harness 名下：`--dry-run` 只看有什么，`--agent` 指定工具（可重复）。可以重复运行 → [过去的会话](sessions.zh-CN.md) |
 | `harness session list` | 本仓库的会话，最近的在前：`--all`、`--project`、`--agent`、`--limit`；`--automated` 加上程序打开的 |
 | `harness session show` | 一个会话：在哪里工作、原文在哪、怎么接着做。`--digest` 显示模型会看到的内容 |
+| `harness distill` | [本地提问记忆与组织试点](question-distillation/pilot.zh-CN.md)。用 `--status` 检查状态，`--off` 暂停，`--on` 恢复，`--tick` 重试，`--keep-days` 设置本地原件保留期限。|
 | `harness session distill` | 让 scribe 角色的模型读过去会话的摘录，提出值得记住的内容；发送前先问。`--dry-run` 什么都不发，`--since`（30d），`--all` 读所有项目，`--keep` 直接记住、不再问 → [发出去什么](sessions.zh-CN.md#提炼出值得记住的) |
 | `harness session keep` | 模型的提议：列出来，留下 `K-n` 或 `all`，`--drop` 不要；由*人*决定，或带 `--from M-n` |
 | `harness session forget` | 删掉 harness 这边的一个会话，工具自己的文件不动（`--imported`：导入时加进来、之后没有接着做过的全部）；由*人*决定 |

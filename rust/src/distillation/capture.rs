@@ -1,6 +1,7 @@
 //! The hook can only enqueue. A fresh worker checks both grants again,
 //! commits the receipt and data together, then reads them back before unlink.
 use super::{
+    local,
     store::{self, Profile},
     Event, Res,
 };
@@ -95,13 +96,30 @@ pub(crate) fn capture(
     payload: &Value,
     kind: &str,
 ) {
-    let Ok(p) = Profile::open(project) else {
-        return;
-    };
-    let c = &p.client;
-    if host != c.host || c.capture.is_empty() {
+    if !local::enabled(project) {
         return;
     }
+    // An explicit profile (even an invalid or expired one) is authoritative.
+    // Never use local mode to recover access when a grant fails.
+    let (org, personal) = if local::managed() {
+        let Ok(p) = Profile::open(project) else {
+            return;
+        };
+        if host != p.client.host || p.client.capture.is_empty() {
+            return;
+        }
+        (Some(p), None)
+    } else {
+        let Ok(personal) = local::Store::open(project) else {
+            return;
+        };
+        (None, Some(personal))
+    };
+    let send = |event: &Event| match (&org, &personal) {
+        (Some(p), _) => enqueue(p, event),
+        (_, Some(s)) => s.queue(event),
+        _ => false,
+    };
     let task = task();
     let parts = match kind {
         "prompt" => vec![("prompt", "user", field(payload, "prompt").into())],
@@ -113,12 +131,20 @@ pub(crate) fn capture(
         "structured" => structured(payload),
         _ => return,
     };
-    let stable_id = field(payload, "message_id");
+    let mut stable_id = field(payload, "message_id");
+    if stable_id.is_empty() && kind == "structured" {
+        stable_id = field(payload, "tool_use_id");
+    }
     let stable = !stable_id.is_empty() && !session.is_empty();
-    let scope = util::digest(&json!([c.device, host, session]).to_string(), 40);
+    let device = org.as_ref().map_or("local", |p| p.client.device.as_str());
+    let scope = util::digest(&json!([device, host, session]).to_string(), 40);
     let mut queued = false;
     for (index, (part, actor, body)) in parts.into_iter().enumerate() {
-        if part != "gap" && !c.capture.contains(part) {
+        if part != "gap"
+            && org
+                .as_ref()
+                .is_some_and(|p| !p.client.capture.contains(part))
+        {
             continue;
         }
         let Ok(nonce) = util::random_hex(16) else {
@@ -153,7 +179,9 @@ pub(crate) fn capture(
             body,
             decision,
             root,
-            policy_rev: c.revision.clone(),
+            policy_rev: org
+                .as_ref()
+                .map_or_else(|| "local-v1".into(), |p| p.client.revision.clone()),
             observed_at: observed.as_secs() as i64,
             observed_nanos: Some(observed.subsec_nanos()),
             source_seq: payload.get("source_seq").and_then(Value::as_u64),
@@ -170,7 +198,7 @@ pub(crate) fn capture(
                     fragment.source_start = Some(range.start);
                     fragment.body = event.body[range].to_owned();
                     if !fragment.body.trim().is_empty() && permitted(&fragment) {
-                        queued |= enqueue(&p, &fragment);
+                        queued |= send(&fragment);
                     }
                 }
                 event.message_id.push_str(":gap");
@@ -182,9 +210,12 @@ pub(crate) fn capture(
             event.actor = "unknown".into();
             event.kind = "gap".into();
         }
-        queued |= enqueue(&p, &event);
+        queued |= send(&event);
     }
-    if queued && c.auto_tick {
+    if queued
+        && (org.as_ref().is_some_and(|p| p.client.auto_tick)
+            || personal.as_ref().is_some_and(|s| s.wake()))
+    {
         if let Ok(exe) = std::env::current_exe() {
             if let Ok(mut worker) = Command::new(exe)
                 .args(["distill", "--tick"])

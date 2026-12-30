@@ -140,6 +140,81 @@ install "$D" -- --release --version v9.9.9 --url "file://$D/rel" --dir "$D/inst"
 grep -q 'name = "Grace"' "$D/harness/engineers/default/engineer.toml" || fail "installing again rewrote the engineer"
 ok "the engineer is created as asked, and kept when installing again"
 
+# Exercise the command the installed host settings point to, before any distill command.
+# Reinstall over the upgraded engineer for the last stage. Keep each site isolated.
+for stage in fresh upgrade disabled; do
+  if [ "$stage" != disabled ]; then
+    D="$(fresh "questions-$stage")"
+    mkdir -p "$D/project" "$D/home/.codex" "$D/home/.claude"
+  fi
+  if [ "$stage" = upgrade ]; then
+    # Simulate an existing engineer and project from before local distillation.
+    mkdir -p "$D/harness/engineers/default" "$D/project/.harness"
+    printf '[engineer]\nid = "ada"\nname = "Ada"\n[auth]\nchannels = ["test"]\n' > "$D/harness/engineers/default/engineer.toml"
+    printf '[project]\nid = "orders"\nname = "Orders"\n' > "$D/project/.harness/project.toml"
+  fi
+  install "$D" -- --release --version v9.9.9 --url "file://$ROOT/release/rel" --dir "$D/inst" --bin "$D/bin" ||
+    { cat "$D/install.out"; fail "installing for the $stage question test"; }
+  (cd "$D/project" && env -i PATH="$PATH" LANG=en_US.UTF-8 HOME="$D/home" HARNESS_HOME="$D/harness" \
+    TMPDIR="$D/tmp" HARNESS_UPDATE=off HARNESS_APPLICATIONS="$D/nowhere" GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    HARNESS_HUMAN_CHANNEL=test python3 - "$stage" <<'PYTEST'
+import json, shlex, subprocess, sys, time
+from pathlib import Path
+
+stage = sys.argv[1]
+binary = Path.cwd().parent / "bin/harness"
+
+def run(*args):
+    return subprocess.check_output([binary, *args], text=True, timeout=60)
+
+def hook(agent, name, action, **fields):
+    settings = {"claude": ".claude/settings.json", "codex": ".codex/hooks.json"}[agent]
+    group, = json.loads((Path.home() / settings).read_text())["hooks"][name]
+    if name == "PostToolUse":
+        assert {"AskQuestion", "AskUserQuestion"} <= set(group["matcher"].split("|")), group
+    entry, = group["hooks"]
+    command = shlex.split(entry["command"])
+    assert Path(command[0]).samefile(binary) and command[1:] == ["hook", action, "--agent", agent], command
+    event = dict(hook_event_name=name, session_id="s", cwd=str(Path.cwd()), **fields)
+    subprocess.check_output(command, input=json.dumps(event), text=True, timeout=60)
+
+def expect_questions(total):
+    # Wait for automatic delivery. Calling --tick here would hide a missing worker.
+    deadline = time.monotonic() + 60
+    while True:
+        status = json.loads(run("distill", "--status"))
+        assert status["enabled"] is True and status["mode"] == "local", status
+        if status["questions"] == total:
+            return
+        if status["questions"] > total or time.monotonic() >= deadline:
+            raise AssertionError((total, status))
+        time.sleep(0.1)
+
+if stage == "fresh":
+    subprocess.check_call(["git", "init", "-q"])
+    run("init")
+    hook("codex", "UserPromptSubmit", "prompt", message_id="first", prompt="为什么只看第二次？")
+    expect_questions(1)
+elif stage == "upgrade":
+    assert "Ada" in run("whoami")
+    hook("claude", "UserPromptSubmit", "prompt", message_id="first", prompt="第一次呢？")
+    expect_questions(1)
+    run("distill", "--off")
+else:
+    assert json.loads(run("distill", "--status"))["enabled"] is False
+    hook("claude", "UserPromptSubmit", "prompt", message_id="ignored", prompt="还有什么遗漏？")
+    run("distill", "--on")
+    run("distill", "--tick")
+    expect_questions(1)
+    hook("claude", "PostToolUse", "post-tool", message_id="next", tool_name="AskUserQuestion",
+         tool_input={"questions": [{"question": "确定吗？", "options": [{"label": "继续？"}]}]},
+         tool_response={"answers": {"确定吗？": {"selected": "继续？", "free_text": "怎么证明？"}}})
+    expect_questions(2)
+PYTEST
+  ) || fail "local question capture after $stage install"
+  ok "installed prompt hook respects local question defaults ($stage)"
+done
+
 # Exercise ZCode's actual process contract. A shell line in command used to pass doctor
 # but failed before the first hook could even start. Include spaces in the executable path.
 D="$(fresh zcode)"; release "$D/rel"

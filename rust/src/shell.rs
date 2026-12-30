@@ -88,6 +88,25 @@ impl Segment {
         &self.words[1.min(self.words.len())..]
     }
 
+    /// Inline program text or literal output arguments. Shell wrappers already have nested segments.
+    pub(crate) fn inline_source(&self) -> Option<String> {
+        let name = self.name();
+        if matches!(name, "echo" | "printf") {
+            return Some(self.args().join(" "));
+        }
+        let flags: &[&str] = if is_python(name) {
+            &["-c"]
+        } else if matches!(name, "node" | "nodejs" | "ruby" | "perl") {
+            &["-e", "--eval"]
+        } else {
+            return None;
+        };
+        self.args()
+            .windows(2)
+            .find(|pair| flags.contains(&pair[0].as_str()))
+            .map(|pair| pair[1].clone())
+    }
+
     /// The command written out: one space between words, quotes only where a word needs them.
     pub fn text(&self) -> String {
         let mut parts: Vec<String> = self.words.iter().map(|word| quote(word)).collect();

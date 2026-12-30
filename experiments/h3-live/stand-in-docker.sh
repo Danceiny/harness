@@ -2,7 +2,7 @@
 # H3 against a real container engine, with a stand-in for the agent (rust/tests/reclaim.rs does the same
 # without docker). Outside any session, a container is started, and service `old` of a compose project.
 # A session then starts a container, a server and the whole compose project (`old` is already up, so only
-# `new` is made); its post-tool hooks see the commands return, and the session ends. Afterwards the
+# `new` is made); its hooks see the commands begin and return, and the session ends. Afterwards the
 # session's container, server and `new` must be gone, and the other container and `old` must still run.
 #
 # Needs: a docker daemon on the default socket, the busybox image (pulled if missing), python3, git.
@@ -30,13 +30,13 @@ echo "outside any session: container $(echo "$foreign" | cut -c1-12), compose se
 # One session is one agent process: its hooks and its commands run under it.
 cat > "$dir/session.sh" <<'SESSION'
 hook() { printf '{"session_id":"S1","cwd":"%s"%s}' "$PWD" "$2" | "$HARNESS" hook "$1" --agent claude; }
-bash_call() { hook post-tool ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$1\"},\"tool_response\":{\"stdout\":\"$2\"}"; }
+bash_call() { hook "${3:-post-tool}" ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"$1\"},\"tool_response\":{\"stdout\":\"$2\"}"; }
 hook session-start '' >/dev/null
-sleep 1   # the start is written to the second; what is made in that second is not taken as the session's
 mine=$(HARNESS_SESSION=S1 docker run -d busybox sleep 600); echo "$mine" > ../container
 HARNESS_SESSION=S1 sh -c 'nohup python3 -m http.server 0 >/dev/null 2>&1 & echo $! > ../server.pid'; sleep 0.3
 bash_call 'docker run -d busybox sleep 600' "$mine"
 bash_call 'nohup python3 -m http.server 0 &' ''
+bash_call 'docker compose -p h3live up -d' '' pre-tool
 HARNESS_SESSION=S1 docker compose -p h3live up -d 2>/dev/null
 bash_call 'docker compose -p h3live up -d' ''
 "$HARNESS" lease list

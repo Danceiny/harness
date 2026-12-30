@@ -26,6 +26,7 @@ impl Place {
             .current_dir(self.0.join("repo"))
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .env("PATH", std::env::var("PATH").unwrap())
             .env("HOME", self.0.join("user"))
             .env("HARNESS_HOME", self.0.join("home"))
@@ -217,9 +218,11 @@ fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
     let lint = ["report", "lint", "--pr", "body.md"];
     // The template that `harness report --pr` prints, filled in, passes the lint.
     let filled = section
+        .replace("| <user action> | <previous behavior> | <current behavior> |",
+                 "| Cite a merged PR | Stop blocks | Stop allows |")
         .replace(
-            "| <what was measured> | <unit of both values> | <value, or unavailable with a reason> | <measured value> |",
-            "| median runtime | ms | 40 | 25 |",
+            "| <what was measured> | <value with unit, or unavailable with a reason> | <value with unit> |",
+            "| median runtime | 120s | 45s |",
         )
         .replace(
             "- Reproduce: <command or procedure, workload, environment and repetitions>",
@@ -233,6 +236,9 @@ fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
             "- Limits: <scope, variability and what was not tested>",
             "- Limits: warm cache only",
         );
+    let (behavior, _) = filled.split_once("| Metric |").unwrap();
+    place.write("body.md", behavior);
+    place.ok(&lint);
     place.write("body.md", &filled);
     assert!(place.ok(&lint).contains("Review comparability"), "{filled}");
 

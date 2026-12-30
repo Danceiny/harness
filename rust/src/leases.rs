@@ -25,6 +25,10 @@ use crate::lineage;
 use crate::paths::{self, Project};
 use crate::util::{self, HarnessError, Result};
 
+mod uninstall;
+pub use uninstall::uninstall_resources;
+pub use crate::team::service::uninstall_services;
+
 pub const KINDS: [&str; 5] = ["process", "path", "container", "worktree", "other"];
 pub const DEFAULT_TTL: &str = "8h";
 
@@ -153,7 +157,7 @@ fn proc_there() -> bool {
 /// BusyBox's cannot print a start time. Elsewhere `ps` tells. That it did not is an
 /// error and never the answer that the process is gone: macOS starts no `ps` in a
 /// sandbox, and a busy machine can take longer over one than anybody waits.
-fn started_at(pid: u32) -> Result<String> {
+pub(crate) fn started_at(pid: u32) -> Result<String> {
     if let Some((state, _parent, started, _name)) = lineage::proc_stat(pid) {
         return Ok(if state == "Z" || state == "X" {
             String::new()
@@ -161,8 +165,11 @@ fn started_at(pid: u32) -> Result<String> {
             format!("tick {}", started)
         });
     }
-    if proc_there() || !lineage::alive(pid) {
+    if !lineage::alive(pid) {
         return Ok(String::new());
+    }
+    if proc_there() {
+        bail!("cannot read the start of live process {pid} from /proc");
     }
     let asked = util::capture_raw(
         &util::strings(&["ps", "-o", "stat=,lstart=", "-p", &pid.to_string()]),
@@ -172,7 +179,7 @@ fn started_at(pid: u32) -> Result<String> {
     );
     let out = String::from_utf8_lossy(&asked.out);
     let (state, started) = out.trim().split_once(' ').unwrap_or((out.trim(), ""));
-    if state.is_empty() {
+    if state.is_empty() || (!state.starts_with('Z') && started.trim().is_empty()) {
         bail!("ps did not answer: {}", said(&asked));
     }
     Ok(if state.starts_with('Z') { String::new() } else { started.trim().to_string() })
@@ -897,6 +904,10 @@ fn release_path(lease: &Lease, freed: &mut u64) -> (bool, String) {
     (ok, message)
 }
 
+/// Named at each look at a worktree that is about to go: the user may have told git to leave out what nobody has
+/// added yet (`status.showUntrackedFiles = no`), and it would be lost all the same.
+const UNTRACKED: &str = "--untracked-files=normal";
+
 /// How many paths git ignores in `path`, as git itself counts them.
 ///
 /// These do not hold a worktree back — that is the decision `release_worktree` documents — but they
@@ -908,7 +919,7 @@ fn release_path(lease: &Lease, freed: &mut u64) -> (bool, String) {
 /// of the status is empty, and anything git cannot tell us is reported as nothing rather than as a
 /// reason to keep the worktree, because the promise does not rest on it.
 fn ignored_entries(path: &Path) -> usize {
-    let (code, out, _) = util::git(path, &["status", "--porcelain", "--ignored"]);
+    let (code, out, _) = util::git(path, &["status", "--porcelain", "--ignored", UNTRACKED]);
     if code != 0 {
         return 0;
     }
@@ -934,7 +945,7 @@ fn worktree_stays(path: &Path) -> Option<String> {
     // in a second `git status` on the success path rather than taken from one `--ignored` call here,
     // so the call this decision rests on stays exactly the one #182 landed: reporting is added beside
     // the guard, never woven into it.
-    let (looked, changes, _) = util::git(path, &["status", "--porcelain"]);
+    let (looked, changes, _) = util::git(path, &["--no-optional-locks", "status", "--porcelain", UNTRACKED]);
     if looked != 0 {
         return Some("it cannot be shown to be free of uncommitted changes".to_string());
     }
@@ -954,6 +965,13 @@ fn worktree_stays(path: &Path) -> Option<String> {
     None
 }
 
+/// `git worktree remove`, which looks for itself whether anything would be lost, and asks `git status` for that:
+/// what was written since harness looked holds the worktree too, whatever git is told to show.
+pub(crate) fn remove_worktree(root: &Path, tree: &str) -> (i32, String, String) {
+    let remove = ["-c", "status.showUntrackedFiles=normal", "worktree", "remove", tree];
+    util::git_timed(root, &remove, Duration::from_secs(300), &[])
+}
+
 fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let path = Path::new(&lease.reference);
     if !path.exists() {
@@ -970,12 +988,7 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     } else {
         PathBuf::from(&lease.root)
     };
-    let (code, _out, err) = util::git_timed(
-        &root,
-        &["worktree", "remove", &lease.reference],
-        Duration::from_secs(300),
-        &[],
-    );
+    let (code, _out, err) = remove_worktree(&root, &lease.reference);
     let ok = code == 0;
     let message = if ok {
         format!(
@@ -1395,7 +1408,7 @@ mod tests {
 
     #[test]
     fn a_process_lease_needs_no_ps_where_proc_tells() {
-        let (_home, _repo, project) = sandbox("leases-proc-");
+        let (mut home, _repo, project) = sandbox("leases-proc-");
         let scratch = util::TempDir::new("leases-proc-").unwrap();
         let root = scratch.path().join("proc");
         let empty_bin = scratch.path().join("empty-bin");
@@ -1415,18 +1428,29 @@ mod tests {
             )
             .unwrap();
         };
+        // Removing fake stat still probes the host via kill(pid, 0).
+        // Use a positive PID outside the Linux and macOS allocation ranges.
+        let pid = i32::MAX as u32;
+        assert!(!lineage::alive(pid));
+        let number = pid.to_string();
+        struct ResetProc;
+        impl Drop for ResetProc {
+            fn drop(&mut self) {
+                lineage::set_proc_root(None);
+            }
+        }
         lineage::set_proc_root(Some(&root));
-        let saved_path = std::env::var_os("PATH");
-        std::env::set_var("PATH", &empty_bin);
-        record(4321, "S", 777);
-        let lease = add(Some(&project), "process", "4321", "", "T-1", "", "").unwrap();
+        let _reset = ResetProc;
+        home.set_more("PATH", empty_bin.to_str().unwrap());
+        record(pid, "S", 777);
+        let lease = add(Some(&project), "process", &number, "", "T-1", "", "").unwrap();
         assert_eq!(lease.started.as_deref(), Some("tick 777"));
         assert_eq!(describe(&lease).detail, "running");
         let me = std::process::id();
         record(me, "R", 1);
         let together = |lease: &Lease| describe_all(vec![lease.clone()])[0].1.detail.clone();
         assert_eq!(together(&lease), "running");
-        record(4321, "S", 999);
+        record(pid, "S", 999);
         assert_eq!(together(&lease), "gone", "another process has the number");
         assert!(
             !describe(&lease).alive,
@@ -1436,14 +1460,14 @@ mod tests {
         assert_eq!((ok, freed), (true, Some(0)));
         assert_eq!(
             message,
-            "pid 4321 now belongs to another process; left alone"
+            format!("pid {pid} now belongs to another process; left alone")
         );
-        record(4321, "Z", 777);
+        record(pid, "Z", 777);
         assert!(!describe(&lease).alive, "a zombie holds nothing");
         assert_eq!(together(&lease), "gone");
-        std::fs::remove_dir_all(root.join("4321")).unwrap();
+        std::fs::remove_dir_all(root.join(&number)).unwrap();
         assert_eq!(describe(&lease).detail, "gone");
-        assert!(add(Some(&project), "process", "4321", "", "", "", "").is_err());
+        assert!(add(Some(&project), "process", &number, "", "", "", "").is_err());
         let mine = add(Some(&project), "process", &me.to_string(), "", "", "", "").unwrap();
         std::fs::remove_dir_all(root.join(me.to_string())).unwrap();
         for said in [describe(&mine).detail, together(&mine)] {
@@ -1451,11 +1475,6 @@ mod tests {
         }
         assert_eq!(held_for(&project, "").unwrap().len(), 1, "what nobody can tell is still held");
         assert!(!release(&mine.id, None).unwrap().0, "nor is it given back");
-        lineage::set_proc_root(None);
-        match saved_path {
-            Some(path) => std::env::set_var("PATH", path),
-            None => std::env::remove_var("PATH"),
-        }
     }
 
     /// With the system's own process table, /proc or `ps`.
@@ -2169,6 +2188,47 @@ mod tests {
                 "{what}: the release did not say what ignored content went — {message}"
             );
             assert!(listed(&project).is_empty(), "{what}: the lease outlived the worktree");
+        }
+    }
+
+    /// With `status.showUntrackedFiles = no` git itself calls a worktree clean that holds a file nobody has added,
+    /// and `git worktree remove` takes the file with it. The three looks each have to see past it: the one that
+    /// decides, git's own at the removal (a file may appear in between), and the count of what git ignores.
+    #[test]
+    fn what_git_is_told_to_show_does_not_decide_what_is_given_back() {
+        let (home, repo, project) = sandbox("leases-untracked-");
+        std::fs::write(repo.join(".gitignore"), "build/\n").unwrap();
+        testutil::git(&repo, &["git", "add", ".gitignore"]);
+        testutil::git(
+            &repo,
+            &["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "ignore rules"],
+        );
+        for shown in ["no", "normal", "all"] {
+            testutil::git(&repo, &["git", "config", "status.showUntrackedFiles", shown]);
+            let held = |what: &str, file: &str| {
+                let name = format!("{what}-{shown}");
+                let tree = home.dir.path().join(&name);
+                let at = tree.to_string_lossy().into_owned();
+                testutil::git(&repo, &["git", "worktree", "add", "-q", "-b", &name, &at]);
+                let file = tree.join(file);
+                std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+                std::fs::write(&file, "mine\n").unwrap();
+                (add(Some(&project), "worktree", &at, "", "", "", "").unwrap(), file)
+            };
+            let (lease, draft) = held("draft", "notes/draft.txt");
+            let why = refusals(&due(Some(&project), "", true).unwrap()).remove(0);
+            assert_eq!(why.as_deref(), Some("it has uncommitted changes (1 path)"), "{shown}: the dry run");
+            let (code, _, _) = remove_worktree(&repo, &lease.reference);
+            assert!(code != 0 && draft.is_file(), "{shown}: git took the draft with it");
+            let (ok, message, _) = release(&lease.id, None).unwrap();
+            assert!(!ok && draft.is_file(), "{shown}: {message}");
+            util::write_json(&paths::leases_file(), &serde_json::json!({}), util::DEFAULT_MODE).unwrap();
+
+            let (lease, built) = held("built", "build/deep/a.o");
+            std::fs::write(built.with_file_name("b.o"), "derived\n").unwrap();
+            let (ok, message, _) = release(&lease.id, None).unwrap();
+            assert!(ok && !built.exists(), "{shown}: {message}");
+            assert!(message.contains("with 1 path git ignores"), "{shown}: {message}");
         }
     }
 

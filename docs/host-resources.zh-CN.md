@@ -302,9 +302,11 @@ harness resource reclaim --path target
 用 `harness resource archive --restore` 预览还原（含当天），降级或使用只支持明文的读取器前执行
 `harness resource archive --restore --apply`。每次转换需容纳新旧两份文件。
 
-设置 HARNESS_ARCHIVE_TRANSCRIPTS=1 可为新会话启用快照压缩。另设 HARNESS_MIGRATE_TRANSCRIPTS=1
-可在每次会话结束时迁移至多一份旧记录，候选内容合计不超过 8 MiB，单文件至少 1 KiB。
-取消两个变量停止自动操作。较大记录请用显式批处理。旧快照须可独立处理，仍与工具原文件共享
+新会话快照默认使用 gzip 压缩。只有节省空间且解压后逐字节比对一致，才保留压缩结果。
+设置 HARNESS_ARCHIVE_TRANSCRIPTS=0 可让新快照保持未压缩格式。
+旧快照默认不自动迁移。另设 HARNESS_MIGRATE_TRANSCRIPTS=1 后，每次会话结束时可迁移至多
+一份旧记录，候选内容合计不超过 8 MiB，单文件至少 1 KiB。
+较大记录请用显式批处理。旧快照须可独立处理，仍与工具原文件共享
 硬链接时跳过迁移。外部读取器需跟随 kept 路径或直接读取 gzip。上述选项不会启用构建清理。
 
 **Cargo**。停止构建后执行 `harness resource reclaim --path target --apply`。可选仓库根目录下的

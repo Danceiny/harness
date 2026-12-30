@@ -36,8 +36,28 @@ fn part(name: &str, work: &str) -> (String, String) {
         .output()
         .expect("sh runs the gate's part");
     let log = fs::read_to_string(dir.join(format!("{name}.log"))).unwrap();
+    assert!(
+        !dir.join(format!("{name}.tmp")).exists(),
+        "part left a scratch directory"
+    );
     fs::remove_dir_all(&dir).unwrap();
     (String::from_utf8_lossy(&out.stdout).into_owned(), log)
+}
+
+#[test]
+fn each_part_uses_its_own_scratch_and_cleans_it_even_on_failure() {
+    for (name, code, expected) in [("good", 0, "ok"), ("bad", 1, "FAILED")] {
+        let work = format!(
+            r#"test "$TMPDIR" -ef "$PWD/{name}.tmp" || exit 2
+mkdir "$TMPDIR/readonly" && echo test >"$TMPDIR/readonly/file" || exit 3
+chmod 555 "$TMPDIR/readonly" || exit 4
+echo ran
+exit {code}"#
+        );
+        let (said, log) = part(name, &work);
+        assert_eq!(log.trim(), "ran", "{said}");
+        assert!(said.starts_with(expected), "{said}");
+    }
 }
 
 #[test]
@@ -61,22 +81,31 @@ fn a_git_that_is_kept_from_it_is_not() {
 fn a_test_that_clears_the_environment_hands_the_patience_on() {
     let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
     let clears = concat!(".env_clear", "()");
-    let (mut seen, mut without) = (0, Vec::new());
+    let (mut seen, mut without, mut hooks_without) = (0, Vec::new(), Vec::new());
     for file in fs::read_dir(tests)
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|end| end == "rs"))
     {
         let text = fs::read_to_string(&file).unwrap();
+        let spawns_hooks = text.contains("\"hook\"");
         for rest in text.split(clears).skip(1) {
             seen += 1;
             if !rest.trim_start().starts_with(".env(\"HARNESS_PATIENCE\", ") {
                 without.push(file.file_name().unwrap().to_owned());
             }
+            // A test that starts the hook binary has no tool cutting it off: what the tool would give
+            // the hook must be declared, or on a loaded machine the hook ends a wait the gate meant to
+            // be patient (it set `HARNESS_PATIENCE` for that).
+            let head: String = rest.chars().take(600).collect();
+            if spawns_hooks && !head.contains(".env(\"HARNESS_HOOK_TIMEOUT\", ") {
+                hooks_without.push(file.file_name().unwrap().to_owned());
+            }
         }
     }
     assert!(seen > 0);
     assert!(without.is_empty(), "write `.env(\"HARNESS_PATIENCE\", \"600\")` after `{clears}` in {without:?}: a git that answers late is no finding");
+    assert!(hooks_without.is_empty(), "a test that starts `harness hook` declares what the tool would give the hook: write `.env(\"HARNESS_HOOK_TIMEOUT\", \"600\")` beside `HARNESS_PATIENCE` after `{clears}` in {hooks_without:?}");
 }
 
 #[test]

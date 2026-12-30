@@ -28,6 +28,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -255,10 +256,35 @@ class BuildCacheTest(unittest.TestCase):
 # --- 1, 2, 3, 6, 7: lease-backed resources through the real binary ---------------------------
 
 
-class LeaseSandboxTest(unittest.TestCase):
+class BinaryTest(unittest.TestCase):
     def setUp(self):
         if not os.path.exists(BINARY):
             self.skipTest("harness binary not built; set HARNESS_BIN or build target/debug/harness")
+
+
+class CheckoutTest(BinaryTest):
+    def test_checkout_keeps_the_git_wait_budget_in_the_scratch_environment(self):
+        # Observe the real launches instead of making a slow git hold up every replay.
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"HARNESS_PATIENCE": "1"}):
+            with mock.patch.object(subprocess, "run", wraps=subprocess.run) as launches:
+                sandbox = services.Sandbox(BINARY, Path(tmp))
+                sandbox.checkout("checkout-a")
+                sandbox.checkout("checkout-b", project="checkout-a")
+            commands = [launch.args[0][0] for launch in launches.call_args_list]
+            self.assertIn(BINARY, commands)
+            self.assertIn("git", commands)
+            for launch in launches.call_args_list:
+                with self.subTest(command=launch.args[0]):
+                    env = launch.kwargs.get("env") or {}
+                    self.assertEqual(env.get("HARNESS_PATIENCE"), str(services.HANG_SECONDS))
+                    self.assertEqual(env.get("HOME"), str(sandbox.user_home))
+                    self.assertEqual(env.get("GIT_CONFIG_GLOBAL"), "/dev/null")
+                    self.assertEqual(env.get("GIT_CONFIG_NOSYSTEM"), "1")
+
+
+class LeaseSandboxTest(BinaryTest):
+    def setUp(self):
+        super().setUp()
         self.root = Path(tempfile.mkdtemp(prefix="host104-lease-"))
         self.sandbox = services.Sandbox(BINARY, self.root)
         self.services = services.Services(self.sandbox)
@@ -569,17 +595,21 @@ class LeaseSandboxTest(unittest.TestCase):
         # A path in the workspace that no lease names: never touched.
         unregistered_path = self.checkout / "keep-me.txt"
         unregistered_path.write_text("keep\n", encoding="utf-8")
-        # Another engineer's lease of a path and a process.
+        # Another engineer's lease of a path and a process, for a task of theirs.
+        other = {"HARNESS_ENGINEER": "other"}
         self.sandbox.run(
             ["engineer", "add", "other", "--id", "other-test", "--name", "Other", "--role", "test engineer"]
+        )
+        self.sandbox.run(
+            ["task", "new", "Other resources", "--dod", "ok", "--due", "2h"], cwd=self.checkout, extra=other
         )
         other_dir = self.checkout / ".harness" / "local" / "other-engineer-scratch"
         other_dir.mkdir(parents=True)
         (other_dir / "data").write_text("other", encoding="utf-8")
         other_lease = self.sandbox.run(
-            ["lease", "add", "path", str(other_dir), "--task", "T-other", "--ttl", "1m", "--env", "dev"],
+            ["lease", "add", "path", str(other_dir), "--task", "other-resources", "--ttl", "1m", "--env", "dev"],
             cwd=self.checkout,
-            extra={"HARNESS_ENGINEER": "other"},
+            extra=other,
         ).stdout
         self.assertIn("holds path", other_lease)
         other_sleeper = subprocess.Popen(
@@ -590,9 +620,9 @@ class LeaseSandboxTest(unittest.TestCase):
             start_new_session=True,
         )
         self.sandbox.run(
-            ["lease", "add", "process", str(other_sleeper.pid), "--task", "T-other", "--ttl", "1m"],
+            ["lease", "add", "process", str(other_sleeper.pid), "--task", "other-resources", "--ttl", "1m"],
             cwd=self.checkout,
-            extra={"HARNESS_ENGINEER": "other"},
+            extra=other,
         )
         try:
             # Crash our own owner, expire our leases by the clock, then reclaim as this engineer.

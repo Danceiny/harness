@@ -9,7 +9,7 @@
 //! | prompt | log the human's message, apply decisions typed in chat, inject the clock line |
 //! | pre-tool | the authorization gate for actions that cannot be undone |
 //! | permission-request | the tool's own approval prompt, decided by the same gate |
-//! | post-tool | learn that a natively-prompted action was approved |
+//! | post-tool | learn that a natively-prompted action was approved; register what the command left (`reclaim`) |
 //! | post-tool-failure | remember that a tool call failed |
 //! | stop | refuse to stop while the task's Definition of Done is unmet or a human message is untriaged; lint the final report's shape |
 //! | pre-compact | tell the compaction what must survive |
@@ -39,9 +39,19 @@
 //! directory. The task in hand belongs to the checkout the session is in: sibling
 //! worktrees of one repository each have their own focus, so one worktree's task never
 //! holds another's stop gate.
+//!
+//! Nor does a hook leave its answer to the tool's clock. Every tool gives a hook a timeout and takes
+//! one that is late for one that did not answer — Claude Code says so in its own words, "a hook didn't
+//! answer in time, so it didn't check this action", and runs the action. So a hook keeps its own time
+//! ([`crate::deadline`]): it stops waiting while it still has the time to say what it found, and a
+//! second thread says it for the hook if the hook is still at work when the answer is due. A gate that
+//! ran out of time refuses, and any other event passes and says what it did not record.
 use std::fs;
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -82,6 +92,12 @@ pub const EVENTS: [&str; 10] = [
 
 /// A refusal: the agent tool takes exit 2 as "do not run it", with stderr as the reason.
 pub const BLOCK: i32 = 2;
+
+/// The hook after a command may start this long after its end. One that starts later registers less than the command
+/// made; with a longer time, what the human made right before they allowed the command would count as made by it.
+const POST_TOOL_LATE: Duration = Duration::from_secs(3);
+/// Longer than a call waits for the human to allow it, or runs.
+const CALL_NOTE_KEPT: Duration = Duration::from_secs(7 * 86_400);
 
 /// Tool-native event names, so `harness hook auto` can serve tools that pass only the payload.
 fn native_event(event_name: &str) -> &str {
@@ -189,10 +205,20 @@ struct Run {
     human: String,
     /// The one JSON object the ZCode dialect takes away (a decision, or an ask).
     zc: Option<Value>,
+    /// That this hook ran out of time, and has been recorded as such.
+    late: bool,
+    /// That this hook broke, and said so in place of a verdict.
+    broken: bool,
     /// The engineer home this event reads, when the session pointed the hook at the home it is
     /// using ([`crate::gate_home`]); dropped (and the previous home restored) when the run ends.
     home: Option<crate::gate_home::HookHome>,
+    /// After a command: when it began, as `call_began` tells.
+    began: Option<util::Moment>,
 }
+
+/// What this invocation turned out to be — the event and the tool — for the thread that answers if the
+/// hook runs out of time before it has read its input.
+static SEEN: Mutex<Option<(String, String)>> = Mutex::new(None);
 
 impl Run {
     fn text(&self, key: &str) -> String {
@@ -256,8 +282,31 @@ pub struct Outcome {
 
 /// Run one hook: read the event from stdin, never raise, return the process exit code.
 pub fn main(event_name: &str, agent_name: &str) -> i32 {
+    // A tool takes a hook that is late for one that did not answer, and goes on as if nothing had been
+    // checked. This one answers for itself: it stops waiting while it still has the time to say what it
+    // found, and a second thread says it for the hook if the hook is still at work when the answer is due.
+    let host = host_timeout(agent_name, event_name);
+    let started = Instant::now();
+    let clock = crate::deadline::start(host);
+    let answering = Arc::new(AtomicBool::new(false));
+    let (event, agent, hard) = (event_name.to_string(), agent_name.to_string(), clock.hard());
+    let claim = answering.clone();
+    // A thread that cannot be started costs the hook its last resort, not its answer.
+    let watcher = std::thread::Builder::new().spawn(move || {
+        std::thread::sleep(hard);
+        if !claim.swap(true, Ordering::SeqCst) {
+            answer_out_of_time(&event, &agent, host, started);
+        }
+    });
     let raw = read_stdin();
     let outcome = main_outcome(event_name, agent_name, &raw);
+    if answering.swap(true, Ordering::SeqCst) {
+        // The other thread has the answer; it ends the process once it is written.
+        if let Ok(watcher) = watcher {
+            let _ = watcher.join();
+        }
+        return outcome.code;
+    }
     if !outcome.stdout.is_empty() {
         let _ = write!(std::io::stdout(), "{}", outcome.stdout);
     }
@@ -265,6 +314,211 @@ pub fn main(event_name: &str, agent_name: &str) -> i32 {
         let _ = write!(std::io::stderr(), "{}", outcome.stderr);
     }
     outcome.code
+}
+
+/// The timeout the tool gives this hook: what harness wrote into the tool's own hooks file, or what
+/// `HARNESS_HOOK_TIMEOUT` says (seconds) where the hook was wired by hand, or the file was edited.
+///
+/// `harness hook auto` names no event until it has read its input: the borrowed adapter wires it with
+/// `ADAPTER_HOOK_TIMEOUT_S` ([`crate::integrations`]), and that is the host's budget for it.
+fn host_timeout(agent: &str, event: &str) -> Duration {
+    let asked = std::env::var("HARNESS_HOOK_TIMEOUT").unwrap_or_default();
+    if let Some(host) = asked
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
+        // Ignore a malformed override rather than panicking before the hook can answer.
+        .filter(|host| !host.is_zero() && host.checked_mul(4).is_some() && Instant::now().checked_add(*host).is_some())
+    {
+        return host;
+    }
+    // A clock `HARNESS_NOW` pins is a test or a replay: no time passes on it, and every limit there
+    // ends only what hangs ([`util::patience`]). A hook there is not answering a real host, so its
+    // budget is a hang's. In a real session it is what the tool gives the hook, and never more: a
+    // hook that waited past the tool's timeout would be cut off, and the action would run unchecked.
+    if std::env::var("HARNESS_NOW").is_ok_and(|pinned| !pinned.is_empty()) {
+        return util::HANGS;
+    }
+    Duration::from_secs(crate::integrations::hook_timeout(agent, event))
+}
+
+/// The answer of a hook that could not finish in time, written by the thread that watches the clock: the
+/// verdict the hook itself gives when it runs out of time, and the record of it. It ends the process.
+fn answer_out_of_time(event: &str, agent: &str, host: Duration, started: Instant) -> ! {
+    let (event, agent) = seen().unwrap_or_else(|| {
+        let agent = if agent.is_empty() || agent == "auto" {
+            detect_agent(&Value::Null)
+        } else {
+            agent.to_string()
+        };
+        // A stalled adapter input can still be a PreToolUse. Keep auto distinct from unknown events.
+        let native = native_event(event);
+        let event = if !native.is_empty() {
+            native
+        } else if event == "auto" || EVENTS.contains(&event) {
+            event
+        } else {
+            ""
+        };
+        (event.to_string(), agent)
+    });
+    let mut run = Run {
+        event,
+        agent,
+        payload: Value::Null,
+        cwd: String::new(),
+        session: String::new(),
+        project: None,
+        out: Vec::new(),
+        err: Vec::new(),
+        code: 0,
+        zcode: false,
+        human: String::new(),
+        zc: None,
+        late: false,
+        broken: false,
+        home: None,
+        began: None,
+    };
+    run.zcode = run.agent == "zcode";
+    out_of_time_spent(&mut run, true, Some((started.elapsed(), host)));
+    let outcome = finish(run);
+    let _ = write!(std::io::stdout(), "{}", outcome.stdout);
+    let _ = write!(std::io::stderr(), "{}", outcome.stderr);
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    std::process::exit(outcome.code);
+}
+
+/// What this invocation turned out to be, once it has read its input.
+fn seen() -> Option<(String, String)> {
+    SEEN.lock().ok().and_then(|seen| seen.clone())
+}
+
+/// Why a gate that ran out of time refuses. It says what was not done, so that nobody reads the refusal
+/// as a verdict on the action.
+const OUT_OF_TIME: &str = "harness ran out of time before it could check this, and what was not checked \
+                            does not pass. Nothing was weighed: no wire, no grant, no approval. Try again; \
+                            if it keeps happening the machine is too busy for the gate, and `harness doctor` \
+                            shows it.";
+
+/// What an event that gates nothing says when it ran out of time.
+const OUT_OF_TIME_NOTE: &str = "This hook ran out of time: what it would have recorded or added here was \
+                                not recorded. `harness doctor` shows it.";
+
+/// What is added to a refusal the hook made before it ran out of time: the refusal stands, and what was
+/// not read is said.
+const OUT_OF_TIME_TOO: &str = "harness ran out of time as well, before it had read everything: what it \
+                               did not read was not checked.";
+
+/// The error the stop gate is given when its own check ran out of time.
+const OUT_OF_TIME_ERROR: &str = "harness ran out of time before it could check whether you may stop";
+
+/// Whether a hook that ran out of time must refuse this event rather than pass.
+///
+/// The tool gate always does: an action nothing weighed does not run. So does the prompt, when a round is
+/// bound — a turn that was not reserved against the round is not dispatched, as when the round cannot be
+/// read. The stop gate is answered by [`when_broken`], with its limits, when the hook itself gets there;
+/// `alone` is the thread that answers when it does not, and there nothing else will speak for it.
+fn gates(event: &str, alone: bool) -> bool {
+    match event {
+        "pre-tool" | "permission-request" => true,
+        "stop" | "auto" => alone,
+        "prompt" => round_bound(),
+        _ => false,
+    }
+}
+
+/// Whether the session's environment binds it to a round.
+fn round_bound() -> bool {
+    std::env::var("HARNESS_ROUND").is_ok_and(|round| !round.trim().is_empty())
+}
+
+/// What a hook that ran out of time says, and the record it leaves.
+///
+/// A gate that could not finish refuses; any other event passes, and says what was not recorded. Either
+/// way `harness doctor` shows it: a hook that was cut off is not a hook that passed. A refusal the hook
+/// made before it ran out of time stands, with the time it ran out of added to it.
+fn out_of_time(run: &mut Run, alone: bool) {
+    out_of_time_spent(run, alone, crate::deadline::spent());
+}
+
+/// The same, for the thread that answers when the hook could not: it knows the time itself, and the
+/// clock of the thread it answered for is not its own.
+fn out_of_time_spent(run: &mut Run, alone: bool, spent: Option<(Duration, Duration)>) {
+    if run.late {
+        return;
+    }
+    record_out_of_time_spent(run, spent);
+    // A refusal the hook made on what it did read stands: it was made on more than this. It says so, and
+    // that there is more it did not read.
+    if run.code == BLOCK && !run.broken {
+        add_to_refusal(run, OUT_OF_TIME_TOO);
+        return;
+    }
+    if gates(&run.event, alone) {
+        // What the hook said while it was breaking — that a file is broken, that a lock is held — is not
+        // what happened here. What happened is that the time was up.
+        run.out.clear();
+        run.err.clear();
+        run.human.clear();
+        run.zc = None;
+        run.code = 0;
+        let lead = match run.event.as_str() {
+            "stop" => "Do not stop here.",
+            "prompt" => "Not dispatched:",
+            _ => "Not run:",
+        };
+        run.refuse(&format!("{MARK} {lead} {OUT_OF_TIME}"));
+    } else if run.code != BLOCK {
+        run.out.clear();
+        run.say(&format!("{MARK} {OUT_OF_TIME_NOTE}"));
+    }
+}
+
+/// Say more about a refusal that stands, in the dialect it was said in.
+fn add_to_refusal(run: &mut Run, more: &str) {
+    if let Some(told) = run.zc.as_mut() {
+        let at = if told.pointer("/hookSpecificOutput/permissionDecisionReason").is_some() {
+            "/hookSpecificOutput/permissionDecisionReason"
+        } else {
+            "/reason"
+        };
+        if let Some(text) = told.pointer(at).and_then(Value::as_str) {
+            let said = format!("{text} {more}");
+            if let Some(slot) = told.pointer_mut(at) {
+                *slot = Value::String(said);
+            }
+        }
+        return;
+    }
+    if let Some(last) = run.err.last_mut() {
+        *last = format!("{last} {more}");
+    }
+}
+
+/// The record alone, for what ran out of time after the event had been answered: housekeeping that did
+/// not finish costs the hook nothing but its record.
+fn record_out_of_time(run: &mut Run) {
+    record_out_of_time_spent(run, crate::deadline::spent());
+}
+
+/// The record: what ran out of time, how long it had, and how much of it was used.
+fn record_out_of_time_spent(run: &mut Run, spent: Option<(Duration, Duration)>) {
+    if run.late {
+        return;
+    }
+    run.late = true;
+    let (spent, host) = spent.unwrap_or((Duration::ZERO, Duration::ZERO));
+    journal::hook_error(
+        &run.event,
+        &format!(
+            "HarnessTimeout: the hook ran out of time ({:.1}s of the tool's {:.1}s) and answered without finishing",
+            spent.as_secs_f64(),
+            host.as_secs_f64()
+        ),
+    );
 }
 
 fn read_stdin() -> String {
@@ -367,9 +621,15 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         zcode: false,
         human: String::new(),
         zc: None,
+        late: false,
+        broken: false,
         home: None,
+        began: None,
     };
     run.zcode = run.agent == "zcode";
+    if let Ok(mut seen) = SEEN.lock() {
+        *seen = Some((run.event.clone(), run.agent.clone()));
+    }
     if !run.session.is_empty() {
         // Later `harness` calls in this session know who they are.
         std::env::set_var("HARNESS_SESSION", &run.session);
@@ -391,11 +651,17 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         run.home = Some(crate::gate_home::for_hook(&project, &run.session));
         Some(project)
     };
+    if run.event == "post-tool" {
+        run.began = call_began(&run); // now: what follows takes its time
+    }
     // One model request that has already been made (Codex). Settling it is all this hook does: it
     // fires on every request of every turn, so it starts no other work.
     if run.event == "post-model" {
         quiet("usage", || keep_usage(&run));
         meter(&mut run);
+        if crate::deadline::expired() {
+            out_of_time(&mut run, false);
+        }
         return Some(finish(run));
     }
     // A session bound to a round: the turn is reserved before the prompt reaches the model, and a
@@ -406,9 +672,13 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
     let result = if run.code == BLOCK && run.event == "prompt" {
         Ok(())
     } else if run.event == "pre-tool" {
-        pre_tool(&mut run) // finds for itself where the action lands
+        let gated = pre_tool(&mut run);
+        if gated.is_ok() && run.code != BLOCK {
+            quiet("leases", || note_call(&run));
+        }
+        gated
     } else if run.event == "permission-request" {
-        permission_request(&mut run) // the same: the tool call names where it lands
+        permission_request(&mut run)
     } else {
         let project = stated.expect("every other event has its project");
         let told = settled(&run.cwd, &project);
@@ -419,6 +689,11 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
         journal::hook_error(&run.event, &format!("HarnessError: {}", error.message));
         // Fail open — except where that would wave an irreversible action on.
         when_broken(&mut run, &error.message);
+    }
+    // What ran out of time is answered here, before the housekeeping that rides on the event: a journal
+    // line or a notice that did not get written must not turn a finished check into a refusal.
+    if crate::deadline::expired() {
+        out_of_time(&mut run, false);
     }
     if matches!(run.event.as_str(), "stop" | "session-end") {
         meter(&mut run);
@@ -451,6 +726,10 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
                 ));
             }
         }
+    }
+    // Housekeeping that ran out of time is on record too; it is not the event's verdict.
+    if crate::deadline::expired() {
+        record_out_of_time(&mut run);
     }
     Some(finish(run))
 }
@@ -548,6 +827,11 @@ fn dispatch(run: &mut Run) -> Result<()> {
         "post-tool-failure" => post_tool_failure(run),
         "stop" => {
             stop(run)?;
+            // The budget is for the gate: housekeeping that runs out of time afterwards must not turn a
+            // finished check into a refusal. A check that ran out of time is the stop gate's own failure.
+            if run.code != BLOCK && crate::deadline::expired() {
+                return Err(HarnessError::new(OUT_OF_TIME_ERROR));
+            }
             quiet("housekeeping", || turn_over(run));
             Ok(())
         }
@@ -974,12 +1258,6 @@ struct SessionState {
     mode: String,
     agent: String,
     started: String,
-    /// `started` and `stop.prompted` to the nanosecond, as the file system tells the time ([`file_clock`]): what
-    /// was made earlier in that same second is not this session's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    started_ns: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    prompted_ns: Option<i64>,
     transcript: String,
     model: String,
     source: String,
@@ -1152,8 +1430,12 @@ fn note_transcript(run: &Run, state: &mut SessionState) {
 // --- events ----------------------------------------------------------------------------------
 
 fn session_start(run: &mut Run) -> Result<()> {
+    // Claude Code gives this hook a file of the session here, from the folder where it keeps those
+    // (<https://code.claude.com/docs/en/claude-directory>). Anywhere else it is a script that the person exported
+    // themself, and other tools hand that on as they find it.
     let env_file = std::env::var("CLAUDE_ENV_FILE").unwrap_or_default();
-    if !env_file.is_empty() && !run.session.is_empty() {
+    let of_the_session = Path::new(&env_file).iter().any(|part| part == "session-env");
+    if of_the_session && !run.session.is_empty() {
         let line = format!("export HARNESS_SESSION={}\n", session_name(&run.session));
         let _ = fs::OpenOptions::new()
             .append(true)
@@ -1168,7 +1450,6 @@ fn session_start(run: &mut Run) -> Result<()> {
             state.agent = run.agent.clone();
             if state.started.is_empty() {
                 state.started = util::iso(util::now());
-                state.started_ns = file_clock();
             }
             note_transcript(run, &mut state);
             state.model = run.text("model");
@@ -1203,7 +1484,6 @@ fn session_start(run: &mut Run) -> Result<()> {
     state.agent = run.agent.clone();
     if state.started.is_empty() {
         state.started = util::iso(util::now());
-        state.started_ns = file_clock();
     }
     note_transcript(run, &mut state);
     state.model = run.text("model");
@@ -1565,7 +1845,6 @@ fn prompt(run: &mut Run) -> Result<()> {
     }
     if !refused {
         let spoke = util::iso(util::now());
-        state.prompted_ns = file_clock();
         state.turn = spoke.clone();
         state.turn_message = record.as_ref().map(|m| m.id.clone()).unwrap_or_default();
         state.turn_queue = requests_queue(&text);
@@ -3007,7 +3286,13 @@ fn stop(run: &mut Run) -> Result<()> {
                 .get("last_assistant_message")
                 .and_then(Value::as_str)
             {
-                let claimed = crate::claims::claims(message);
+                let discussion = message.contains("/pull/")
+                    && state.turn_task.is_empty()
+                    && !state.turn_message.is_empty()
+                    && inbox::get(project, &state.turn_message).is_ok_and(|m| {
+                        m.session == run.session && m.kind == "question" && m.task.is_empty()
+                    });
+                let claimed = crate::claims::reply_claims(message, discussion);
                 if !claimed.is_empty() {
                     let closed = closed_done_this_session(project, &state);
                     // A session that closed a task with `harness done` this turn is reporting a
@@ -3021,7 +3306,7 @@ fn stop(run: &mut Run) -> Result<()> {
                             );
                         } else {
                             state.stop.no_task_blocks = 1;
-                            let unsupported = crate::claims::problems_in_project(message, project);
+                            let unsupported = crate::claims::project_claim_problems(&claimed, project);
                             if !left_over {
                                 marks.push(format!("no-task:{}", util::digest(message, 8)));
                             }
@@ -3623,52 +3908,47 @@ fn session_end(run: &mut Run) -> Result<()> {
     Ok(())
 }
 
-/// Since when a thing that is new can be this session's work: since the human last spoke in it, in whichever
-/// repository, and since it started in this one. Not since it began alone: one taken up again after weeks would lay
-/// claim to all that was made in between, and what a session is said to have made is removed when it ends. None when
-/// that is not known: in a repository it came to from another one, and for a past session (`imported`) in which nobody
-/// has spoken since.
-fn at_work_since(session: &str, state: &SessionState) -> Option<util::Moment> {
-    if state.started.is_empty() {
-        return None;
+/// Where it is written down when this call began: the time of the file is the time. A file of its own, because calls
+/// go side by side, and a session's record holds what the last hook wrote.
+fn call_note(run: &Run) -> PathBuf {
+    let number = run.text("tool_use_id");
+    // Of two calls alike that have no number, both began when the later one did.
+    let call = if number.is_empty() { run.payload["tool_input"].to_string() } else { number };
+    paths::home().join("calls").join(util::digest(&format!("{} {call}", run.session), 16))
+}
+
+/// Note that a command begins now, if it may make what [`crate::reclaim::note_command`] then has to know the age of.
+fn note_call(run: &Run) -> Result<()> {
+    let (command, _) = auth::tool_fields(run.payload.get("tool_input"));
+    // Every tool call waits for this, and the first look is enough for most.
+    let may = command.contains("worktree") || command.contains("compose");
+    if !may || !crate::reclaim::makes(&auth::read(&command, &run.cwd)) {
+        return Ok(());
     }
-    let spoke = |record: PathBuf| {
-        let record = util::read_json(&record).ok().flatten()?;
-        precisely(record["stop"]["prompted"].as_str()?, record["prompted_ns"].as_i64())
+    util::atomic_write(&call_note(run), &session_name(&run.session), util::PRIVATE_MODE)?;
+    let outlived = |entry: &fs::DirEntry| {
+        let written = entry.metadata().and_then(|meta| meta.modified()).ok();
+        written.and_then(|at| at.elapsed().ok()).is_some_and(|age| age > CALL_NOTE_KEPT)
     };
-    let records = crate::sessions::records_named(session);
-    let spoken = records.into_iter().filter_map(spoke).max();
-    // Of a past session this is when it began, weeks ago.
-    let started = precisely(&state.started, state.started_ns);
-    spoken.max(started.filter(|_| !state.rest.contains_key("imported")))
-}
-
-/// The moment `second` names, to the nanosecond where `ns` was read with it. The two clocks may be a moment apart.
-fn precisely(second: &str, ns: Option<i64>) -> Option<util::Moment> {
-    let whole = util::parse_iso(second).ok()?;
-    let fine = ns.map(chrono::DateTime::from_timestamp_nanos);
-    let near = |fine: &util::Moment| (*fine - whole).num_milliseconds().abs() < 2000;
-    Some(fine.filter(near).unwrap_or(whole))
-}
-
-/// Now, in nanoseconds, as the file system writes it on a file: that clock can run a little behind the wall's. None
-/// on a clock `HARNESS_NOW` pins, which knows whole seconds only.
-fn file_clock() -> Option<i64> {
-    if std::env::var("HARNESS_NOW").is_ok_and(|pinned| !pinned.is_empty()) {
-        return None;
+    for entry in fs::read_dir(paths::home().join("calls"))?.flatten().filter(outlived) {
+        let _ = fs::remove_file(entry.path());
     }
-    let dir = paths::sessions_dir();
-    std::fs::create_dir_all(&dir).ok()?;
-    static PROBES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let n = PROBES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let probe = dir.join(format!(".clock-{}-{n}", std::process::id()));
-    let file = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).ok()?;
-    let made = file.metadata().and_then(|meta| meta.modified());
-    let _ = std::fs::remove_file(&probe);
-    chrono::DateTime::<chrono::Utc>::from(made.ok()?).timestamp_nanos_opt()
+    Ok(())
 }
 
-/// Register what the command that just returned left running. What to tell the agent, if anything.
+/// When the command that just returned began: what was there by then, somebody else made. None when no hook saw it
+/// begin.
+fn call_began(run: &Run) -> Option<util::Moment> {
+    let noted = fs::metadata(call_note(run)).and_then(|note| note.modified()).ok()?;
+    let _ = fs::remove_file(call_note(run));
+    // After the note the tool may have waited for the human to allow the call, and they may have been at work
+    // meanwhile. Claude Code says how long the command took without that.
+    let took = run.payload["duration_ms"].as_u64().map(Duration::from_millis);
+    let allowed = took.and_then(|took| SystemTime::now().checked_sub(took + POST_TOOL_LATE));
+    allowed.max(Some(noted)).map(util::Moment::from)
+}
+
+/// Register what the command that just returned has made or left running. What to tell the agent, if anything.
 fn note_started(run: &Run, state: &SessionState, tool: &str) -> Result<Option<String>> {
     let input = run.payload.get("tool_input").cloned();
     let (command, _) = auth::tool_fields(input.as_ref());
@@ -3684,14 +3964,15 @@ fn note_started(run: &Run, state: &SessionState, tool: &str) -> Result<Option<St
         task: task.as_ref().map(|task| task.id.as_str()).unwrap_or(""),
     };
     let response = &run.payload["tool_response"];
-    let output = response["stdout"].as_str().or(response.as_str()).unwrap_or("");
+    // Claude Code hands over all that was printed in `stdout`; another tool may keep the errors apart.
+    let output = [response["stdout"].as_str().or(response.as_str()), response["stderr"].as_str()];
+    let output = output.map(Option::unwrap_or_default).join("\n");
     let segments = auth::read(&command, &run.cwd);
     // Where the process table takes a program to read, only a command that can leave something is worth it;
     // the end of the turn finds the rest.
     let look = !cfg!(target_os = "macos") || background || command.contains('&');
     let made = if look { crate::reclaim::note_processes(&owner, background) } else { Ok(Vec::new()) };
-    let since = || at_work_since(&session, state);
-    let (more, unknown) = crate::reclaim::note_command(&owner, &segments, output, since)?;
+    let (more, unknown) = crate::reclaim::note_command(&owner, &segments, &output, run.began)?;
     let mut made = made?; // only now: what the command names is known without a look at the processes
     made.extend(more);
     let told = crate::reclaim::told(&made, &unknown);
@@ -4234,6 +4515,7 @@ fn how_it_ended(payload: &Value) -> (i32, bool, String) {
 fn when_broken(run: &mut Run, error: &str) {
     run.out.clear();
     run.code = 0;
+    run.broken = true;
     let outcome: Result<()> = (|| {
         match run.event.as_str() {
             "pre-tool" => {
@@ -4258,20 +4540,26 @@ fn when_broken(run: &mut Run, error: &str) {
             "stop" if is_adopted(run) && !run.delegated() => {
                 run.err.clear();
                 let mut state = load_session(run);
-                refuse_stop(
-                    run,
-                    &mut state,
-                    None,
-                    vec![format!(
-                        "harness could not check whether you may stop here (HarnessError: {}). If \
-                         you changed a file under .harness/, restore it (`git diff -- .harness`). \
-                         Otherwise say plainly in your reply that the check itself failed; \
-                         `harness doctor` shows the error.",
-                        util::one_line(error, 200)
-                    )],
-                    vec!["broken:HarnessError".to_string()],
-                    "",
-                )?;
+                // Running out of time is not a broken file, and has nothing to repair: it says so itself,
+                // and counts as its own wall so that a machine that stays busy still lets the turn end.
+                let (why, mark) = if error.starts_with(OUT_OF_TIME_ERROR) {
+                    (
+                        format!("{OUT_OF_TIME_ERROR} ({OUT_OF_TIME})"),
+                        "broken:HarnessTimeout".to_string(),
+                    )
+                } else {
+                    (
+                        format!(
+                            "harness could not check whether you may stop here (HarnessError: {}). If \
+                             you changed a file under .harness/, restore it (`git diff -- .harness`). \
+                             Otherwise say plainly in your reply that the check itself failed; \
+                             `harness doctor` shows the error.",
+                            util::one_line(error, 200)
+                        ),
+                        "broken:HarnessError".to_string(),
+                    )
+                };
+                refuse_stop(run, &mut state, None, vec![why], vec![mark], "")?;
             }
             _ => {}
         }
@@ -4617,6 +4905,24 @@ mod tests {
                 expected,
                 outcome.stdout
             );
+        }
+    }
+
+    #[test]
+    fn the_name_of_the_session_goes_into_a_file_of_the_session_and_no_script_of_the_persons() {
+        let mut world = world();
+        let line = "export HARNESS_SESSION=S1\n";
+        for (file, agent, written) in [
+            ("env.sh", "codex", ""),
+            ("env.sh", "claude", ""),
+            ("session-env/S1/sessionstart-hook-0.sh", "claude", line),
+        ] {
+            let file = world.dir.path().join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, "export MINE=1\n").unwrap();
+            let path = file.to_string_lossy().into_owned();
+            world.hook_as("session-start", json!({"source": "startup"}), agent, &[("CLAUDE_ENV_FILE", &path)]);
+            assert_eq!(fs::read_to_string(&file).unwrap(), format!("export MINE=1\n{written}"), "{agent}: {path}");
         }
     }
 
@@ -5272,16 +5578,6 @@ mod tests {
         assert!(said.stdout.contains("The human denied"), "{}", said.stdout);
         let stored = auth::get_request(&request).unwrap();
         assert_eq!(stored.get("state").and_then(Value::as_str), Some("denied"));
-    }
-
-    #[test]
-    fn a_precise_moment_counts_only_beside_the_second_it_was_read_with() {
-        let whole = util::parse_iso("2026-12-29T10:00:00Z").unwrap();
-        let fine = whole + chrono::Duration::milliseconds(400);
-        assert_eq!(precisely("2026-12-29T10:00:00Z", fine.timestamp_nanos_opt()), Some(fine));
-        let stale = whole - chrono::Duration::seconds(60);
-        assert_eq!(precisely("2026-12-29T10:00:00Z", stale.timestamp_nanos_opt()), Some(whole));
-        assert_eq!(precisely("2026-12-29T10:00:00Z", None), Some(whole));
     }
 
     #[test]
@@ -6876,6 +7172,30 @@ mod tests {
             "Please process the queue?",
         ] {
             assert!(!requests_queue(limited), "{limited}");
+        }
+    }
+
+    #[test]
+    fn question_cites_a_prior_merge_without_claiming_a_delivery() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        world.make_task_queued("Unrelated operation", &["Verify it"]);
+        let pr = "[sample #12](https://github.com/example/sample/pull/12)";
+        for (i, (prompt, answer, blocked)) in [
+            ("讨论下目前的进度", format!("{pr} 已合并，这是上次实验的起点。"), false),
+            ("What did we learn?", format!("{pr} was merged. Here is the lesson."), false),
+            ("本轮进度如何？", format!("本次 {pr} 已合并。"), true),
+            ("Any updates?", format!("{pr} was merged. I merged another PR."), true),
+        ].iter().enumerate() {
+            let event = json!({"session_id":"discussion", "prompt":prompt});
+            let reply = world.hook_as("prompt", event, "codex", &[]);
+            assert_eq!(reply.code, 0, "{}", reply.stderr);
+            inbox::triage(&project, &format!("M-{}", i + 1), "question", "", "").unwrap();
+            let event = json!({"session_id":"discussion", "last_assistant_message":answer});
+            let stop = world.hook_as("stop", event, "codex", &[]);
+            assert_eq!(stop.code, if *blocked { 2 } else { 0 }, "{answer}: {}", stop.stderr);
+            assert_eq!(stop.stderr.contains("harness task new"), *blocked, "{}", stop.stderr);
+            assert!(tasks::get_focus_in(&world.repo()).is_empty());
         }
     }
 
@@ -8939,6 +9259,440 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         assert_eq!(world.hook("stop", server).code, 2);
         let claim = stop("a2", "subagent", "", "All done and deployed.");
         assert_eq!(world.hook("stop", claim).code, 2);
+    }
+
+    // --- what a session is said to have made -----------------------------------------------------
+
+    /// A session that has been told to go on.
+    fn at_work() -> World {
+        let mut world = world();
+        world.hook("session-start", json!({"source": "startup"}));
+        world.hook("prompt", json!({"prompt": "go on in a worktree"}));
+        world
+    }
+
+    /// A command of the agent that tries to make the worktree `name`, and does not mind when it is there.
+    fn adds(id: &str, name: &str) -> Value {
+        json!({
+            "tool_name": "Bash",
+            "tool_use_id": id,
+            "tool_input": {"command": format!("git worktree add -b {name} ../{name} || ls ../{name}")},
+            "tool_response": {"stdout": ""},
+        })
+    }
+
+    fn add_tree(world: &World, name: &str) {
+        let path = format!("../{name}");
+        testutil::git(&world.repo(), &["git", "worktree", "add", "-q", "-b", name, &path]);
+        tick();
+    }
+
+    /// Linux gives a file the time of its clock's last tick, up to 10 ms ago: by its file, a command that begins right
+    /// after something was made may have begun before that.
+    fn tick() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    /// What is given back when the session ends, by the last part of its name.
+    fn taken() -> Vec<String> {
+        let leases = crate::leases::all_leases(None, "").unwrap();
+        leases.iter().map(|lease| lease.reference.rsplit('/').next().unwrap().to_string()).collect()
+    }
+
+    /// `git worktree add` fails when the worktree is there, and the line it stands in may go on as if it had made it.
+    #[test]
+    fn a_worktree_a_person_made_before_the_command_began_is_not_the_sessions() {
+        let mut world = at_work();
+        add_tree(&world, "hers");
+        world.hook("pre-tool", adds("t1", "hers"));
+        let said = world.hook("post-tool", adds("t1", "hers")).stdout;
+        assert!(taken().is_empty() && said.contains("cannot tell whether this session made the worktree"), "{said}");
+        // Nor is one she made before she answered a question, which is no message.
+        add_tree(&world, "asked");
+        let asked = json!({
+            "tool_name": "AskUserQuestion",
+            "tool_input": {"questions": [{"question": "Where?"}]},
+            "tool_response": {"answers": {"Where?": "in the worktree I just made"}},
+        });
+        world.hook("post-tool", asked);
+        world.hook("pre-tool", adds("t2", "asked"));
+        world.hook("post-tool", adds("t2", "asked"));
+        assert!(taken().is_empty());
+        // Two calls at once each know their own beginning, and neither takes what lay there before the other.
+        world.hook("pre-tool", adds("t3", "its"));
+        add_tree(&world, "its");
+        world.hook("pre-tool", adds("t4", "its"));
+        world.hook("post-tool", adds("t4", "its"));
+        assert!(taken().is_empty());
+        let said = world.hook("post-tool", adds("t3", "its")).stdout;
+        assert_eq!(taken(), ["its"], "{said}");
+    }
+
+    /// A call may wait an hour for her to allow it, and she is at work meanwhile.
+    #[test]
+    fn what_a_person_made_while_the_command_waited_for_her_is_not_the_sessions() {
+        let mut world = at_work();
+        let ago = |path: PathBuf, minutes: u64| {
+            let at = SystemTime::now() - Duration::from_secs(60 * minutes);
+            fs::File::options().write(true).open(path).unwrap().set_modified(at).unwrap();
+        };
+        for (name, took) in [("hers", json!(1_000)), ("its", json!(1_800_000)), ("either", Value::Null)] {
+            let mut call = adds(name, name);
+            world.hook("pre-tool", call.clone());
+            let note = fs::read_dir(paths::home().join("calls")).unwrap().flatten();
+            ago(note.map(|entry| entry.path()).max_by_key(|path| fs::metadata(path).unwrap().modified().unwrap()).unwrap(), 60);
+            add_tree(&world, name);
+            ago(world.repo().join(".git/worktrees").join(name).join("commondir"), 20);
+            call["duration_ms"] = took;
+            world.hook("post-tool", call);
+        }
+        assert_eq!(taken(), ["its", "either"], "where the tool does not say how long it took, the wait counts too");
+    }
+
+    /// Two sessions may try for the same one at the same moment, and the one that git refuses returns first.
+    #[test]
+    fn what_another_session_made_while_the_command_failed_is_not_the_sessions() {
+        let mut world = at_work();
+        let mut ran = |name: &str, event: &str, answer: Value| {
+            let mut call = adds(name, name);
+            world.hook("pre-tool", call.clone());
+            add_tree(&world, name);
+            call[if event == "post-tool" { "tool_response" } else { "error" }] = answer;
+            (world.hook(event, call).stdout, taken())
+        };
+        let there = "Preparing worktree (checking out 'main')\nfatal: '../x' already exists";
+        let (said, taken) = ran("failed", "post-tool-failure", json!(format!("Exit code 128\n{there}")));
+        assert!(taken.is_empty() && !said.contains("failed"), "{said}");
+        // The line goes on after that, and succeeds.
+        let hidden = json!({"stdout": format!("{there}\na.txt")});
+        for (name, answer) in [("hidden", hidden), ("apart", json!({"stdout": "a.txt", "stderr": there}))] {
+            let (said, taken) = ran(name, "post-tool", answer);
+            assert!(taken.is_empty() && said.contains("cannot tell whether this session made the worktree"), "{said}");
+        }
+        // Git refused at first, and made one after all.
+        let made = "fatal: a branch named 'x' already exists\nPreparing worktree (checking out 'x')\nHEAD is now at 1a2b3c4 one";
+        assert_eq!(ran("made", "post-tool", json!({"stdout": made})).1, ["made"]);
+    }
+
+    /// `find . -type f` finds the worktree's own `.git` too, and what is then rewritten looks new.
+    #[test]
+    fn a_worktree_whose_files_were_all_rewritten_is_as_old_as_it_was() {
+        let mut world = at_work();
+        add_tree(&world, "hers");
+        world.hook("pre-tool", adds("t1", "hers"));
+        let link = world.dir.path().join("hers/.git");
+        fs::write(&link, fs::read(&link).unwrap()).unwrap();
+        let said = world.hook("post-tool", adds("t1", "hers")).stdout;
+        assert!(taken().is_empty() && said.contains("cannot tell"), "{said}");
+    }
+
+    #[test]
+    fn nothing_is_the_sessions_when_no_hook_saw_the_command_begin() {
+        let mut world = at_work();
+        let calls = || fs::read_dir(paths::home().join("calls")).into_iter().flatten().count();
+        add_tree(&world, "its");
+        let said = world.hook("post-tool", adds("t1", "its")).stdout;
+        assert!(taken().is_empty() && said.contains("cannot tell"), "{said}");
+        // Most commands make nothing whose age is asked for.
+        for command in ["ls", "git worktree list", "docker compose ps"] {
+            world.hook("pre-tool", json!({"tool_name": "Bash", "tool_use_id": command, "tool_input": {"command": command}}));
+        }
+        assert_eq!(calls(), 0);
+        // A tool that does not number its calls sends the same one again when it has returned.
+        let mut call = adds("", "other");
+        call.as_object_mut().unwrap().remove("tool_use_id");
+        world.hook("pre-tool", call.clone());
+        add_tree(&world, "other");
+        world.hook("post-tool", call);
+        assert_eq!((taken(), calls()), (util::strings(&["other"]), 0));
+        // Notes of a week ago go when one is written.
+        world.hook("pre-tool", adds("orphan", "unfinished"));
+        assert_eq!(calls(), 1);
+        let old = SystemTime::now() - Duration::from_secs(8 * 86_400);
+        let note = fs::read_dir(paths::home().join("calls")).unwrap().next().unwrap().unwrap().path();
+        fs::File::options().write(true).open(&note).unwrap().set_modified(old).unwrap();
+        world.hook("pre-tool", adds("t2", "more"));
+        assert!(!note.exists() && calls() == 1);
+    }
+
+    /// The second `up` of a project lists what the first one made, whoever ran it.
+    #[test]
+    fn a_container_a_person_made_again_before_the_command_began_is_not_the_sessions() {
+        use std::os::unix::fs::PermissionsExt;
+        let mut world = at_work();
+        // A `docker` with one compose project, whose containers and the times they were made are lines of a file.
+        let (docker, book) = (world.dir.path().join("docker"), world.dir.path().join("containers"));
+        let script = format!(
+            "#!/bin/sh\nif [ \"$1\" = inspect ]; then sed \"s|$| $PWD|\" '{0}'; else cut -d' ' -f1 '{0}'; fi\n",
+            book.display()
+        );
+        fs::write(&docker, script).unwrap();
+        fs::set_permissions(&docker, fs::Permissions::from_mode(0o755)).unwrap();
+        let [hers, its] = ["a", "b"].map(|id| id.repeat(64));
+        let mut containers = String::new();
+        let mut make = |id: &str| {
+            let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
+            containers += &format!("{id} {now}\n");
+            fs::write(&book, &containers).unwrap();
+            tick();
+        };
+        let up = json!({
+            "tool_name": "Bash",
+            "tool_use_id": "t1",
+            "tool_input": {"command": format!("{} compose up -d", docker.display())},
+            "tool_response": {"stdout": ""},
+        });
+        make(&hers);
+        world.hook("pre-tool", up.clone());
+        make(&its);
+        let said = world.hook("post-tool", up).stdout;
+        assert_eq!(taken(), [its], "{said}");
+        assert!(said.contains("whether the 1 other container(s)"), "{said}");
+    }
+
+    // --- running out of time (#518) ----------------------------------------------------------------
+
+    /// A hook invocation with nothing but its event and tool, for what a hook says when it is late.
+    fn bare(event: &str, agent: &str) -> Run {
+        Run {
+            event: event.to_string(),
+            agent: agent.to_string(),
+            payload: Value::Null,
+            cwd: String::new(),
+            session: String::new(),
+            project: None,
+            out: Vec::new(),
+            err: Vec::new(),
+            code: 0,
+            zcode: agent == "zcode",
+            human: String::new(),
+            zc: None,
+            late: false,
+            broken: false,
+            home: None,
+            began: None,
+        }
+    }
+
+    /// What a hook that ran out of time answers. `alone` is the thread that answers when the hook itself
+    /// could not.
+    fn late(event: &str, agent: &str, alone: bool) -> Outcome {
+        let mut run = bare(event, agent);
+        out_of_time_spent(
+            &mut run,
+            alone,
+            Some((Duration::from_secs(9), Duration::from_secs(15))),
+        );
+        finish(run)
+    }
+
+    fn recorded() -> Vec<String> {
+        journal::hook_errors()
+            .into_iter()
+            .filter_map(|record| record["error"].as_str().map(str::to_string))
+            .collect()
+    }
+
+    #[test]
+    fn a_gate_that_ran_out_of_time_refuses_and_says_that_it_did_not_check() {
+        let _home = Home::new("hooks-late-gate-");
+        for event in ["pre-tool", "permission-request"] {
+            let outcome = late(event, "claude", false);
+            assert_eq!(outcome.code, BLOCK, "{event}");
+            assert!(
+                outcome.stderr.contains("ran out of time"),
+                "{event}: {}",
+                outcome.stderr
+            );
+            assert!(
+                outcome.stderr.contains("Nothing was weighed"),
+                "{event}: {}",
+                outcome.stderr
+            );
+            assert!(outcome.stdout.is_empty(), "{event}: {}", outcome.stdout);
+        }
+        // The thread that answers when the hook itself could not refuses a stop too: nobody else would.
+        let stop = late("stop", "claude", true);
+        assert_eq!(stop.code, BLOCK, "{}", stop.stderr);
+        assert!(stop.stderr.contains("Do not stop here."), "{}", stop.stderr);
+        // Every refusal is on record, with the time it had and the time it used.
+        let errors = recorded();
+        assert_eq!(errors.len(), 3, "{errors:?}");
+        assert!(
+            errors.iter().all(|error| error.starts_with("HarnessTimeout:")
+                && error.contains("9.0s of the tool's 15.0s")),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn an_event_that_gates_nothing_passes_and_says_what_it_did_not_record() {
+        let _home = Home::new("hooks-late-plain-");
+        // `stop` is answered by the gate itself, with its limits, so the hook's own answer is only a note.
+        for event in [
+            "session-start",
+            "prompt",
+            "post-tool",
+            "post-tool-failure",
+            "pre-compact",
+            "session-end",
+            "post-model",
+            "stop",
+        ] {
+            let outcome = late(event, "claude", false);
+            assert_eq!(outcome.code, 0, "{event}: {}", outcome.stderr);
+            assert!(outcome.stderr.is_empty(), "{event}: {}", outcome.stderr);
+            assert!(
+                outcome.stdout.contains("ran out of time")
+                    && outcome.stdout.contains("was not recorded"),
+                "{event}: {}",
+                outcome.stdout
+            );
+        }
+    }
+
+    #[test]
+    fn a_prompt_bound_to_a_round_is_not_dispatched_when_it_runs_out_of_time() {
+        let mut home = Home::new("hooks-late-round-");
+        home.set_more("HARNESS_ROUND", "r1");
+        let bound = late("prompt", "claude", false);
+        assert_eq!(bound.code, BLOCK, "{}", bound.stderr);
+        assert!(bound.stderr.contains("Not dispatched:"), "{}", bound.stderr);
+        // Without a round there is no gate on a prompt: it passes, and says what it did not add.
+        home.set_more("HARNESS_ROUND", "");
+        let free = late("prompt", "claude", false);
+        assert_eq!(free.code, 0, "{}", free.stderr);
+        assert!(free.stdout.contains("ran out of time"), "{}", free.stdout);
+    }
+
+    #[test]
+    fn zcode_is_told_in_its_own_dialect() {
+        let _home = Home::new("hooks-late-zcode-");
+        let tool = late("pre-tool", "zcode", false);
+        assert_eq!(tool.code, 0, "{}", tool.stderr);
+        let told: Value = serde_json::from_str(tool.stdout.trim()).expect("one JSON object");
+        assert_eq!(told["hookSpecificOutput"]["hookEventName"], "PreToolUse");
+        assert_eq!(told["hookSpecificOutput"]["permissionDecision"], "deny");
+        assert!(
+            told["hookSpecificOutput"]["permissionDecisionReason"]
+                .as_str()
+                .is_some_and(|reason| reason.contains("ran out of time")),
+            "{told}"
+        );
+        let stop = late("stop", "zcode", true);
+        let told: Value = serde_json::from_str(stop.stdout.trim()).expect("one JSON object");
+        assert_eq!(told["decision"], "block");
+        assert!(
+            told["reason"].as_str().is_some_and(|reason| reason.contains("ran out of time")),
+            "{told}"
+        );
+    }
+
+    #[test]
+    fn a_refusal_made_on_everything_the_hook_read_stands_when_the_time_runs_out_after_it() {
+        let _home = Home::new("hooks-late-verdict-");
+        let mut run = bare("pre-tool", "claude");
+        run.refuse("[harness] Not run: this cannot be undone");
+        out_of_time_spent(&mut run, false, Some((Duration::from_secs(9), Duration::from_secs(15))));
+        let outcome = finish(run);
+        assert_eq!(outcome.code, BLOCK);
+        assert!(outcome.stderr.contains("this cannot be undone"), "{}", outcome.stderr);
+        // What it did not read is said too.
+        assert!(
+            outcome.stderr.contains("ran out of time as well")
+                && outcome.stderr.contains("was not checked"),
+            "{}",
+            outcome.stderr
+        );
+        // It is on record all the same.
+        assert!(recorded().iter().any(|error| error.starts_with("HarnessTimeout:")));
+    }
+
+    #[test]
+    fn what_a_hook_said_while_it_was_breaking_is_not_kept_when_the_time_ran_out() {
+        let _home = Home::new("hooks-late-broken-");
+        let mut run = bare("pre-tool", "claude");
+        when_broken(&mut run, "another harness process holds auth.json.lock");
+        // `when_broken` found nothing to refuse on the built-in wires, and said nothing.
+        assert_eq!(run.code, 0);
+        out_of_time_spent(&mut run, false, Some((Duration::from_secs(9), Duration::from_secs(15))));
+        let outcome = finish(run);
+        assert_eq!(outcome.code, BLOCK, "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("ran out of time"), "{}", outcome.stderr);
+    }
+
+    #[test]
+    fn a_stop_check_that_ran_out_of_time_is_refused_with_the_limits_a_broken_one_has() {
+        let world = world();
+        let mut run = bare("stop", "claude");
+        run.cwd = world.repo().to_string_lossy().into_owned();
+        run.session = "S1".to_string();
+        run.project = Some(project_at(&run.cwd));
+        assert!(is_adopted(&run));
+        when_broken(&mut run, OUT_OF_TIME_ERROR);
+        assert_eq!(run.code, BLOCK, "{:?}", run.err);
+        let said = run.err.join(" ");
+        assert!(said.contains("ran out of time"), "{said}");
+        assert!(!said.contains("restore it"), "{said}");
+    }
+
+    #[test]
+    fn a_tool_call_weighed_against_a_git_that_never_answers_is_refused_not_waved_on() {
+        let mut world = world();
+        // A git that never answers, first on PATH: what a busy machine does to every question.
+        let bin = world.dir.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let shim = bin.join("git");
+        fs::write(&shim, "#!/bin/sh\nsleep 60\n").unwrap();
+        let (code, _, trouble) = util::capture(
+            &util::strings(&["chmod", "+x", &shim.to_string_lossy()]),
+            &bin,
+            util::GIT_TIMEOUT,
+            &[],
+        );
+        assert_eq!(code, 0, "{trouble}");
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        world.home.set_more("PATH", &path);
+        // The tool gives PreToolUse 15 seconds; this one is given one to keep the test short.
+        let _clock = crate::deadline::start(Duration::from_secs(1));
+        let outcome = world.hook(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push origin main"}}),
+        );
+        assert_eq!(outcome.code, BLOCK, "{}", outcome.stderr);
+        assert!(outcome.stderr.contains("ran out of time"), "{}", outcome.stderr);
+        assert!(outcome.stdout.is_empty(), "{}", outcome.stdout);
+        assert!(
+            recorded().iter().any(|error| error.starts_with("HarnessTimeout:")),
+            "{:?}",
+            recorded()
+        );
+    }
+
+    #[test]
+    fn a_hook_on_a_pinned_clock_is_not_cut_off_by_a_made_up_host_timeout() {
+        // On a clock `HARNESS_NOW` pins no time passes: a limit there ends only what hangs, as
+        // `util::patience` says of every wait. A replay's hook must not be cut off at the table's 15 s.
+        let mut home = Home::new("hooks-pinned-");
+        home.set_more("HARNESS_NOW", "2026-12-18T10:00:00Z");
+        assert_eq!(host_timeout("claude", "pre-tool"), util::HANGS);
+        for invalid in ["1e100", "1e19", "1e-100", "-1", "NaN"] {
+            home.set_more("HARNESS_HOOK_TIMEOUT", invalid);
+            assert_eq!(host_timeout("claude", "pre-tool"), util::HANGS);
+        }
+        // With `HARNESS_HOOK_TIMEOUT` named, the number is taken as it is said.
+        home.set_more("HARNESS_HOOK_TIMEOUT", "15");
+        assert_eq!(host_timeout("claude", "pre-tool"), Duration::from_secs(15));
+        // In a real session (no pinned clock) it is what the tool gives the hook: the table's number.
+        home.set_more("HARNESS_NOW", "");
+        home.set_more("HARNESS_HOOK_TIMEOUT", "");
+        assert_eq!(host_timeout("claude", "pre-tool"), Duration::from_secs(15));
+        assert_eq!(host_timeout("claude", "stop"), Duration::from_secs(120));
+        // `auto` is wired by the borrowed adapter with 30 s: not the smallest in the table (10 s).
+        assert_eq!(
+            host_timeout("claude", "auto"),
+            Duration::from_secs(crate::integrations::ADAPTER_HOOK_TIMEOUT_S)
+        );
     }
 }
 

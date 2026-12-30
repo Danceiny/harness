@@ -55,7 +55,7 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
 
 | When | What happens | Proof required |
 |---|---|---|
-| After a command | Background processes, containers and worktrees are registered for the task in hand | The process carries this session's id, `docker run -d` printed the container id, compose lists the container in the command's directory and it was made after the human last spoke in the session, or this session made the worktree |
+| After a command | Background processes, containers and worktrees are registered for the task in hand | The process carries this session's id, `docker run -d` printed the container id, compose lists the container in the command's directory and it was made while the command ran, or the worktree was |
 | The session ends | What the hooks registered is given back in the background | The lease names this session |
 | A crash | The next hook of any session does it | The agent's process is gone |
 | Expiry or a closed task | Leases made by hand are given back as well, except paths and those with a cleanup command | The lease itself |

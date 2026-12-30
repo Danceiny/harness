@@ -496,10 +496,12 @@ Use `harness resource archive --restore` to preview reversal, including today, a
 `harness resource archive --restore --apply` to restore before downgrading or using a
 plain-file reader. Allow enough free space for both forms during each conversion.
 
-Eligible new session snapshots use verified gzip by default when it saves space. Set HARNESS_ARCHIVE_TRANSCRIPTS=0 for plain snapshots.
-HARNESS_MIGRATE_TRANSCRIPTS=1 separately allows a session-end hook to migrate at most one
-older snapshot, considering up to 8 MiB of candidate content, minimum 1 KiB per file.
-Leave HARNESS_MIGRATE_TRANSCRIPTS unset to avoid changing existing snapshots. Use the explicit batch for larger records.
+New session snapshots use gzip by default when compression saves space and the restored
+bytes match the original. Set HARNESS_ARCHIVE_TRANSCRIPTS=0 to keep new snapshots plain.
+Automatic migration of older snapshots requires HARNESS_MIGRATE_TRANSCRIPTS=1.
+With that setting, each session-end hook can migrate at most one older snapshot.
+It considers up to 8 MiB of candidate content, minimum 1 KiB per file.
+Use the explicit batch for larger records.
 The snapshot must be independent. A hard link to a tool's live file is skipped during
 migration while another name exists. External consumers must follow the kept path or
 read gzip directly. These options do not enable build cleanup.

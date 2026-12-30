@@ -492,6 +492,23 @@ branch to stay current is not held to the upstream files it took in. Without `wh
 task. A task made in one checkout and worked on in another is measured there after `harness task move --here`
 (→ [concepts](concepts.md#task)).
 
+A merge does not change that. Once the default branch holds all that the checkout stands on, a task answers for what
+its commits had over the default branch just before the merge, for each of its pull requests, and not for what others
+merged meanwhile. Of a branch that was squashed into the default branch, or rebased there, every file counts that both
+its own commits and the new ones on the default branch changed. Work that was given up or amended away before the
+merge does not come back, unless others changed the same file.
+
+Which commits are the task's is read from git's log of the checkout (`git reflog`) and from the runs recorded for the
+task. They are the ones made here, the ones a branch here was moved on to before the default branch had them, and the
+ones harness ran something on. Where that does not settle it, everything since the task began counts: when it worked
+on the default branch itself, when nothing is known of its work, and when the log has a gap, begins later than the
+task, or may have lost lines because the task is older than thirty days. While the checkout stands on commits that the
+default branch does not hold, its branch alone counts, and not what an earlier one brought in.
+
+For a task in one repository, `reviewed` skips review when a complete checkout log and recorded runs show
+only fast-forwards from the remote default branch and the working tree is clean. The skip explains why there
+is nothing to attest. Other gates still apply. A local commit, even one already pushed, keeps the usual checks.
+
 `[tools]` is how a team gets one discoverable entry point for its operations — deploys, migrations, log
 queries, test accounts — instead of a wiki page of shell snippets. Every run is recorded as evidence, and
 operations that cannot be undone go through authorization like anything else.
@@ -778,6 +795,7 @@ command comes out of an agent's shell.
 |---|---|
 | `HARNESS_HOME` | The engineer home (default `~/.harness`). A different home is a different engineer. Hooks name no home: they inherit this from the environment the agent tool was started from, so a second engineer under the same OS user sets it there. When it is not set there, a session working in its own temporary home points the stop gate at that home (→ [the stop gate and a session's own home](#the-stop-gate-and-a-sessions-own-home)) |
 | `HARNESS_HOOKS=off` | Silence every hook (the kill switch) |
+| `HARNESS_HOOK_TIMEOUT` | The seconds a hook may take, as the tool's own file says it (harness wrote that number there). It is the budget a hook answers in: a gate that runs out of it refuses, and any other event passes and says what it did not record. Set it where a hook was wired by hand, or where the file was edited afterwards. A test that starts `harness hook` directly, with no tool cutting it off, sets it beside `HARNESS_PATIENCE` |
 | `HARNESS_UPDATE=off` | No automatic [updates](updates.md) |
 | `HARNESS_PROJECT` | Treat this directory as the project, instead of discovering it from the working directory |
 | `HARNESS_HUMAN_CHANNEL` | Set by a chat bridge that relays the human's decisions; counts only when the name is listed in `[auth] channels` |
@@ -853,6 +871,8 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
   inbox/<project>.jsonl
   journal/<month>.jsonl
   leases.json
+  calls/<digest>                  when a `git worktree add` or a `docker compose up -d` began: the time of the
+                                  file; one older than a week goes when the next is written
   projects.json                   the project registry (schema harness.projects/v1, mode 600): one entry
                                   per registered project — id, name, roots (absolute paths), last_seen;
                                   written under a lock by `harness init` and `harness project add`

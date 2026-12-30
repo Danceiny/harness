@@ -7,12 +7,42 @@
 ## [Unreleased]
 - **`dod check --no-run` 不再为未初始化的子模块重扫父仓库（Refs [#746](https://github.com/Danceiny/harness/issues/746)）。** <!-- cli fix dod-check-submodule-slow -->
   状态字符为 `-` 的未初始化子模块（其目录里没有自己的仓库）不再在该目录里被问 `git status` 和内容 id——在那里跑 git 会解析到父仓库并扫描整棵树，每个未初始化子模块各扫一遍；改为只把路径、固定的提交和一个 `uninitialised` 记号折进缓存键，已初始化的脏子模块仍会改变键并强制未命中。旧 `task.json` 里指向已不再是独立仓库的 baseline 路径按未改动报告，不再经由父仓库测量；harness 启动的每次 git 都带 `-c submodule.recurse=false`，所以用户的 `submodule.recurse=true` 既不改变结果也不放大开销。子模块清单每次判定只读一次。在一个 19 个子模块全部未初始化的受控副本上，对一个每个子模块各有一条旧 baseline 的任务运行一次 `dod check --no-run`，从 272 次 harness 启动的 git（16 个未初始化子模块目录各 16 次）降到 18 次，全部在根仓库。
+- PR 对比按场景展示行为变化。实测可将单位直接写进数值（如 120s 和 45s）。两张表都有时，行为表在前。
+- **ChatGPT 插件与 MCP 服务器现在显示与 CLI 一致的版本号。** 中英文安装指南都指向最新发布版。
+- **RSI 构建复用测试在同一隔离环境中执行预编译和复验（#439）。** 宿主的编译参数和个人配置不会再让测试误判为重复构建。
+- **`harness rsi reverify` 复用仓库已有的构建，不再对 base 树冷编译一次（Refs [#439](https://github.com/Danceiny/harness/issues/439)）。**
+  两个 RSI-012 pilot 把仓库的 `target/` 复制进临时目录，再用 `harness rsi reverify --target-dir` 指向这份副本；
+  但每个臂仍然从零编译 `harness`：`build_arm` 会 touch 导出树的每个文件（base 臂也不例外），cargo 因此永远
+  不会复用副本里已有的构建；`copy_build_directory` 又把 harness crate 自身的库和二进制指纹过滤掉了（还有
+  cargo 新构建布局下 harness-bridge 的单元）。现在 base 臂会按 cargo 记录的输入（`debug/harness.d` 与各单元
+  的 `out/*.d`）对齐 target 目录里的构建，把内容相同的输入时间压到 target 输出之前，所以即便检出切换过分支导致
+  mtime 变新也能复用；如果 crate 从 `rust/` 之外 include 的文件（`CHANGELOG.md`、`install.sh` 等）有变化，
+  就不再对齐并重置 harness 指纹强制重编；候选臂仍按 base 臂的文件时间构建。复制时会保留 harness 的库、二进制、
+  build-script 单元以及 `harness-bridge` 的库（新旧两种 cargo target 布局都处理），并照旧先拿 cargo 的锁。
+  没有削弱任何检查：两个臂都仍要构建出真实二进制并比较其 sha256。新增的两个回归测试把一个预先构建好的复制
+  target 交给 reverify，断言 base 的 sha256 被复用、而改动被 include 的外部文件仍会触发重编。
+- **超时的 hook 自己作答，完不成的闸门会拒绝。**
+  工具把迟到的 hook 当作没有作答的 hook——Claude Code 会说那个 hook「没有及时回答，所以这次动作没有被
+  检查」，然后照常执行动作。现在 harness 有自己的钟：预算是 harness 写进工具自己文件里的那个超时，对程序
+  或锁的等待都在它那里被切断，答案到期时仍在干活的 hook 由第二个线程替它作答。闸门拒绝它没能权衡的操作
+  （「没有权衡任何东西：没有绊线、没有授权、没有批准」），不设闸门的事件放行并说明什么没有记下，
+  每次超时都写进日志，`harness doctor` 会显示。`harness hook auto`（借用适配器给它写的是 30 秒）在
+  这 30 秒内作答；`HARNESS_NOW` 钉住的时钟是回放，那里 hook 只结束真正挂起的等待。
+  （[#518](https://github.com/Danceiny/harness/issues/518)）
+- **分支合并之后，任务只对自己的改动负责，不再算上别人在这期间合入的改动。** <!-- cli fix own-change-after-merge -->
+  工作进了默认分支以后，任务开始以来合入的一切都像是它自己的改动，由此要求的检查、评审和演练也都算到它头上。
+  有个任务只改了 5 个文件，合并两分钟后就要对 291 个文件负责。现在它只对自己的提交在合并前那一刻比默认分支多出来的
+  内容负责，每个合并请求都算，压缩合入的也算。哪些提交是它自己的，由这个检出的 git 日志和任务名下记录的运行说明；
+  说明不了时，仍和以前一样，从任务开始以来的所有改动都算。
+  若能确认工作区干净、仅快进同步过远端默认分支，`reviewed` 会跳过评审并说明原因（#407）。
 - **多个仓库的待批请求可以当作一份编号清单来答复。** <!-- cli feature numbered-approval-list -->
   可信宿主用 `harness auth codex-list` 读出所有仓库的待决请求：每项有编号、仓库、请求编号、保存的动作和自己的绑定值，
   以及当前可用的确认入口和关闭入口的原因。人选择的选项只由宿主用 `harness auth codex-reply-list` 提交；Agent 会话不能运行。
   按清单编号回读会分别显示每项的状态（`pending`、`approved`、`used`、`expired`）、下一步，以及工具回报后的原动作结果。
   动作已变、已过期或已答复的选项会被拒绝，过期、重排或重复的清单不会误批任何一项；聊天里没有清单编号的纯编号回复不绑定任何请求
   （→ [跨仓库的编号清单](docs/authorization.zh-CN.md#跨仓库的编号清单561)）。
+- **无法确认工作进程身份时保留并行任务的执行位置。** <!-- cli fix lane-unknown-worker -->
+  进程启动时间缺失或无法读取时，任务列表会说明原因。此时停止操作会保留原记录，直到能核实进程身份或确认进程已退出。
 - **显示并安全回收孤立的 MCP stdio 实例（Refs [#637](https://github.com/Danceiny/harness/issues/637)）。**
   `harness resource mcp [--service <name>] [--json]` 跨进程列出每个存活的 MCP stdio 实例及其 RSS/CPU、父进程、归属
   （`harness` 或 `external`）、判断依据和脱敏后的参数；冗余实例组会说明来源和处理办法。合法的并行会话以及活跃、
@@ -68,6 +98,17 @@
 
 - **两次只在脚本内层 argv 上不同的运行，不再被当成同一次检查一红一绿。** <!-- evidence inner-argv-458 -->
   `harness prove -- sh scratch/red-then-green.sh` 只记下外层命令、提交和干净工作树，脚本里面跑了什么一个字没有——于是带 `cargo test -q`（会压掉按名称引用所需的逐测试行）的一次和不带的一次看起来一模一样，`harness upkeep` 把它们报成同一次检查在同一提交上时过时不过。记录现在带 `argv`：其 shell 行、make 目标、package 脚本或脚本所运行每条命令的完整词列表，脚本不论在仓库内还是仓库外都会读。`harness evidence show` 以 `argv:` / `argv[n]:` 行打印，`--json` 也带该字段；`upkeep` 会比较它，只在这里不同的两次运行因此可区分。普通单条命令不写 `argv` 键，更早的记录照旧可读。若按名称引用找不到，且某次通过的运行内层 argv 带 `-q` / `--quiet` / `--silent`，拒绝消息会指出该标志可能压掉逐测试行——但仍拒绝该引用，检查不放宽。(#458)
+- **租约和作业记录完整的任务编号。** <!-- cli fix resource-task-id -->
+  `harness lease add --task` 和 `harness resource run --task` 在登记租约或启动作业前先解析缩写。找不到任务或匹配多个任务时拒绝操作。
+  这样，完成检查能看到未归还的租约，同一任务的作业也会计入同一份预算。
+- **测试失败后也清理该组的临时文件。** <!-- test gate-part-scratch -->
+  每组测试在本轮运行目录下拥有独立的临时目录，清理时不触碰其他运行的文件。
+
+- **回答问题时可以引用历史合并记录。** 未关联任务的问答中，单独引用带 GitHub 链接的 PR 合并状态无需另建交付任务。声称自己执行了合并时仍须提供证据。
+
+- **同一检出里的任务按所属会话检查消息和审批。** 建任务时已有的未跟踪文件保持原样时不再单独触发构建。编辑或暂存这些文件后恢复检查。
+
+- **查看审批列表或主动打开简报时核对 GitHub 合并状态。** 外部已合并的请求退出待批列表，保留核对记录，不记为人工授权。查询失败时仍待批。
 
 ## [0.2.20] - 2026-12-30
 - **用 `harness doctor --features` 核对功能开关（Refs #692）。**
@@ -130,13 +171,19 @@
   它自己的行、挂在这些行下面的块，别的都不算。只认 harness 已知的那几种提示：Orca 也用同样的标记说明消息来自队友，这一行和任何未列出的行都会让答复被拒。块比它引用的文字里最长的一串 `>` 更宽，所以被引用的文字关不掉自己的块，也写不出块外的答复。
   答复仍须独占最后一行、前面有一个空行，负责人自己多敲一个字仍然不算。Orca 自己的行会被读成「团队规则」（「Check it there before acting, and read a PR's state and checks」），
   于是答复生效之后归档被卡住、告诉席位的那句提示也丢了；现在 hook 读出的答复按它本来的决定归档，也不再叫席位去找什么团队规则。当天会话记录里的原样消息是一条用例，塞进块里各个位置的伪造答复是另一条。
+- **从 Claude 桌面应用里派出去的 worker，不再被当成你会话的一部分。** <!-- cli fix worker-apart-from-session -->
+  `harness delegate` 和 `harness drive` 原先把应用给当前会话设的变量全部交给 `claude`：会话 ID、收件箱令牌、你的账号、应用自己的开关。`claude` 因此以为自己在应用里，不理会你设置里的服务地址，把你的令牌发到了应用的地址，结果被拒绝。现在这些变量都不再传，你自己设的照样传（→ [委派](docs/concepts.zh-CN.md#模型分层委派与驱动)）。通道原先只去掉其中四个，现在和 `harness session distill` 都用同一份名单。会话的 `CLAUDE_CODE_EFFORT_LEVEL` 也不再决定 worker 想得多深。
+
+- **harness 不再往你自己的 `CLAUDE_ENV_FILE` 脚本里写东西。** <!-- cli fix env-file-is-yours -->
+  Claude Code 用这个名字给 harness 的 hook 一个会话自己的文件，用来写 `export HARNESS_SESSION=…`。在 Codex 等工具里，它是你自己导出的脚本，而 harness 每次开会话都往里追加这一行。现在只写会话自己的文件。脚本里留下的这些行可以删掉：它们记的会话都已经结束了。
+
 - **从过去的会话里提炼出值得记住的。** `harness session distill` 让 scribe 角色的模型读会话摘录，提出教训和记忆；留不留由你用 `harness session keep` 决定。发出去的是你说的话和每轮的结论，从不发原文，看起来像机密的先去掉，并且只在你同意之后发，同意只对那一份文本有效。每条提议必须引用会话原话，否则丢弃。`harness session show <id> --digest` 显示将要发出的内容（→ [过去的会话](docs/sessions.zh-CN.md#提炼出值得记住的)）。
 
 - **过去的会话可以转成任务。** `harness task new "<标题>" --from-session <id>` 用旧会话里没做完的事建任务：交接写明来自哪个会话；没写 `--goal` 时，目标取会话的第一句需求，并去掉看起来像机密的内容。`harness session show` 会给出这条命令，会话属于别的仓库时连 `-C` 一起写好（→ [过去的会话](docs/sessions.zh-CN.md#转成任务)）。
 
 - **装 harness 之前做过的事，也归到 harness 名下。** `harness session import` 找出本机十个 Agent 工具留下的会话（Claude Code、Codex、Qoder、Trae CLI、WorkBuddy、Cursor、dsh、ZCode、Grok Build、Hermes），归到各自的仓库，并链接原文，工具删掉它那份之后仍然在。`harness session list` 查找，`harness session show` 给出接着做的办法，`harness session forget` 删掉。安装脚本会数出有多少并给出命令：不会自动收进来，内容也不会发往任何地方。`harness gc` 现在让会话记录和原文留得一样久，以前 30 天就删；`harness gc --all` 覆盖所有项目。它报告的回收空间不再计入别处还有链接的文件，例如工具还没删掉的原文（→ [过去的会话](docs/sessions.zh-CN.md)）。
 
-- **接着做一个旧会话时，不再把之前就在的工作树和容器算作它的。** 执行 `git worktree add` 或 `docker compose up -d` 之后，harness 会登记这条命令新建的东西，并在会话结束时删除。以前只要晚于会话开始就算这个会话新建的，于是隔了几周再接着做的会话，再执行一次这样的命令，就会把别人在这期间建好的工作树或容器登记到自己名下。现在只有在你最近一条消息之后新建的才算（→ [租约与回收](docs/concepts.zh-CN.md#租约与回收)）。
+- **会话不再把你自己建的工作树和容器算作它的。** 执行 `git worktree add` 或 `docker compose up -d` 之后，harness 会登记这条命令新建的东西，并在会话结束时删除。以前只要晚于会话开始就算这个会话新建的：你自己建的工作树和容器，会话的命令发现它已经在那里，也会登记下来，随会话一起删除；隔了几周再接着做的会话，还会把别人在这期间建好的登记到自己名下。现在只有在命令运行期间新建的才算；git 说没有建成时，那个位置上的工作树不算（→ [租约与回收](docs/concepts.zh-CN.md#租约与回收)）。
 
 - **team 测试里有五处等待,放弃时现在会说出自己最后看到了什么。** <!-- test team-waits-say-what-they-saw -->
   `rust/tests/team.rs` 有三个测试在同一个辅助函数上超时:`a_named_service_is_reached_by_named_members_only`
@@ -237,6 +284,11 @@
   排在这台机器后来所有任务的前面。运行中检查的声明也一样，最长到它的超时为止。系统说不出进程启动时间时，仍然只看号码。
   harness 被杀掉以后还在跑的门禁照旧占着自己的槽位；新的是，它再启动的 harness 也算在这个槽位里，以前会去等自己的
   门禁占着的那个槽位，或者多占一个。
+
+- **工作树里有新文件就会保留，哪怕 git 设置成不显示新文件。** 用户的 git 配置里有 `status.showUntrackedFiles = no` 时，
+  `git status` 会把含有未 `git add` 的文件的工作树说成干净的。于是会话结束、`harness gc` 和 `harness lease release`
+  会把工作树连同文件一起删掉，`git worktree remove` 也不阻拦。现在不管 git 设置成显示什么，新文件都会让工作树留下。
+  归还时也会重新说明有多少被忽略的路径随工作树一起删除，这个设置原来会让这句话消失。
 
 - **在串行锁之外建起来的测试仓库，现在会自己说出来。** 今天那四个「单独跑快而稳、挤在一起就红」的
   用例里有三个是同一个形状：持锁的一侧改了进程级的东西——首先是 `PATH`——而不取锁的一侧去读它。

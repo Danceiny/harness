@@ -75,6 +75,7 @@ impl World {
             .current_dir(self.dir.join("repo"))
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .env("PATH", format!("{}/bin:{}", self.dir.display(), std::env::var("PATH").unwrap()))
             .env("HOME", &self.dir)
             .env("HARNESS_HOME", self.dir.join("home"))

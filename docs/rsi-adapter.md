@@ -196,7 +196,10 @@ a hidden seed that holds, or a check that exits 0.
 **Measurement.** For each point in the active fold, the base binary (built from `source.base_sha`)
 and the candidate binary (built from the candidate worktree) run `repeats` times, paired. Git writes
 both trees out (`git read-tree`; no `.git`, no later commits), and they are built with `cargo build
---locked --bin harness`. Quality is the number of points held per arm; `mean_delta` is the mean paired difference.
+--locked --bin harness`. When `--target-dir` is a copy of a repository's own build directory (as the
+RSI-012 pilots do), the base arm reuses the build the copy already holds when every input cargo
+recorded (`debug/harness.d`) is byte-identical to the exported tree; a differing input forces a
+rebuild, and the candidate arm is always built against the base arm's file times. Quality is the number of points held per arm; `mean_delta` is the mean paired difference.
 Noise is the spread of the per-repeat deltas, the standard error, and the count of points that
 flipped between repeats on one arm. Extra cost is the mean and total grader seconds per arm, the
 build seconds of both arms, and the grader invocation count. Every hidden-seed and check run is

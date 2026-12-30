@@ -244,15 +244,18 @@ pub fn somebody_else(task: &Task, project: &Project, evidence: &str, human: bool
     } else if let Some(quoted) = crate::claims::human_word(evidence, task, project)? {
         format!("the human, {quoted}")
     } else {
-        let session = tasks::current_session();
-        if session.is_empty() || task.session.is_empty() {
+        let session = tasks::task_session();
+        if task.session.is_empty() {
+            bail!("unknown author session: the original author must run `harness task focus {}` from their identified session before review", task.id);
+        }
+        if session.is_empty() {
             bail!(
-                "which session did the work and which one looks is not known here (`HARNESS_SESSION`, set by harness's \
-                 session hook: `harness integrate`), so this cannot count as somebody else. The human can say yes: name \
+                "unknown reviewer session: use a separate Codex thread or `HARNESS_SESSION` from the \
+                 session hook (`harness integrate`). The human can say yes: name \
                  the message (M-…)"
             );
         }
-        if session == task.session {
+        if session.eq_ignore_ascii_case(&task.session) {
             bail!(
                 "the session that did the work cannot also be the one that looks. Another agent session can, or the \
                  human: name the message in which they said yes (M-…)"
@@ -691,6 +694,34 @@ mod tests {
         assert!(lines(&root, &task).is_empty(), "the product's own assertion is not a test");
         write(&root, "src/a.rs", &before.replace("#[test]", "#[test]\n    #[ignore]"));
         assert_eq!(lines(&root, &task).len(), 1);
+    }
+
+    #[test]
+    fn codex_review_uses_the_thread_and_rejects_unknown_or_same_authors() {
+        let (mut home, root, mut task) = world("codex-review-", "true", &[("a.rs", "fn f() {}")]);
+        let project = Project::new(&root);
+        let author = "12345678-1234-7123-8123-123456789abc";
+        let reader = "12345678-1234-7123-8123-123456789def";
+        home.set_more("CODEX_SESSION_ID", author);
+        home.set_more("CODEX_THREAD_ID", author);
+        assert_eq!(tasks::task_session(), "worker");
+        home.set_more("HARNESS_SESSION", "");
+        task.session.clear();
+        let read = |task: &Task| somebody_else(task, &project, "read diff", false);
+        assert!(read(&task).is_err());
+        tasks::focus_in(&root, &mut task, "").unwrap();
+        assert_eq!(task.session, author);
+        assert!(read(&task).is_err());
+        home.set_more("HARNESS_SESSION", &author.to_ascii_uppercase());
+        assert!(read(&task).is_err());
+        home.set_more("HARNESS_SESSION", "");
+        for unknown in ["", "bad/id", "00000000-0000-0000-0000-000000000000"] {
+            home.set_more("CODEX_THREAD_ID", unknown);
+            assert!(read(&task).is_err());
+        }
+        home.set_more("CODEX_THREAD_ID", reader);
+        assert_eq!(read(&task).unwrap(), format!("session {reader}"));
+        assert!(tasks::current_session().is_empty());
     }
 
     #[test]

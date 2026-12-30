@@ -7,7 +7,14 @@ fn distribution_matches_the_binary() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let read = |file: &str| fs::read_to_string(root.join(file)).unwrap();
     let version = env!("CARGO_PKG_VERSION");
-    for file in ["orca-plugin.json", ".claude-plugin/plugin.json"] {
+    let bridge: toml::Value =
+        toml::from_str(&read("rust/crates/harness-bridge/Cargo.toml")).unwrap();
+    assert_eq!(bridge["package"]["version"].as_str(), Some(version));
+    for file in [
+        "orca-plugin.json",
+        ".claude-plugin/plugin.json",
+        "integrations/chatgpt/plugin.json",
+    ] {
         let manifest: serde_json::Value = serde_json::from_str(&read(file)).unwrap();
         assert_eq!(manifest["version"], version, "{file}");
     }

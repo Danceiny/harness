@@ -28,14 +28,36 @@ fn is_human() -> bool {
     !crate::commands::is_agent() && crate::auth::human_channel() == "tty"
 }
 
-fn confirm(question: &str) -> Result<()> {
-    say(&format!("{question} [y/N]"));
+fn confirmed(answer: &str, default_yes: bool) -> bool {
+    match answer.trim().to_ascii_lowercase().as_str() {
+        "" => default_yes && answer.ends_with('\n'),
+        "y" | "yes" => true,
+        _ => false,
+    }
+}
+
+fn confirm(question: &str, default_yes: bool) -> Result<()> {
+    let choices = if default_yes { "[Y/n]" } else { "[y/N]" };
+    say(&format!("{question} {choices}"));
     let mut answer = String::new();
     std::io::stdin().read_line(&mut answer)?;
-    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+    if !confirmed(&answer, default_yes) {
         bail!("Nothing was changed.");
     }
     Ok(())
+}
+
+#[test]
+fn team_setup_enter_confirms_but_eof_and_removal_do_not() {
+    assert!(confirmed("\n", true));
+    assert!(confirmed("\r\n", true));
+    assert!(!confirmed("\n", false));
+    for default in [true, false] {
+        for answer in ["", "n\n", "no\n", "oops\n"] {
+            assert!(!confirmed(answer, default));
+        }
+        assert!(confirmed("Y\n", default));
+    }
 }
 
 fn switch(args: &Args) -> Result<bool> {
@@ -111,7 +133,7 @@ fn cmd_team_server(args: &Args) -> Result<i32> {
             "This downloads EasyTier {} from {} and runs it with the team's mailbox as a service. Go on?",
             overlay::VERSION,
             overlay::release_url()?
-        ))?;
+        ), true)?;
     }
     let made = (|| -> Result<()> {
         let hub = hub::create(&home, &address, direct, &followup)?;
@@ -244,7 +266,7 @@ fn cmd_team_join(args: &Args) -> Result<i32> {
         say(&format!("  Connects to {}.", invitation.overlay.endpoint));
     }
     say("  Starts a listener at login that only members of this team can reach.");
-    confirm("Go on?")?;
+    confirm("Join this team? Press Enter to continue.", true)?;
     let joined = (|| -> Result<()> {
         let chosen = match args.opt("port") {
             "" => 0,
@@ -349,7 +371,10 @@ fn cmd_team_leave(_: &Args) -> Result<i32> {
     humans_terminal("Leaving the team")?;
     let home = paths::home();
     if Hub::exists(&home) {
-        confirm("Remove this team server and what waits in its mailbox?")?;
+        confirm(
+            "Remove this team server and what waits in its mailbox?",
+            false,
+        )?;
         service::stop(&home, true);
         undo(&home);
         say("The team server is removed.");

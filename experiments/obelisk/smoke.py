@@ -60,3 +60,80 @@ with tempfile.TemporaryDirectory() as temp:
     ] or "Excluded sibling" in json.dumps(session):
         raise RuntimeError("unexpected USF readback")
     print("PASS: retained copy, single-session USF readback without source, mixed input rejected")
+
+    # A USF export alone never enables recall. Exercise the actual task CLI.
+    usf = home / "one.json"
+    usf.write_text(json.dumps({"session": session}))
+    env = dict(PATH=os.environ["PATH"], HOME=temp, HARNESS_HOME=str(home / ".harness"))
+    repo = home / "project"
+    other = home / "other"
+
+    def cli(*args, cwd=repo, fail=False, extra=None):
+        result = subprocess.run(["harness", *args], cwd=cwd, env={**env, **(extra or {})},
+                                text=True, capture_output=True, timeout=60)
+        if (result.returncode != 0) != fail:
+            raise RuntimeError(f"{args}: {result.returncode} {result.stderr} {result.stdout}")
+        return result.stdout
+
+    for folder in [repo, other]:
+        folder.mkdir()
+        run("git", "init", "-q", str(folder))
+        (folder / ".harness").mkdir()
+        (folder / ".harness/project.toml").write_text('[project]\nid = "same-name"\n')
+
+    recall = ("session", "recall")
+    preview = cli(*recall, "--usf", usf)
+    if "Synthetic needle" not in preview or "Synthetic reply" in preview:
+        raise RuntimeError("preview must show only the user excerpt")
+    selection = preview.split()[1]
+    if cli(*recall).strip():
+        raise RuntimeError("preview caused a write")
+    grant = (*recall, "--usf", usf, "--allow", selection)
+    cli(*grant, cwd=other, fail=True)
+    cli(*grant, extra={"HARNESS_DELEGATED": "1"}, fail=True)
+    cli(*grant)
+    cli(*grant)
+    if cli(*recall).count(selection) != 1:
+        raise RuntimeError("duplicate selection")
+    usf.unlink()
+
+    def task(title, expected, cwd=repo):
+        output = cli("task", "new", title, "--goal", "Test local recall", "--no-focus",
+                     "--due", "1h", "--dod", "Check output", cwd=cwd)
+        if ("Synthetic needle" in output) != expected or (selection in output) != expected:
+            raise RuntimeError(f"wrong recall for {title}: {output}")
+
+    task("Needle investigation", True)
+    features = json.loads(cli("doctor", "--features"))
+    if not features["obelisk_task_recall"]:
+        raise RuntimeError("recall missing from feature status")
+    env["HARNESS_DISTILL"] = "off"
+    task("Needle paused", False)
+    del env["HARNESS_DISTILL"]
+    task("Needle in other repository", False, other)
+    task("Unrelated checkout", False)
+    if selection not in cli(*recall, "--search", "needle"):
+        raise RuntimeError("manual search did not find the excerpt")
+    index, = list((home / ".harness").glob("engineers/*/obelisk-recall/*.json"))
+    if index.stat().st_mode & 0o077:
+        raise RuntimeError("recall index is readable by others")
+    original = index.read_bytes()
+    if b"Synthetic reply" in original or b"Excluded sibling" in original:
+        raise RuntimeError("unexpected content retained")
+    index.write_text("invalid")
+    task("Needle corrupted", False)
+    index.write_bytes(original)
+    cli(*recall, "--drop", selection)
+    task("Needle after revocation", False)
+    print("PASS: preview, delegated refusal, scoped grant, automatic recall, corruption fallback and revocation")
+
+    # Discovery must not execute an optional tool supplied by the checkout.
+    tool = home / "layerfs"
+    marker = home / "invoked"
+    tool.write_text('#!/bin/sh\ntouch "$HOME/invoked"\n')
+    tool.chmod(0o700)
+    report = subprocess.run(["harness", "doctor"], cwd=repo, text=True, capture_output=True,
+                            env={**env, "PATH": str(home) + os.pathsep + env["PATH"]}, timeout=60)
+    if "LayerFS CLI found" not in report.stdout or marker.exists():
+        raise RuntimeError("LayerFS presence probe failed or executed a binary")
+    print("PASS: LayerFS detected without execution")

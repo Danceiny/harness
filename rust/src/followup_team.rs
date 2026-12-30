@@ -485,7 +485,10 @@ mod tests {
         };
         script(
             r#"test -z "$HARNESS_TEAM_PRINCIPAL" || exit 2
-cat >sent
+# Copy the entire JSON stream without starting another process in the lookup budget.
+while IFS= read -r line || test -n "$line"; do
+    printf '%s\n' "$line"
+done >sent
 echo '{"summary":"available"}'"#,
         );
         assert_eq!(handle(&dir, &call).unwrap()["summary"], "available");

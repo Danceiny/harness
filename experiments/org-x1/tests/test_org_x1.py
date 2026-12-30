@@ -63,15 +63,39 @@ class ExportTest(unittest.TestCase):
 
     def test_question_archive_is_excluded_as_one_opaque_directory(self):
         archive = self.home / "engineers/mira/distillation"
+        for name in ("obelisk-recall/private-scope.json", "gate-home/private-scope/private-message.json"):
+            path = archive.parent / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("private-material", encoding="utf-8")
         for name in ("keys/private-scope.json", "local/private-scope/records/private-message.box"):
             path = archive / name
             path.parent.mkdir(parents=True)
             path.write_text("private-material", encoding="utf-8")
         bundle = orgpack.export_bundle(self.home, self.out)
         paths = [row["path"] for row in bundle["manifest"]["excluded"]]
-        self.assertEqual(paths.count("engineers/mira/distillation/"), 1)
+        for folder in ("distillation", "obelisk-recall", "gate-home"):
+            self.assertEqual(paths.count(f"engineers/mira/{folder}/"), 1)
         for secret in ("private-scope", "private-message", "private-material"):
             self.assertNotIn(secret, self.out.read_text(encoding="utf-8"))
+
+    def test_gate_home_hides_session_paths_without_changing_approved_items(self):
+        before = orgpack.export_bundle(self.home, self.out)
+        pointers = self.home / "engineers/mira/gate-home/private-checkout"
+        pointers.mkdir(parents=True)
+        for session in ("private-session-a", "private-session-b"):
+            (pointers / (session + ".json")).write_text("private-machine-path", encoding="utf-8")
+        other = self.home / "docs/gate-home"
+        other.mkdir(parents=True)
+        (other / "note.md").write_text("unapproved", encoding="utf-8")
+        after = orgpack.export_bundle(self.home, self.out)
+        self.assertEqual(after["items"], before["items"])
+        rows = after["manifest"]["excluded"]
+        self.assertEqual(
+            [(r["path"], r["class"]) for r in rows if "gate-home" in r["path"]],
+            [("docs/gate-home/note.md", "outside-assets"), ("engineers/mira/gate-home/", "runtime")],
+        )
+        for marker in ("private-checkout", "private-session", "private-machine-path"):
+            self.assertNotIn(marker, self.out.read_text(encoding="utf-8"))
 
     def test_every_included_item_carries_a_matching_sha256(self):
         bundle = orgpack.export_bundle(self.home, self.out)

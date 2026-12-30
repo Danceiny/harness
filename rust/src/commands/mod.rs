@@ -40,6 +40,10 @@ use crate::bail;
 /// The command in whichever file serves it; `None` when no file does. The order is the order the
 /// files were ported in; a path is served by one file only.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
+    // Machine-wide, even with a broken project. Never recreate a gate pointer on exit.
+    if name == "uninstall" {
+        return work::dispatch(name, args);
+    }
     // What a command reads and writes, it finds by the name of the checkout.
     if let Err(error) = crate::projects::settled() {
         return Some(Err(error));

@@ -598,6 +598,19 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "uninstall",
+            "Remove this installation, user integrations and all engineers' data by default.",
+            false,
+            vec![
+                flag("keep_data", "retain engineer data and leased resources for reinstallation").with_long("keep-data"),
+                flag("projects", "also remove managed wiring in registered repositories"),
+                flag("dry_run", "preview without changing files or services").with_long("dry-run"),
+                flag("yes", "skip confirmation (never permits agent self-removal)"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "integrate",
             "Wire harness into the agent tools on this machine.",
             false,
@@ -1309,6 +1322,29 @@ fn specs() -> &'static Vec<CmdSpec> {
                 task_opt(),
             ],
             vec![text("item", "")],
+        );
+        entry(
+            &mut all,
+            "dod packet",
+            "Export the document and reader questions without the answer key. This does not grade a trial.",
+            false,
+            vec![required("plan", "private JSON plan"), required("file", "document for one reader")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "dod trial",
+            "Check a blind reader's predictions and replay their work sample. No sign-off.",
+            false,
+            vec![
+                required("plan", "private JSON plan"),
+                required("file", "current document"),
+                required("answers", "reader response JSON"),
+                required("controls", "private positive and negative work samples"),
+                required("verifier", "trusted executable script receiving a sample path"),
+                required("pin", "precommitted SHA256 hashes of plan:controls:verifier"),
+            ],
+            vec![],
         );
         entry(
             &mut all,
@@ -2078,6 +2114,19 @@ fn specs() -> &'static Vec<CmdSpec> {
             false,
             vec![flag("digest", "what a model would get of it: what you said and how each turn ended"), flag("json", "")],
             vec![text("session", "its id, or enough of the start of it")],
+        );
+        entry(
+            &mut all,
+            "session recall",
+            "Preview a local Obelisk USF export or list the excerpts allowed at task creation.",
+            false,
+            vec![
+                opt("usf", "one exported Codex session, preview only by default").with_value_name("FILE"),
+                opt("allow", "allow one preview ID in this repository with --usf").with_value_name("ID"),
+                opt("drop", "revoke one allowed excerpt").with_value_name("ID"),
+                opt("search", "search allowed excerpts locally").with_value_name("TEXT"),
+            ],
+            vec![],
         );
         entry(
             &mut all,
@@ -4151,6 +4200,7 @@ Start
   project      the engineer's projects: list · add · remove · use · current
   relation     discover dependencies, assess impact and coordinate with project peers
   init         adopt the repository you are in
+  uninstall    remove this installation and its data (--keep-data to retain)
   integrate    wire harness into the agent tools on this machine
   doctor       check that everything is set up and healthy
   whoami       who this engineer is

@@ -15,6 +15,7 @@ fn expected_delivery_requires_a_write_to_the_requested_target() {
         let mut child = Command::new(env!("CARGO_BIN_EXE_harness"))
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .env("PATH", "/usr/bin:/bin")
             .env("HOME", &root)
             .env("HARNESS_HOME", root.join("machine"))

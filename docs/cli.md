@@ -228,7 +228,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness lane resume` | Go on with stopped or interrupted lanes, from the handoff |
 | `harness lane drop` | Forget lanes and give their worktrees back; refused while anything in them is uncommitted |
 | `harness report` | A conclusion-first report skeleton for an audience, or for several (`--for lead,quality`); `harness report lint` checks a draft for its reader, compares several, and that its root cause cites a confirmed hypothesis |
-| `harness report --pr` | Print the searchable `## Before / After` block for material PR measurements: a table with one metric a row. `harness report lint --pr body.md` checks its fields. [What to keep](fundamentals.md#a-claim-of-speed) |
+| `harness report --pr` | Print the searchable `## Before / After` block for behavior, measurements or both. Keep the scenario table first when using both. `harness report lint --pr body.md` checks its fields. [What to keep](fundamentals.md#a-claim-of-speed) |
 
 ## Project relations
 
@@ -259,6 +259,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness session import` | Bring the past sessions of the agent tools on this machine under harness: `--dry-run` says what is there, `--agent` names a tool (repeatable). Safe to repeat → [past sessions](sessions.md) |
 | `harness session list` | This repository's sessions, latest first: `--all`, `--project`, `--agent`, `--limit`; `--automated` adds the ones programs opened |
 | `harness session show` | One session: where it worked, where its transcript is, how to go on with it. `--digest` prints what a model would get of it |
+| `harness session recall` | Preview a local [Obelisk export](../experiments/obelisk/README.md) with `--usf FILE`. Add `--allow ID` to select a displayed user excerpt for this repository. List selections without arguments, search with `--search TEXT`, revoke with `--drop ID`. Task creation displays up to two matches. |
 | `harness distill` | [Local question memory and organization pilot](question-distillation/pilot.md). Check `--status`, pause with `--off`, resume with `--on`, retry with `--tick` or change local retention with `--keep-days`. |
 | `harness session distill` | Have the scribe's model read digests of past sessions and propose what to remember; asks before anything is sent. `--dry-run` sends nothing, `--since` (30d), `--all` for every project, `--keep` remembers without asking again → [what is sent](sessions.md#what-they-are-worth-remembering) |
 | `harness session keep` | What was proposed: list it, keep `K-n` or `all`, `--drop` to turn down; *human*, or `--from M-n` |

@@ -42,7 +42,7 @@
       "transferable": true
     },
     "counts": {
-      "excluded": 54,
+      "excluded": 55,
       "excluded_by_class": {
         "approval-record": 1,
         "authorizations": 5,
@@ -52,7 +52,7 @@
         "old-pass-verdicts": 11,
         "outside-assets": 4,
         "raw-logs": 12,
-        "runtime": 16
+        "runtime": 17
       },
       "included": 4
     },
@@ -265,6 +265,11 @@
       },
       {
         "class": "runtime",
+        "path": "engineers/mira/gate-home/",
+        "reason": "private checkout and session bindings stay on the source machine"
+      },
+      {
+        "class": "runtime",
         "path": "engineers/mira/inbox/inbox.jsonl.lock",
         "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
       },
@@ -338,7 +343,7 @@
       "old-pass-verdicts": 11,
       "outside-assets": 4,
       "raw-logs": 12,
-      "runtime": 16
+      "runtime": 17
     },
     "id": "starling-release-second-review",
     "included": [

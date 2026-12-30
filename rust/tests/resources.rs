@@ -22,6 +22,17 @@ fn cli(home: &Path) -> Command {
         .arg("resource");
     c
 }
+/// A task of this home; its id.
+fn new_task(home: &Path, title: &str) -> String {
+    let mut create = Command::new(env!("CARGO_BIN_EXE_harness"));
+    create.current_dir(home).env("HOME", home).env("HARNESS_HOME", home);
+    create.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+    let made = create.args(["task", "new", title, "--dod", "x"]).output().unwrap();
+    assert!(made.status.success(), "{made:?}");
+    let said = String::from_utf8(made.stdout).unwrap();
+    let first = said.lines().next().unwrap();
+    first[first.rfind('(').unwrap() + 1..first.rfind(')').unwrap()].to_string()
+}
 fn parse_json(bytes: impl AsRef<[u8]>) -> Result<Value, serde_json::Error> {
     serde_json::from_slice(bytes.as_ref())
 }
@@ -36,11 +47,12 @@ fn worktrees_share_admission_and_collection_skips_live_and_external_data() {
     let tmp = TempDir::new("resources-").unwrap();
     let home = tmp.path();
     fs::create_dir(home.join("other")).unwrap();
+    let task = new_task(home, "Fixture");
     let mut first = cli(home)
         .args([
             "run",
             "--task",
-            "T-fixture",
+            &task,
             "--",
             "sh",
             "-c",
@@ -59,7 +71,7 @@ fn worktrees_share_admission_and_collection_skips_live_and_external_data() {
         report(home, &["status"])["entries"][0]["owner"]["pid"].is_number()
     });
     let status = report(home, &["status"]);
-    assert_eq!(status["entries"][0]["owner"]["task"], "T-fixture");
+    assert_eq!(status["entries"][0]["owner"]["task"], task.as_str());
     assert!(status["entries"][0]["owner"]["pid"].is_number());
     let mut second = cli(home)
         .current_dir(home.join("other"))
@@ -95,6 +107,26 @@ fn worktrees_share_admission_and_collection_skips_live_and_external_data() {
         .any(|e| e["managed"] == false && e["kib"].is_number()));
     assert!(!path.exists() && fake.exists() && home.join("other/passed").exists());
     assert_eq!(report(home, &["status"])["entries"], serde_json::json!([]));
+}
+
+#[test]
+fn a_job_is_charged_to_the_whole_id_of_its_task_or_does_not_run() {
+    let tmp = TempDir::new("resource-task-").unwrap();
+    let home = tmp.path();
+    let checkout = new_task(home, "Load-test the checkout");
+    new_task(home, "Load-test the search");
+    let keep = r#"cp "$HARNESS_RESOURCE_SCRATCH/.owner.json" owner.json"#;
+    let ran = cli(home).args(["run", "--task", "checkout", "--", "sh", "-c", keep]).status().unwrap();
+    assert!(ran.success());
+    let owner = parse_json(fs::read(home.join("owner.json")).unwrap()).unwrap();
+    // Jobs of one task share its slot budget: under a part of the id this would be another one's.
+    assert_eq!((&owner["task"], &owner["parent"]), (&checkout.as_str().into(), &checkout.as_str().into()));
+    for (name, why) in [("no-such-task", "no task matches"), ("load-test", "matches 2 tasks")] {
+        let refused = cli(home).args(["run", "--task", name, "--", "touch", "ran"]).output().unwrap();
+        let said = String::from_utf8_lossy(&refused.stderr);
+        assert!(!refused.status.success() && said.contains(why), "{name}: {said}");
+    }
+    assert!(!home.join("ran").exists(), "nothing ran");
 }
 
 #[test]

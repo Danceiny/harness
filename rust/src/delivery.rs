@@ -106,6 +106,16 @@ pub fn require(task: &mut Task, files: &[PathBuf], session: &str) -> Result<Opti
     let mut gaps = Vec::new();
     let mut changed = false;
     for file in files {
+        match crate::file_check::delivery(task, file) {
+            Some(Ok(_)) => continue,
+            Some(Err(reason)) => {
+                return Ok(Some(format!(
+                    "File check failed for {}: {reason}",
+                    file.display()
+                )))
+            }
+            None => {}
+        }
         let (item, dirty) = tasks::require_output(task, file, &session)?;
         changed |= dirty;
         if item.status != "attested" {

@@ -1325,6 +1325,29 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "dod packet",
+            "Export the document and reader questions without the answer key. This does not grade a trial.",
+            false,
+            vec![required("plan", "private JSON plan"), required("file", "document for one reader")],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "dod trial",
+            "Check a blind reader's predictions and replay their work sample. No sign-off.",
+            false,
+            vec![
+                required("plan", "private JSON plan"),
+                required("file", "current document"),
+                required("answers", "reader response JSON"),
+                required("controls", "private positive and negative work samples"),
+                required("verifier", "trusted executable script receiving a sample path"),
+                required("pin", "precommitted SHA256 hashes of plan:controls:verifier"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "dod review",
             "Open or reopen a manual item for review of a finished file. Print a standalone reviewer brief.",
             false,

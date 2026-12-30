@@ -5,7 +5,7 @@
 mod cold;
 mod stock;
 
-use super::{say, task_arg};
+use super::say;
 use crate::{
     cli::Args,
     lineage, machine, tasks,
@@ -1422,10 +1422,12 @@ fn cmd_run(args: &Args) -> Result<i32> {
         jobs: budget("HARNESS_RESOURCE_JOBS", 2)?,
     };
     let priority = priority_arg(args)?;
-    let mut task = task_arg(args);
-    if task.is_empty() && crate::paths::tasks_dir().is_dir() {
-        task = tasks::get_focus();
-    }
+    // All jobs of one task must share the same budget, even if a caller abbreviates its id.
+    let task = match args.opt("task") {
+        "" if crate::paths::tasks_dir().is_dir() => tasks::get_focus(),
+        "" => String::new(),
+        named => tasks::resolve(named)?.id,
+    };
     let job_id = util::new_id("job")?;
     let parent = parent_arg(args, &task).unwrap_or_else(|| job_id.clone());
     let program_name = Path::new(program)

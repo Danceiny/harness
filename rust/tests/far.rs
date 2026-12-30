@@ -60,6 +60,7 @@ impl World {
         command
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .env("PATH", path)
             .env("HOME", self.base.join("home"))
             .env("HARNESS_HOME", self.base.join("engineer"))

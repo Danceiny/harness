@@ -2,6 +2,9 @@
 
 #[cfg(test)]
 mod testutil;
+mod file_check;
+mod reader_trial;
+mod table_check;
 
 pub mod adapter_wire;
 pub mod archive;
@@ -31,6 +34,7 @@ pub mod contract;
 pub mod core;
 pub mod correct;
 pub mod data;
+pub mod deadline;
 pub mod debt;
 pub mod decisions;
 mod delivery;
@@ -51,6 +55,7 @@ mod footprint;
 pub mod formal;
 pub mod freeze;
 pub mod gate_home;
+mod front;
 mod far;
 pub mod fundamentals;
 mod gitdir;
@@ -92,6 +97,7 @@ pub mod memory;
 pub mod mirror;
 pub mod notify;
 pub mod order;
+mod own_change;
 pub mod packs;
 pub mod org_packs;
 pub mod paths;

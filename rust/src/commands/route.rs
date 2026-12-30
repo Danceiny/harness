@@ -398,6 +398,10 @@ fn cmd_lane_stop(args: &Args) -> Result<i32> {
 }
 
 fn cmd_lane_run(args: &Args) -> Result<i32> {
+    // In a terminal of Orca's this is the environment Orca was started with, a session's perhaps.
+    for name in crate::front::all() {
+        std::env::remove_var(name);
+    }
     let at = lanes::run(args.opt("task"), &mut |line| say(line))?;
     Ok(if at.word == "done" { EXIT_OK } else { EXIT_NOT_DONE })
 }

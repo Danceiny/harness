@@ -150,12 +150,7 @@ fn check(lease: &Lease, active: &[PathBuf], dry: bool) -> Result<()> {
     if dry {
         println!("Remove idle worktree {name}");
     } else {
-        let (code, _, err) = util::git_timed(
-            root,
-            &["worktree", "remove", name],
-            Duration::from_secs(300),
-            &[],
-        );
+        let (code, _, err) = remove_worktree(root, name);
         if code != 0 || path.try_exists()? {
             bail!(
                 "git could not remove worktree: {}",

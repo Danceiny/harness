@@ -235,6 +235,9 @@ fn gap(task: &Task, spec: &str) -> Option<String> {
                 return Some(format!("Output has not changed since the request: {spec}"));
             }
         }
+        if let Some(verdict) = crate::file_check::delivery(task, &path) {
+            return verdict.err();
+        }
         let signed = task.dod.iter().filter_map(|i| i.review.as_ref()).any(|r| {
             !r.producer.is_empty()
                 && Path::new(&r.file) == path

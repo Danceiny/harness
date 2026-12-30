@@ -590,6 +590,14 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
         bail!("choose either --resume or --mode");
     }
     let resolved = crate::projects::resolution();
+    if let Some(project) = resolved.project.as_ref().filter(|p| p.initialized()) {
+        let refreshed = crate::auth::refreshed_requests(Some(project), &[crate::auth::PENDING])?;
+        let unknown: Vec<_> = refreshed.iter().filter(|r| r["merge_unknown"] == true)
+            .filter_map(|r| r["id"].as_str()).collect();
+        if !unknown.is_empty() {
+            say(&format!("GitHub status unknown, still pending: {}", unknown.join(", ")));
+        }
+    }
     match resolved
         .project
         .as_ref()
@@ -2774,6 +2782,14 @@ pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_dod_packet(args: &Args) -> Result<i32> {
+    crate::reader_trial::run(args, false)
+}
+
+pub fn cmd_dod_trial(args: &Args) -> Result<i32> {
+    crate::reader_trial::run(args, true)
+}
+
 pub fn cmd_dod_review(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
     let file = args.opt("file");
@@ -3779,6 +3795,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "dod add" => cmd_dod_add,
         "dod rm" => cmd_dod_rm,
         "dod waive" => cmd_dod_waive,
+        "dod packet" => cmd_dod_packet,
+        "dod trial" => cmd_dod_trial,
         "dod review" => cmd_dod_review,
         "dod attest" => cmd_dod_attest,
         "review" => cmd_review,

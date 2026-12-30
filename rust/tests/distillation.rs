@@ -76,6 +76,7 @@ impl Pilot {
             .args(args)
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .env("HARNESS_HUMAN_CHANNEL", channel)
             .env("HOME", self.0.join("user"))
             .env("HARNESS_HOME", self.0.join("machine"))

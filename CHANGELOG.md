@@ -7,6 +7,24 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A hook that runs out of time answers for itself, and a gate that could not finish refuses.** <!-- cli fix hook-timeout -->
+  A tool takes a hook that is late for one that did not answer — Claude Code says that the hook "didn't
+  answer in time, so it didn't check this action", and runs the action. harness keeps its own clock now:
+  the budget is the timeout harness wrote into the tool's own file, every wait for a program or a lock is
+  cut off at it, and a hook that is still at work when the answer is due is answered for by a second
+  thread. A gate refuses what it could not weigh ("Nothing was weighed: no wire, no grant, no approval"),
+  an event that gates nothing passes and says what it did not record, and every timeout is on the journal,
+  where `harness doctor` shows it. `harness hook auto` (the borrowed adapter wires it with 30 s) answers
+  inside that 30 s, and a clock `HARNESS_NOW` pins is a replay where a hook ends only what hangs.
+  ([#518](https://github.com/Danceiny/harness/issues/518))
+- **A task whose branch is merged answers for its own change, and no longer for what others merged meanwhile.** <!-- cli fix own-change-after-merge -->
+  Once the default branch held the work, everything merged since the task began looked like the task's own, and it
+  was asked for every check, review and rehearsal that all of that calls for. Two minutes after its pull request was
+  merged, a task that had changed 5 files answered for 291. Now it answers for what its commits had over the
+  default branch just before the merge, for each of its pull requests, the squashed ones included. Git's log of the
+  checkout and the runs recorded for the task say which commits are its own. Where they do not, everything since the
+  task began counts, as before.
+  When a clean checkout only fast-forwarded from the remote default branch, `reviewed` explains why it skips review (#407).
 - **Pending approvals of several repositories can be answered as one numbered list.** <!-- cli feature numbered-approval-list -->
   A trusted host reads `harness auth codex-list`: each pending request of every repository gets a number, its repository, its
   request id, the stored action and its own binding, plus the confirmation entries that are open for it and why a closed one
@@ -15,6 +33,9 @@ All notable changes to this project are recorded here. The format follows
   and the result of the original action once the tool reported it. A changed, expired or answered option is refused, so a
   stale, reordered or duplicated list approves nothing, and numbered chat replies without a list id are not bound to anything
   (→ [a numbered list](docs/authorization.md#a-numbered-list-across-repositories-561)).
+- **Keep a lane reserved when its worker cannot be identified.** <!-- cli fix lane-unknown-worker -->
+  If the worker's start time is missing or unreadable, the lane list explains the uncertainty.
+  Stopping the lane leaves its record intact until the process can be checked or is gone.
 - **Show and reclaim orphaned MCP stdio instances safely (Refs [#637](https://github.com/Danceiny/harness/issues/637)).** <!-- cli feature mcp-instance-ownership -->
   `harness resource mcp [--service <name>] [--json]` lists each live MCP stdio instance across processes with RSS/CPU, parent,
   ownership (`harness` or `external`), the evidence behind the judgement and redacted arguments; a redundant group
@@ -110,6 +131,20 @@ All notable changes to this project are recorded here. The format follows
   A plain command stores no `argv` key, and an older record reads as before. A by-name quote that is not
   found in a passing run whose inner argv has `-q` / `--quiet` / `--silent` now says that flag can hide
   the per-test lines — and still refuses the quote; the check is not loosened. (#458)
+- **A lease or job records the full task ID.** <!-- cli fix resource-task-id -->
+  `harness lease add --task` and `harness resource run --task` now resolve abbreviations before registering a
+  lease or starting a job. A missing or ambiguous task is refused. This keeps the lease visible to the completion
+  check and charges jobs to the right task budget.
+- **The test gate clears each part’s scratch files even on failure.** <!-- test gate-part-scratch -->
+  Each part has a private temporary directory inside its own run. Cleanup leaves other runs alone.
+
+- **Cite a past merge in an answer without opening a delivery task.** <!-- cli fix question-merge-citation -->
+  When a question has no task, a linked GitHub PR status can stand on its own.
+  Claiming you performed a merge still requires evidence.
+
+- **Check the right session when two tasks share a checkout.** Unchanged files that were untracked at task creation no longer trigger the build by themselves. Staging or editing them brings checks back. <!-- cli fix task-session-isolation -->
+
+- **Refresh pending merge requests against GitHub when listing approvals or opening a brief.** A matching external merge retires the request without recording human consent. Failed lookups leave it pending. <!-- cli fix external-merge-refresh -->
 
 ## [0.2.20] - 2026-12-30
 - **Check feature settings with `harness doctor --features` (Refs #692).** <!-- cli feature doctor-features -->
@@ -188,6 +223,20 @@ All notable changes to this project are recorded here. The format follows
   of an answer after it had been decided and lost the note saying so; an answer the hook read is now filed as the
   decision it is, and the agent is not sent looking for a rule. The message of that day, as the session transcript
   holds it, is one test; forged answers quoted in every position of a block are another.
+- **A worker started from the Claude desktop app is no longer taken for part of your session.** <!-- cli fix worker-apart-from-session -->
+  `harness delegate` and `harness drive` handed `claude` every variable the app had set for the session at hand: its
+  id, its inbox token, your account, the app's own switches. Told that it ran in the app, `claude` ignored the
+  endpoint in your settings and sent your token to the app's, which refuses it. Those variables now stay behind, and
+  what you set yourself is still passed on (→ [delegation](docs/concepts.md#model-tiers-delegation-and-driving)). Lanes,
+  which dropped only four of them, and `harness session distill` go by the same list. The session's
+  `CLAUDE_CODE_EFFORT_LEVEL` no longer decides how hard a worker thinks either.
+
+- **harness no longer writes into your own `CLAUDE_ENV_FILE` script.** <!-- cli fix env-file-is-yours -->
+  Under that name Claude Code gives harness's hook a file of the session, for `export HARNESS_SESSION=…`. In another
+  agent tool, Codex say, it is the script you exported yourself, and harness added that line to it at the start of every
+  session. Now it writes to a file of the session only. You can delete the lines it left in your script: the sessions
+  they name are over.
+
 - **What past sessions are worth remembering.** `harness session distill` has the scribe's model read digests of them <!-- cli feature session-distill -->
   and propose lessons and memories; `harness session keep` is where you decide. It sends what you said and how each
   turn ended, never the transcript, without what looks like a secret, and only after your yes, which is for that very
@@ -208,11 +257,12 @@ All notable changes to this project are recorded here. The format follows
   `harness gc --all` covers every project. The space it says it gave back no longer counts a file that another link
   still holds, such as a transcript its tool has not deleted (→ [past sessions](docs/sessions.md)).
 
-- **A session taken up again no longer lays claim to older worktrees and containers.** After a `git worktree add` or a <!-- cli fix worktrees-made-before-the-last-message -->
+- **A session no longer lays claim to a worktree or a container you made yourself.** After a `git worktree add` or a <!-- cli fix only-what-the-command-made -->
   `docker compose up -d` harness registers what the command made and removes it when the session ends. It took all that
-  was made since the session began for the session's own, so one taken up again after weeks could claim a worktree or a
-  container somebody made in between, when it ran such a command once more. Now only what was made after your last
-  message in the session counts (→ [leases and reclamation](docs/concepts.md#leases-and-reclamation)).
+  was made since the session began for the session's own. A worktree or a container you had made yourself went with the
+  session when its command found it there, and one taken up again after weeks could claim what somebody made in between.
+  Now only what was made while the command ran counts, and no worktree when git says that it made none
+  (→ [leases and reclamation](docs/concepts.md#leases-and-reclamation)).
 
 - **Five waits in the team test now say what they last saw when they give up.** <!-- test team-waits-say-what-they-saw -->
   Three tests in `rust/tests/team.rs` time out at the same helper — `a_named_service_is_reached_by_named_members_only`
@@ -339,6 +389,12 @@ All notable changes to this project are recorded here. The format follows
   timeout. Where the system does not say when a process started, the number still decides. A gate that runs on after
   its harness was killed keeps its slot, as before. New is that a harness which such a gate starts runs under that
   slot. It used to wait for the slot that its own gate held, or to take a second one.
+
+- **A worktree that holds a new file is kept, also where git is set not to show new files.** <!-- cli fix untracked-files-hold-a-worktree -->
+  With `status.showUntrackedFiles = no` in the user's git configuration, `git status` calls a worktree clean that
+  holds a file nobody has added. So the end of a session, `harness gc` and `harness lease release` removed the
+  worktree and the file with it, and `git worktree remove` did not object. New files now hold it whatever git is
+  set to show. The release also says again how many ignored paths went with a worktree, which that setting hid.
 
 - **A test repository built outside the serial lock now says so.** Three of the four cases today
   that were quick and steady alone and red in company had one shape: a case holding the lock

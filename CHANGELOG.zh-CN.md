@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **Before / After 实测改用表格展示。**
+  `harness report --pr` 把数字印成表格，一行一个指标，两列数字可以一眼对比；读者需要的其余信息——怎么复测、
+  凭什么可信、适用范围到哪——写在表格下方。`harness report lint --pr body.md` 认表格，检查与它取代的旧清单
+  一样：字段齐全、单位齐全、增益声明要有可比基线、证据要在别的机器上也能打开。表格之前的拉取请求照样通过；
+  拉取请求模板、实测留档文档和 playbook 都写明了该写哪种形式。
 - **只有已登记的 `desktop` 通道才能从 app 推进任务验收（Refs [#552](https://github.com/Danceiny/harness/issues/552)）。** <!-- desktop fix accept-desktop-channel -->
   登记了 `phone` 或聊天桥等其他通道也会被拒绝（退出码 4），并提示运行 `harness auth channel desktop`。
   未登记时验收清单会直接给出这条命令；手机端只读查看验收清单，拿不到 revision 和逐项写操作；任务已关闭、

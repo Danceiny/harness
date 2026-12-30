@@ -16,15 +16,18 @@ const decide = codexApprovalHost({
     }
     const response = await server.server.elicitInput({
       mode:'form',
-      message:'Approve this operation once? Decline denies it. Cancel leaves it pending.\n' + text,
+      message:'Approve this operation once? Decline and Cancel leave this pending. Submit Deny explicitly to refuse.\n' + text,
       // Never a form without a field: a client that asks nobody accepts those by itself.
       requestedSchema: target === undefined
         ? {type:'object', required:['decision'], properties:{decision:{type:'string',
-            title:'Decision', enum:[buttons[0].label]}}}
+            title:'Decision', enum:buttons.map(button => button.label)}}}
         : {type:'object', required:['target'], properties:{target:{type:'string',
-            title:'Target', description:`A red line: type ${target} to approve it`}}},
+            title:'Target', description:`A red line: type ${target} to approve it, or Deny to refuse`}}},
     });
-    if (response.action === 'decline') return buttons[1];
+    // Clients can decline without showing a form. Only submitted content records a decision.
+    if (response.action !== 'accept') return null;
+    if (target === undefined && response.content?.decision === buttons[1].label) return buttons[1];
+    if (target !== undefined && response.content?.target === buttons[1].label) return buttons[1];
     if (response.action === 'accept' && target !== undefined) {
       return {button: buttons[0], typed: response.content?.target};
     }

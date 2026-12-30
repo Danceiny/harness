@@ -18,6 +18,16 @@ All notable changes to this project are recorded here. The format follows
   brief, p95 995 ms default / 546 ms trimmed); no real OpenViking server was available, so real recall quality and
   the keep-or-delete decision remain open.
 
+- **A session working in its own temporary home points the stop gate at it (Refs [#454](https://github.com/Danceiny/harness/issues/454)).** <!-- cli fix gate-home-pointer -->
+  A command run in an adopted checkout with a non-default `HARNESS_HOME` and a session writes a
+  per-checkout pointer (`<repo>/.harness/local/gate-home/<session>.json`, ignored) and a binding in
+  the home it names (`<engineer home>/gate-home/<checkout>/<session>.json`). The stop hook, which
+  runs in the agent's long-lived process where `HARNESS_HOME` is unset, reads the home the pointer
+  names when the binding agrees and it is a real engineer home that is not (or inside) the default
+  `~/.harness`, the checkout, or the repository's git directory; another project's, another
+  session's or a forged pointer is refused. With `HARNESS_HOME` in the hook's own environment or no
+  pointer, the default behavior is unchanged; a negative answer names the home the gate read and
+  why (→ [the stop gate and a session's own home](docs/configuration.md#the-stop-gate-and-a-sessions-own-home)).
 - **Finish a scoped answer without taking an unrelated job.** A direct request can still advance the queue. <!-- cli fix scoped-queue -->
   Keep future observations and planning or acceptance reviews off the automatic work list.
   Task IDs in a handoff no longer count as commit citations. A retry can cite a new local check

@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) fn inventory() -> Result<(Vec<Task>, Vec<String>)> {
+pub(crate) fn inventory() -> Result<(Vec<Task>, Vec<String>)> {
     let dir = paths::tasks_dir();
     let mut tasks = vec![];
     let mut gaps = vec![];
@@ -17,7 +17,7 @@ pub(super) fn inventory() -> Result<(Vec<Task>, Vec<String>)> {
             if !safe_id(&id) {
                 continue;
             }
-            if !item.file_type()?.is_dir() {
+            if !item.file_type()?.is_dir() || item.path().join(tasks::TASK_FILE).is_symlink() {
                 gaps.push(format!("{id}: invalid directory"));
                 continue;
             }

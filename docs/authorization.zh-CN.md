@@ -500,6 +500,17 @@ hook 默认放行，这样 harness 的缺陷不会阻止普通工作——两个
 仅支持简短、可打印 ASCII 的声明式发布请求。它从发起请求的工作区读取 HEAD（固定根目录，或同一仓库中经 git 解析到的链接工作树）；找不到该工作区时拒绝，绝不展示其他工作树的 HEAD。取消和超时保留待批状态。输入目标名后点击批准，仅生效一次。
 推送时核对并使用回执中的 displayed_head。来源记为 macos-dialog，与 Codex 宿主回调区分，不修改通道配置。
 
+### 跨仓库的编号清单（#561）
+
+定时巡检可能在多个仓库同时发现待决请求。可信宿主可以把它们作为一个编号清单一次展示，而不是逐张卡片。清单不新增授权通道：
+
+1. 在任意工作区读取 `harness auth codex-list`（清单覆盖该工程师所有仓库的待决请求）。JSON 给出清单编号（`L-...`）、整份清单的摘要，以及每个待决请求一个编号选项：按展示顺序编号，写明仓库、请求 ID、已保存的动作和该选项自己的绑定值。每个选项还有 `entries`：人可以确认它的方式（`host`、`chat`、`terminal`），各自带 `available` 和不可用时的原因。首次提问就说明：关闭的入口要连同原因一起告知，而不是等人回复之后才发现无效。
+2. `codexApprovalHost({binary, cwd, present, presentList})` 通过 `presentList` 展示清单；`host.mjs` 把它暴露为 MCP 工具 `present_requests`。人选择的每个选项只由宿主提交：
+   `harness auth codex-reply-list <L-id> --answer <number>=approve|deny --binding <binding>`
+   （红线要在自己的卡片里输入目标名，不在清单中提供）。Agent 会话不能运行该命令；绑定值只是展示内容的摘要。
+3. 用 `harness auth codex-list <L-id>` 回读：每个选项分别显示自己的状态（`pending`、`approved`、`denied`、`used`、`expired`、`withdrawn`）、下一步，已使用（`used`）时还显示工具回报的原动作结果。`unhandled` 列出仍在等待的选项。
+4. 清单的内容就是清单本身：有新请求加入或离开后再读会得到另一份清单，旧清单保留当时展示的编号。动作已变化、已过期或已答复的选项在提交时被拒绝，所以过期、重排、转发或重复粘贴的清单不会误批任何一项。聊天里只有编号而没有清单编号的回复（`1. 允许`）不绑定任何请求：什么都不会改变，并会告诉人原因。
+
 ### MCP 内嵌表单
 
 可选的 [stdio 服务](../integrations/codex/host.mjs) 仅通过 `present_request` 接受请求编号。

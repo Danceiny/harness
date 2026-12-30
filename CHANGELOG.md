@@ -7,6 +7,14 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Pending approvals of several repositories can be answered as one numbered list.** <!-- cli feature numbered-approval-list -->
+  A trusted host reads `harness auth codex-list`: each pending request of every repository gets a number, its repository, its
+  request id, the stored action and its own binding, plus the confirmation entries that are open for it and why a closed one
+  is closed. A chosen option is submitted by the host alone with `harness auth codex-reply-list`; an agent session cannot run
+  it. Reading the list back by its id shows each option's own state (`pending`, `approved`, `used`, `expired`), the next step,
+  and the result of the original action once the tool reported it. A changed, expired or answered option is refused, so a
+  stale, reordered or duplicated list approves nothing, and numbered chat replies without a list id are not bound to anything
+  (→ [a numbered list](docs/authorization.md#a-numbered-list-across-repositories-561)).
 - **Show and reclaim orphaned MCP stdio instances safely (Refs [#637](https://github.com/Danceiny/harness/issues/637)).** <!-- cli feature mcp-instance-ownership -->
   `harness resource mcp [--service <name>] [--json]` lists each live MCP stdio instance across processes with RSS/CPU, parent,
   ownership (`harness` or `external`), the evidence behind the judgement and redacted arguments; a redundant group

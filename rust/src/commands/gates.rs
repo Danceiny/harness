@@ -29,7 +29,7 @@ use crate::commands::{
 };
 use crate::economics;
 use crate::catalogue;
-use crate::config::{self, Approval};
+use crate::config::{self, Approval, AuthConfig};
 use crate::evidence::{self, CommandSpec};
 use crate::footprint::{Meter, Reading, Tally};
 use crate::rsi;
@@ -303,21 +303,7 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
         && !command.trim().is_empty()
         && !command.ends_with('…')
         && request["fingerprint"] == auth::fingerprint(command);
-    let unavailable = if !pending {
-        None
-    } else if !config.auth.chat_approval {
-        Some("chat_disabled")
-    } else if request["origin"] != "declared" && !contract && !intercepted {
-        Some("unsupported_origin")
-    } else if crate::commands::is_agent() {
-        Some("program_driven")
-    } else if !config.auth.channels.iter().any(|name| name == "codex") {
-        Some("channel_not_registered")
-    } else if auth::human_channel() != "channel:codex" {
-        Some("outside_trusted_host")
-    } else {
-        None
-    };
+    let unavailable = host_unavailable(request, &config.auth, intercepted);
     let next = if !pending {
         if request["state"] == auth::NEEDS_PLAN {
             "plan"
@@ -335,7 +321,23 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
         "version":1,"action":action,"binding":binding,"state":request["state"],
         "via":request["via"],"decided":request["decided"],"once":request["once"],
         "next":next,"unavailable":unavailable,"choices":if next=="host_choice" {vec!["approve","deny"]} else {vec![]},
+        "action_result":auth::action_result(request),
     });
+    // The ways the human can confirm this request, each with the reason when it is not open: the
+    // host that may present it, the chat that reads their answer, and their own terminal. The
+    // reason is told with the first ask, not after the human answered a way that never was.
+    let id = text_of(request, "id");
+    let here = auth::project_key(Some(project));
+    card["entries"] = json!(card_entries(
+        request,
+        &config.auth,
+        &here,
+        intercepted,
+        Some((
+            format!("harness auth codex-reply {id} approve --binding {binding}"),
+            format!("harness auth codex-reply {id} deny --binding {binding}"),
+        )),
+    ));
     // Only the user can submit one of these as a new chat message. A selection on
     // a model-authored question never becomes a callback or a signed receipt.
     if request["state"] == "approved" {
@@ -346,9 +348,15 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     {
         if let Some(warning) = crate::integrations::codex_prompt_warning() {
             card["guidance"] = json!(warning);
+            // The chat entry is not open when Codex's prompt submission is untrusted; say so.
+            if let Some(entry) = card["entries"].as_array_mut().and_then(|entries| {
+                entries.iter_mut().find(|entry| entry["via"] == "chat")
+            }) {
+                entry["available"] = json!(false);
+                entry["reason"] = json!("Codex hook trust is missing: review /hooks before replying in chat");
+            }
             return Ok(card);
         }
-        let id = text_of(request, "id");
         card["chat"] = json!({
             "approve":format!("approve {id} once"),
             "deny":format!("deny {id}"),
@@ -356,6 +364,275 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
         });
     }
     Ok(card)
+}
+
+/// Whether a tripwire request names the exact command that tripped the wire, complete and unclipped.
+fn intercepted_command(request: &Value) -> bool {
+    let command = request["command"].as_str().unwrap_or_default();
+    request["origin"] == "tripwire"
+        && !auth::red(request)
+        && !command.trim().is_empty()
+        && !command.ends_with('…')
+        && request["fingerprint"] == auth::fingerprint(command)
+}
+
+/// Why no registered Codex host may present this request, or `None` when one may.
+fn host_unavailable(request: &Value, config: &AuthConfig, intercepted: bool) -> Option<&'static str> {
+    if request["state"] != "pending" {
+        return None;
+    }
+    let contract = request["origin"] == "contract";
+    if !config.chat_approval {
+        Some("chat_disabled")
+    } else if request["origin"] != "declared" && !contract && !intercepted {
+        Some("unsupported_origin")
+    } else if crate::commands::is_agent() {
+        Some("program_driven")
+    } else if !config.channels.iter().any(|name| name == "codex") {
+        Some("channel_not_registered")
+    } else if auth::human_channel() != "channel:codex" {
+        Some("outside_trusted_host")
+    } else {
+        None
+    }
+}
+
+/// Why a chat answer is not taken from the checkout `here`, or "" when it is.
+fn chat_unavailable_reason(request: &Value, config: &AuthConfig, here: &str) -> &'static str {
+    let project = text_of(request, "project");
+    if !config.chat_approval {
+        "chat approval is switched off for this engineer"
+    } else if crate::commands::is_agent() {
+        "this session is driven by a program, so its prompts are not the human's decisions"
+    } else if request["origin"] == "contract" && here != project {
+        "the terms of a contract change are confirmed in the repository that filed them"
+    } else if !here.is_empty() && project != here && project != auth::NO_PROJECT {
+        "a chat answers only the requests of the repository it is typed in: answer this one in its own repository or a terminal"
+    } else {
+        ""
+    }
+}
+
+/// The ways the human can confirm a request, each with the reason when it is not open: the host
+/// that may present it, the chat that reads their answer, and their own terminal.
+fn card_entries(
+    request: &Value,
+    config: &AuthConfig,
+    here: &str,
+    intercepted: bool,
+    host: Option<(String, String)>,
+) -> Vec<Value> {
+    let id = text_of(request, "id");
+    let pending = request["state"] == "pending";
+    let unavailable = host_unavailable(request, config, intercepted);
+    let chat_reason = chat_unavailable_reason(request, config, here);
+    let mut entries = Vec::new();
+    if let Some((approve, deny)) = host {
+        entries.push(json!({
+            "via":"host","available":pending && unavailable.is_none(),
+            "reason":if pending { unavailable.unwrap_or_default() } else { "" },
+            "approve":approve,"deny":deny,
+        }));
+    }
+    entries.push(json!({
+        "via":"chat","available":pending && chat_reason.is_empty(),"reason":chat_reason,
+        "approve":format!("{} once", auth::answer_for(request)),
+        "deny":format!("deny {id}"),
+    }));
+    entries.push(json!({
+        "via":"terminal","available":pending,"reason":"",
+        "approve":format!("harness auth {}", auth::answer_for(request)),
+        "deny":format!("harness auth deny {id}"),
+    }));
+    entries
+}
+
+/// The list as the human and a trusted client meet it: every option with the repository it
+/// belongs to, the action it is about, the binding that names it, and the ways it can be
+/// confirmed. An option that is answered shows what it became; one that was used shows that its
+/// approval is spent and what became of the original action.
+fn list_card(record: &Value, here: &str) -> Result<Value> {
+    let config = config::load_engineer()?;
+    let list_id = text_of(record, "id");
+    let mut options = Vec::new();
+    let mut waits = false;
+    let mut granted = false;
+    for option in record["options"].as_array().into_iter().flatten() {
+        let id = text_of(option, "id");
+        let number = option["number"].as_u64().unwrap_or_default();
+        let request = match auth::get_request(&id) {
+            Ok(request) => request,
+            // A request that is gone is not waiting, and nothing can answer it.
+            Err(_) => {
+                options.push(json!({
+                    "number":number,"id":id,"project":option["project"],
+                    "binding":option["binding"],"state":"gone","next":"stop","entries":[],
+                }));
+                continue;
+            }
+        };
+        let state = text_of(&request, "state");
+        let intercepted = intercepted_command(&request);
+        let unavailable = host_unavailable(&request, &config.auth, intercepted);
+        let red = auth::red(&request);
+        let next = match state.as_str() {
+            "pending" => {
+                waits = true;
+                if unavailable.is_none() && !red {
+                    "host_choice"
+                } else {
+                    "no_trusted_host"
+                }
+            }
+            "needs-plan" => "plan",
+            "approved" => {
+                granted = true;
+                "retry_exact_action"
+            }
+            "used" => {
+                granted = true;
+                "no_replay"
+            }
+            _ => "stop",
+        };
+        let mut entries = card_entries(
+            &request,
+            &config.auth,
+            here,
+            intercepted,
+            Some((
+                format!("harness auth codex-reply-list {list_id} --answer {number}=approve --binding {}", text_of(option, "binding")),
+                format!("harness auth codex-reply-list {list_id} --answer {number}=deny --binding {}", text_of(option, "binding")),
+            )),
+        );
+        // A red line takes its target typed in its own card: a list entry cannot name it for the human.
+        if red {
+            if let Some(host) = entries.iter_mut().find(|entry| entry["via"] == "host") {
+                host["available"] = json!(false);
+                host["reason"] = json!("a red line is approved in its own card `harness auth codex <id>`, by typing its target");
+            }
+        }
+        let mut item = json!({
+            "number":number,"id":id,"project":option["project"],
+            "repository":text_of(option, "project").split_once('@').map(|(_, place)| place.to_string()).unwrap_or_default(),
+            "scenario":request["scenario"],"scope":request["scope"],
+            "what":request["what"],"command":request["command"],
+            "binding":option["binding"],"state":state,"next":next,
+            "decided":request["decided"],"via":request["via"],"once":request["once"],
+            "unavailable":unavailable,"entries":entries,
+            "action_result":auth::action_result(&request),
+            "summary":format!("{} — {}: {}", auth::project_name(&text_of(option, "project")), text_of(&request, "scenario"), text_of(&request, "what")),
+        });
+        if let Some(expires) = auth::approval_deadline(&request) {
+            item["expires"] = json!(expires);
+        }
+        if auth::red(&request) {
+            item["level"] = json!(auth::RED);
+            item["target"] = json!(auth::target_of(&request));
+        }
+        options.push(item);
+    }
+    let mut card = json!({
+        "version":1,"list":list_id,"binding":record["binding"],"created":record["created"],
+        "options":options,
+    });
+    // What is still unhandled: the options that wait for an answer nobody gave yet.
+    let unhandled: Vec<Value> = card["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|item| item["state"] == "pending")
+        .map(|item| json!({"number":item["number"],"id":item["id"]}))
+        .collect();
+    card["unhandled"] = json!(unhandled);
+    card["waits"] = json!(waits);
+    card["granted"] = json!(granted);
+    Ok(card)
+}
+
+/// The exit code of a list: it waits while an option waits, and it has nothing to grant when
+/// every option was answered.
+fn list_exit(card: &Value) -> i32 {
+    if card["waits"].as_bool().unwrap_or(false) {
+        auth::EXIT_ASK
+    } else if card["granted"].as_bool().unwrap_or(false) {
+        auth::EXIT_ALLOW
+    } else {
+        auth::EXIT_DENY
+    }
+}
+
+/// The list of what waits, as a trusted client reads it: every pending request of every
+/// repository, numbered and bound to the action it shows. A list already read keeps the
+/// numbers, repositories and bindings it was shown with; reading it again reports what
+/// happened to each option since.
+fn cmd_auth_codex_list(args: &Args) -> Result<i32> {
+    let id = args.first("");
+    let here_opt = maybe_project();
+    let here = here_opt.as_ref().map(|project| auth::project_key(Some(project))).unwrap_or_default();
+    let record = if id.is_empty() {
+        auth::record_list()?
+    } else {
+        auth::list(&id)?
+    };
+    let card = list_card(&record, &here)?;
+    say(&card.to_string());
+    Ok(list_exit(&card))
+}
+
+/// The human's answer to one numbered option of a list, bound to the option that was shown. A
+/// registered host only: an agent cannot answer its own question.
+fn cmd_auth_codex_reply_list(args: &Args) -> Result<i32> {
+    let via = crate::commands::human("Answering an approval list")?;
+    let list_id = args.first("");
+    let answer = args.opt("answer");
+    let (number, choice) = answer.split_once('=').ok_or_else(|| {
+        HarnessError::refused("an answer names one option of the list: <number>=approve or <number>=deny")
+    })?;
+    let number: u64 = number.trim().parse().map_err(|_| {
+        HarnessError::refused(format!("{answer} is not an option of the list"))
+    })?;
+    let approve = match choice.trim() {
+        "approve" => true,
+        "deny" => false,
+        other => return Err(HarnessError::refused(format!("{other} is neither approve nor deny"))),
+    };
+    let record = auth::list(&list_id)?;
+    let option = record["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|option| option["number"].as_u64() == Some(number))
+        .cloned()
+        .ok_or_else(|| HarnessError::refused(format!("list {list_id} has no option {number}")))?;
+    if via != "channel:codex" || text_of(&option, "binding") != args.opt("binding") {
+        return Err(HarnessError::refused(
+            "untrusted Codex host or stale action binding",
+        ));
+    }
+    let result = auth::answer_list_item(
+        &list_id, number, args.opt("binding"), approve, &via, args.opt("target"),
+    );
+    let here_opt = maybe_project();
+    let here = here_opt.as_ref().map(|project| auth::project_key(Some(project))).unwrap_or_default();
+    let card = list_card(&auth::list(&list_id)?, &here)?;
+    // A concurrent delivery may already have resolved the option: then the receipt is the answer.
+    let state = card["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|item| item["number"].as_u64() == Some(number))
+        .map(|item| text_of(item, "state"))
+        .unwrap_or_default();
+    if state == "pending" {
+        result?;
+    }
+    say(&card.to_string());
+    Ok(match state.as_str() {
+        "approved" | "used" => auth::EXIT_ALLOW,
+        "pending" | "needs-plan" => auth::EXIT_ASK,
+        _ => auth::EXIT_DENY,
+    })
 }
 
 fn publication_prompt(action: &Value, head: &str) -> Result<String> {
@@ -4729,6 +5006,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "auth list" => cmd_auth_list,
         "auth show" => cmd_auth_show,
         "auth codex" | "auth codex-dialog" | "auth codex-reply" => cmd_auth_codex,
+        "auth codex-list" => cmd_auth_codex_list,
+        "auth codex-reply-list" => cmd_auth_codex_reply_list,
         "auth request" => cmd_auth_request,
         "auth audit" => cmd_auth_audit,
         "auth wait" => cmd_auth_wait,
@@ -6640,6 +6919,118 @@ mod command_tests {
                 .ends_with("read back", 4)
                 .says("stop");
         }
+    }
+
+    #[test]
+    fn codex_list_binds_each_option_and_names_every_entry_it_closes() {
+        let mut s = Sandbox::new("codex-list-");
+        // Two repositories: this one, and another place with the same project id.
+        let other = s.other_repo();
+        s.run("auth request", &["owner-decision", "--what", "Rename the button"], &[])
+            .ends_with("request", 3);
+        s.run_in(&other, "auth request", &["owner-decision", "--what", "Change the heading"], &[])
+            .ends_with("request", 3);
+        // Nothing registered: no host button is open, and the closed reason is told on the first read.
+        let out = s.run("auth codex-list", &[], &[]).ends_with("list", 3);
+        let card: Value = serde_json::from_str(&out.out).unwrap();
+        assert_eq!(card["options"].as_array().unwrap().len(), 2, "{card}");
+        for option in card["options"].as_array().unwrap() {
+            assert_eq!(option["unavailable"], "channel_not_registered");
+            let entries = option["entries"].as_array().unwrap();
+            let host = entries.iter().find(|e| e["via"] == "host").unwrap();
+            assert_eq!(host["available"], false);
+            assert_eq!(host["reason"], "channel_not_registered");
+            let terminal = entries.iter().find(|e| e["via"] == "terminal").unwrap();
+            assert_eq!(terminal["available"], true);
+            // The other repository's request cannot be answered from a chat in this one.
+            if option["project"] != auth::project_key(Some(&s.project())) {
+                let chat = entries.iter().find(|e| e["via"] == "chat").unwrap();
+                assert_eq!(chat["available"], false);
+                assert!(chat["reason"].as_str().unwrap().contains("typed in"));
+            }
+        }
+        // Registered host: both options are offered, each bound to its own stored action.
+        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["codex"]))
+            .unwrap();
+        let out = s
+            .run("auth codex-list", &[], &[("HARNESS_HUMAN_CHANNEL", "codex")])
+            .ends_with("list", 3);
+        let card: Value = serde_json::from_str(&out.out).unwrap();
+        let list_id = card["list"].as_str().unwrap().to_string();
+        let options = card["options"].as_array().unwrap();
+        assert!(options.iter().all(|o| o["next"] == "host_choice"), "{card}");
+        assert!(options.iter().all(|o| o["unavailable"] == Value::Null));
+        let first = options[0].clone();
+        let first_binding = first["binding"].as_str().unwrap().to_string();
+        assert_eq!(first["number"], 1);
+        // A reply with the wrong binding is refused and decides nothing.
+        s.run(
+            "auth codex-reply-list",
+            &[&list_id, "--answer", "1=approve", "--binding", "deadbeef"],
+            &[("HARNESS_HUMAN_CHANNEL", "codex")],
+        )
+        .ends_with("stale", 4);
+        assert_eq!(auth::get_request(first["id"].as_str().unwrap()).unwrap()["state"], "pending");
+        // A reply from any other channel, or from an agent session, is refused.
+        assert_ne!(
+            s.run(
+                "auth codex-reply-list",
+                &[&list_id, "--answer", "1=approve", "--binding", &first_binding],
+                &[],
+            )
+            .code,
+            0
+        );
+        assert_ne!(
+            s.run(
+                "auth codex-reply-list",
+                &[&list_id, "--answer", "1=approve", "--binding", &first_binding],
+                &[("HARNESS_HUMAN_CHANNEL", "codex"), ("HARNESS_DELEGATED", "1")],
+            )
+            .code,
+            0
+        );
+        // Approve one, leave one: the receipt says which waits, and the wait is not offered again.
+        let out = s
+            .run(
+                "auth codex-reply-list",
+                &[&list_id, "--answer", "1=approve", "--binding", &first_binding],
+                &[("HARNESS_HUMAN_CHANNEL", "codex")],
+            )
+            .ends_with("approved", 0);
+        let receipt: Value = serde_json::from_str(&out.out).unwrap();
+        assert_eq!(receipt["options"][0]["state"], "approved");
+        assert_eq!(receipt["options"][0]["next"], "retry_exact_action");
+        assert_eq!(receipt["options"][1]["state"], "pending");
+        assert_eq!(receipt["unhandled"].as_array().unwrap().len(), 1);
+        assert_eq!(receipt["unhandled"][0]["number"], 2);
+        // A second answer to the approved option is answered by the receipt, never replayed.
+        let again = s
+            .run(
+                "auth codex-reply-list",
+                &[&list_id, "--answer", "1=approve", "--binding", &first_binding],
+                &[("HARNESS_HUMAN_CHANNEL", "codex")],
+            );
+        assert_eq!(auth::get_request(first["id"].as_str().unwrap()).unwrap()["state"], "approved");
+        assert!(again.code == 0 || again.code == 4, "{} {}", again.code, again.out);
+        // Deny the other; reading the list again shows both outcomes, each for itself.
+        let second = options[1].clone();
+        s.run(
+            "auth codex-reply-list",
+            &[&list_id, "--answer", "2=deny", "--binding", second["binding"].as_str().unwrap()],
+            &[("HARNESS_HUMAN_CHANNEL", "codex")],
+        )
+        .ends_with("denied", 4);
+        let out = s.run("auth codex-list", &[&list_id], &[]).ends_with("read", 0);
+        let back: Value = serde_json::from_str(&out.out).unwrap();
+        assert_eq!(back["options"][0]["state"], "approved");
+        assert_eq!(back["options"][1]["state"], "denied");
+        assert_eq!(back["unhandled"].as_array().unwrap().len(), 0);
+        // A fresh list waits for nothing now: it is a new list id, and the old one keeps its numbers.
+        let fresh = s.run("auth codex-list", &[], &[]).ends_with("empty", 4);
+        let fresh: Value = serde_json::from_str(&fresh.out).unwrap();
+        assert_eq!(fresh["options"].as_array().unwrap().len(), 0);
+        assert_ne!(fresh["list"], list_id.as_str());
     }
 
     #[test]

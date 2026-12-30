@@ -343,10 +343,11 @@ are shared with the calling client and may contain private project text. The sup
 SDK for its test is `>=1.21.1,<2` (CI pins `mcp==1.30.0`; another version is refused with a clear
 message), and `test_mcp.py` runs in the `mcp` CI job with a throwaway `HOME` and `HARNESS_HOME`.
 
-**Codex approval host** — [integrations/codex/host.mjs](../integrations/codex/host.mjs). One tool,
-`present_request`, shows a pending approval request from any worktree of one pinned repository as a
-form in Codex; the decision comes only from the human-controlled client, never from a tool argument
-(see [authorization](authorization.md#inline-mcp-form)). The Codex plugin install check
+**Codex approval host** — [integrations/codex/host.mjs](../integrations/codex/host.mjs). Two tools: `present_request` shows a pending approval request from any worktree of one pinned
+repository as a form in Codex; `present_requests` shows every pending request of every repository as
+one numbered form, each option bound to its own request and action. The decision comes only from the
+human-controlled client, never from a tool argument
+(see [authorization](authorization.md#inline-mcp-form), [a numbered list](authorization.md#a-numbered-list-across-repositories-561)). The Codex plugin install check
 (`test_install.py`) runs in CI with `@openai/codex@0.177.4`; verified versions and manual steps are
 in [integrations/chatgpt/TESTING.md](../integrations/chatgpt/TESTING.md).
 

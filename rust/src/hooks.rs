@@ -9374,8 +9374,10 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         world.hook("pre-tool", call.clone());
         add_tree(&world, "other");
         world.hook("post-tool", call);
-        assert_eq!((taken(), calls()), (util::strings(&["other"]), 1));
+        assert_eq!((taken(), calls()), (util::strings(&["other"]), 0));
         // Notes of a week ago go when one is written.
+        world.hook("pre-tool", adds("orphan", "unfinished"));
+        assert_eq!(calls(), 1);
         let old = SystemTime::now() - Duration::from_secs(8 * 86_400);
         let note = fs::read_dir(paths::home().join("calls")).unwrap().next().unwrap().unwrap().path();
         fs::File::options().write(true).open(&note).unwrap().set_modified(old).unwrap();

@@ -3,6 +3,8 @@
 //! can be recorded there with `HARNESS_GOLDEN_ACCEPT`. The replay engine itself is in the library
 //! (`rust/src/golden.rs`), so `harness rsi reverify` runs the same engine against a candidate.
 
+pub mod baseline;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -50,12 +52,6 @@ pub fn run_case(
     case: &Case,
 ) -> Result<(Vec<serde_json::Value>, serde_json::Value), String> {
     harness::golden::run_case(template, bin, case, &repo_dir())
-}
-
-/// Write a case's recorded result into `expected/<area>.json` (`HARNESS_GOLDEN_ACCEPT`).
-pub fn record(area: &str, entries: &[(String, serde_json::Value)]) -> Result<(), String> {
-    let path = golden_dir().join("expected").join(format!("{}.json", area));
-    record_in(&path, entries)
 }
 
 /// Test-only access to the seat helpers the shim's own tests use.

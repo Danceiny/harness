@@ -371,7 +371,7 @@ Every page in `docs/` is available in English and Simplified Chinese: the index 
 | Other CC Switch tools (Kimi Code, Hermes, …) | contract | Listed by `harness integrate --list`; see [capability matrix](docs/ecosystem-capability-matrix.md). None raised to enforced without a live gate |
 | dsh | contract | `AGENTS.md` and shared skills root; upstream hook bridges exist and are not wired here yet; `harness drive` holds the loop |
 | LoopX | bridge | A task becomes a todo whose completion is validated by its Definition of Done |
-| OpenViking | bridge | Semantic recall in brief and search; facts and closed tasks committed as sessions |
+| OpenViking | bridge | Semantic recall in the brief (once per session start, ≤500 ms after the local memories) and in search; round-trip live check; facts and closed tasks committed as sessions. Stand-in verified; no live server run yet |
 | Orca · CC Switch | coexist | Automatic setup leaves their hooks and files untouched. The [Orca sidebar](orca/README.md) is optional. |
 | Key | channel | Approval requests and stalls reach you in chat |
 
@@ -409,5 +409,5 @@ build, uninstall) on Linux on every push; tests pass on macOS and Linux. Windows
 Threat model: [SECURITY.md](SECURITY.md) · [简体中文](SECURITY.zh-CN.md) — `harness` restrains an over-eager agent, not a hostile
 one. Contributions welcome ([CONTRIBUTING.md](CONTRIBUTING.md) · [简体中文](CONTRIBUTING.zh-CN.md)); `make verify` is the gate.
 
-For material measurements, put [Before / After](docs/fundamentals.md#a-claim-of-speed) in the PR with `harness report --pr` and link it from handoffs and release notes.
+For material measurements, put [Before / After](docs/fundamentals.md#a-claim-of-speed) in the PR with `harness report --pr` — a table, one metric a row — and link it from handoffs and release notes.
 [Changelog](CHANGELOG.md) · [简体中文](CHANGELOG.zh-CN.md) · Licensed under [MIT](LICENSE).

@@ -1,0 +1,112 @@
+# 教学样例，所有数据均为虚构。example.org 仅演示链接格式。
+build = "订单系统 RC2（演示）"
+environment = "UAT"
+round = "第 2 轮"
+previous = "https://example.org/reports/orders/1"
+changes = "正常退款已复测通过。重复回调仍受阻，维持暂缓建议。"
+advice = "delay"
+reason = "暂缓全量发布。重复回调可能导致多次退款，尚未验证。"
+# 仅演示结构检查，真实交付须核实证据内容及权限后再填 true。
+reviewed = true
+
+[[cases]]
+id = "R-01"
+required_infra = ["deploy", "gateway", "log", "mq", "database"]
+scope = "订单退款"
+required = true
+status = "PASS"
+scenarios = ["api", "async"]
+expected = "退款受理后 5 分钟内足额到账。"
+observed = "接口返回受理成功，第 3 分钟到账 100 元。"
+request = "POST /refund，演示订单 demo-001，金额 100 元"
+response = "202 Accepted，退款号 rf-demo-01"
+log = "https://example.org/logs/demo-001"
+execution = "https://example.org/jobs/rf-demo-01"
+result = "退款流水 1 笔，金额 100 元。"
+
+
+[[cases.infra]]
+kind = "deploy"
+system = "CI/CD · demo-refund"
+record = "RC2"
+at = "2026-12-30 09:40 +08:00"
+finding = "UAT 实例已切至 RC2。"
+url = "https://example.org/deployments/rc2"
+
+[[cases.infra]]
+kind = "gateway"
+system = "Gateway · UAT"
+record = "route-38"
+at = "2026-12-30 10:00:00 +08:00"
+finding = "退款请求路由到 demo-refund。"
+url = "https://example.org/routes/38"
+
+[[cases.infra]]
+kind = "log"
+system = "demo-refund"
+record = "demo-001"
+at = "2026-12-30 10:00:01 +08:00"
+finding = "已受理 100 元退款。"
+url = "https://example.org/logs/demo-001"
+
+[[cases.infra]]
+kind = "mq"
+system = "MQ · refund.events"
+record = "msg-42"
+at = "2026-12-30 10:00:03 +08:00"
+finding = "消费者确认处理消息。"
+url = "https://example.org/messages/msg-42"
+
+[[cases.infra]]
+kind = "database"
+system = "Ledger · 只读流水"
+record = "rf-demo-01"
+at = "2026-12-30 10:03 +08:00"
+finding = "一笔 100 元退款已入账。"
+url = "https://example.org/ledger/rf-demo-01"
+
+[[cases]]
+id = "R-02"
+required_infra = ["config", "trace", "metrics", "issue"]
+scope = "订单退款"
+required = true
+status = "BLOCKED"
+scenarios = ["async"]
+expected = "重复回调后同一笔退款只入账一次。"
+observed = "UAT 回调模拟器停用，第二次回调无法发出。"
+owner = "支付平台测试负责人"
+action = "恢复模拟器，对同一退款号重放两次成功回调。"
+retest = "两次回调处理完成后，核对资金流水只有一笔且金额正确。"
+review = "模拟器恢复并完成重放后"
+
+[[cases.infra]]
+kind = "config"
+system = "配置中心 · UAT"
+record = "rev-42"
+at = "2026-12-30 10:06 +08:00"
+finding = "回调模拟开关处于关闭状态。"
+url = "https://example.org/config/rev-42"
+
+[[cases.infra]]
+kind = "trace"
+system = "APM · demo-callback"
+record = "t-42"
+at = "2026-12-30 10:07 +08:00"
+finding = "首次回调可追踪，第二次未发出。"
+url = "https://example.org/traces/t-42"
+
+[[cases.infra]]
+kind = "metrics"
+system = "监控 · 回调计数"
+record = "10:07–10:12"
+at = "2026-12-30 10:12 +08:00"
+finding = "观察窗口内只有一次回调，无法验证重复处理。"
+url = "https://example.org/metrics/callback?env=uat&from=1007&to=1012"
+
+[[cases.infra]]
+kind = "issue"
+system = "支付平台 · 工单"
+record = "QA-27"
+at = "2026-12-30 10:14 +08:00"
+finding = "恢复模拟器后再验证。"
+url = "https://example.org/issues/QA-27"

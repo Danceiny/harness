@@ -40,6 +40,21 @@ pub fn body(segment: &Segment, context: &Context) -> Option<(String, Vec<Segment
     Some((name, shell::parse(&text, &directory, Some(&segment.variables))))
 }
 
+/// What an entry point a recorded run names would run, read wherever the command points — a script
+/// kept outside the project included, since a flag it holds is exactly the deciding input the
+/// record could not show (#458). Same cap and same reading as [`body`]; nothing is executed.
+/// Returns the entry point's name, the commands its text runs, and the directory it runs in.
+pub fn recorded_body(segment: &Segment, directory: &str) -> Option<(String, Vec<Segment>, String)> {
+    if !segment.remote.is_empty() {
+        return None;
+    }
+    let directory = if segment.cwd.is_empty() { directory } else { &segment.cwd };
+    let context = Context::new(directory, "/", Vec::new());
+    let (name, text, next) = read(segment, directory, &context)?;
+    let segments = shell::parse(&text, &next, Some(&segment.variables));
+    Some((name, segments, next))
+}
+
 /// What an entry point is called, the text it runs and the directory it runs in.
 pub(crate) fn read(
     segment: &Segment,

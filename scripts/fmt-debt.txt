@@ -32,7 +32,6 @@ rust/src/bootstrap.rs
 rust/src/boundaries.rs
 rust/src/breakdown.rs
 rust/src/bridge/loopx.rs
-rust/src/bridge/openviking.rs
 rust/src/brief.rs
 rust/src/bundle.rs
 rust/src/catalogue.rs

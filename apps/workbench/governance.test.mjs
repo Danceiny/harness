@@ -74,6 +74,18 @@ test('the confirmed history revision is sent once, followed by authoritative rer
     'refresh',{action:'overview'}])
 })
 
+test('queue decisions show their original scope and keep revision-bound undo',async()=>{
+  const until='2030-01-04T10:00:00Z'
+  const decision={...merge,kind:'queue',scope:'wait',text:until,tasks:['T-1']}
+  const {desk,click,text,calls}=fixture(()=>({...report,operations:[decision]}))
+  await desk.reload()
+  assert.match(text(),/Queue decision/)
+  assert.ok(text().includes('Wait until '+until))
+  click('govern-undo-G-1')
+  await click('govern-undo-G-1-confirm')
+  assert.deepEqual(calls[1],{action:'undo',id:'G-1',revision:'seen',confirmed:true})
+})
+
 test('failed undo invalidates the old selection, shows the error and will not retry',async()=>{
   const {desk,calls,find,click,text}=fixture(req=>{
     if (req.action==='undo') throw Error('stale revision')

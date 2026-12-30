@@ -272,7 +272,7 @@ Claude Code 也支持通过插件安装 hook 和 skill（先用 `--no-integrate`
 | CC Switch 其余工具（Kimi Code、Hermes 等） | contract | 见 `harness integrate --list` 与[能力矩阵](docs/ecosystem-capability-matrix.zh-CN.md)；没有现场闸门实测的不升到 enforced |
 | dsh | contract | `AGENTS.md` 与共享 skills 根；上游已有 hook 桥但本仓尚未接线；由 `harness drive` 维持循环 |
 | LoopX | bridge | 任务映射为 todo，完成校验绑定该任务的完成标准 |
-| OpenViking | bridge | 简报和搜索中的语义召回；事实与已关闭任务写回会话 |
+| OpenViking | bridge | 简报（每次会话开始一次、本地记忆之后、≤500 毫秒）和搜索中的语义召回；往返式真实检查；事实与已关闭任务写回会话。已有替身验证；尚未跑真实服务器 |
 | Orca · CC Switch | coexist | 自动接入保留原有 hook 和文件。可单独安装 [Orca 侧栏插件](orca/README.md)。 |
 | Key | channel | 授权请求和卡住的任务直达聊天窗口 |
 
@@ -297,5 +297,5 @@ Claude Code 也支持通过插件安装 hook 和 skill（先用 `--no-integrate`
 
 威胁模型见 [SECURITY.zh-CN.md](SECURITY.zh-CN.md)（[English](SECURITY.md)）：`harness` 约束的是过于积极的 Agent，不是防恶意 Agent 的沙箱。欢迎贡献（[CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md) · [English](CONTRIBUTING.md)），门禁是 `make verify`。
 
-重要实测用 `harness report --pr` 生成 [Before / After](docs/fundamentals.zh-CN.md#性能结论) 区块，填入拉取请求正文，并在交接和发布说明中链接该拉取请求。
+重要实测用 `harness report --pr` 生成 [Before / After](docs/fundamentals.zh-CN.md#性能结论) 区块——一行一个指标的表格——填入拉取请求正文，并在交接和发布说明中链接该拉取请求。
 [更新记录](CHANGELOG.zh-CN.md)（[English](CHANGELOG.md)） · 许可证：[MIT](LICENSE)。

@@ -209,7 +209,7 @@ harness 不会替你注册。大多数工具在 MCP 设置里接受这样一项�
 
 它不提供审批，不新建或关闭任务，不接受 shell 或任意路径；工具结果会共享给调用方客户端，可能包含私有项目文本。它的测试支持的 MCP Python SDK 范围是 `>=1.21.1,<2`（CI 固定 `mcp==1.30.0`；其他版本会被明确拒绝），`test_mcp.py` 在 `mcp` CI 作业中用一次性的 `HOME` 和 `HARNESS_HOME` 运行。
 
-**Codex 审批宿主**——[integrations/codex/host.mjs](../integrations/codex/host.mjs)。只有一个工具 `present_request`：把一个固定仓库任意工作树里的待批申请显示成 Codex 里的表单；决定只来自人控制的客户端，绝不来自工具参数（见[授权](authorization.zh-CN.md#mcp-内嵌表单)）。Codex 插件安装检查（`test_install.py`）在 CI 里用 `@openai/codex@0.177.4` 运行；已验证的版本和手动步骤见 [integrations/chatgpt/TESTING.md](../integrations/chatgpt/TESTING.md)。
+**Codex 审批宿主**——[integrations/codex/host.mjs](../integrations/codex/host.mjs)。有两个工具：`present_request` 把一个固定仓库任意工作树里的待批申请显示成 Codex 里的表单；`present_requests` 把所有仓库的待决请求显示成一份编号表单，每项绑定到自己的请求和动作。决定只来自人控制的客户端，绝不来自工具参数（见[授权](authorization.zh-CN.md#mcp-内嵌表单)和[跨仓库的编号清单](authorization.zh-CN.md#跨仓库的编号清单561)）。Codex 插件安装检查（`test_install.py`）在 CI 里用 `@openai/codex@0.177.4` 运行；已验证的版本和手动步骤见 [integrations/chatgpt/TESTING.md](../integrations/chatgpt/TESTING.md)。
 
 ## 远端交付物
 
@@ -266,8 +266,13 @@ harness loopx status             # how LoopX sees the todo of the task in hand (
 
 - `harness memory add` 写入文件，**并**把该事实作为会话提交到 OpenViking。
 - `harness memory search` 把服务器召回的内容加到文件内容之上。
-- 会话简报召回首头任务相关的内容。
+- 会话开始时简报问服务器一次，带上任务的标题、目标和项目 id，最多等 500 毫秒（`BRIEF_RECALL_SECONDS`）；最多
+  `recall_limit` 条（默认 3）命中作为一条 `Recall:` 行放在本地 `Remember:` 行之后，本地行已经显示过的去掉。
+  `recall_in_brief = false` 时不发请求；超时或报错时简报保持原样；桌面预览不问。
 - 已关闭的任务留下一条案例记录：问过什么、做了什么、什么证明了它。
+- `harness doctor` 和 `harness integrate openviking` 用往返而不是 `/health` 检查服务器：提交一个带唯一标记
+  `harness-probe-…` 的会话，再搜它，只有标记被搜回来才通过。服务器应答但不存数据时检查失败。探测每次写一条
+  很小、可辨认、不含任何项目内容的事实，之后可以从服务器上删掉。
 
 ```toml
 # engineer.toml
@@ -281,7 +286,7 @@ api_key_env = "OPENVIKING_API_KEY"   # the key is read from the environment, nev
 
 `backend = "auto"` 且没有 `url` 时，harness 使用 `ov` CLI 配置的服务器。服务器宕机从不阻止工作：文件仍然是事实来源。
 
-**已验证（契约 mock）：** 公开 HTTP API 由 `bridge::openviking` 测试中的 crate 内替身服务器演练（find/sessions/commit）。普通 `http://` 用 std 客户端；`https://` 通过 PATH 上的 `curl`（无 Rust TLS 依赖）——由 `https_urls_are_routed_through_curl_on_path` 覆盖。**真实服务器：** 针对 `OPENVIKING_URL` 的可选 `rust/tests/openviking_live.sh`（官方容器 `ghcr.io/volcengine/openviking`）；不属于默认 `make verify`。Mem0 仅保留为试验性第二后端；见[全景](integrations-landscape.zh-CN.md)。
+**已验证（契约 mock）：** 公开 HTTP API 由 `bridge::openviking` 测试中的 crate 内替身服务器演练（find/sessions/commit、两种简报模式下的简报召回、对存储型与不存储型服务器的往返探测）。普通 `http://` 用 std 客户端；`https://` 通过 PATH 上的 `curl`（无 Rust TLS 依赖）——由 `https_urls_are_routed_through_curl_on_path` 覆盖。**真实服务器：** 针对 `OPENVIKING_URL` 的可选 `rust/tests/openviking_live.sh`（官方容器 `ghcr.io/volcengine/openviking`）；不属于默认 `make verify`。截至 2026-12-30 召回与往返探测都没有跑过真实 OpenViking 服务器，因此级别仍为 `bridge`，证据只有替身。Mem0 仅保留为试验性第二后端；见[全景](integrations-landscape.zh-CN.md)。
 
 ## LayerFS — 工作区身份
 

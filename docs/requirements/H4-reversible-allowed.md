@@ -9,10 +9,9 @@
 | Tracked by | [#183](https://github.com/Danceiny/harness/issues/183) |
 | Read against | `0491cb0`, 2026-12-24 |
 
-**What no rule recognises runs at once: no question, no request and, by default, no record.** Two things that can be undone do
+**What no rule recognises runs at once: no question or approval request.** Two things that can be undone do
 ask, on purpose: changing what other people are using, and changing what a declared core path depends on. A
-project may switch on a light audit of what was let through; the maintainer decided on 2026-12-24 that it is off by
-default.
+project keeps a light audit by default from 0.2.20.
 
 ## Requirement and scope
 
@@ -28,7 +27,7 @@ Out of scope: what counts as irreversible (H5), how an approval becomes standing
 
 - Before a tool runs, `inspect` tries every rule in force on the command, the file and the tool name. With no match
   the answer is to allow, and the agent tool goes on.
-- An ordinary allowed call writes nothing, unless the project keeps an audit. In the experiment below the journal had the same number of lines before
+- An ordinary allowed call goes to the separate audit by default. In the experiment below the journal had the same number of lines before
   and after four such calls.
 - Four kinds of allowed call are noted in the journal: one covered by a standing grant (`auth.auto`); a project
   script that hides a command which would ask (`auth.script_hit`); a command whose cluster cannot be told
@@ -38,11 +37,11 @@ Out of scope: what counts as irreversible (H5), how an approval becomes standing
 
 ### The audit
 
-The rule for running stays as it is. A project can switch on an audit:
+The rule for running stays as it is. A project can configure the audit.
 
 | Part | What it does |
 |---|---|
-| Switch | `[audit]` in the project configuration, off by default. Off means no file. `harness auth audit on` or `off` changes it while the work goes on, and `auto` goes back; less takes the human's message |
+| Switch | `[audit]` in the project configuration, on by default. Off means no new entries. `harness auth audit on` or `off` changes it while the work goes on, and `auto` goes back; less takes the human's message |
 | Entry | Time, task, tool, summary of the command, reason. No output |
 | Summary | Program and subcommand, plus a digest of the full line. Arguments are left out, since they can hold secrets |
 | Reason | `judged` (a rule recognised it and cleared it), `exempt` (the human's own rule) `granted` or `approved` (a standing grant or a yes covered it), or `unmatched` (no rule knew it) |
@@ -53,7 +52,7 @@ The rule for running stays as it is. A project can switch on an audit:
 
 | Decision | Alternative | Why |
 |---|---|---|
-| Off by default, per project (#183) | Always on | Most projects have no reader for it, and every tool call would pay for it |
+| On by default (#692) | Opt in (#183) | Keep a bounded history available when a project needs to explain an action |
 | Separate file with its own limit | Entries in the journal | The journal is kept for good. Tool calls would bury the decisions in it |
 | Keep a digest, not the line | Redact the line | A redactor misses unknown secrets. A digest still answers whether this command ran |
 | The audit changes no decision | Ask about unmatched commands | That would undo this requirement |

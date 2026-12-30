@@ -1,4 +1,5 @@
 import { attentionMemory, initiative, pathOf, due, commitment, concern, conclusion, focusRows } from './attention.js'
+import { queueStep, canRunNext } from './model.js'
 
 // An explicit drill-down is a question. Rendering, scrolling, refresh and
 // automatic selection must never train the view or acknowledge decisions.
@@ -22,7 +23,7 @@ export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,cloc
     const owner=claim ? claim.owner : row.progress?.engineer?.name || (typeof row.owner==='string' && row.owner)
     const when=commitment(row)
     if (topic==='delivery') return [owner || (claim?.status==='open'?tr('待认领','Unclaimed'):tr('未记录负责人','Owner not recorded')),' · ',when ? clock(when) : tr('尚未承诺时间','No delivery promised'),
-      row.attention?.next && ' · '+row.attention.next]
+      canRunNext(row) ? row.attention?.next && ' · '+row.attention.next : ' · '+queueStep(row,tr,clock)]
     if (topic==='risk') return concern(row) || row.blocked?.reason || (claim && !claim.owner ?
       tr('等待认领，复查时间 ','Unclaimed. Review at ')+clock(new Date(1000*claim.deadline)) :
       tr('尚无已记录的阻碍','No blocker recorded'))
@@ -64,7 +65,7 @@ export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,cloc
     const lead=group.lead
     const child=pathOf(lead)[pathOf(group).length]
     const next=group.items.some(r=>pathOf(r).length>pathOf(group).length)
-    const action=lead.attention?.next || lead.blocked?.recommend || lead.progress?.next
+    const action=canRunNext(lead) ? lead.attention?.next || lead.blocked?.recommend || lead.progress?.next : queueStep(lead,tr,clock)
     const statement=conclusion(lead)
     const date=commitment(lead)
     const others=group.items.filter(r=>r!==lead)
@@ -73,7 +74,7 @@ export function reviewDesk({el,button,tr,board,draw,select,openTask,inspect,cloc
     const link=r=>button('inspect-'+r.key,[
       el('span',{},el('strong',{},r.title),el('small',{},[
         pathOf(r).slice(pathOf(group).length).join(' / '),
-        r.claim?.owner && '@'+r.claim.owner, concern(r) || r.attention?.next || r.attention?.conclusion,
+        r.claim?.owner && '@'+r.claim.owner, concern(r) || (canRunNext(r) ? r.attention?.next || r.attention?.conclusion : queueStep(r,tr,clock)),
         due(r) && clock(due(r))].filter(Boolean).join(' · '))),
       el('span',{class:'dim'},'›')
     ],()=>{

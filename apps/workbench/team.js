@@ -1,4 +1,5 @@
 import { resumeText } from './attention.js'
+import { canRunNext } from './model.js'
 
 const date = t => t ? new Date(typeof t === 'number' ? 1000*t : t).toLocaleString() : ''
 const stamp = t => new Date(t - new Date(t).getTimezoneOffset()*60000).toISOString().slice(0,16)
@@ -177,16 +178,16 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
           resumeText(t,{...doc,path:r.path},r.brief,tr))
       } catch(e) { say(wrong(e)) }
     }
-    const next=t.blocked?.need ? '' : c.next
+    const next=t.blocked?.need || !canRunNext(t) ? '' : c.next
     const context=[c.decisions,c.checkpoint || c.current,c.plan].filter(Boolean)
     return el('section',{class:'compact-box'},
       line(el('strong',{},tr('Compact · 接续摘要','Compact · Handoff')),
         !t.closed && button('compact',tr('生成接续简报','Generate brief'),generate)),
       next && el('p',{},el('strong',{},tr('下一步','Next')), '　',next),
-      (context.length>0 || (t.blocked?.need && c.next)) && el('details',{'data-key':'compact-context'},
+      (context.length>0 || (!next && c.next)) && el('details',{'data-key':'compact-context'},
         el('summary',{},tr('决定与最近进展','Decisions and recent progress')),
-        [...new Set([t.blocked?.need && c.next!==t.blocked.need && c.next,...context].filter(Boolean))].map(text=>note(text))),
-      !next && !t.blocked?.need && !context.length && note(tr('还没有接续记录。可记录进展和下一步。','Record progress and a next step to resume later.')),
+        [...new Set([!next && c.next!==t.blocked?.need && c.next,...context].filter(Boolean))].map(text=>note(text))),
+      !c.next && !t.blocked?.need && !context.length && note(tr('还没有接续记录。可记录进展和下一步。','Record progress and a next step to resume later.')),
       c.open?.length > 0 && el('details',{'data-key':'compact-open'},
         el('summary',{},tr('仍需验收','Open checks'),' · ',c.open.length),
         c.open.map(i=>el('p',{},i.id,'　',i.text))),

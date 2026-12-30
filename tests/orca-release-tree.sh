@@ -13,6 +13,17 @@ mkdir -p "$HARNESS_HOME"
 git clone --quiet --local --shared --no-checkout "$root" "$tmp/repo"
 cd "$tmp/repo"
 base=$(git rev-parse HEAD)
+# The private CLI shadows the global one. Check the actual source commit, even
+# when both the plugin manifest and the full installer advertise the right tag.
+pin=$(git show "$base:orca/src/commands.ts" | sed -n "s/^const workbenchRevision = '\([0-9a-f]\{40\}\)'$/\1/p")
+version() { git show "$1:rust/Cargo.toml" | sed -n 's/^version = "\(.*\)"$/\1/p'; }
+[ -n "$pin" ] && git merge-base --is-ancestor "$pin" "$base" ||
+    { echo "Expected an immutable workbench CLI revision in release history" >&2; exit 1; }
+expected=$(version "$base")
+actual=$(version "$pin")
+[ -n "$expected" ] && [ "$actual" = "$expected" ] ||
+    { echo "Orca workbench CLI $actual at $pin does not match release $expected" >&2; exit 1; }
+
 git read-tree "$base"
 mkdir -p experiments
 echo 'untouched experiment' > experiments/keep

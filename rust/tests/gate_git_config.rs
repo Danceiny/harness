@@ -36,8 +36,28 @@ fn part(name: &str, work: &str) -> (String, String) {
         .output()
         .expect("sh runs the gate's part");
     let log = fs::read_to_string(dir.join(format!("{name}.log"))).unwrap();
+    assert!(
+        !dir.join(format!("{name}.tmp")).exists(),
+        "part left a scratch directory"
+    );
     fs::remove_dir_all(&dir).unwrap();
     (String::from_utf8_lossy(&out.stdout).into_owned(), log)
+}
+
+#[test]
+fn each_part_uses_its_own_scratch_and_cleans_it_even_on_failure() {
+    for (name, code, expected) in [("good", 0, "ok"), ("bad", 1, "FAILED")] {
+        let work = format!(
+            r#"test "$TMPDIR" = "$PWD/{name}.tmp" || exit 2
+mkdir "$TMPDIR/readonly" && echo test >"$TMPDIR/readonly/file" || exit 3
+chmod 555 "$TMPDIR/readonly" || exit 4
+echo ran
+exit {code}"#
+        );
+        let (said, log) = part(name, &work);
+        assert_eq!(log.trim(), "ran", "{said}");
+        assert!(said.starts_with(expected), "{said}");
+    }
 }
 
 #[test]

@@ -68,6 +68,11 @@
 
 - **两次只在脚本内层 argv 上不同的运行，不再被当成同一次检查一红一绿。** <!-- evidence inner-argv-458 -->
   `harness prove -- sh scratch/red-then-green.sh` 只记下外层命令、提交和干净工作树，脚本里面跑了什么一个字没有——于是带 `cargo test -q`（会压掉按名称引用所需的逐测试行）的一次和不带的一次看起来一模一样，`harness upkeep` 把它们报成同一次检查在同一提交上时过时不过。记录现在带 `argv`：其 shell 行、make 目标、package 脚本或脚本所运行每条命令的完整词列表，脚本不论在仓库内还是仓库外都会读。`harness evidence show` 以 `argv:` / `argv[n]:` 行打印，`--json` 也带该字段；`upkeep` 会比较它，只在这里不同的两次运行因此可区分。普通单条命令不写 `argv` 键，更早的记录照旧可读。若按名称引用找不到，且某次通过的运行内层 argv 带 `-q` / `--quiet` / `--silent`，拒绝消息会指出该标志可能压掉逐测试行——但仍拒绝该引用，检查不放宽。(#458)
+- **租约和作业记录完整的任务编号。** <!-- cli fix resource-task-id -->
+  `harness lease add --task` 和 `harness resource run --task` 在登记租约或启动作业前先解析缩写。找不到任务或匹配多个任务时拒绝操作。
+  这样，完成检查能看到未归还的租约，同一任务的作业也会计入同一份预算。
+- **测试失败后也清理该组的临时文件。** <!-- test gate-part-scratch -->
+  每组测试在本轮运行目录下拥有独立的临时目录，清理时不触碰其他运行的文件。
 
 ## [0.2.20] - 2026-12-30
 - **用 `harness doctor --features` 核对功能开关（Refs #692）。**

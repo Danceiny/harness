@@ -113,6 +113,12 @@ All notable changes to this project are recorded here. The format follows
   A plain command stores no `argv` key, and an older record reads as before. A by-name quote that is not
   found in a passing run whose inner argv has `-q` / `--quiet` / `--silent` now says that flag can hide
   the per-test lines — and still refuses the quote; the check is not loosened. (#458)
+- **A lease or job records the full task ID.** <!-- cli fix resource-task-id -->
+  `harness lease add --task` and `harness resource run --task` now resolve abbreviations before registering a
+  lease or starting a job. A missing or ambiguous task is refused. This keeps the lease visible to the completion
+  check and charges jobs to the right task budget.
+- **The test gate clears each part’s scratch files even on failure.** <!-- test gate-part-scratch -->
+  Each part has a private temporary directory inside its own run. Cleanup leaves other runs alone.
 
 ## [0.2.20] - 2026-12-30
 - **Check feature settings with `harness doctor --features` (Refs #692).** <!-- cli feature doctor-features -->

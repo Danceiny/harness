@@ -49,7 +49,10 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
     export CARGO_MANIFEST_DIR CARGO
     # Nor does a test depend on the git configuration of whoever runs it: a commit hook of theirs, or
     # `submodule.recurse`. This one stands in its place, and git writes down in `reads` who read it.
-    mkdir "$dir/$name.reads"
+    # A failed test can leave a copy of its build behind. Give each part a new private
+    # directory under this run, so the outer EXIT trap also covers interrupted parts.
+    mkdir "$dir/$name.reads" "$dir/$name.tmp"
+    export TMPDIR="$dir/$name.tmp"
     printf '[trace2]\n\tnormalTarget = "%s"\n\tnormalBrief = true\n' "$dir/$name.reads" >"$dir/$name.gitconfig"
     export GIT_CONFIG_GLOBAL="$dir/$name.gitconfig" GIT_CONFIG_SYSTEM="$dir/$name.gitconfig"
     # No test is about git's sample hooks, sixteen files for each scratch repository to write and delete, nor
@@ -68,6 +71,11 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
             "$(built src/main.rs)" --quiet ;;
         *) "$(built "tests/$name.rs")" --quiet ;;
     esac >"$dir/$name.log" 2>&1 || code=$?
+    # Never sweep other runs. Some fixtures contain read-only directories.
+    if [ -d "$TMPDIR" ] && ! rmdir "$TMPDIR" 2>/dev/null; then
+        find "$TMPDIR" -type d ! -perm -700 -exec chmod u+rwx {} \;
+        rm -rf "$TMPDIR"
+    fi
     set -- "$dir/$name.reads"/*
     if [ -e "$1" ]; then
         code=1
@@ -99,7 +107,7 @@ esac
 cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-rust-test.XXXXXX")
 trap 'rm -rf "$dir"' EXIT
-trap 'exit 130' INT TERM
+trap 'exit 130' HUP INT TERM
 fit=$cores threads=$cores
 # Asked of the Mac and not measured: fifty empty files took 0.2 s at one moment and 18 s ten minutes later.
 if [ "$(uname -s)" = Darwin ] && systemextensionsctl list 2>/dev/null | awk '

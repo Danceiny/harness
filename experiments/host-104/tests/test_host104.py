@@ -569,17 +569,21 @@ class LeaseSandboxTest(unittest.TestCase):
         # A path in the workspace that no lease names: never touched.
         unregistered_path = self.checkout / "keep-me.txt"
         unregistered_path.write_text("keep\n", encoding="utf-8")
-        # Another engineer's lease of a path and a process.
+        # Another engineer's lease of a path and a process, for a task of theirs.
+        other = {"HARNESS_ENGINEER": "other"}
         self.sandbox.run(
             ["engineer", "add", "other", "--id", "other-test", "--name", "Other", "--role", "test engineer"]
+        )
+        self.sandbox.run(
+            ["task", "new", "Other resources", "--dod", "ok", "--due", "2h"], cwd=self.checkout, extra=other
         )
         other_dir = self.checkout / ".harness" / "local" / "other-engineer-scratch"
         other_dir.mkdir(parents=True)
         (other_dir / "data").write_text("other", encoding="utf-8")
         other_lease = self.sandbox.run(
-            ["lease", "add", "path", str(other_dir), "--task", "T-other", "--ttl", "1m", "--env", "dev"],
+            ["lease", "add", "path", str(other_dir), "--task", "other-resources", "--ttl", "1m", "--env", "dev"],
             cwd=self.checkout,
-            extra={"HARNESS_ENGINEER": "other"},
+            extra=other,
         ).stdout
         self.assertIn("holds path", other_lease)
         other_sleeper = subprocess.Popen(
@@ -590,9 +594,9 @@ class LeaseSandboxTest(unittest.TestCase):
             start_new_session=True,
         )
         self.sandbox.run(
-            ["lease", "add", "process", str(other_sleeper.pid), "--task", "T-other", "--ttl", "1m"],
+            ["lease", "add", "process", str(other_sleeper.pid), "--task", "other-resources", "--ttl", "1m"],
             cwd=self.checkout,
-            extra={"HARNESS_ENGINEER": "other"},
+            extra=other,
         )
         try:
             # Crash our own owner, expire our leases by the clock, then reclaim as this engineer.

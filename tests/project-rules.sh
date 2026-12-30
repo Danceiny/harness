@@ -2,7 +2,7 @@
 # Local end-to-end exercise after cargo build. No network, real home or agent runner.
 set -eu
 bin=${HARNESS_BIN:-"$(cd "$(dirname "$0")/.." && pwd)/target/debug/harness"}
-scratch=$(mktemp -d)
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/harness-rules.XXXXXX") # a bare `mktemp -d` ignores TMPDIR on a Mac
 trap 'rm -rf "$scratch"' EXIT
 export HOME="$scratch/a" HARNESS_HOME="$scratch/a/.harness" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
 unset HARNESS_PROJECT HARNESS_ENGINEER HARNESS_SESSION CODEX_HOME CLAUDE_CONFIG_DIR

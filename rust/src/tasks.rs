@@ -3444,7 +3444,7 @@ fn create_inner(
         removed: Vec::new(),
         root: chosen.to_string_lossy().into_owned(),
         workspace: workspace_of(&chosen),
-        baselines: baselines(&chosen),
+        baselines: initial_baselines(&chosen),
         moves: Vec::new(),
         checkout: String::new(),
         cancel_reason: String::new(),
@@ -5033,6 +5033,36 @@ pub(crate) fn is_repo_root(path: &Path) -> bool {
     }
 }
 
+// Only a newly created task can attest to the bytes present at its start.
+// Never reconstruct this exemption when evaluating an old or migrated record.
+fn initial_baselines(root: &Path) -> Vec<Baseline> {
+    let mut records = baselines(root);
+    for record in &mut records {
+        let path = root.join(&record.path);
+        if !record.tree.is_empty() && only_untracked(&path) {
+            if let Ok(config) = Project::new(&path).config() {
+                let content = util::git_content_id_unwritten(&path, &config.state.dir);
+                if !content.is_empty() && content != record.tree {
+                    record.rest.insert("initial_untracked_tree".into(), Value::String(content));
+                }
+            }
+        }
+    }
+    records
+}
+
+fn only_untracked(path: &Path) -> bool {
+    // Initializing a project creates its contract before the first task.
+    // Those files still need verification and a commit, even on a read-only turn.
+    let project_dir = Project::new(path).dir();
+    util::git_status(path).is_some_and(|entries| {
+        !entries.is_empty() && entries.iter().all(|entry| {
+            entry.code == "??" && !path.join(&entry.path).starts_with(&project_dir)
+                && entry.path != "AGENTS.md"
+        })
+    })
+}
+
 fn baseline_record(repo: &Path, relative: &str) -> Baseline {
     let (code, tree, _) = util::git_ask(repo, &["rev-parse", "HEAD^{tree}"]);
     Baseline {
@@ -5320,7 +5350,13 @@ impl<'a> Evaluation<'a> {
                 .unwrap_or_default();
             let content_id = util::git_content_id(&path, &exclude);
             // Left its baseline: the tree changed (committed or not), or its HEAD moved.
-            let moved = record.begun || content_id != record.tree || util::git_head(&path) != record.head;
+            // A staged file can have the same worktree bytes as an untracked one.
+            let changed = match record.rest.get("initial_untracked_tree").and_then(Value::as_str) {
+                Some(initial) => content_id.is_empty() || initial != content_id
+                    || record.place != paths::place(&path) || !only_untracked(&path),
+                None => content_id != record.tree,
+            };
+            let moved = record.begun || changed || util::git_head(&path) != record.head;
             let repo_inputs = inputs_of(&path);
             repos.push(RepoState {
                 rel: record.path.clone(),
@@ -6863,10 +6899,9 @@ fn unanswered(project: &Project, task: &Task) -> Result<Vec<Value>> {
 /// known whom a message there was for, it holds the task if it was said before the task left.
 fn unheard(project: &Project, task: &Task, session: &str) -> Vec<inbox::Message> {
     let mut found = inbox::untriaged(project, session_non_empty(session));
-    let asked = if session.is_empty() { &task.session } else { session };
     let moved_by = task.moves.iter().map(|one| one.session.as_str());
     let own: HashSet<String> =
-        moved_by.chain([asked]).filter(|name| !name.is_empty()).map(normalize_session).collect();
+        moved_by.chain([session]).filter(|name| !name.is_empty()).map(normalize_session).collect();
     for one in task.moves.iter().filter(|one| one.was.root != task.root) {
         let there = inbox::untriaged(&Project::new(Path::new(&one.was.root)), None);
         for message in there {
@@ -6955,6 +6990,18 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 .collect()
         })
         .unwrap_or_default();
+    // Codex shells do not always export HARNESS_SESSION. Only use a thread
+    // registered by this checkout, and keep unknown ownership blocking.
+    let owner = if !task.session.is_empty() {
+        task.session.clone()
+    } else if !session.is_empty() {
+        normalize_session(&session)
+    } else {
+        std::env::var("CODEX_THREAD_ID").ok()
+            .map(|s| normalize_session(&s))
+            .filter(|id| !crate::hooks::session_identity(&project, id).0.is_empty())
+            .unwrap_or_default()
+    };
     let reading = util::Reading::begin();
     let mut ev = Evaluation::new(root, task, run)?;
     let mut results = Vec::new();
@@ -7020,7 +7067,7 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
             }
             "inbox" => {
                 // A session answers for the messages it was sent; what another session left shows in the brief.
-                let waiting = unheard(&project, task, &session);
+                let waiting = unheard(&project, task, &owner);
                 results.push(if waiting.is_empty() {
                     result(item_id, text, "generic", "pass", "", "")
                 } else {
@@ -7060,7 +7107,11 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                         .iter()
                         .filter(|request| {
                             let task_of = request.get("task").and_then(Value::as_str).unwrap_or("");
-                            task_of.is_empty() || task_of == task.id
+                            if !task_of.is_empty() {
+                                return task_of == task.id;
+                            }
+                            let from = request["session"].as_str().unwrap_or("").trim();
+                            owner.is_empty() || from.is_empty() || normalize_session(from) == owner
                         })
                         .collect();
                     results.push(if pending.is_empty() {
@@ -9291,6 +9342,83 @@ mod tests {
         );
         assert!(chinese.id.starts_with("T-demo-20260301-"));
         assert_eq!(chinese.id.len(), "T-demo-20260301-".len() + 8);
+    }
+
+    #[test]
+    fn isolation_698_reloaded_task_owns_its_messages_and_unbound_requests() {
+        let (mut home, root) = sandbox("isolation-698-");
+        let project = Project::new(&root);
+        inbox::add(&project, "other work", "A", "test")
+            .unwrap()
+            .unwrap();
+        let ask = |session: &str, task: &str, scope: &str| {
+            auth::file_request(
+                Some(&project),
+                "owner-decision",
+                scope,
+                scope,
+                "",
+                "",
+                "declared",
+                task,
+                session,
+                "",
+                "",
+                "",
+            )
+            .unwrap();
+        };
+        ask("A", "", "other");
+        home.set_more("HARNESS_SESSION", "B");
+        home.set_more("CODEX_THREAD_ID", "");
+        let task = new_task(&root, "Report", NewTask::default());
+        home.set_more("HARNESS_SESSION", "");
+        let check = || evaluate(&root, &load(&task.id).unwrap(), false).unwrap();
+        let initial = check();
+        assert_eq!(verdicts(&initial, "inbox").status, "pass");
+        assert_eq!(verdicts(&initial, "approvals").status, "pass");
+        assert_eq!(inbox::untriaged(&project, None).len(), 1);
+        assert_eq!(auth::unanswered_for(Some(&project)).unwrap().len(), 1);
+        let mut unknown = load(&task.id).unwrap();
+        unknown.session.clear();
+        let uncertain = evaluate(&root, &unknown, false).unwrap();
+        assert_eq!(verdicts(&uncertain, "inbox").status, "fail");
+        assert_eq!(verdicts(&uncertain, "approvals").status, "fail");
+        ask("A", &task.id, "explicit");
+        inbox::add(&project, "own work", "B", "test")
+            .unwrap()
+            .unwrap();
+        let blocked = check();
+        assert_eq!(verdicts(&blocked, "inbox").status, "fail");
+        assert_eq!(verdicts(&blocked, "approvals").status, "fail");
+    }
+
+    #[test]
+    fn isolation_698_preexisting_untracked_content_only() {
+        let (mut home, root) = sandbox("isolation-files-");
+        home.set_more("HARNESS_SESSION", "B");
+        let file = root.join("notes");
+        std::fs::write(&file, "old").unwrap();
+        let task = new_task(&root, "Read only", NewTask::default());
+        let check = || evaluate(&root, &load(&task.id).unwrap(), false).unwrap();
+        let initial = check();
+        assert!(!initial
+            .iter()
+            .any(|r| r.id == "verify" || r.id == "committed"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "old");
+        // Deleting the last inherited file makes git clean, but changes the input.
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(verdicts(&check(), "verify").status, "fail");
+        std::fs::write(&file, "old").unwrap();
+        testutil::git(&root, &["git", "add", "notes"]);
+        assert_eq!(verdicts(&check(), "committed").status, "fail");
+        testutil::git(&root, &["git", "restore", "--staged", "notes"]);
+        std::fs::write(&file, "new").unwrap();
+        assert_eq!(verdicts(&check(), "committed").status, "fail");
+        std::fs::write(&file, "old").unwrap();
+        std::fs::write(root.join("app.txt"), "changed").unwrap();
+        assert_eq!(verdicts(&check(), "committed").status, "fail");
+        assert_eq!(verdicts(&check(), "verify").status, "fail");
     }
 
     #[test]

@@ -215,7 +215,11 @@ fn by_turns(project: &Project, rows: &[Value], now: Moment, found: &mut Found) {
             continue;
         }
         for run in rows.iter().filter_map(|row| evidence::load(project, id(row)?).ok()).filter(comparable) {
-            let about = serde_json::json!([run.command, run.cwd, run.head, run.platform, run.under_test]);
+            // Two records are about the same check only when what ran inside them agrees too (#458):
+            // a script whose inner argv differed (a quiet flag that hides per-test lines, and no
+            // other difference) is not a check that went both ways. An older record carries no
+            // `argv`, which compares equal to another's empty list.
+            let about = serde_json::json!([run.command, run.cwd, run.head, run.platform, run.under_test, run.argv]);
             same.entry(about.to_string()).or_default().push(run);
         }
     }

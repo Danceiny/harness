@@ -472,8 +472,8 @@ pub struct MemoryConfig {
     pub backend: String,
     pub recall_in_brief: bool,
     pub recall_limit: i64,
-    /// Whether harness writes candidates down by itself. The human switches it.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    /// Whether harness writes candidates down by itself. Preserve an explicit opt-out.
+    #[serde(skip_serializing_if = "is_enabled")]
     pub auto: bool,
     pub openviking: OpenVikingConfig,
     #[serde(flatten, skip_serializing_if = "Map::is_empty")]
@@ -486,7 +486,7 @@ impl Default for MemoryConfig {
             backend: "auto".to_string(),
             recall_in_brief: true,
             recall_limit: 3,
-            auto: false,
+            auto: true,
             openviking: OpenVikingConfig::default(),
             rest: Map::new(),
         }
@@ -1278,14 +1278,20 @@ impl Default for OwnersConfig {
 }
 
 /// Optional prompts for complex tasks. Existing plans remain checked when disabled.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PlanningConfig {
     pub enabled: bool,
 }
 
+fn is_enabled(value: &bool) -> bool { *value }
+
+impl Default for PlanningConfig {
+    fn default() -> Self { Self { enabled: true } }
+}
+
 impl PlanningConfig {
-    fn unset(&self) -> bool { !self.enabled }
+    fn unset(&self) -> bool { self.enabled }
 }
 
 /// `<repo>/.harness/project.toml`, with every default filled in.
@@ -1418,7 +1424,7 @@ pub struct AuditConfig {
 impl Default for AuditConfig {
     fn default() -> Self {
         Self {
-            on: false,
+            on: true,
             days: 30,
             megabytes: 5,
         }
@@ -2056,6 +2062,45 @@ mod tests {
     fn write(path: &Path, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn new_local_features_start_enabled_and_explicit_choices_round_trip() {
+        // A dry run suppresses delivery, advisory mode relaxes enforcement,
+        // and mandatory recommendations add a new project gate.
+        fn check(path: &str, value: &Value) {
+            match value {
+                Value::Object(keys) => {
+                    for (key, child) in keys {
+                        check(&format!("{path}.{key}"), child);
+                    }
+                }
+                Value::Array(items) => {
+                    for item in items {
+                        check(path, item);
+                    }
+                }
+                Value::Bool(false) => assert!(
+                    matches!(path, "engineer.archive.lark.dry_run"
+                        | "engineer.report.advisory_reply_style"
+                        | "project.gates.require_block_recommendation"),
+                    "{path} defaults off. Enable the feature or explain its prerequisite here."
+                ),
+                _ => {}
+            }
+        }
+        let mut e = EngineerConfig::default();
+        let mut p = ProjectConfig::default();
+        check("engineer", &serde_json::to_value(&e).unwrap());
+        check("project", &serde_json::to_value(&p).unwrap());
+        // Defaults omitted on serialization must not swallow explicit false.
+        assert!(e.memory.auto && p.planning.enabled && p.audit.on);
+        e.memory.auto = false;
+        p.planning.enabled = false;
+        p.audit.on = false;
+        let e: EngineerConfig = serde_json::from_value(serde_json::to_value(e).unwrap()).unwrap();
+        let p: ProjectConfig = serde_json::from_value(serde_json::to_value(p).unwrap()).unwrap();
+        assert!(!e.memory.auto && !p.planning.enabled && !p.audit.on);
     }
 
     #[test]

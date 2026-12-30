@@ -89,12 +89,12 @@ impl World {
         )
     }
 
-    fn switch_on(&self) {
+    fn switch_off(&self) {
         let path = self.0.join("home/engineers/default/engineer.toml");
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::write(
             path,
-            text.replacen("[memory]\n", "[memory]\nauto = true\n", 1),
+            text.replacen("[memory]\n", "[memory]\nauto = false\n", 1),
         )
         .unwrap();
     }
@@ -155,12 +155,6 @@ fn a_tool_without_hooks_reads_and_adds_and_cannot_confirm_itself() {
         .0
         .contains("memory deploys-go-through"));
 
-    let (said, failed) = world.call("harness_remember", json!({"text": "Prefers tabs"}));
-    assert!(
-        failed && said.contains("has not switched this on"),
-        "{said}"
-    );
-    world.switch_on();
     assert_eq!(
         world
             .call("harness_remember", json!({"text": "Prefers tabs"}))
@@ -181,4 +175,15 @@ fn a_tool_without_hooks_reads_and_adds_and_cannot_confirm_itself() {
         !world.run(&["memory", "list"]).contains("tabs"),
         "saying it twice proves nothing"
     );
+}
+
+#[test]
+fn explicit_opt_out_also_disables_mcp_proposals() {
+    let world = World::new("disabled");
+    world.switch_off();
+    let (said, failed) = world.call("harness_remember", json!({"text":"Prefers tabs"}));
+    assert!(failed && said.contains("disabled"), "{said}");
+    assert!(world
+        .run(&["memory", "candidates"])
+        .contains("No candidates."));
 }

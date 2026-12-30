@@ -1,3 +1,5 @@
+import {canRunNext} from './model.js'
+
 // A native dialog lives outside the refreshable board. A board refresh must
 // never move the recipient or overwrite the person's draft mid-composition.
 export function orcaPanel({el,button,tr,invoke,icon}) {
@@ -21,10 +23,12 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
   const caption=c=>[c.repo,c.workspace,c.agent].filter(Boolean).join(' / ')
   const title=c=>c.title||c.workspace||c.agent
   const current=t=>modal.open&&turn===t
-  const actions=()=>[
+  const actions=task=>[
       [tr('问卡点','Blockers'),tr('请先核实现在还卡在哪里，说明需要我做什么。先不要改动。','Recheck the blocker and tell me what you need from me. Do not make changes yet.')],
-      [tr('继续推进','Continue'),tr('先核实能否继续。条件满足就推进下一步并验证，否则告诉我还缺什么。不要代我审批或发布。','Check prerequisites. If clear, continue and verify the next step. Otherwise report what is missing. Do not approve or publish.')]
-    ]
+      task.queue_action==='observe'
+        ? [tr('现在复查','Review now'),tr('只按约定复查到期事项，报告证据和缺口，不要重做或发布。','Perform the scheduled follow-up only. Report evidence and gaps. Do not repeat or publish the original work.')]
+        : canRunNext(task) && [tr('继续推进','Continue'),tr('先核实能否继续。条件满足就推进下一步并验证，否则告诉我还缺什么。不要代我审批或发布。','Check prerequisites. If clear, continue and verify the next step. Otherwise report what is missing. Do not approve or publish.')]
+    ].filter(Boolean)
   // Redrawing the board must never dispatch a message. Only a click can send.
   const cache=new Map(), notices=new Map()
   let currentBar=null
@@ -61,7 +65,7 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
         title:tr('只读已有记录，不发送消息','Read existing activity without sending a message'),
         disabled:!!sending.size
       })
-      const buttons=actions().map(([label,body],i)=>{
+      const buttons=actions(task).map(([label,body],i)=>{
         const text='「'+task.title+'」 '+body
         return button('direct-'+(i+1),label,async()=>{
           if(!bar.isConnected||sending.size||notices.get(key)?.locked)return
@@ -82,7 +86,7 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
         },{title:text,disabled:!!sending.size||receipt?.locked})
       })
       bar.replaceChildren(line,el('div',{class:'agent-commands'},progress,buttons),
-        el('small',{role:'status',class:receipt?.failed?'bad':''},receipt?.text||tr('问进展只读记录。问卡点和继续推进会发送消息。','Progress only reads history. Blockers and Continue send messages.')))
+        el('small',{role:'status',class:receipt?.failed?'bad':''},receipt?.text||tr('问进展只读记录。其余快捷操作会发送消息。','Progress only reads history. Other shortcuts send messages.')))
     }
     async function load(force){
       const n=++version
@@ -168,7 +172,7 @@ export function orcaPanel({el,button,tr,invoke,icon}) {
     function save(){drafts.set(key,editor.value);update()}
     editor.addEventListener('input',save)
     const prefix='「'+task.title+'」'
-    const suggestions=actions().map(([s,text],i)=>button('draft-'+(i+1),s,()=>{
+    const suggestions=actions(task).map(([s,text],i)=>button('draft-'+(i+1),s,()=>{
       if(editor.disabled)return
       const value=(editor.value.trim()?editor.value.trimEnd()+'\n':prefix+' ')+text
       if(value.length>editor.maxLength)return

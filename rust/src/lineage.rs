@@ -223,6 +223,18 @@ fn run_ps(args: &[&str], timeout: Duration, scrub_env: bool) -> Option<(i32, Vec
     Some((status?.code().unwrap_or(-1), out))
 }
 
+// For the same live process, macOS ps may alternate between the executable
+// path and a shortened name in parentheses. We know our own executable. Keep
+// the process table as the only source for ancestors and for the start time.
+fn ps_name(pid: u32, command: &str) -> String {
+    if cfg!(target_os = "macos") && pid == std::process::id() {
+        if let Ok(path) = std::env::current_exe() {
+            return name(&path.to_string_lossy());
+        }
+    }
+    name(command)
+}
+
 /// (parent pid, start time, name) from `ps`, or None.
 fn from_ps(pid: u32) -> Option<(u32, String, String)> {
     let (code, out) = run_ps(
@@ -239,7 +251,7 @@ fn from_ps(pid: u32) -> Option<(u32, String, String)> {
     Some((
         words[0].parse().ok()?,
         words[1..6].join(" "),
-        name(words[6]),
+        ps_name(pid, words[6]),
     ))
 }
 
@@ -643,6 +655,20 @@ mod tests {
         ] {
             assert_eq!(name(written), want, "{}", written);
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_ps_short_name_does_not_change_our_identity() {
+        let me = std::process::id();
+        let full = "/tmp/harness-b7b3051d49b2e552";
+        let short = "(harness-b7b3051d)";
+        let expected = name(&std::env::current_exe().unwrap().to_string_lossy());
+        assert_eq!(ps_name(me, full), ps_name(me, short));
+        assert_eq!(ps_name(me, short), expected);
+        // The executable of this process says nothing about a different PID.
+        assert_eq!(ps_name(me + 1, full), "harness-b7b3051d49b2e552");
+        assert_eq!(ps_name(me + 1, short), short);
     }
 
     #[test]

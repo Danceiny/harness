@@ -198,6 +198,24 @@ impl Archive {
         });
     }
 
+    pub(super) fn question_spans(&self) -> impl Iterator<Item = (&Event, &[Span])> {
+        self.entries.values().filter_map(|entry| {
+            let e = &entry.event;
+            (!entry.questions.is_empty() && e.kind != "gap" && !self.blocked(&e.root))
+                .then_some((e, entry.questions.as_slice()))
+        })
+    }
+
+    // Each local file owns one distinct root. Joining these doesn't need
+    // another extraction or a quadratic search for duplicate deliveries.
+    pub(super) fn append_source(&mut self, other: Self) {
+        for (key, mut entry) in other.entries {
+            self.sequence += 1;
+            entry.sequence = self.sequence;
+            self.entries.insert(key, entry);
+        }
+    }
+
     pub(super) fn events(&self) -> impl Iterator<Item = &Event> {
         self.entries
             .values()

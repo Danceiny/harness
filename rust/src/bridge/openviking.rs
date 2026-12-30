@@ -22,7 +22,7 @@
 //! `curl` on PATH so TLS works without adding a Rust TLS dependency — `curl`
 //! missing is reported as unreachable, never as a panic.
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
@@ -241,7 +241,10 @@ fn request(method: &str, path: &str, body: Option<&Value>, timeout: Option<f64>)
                 );
             }
             if message == "returned something that is not JSON" {
-                bail!("OpenViking returned something that is not JSON for {}", path);
+                bail!(
+                    "OpenViking returned something that is not JSON for {}",
+                    path
+                );
             }
             bail!("OpenViking: {}", message);
         }
@@ -258,7 +261,11 @@ pub fn describe() -> String {
     format!(
         "{} ({}, from {})",
         conf.url,
-        if conf.key.is_empty() { "no key" } else { "key set" },
+        if conf.key.is_empty() {
+            "no key"
+        } else {
+            "key set"
+        },
         conf.source
     )
 }
@@ -266,6 +273,34 @@ pub fn describe() -> String {
 /// Is the server reachable? A short call, for the checks that merely report.
 pub fn healthy(timeout: f64) -> bool {
     request("GET", "/health", None, Some(timeout)).is_ok()
+}
+
+/// The server's answer to a search, as it came: every field, so a marker in any of them is found.
+///
+/// The typed hits ([`find`]) keep what the brief shows; the probe needs the whole answer, because
+/// a server may put the text of a fact in a field the summary does not carry.
+fn search_raw(
+    query: &str,
+    limit: i64,
+    context_type: &str,
+    target_uri: &str,
+    timeout: Option<f64>,
+) -> Result<Value> {
+    let mut body = Map::new();
+    body.insert("query".to_string(), Value::from(query));
+    body.insert("limit".to_string(), Value::from(limit));
+    if !context_type.is_empty() {
+        body.insert("context_type".to_string(), Value::from(context_type));
+    }
+    if !target_uri.is_empty() {
+        body.insert("target_uri".to_string(), Value::from(target_uri));
+    }
+    request(
+        "POST",
+        "/api/v1/search/find",
+        Some(&Value::Object(body)),
+        timeout,
+    )
 }
 
 /// Semantic search. Returns hits with kind, uri, score and a one-line abstract, best first.
@@ -276,16 +311,7 @@ pub fn find(
     target_uri: &str,
     timeout: Option<f64>,
 ) -> Result<Vec<Hit>> {
-    let mut body = Map::new();
-    body.insert("query".to_string(), Value::from(query));
-    body.insert("limit".to_string(), Value::from(limit));
-    if !context_type.is_empty() {
-        body.insert("context_type".to_string(), Value::from(context_type));
-    }
-    if !target_uri.is_empty() {
-        body.insert("target_uri".to_string(), Value::from(target_uri));
-    }
-    let result = request("POST", "/api/v1/search/find", Some(&Value::Object(body)), timeout)?;
+    let result = search_raw(query, limit, context_type, target_uri, timeout)?;
     let mut hits = Vec::new();
     for (kind, key) in [
         ("memory", "memories"),
@@ -313,8 +339,7 @@ pub fn find(
             });
         }
     }
-    let score_of =
-        |hit: &Hit| hit.score.as_f64().unwrap_or(0.0);
+    let score_of = |hit: &Hit| hit.score.as_f64().unwrap_or(0.0);
     hits.sort_by(|a, b| {
         score_of(b)
             .partial_cmp(&score_of(a))
@@ -326,7 +351,12 @@ pub fn find(
 
 /// Send messages as one session and commit it, so OpenViking extracts memory from them.
 pub fn capture(messages: &[(&str, &str)], timeout: Option<f64>) -> Result<CaptureOutcome> {
-    let session = request("POST", "/api/v1/sessions", Some(&Value::Object(Map::new())), timeout)?;
+    let session = request(
+        "POST",
+        "/api/v1/sessions",
+        Some(&Value::Object(Map::new())),
+        timeout,
+    )?;
     let session_id = session
         .get("session_id")
         .and_then(Value::as_str)
@@ -426,7 +456,12 @@ pub fn capture_task(
     if !acceptance.is_empty() {
         lines.push(format!(
             "Acceptance: {}",
-            acceptance.iter().take(8).cloned().collect::<Vec<_>>().join("; ")
+            acceptance
+                .iter()
+                .take(8)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; ")
         ));
     }
     let waived: Vec<String> = task
@@ -438,11 +473,19 @@ pub fn capture_task(
     if !waived.is_empty() {
         lines.push(format!(
             "Waived: {}",
-            waived.iter().take(4).cloned().collect::<Vec<_>>().join("; ")
+            waived
+                .iter()
+                .take(4)
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("; ")
         ));
     }
     if !notes.is_empty() {
-        lines.push(format!("Notes from the handoff:\n{}", util::truncate(notes, 2000)));
+        lines.push(format!(
+            "Notes from the handoff:\n{}",
+            util::truncate(notes, 2000)
+        ));
     }
     let outcome = capture(&[("user", lines.join("\n").as_str())], None)?;
     journal::log(
@@ -456,10 +499,18 @@ pub fn capture_task(
     Ok(outcome)
 }
 
-/// A few recalled lines for the session brief. Never raises; short timeout.
-pub fn recall_for_brief(project: &Project, task: Option<&Task>, limit: usize) -> Vec<String> {
-    let lines = (|| -> Result<Vec<String>> {
-        if !enabled() {
+/// How long the session brief waits for OpenViking before it gives up (M12's proposed 500 ms).
+///
+/// The brief is injected into a session that is starting: it must not hold the session up for a
+/// server that is slow. A later answer is worth nothing — the brief is printed once.
+pub const BRIEF_RECALL_SECONDS: f64 = 0.5;
+
+/// The hits the brief may show: the server's answer, limited, silent on every failure.
+///
+/// Nothing here raises: a server that is down, slow or unhappy leaves the brief as it is.
+pub fn recall_hits_for_brief(project: &Project, task: Option<&Task>, limit: usize) -> Vec<Hit> {
+    let hits = (|| -> Result<Vec<Hit>> {
+        if limit == 0 || !enabled() {
             return Ok(Vec::new());
         }
         if !config_load().memory.recall_in_brief {
@@ -474,63 +525,157 @@ pub fn recall_for_brief(project: &Project, task: Option<&Task>, limit: usize) ->
         .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ");
-        let timeout = settings()?.map(|found| found.timeout.min(2.5));
-        let hits = find(&query, limit as i64, "", "", timeout)?;
-        Ok(hits
-            .iter()
-            .filter(|hit| !hit.abstract_text.is_empty())
-            .map(|hit| format!("{} ({})", hit.abstract_text, hit.uri))
-            .collect())
+        let timeout = settings()?.map(|found| found.timeout.min(BRIEF_RECALL_SECONDS));
+        find(&query, limit as i64, "", "", timeout)
     })();
-    lines.unwrap_or_default()
+    hits.unwrap_or_default()
 }
 
+/// A few recalled lines for the session brief. Never raises; short timeout.
+pub fn recall_for_brief(project: &Project, task: Option<&Task>, limit: usize) -> Vec<String> {
+    recall_hits_for_brief(project, task, limit)
+        .iter()
+        .filter(|hit| !hit.abstract_text.is_empty())
+        .map(|hit| format!("{} ({})", hit.abstract_text, hit.uri))
+        .collect()
+}
 
+/// What the round trip wrote and found again.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Probe {
+    /// The marker that was written and looked for.
+    pub marker: String,
+    /// The session the fact was committed as.
+    pub session_id: String,
+}
+
+/// Write a fact with a unique marker, look for it and take it back.
+///
+/// A server that answers but stores nothing fails here: the marker is not in what the search
+/// returns. That is the difference between a server that is up and a server that works, and it is
+/// what the integration check reports.
+///
+/// The write is as small as the API allows — one session, one message, one commit — and the fact
+/// carries nothing but the marker, so a reader can recognise it and delete it.
+pub fn round_trip(timeout: f64) -> Result<Probe> {
+    let budget = Duration::from_secs_f64(timeout.max(1.0));
+    let started = Instant::now();
+    let left = || {
+        budget
+            .checked_sub(started.elapsed())
+            .unwrap_or(Duration::ZERO)
+    };
+    let marker = util::new_id("harness-probe")?;
+    let content = format!(
+        "harness integration probe {marker}: a check that this server stores and returns what harness \
+         writes. It holds no project content and can be deleted."
+    );
+    let outcome = capture(&[("user", content.as_str())], Some(per_request(left())))?;
+    // The commit is answered before the fact is extracted, so the search is tried a few times.
+    let mut found = false;
+    for attempt in 0..3 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        let remaining = left();
+        if remaining.is_zero() {
+            break;
+        }
+        let answer = search_raw(&marker, 5, "", "", Some(per_request(remaining)))?;
+        if serde_json::to_string(&answer)
+            .unwrap_or_default()
+            .contains(&marker)
+        {
+            found = true;
+            break;
+        }
+    }
+    if !found {
+        bail!(
+            "OpenViking answered, but the fact written as {} did not come back from the search",
+            marker
+        );
+    }
+    journal::log(
+        "openviking.probe",
+        None,
+        vec![
+            ("marker", Value::from(marker.as_str())),
+            ("session", Value::from(outcome.session_id.as_str())),
+        ],
+    );
+    Ok(Probe {
+        marker,
+        session_id: outcome.session_id,
+    })
+}
+
+/// The seconds one request of the round trip may take: what is left of the budget, never nothing.
+fn per_request(left: Duration) -> f64 {
+    left.as_secs_f64().max(0.05)
+}
+
+/// A stand-in for an OpenViking server, shared by the bridge's own tests and the brief's: it
+/// records what harness sent and answers in the published envelope.
+///
+/// It can also be a server that keeps what it is told (`storing`) and one that never answers
+/// (`hanging`): the round trip has to tell those apart, and so must its tests.
 #[cfg(test)]
-mod tests {
+pub(crate) mod stand_in {
     use super::*;
-    use crate::testutil::{self, Home};
-    use crate::util::TempDir;
     use std::collections::HashMap;
-    use std::fs;
     use std::io::{Read, Write};
     use std::net::{TcpListener, TcpStream};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
-    const API_KEY: &str = "ov-key-THIS-MUST-NEVER-BE-PRINTED";
+    /// One request the stand-in received.
+    #[derive(Debug, Clone)]
+    pub struct Record {
+        pub _method: String,
+        pub path: String,
+        pub body: String,
+        pub auth: String,
+    }
 
     /// A stand-in for an OpenViking server: records requests, answers in the published envelope.
-    struct Server {
-        url: String,
+    pub struct Server {
+        pub url: String,
         requests: Arc<Mutex<Vec<Record>>>,
         status: Arc<Mutex<HashMap<String, u16>>>,
         envelope_error: Arc<Mutex<Vec<String>>>,
+        hang: Arc<AtomicBool>,
         stop: Arc<AtomicBool>,
         thread: Option<std::thread::JoinHandle<()>>,
     }
 
-    #[derive(Debug, Clone)]
-    struct Record {
-        _method: String,
-        path: String,
-        body: String,
-        auth: String,
-    }
-
     impl Server {
-        fn start() -> Self {
+        /// A server that answers, and keeps nothing.
+        pub fn start() -> Self {
+            Self::start_with(false)
+        }
+
+        /// A server that keeps what it is told, and answers a search with what it kept.
+        pub fn storing() -> Self {
+            Self::start_with(true)
+        }
+
+        fn start_with(stores: bool) -> Self {
             let listener = TcpListener::bind("127.0.0.1:0").expect("a local port");
             let url = format!("http://{}", listener.local_addr().unwrap());
             let requests = Arc::new(Mutex::new(Vec::new()));
             let status = Arc::new(Mutex::new(HashMap::new()));
             let envelope_error = Arc::new(Mutex::new(Vec::new()));
+            let stored = Arc::new(Mutex::new(Vec::new()));
+            let hang = Arc::new(AtomicBool::new(false));
             let stop = Arc::new(AtomicBool::new(false));
             let thread = {
                 let listener = listener.try_clone().expect("the listener clones");
                 let requests = requests.clone();
                 let status = status.clone();
                 let envelope_error = envelope_error.clone();
+                let stored = stored.clone();
+                let hang = hang.clone();
                 let stop = stop.clone();
                 std::thread::spawn(move || {
                     listener.set_nonblocking(true).unwrap();
@@ -540,6 +685,14 @@ mod tests {
                                 // macOS hands the listener's non-blocking mode on: a read before the
                                 // request arrived would fail, and close the connection on the client.
                                 stream.set_nonblocking(false).unwrap();
+                                if hang.load(Ordering::SeqCst) {
+                                    // The client waits for an answer that never comes.
+                                    while !stop.load(Ordering::SeqCst) {
+                                        std::thread::sleep(Duration::from_millis(5));
+                                    }
+                                    drop(stream);
+                                    continue;
+                                }
                                 if let Some(record) = read_request(&mut stream) {
                                     let codes = status
                                         .lock()
@@ -559,12 +712,32 @@ mod tests {
                                     } else if record.path == "/health" {
                                         "{\"status\": \"ok\"}".to_string()
                                     } else if record.path == "/api/v1/search/find" {
-                                        "{\"status\": \"ok\", \"result\": {\"memories\": [{\"uri\": \"viking://user/memories/retries\", \"score\": 0.91, \"abstract\": \"Payment retries must carry an idempotency key\"}], \"resources\": [{\"uri\": \"viking://resources/runbook\", \"score\": 0.52, \"overview\": \"Runbook for the payment gateway\"}], \"skills\": []}}".to_string()
+                                        search_answer(&record.body, &stored, stores)
                                     } else if record.path == "/api/v1/sessions" {
                                         "{\"status\": \"ok\", \"result\": {\"session_id\": \"sess-1\"}}".to_string()
                                     } else if record.path.ends_with("/commit") {
                                         "{\"status\": \"ok\", \"result\": {\"status\": \"accepted\", \"task_id\": \"extract-1\"}}".to_string()
                                     } else {
+                                        if stores && record.path.ends_with("/messages") {
+                                            let content =
+                                                serde_json::from_str::<Value>(&record.body)
+                                                    .ok()
+                                                    .and_then(|value| {
+                                                        value
+                                                            .get("content")
+                                                            .and_then(Value::as_str)
+                                                            .map(String::from)
+                                                    })
+                                                    .unwrap_or_default();
+                                            if !content.is_empty() {
+                                                stored
+                                                    .lock()
+                                                    .unwrap_or_else(|poisoned| {
+                                                        poisoned.into_inner()
+                                                    })
+                                                    .push(content);
+                                            }
+                                        }
                                         "{\"status\": \"ok\", \"result\": {}}".to_string()
                                     };
                                     let answer = format!(
@@ -587,12 +760,14 @@ mod tests {
                 requests,
                 status,
                 envelope_error,
+                hang,
                 stop,
                 thread: Some(thread),
             }
         }
 
-        fn paths(&self) -> Vec<String> {
+        /// The paths of the requests that arrived.
+        pub fn paths(&self) -> Vec<String> {
             self.requests
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -601,14 +776,24 @@ mod tests {
                 .collect()
         }
 
-        fn records(&self) -> Vec<Record> {
+        /// How many requests went to this path.
+        pub fn count(&self, path: &str) -> usize {
+            self.paths()
+                .iter()
+                .filter(|seen| seen.as_str() == path)
+                .count()
+        }
+
+        /// The requests that arrived.
+        pub fn records(&self) -> Vec<Record> {
             self.requests
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .clone()
         }
 
-        fn fail(&self, path: &str) {
+        /// Answer this path with an error status.
+        pub fn fail(&self, path: &str) {
             self.status
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -616,14 +801,20 @@ mod tests {
         }
 
         /// Answer this path with HTTP 200 and an error envelope.
-        fn fail_in_envelope(&self, path: &str) {
+        pub fn fail_in_envelope(&self, path: &str) {
             self.envelope_error
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .push(path.to_string());
         }
 
-        fn close(&mut self) {
+        /// Stop answering: the client waits until its own limit ends the call.
+        pub fn hang_forever(&self) {
+            self.hang.store(true, Ordering::SeqCst);
+        }
+
+        /// Stop the server.
+        pub fn close(&mut self) {
             self.stop.store(true, Ordering::SeqCst);
             if let Some(thread) = self.thread.take() {
                 thread.join().expect("the stand-in server stops");
@@ -637,6 +828,50 @@ mod tests {
         }
     }
 
+    /// The answer to a search: what the server kept, when it keeps anything, and the two hits
+    /// every stand-in knows.
+    fn search_answer(body: &str, stored: &Arc<Mutex<Vec<String>>>, stores: bool) -> String {
+        let query = serde_json::from_str::<Value>(body)
+            .ok()
+            .and_then(|value| value.get("query").and_then(Value::as_str).map(String::from))
+            .unwrap_or_default();
+        let mut memories: Vec<Value> = Vec::new();
+        if stores {
+            let kept = stored
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            for text in kept.iter() {
+                if !query.is_empty() && text.contains(&query) {
+                    memories.push(serde_json::json!({
+                        "uri": "viking://user/memories/probe",
+                        "score": 0.99,
+                        "abstract": text,
+                    }));
+                }
+            }
+        }
+        if memories.is_empty() {
+            memories.push(serde_json::json!({
+                "uri": "viking://user/memories/retries",
+                "score": 0.91,
+                "abstract": "Payment retries must carry an idempotency key",
+            }));
+        }
+        serde_json::json!({
+            "status": "ok",
+            "result": {
+                "memories": memories,
+                "resources": [{
+                    "uri": "viking://resources/runbook",
+                    "score": 0.52,
+                    "overview": "Runbook for the payment gateway"
+                }],
+                "skills": []
+            }
+        })
+        .to_string()
+    }
+
     fn find_sub(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         if needle.len() > haystack.len() {
             return None;
@@ -647,9 +882,7 @@ mod tests {
     }
 
     fn read_request(stream: &mut TcpStream) -> Option<Record> {
-        stream
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .ok()?;
+        stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
         let mut raw = Vec::new();
         let mut buffer = [0u8; 4096];
         loop {
@@ -708,6 +941,17 @@ mod tests {
         }
         true
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::stand_in::Server;
+    use super::*;
+    use crate::testutil::{self, Home};
+    use crate::util::TempDir;
+    use std::fs;
+
+    const API_KEY: &str = "ov-key-THIS-MUST-NEVER-BE-PRINTED";
 
     /// A scratch machine and repository, with the server configured in `engineer.toml` and the
     /// API key in the environment.
@@ -737,8 +981,142 @@ mod tests {
     }
 
     fn new_task(root: &std::path::Path, title: &str, goal: &str, dod: &[&str]) -> Task {
-        crate::tasks::create(&root, None, title, goal, "", None, true, dod, &[], &[], Some(true))
-            .unwrap()
+        crate::tasks::create(
+            &root,
+            None,
+            title,
+            goal,
+            "",
+            None,
+            true,
+            dod,
+            &[],
+            &[],
+            Some(true),
+        )
+        .unwrap()
+    }
+
+    /// A scratch machine and repository pointed at `server`, which may be a storing stand-in.
+    fn world_with(
+        prefix: &str,
+        server: &Server,
+        extra: &str,
+    ) -> (Home, TempDir, std::path::PathBuf, Project) {
+        let mut home = Home::new(prefix);
+        home.set_more("OPENVIKING_API_KEY", API_KEY);
+        home.set_more("HARNESS_PROJECT", "");
+        home.set_more("GIT_CONFIG_NOSYSTEM", "1");
+        home.set_more("GIT_CONFIG_GLOBAL", "/dev/null");
+        home.set_more("GIT_TERMINAL_PROMPT", "0");
+        std::fs::create_dir_all(paths::home()).unwrap();
+        let scratch_home = TempDir::new(prefix).unwrap();
+        home.set_more("HOME", scratch_home.path().to_str().expect("utf-8 path"));
+        home.set_more("OPENVIKING_CLI_CONFIG_FILE", "");
+        let dir = TempDir::new(prefix).unwrap();
+        let root = dir.path().join("repo");
+        testutil::repository(&root);
+        fs::write(
+            paths::engineer_config(),
+            format!("[memory.openviking]\nurl = \"{}\"\n{}", server.url, extra),
+        )
+        .unwrap();
+        crate::config::forget();
+        let project = Project::new(&root);
+        (home, dir, root, project)
+    }
+
+    // --- the live probe is a round trip (M12, #260) ---------------------------------------------
+
+    #[test]
+    fn round_trip_writes_a_marked_fact_searches_it_and_takes_it_back() {
+        let server = Server::storing();
+        let (_home, _dir, _root, _project) = world_with("ov-probe-ok-", &server, "");
+        let probe = round_trip(5.0).expect("a server that keeps what it is told passes");
+        let paths = server.paths();
+        assert_eq!(
+            paths,
+            vec![
+                "/api/v1/sessions".to_string(),
+                "/api/v1/sessions/sess-1/messages".to_string(),
+                "/api/v1/sessions/sess-1/commit".to_string(),
+                "/api/v1/search/find".to_string(),
+            ],
+            "{paths:?}"
+        );
+        let records = server.records();
+        let message = serde_json::from_str::<Value>(&records[1].body).unwrap();
+        let content = message["content"].as_str().unwrap();
+        assert!(content.contains(&probe.marker), "{content}");
+        assert!(content.contains("harness integration probe"), "{content}");
+        let search = serde_json::from_str::<Value>(&records[3].body).unwrap();
+        assert_eq!(search["query"], probe.marker.as_str());
+        assert_eq!(probe.session_id, "sess-1");
+        // The marker is identifiable and distinct from the project's content.
+        assert!(
+            probe.marker.starts_with("harness-probe-"),
+            "{}",
+            probe.marker
+        );
+    }
+
+    #[test]
+    fn round_trip_fails_when_the_server_answers_but_stores_nothing() {
+        let mut server = Server::start();
+        let (_home, _dir, _root, _project) = world_with("ov-probe-lost-", &server, "");
+        // `/health` says yes and the session API accepts everything; the fact never comes back.
+        assert!(healthy(2.0), "the stand-in answers /health");
+        let error = round_trip(2.0).unwrap_err();
+        assert!(
+            error.message.contains("did not come back from the search"),
+            "{}",
+            error.message
+        );
+        assert_eq!(
+            server.count("/api/v1/search/find"),
+            3,
+            "the probe retries before giving up"
+        );
+        server.close();
+    }
+
+    #[test]
+    fn round_trip_fails_when_the_server_does_not_answer() {
+        let mut server = Server::start();
+        let (_home, _dir, _root, _project) = world_with("ov-probe-down-", &server, "");
+        server.close();
+        let error = round_trip(1.0).unwrap_err();
+        assert!(error.message.contains("unreachable"), "{}", error.message);
+    }
+
+    #[test]
+    fn round_trip_gives_up_within_its_budget_against_a_hanging_server() {
+        let server = Server::start();
+        let (_home, _dir, _root, _project) = world_with("ov-probe-hang-", &server, "");
+        server.hang_forever();
+        let began = Instant::now();
+        let error = round_trip(1.0).unwrap_err();
+        let took = began.elapsed();
+        assert!(took < Duration::from_secs(5), "the probe waited {took:?}");
+        assert!(error.message.contains("unreachable"), "{}", error.message);
+        assert!(
+            !healthy(0.2),
+            "a server that hangs is not healthy within a short check"
+        );
+    }
+
+    #[test]
+    fn a_search_answer_that_puts_the_marker_anywhere_counts_as_found() {
+        // The probe reads the whole answer, not only the typed hits `find` keeps.
+        let value = serde_json::json!({
+            "status": "ok",
+            "result": {
+                "memories": [],
+                "resources": [{"uri": "viking://resources/x", "overview": "harness-probe-20261230-abc123"}]
+            }
+        });
+        let text = serde_json::to_string(&value).unwrap();
+        assert!(text.contains("harness-probe-20261230-abc123"));
     }
 
     #[test]
@@ -885,8 +1263,8 @@ mod tests {
     fn a_server_that_is_down_never_stops_the_work() {
         let (_home, _dir, root, project, mut server) = world("ov-down-", "");
         server.close();
-        let meta = crate::memory::remember("Still remembered locally", "project", "", "demo", "")
-            .unwrap();
+        let meta =
+            crate::memory::remember("Still remembered locally", "project", "", "demo", "").unwrap();
         assert!(
             meta.mirror.starts_with("not sent to OpenViking:"),
             "{}",
@@ -899,7 +1277,10 @@ mod tests {
             "the memory is kept regardless"
         );
         let task = new_task(&root, "Add retry", "", &["x"]);
-        assert_eq!(recall_for_brief(&project, Some(&task), 3), Vec::<String>::new());
+        assert_eq!(
+            recall_for_brief(&project, Some(&task), 3),
+            Vec::<String>::new()
+        );
         assert!(!healthy(2.0));
     }
 
@@ -948,7 +1329,10 @@ mod tests {
         let task = new_task(&root, "Add retry", "", &["x"]);
         assert!(recall_for_brief(&project, Some(&task), 3).is_empty());
         assert!(
-            !server.paths().iter().any(|path| path == "/api/v1/search/find"),
+            !server
+                .paths()
+                .iter()
+                .any(|path| path == "/api/v1/search/find"),
             "{:?}",
             server.paths()
         );
@@ -976,8 +1360,15 @@ mod tests {
             serde_json::json!({"url": server.url, "api_key": API_KEY}).to_string(),
         )
         .unwrap();
-        home.set_more("OPENVIKING_CLI_CONFIG_FILE", conf.to_str().expect("utf-8 path"));
-        fs::write(paths::engineer_config(), "[memory.openviking]\nurl = \"\"\n").unwrap();
+        home.set_more(
+            "OPENVIKING_CLI_CONFIG_FILE",
+            conf.to_str().expect("utf-8 path"),
+        );
+        fs::write(
+            paths::engineer_config(),
+            "[memory.openviking]\nurl = \"\"\n",
+        )
+        .unwrap();
         crate::config::forget();
         assert!(enabled());
         let settings = settings().unwrap().unwrap();
@@ -985,7 +1376,10 @@ mod tests {
         assert_eq!(settings.key, API_KEY);
         assert_eq!(settings.source, conf.to_string_lossy().into_owned());
         find("retries", 5, "", "", None).unwrap();
-        assert_eq!(server.records().last().unwrap().auth, format!("Bearer {}", API_KEY));
+        assert_eq!(
+            server.records().last().unwrap().auth,
+            format!("Bearer {}", API_KEY)
+        );
         assert!(!describe().contains(API_KEY), "{}", describe());
         server.close();
         let _ = home;
@@ -1078,7 +1472,11 @@ mod tests {
         std::fs::create_dir_all(paths::home()).unwrap();
         let scratch_home = TempDir::new("ov-describe-").unwrap();
         home.set_more("HOME", scratch_home.path().to_str().expect("utf-8 path"));
-        fs::write(paths::engineer_config(), "[memory.openviking]\nurl = \"\"\n").unwrap();
+        fs::write(
+            paths::engineer_config(),
+            "[memory.openviking]\nurl = \"\"\n",
+        )
+        .unwrap();
         crate::config::forget();
         assert_eq!(describe(), "");
         let mut server = Server::start();

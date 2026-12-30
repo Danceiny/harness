@@ -1449,6 +1449,18 @@ pub fn replay_corpus(golden: &Path, bin: &str, repo: &str) -> Result<CorpusRun, 
     replay_corpus_with(template.path(), golden, bin, repo)
 }
 
+/// Every case id the corpus holds, in the corpus's order, without running any of them. A caller
+/// that already knows the answer for every case still has to tell a declared id the corpus holds
+/// from one it does not, and that is a question the files answer on their own.
+pub fn corpus_case_ids(golden: &Path) -> Result<Vec<String>, String> {
+    let mut ids = Vec::new();
+    for area in corpus_areas(golden)? {
+        let path = golden.join("cases").join(format!("{area}.json"));
+        ids.extend(load_cases(&path, &area)?.into_iter().map(|case| case.id));
+    }
+    Ok(ids)
+}
+
 fn load_cases(path: &Path, area: &str) -> Result<Vec<Case>, String> {
     let text =
         fs::read_to_string(path).map_err(|e| format!("cannot read {}: {}", path.display(), e))?;

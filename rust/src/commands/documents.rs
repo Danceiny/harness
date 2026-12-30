@@ -343,7 +343,7 @@ mod tests {
         assert!(out_of(&cell).is_empty());
         assert_eq!(
             error.message,
-            "no template 'sonnet' (have: adr, context-brief, design, pack-domain, pack-repo, pack-stack, rca, status, task-brief, task-recall-bridge, test-plan)"
+            "no template 'sonnet' (have: adr, context-brief, design, pack-domain, pack-repo, pack-stack, rca, status, task-brief, task-recall-bridge, test-plan, test-report)"
         );
     }
 }

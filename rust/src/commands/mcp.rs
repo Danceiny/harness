@@ -114,11 +114,17 @@ fn call(name: &str, arguments: &Value) -> std::result::Result<String, String> {
                 return Err("nothing to remember".into());
             }
             let project = project.unwrap_or_else(|| EVERYWHERE.to_string());
-            match candidates::propose(kind, &said, &said, &project, candidates::FROM_MCP).map_err(|error| error.message)? {
+            match candidates::propose(kind, &said, &said, &project, candidates::FROM_MCP)
+                .map_err(|error| error.message)?
+            {
                 Proposed::New(id) => Ok(format!("Noted as {id}, unconfirmed.")),
                 Proposed::Known => Ok("Already noted.".into()),
-                Proposed::Off => Err("not noted: the human has not switched this on (`harness memory auto on`, in their own terminal)".into()),
-                Proposed::Refused => Err("not noted: too long, or it looks like a secret or personal data".into()),
+                Proposed::Off => {
+                    Err("not noted: local candidates are disabled by the engineer settings".into())
+                }
+                Proposed::Refused => {
+                    Err("not noted: too long, or it looks like a secret or personal data".into())
+                }
             }
         }
         _ => Err(format!("no tool {name}")),
@@ -185,9 +191,16 @@ fn cmd_mcp_serve(_: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+/// `harness mcp relay [--service NAME] -- <command> [args]`: record a launch receipt and exec the
+/// server with stdio untouched, so harness can reclaim it if orphaned (#637).
+fn cmd_mcp_relay(args: &Args) -> Result<i32> {
+    crate::mcp_instances::cmd_relay(args)
+}
+
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "mcp serve" => cmd_mcp_serve,
+        "mcp relay" => cmd_mcp_relay,
         _ => return None,
     };
     Some(run(args))

@@ -21,6 +21,7 @@ pub mod route;
 pub mod secret;
 pub mod team;
 pub mod testbed;
+mod test_report;
 pub(crate) mod resource;
 pub mod session;
 pub mod work;
@@ -43,7 +44,10 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     if let Err(error) = crate::projects::settled() {
         return Some(Err(error));
     }
-    resource::dispatch(name, args)
+    // Count what this command writes under the engineer home from zero: a command that only reads
+    // writes nothing, not even the stop gate's pointer (issue #454, `crate::gate_home`).
+    util::forget_writes();
+    let result = resource::dispatch(name, args)
         .or_else(|| project::dispatch(name, args))
         .or_else(|| work::dispatch(name, args))
         .or_else(|| worker::dispatch(name, args))
@@ -63,7 +67,11 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         .or_else(|| archive::dispatch(name, args))
         .or_else(|| mcp::dispatch(name, args))
         .or_else(|| peer::dispatch(name, args))
-        .or_else(|| team::dispatch(name, args))
+        .or_else(|| team::dispatch(name, args));
+    // A session working in its own temporary home points the stop gate there, so the records it
+    // wrote and the gate that reads them agree; a command that left the home untouched does not.
+    crate::gate_home::record_current();
+    result
 }
 
 /// Exit codes, as the Python's were.

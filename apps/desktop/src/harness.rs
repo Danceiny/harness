@@ -199,6 +199,23 @@ pub fn handoff(binary: &Path, id: &str) -> Result<Value, Problem> {
     ask(binary, ANYWHERE, &args, "harness.handoff/v1")
 }
 
+/// The phone reads the checklist and its verdicts, never the desktop's write actions: the revision
+/// and per-item action descriptors (`accept`, `act`) are stripped before they leave this process.
+pub fn phone_handoff(binary: &Path, id: &str) -> Result<Value, Problem> {
+    let mut doc = handoff(binary, id)?;
+    if let Some(acceptance) = doc.get_mut("acceptance").and_then(Value::as_object_mut) {
+        acceptance.remove("accept");
+        if let Some(items) = acceptance.get_mut("items").and_then(Value::as_array_mut) {
+            for item in items {
+                if let Some(item) = item.as_object_mut() {
+                    item.remove("act");
+                }
+            }
+        }
+    }
+    Ok(doc)
+}
+
 /// The human pressed a button. `digest` names the request as the window showed it: harness refuses
 /// when it is another one by now. The app keeps no rule of its own about who may approve what.
 pub fn decide(
@@ -879,6 +896,22 @@ esac"#,
                 accept(&refused, "/usr", &step(action, "", "All of it works")).unwrap_err();
             assert_eq!(problem, failed("read it again"));
         }
+    }
+
+    #[test]
+    fn a_phone_gets_the_checklist_without_write_actions_or_revision() {
+        let bin = cli(
+            "phone-handoff",
+            r#"echo '{"schema":"harness.handoff/v1","task":"T-1","text":"","acceptance":{"tree":"same","items":[{"id":"D1","status":"fail","act":{"kind":"manual","waive":true}}],"accept":{"revision":"seen","missing":false}}}'"#,
+        );
+        let full = handoff(&bin, "T-1").unwrap();
+        assert_eq!(full["acceptance"]["accept"]["revision"], "seen");
+        let phone = phone_handoff(&bin, "T-1").unwrap();
+        assert!(phone["acceptance"].get("accept").is_none());
+        assert!(phone["acceptance"]["items"][0].get("act").is_none());
+        assert_eq!(phone["acceptance"]["tree"], "same");
+        assert_eq!(phone["acceptance"]["items"][0]["id"], "D1");
+        assert!(phone["text"].is_string());
     }
 
     #[test]

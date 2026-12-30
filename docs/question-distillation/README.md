@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Run the single-host pilot](pilot.md)
 
-**Design proposal.** This document describes the proposed mechanisms and acceptance criteria. Collection, upload and publication each require separate authorization.
+**Release behavior.** [Local question memory](pilot.md) is on after installation or upgrade. The organization design and acceptance criteria follow. Sharing originals and publishing skills require separate grants.
 
 The next time the team faces a similar situation, it should spot overlooked assumptions earlier, know what to check and recognize when to ask a follow-up question. Every question users ask and every challenge they raise is worth preserving in their own words.
 

@@ -57,6 +57,23 @@ class PrepareTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             self.run_once(self.fail)
 
+    def test_install_command_is_part_of_identity(self):
+        from bench import install
+        from prepare import INSTALL
+        self.run_once(lambda: None)
+        with patch("prepare.INSTALL", INSTALL + ("--omit=dev",)) as changed:
+            with patch("bench.run") as run:
+                install(self.src)
+                run.assert_called_once_with(*changed, cwd=self.src)
+            with self.assertRaises(RuntimeError):
+                self.run_once(self.fail)
+
+    def test_runtime_drift_cannot_publish(self):
+        with self.assertRaises(RuntimeError):
+            self.run_once(lambda: setattr(self.runtime, "return_value", ["abi2"]))
+        self.assertFalse((self.root / ".prepare.ready").exists())
+        self.assertEqual(self.run_once(lambda: None), self.run_once(self.fail))
+
     def test_partial_failure(self):
         with self.assertRaises(ZeroDivisionError):
             self.run_once(lambda: 1 / 0)

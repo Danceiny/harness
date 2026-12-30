@@ -79,13 +79,13 @@ impl World {
     }
 
     /// What only the human's terminal writes, written for them.
-    fn switch_on(&self) {
+    fn switch_off(&self) {
         let path = self.0.join("home/engineers/default/engineer.toml");
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("[memory]\n"), "{text}");
         std::fs::write(
             path,
-            text.replacen("[memory]\n", "[memory]\nauto = true\n", 1),
+            text.replacen("[memory]\n", "[memory]\nauto = false\n", 1),
         )
         .unwrap();
     }
@@ -123,12 +123,6 @@ fn a_correction_in_one_tool_is_in_the_next_session_of_another() {
         "stop opening with a greeting",
         "Open with the conclusion",
     );
-    assert!(
-        !world.next_session("codex").contains("Unconfirmed"),
-        "off until the human switches it on"
-    );
-    world.switch_on();
-    world.corrected("M-2", "no greeting, please", "Open with the conclusion");
     let brief = world.next_session("codex");
     assert!(
         brief.contains("Unconfirmed: Open with the conclusion (C-1)"),
@@ -140,7 +134,7 @@ fn a_correction_in_one_tool_is_in_the_next_session_of_another() {
     );
 
     world.corrected(
-        "M-3",
+        "M-2",
         "again: the conclusion goes first",
         "Open with the conclusion",
     );
@@ -155,7 +149,6 @@ fn a_correction_in_one_tool_is_in_the_next_session_of_another() {
 #[test]
 fn a_check_that_failed_before_it_passed_leaves_a_lesson_to_confirm() {
     let world = World::new("lesson");
-    world.switch_on();
     world.run(&[
         "task",
         "new",
@@ -203,6 +196,7 @@ fn a_check_that_failed_before_it_passed_leaves_a_lesson_to_confirm() {
 #[test]
 fn the_switch_is_the_humans_and_a_secret_is_not_kept() {
     let world = World::new("switch");
+    world.switch_off();
     let (said, code) = world.told(&["memory", "auto", "on"], "");
     assert_ne!(code, Some(0), "{said}");
     let call = json!({"session_id": "s1", "cwd": world.repo(), "hook_event_name": "PreToolUse", "tool_name": "Bash", "tool_input": {"command": "harness memory auto on"}});
@@ -215,7 +209,11 @@ fn the_switch_is_the_humans_and_a_secret_is_not_kept() {
         .contains("Not run: Only the human"));
     assert!(world.run(&["memory", "auto"]).contains("off"));
 
-    world.switch_on();
+    world.corrected("M-1", "no greeting", "Keep this private");
+    assert!(world
+        .run(&["memory", "candidates"])
+        .contains("No candidates."));
+    let world = World::new("filter");
     world.corrected("M-1", "here is the key", "Deploy with AKIAABCDEFGHIJKLMNOP");
     assert!(world
         .run(&["memory", "candidates"])

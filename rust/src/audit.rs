@@ -1,4 +1,4 @@
-//! What ran without a question (H4), for a project that asked to have it written down. Off by default.
+//! What ran without a question (H4). Initialized projects keep a bounded local audit by default.
 //!
 //! One line per tool call that was let through: when, for which task, which programs, and why it was let
 //! through. Arguments are left out, because they can hold secrets; a digest of the whole command still answers

@@ -63,13 +63,18 @@ class ExportTest(unittest.TestCase):
 
     def test_question_archive_is_excluded_as_one_opaque_directory(self):
         archive = self.home / "engineers/mira/distillation"
+        for name in ("obelisk-recall/private-scope.json", "gate-home/private-scope/private-message.json"):
+            path = archive.parent / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("private-material", encoding="utf-8")
         for name in ("keys/private-scope.json", "local/private-scope/records/private-message.box"):
             path = archive / name
             path.parent.mkdir(parents=True)
             path.write_text("private-material", encoding="utf-8")
         bundle = orgpack.export_bundle(self.home, self.out)
         paths = [row["path"] for row in bundle["manifest"]["excluded"]]
-        self.assertEqual(paths.count("engineers/mira/distillation/"), 1)
+        for folder in ("distillation", "obelisk-recall", "gate-home"):
+            self.assertEqual(paths.count(f"engineers/mira/{folder}/"), 1)
         for secret in ("private-scope", "private-message", "private-material"):
             self.assertNotIn(secret, self.out.read_text(encoding="utf-8"))
 

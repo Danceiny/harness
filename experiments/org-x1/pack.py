@@ -218,13 +218,19 @@ def build_manifest(org_home, pack_src, meta):
     for current, dirs, files in os.walk(org_home):
         parent = Path(current)
         parts = parent.relative_to(org_home).parts
-        if len(parts) == 2 and parts[0] == "engineers" and "distillation" in dirs:
-            dirs.remove("distillation")
-            excluded.append({
-                "path": rel_posix(parent / "distillation", org_home) + "/",
-                "class": "raw-logs",
-                "reason": "private question archives, delivery queues and keys stay local",
-            })
+        if len(parts) == 2 and parts[0] == "engineers":
+            for name, category, reason in (
+                ("distillation", "raw-logs", "private question archives, delivery queues and keys stay local"),
+                ("obelisk-recall", "raw-logs", "approved excerpts and repository scope stay local"),
+                ("gate-home", "runtime", "local checkout and session bindings stay local"),
+            ):
+                if name in dirs:
+                    dirs.remove(name)
+                    excluded.append({
+                        "path": rel_posix(parent / name, org_home) + "/",
+                        "class": category,
+                        "reason": reason,
+                    })
         outside.extend(parent / name for name in files)
     for path in sorted(outside):
         if not path.is_file():

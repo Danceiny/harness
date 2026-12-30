@@ -52,7 +52,8 @@ if [ "${1:-}" = --part ]; then # one part: <directory> <name>
     # A failed test can leave a copy of its build behind. Give each part a new private
     # directory under this run, so the outer EXIT trap also covers interrupted parts.
     mkdir "$dir/$name.reads" "$dir/$name.tmp"
-    export TMPDIR="$dir/$name.tmp"
+    TMPDIR=$(cd "$dir/$name.tmp" && pwd -P)
+    export TMPDIR
     printf '[trace2]\n\tnormalTarget = "%s"\n\tnormalBrief = true\n' "$dir/$name.reads" >"$dir/$name.gitconfig"
     export GIT_CONFIG_GLOBAL="$dir/$name.gitconfig" GIT_CONFIG_SYSTEM="$dir/$name.gitconfig"
     # No test is about git's sample hooks, sixteen files for each scratch repository to write and delete, nor

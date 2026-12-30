@@ -390,6 +390,66 @@ fn about(task: Option<&Task>) -> String {
         .unwrap_or_default()
 }
 
+/// How many characters the recall line may take. The tail lines share the brief's budget, and a
+/// line that does not fit is dropped whole — the recall is worth less than the task itself.
+const RECALL_LINE_CHARS: usize = 300;
+
+/// The semantic recall, as one optional line: what OpenViking holds about the task in hand.
+///
+/// It is asked once per brief, quietly: a server that is down, slow or unhappy leaves the brief
+/// as it is. A fact the local `Remember:` line already shows is not said twice.
+fn recall_line(
+    project: &Project,
+    task: Option<&Task>,
+    remembered: &[String],
+    limit: usize,
+) -> Option<String> {
+    if limit == 0 {
+        return None;
+    }
+    let hits = crate::openviking::recall_hits_for_brief(project, task, limit);
+    let mut shown: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    for hit in hits.iter().filter(|hit| !hit.abstract_text.is_empty()) {
+        if already_shown(remembered, &hit.abstract_text) {
+            continue;
+        }
+        let line = format!("{} ({})", hit.abstract_text, hit.uri);
+        if used + line.chars().count() > RECALL_LINE_CHARS {
+            break;
+        }
+        used += line.chars().count();
+        shown.push(line);
+    }
+    (!shown.is_empty()).then(|| format!("Recall: {}", shown.join(" | ")))
+}
+
+/// Whether the local memory line already says this, so the brief does not say it twice.
+fn already_shown(remembered: &[String], candidate: &str) -> bool {
+    let needle = normalized(candidate);
+    if needle.is_empty() {
+        return false;
+    }
+    remembered.iter().any(|line| {
+        // A local line reads `<what was remembered> (<its name>)`; a long fact was cut to 150
+        // characters, and the ellipsis after the cut is not part of the fact.
+        let head = line.split_once(" (").map(|(head, _)| head).unwrap_or(line);
+        let head = head.strip_suffix('…').unwrap_or(head);
+        let said = normalized(head);
+        // A word or two in common is not the same fact: the shorter text has to be a sentence.
+        said.chars().count().min(needle.chars().count()) >= 12
+            && (said.contains(&needle) || needle.contains(&said))
+    })
+}
+
+/// Lower case, one space between the words: two texts that say the same thing compare equal.
+fn normalized(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
 /// The number of peer messages another organization left in this engineer's mailbox, which the
 /// brief does not show: their content stays unread, the count says the boundary held.
 fn withheld_peer_line() -> Option<String> {
@@ -551,7 +611,7 @@ pub fn session_brief_for_mode(
     };
     match mode {
         BriefMode::Default => render_default_brief(project, source, task, &reminders),
-        BriefMode::Trimmed => render_trimmed_brief(project, source, task, &reminders),
+        BriefMode::Trimmed => render_trimmed_brief(project, source, task, &reminders, true),
     }
 }
 
@@ -575,7 +635,10 @@ fn render_default_brief(
     reminders: &[String],
 ) -> Result<String> {
     let moment = util::now();
-    let max_chars = config::load_engineer()?.brief.max_chars;
+    let engineer = config::load_engineer()?;
+    let max_chars = engineer.brief.max_chars;
+    // How many hits the semantic recall may add, from `[memory] recall_limit`.
+    let recall_limit = engineer.memory.recall_limit.max(0) as usize;
     let limit = if max_chars != 0 {
         max_chars as usize
     } else {
@@ -826,9 +889,12 @@ fn render_default_brief(
     if !remembered.is_empty() {
         tail.push(format!("Remember: {}", remembered.join(" | ")));
     }
+    // The semantic recall comes after the local memories: what the server holds about the task in
+    // hand, asked once, and only for what the local line does not already say.
+    if let Some(line) = recall_line(project, task.as_ref(), &remembered, recall_limit) {
+        tail.push(line);
+    }
     tail.extend(crate::candidates::brief_line(&project.id()));
-    // The LoopX reminder and the OpenViking recall ride here in the Python; both modules are
-    // the orchestration lane's to port, and the lines come back at this place in the order.
     let (domains, stacks) = match config::load_project(project) {
         Ok(cfg) => (cfg.domains.ids, cfg.stacks.ids),
         Err(_) => (Vec::new(), Vec::new()),
@@ -891,7 +957,8 @@ fn render_default_brief(
 /// Desktop previews an explicit task. Opening a preview must not consume a
 /// reminder, recheck waivers or switch the session's focus.
 pub(crate) fn compact_preview(project: &Project, task: &Task) -> Result<String> {
-    render_trimmed_brief(project, "compact", Some(task), &[])
+    // A preview is not a session starting: it asks the server nothing.
+    render_trimmed_brief(project, "compact", Some(task), &[], false)
 }
 
 fn render_trimmed_brief(
@@ -899,10 +966,13 @@ fn render_trimmed_brief(
     source: &str,
     task: Option<&Task>,
     reminders: &[String],
+    recall: bool,
 ) -> Result<String> {
     let engineer = config::load_engineer()?;
     let moment = util::now();
     let max_chars = engineer.brief.max_chars;
+    // How many hits the semantic recall may add, from `[memory] recall_limit`.
+    let recall_limit = engineer.memory.recall_limit.max(0) as usize;
     let limit = if max_chars != 0 {
         max_chars as usize
     } else {
@@ -1162,6 +1232,14 @@ fn render_trimmed_brief(
     let remembered = crate::memory::for_brief(&project.id(), &about(open_task), 4, 480);
     if !remembered.is_empty() {
         optional.push(format!("Remember: {}", remembered.join(" | ")));
+    }
+    // The semantic recall comes after the local memories: what the server holds about the task in
+    // hand, asked once, and only for what the local line does not already say. A preview is not
+    // a session starting, so it asks nothing.
+    if recall {
+        if let Some(line) = recall_line(project, open_task, &remembered, recall_limit) {
+            optional.push(line);
+        }
     }
     optional.extend(crate::candidates::brief_line(&project.id()));
     // A resumed or compacted session already carries the reminder lines in its history; only the
@@ -3056,7 +3134,7 @@ mod tests {
         assert!(configured.contains("Auth: "), "{configured}");
         assert_eq!(
             configured,
-            render_trimmed_brief(&project, "", task.as_ref(), &[]).unwrap()
+            render_trimmed_brief(&project, "", task.as_ref(), &[], true).unwrap()
         );
         assert!(!explicit.contains("Auth: "), "{explicit}");
         assert_ne!(configured, given_default);
@@ -3227,5 +3305,294 @@ mod tests {
         let _ = board(&project).unwrap();
         let (code, out, _) = util::git(&repo, &["status", "--porcelain"]);
         assert_eq!((code, out.as_str()), (0, ""));
+    }
+    // --- semantic recall in the brief (M12, #260) ------------------------------------------------
+
+    /// Point the scratch machine at an OpenViking stand-in, with a home of its own so the real
+    /// `~/.openviking/ovcli.conf` is never read.
+    fn configure_server(world: &mut World, url: &str, memory: &str, openviking: &str) {
+        let user = world.home.dir.path().join("user");
+        fs::create_dir_all(&user).unwrap();
+        world.home.set_more("HOME", user.to_str().unwrap());
+        world.home.set_more("OPENVIKING_API_KEY", "ov-key-test");
+        world.home.set_more("OPENVIKING_CLI_CONFIG_FILE", "");
+        let path = world.home.engineer().join("engineer.toml");
+        let base = fs::read_to_string(&path).unwrap();
+        fs::write(
+            &path,
+            format!("{base}\n{memory}[memory.openviking]\nurl = \"{url}\"\n{openviking}"),
+        )
+        .unwrap();
+        config::forget();
+    }
+
+    #[test]
+    fn the_brief_asks_openviking_once_per_mode_and_shows_its_hit() {
+        let mut world = world();
+        let mut server = crate::openviking::stand_in::Server::start();
+        configure_server(&mut world, &server.url, "", "");
+        let project = world.project();
+        world.make_task("Add retry to the payment client", "");
+        let mut seen = 0;
+        for mode in BRIEF_MODES {
+            let brief = session_brief_mode(&project, "", mode).unwrap();
+            assert!(brief.contains("Recall: "), "{mode}: {brief}");
+            assert!(
+                brief.contains("Payment retries must carry an idempotency key"),
+                "{mode}: {brief}"
+            );
+            assert!(
+                brief.contains("viking://user/memories/retries"),
+                "{mode}: {brief}"
+            );
+            seen += 1;
+            assert_eq!(
+                server.count("/api/v1/search/find"),
+                seen,
+                "{mode}: exactly one search per session start"
+            );
+        }
+        let searches: Vec<String> = server
+            .records()
+            .into_iter()
+            .filter(|record| record.path == "/api/v1/search/find")
+            .map(|record| record.body)
+            .collect();
+        assert_eq!(searches.len(), 2);
+        for body in &searches {
+            let query = serde_json::from_str::<Value>(body).unwrap()["query"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(query.contains("Add retry to the payment client"), "{query}");
+            assert!(query.contains(&project.id()), "{query}");
+        }
+        server.close();
+    }
+
+    #[test]
+    fn recall_in_brief_off_sends_no_search() {
+        let mut world = world();
+        let mut server = crate::openviking::stand_in::Server::start();
+        configure_server(
+            &mut world,
+            &server.url,
+            "[memory]\nrecall_in_brief = false\n",
+            "",
+        );
+        let project = world.project();
+        world.make_task("Add retry to the payment client", "");
+        for mode in BRIEF_MODES {
+            let brief = session_brief_mode(&project, "", mode).unwrap();
+            assert!(!brief.contains("Recall: "), "{mode}: {brief}");
+        }
+        assert_eq!(
+            server.count("/api/v1/search/find"),
+            0,
+            "{:?}",
+            server.paths()
+        );
+        server.close();
+    }
+
+    #[test]
+    fn a_recall_limit_of_zero_sends_no_search() {
+        let mut world = world();
+        let mut server = crate::openviking::stand_in::Server::start();
+        configure_server(&mut world, &server.url, "[memory]\nrecall_limit = 0\n", "");
+        let project = world.project();
+        world.make_task("Add retry to the payment client", "");
+        let brief = session_brief(&project, "").unwrap();
+        assert!(!brief.contains("Recall: "), "{brief}");
+        assert_eq!(server.count("/api/v1/search/find"), 0);
+        server.close();
+    }
+
+    #[test]
+    fn a_hanging_server_leaves_the_brief_and_its_local_lines_in_place() {
+        let mut world = world();
+        let mut server = crate::openviking::stand_in::Server::start();
+        // The configured timeout is far above the cap: the brief must still give up at the cap.
+        configure_server(&mut world, &server.url, "", "timeout_seconds = 30\n");
+        let project = world.project();
+        crate::memory::remember(
+            "Prefer small pull requests",
+            "feedback",
+            "small-prs",
+            "*",
+            "",
+        )
+        .unwrap();
+        world.make_task("Add retry to the payment client", "");
+        server.hang_forever();
+        for mode in BRIEF_MODES {
+            let began = std::time::Instant::now();
+            let brief = session_brief_mode(&project, "", mode).unwrap();
+            let took = began.elapsed();
+            assert!(
+                took < std::time::Duration::from_secs(3),
+                "{mode}: the brief waited {took:?} for a hanging server"
+            );
+            assert!(
+                brief.contains("Task in hand: Add retry to the payment client"),
+                "{mode}: {brief}"
+            );
+            assert!(
+                brief.contains("Remember: Prefer small pull requests (small-prs)"),
+                "{mode}: {brief}"
+            );
+            assert!(!brief.contains("Recall: "), "{mode}: {brief}");
+        }
+        server.close();
+    }
+
+    #[test]
+    fn the_recall_line_repeats_nothing_the_remember_line_already_shows() {
+        let mut world = world();
+        let mut server = crate::openviking::stand_in::Server::start();
+        configure_server(&mut world, &server.url, "", "");
+        let project = world.project();
+        // The stand-in answers every search with two hits; one of them is also a local memory.
+        crate::memory::remember(
+            "Payment retries must carry an idempotency key",
+            "project",
+            "idem",
+            "*",
+            "",
+        )
+        .unwrap();
+        world.make_task("Add retry to the payment client", "");
+        for mode in BRIEF_MODES {
+            let brief = session_brief_mode(&project, "", mode).unwrap();
+            assert!(brief.contains("Remember: "), "{mode}: {brief}");
+            let recall = brief
+                .lines()
+                .find(|line| line.starts_with("Recall: "))
+                .unwrap_or_else(|| panic!("{mode}: no recall line in {brief}"));
+            assert!(
+                !recall.contains("Payment retries must carry an idempotency key"),
+                "{mode}: the local fact is repeated: {recall}"
+            );
+            assert!(
+                recall.contains("Runbook for the payment gateway"),
+                "{mode}: {recall}"
+            );
+            assert_eq!(
+                recall.matches("Payment retries").count(),
+                0,
+                "{mode}: {recall}"
+            );
+        }
+        server.close();
+    }
+
+    #[test]
+    fn a_brief_whose_every_hit_is_already_local_adds_no_recall_line() {
+        let mut world = world();
+        let mut server = crate::openviking::stand_in::Server::start();
+        configure_server(&mut world, &server.url, "", "");
+        let project = world.project();
+        crate::memory::remember(
+            "Payment retries must carry an idempotency key",
+            "project",
+            "idem",
+            "*",
+            "",
+        )
+        .unwrap();
+        crate::memory::remember(
+            "Runbook for the payment gateway",
+            "reference",
+            "runbook",
+            "*",
+            "",
+        )
+        .unwrap();
+        world.make_task("Add retry to the payment client", "");
+        for mode in BRIEF_MODES {
+            let brief = session_brief_mode(&project, "", mode).unwrap();
+            assert!(brief.contains("Remember: "), "{mode}: {brief}");
+            assert!(!brief.contains("Recall: "), "{mode}: {brief}");
+        }
+        server.close();
+    }
+
+    #[test]
+    fn with_no_task_the_brief_still_recalls_by_project_id() {
+        let mut world = world();
+        let mut server = crate::openviking::stand_in::Server::start();
+        configure_server(&mut world, &server.url, "", "");
+        let project = world.project();
+        let brief = session_brief(&project, "").unwrap();
+        assert!(brief.contains("Recall: "), "{brief}");
+        assert_eq!(server.count("/api/v1/search/find"), 1);
+        let body: Value = serde_json::from_str(&server.records()[0].body).unwrap();
+        assert_eq!(body["query"], project.id(), "{body}");
+        server.close();
+    }
+
+    #[test]
+    fn a_compact_preview_asks_the_server_nothing() {
+        let mut world = world();
+        let mut server = crate::openviking::stand_in::Server::start();
+        configure_server(&mut world, &server.url, "", "");
+        let project = world.project();
+        let task = world.make_task("Add retry to the payment client", "");
+        let preview = compact_preview(&project, &task).unwrap();
+        assert!(!preview.contains("Recall: "), "{preview}");
+        assert_eq!(server.count("/api/v1/search/find"), 0);
+        server.close();
+    }
+
+    #[test]
+    fn an_https_server_gets_its_recall_through_curl() {
+        let mut world = world();
+        let bin = world.dir.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let log = world.dir.path().join("curl.log");
+        let answer = serde_json::json!({
+            "status": "ok",
+            "result": {
+                "memories": [{
+                    "uri": "viking://user/memories/remote",
+                    "score": 0.9,
+                    "abstract": "Remote fact recalled over curl"
+                }],
+                "resources": [],
+                "skills": []
+            }
+        });
+        fs::write(
+            bin.join("curl"),
+            format!(
+                "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{log}'\nprintf '%s\\n' '{answer}'\nprintf '%s\\n' '200'\n",
+                log = log.display()
+            ),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(bin.join("curl"), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
+        world.home.set_more("PATH", &path);
+        configure_server(&mut world, "https://ov.example.test", "", "");
+        let project = world.project();
+        world.make_task("Add retry to the payment client", "");
+        let brief = session_brief_mode(&project, "", "trimmed").unwrap();
+        assert!(
+            brief.contains("Recall: Remote fact recalled over curl"),
+            "{brief}"
+        );
+        let logged = fs::read_to_string(&log).unwrap();
+        assert!(
+            logged.contains("https://ov.example.test/api/v1/search/find"),
+            "{logged}"
+        );
+        assert!(logged.contains("--max-time"), "{logged}");
     }
 }

@@ -352,11 +352,11 @@ fn answer_out_of_time(event: &str, agent: &str, host: Duration, started: Instant
         } else {
             agent.to_string()
         };
-        // What was asked for, as far as it can be told without the input: an event nobody knows gates nothing.
+        // A stalled adapter input can still be a PreToolUse. Keep auto distinct from unknown events.
         let native = native_event(event);
         let event = if !native.is_empty() {
             native
-        } else if EVENTS.contains(&event) {
+        } else if event == "auto" || EVENTS.contains(&event) {
             event
         } else {
             ""
@@ -424,7 +424,7 @@ const OUT_OF_TIME_ERROR: &str = "harness ran out of time before it could check w
 fn gates(event: &str, alone: bool) -> bool {
     match event {
         "pre-tool" | "permission-request" => true,
-        "stop" => alone,
+        "stop" | "auto" => alone,
         "prompt" => round_bound(),
         _ => false,
     }

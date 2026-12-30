@@ -137,6 +137,17 @@ impl World {
 
     /// One hook invocation, as Claude Code sends it: `PreToolUse` and `PostToolUse` for a Bash call.
     fn hook(&self, event: &str, command: &str, first_on_path: bool, budget: u64) -> Run {
+        self.send(event, command, first_on_path, budget, false)
+    }
+
+    fn send(
+        &self,
+        event: &str,
+        command: &str,
+        first_on_path: bool,
+        budget: u64,
+        stall: bool,
+    ) -> Run {
         let payload = serde_json::json!({
             "session_id": "S1",
             "cwd": self.base.join("repo").to_string_lossy(),
@@ -176,12 +187,22 @@ impl World {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        child
-            .stdin
-            .take()
-            .unwrap()
-            .write_all(format!("{payload}\n").as_bytes())
-            .unwrap();
+        if stall {
+            // Keep the pipe open. The watchdog must answer before the adapter finishes writing.
+            child
+                .stdin
+                .as_mut()
+                .unwrap()
+                .write_all(br#"{"hook_event_name":"PreToolUse""#)
+                .unwrap();
+        } else {
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(format!("{payload}\n").as_bytes())
+                .unwrap();
+        }
         let started = Instant::now();
         // A machine under load can delay this process and the child far past any budget. The hook's own
         // record says how much of the tool's budget it used; this outer limit only ends a hook that hung.
@@ -315,6 +336,16 @@ fn an_event_that_gates_nothing_passes_and_says_what_it_did_not_record() {
         "stdout: {}",
         run.stdout
     );
+    assert_answered_inside_budget(&world, BUDGET);
+}
+
+#[test]
+fn an_adapter_stalled_before_identifying_the_event_cannot_allow_an_unchecked_action() {
+    let world = World::new("adapter-stalled");
+    let run = world.send("auto", "", false, BUDGET, true);
+    assert!(run.answered, "the watchdog did not answer");
+    assert_eq!(run.code, Some(2), "stderr: {}", run.stderr);
+    assert!(run.stderr.contains("ran out of time"), "{}", run.stderr);
     assert_answered_inside_budget(&world, BUDGET);
 }
 

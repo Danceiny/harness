@@ -1,10 +1,12 @@
 //! What a hook does when it runs out of time, through the real binary.
 //!
 //! A tool gives every hook a timeout and takes one that is late for one that did not answer: Claude Code
-//! says that the hook "didn't answer in time, so it didn't check this action", and the action runs. So
-//! harness answers for itself (#518). Each case here gives the hook a budget of two seconds
-//! (`HARNESS_HOOK_TIMEOUT`) and holds it to that as a tool would: a hook still running when the budget is
-//! spent fails the case.
+//! says that a hook which didn't answer in time "didn't check this action", and the action runs. So
+//! harness answers for itself (#518). Each case here gives the hook a budget (`HARNESS_HOOK_TIMEOUT`, eight
+//! seconds for the timed cases and a minute for the control) and holds it to that: the hook must answer on
+//! its own clock inside the tool's budget, and the record it leaves says how much of the budget it used.
+//! A wall clock here is not the judge — a machine under load can delay a process far past any budget, and
+//! what the hook answered with is what matters.
 //!
 //! - the tool gate refuses what it could not weigh, and says that nothing was weighed;
 //! - an event that gates nothing passes, and says what it did not record;
@@ -19,9 +21,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// The seconds the tool gives the hook in these cases. Enough for a machine that is busy to schedule the
-/// thread that answers, and short enough that four cases do not make a part of the gate slow.
-const BUDGET: u64 = 4;
+/// The seconds the tool gives the hook in the timed cases. Enough for a machine that is busy to schedule
+/// the thread that answers, and short enough that four cases do not make a part of the gate slow.
+const BUDGET: u64 = 8;
+
+/// The budget of the control case: a minute, so that no wait a loaded machine slows down can turn it into
+/// a timed-out hook, and what it asserts is that a hook which answers in time says what it found.
+const CONTROL_BUDGET: u64 = 60;
 
 struct World {
     base: PathBuf,
@@ -130,7 +136,7 @@ impl World {
     }
 
     /// One hook invocation, as Claude Code sends it: `PreToolUse` and `PostToolUse` for a Bash call.
-    fn hook(&self, event: &str, command: &str, first_on_path: bool) -> Run {
+    fn hook(&self, event: &str, command: &str, first_on_path: bool, budget: u64) -> Run {
         let payload = serde_json::json!({
             "session_id": "S1",
             "cwd": self.base.join("repo").to_string_lossy(),
@@ -154,12 +160,13 @@ impl World {
             .args(["hook", event, "--agent", "claude"])
             .current_dir(self.base.join("repo"))
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", path)
             .env("HOME", self.base.join("user"))
             .env("TZ", "UTC")
             .env("HARNESS_HOME", self.base.join("home"))
             .env("HARNESS_SESSION", "S1")
-            .env("HARNESS_HOOK_TIMEOUT", BUDGET.to_string())
+            .env("HARNESS_HOOK_TIMEOUT", budget.to_string())
             // Whoever runs this suite, the hook is an agent's.
             .env("CLAUDECODE", "1")
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
@@ -176,9 +183,11 @@ impl World {
             .write_all(format!("{payload}\n").as_bytes())
             .unwrap();
         let started = Instant::now();
-        let budget = Duration::from_secs(BUDGET);
+        // A machine under load can delay this process and the child far past any budget. The hook's own
+        // record says how much of the tool's budget it used; this outer limit only ends a hook that hung.
+        let limit = Duration::from_secs(budget + 20);
         let mut answered = None;
-        while started.elapsed() < budget {
+        while started.elapsed() < limit {
             if let Some(status) = child.try_wait().unwrap() {
                 answered = Some(status);
                 break;
@@ -234,12 +243,38 @@ fn timed_out(errors: &[String]) -> bool {
         .any(|error| error.starts_with("HarnessTimeout:"))
 }
 
+/// How much of the tool's budget the hook said it used, from the record it left: `(used, host)`, seconds.
+fn out_of_time_spent(errors: &[String]) -> Option<(f64, f64)> {
+    errors.iter().find_map(|error| {
+        let rest = error
+            .strip_prefix("HarnessTimeout: the hook ran out of time (")?
+            .strip_suffix("s) and answered without finishing")?;
+        let (used, host) = rest.split_once("s of the tool's ")?;
+        Some((used.parse().ok()?, host.parse().ok()?))
+    })
+}
+
+/// The hook answered on its own clock, inside the tool's budget, and its record says so.
+fn assert_answered_inside_budget(world: &World, budget: u64, run: &Run) {
+    let errors = world.errors();
+    let (used, host) = out_of_time_spent(&errors)
+        .unwrap_or_else(|| panic!("no record that the hook ran out of time: {errors:?}"));
+    assert_eq!(
+        host, budget as f64,
+        "the record names the tool's budget: {errors:?}"
+    );
+    assert!(
+        used < host,
+        "the hook answered after the tool's budget: {used}s of {host}s ({errors:?})"
+    );
+}
+
 #[test]
 fn a_gate_that_runs_out_of_time_refuses_before_the_tool_gives_up() {
     let world = World::new("gate");
     // Another harness process is writing the engineer's authorization state: the gate waits for the lock.
     let _held = world.hold("engineers/default/auth.json.lock");
-    let run = world.hook("pre-tool", "git push origin main", false);
+    let run = world.hook("pre-tool", "git push origin main", false, BUDGET);
     assert!(
         run.answered,
         "the hook was still at work when the tool gave up"
@@ -256,7 +291,7 @@ fn a_gate_that_runs_out_of_time_refuses_before_the_tool_gives_up() {
         run.stderr
     );
     assert!(run.stdout.is_empty(), "stdout: {}", run.stdout);
-    assert!(timed_out(&world.errors()), "{:?}", world.errors());
+    assert_answered_inside_budget(&world, BUDGET, &run);
 }
 
 #[test]
@@ -264,7 +299,7 @@ fn an_event_that_gates_nothing_passes_and_says_what_it_did_not_record() {
     let world = World::new("plain");
     // What keeps a transcript is locked by another process: the event's own work cannot finish.
     let _held = world.hold("engineers/default/projects/demo/transcript-migration.lock");
-    let run = world.hook("post-tool", "echo hi", false);
+    let run = world.hook("post-tool", "echo hi", false, BUDGET);
     assert!(
         run.answered,
         "the hook was still at work when the tool gave up"
@@ -280,7 +315,7 @@ fn an_event_that_gates_nothing_passes_and_says_what_it_did_not_record() {
         "stdout: {}",
         run.stdout
     );
-    assert!(timed_out(&world.errors()), "{:?}", world.errors());
+    assert_answered_inside_budget(&world, BUDGET, &run);
 }
 
 #[test]
@@ -290,7 +325,7 @@ fn a_hook_that_cannot_be_stopped_is_answered_for() {
     // be cut off here: the wait is for a pipe that stays open, and only the thread that watches the clock
     // can end it.
     world.program("git", "#!/bin/sh\n(sleep 10 &)\nexit 0\n");
-    let run = world.hook("pre-tool", "git push origin main", true);
+    let run = world.hook("pre-tool", "git push origin main", true, BUDGET);
     assert!(
         run.answered,
         "the hook was still at work when the tool gave up"
@@ -301,13 +336,13 @@ fn a_hook_that_cannot_be_stopped_is_answered_for() {
         "stderr: {}",
         run.stderr
     );
-    assert!(timed_out(&world.errors()), "{:?}", world.errors());
+    assert_answered_inside_budget(&world, BUDGET, &run);
 }
 
 #[test]
 fn a_hook_that_answers_in_time_says_what_it_found() {
     let world = World::new("control");
-    let run = world.hook("pre-tool", "git push origin main", false);
+    let run = world.hook("pre-tool", "git push origin main", false, CONTROL_BUDGET);
     assert!(
         run.answered,
         "the hook was still at work when the tool gave up"

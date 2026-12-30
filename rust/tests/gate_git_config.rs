@@ -48,7 +48,7 @@ fn part(name: &str, work: &str) -> (String, String) {
 fn each_part_uses_its_own_scratch_and_cleans_it_even_on_failure() {
     for (name, code, expected) in [("good", 0, "ok"), ("bad", 1, "FAILED")] {
         let work = format!(
-            r#"test "$TMPDIR" = "$PWD/{name}.tmp" || exit 2
+            r#"test "$TMPDIR" -ef "$PWD/{name}.tmp" || exit 2
 mkdir "$TMPDIR/readonly" && echo test >"$TMPDIR/readonly/file" || exit 3
 chmod 555 "$TMPDIR/readonly" || exit 4
 echo ran

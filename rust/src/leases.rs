@@ -1408,7 +1408,7 @@ mod tests {
 
     #[test]
     fn a_process_lease_needs_no_ps_where_proc_tells() {
-        let (_home, _repo, project) = sandbox("leases-proc-");
+        let (mut home, _repo, project) = sandbox("leases-proc-");
         let scratch = util::TempDir::new("leases-proc-").unwrap();
         let root = scratch.path().join("proc");
         let empty_bin = scratch.path().join("empty-bin");
@@ -1428,18 +1428,29 @@ mod tests {
             )
             .unwrap();
         };
+        // Removing fake stat still probes the host via kill(pid, 0).
+        // Use a positive PID outside the Linux and macOS allocation ranges.
+        let pid = i32::MAX as u32;
+        assert!(!lineage::alive(pid));
+        let number = pid.to_string();
+        struct ResetProc;
+        impl Drop for ResetProc {
+            fn drop(&mut self) {
+                lineage::set_proc_root(None);
+            }
+        }
         lineage::set_proc_root(Some(&root));
-        let saved_path = std::env::var_os("PATH");
-        std::env::set_var("PATH", &empty_bin);
-        record(4321, "S", 777);
-        let lease = add(Some(&project), "process", "4321", "", "T-1", "", "").unwrap();
+        let _reset = ResetProc;
+        home.set_more("PATH", empty_bin.to_str().unwrap());
+        record(pid, "S", 777);
+        let lease = add(Some(&project), "process", &number, "", "T-1", "", "").unwrap();
         assert_eq!(lease.started.as_deref(), Some("tick 777"));
         assert_eq!(describe(&lease).detail, "running");
         let me = std::process::id();
         record(me, "R", 1);
         let together = |lease: &Lease| describe_all(vec![lease.clone()])[0].1.detail.clone();
         assert_eq!(together(&lease), "running");
-        record(4321, "S", 999);
+        record(pid, "S", 999);
         assert_eq!(together(&lease), "gone", "another process has the number");
         assert!(
             !describe(&lease).alive,
@@ -1449,14 +1460,14 @@ mod tests {
         assert_eq!((ok, freed), (true, Some(0)));
         assert_eq!(
             message,
-            "pid 4321 now belongs to another process; left alone"
+            format!("pid {pid} now belongs to another process; left alone")
         );
-        record(4321, "Z", 777);
+        record(pid, "Z", 777);
         assert!(!describe(&lease).alive, "a zombie holds nothing");
         assert_eq!(together(&lease), "gone");
-        std::fs::remove_dir_all(root.join("4321")).unwrap();
+        std::fs::remove_dir_all(root.join(&number)).unwrap();
         assert_eq!(describe(&lease).detail, "gone");
-        assert!(add(Some(&project), "process", "4321", "", "", "", "").is_err());
+        assert!(add(Some(&project), "process", &number, "", "", "", "").is_err());
         let mine = add(Some(&project), "process", &me.to_string(), "", "", "", "").unwrap();
         std::fs::remove_dir_all(root.join(me.to_string())).unwrap();
         for said in [describe(&mine).detail, together(&mine)] {
@@ -1464,11 +1475,6 @@ mod tests {
         }
         assert_eq!(held_for(&project, "").unwrap().len(), 1, "what nobody can tell is still held");
         assert!(!release(&mine.id, None).unwrap().0, "nor is it given back");
-        lineage::set_proc_root(None);
-        match saved_path {
-            Some(path) => std::env::set_var("PATH", path),
-            None => std::env::remove_var("PATH"),
-        }
     }
 
     /// With the system's own process table, /proc or `ps`.

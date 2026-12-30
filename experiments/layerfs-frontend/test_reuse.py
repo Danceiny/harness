@@ -113,6 +113,11 @@ class WorkspaceTest(unittest.TestCase):
     def test_untrusted_paths_and_failed_producer(self):
         with self.assertRaises(ValueError):
             self.check('a/output')
+        with self.assertRaises(ValueError):
+            self.check('b/output')
+        with self.assertRaises(ValueError):
+            reuse.run(self.root / 'b', self.root / 'a/state', self.root / 'out', 'a')
+        self.assertFalse((self.root / 'a/state').exists())
         with patch('reuse.build', side_effect=RuntimeError('build failed')):
             with self.assertRaisesRegex(RuntimeError, 'build failed'):
                 self.check('failed')

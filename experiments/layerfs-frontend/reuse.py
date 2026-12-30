@@ -109,6 +109,10 @@ def run(workspace, state, output, task, *, domain='', expected='', deterministic
             (workspace, state), (state, workspace), (workspace, output),
             (output, workspace), (state, output), (output, state))):
         raise ValueError('workspace, private state and output must be separate')
+    for destination in (state, output):
+        for directory in (destination, *destination.parents):
+            if directory.name == '.git' or os.path.lexists(directory / '.git'):
+                raise ValueError('keep state and output outside all Git worktrees')
     if output.exists() or not task.strip():
         raise ValueError('supply a task and a fresh output path')
     state.mkdir(mode=0o700, parents=True, exist_ok=True)

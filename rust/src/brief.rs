@@ -726,7 +726,9 @@ fn render_default_brief(
         if !task.severity.is_empty() {
             body.push(format!("  Severity: {}", tasks::severity_text(task)));
         }
-        if !crate::priority::legacy_mode() || !task.why_urgent.is_empty() || !task.why_important.is_empty() || !task.harm.is_empty() {
+        let contextual = !crate::priority::legacy_mode() && (task.priority_support.is_some()
+            || !task.critical_at.is_empty() || task.urgent == Some(true));
+        if contextual || !task.why_urgent.is_empty() || !task.why_important.is_empty() || !task.harm.is_empty() {
             body.push(format!("  Why: {}", tasks::why_text(task, Some(moment))));
         }
         if tasks::own_reason(task).is_empty() {

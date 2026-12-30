@@ -176,7 +176,9 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
       el('pre', { tabindex: '0' }, outcome.text))
     if (info?.missing) return el('footer', { class: 'acceptbar' }, el('p', { class: 'bad' }, tr('找不到任务的项目文件夹，无法验收。', 'The task folder is missing.')))
     if (!allowed()) return el('footer', { class: 'acceptbar' },
-      el('p', { class: 'dim' }, tr('开启桌面端操作后，可以在这里验收并关闭任务。', 'Enable desktop actions to accept and close tasks here.')),
+      el('p', { class: 'dim' }, tr('开启桌面端操作（登记 desktop 通道）后，可以在这里验收并关闭任务。', 'Register the desktop channel to accept and close tasks here.')),
+      el('p', { class: 'dim' }, tr('在你自己的终端运行一次（不要让 Agent 代劳）：', 'Run this once in your own terminal, not through an agent:')),
+      el('pre', { tabindex: '0', 'data-key': 'accept-allow' }, 'harness auth channel desktop'),
       el('div', { class: 'acceptactions' }, button('accept-enable', tr('开启桌面端操作', 'Enable actions'), async () => {
         try {
           await invoke('setup_approvals')
@@ -207,7 +209,7 @@ export function acceptPanel({ el, button, tr, icon, invoke, draw, say, wrong, co
         button('accept-handoff', tr('补交接记录', 'Update handoff'), () => handoff(task), { disabled: off }),
         !demo && orca && left.length > 0 && button('accept-agent', tr('交给 Agent', 'Ask agent'), () => orca.draft(task,
           '「' + task.title + '」' + tr('以下验收项还没通过，请处理并验证。不要代我审批或发布：\n', ' These checks are still open. Fix and verify them. Do not approve or publish for me:\n') +
-          left.map(one => '- ' + one.text).join('\n')), { disabled: off }),
+          left.map(one => '- ' + one.id + ' ' + one.text + (one.detail && one.detail !== 'not run on this tree yet' ? ' — ' + one.detail.replace(/\s+/g, ' ').slice(0, 200) : '')).join('\n')), { disabled: off }),
         button('accept-done', tr('验收并关闭', 'Accept and close'), () => form(task, {
           kind: 'done', action: 'done', title: tr('验收并关闭', 'Accept and close'),
           hint: tr('用一句话写结果，至少 8 个字。关闭前会再完整检查一次。', 'State the outcome in one line, at least 8 characters. Every check runs again before closing.'),

@@ -7,7 +7,7 @@ const chat={id:'chat',tree:'repo::/work',matched:true,title:'Receipts'}
 const tick=()=>new Promise(resolve=>setImmediate(resolve))
 
 // Exercise the real control handlers without an Orca installation or network.
-function setup(t, listing, read) {
+function setup(t, listing, read, row=task) {
   const sent=[]
   const el=(tag,props,...children)=>({
     tag,props,children,isConnected:true,events:{},
@@ -29,7 +29,7 @@ function setup(t, listing, read) {
     sent.push(args)
     throw 'uncertain'
   }})
-  return {sent,modal,bar:panel.controls(task)}
+  return {sent,modal,panel,bar:panel.controls(row)}
 }
 function find(node,key){
   if(node?.key===key)return node
@@ -49,6 +49,25 @@ test('no shortcut without a single verified local chat',async t=>{
     assert.ok(find(bar,'orca-view')||find(bar,'orca-detect'))
     assert.equal(sent.length,0)
   })
+})
+test('the board and chat offer only permitted queue shortcuts',async t=>{
+  for(const queue_action of ['shared','wait','review','plan','blocked','confirm','observe','execute']) {
+    await t.test(queue_action, async t=>{
+      const {bar,modal,sent}=setup(t,()=>({chats:[chat]}),()=>({entries:[]}),{...task,queue_action})
+      t.after(()=>modal.close())
+      await tick()
+      const next=queue_action==='execute'?'Continue':queue_action==='observe'?'Review now':undefined
+      assert.equal(find(bar,'direct-2')?.children[0],next)
+      assert.ok(find(bar,'orca-progress'))
+      await find(bar,'orca-view').click()
+      assert.equal(find(modal,'draft-2')?.children[0],next)
+      assert.equal(sent.length,0)
+      if(queue_action==='observe'){
+        await find(bar,'direct-2').click()
+        assert.match(sent[0].text,/follow-up only/)
+      }
+    })
+  }
 })
 test('discovery never sends, one click dispatches once and uncertain delivery blocks repeats',async t=>{
   const {bar,sent}=setup(t,()=>({chats:[chat]}))
@@ -99,6 +118,23 @@ test('progress reads existing records, auto-refreshes and stops on close without
   t.mock.timers.tick(60000)
   assert.equal(reads,3)
   assert.deepEqual(sent,[])
+})
+
+test('a draft fills the editor and sends nothing until the person confirms',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {modal,sent,panel}=setup(t,()=>({chats:[chat]}),()=>({entries:[{role:'assistant',text:'ready'}]}))
+  await tick()
+  const opening=panel.draft(task,'「Check receipts」 These checks are still open. Do not approve or publish for me:\n- D2 Tests pass')
+  for (let i = 0; i < 8; i++) await tick()
+  assert.deepEqual(sent,[], 'opening a draft never sends')
+  const editor=modal.children.at(-1).children.find(el=>el.tag==='textarea')
+  assert.ok(editor,'the draft is placed in the message editor')
+  assert.match(editor.value,/Check receipts/)
+  assert.match(editor.value,/D2 Tests pass/)
+  assert.equal(find(modal,'orca-send').disabled,false,'the person presses Send')
+  await opening
+  modal.close()
+  modal.close()
 })
 
 test('an old read cannot update a different chat or restart its poller',async t=>{

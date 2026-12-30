@@ -1,7 +1,8 @@
 //! What a person may do to a task's acceptance from the desktop, and the guard on doing it.
 //!
 //! The commands are the ordinary ones. The desktop names the acceptance it showed, and the guard
-//! refuses when nobody who may speak for the human is asking, or when that acceptance has moved.
+//! refuses when nobody who may speak for the human is asking, when the asker is not the user's own
+//! registered `desktop` channel, or when that acceptance has moved.
 use std::path::Path;
 
 use serde_json::{json, Value};
@@ -133,34 +134,60 @@ fn review_digest(detail: &str) -> Option<&str> {
     (!digest.is_empty() && digest.chars().all(|c| c.is_ascii_hexdigit())).then_some(digest)
 }
 
+/// The channel that is allowed to carry acceptance writes from the desktop: the one the human
+/// registered with `harness auth channel desktop`. Approving is not enough; another bridge's name
+/// (`phone`, a chat channel) is refused here.
+const DESKTOP_CHANNEL: &str = "channel:desktop";
+
+fn needs_desktop_channel() -> HarnessError {
+    HarnessError::refused(
+        "Accepting a task from the desktop needs the registered `desktop` channel: run \
+         `harness auth channel desktop` in your own terminal.",
+    )
+}
+
 /// Refuse a desktop action that is not the human's, or is about an acceptance no longer shown.
 pub fn guard(task: &Task, named: &str) -> Result<()> {
     let Ok(shown) = std::env::var(SHOWN) else {
         return Ok(());
     };
+    let relay = auth::relay_channel();
+    if relay != DESKTOP_CHANNEL {
+        // An agent session gets its own refusal; anybody else asking without the user's own
+        // registered `desktop` channel is told how to register it. Another registered channel
+        // (e.g. `phone`, or a chat bridge) is deliberately not enough.
+        if crate::commands::is_agent() || !auth::agent_origin().is_empty() {
+            commands::human("Accepting a task from the desktop")?;
+        }
+        return Err(needs_desktop_channel());
+    }
     let channel = commands::human("Accepting a task from the desktop")?;
-    if channel != auth::relay_channel() || channel.is_empty() {
-        return Err(HarnessError::refused(
-            "Accepting a task from the desktop needs a registered channel: `harness auth channel desktop`.",
-        ));
+    if channel != DESKTOP_CHANNEL {
+        return Err(needs_desktop_channel());
     }
     if named != task.id {
         crate::bail!("Name the task by its full id.");
     }
     if !tasks::OPEN_STATES.contains(&task.state.as_str()) || task.closed.is_some() {
-        crate::bail!("{} is already {}", task.id, task.state);
+        return Err(HarnessError::refused(format!(
+            "{} is already {}. Refresh and read it again.",
+            task.id, task.state
+        )));
     }
     let root = util::realpath(Path::new(&task.root));
     let here = std::env::current_dir().map(|dir| util::realpath(&dir))?;
     if task.root.is_empty() || !root.is_dir() || here != root {
-        crate::bail!("{} is accepted from its own folder: {}", task.id, task.root);
+        return Err(HarnessError::refused(format!(
+            "{} is accepted from its own folder: {}. Refresh and read it again.",
+            task.id, task.root
+        )));
     }
     if let Some(project) = commands::maybe_project() {
         if !root.starts_with(util::realpath(&project.root)) {
-            crate::bail!(
-                "{} belongs to another project than this command was given",
+            return Err(HarnessError::refused(format!(
+                "{} belongs to another project than this command was given. Refresh and read it again.",
                 task.id
-            );
+            )));
         }
     }
     if shown.is_empty() || shown != revision(task) {

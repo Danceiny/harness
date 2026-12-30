@@ -1642,6 +1642,7 @@ pub fn board(project: &Project) -> Result<String> {
     if open_tasks.is_empty() {
         lines.push("  nothing".to_string());
     } else {
+        let queue = crate::governance::Queue::load(moment);
         for task in &open_tasks {
             let extra = match &task.blocked {
                 Some(blocked) => format!(
@@ -1659,6 +1660,9 @@ pub fn board(project: &Project) -> Result<String> {
                 clock::due_phrase(&state),
                 extra
             ));
+            if let Some(note) = queue.note(task, &everything) {
+                lines.push(format!("    queue: {note}"));
+            }
             let waiting = tasks::waiting_for(task, &everything);
             if !waiting.is_empty() {
                 lines.push(format!("    waiting for: {}", waiting.join(", ")));

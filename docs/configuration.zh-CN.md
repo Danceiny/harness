@@ -100,7 +100,7 @@ max_blocks_without_progress = 3    # refusals in a row with no progress in betwe
                                    # another open item, a changed tree or new evidence, not just any tool call
 max_blocks_same_gaps = 10          # refusals against the same open items even with progress in between
 max_blocks_per_turn = 12           # refusals in one turn, whatever the reasons
-advance_queue = true               # nothing in hand but tasks waiting: refuse the stop once, naming the next task
+advance_queue = true               # 本轮明确要求推进队列或宿主未发送提问和答复时，提示下一项一次
 
 # --- 路线检查点提示（M3，#257）------------------------------------------------------------------
 # 只提示，从不拦截：同一规范化命令连续失败达到这个次数且中间没有编辑文件，或距上次检查点的时间

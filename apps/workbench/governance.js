@@ -1,5 +1,7 @@
 // One engineer-wide reading, kept in memory only. Never interpret session
 // excerpts as markup, commands, task links or a request to dispatch work.
+import { queueStep } from './model.js'
+
 const pageSize = 25
 const list = value => Array.isArray(value) ? value : []
 const count = value => Number.isSafeInteger(value) ? value.toLocaleString() : '—'
@@ -89,6 +91,7 @@ export function governDesk({el,button,tr,draw,wrong,refresh,board,openTask,clock
 
   function operation(row, known) {
     const kinds = {
+      queue:tr('调度决定','Queue decision'),
       merge:tr('合并','Merge'), deferred:tr('协调中，暂缓合并','Coordinating · merge deferred'),
       related:tr('关联','Related'), compact:tr('上下文压缩','Compact'),
       learn:tr('知识蒸馏','Distillation'), separate:tr('保持独立','Kept separate')
@@ -101,7 +104,8 @@ export function governDesk({el,button,tr,draw,wrong,refresh,board,openTask,clock
       note(join(kind,row.project,Object.hasOwn(scope,row.scope) && scope[row.scope],time(row.at),status)),
       el('h3',{},row.title || row.id),el('p',{},row.reason),
       row.leader && note(tr('主任务 ','Lead task '),row.leader),
-      !row.stale && row.text && el('div',{class:'govern-quote'},row.text),
+      !row.stale && (row.kind==='queue' ? note(queueStep({queue_action:row.scope,queue_until:row.text},tr,clock))
+        : row.text && el('div',{class:'govern-quote'},row.text)),
       line(list(row.tasks).map(id=>known.has(id)
         ? button('govern-task-'+row.id+'-'+id,id,()=>openTask(id))
         : el('code',{},id)),

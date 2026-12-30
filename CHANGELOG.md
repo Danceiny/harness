@@ -7,6 +7,20 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness task new` and `harness task edit` say when the 200-character cap cuts a reason (#460).** <!-- cli fix reason-cut-notice -->
+  `--why-important` and `--why-urgent` are kept to 200 characters by `util::one_line`, which takes the **end**, so a
+  long reason loses the clause it ends with — the one naming what the work unblocks. The stored `task.json` was and is
+  the cut string, and the command reported a plain success. Now, when the cap cuts, the command names the flag, the
+  original length, what was kept and how many characters harness dropped from the end, and points to `--goal` for the
+  full text. Reasons at or under the cap (exactly 200 included) print no notice. The cap is unchanged, the stored
+  string keeps the same shape and no field is added, so old records load and round-trip as before.
+- **CONTRIBUTING no longer tells the tagger to fold entries into the dated section.** <!-- docs fix contributing-fold-guidance -->
+  #440 had added a rule to fold work that lands between the release commit and the tag into the dated
+  section, re-dating it at tag time and marking the heading with `<!-- refolded N -->`;
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` rejects exactly that. Both languages now
+  say what the test holds: entries after the release commit stay under `[Unreleased]` for the next
+  version, the dated section is what the release commit carried, and changing the heading string does
+  not get past the check.
 
 ## [0.2.20] - 2026-12-30
 - **Check feature settings with `harness doctor --features` (Refs #692).** <!-- cli feature doctor-features -->

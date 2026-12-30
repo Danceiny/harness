@@ -809,6 +809,44 @@ fn source_session(wanted: &str, title: &str) -> Result<sessions::Session> {
     Ok(session)
 }
 
+/// What `--why-urgent` and `--why-important` are kept to, in characters — counted the way
+/// `util::one_line` and `util::truncate` count them, not in bytes.
+const REASON_CHARS: usize = 200;
+
+/// A task reason as stored, with the length it was given at when harness had to cut it (#460).
+/// `util::one_line` collapses whitespace and takes the end, so the stored string keeps the shape
+/// it always had and the command says what was dropped at the moment it is written.
+struct Reason {
+    text: String,
+    /// Characters in the one-line reason before the cap; `Some` only when the cap cut it.
+    whole: Option<usize>,
+}
+
+impl Reason {
+    /// Collapse `text` to one line and keep at most [`REASON_CHARS`] characters. The whole
+    /// length is measured on the same normalized text the cap measures, so the count reported
+    /// matches the characters the cap saw.
+    fn capped(text: &str) -> Reason {
+        let whole = util::one_line(text, usize::MAX).chars().count();
+        let text = util::one_line(text, REASON_CHARS);
+        Reason {
+            whole: (whole > REASON_CHARS).then_some(whole),
+            text,
+        }
+    }
+
+    /// The line naming the cut for `flag` (`--why-urgent` or `--why-important`), or `None` when
+    /// the reason fit in the cap (exactly [`REASON_CHARS`] counts as fitting).
+    fn cut_notice(&self, flag: &str) -> Option<String> {
+        let whole = self.whole?;
+        let kept = self.text.chars().count();
+        let dropped = whole - kept;
+        Some(format!(
+            "  harness cut {flag} from {whole} to {kept} characters (dropped {dropped} from the end; the cap is {REASON_CHARS}). Put the clause that matters first, or keep the full text in --goal."
+        ))
+    }
+}
+
 pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let origin = args.list("origin");
@@ -826,9 +864,9 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let ladder = tasks::ladder_for(&project);
     let (severity, severity_evidence) =
         tasks::normalize_severity(&ladder, args.opt("severity"), args.opt("severity_evidence"))?;
-    let (why_urgent, why_important) =
-        (util::one_line(args.opt("why_urgent"), 200), util::one_line(args.opt("why_important"), 200));
-    let harm = tasks::normalize_harm(args.opt("harm"), &[&why_urgent, &severity_evidence])?;
+    let why_urgent = Reason::capped(args.opt("why_urgent"));
+    let why_important = Reason::capped(args.opt("why_important"));
+    let harm = tasks::normalize_harm(args.opt("harm"), &[&why_urgent.text, &severity_evidence])?;
     let reader = crate::readers::named(args.opt("reader"))?;
     let title = args.first("");
     let session = match args.opt("from_session") {
@@ -897,7 +935,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         tasks::save(&mut task)?;
     }
     let layer = tasks::normalize_layer(args.opt("layer"))?;
-    let reasons = [("why_urgent", &why_urgent), ("why_important", &why_important), ("harm", &harm), ("reader", &reader)];
+    let reasons = [("why_urgent", &why_urgent.text), ("why_important", &why_important.text), ("harm", &harm), ("reader", &reader)];
     if !layer.is_empty() || !severity.is_empty() || reasons.iter().any(|(_, value)| !value.is_empty()) {
         let mut fields: Vec<(&str, Value)> = Vec::new();
         let mut what: Vec<String> = Vec::new();
@@ -945,6 +983,13 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
             Some(_) => say_it("--goal \"<for whom, what changes>\" --why-urgent \"<reason>\""),
         };
         say(&format!("  why: {why}{hint}"));
+    }
+    // A reason the cap cut is said at the moment it is written (#460); the record itself stays as
+    // it was, so the lost clause is only knowable here.
+    for (flag, reason) in [("--why-urgent", &why_urgent), ("--why-important", &why_important)] {
+        if let Some(notice) = reason.cut_notice(flag) {
+            say(&notice);
+        }
     }
     if let Some(source) = &task.from_session {
         say(&format!("  from: {}", source.line()));
@@ -2349,11 +2394,22 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
             format!("layer {layer}")
         });
     }
-    for (key, name) in [("why_urgent", "why urgent"), ("why_important", "why important")] {
+    let mut cut_notices: Vec<String> = Vec::new();
+    for (key, name, flag) in [
+        ("why_urgent", "why urgent", "--why-urgent"),
+        ("why_important", "why important", "--why-important"),
+    ] {
         if let Some(why) = args.given(key) {
-            let why = util::one_line(why, 200);
-            what.push(if why.is_empty() { format!("{name} cleared") } else { format!("{name}: {why}") });
-            fields.push((key, Value::String(why)));
+            let reason = Reason::capped(why);
+            if let Some(notice) = reason.cut_notice(flag) {
+                cut_notices.push(notice);
+            }
+            what.push(if reason.text.is_empty() {
+                format!("{name} cleared")
+            } else {
+                format!("{name}: {}", reason.text)
+            });
+            fields.push((key, Value::String(reason.text)));
         }
     }
     if let Some(raw) = args.given("harm") {
@@ -2398,6 +2454,9 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
         task.named(),
         tasks::priority(&task, None)
     ));
+    for notice in &cut_notices {
+        say(notice);
+    }
     Ok(EXIT_OK)
 }
 
@@ -4588,6 +4647,218 @@ mod tests {
             "{}",
             error.message
         );
+    }
+
+    /// The stored reason for `--why-important`/`--why-urgent`, read straight from `task.json`.
+    fn stored_reason(task_id: &str, key: &str) -> String {
+        let raw = std::fs::read_to_string(tasks::task_dir(task_id).join("task.json")).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        value[key].as_str().unwrap_or_default().to_string()
+    }
+
+    #[test]
+    fn test_a_task_reason_at_or_under_the_cap_prints_no_cut_notice() {
+        let mut home = Home::new("work-reason-fits-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let repo = working_repo(&home, "repo");
+        for (title, given) in [
+            ("Short reason", "ship the refund fix before the 18:00 cut-off".to_string()),
+            ("Exact cap", "x".repeat(200)),
+            ("Exact cap in Chinese", "需".repeat(200)),
+        ] {
+            let chars = given.chars().count();
+            let (result, cell) = run_in(&repo, || {
+                cmd_task_new(
+                    &args(
+                        "task new",
+                        &[
+                            ("why_important", word(&given)),
+                            ("no_focus", Value::Bool(true)),
+                        ],
+                        &[title],
+                    ),
+                )
+            });
+            assert_ok(&result);
+            let out = out_of(&cell);
+            assert!(!out.contains("harness cut"), "{chars} chars must not be reported as cut: {out}");
+            let task_id = task_id_from(&out);
+            let stored = stored_reason(&task_id, "why_important");
+            assert_eq!(stored, util::one_line(&given, 200), "stored reason at the cap must match the old writer");
+            assert_eq!(stored.chars().count(), chars);
+        }
+    }
+
+    #[test]
+    fn test_a_task_new_reason_over_the_cap_says_harness_cut_it_and_how_much() {
+        let mut home = Home::new("work-reason-cuts-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let repo = working_repo(&home, "repo");
+        let given = format!(
+            "{} and this drops the clause naming #408",
+            "the rollback plan names the step that finishes the undo;".repeat(4)
+        );
+        let whole = given.chars().count();
+        assert!(whole > 200, "the reason must reach past the cap: {whole}");
+        let (result, cell) = run_in(&repo, || {
+            cmd_task_new(
+                &args(
+                    "task new",
+                    &[
+                        ("why_important", word(&given)),
+                        ("why_urgent", word(&given)),
+                        ("no_focus", Value::Bool(true)),
+                    ],
+                    &["Long reason"],
+                ),
+            )
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        let task_id = task_id_from(&out);
+        for (flag, key) in [("--why-important", "why_important"), ("--why-urgent", "why_urgent")] {
+            let stored = stored_reason(&task_id, key);
+            let kept = stored.chars().count();
+            let dropped = whole - kept;
+            assert!(kept <= 200 && dropped > 0, "{flag}: kept {kept}, dropped {dropped}");
+            let expected = format!(
+                "harness cut {flag} from {whole} to {kept} characters (dropped {dropped} from the end; the cap is 200)"
+            );
+            assert!(out.contains(&expected), "missing cut notice for {flag}: {out}");
+        }
+        // The stored record keeps the same shape as before this change: the cut string, and no new key.
+        let raw = std::fs::read_to_string(tasks::task_dir(&task_id).join("task.json")).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(value["why_important"].as_str().unwrap(), util::one_line(&given, 200));
+        assert_eq!(value["why_urgent"].as_str().unwrap(), util::one_line(&given, 200));
+        let keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
+        for forbidden in ["why_important_whole", "why_urgent_whole", "reason_cut", "why_cut"] {
+            assert!(!keys.contains(&forbidden), "no new field goes into task.json: {keys:?}");
+        }
+    }
+
+    #[test]
+    fn test_task_edit_reason_over_the_cap_says_harness_cut_it_and_under_cap_says_nothing() {
+        let mut home = Home::new("work-reason-edit-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let repo = working_repo(&home, "repo");
+        let task_id = new_task(&repo, &[("no_focus", Value::Bool(true))], "Edit reasons");
+        let long = format!(
+            "{} which unblocks #408",
+            "the rollback plan names the step that finishes the undo;".repeat(4)
+        );
+        let whole = long.chars().count();
+        let (result, cell) = run_in(&repo, || {
+            cmd_task_edit(&args(
+                "task edit",
+                &[
+                    ("why_important", word(&long)),
+                    ("why_urgent", word(&long)),
+                    ("task", word(&task_id)),
+                ],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        let stored = stored_reason(&task_id, "why_important");
+        let kept = stored.chars().count();
+        let expected = format!(
+            "harness cut --why-important from {whole} to {kept} characters (dropped {} from the end; the cap is 200)",
+            whole - kept
+        );
+        assert!(out.contains(&expected), "missing cut notice on task edit: {out}");
+        assert!(out.contains(&format!("harness cut --why-urgent from {whole} to {kept} characters")), "{out}");
+        assert_eq!(stored, util::one_line(&long, 200));
+        // Under the cap and exactly at the cap: no notice on edit either.
+        for given in ["a reason that fits".to_string(), "y".repeat(200)] {
+            let (result, cell) = run_in(&repo, || {
+                cmd_task_edit(&args(
+                    "task edit",
+                    &[("why_important", word(&given)), ("task", word(&task_id))],
+                    &[],
+                ))
+            });
+            assert_ok(&result);
+            assert!(!out_of(&cell).contains("harness cut"), "no cut notice expected: {}", out_of(&cell));
+            assert_eq!(stored_reason(&task_id, "why_important"), given);
+        }
+    }
+
+    #[test]
+    fn test_a_chinese_reason_is_counted_in_characters_not_bytes() {
+        let mut home = Home::new("work-reason-cjk-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let repo = working_repo(&home, "repo");
+        let given = "需".repeat(201);
+        assert_eq!(given.len(), 603, "201 Chinese characters are 603 bytes");
+        let (result, cell) = run_in(&repo, || {
+            cmd_task_new(
+                &args(
+                    "task new",
+                    &[("why_important", word(&given)), ("no_focus", Value::Bool(true))],
+                    &["Chinese reason"],
+                ),
+            )
+        });
+        assert_ok(&result);
+        let out = out_of(&cell);
+        let task_id = task_id_from(&out);
+        let stored = stored_reason(&task_id, "why_important");
+        assert_eq!(stored.chars().count(), 200, "the cap counts characters, not bytes");
+        assert!(
+            out.contains("harness cut --why-important from 201 to 200 characters (dropped 1 from the end; the cap is 200)"),
+            "the notice counts the same characters the cap counts: {out}"
+        );
+    }
+
+    #[test]
+    fn test_a_reason_stored_before_the_notice_round_trips_and_is_not_cut_again() {
+        let mut home = Home::new("work-reason-old-");
+        scrub(&mut home);
+        setup_engineer(&mut home, false);
+        let repo = working_repo(&home, "repo");
+        let task_id = new_task(&repo, &[("no_focus", Value::Bool(true))], "Old record");
+        // A record written by an older harness: the stored reason is the cut string, ellipsis and all.
+        let old = format!("{}…", "旧".repeat(199));
+        assert_eq!(old.chars().count(), 200);
+        std::fs::write(
+            tasks::task_dir(&task_id).join("task.json"),
+            {
+                let raw = std::fs::read_to_string(tasks::task_dir(&task_id).join("task.json")).unwrap();
+                let mut value: Value = serde_json::from_str(&raw).unwrap();
+                value["why_important"] = Value::String(old.clone());
+                serde_json::to_string(&value).unwrap()
+            },
+        )
+        .unwrap();
+        let loaded = tasks::load(&task_id).unwrap();
+        assert_eq!(loaded.why_important, old, "an old record loads its stored reason unchanged");
+        // Showing it reads the record; nothing is cut again and no cut notice is invented.
+        let (result, cell) = run_in(&repo, || {
+            cmd_task_show(&args("task show", &[], &[&task_id]))
+        });
+        assert_ok(&result);
+        let shown = out_of(&cell);
+        assert!(shown.contains(&old), "{shown}");
+        assert!(!shown.contains("harness cut"), "{shown}");
+        // An unrelated edit writes the record back with the old reason byte for byte.
+        let (result, _cell) = run_in(&repo, || {
+            cmd_task_edit(&args(
+                "task edit",
+                &[("why_urgent", word("the demo is at six")), ("task", word(&task_id))],
+                &[],
+            ))
+        });
+        assert_ok(&result);
+        assert_eq!(stored_reason(&task_id, "why_important"), old);
+        let raw = std::fs::read_to_string(tasks::task_dir(&task_id).join("task.json")).unwrap();
+        let value: Value = serde_json::from_str(&raw).unwrap();
+        assert!(value.get("why_important_whole").is_none() && value.get("reason_cut").is_none(), "{raw}");
     }
 
     #[test]

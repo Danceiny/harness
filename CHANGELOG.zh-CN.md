@@ -5,6 +5,10 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **只有已登记的 `desktop` 通道才能从 app 推进任务验收（Refs [#552](https://github.com/Danceiny/harness/issues/552)）。** <!-- desktop fix accept-desktop-channel -->
+  登记了 `phone` 或聊天桥等其他通道也会被拒绝（退出码 4），并提示运行 `harness auth channel desktop`。
+  未登记时验收清单会直接给出这条命令；手机端只读查看验收清单，拿不到 revision 和逐项写操作；任务已关闭、
+  目录不符或任务/代码在展示后变化时，拒绝并要求刷新重看。
 
 ## [0.2.19] - 2026-12-30
 - **项目关系按成员授权同步，由目标项目接单。**

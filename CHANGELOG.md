@@ -7,6 +7,11 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Only the registered `desktop` channel can move a task's acceptance from the app (Refs [#552](https://github.com/Danceiny/harness/issues/552)).** <!-- desktop fix accept-desktop-channel -->
+  Another registered channel such as `phone` or a chat bridge is refused with exit 4 and told to run
+  `harness auth channel desktop`. The checklist names that command while the channel is missing, the phone
+  reads the checklist without the revision or per-item write actions, and a refusal on a closed task, a
+  wrong folder or a changed tree asks the user to refresh.
 
 ## [0.2.19] - 2026-12-30
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->

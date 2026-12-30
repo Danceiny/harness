@@ -1436,13 +1436,13 @@
         {
           "step": 4,
           "exit": 0,
-          "out": "Rotate key (T-demo-20261218-rotate-key)\n  queued P2 \u00b7 no deadline [open]\n  why: no reason given for urgent or important; ordinary work (review prior urgency or expired window) \u2014 say it: `harness task edit -t T-demo-20261218-rotate-key --goal \"<for whom, what changes>\" --why-urgent \"<reason>\"`\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-rotate-key/HANDOFF.md\n  D1 Key rotated\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due -t T-demo-20261218-rotate-key`).\n",
+          "out": "Rotate key (T-demo-20261218-rotate-key)\n  queued P2 \u00b7 no deadline [open]\n  why: no reason given for urgent or the task goal; ordinary work (review prior urgency or expired window) \u2014 say it: `harness task edit -t T-demo-20261218-rotate-key --goal \"<for whom, what changes>\" --why-urgent \"<reason>\"`\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-rotate-key/HANDOFF.md\n  D1 Key rotated\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due -t T-demo-20261218-rotate-key`).\n",
           "err": ""
         },
         {
           "step": 5,
           "exit": 0,
-          "out": "Engineer: Ada (ada-test) \u2014 backend engineer\nNow: 2026-12-18 10:00 +00 Fri\n\nIN HAND\n  Add retry (T-demo-20261218-add-retry) [active P2]\n    no deadline [open] \u00b7 DoD not checked yet (`harness dod check`)\n    no reason given for the task goal\n\nOPEN (by priority)\n  Rotate key (T-demo-20261218-rotate-key) [queued P2] \u2014 no deadline\n    no reason given for urgent or important; ordinary work (review prior urgency or expired window)\n  Update the changelog (T-demo-20261218-update-the-changelog) [queued P2] \u2014 no deadline\n    no reason given for the task goal\n",
+          "out": "Engineer: Ada (ada-test) \u2014 backend engineer\nNow: 2026-12-18 10:00 +00 Fri\n\nIN HAND\n  Add retry (T-demo-20261218-add-retry) [active P2]\n    no deadline [open] \u00b7 DoD not checked yet (`harness dod check`)\n    no reason given for the task goal\n\nOPEN (by priority)\n  Rotate key (T-demo-20261218-rotate-key) [queued P2] \u2014 no deadline\n    no reason given for urgent or the task goal; ordinary work (review prior urgency or expired window)\n  Update the changelog (T-demo-20261218-update-the-changelog) [queued P2] \u2014 no deadline\n    no reason given for the task goal\n",
           "err": ""
         }
       ],

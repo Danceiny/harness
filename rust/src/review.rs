@@ -497,6 +497,9 @@ pub fn of_task(task: &Task) -> Result<String> {
     }
     let project = Project::lenient(&root);
     let config = project.config()?;
+    if let Some(reason) = own_change::empty_review(task) {
+        return Ok(reason);
+    }
     let results = tasks::evaluate(&root, task, false)?;
     let changed = tasks::changed_files(&root, task)?;
     let (mut found, mut hot, mut said, mut unseen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());

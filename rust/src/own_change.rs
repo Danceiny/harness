@@ -187,6 +187,15 @@ fn commits<'a>(
     Some((has, has_not))
 }
 
+/// The review page and the attestation must agree on why there is nothing to sign.
+pub(crate) fn empty_review(task: &Task) -> Option<String> {
+    let main = only_pulled(task)?;
+    Some(format!(
+        "{} has no commits authored by this task and no uncommitted changes: only a fast-forward from {main}",
+        task.id
+    ))
+}
+
 /// #407: only a clean fast-forward from the remote default branch can excuse review.
 /// Keep every other gate conservative. Local merges, resets, another checkout's work,
 /// incomplete logs and multiple repositories all retain the usual verdict.
@@ -871,7 +880,10 @@ when = ["mine*"]
         assert_eq!(verdict(&task).status, "skip");
         let project = Project::new(&copy);
         let err = crate::fundamentals::review(&mut task, &project, "read", "", true).unwrap_err();
-        assert!(err.message.contains("nothing of this task"), "{err:?}");
+        assert!(
+            err.message.contains("no commits authored by this task"),
+            "{err:?}"
+        );
         std::fs::write(copy.join("auth.rs"), "local edit").unwrap();
         assert_eq!(verdict(&task).status, "fail");
         git(&copy, "commit -q -a -m mine");

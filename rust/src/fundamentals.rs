@@ -320,8 +320,8 @@ fn digest(task: &Task, changed: &[String]) -> String {
 /// Record that somebody other than the author read the change. `human`: this process is the human.
 pub fn review(task: &mut Task, project: &crate::paths::Project, evidence: &str, given: &str, human: bool) -> crate::util::Result<()> {
     let root = std::path::PathBuf::from(&task.root);
-    if let Some(main) = crate::own_change::only_pulled(task) {
-        crate::bail!("nothing of this task's own to review: only a fast-forward from {main}");
+    if let Some(reason) = crate::own_change::empty_review(task) {
+        crate::bail!("{reason}");
     }
     let changed = crate::tasks::changed_files(&root, task)?.unwrap_or_default();
     let digest = digest(task, &changed);
@@ -569,7 +569,7 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
                     text: known.text.to_string(),
                     source: "generic".to_string(),
                     status: "skip".to_string(),
-                    detail: format!("nothing of this task's own to review: only a fast-forward from {main}"),
+                    detail: format!("no commits authored by this task and a clean tree: only a fast-forward from {main}"),
                     ..Default::default()
                 });
                 continue;

@@ -5108,21 +5108,21 @@ pub fn own_ranges(repo: &Path, task: &Task) -> Option<Vec<(String, Option<String
     let mut ranges: Vec<(String, Option<String>)> = Vec::new();
     let ahead = base != head;
     if ahead {
+        // Every commit that separates this checkout from the default branch is its own: the range
+        // covers what a branch wrote, including commits it merged in from `main` afterwards.
         ranges.push((base.clone(), Some("HEAD".to_string())));
+        ranges.push(("HEAD".to_string(), None));
+        return Some(ranges);
     }
-    // Commits made in this checkout since the task began, which the default branch now holds: made
-    // on the default branch itself, or pushed and merged since. A branch still ahead carries them
-    // already in the range above; one landed is not in `upstream..HEAD` any more.
+    // Level with the default branch: it may already hold work this checkout committed on it, on
+    // its own branch before a push, or a branch merged since. Its log tells which commits those are.
     let began = util::parse_iso(&task.created).ok().map(|moment| moment.timestamp());
     let made = began.and_then(|began| crate::moves::made_here(repo, began, &began_head(repo, task)));
     match made {
         Some(made) => {
-            for commit in made.into_iter().rev() {
-                let landed = util::git_is_ancestor(repo, &commit, &base);
-                let covered = ahead && !landed;
-                if covered || !util::git_is_ancestor(repo, &commit, &head) {
-                    continue;
-                }
+            let mut own: Vec<String> = made.into_iter().rev().filter(|commit| util::git_is_ancestor(repo, commit, &head)).collect();
+            own.dedup();
+            for commit in own {
                 let Some(from) = util::git_commit_parent(repo, &commit).or_else(|| util::git_empty_tree(repo)) else {
                     return None;
                 };
@@ -5132,13 +5132,12 @@ pub fn own_ranges(repo: &Path, task: &Task) -> Option<Vec<(String, Option<String
         // The log cannot tell, and the default branch already holds `HEAD`: it may hold work this
         // checkout committed on it. A doubt never favours the task, so the change is read from
         // where the task began, as `change_base` does (#443).
-        None if !ahead => {
+        None => {
             let start = change_base(repo, task);
             if !start.is_empty() && start != head {
                 ranges.push((start, Some("HEAD".to_string())));
             }
         }
-        None => {}
     }
     ranges.push(("HEAD".to_string(), None));
     Some(ranges)
@@ -5174,6 +5173,16 @@ pub fn own_commits(repo: &Path, task: &Task) -> Vec<String> {
 /// git cannot say.
 pub fn own_repo_parts(repo: &Path, task: &Task) -> Option<BTreeMap<String, String>> {
     let ranges = own_ranges(repo, task)?;
+    let state_dir = format!(
+        "{}/",
+        Project::new(repo)
+            .config()
+            .map(|config| config.state.dir.trim_end_matches('/').to_string())
+            .unwrap_or_else(|_| ".harness/tasks".to_string())
+    );
+    // What is not committed yet: a clean tree has none, so neither is asked of git.
+    let staged = util::git_status(repo)?;
+    let dirty = staged.iter().any(|entry| !entry.code.starts_with('?') || !(entry.path.starts_with(&state_dir) || entry.path.starts_with(".harness/local/")));
     let mut out: BTreeMap<String, String> = BTreeMap::new();
     for (from, to) in ranges {
         let parts = match to.as_deref() {
@@ -5183,28 +5192,15 @@ pub fn own_repo_parts(repo: &Path, task: &Task) -> Option<BTreeMap<String, Strin
                 util::git_diff_parts(repo, &[range.as_str()])
             }
             Some(commit) => util::git_commit_parts(repo, commit),
+            None if !dirty => Some(Vec::new()),
             None => util::git_diff_parts(repo, &["HEAD"]),
-        }?;
-        for (path, lines) in parts {
+        };
+        for (path, lines) in parts? {
             out.entry(path).or_default().push_str(&lines);
         }
     }
     // Files git does not hold yet: every line of them is one the change adds.
-    add_untracked(repo, &mut out)?;
-    Some(out)
-}
-
-/// Add to `out` the files git does not hold yet: every line of each is one the change adds. None
-/// when git cannot list the tree.
-fn add_untracked(repo: &Path, out: &mut BTreeMap<String, String>) -> Option<()> {
-    let state_dir = format!(
-        "{}/",
-        Project::new(repo)
-            .config()
-            .map(|config| config.state.dir.trim_end_matches('/').to_string())
-            .unwrap_or_else(|_| ".harness/tasks".to_string())
-    );
-    for entry in util::git_status(repo)? {
+    for entry in staged {
         if !entry.code.starts_with('?') {
             continue;
         }
@@ -5214,7 +5210,7 @@ fn add_untracked(repo: &Path, out: &mut BTreeMap<String, String>) -> Option<()> 
         let held = std::fs::read(repo.join(&entry.path)).unwrap_or_default();
         out.entry(entry.path).or_default().push_str(&crate::util::added_lines(&String::from_utf8_lossy(&held)));
     }
-    Some(())
+    Some(out)
 }
 
 /// The commit this task's own change is measured from in `repo`, for the page that reads it: where
@@ -5557,26 +5553,46 @@ impl<'a> Evaluation<'a> {
     /// The files this task's own change touches, over all its repositories: what it wrote that the
     /// default branch does not hold, what it committed here that the branch took in, and what it has
     /// not committed yet (#407).
-    fn own(&self) -> Option<Vec<String>> {
+    /// The files of this task's own change and the text a reviewer binds, told once: the paths it
+    /// touches, and for each file of code its path with the lines it adds and removes. Prose and
+    /// tests are left out of the text. Read from the repositories this pass opened (#407), so
+    /// asking starts no git again. `None` when git cannot tell.
+    fn own_parts(&self) -> Option<(Vec<String>, String)> {
         if self.repos.is_empty() {
             return None;
         }
-        let mut files = Vec::new();
+        let read = |path: &str| !crate::fundamentals::is_prose(path) && !crate::loosened::is_test(path);
+        let (mut files, mut text_parts): (Vec<String>, BTreeMap<String, String>) = (Vec::new(), BTreeMap::new());
         for repo in &self.repos {
             let Some(parts) = own_repo_parts(&repo.path, self.task) else {
                 return None;
             };
-            for file in parts.into_keys() {
-                files.push(if repo.rel.is_empty() {
-                    file
-                } else {
-                    format!("{}/{}", repo.rel, file)
-                });
+            for (path, lines) in parts {
+                if read(&path) {
+                    let key = if repo.rel.is_empty() { path.clone() } else { format!("{}/{}", repo.rel, path) };
+                    text_parts.entry(key).or_default().push_str(&lines);
+                }
+                let key = if repo.rel.is_empty() { path } else { format!("{}/{}", repo.rel, path) };
+                files.push(key);
             }
         }
         files.sort();
         files.dedup();
-        Some(files)
+        let mut text = String::new();
+        for (path, lines) in text_parts {
+            text.push_str(&path);
+            text.push('\u{0}');
+            text.push_str(&lines);
+        }
+        Some((files, text))
+    }
+
+    fn own(&self) -> Option<Vec<String>> {
+        self.own_parts().map(|(files, _)| files)
+    }
+
+    fn own_change(&self) -> Option<String> {
+        self.own_parts().map(|(_, text)| text)
     }
 
     fn changed(&mut self) -> Option<Vec<String>> {
@@ -7007,36 +7023,21 @@ pub fn own_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
     Ok(Evaluation::new(root, task, false)?.own())
 }
 
+/// The files and the reviewed text of this task's own change, over one evaluation of the tree:
+/// what [`own_files`] and [`own_change`] each answer, without opening it twice.
+pub fn own_evaluation(root: &Path, task: &Task) -> Result<(Option<Vec<String>>, Option<String>)> {
+    let evaluation = Evaluation::new(root, task, false)?;
+    let parts = evaluation.own_parts();
+    Ok((parts.as_ref().map(|(files, _)| files.clone()), parts.map(|(_, text)| text)))
+}
+
 /// The change this task's own work makes, as text: for each file it touches, the lines it adds and
 /// removes. What the default branch brings in afterwards is not in it — what is reviewed is this
 /// task's change, not what the checkout happens to hold (#407) — and the same change reads the
 /// same before and after it is committed, and after the default branch moves. None when git cannot
 /// say what changed here.
 pub fn own_change(root: &Path, task: &Task) -> Result<Option<String>> {
-    let evaluation = Evaluation::new(root, task, false)?;
-    if evaluation.repos.is_empty() {
-        return Ok(None);
-    }
-    let read = |path: &str| !crate::fundamentals::is_prose(path) && !crate::loosened::is_test(path);
-    let mut out: BTreeMap<String, String> = BTreeMap::new();
-    for repo in &evaluation.repos {
-        let Some(parts) = own_repo_parts(&repo.path, task) else {
-            return Ok(None);
-        };
-        for (path, lines) in parts {
-            if read(&path) {
-                let key = if repo.rel.is_empty() { path } else { format!("{}/{}", repo.rel, path) };
-                out.entry(key).or_default().push_str(&lines);
-            }
-        }
-    }
-    let mut text = String::new();
-    for (path, lines) in out {
-        text.push_str(&path);
-        text.push('\u{0}');
-        text.push_str(&lines);
-    }
-    Ok(Some(text))
+    Ok(Evaluation::new(root, task, false)?.own_change())
 }
 
 /// Requests without an answer that hold this task: those of its checkout, and its own from the checkouts it
@@ -7381,9 +7382,13 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
 
     // The basics this layer, this change or this incident asks for.
     let changed = ev.changed();
-    let own = ev.own();
+    let own_parts = ev.own_parts();
+    let (own, own_change) = match own_parts {
+        Some((files, text)) => (Some(files), Some(text)),
+        None => (None, None),
+    };
     let others = all_tasks().unwrap_or_default();
-    results.extend(crate::fundamentals::results(task, &changed, &own, &others, &cfg.core.path, crate::position::current()));
+    results.extend(crate::fundamentals::results(task, &changed, &own, own_change.as_deref(), &others, &cfg.core.path, crate::position::current()));
     // From here on a check may wait for its turn, run, and write to any of the repositories.
     let _reading = (!run).then_some(reading);
 

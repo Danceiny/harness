@@ -309,19 +309,19 @@ fn is_code(path: &str) -> bool {
 
 /// What a reviewer reads, bound: the lines this task's own change adds and removes, file by file.
 /// What the default branch brings into the checkout afterwards is not in it, and a file that was
-/// not committed yet reads the same once it is (#407).
-fn digest(task: &Task) -> String {
-    let text = crate::tasks::own_change(std::path::Path::new(&task.root), task).ok().flatten().unwrap_or_default();
-    crate::util::digest(&text, 16)
+/// not committed yet reads the same once it is (#407). `None` when git could not say.
+fn digest(own_change: Option<&str>) -> String {
+    crate::util::digest(own_change.unwrap_or_default(), 16)
 }
 
 /// Record that somebody other than the author read the change. `human`: this process is the human.
 pub fn review(task: &mut Task, project: &crate::paths::Project, evidence: &str, given: &str, human: bool) -> crate::util::Result<()> {
     let root = std::path::PathBuf::from(&task.root);
-    if crate::tasks::own_files(&root, task)?.is_some_and(|files| files.is_empty()) {
+    let evaluation = crate::tasks::own_evaluation(&root, task)?;
+    if evaluation.0.is_some_and(|files| files.is_empty()) {
         crate::bail!("this task has no change of its own here: there is nothing for somebody else to read");
     }
-    let digest = digest(task);
+    let digest = digest(evaluation.1.as_deref());
     if given != digest {
         crate::bail!("missing or stale --review digest: `harness dod check` shows what to read and its digest");
     }
@@ -552,7 +552,7 @@ fn because(known: &Fundamental, task: &Task, changed: &Option<Vec<String>>, core
 /// branch does not, and what the task has not committed yet. A checkout that only took in the
 /// default branch's work has nothing of the task's own for anybody to read, and the item says so
 /// instead of holding the task open on code it never wrote.
-fn reviewed(task: &Task, changed: &Option<Vec<String>>, own: &Option<Vec<String>>, core: &[String], position: Option<&Position>) -> Option<ItemResult> {
+fn reviewed(task: &Task, changed: &Option<Vec<String>>, own: &Option<Vec<String>>, own_change: Option<&str>, core: &[String], position: Option<&Position>) -> Option<ItemResult> {
     let known = FUNDAMENTALS.iter().find(|known| known.id == "reviewed")?;
     let item = |status: &str, detail: String| ItemResult {
         id: known.id.to_string(),
@@ -597,7 +597,7 @@ fn reviewed(task: &Task, changed: &Option<Vec<String>>, own: &Option<Vec<String>
             format!("asked from {} up", layer_code(from))
         }
     };
-    let digest = digest(task);
+    let digest = digest(own_change);
     Some(match task.change_review.as_ref().filter(|seen| seen.digest == digest) {
         Some(seen) => item("pass", format!("read: {}", crate::util::one_line(&seen.evidence, 140))),
         None => item(
@@ -617,12 +617,12 @@ fn reviewed(task: &Task, changed: &Option<Vec<String>>, own: &Option<Vec<String>
 }
 
 /// The basics this task owes, each with its verdict.
-pub fn results(task: &Task, changed: &Option<Vec<String>>, own: &Option<Vec<String>>, others: &[Task], core: &[String], position: Option<&Position>) -> Vec<ItemResult> {
+pub fn results(task: &Task, changed: &Option<Vec<String>>, own: &Option<Vec<String>>, own_change: Option<&str>, others: &[Task], core: &[String], position: Option<&Position>) -> Vec<ItemResult> {
     let mut found = Vec::new();
     let release = changed.as_ref().and_then(|changed| release(task, changed));
     for known in &FUNDAMENTALS {
         if known.id == "reviewed" {
-            found.extend(reviewed(task, changed, own, core, position));
+            found.extend(reviewed(task, changed, own, own_change, core, position));
             continue;
         }
         let unowned = if known.id == "debt" && changed.iter().flatten().any(|path| is_code(path)) { unowned(task) } else { Vec::new() };
@@ -740,7 +740,7 @@ mod tests {
 
     fn owed(task: &Task, changed: &[&str]) -> Vec<(String, String)> {
         let changed: Option<Vec<String>> = Some(changed.iter().map(|path| path.to_string()).collect());
-        results(task, &changed, &changed, &tasks::all_tasks().unwrap(), &["src/trade/**".to_string()], None)
+        results(task, &changed, &changed, None, &tasks::all_tasks().unwrap(), &["src/trade/**".to_string()], None)
             .into_iter()
             .map(|item| (item.id, item.status))
             .collect()
@@ -862,7 +862,7 @@ mod tests {
         let task = titled("Speed up the order list");
         let detail = || {
             let changed = Some(vec!["src/list.py".to_string()]);
-            let found = results(&task, &changed, &changed, &[], &[], None).into_iter().find(|item| item.id == "measured").unwrap();
+            let found = results(&task, &changed, &changed, None, &[], &[], None).into_iter().find(|item| item.id == "measured").unwrap();
             (found.status, found.detail)
         };
         let project = crate::paths::Project::new(&repo);
@@ -1064,7 +1064,8 @@ mod tests {
         assert!(changed.as_ref().is_some_and(|files| files.contains(&"src/ledger.rs".to_string())), "the checkout holds the default branch's work: {changed:?}");
         assert!(own.as_ref().is_some_and(|files| files.is_empty()), "none of it is this task's own: {own:?}");
 
-        let found = results(&task, &changed, &own, &[], &[], None);
+        let own_change = tasks::own_change(&mine, &task).ok().flatten();
+        let found = results(&task, &changed, &own, own_change.as_deref(), &[], &[], None);
         let reviewed = found.iter().find(|item| item.id == "reviewed").expect("the item is answered");
         assert_eq!(reviewed.status, "skip", "{}", reviewed.detail);
         assert!(reviewed.detail.contains("nothing of this task's own to read"), "{}", reviewed.detail);
@@ -1086,7 +1087,8 @@ mod tests {
         let changed = tasks::changed_files(&mine, &task).unwrap();
         let own = tasks::own_files(&mine, &task).unwrap();
         assert!(own.as_ref().is_some_and(|files| files.contains(&"src/auth.rs".to_string())), "{own:?}");
-        let found = results(&task, &changed, &own, &[], &[], None);
+        let own_change = tasks::own_change(&mine, &task).ok().flatten();
+        let found = results(&task, &changed, &own, own_change.as_deref(), &[], &[], None);
         let reviewed = found.iter().find(|item| item.id == "reviewed").expect("the item is asked");
         assert_eq!(reviewed.status, "fail", "{}", reviewed.detail);
         assert!(reviewed.detail.contains("handles money or access"), "{}", reviewed.detail);
@@ -1094,7 +1096,8 @@ mod tests {
         let digest = |task: &Task| {
             let changed = tasks::changed_files(&mine, task).unwrap();
             let own = tasks::own_files(&mine, task).unwrap();
-            let found = results(task, &changed, &own, &[], &[], None);
+            let own_change = tasks::own_change(&mine, task).ok().flatten();
+            let found = results(task, &changed, &own, own_change.as_deref(), &[], &[], None);
             let reviewed = found.into_iter().find(|item| item.id == "reviewed").expect("asked");
             (reviewed.status, reviewed.detail)
         };
@@ -1116,7 +1119,8 @@ mod tests {
         let verdict = |task: &Task| {
             let changed = tasks::changed_files(&mine, task).unwrap();
             let own = tasks::own_files(&mine, task).unwrap();
-            let found = results(task, &changed, &own, &[], &[], None);
+            let own_change = tasks::own_change(&mine, task).ok().flatten();
+            let found = results(task, &changed, &own, own_change.as_deref(), &[], &[], None);
             found.into_iter().find(|item| item.id == "reviewed").expect("asked")
         };
         let before = verdict(&task);
@@ -1153,7 +1157,8 @@ mod tests {
         let own = tasks::own_files(&mine, &task).unwrap();
         assert!(own.as_ref().is_some_and(|files| files.is_empty()), "{own:?}");
         let changed = tasks::changed_files(&mine, &task).unwrap();
-        let found = results(&task, &changed, &own, &[], &[], None);
+        let own_change = tasks::own_change(&mine, &task).ok().flatten();
+        let found = results(&task, &changed, &own, own_change.as_deref(), &[], &[], None);
         let reviewed = found.iter().find(|item| item.id == "reviewed").expect("answered");
         assert_eq!(reviewed.status, "skip", "{}", reviewed.detail);
         assert!(reviewed.detail.contains("nothing of this task's own to read"), "{}", reviewed.detail);
@@ -1171,7 +1176,8 @@ mod tests {
         let digest = |task: &Task| {
             let changed = tasks::changed_files(&mine, task).unwrap();
             let own = tasks::own_files(&mine, task).unwrap();
-            let found = results(task, &changed, &own, &[], &[], None);
+            let own_change = tasks::own_change(&mine, task).ok().flatten();
+            let found = results(task, &changed, &own, own_change.as_deref(), &[], &[], None);
             let reviewed = found.into_iter().find(|item| item.id == "reviewed").expect("asked");
             (reviewed.status, reviewed.detail)
         };

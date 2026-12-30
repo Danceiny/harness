@@ -195,12 +195,12 @@ fn a_command_asks_git_each_question_once() {
     // may not, nor where the directory is in git, which the files say. The last word is whether it waits for a
     // verdict on the work, which takes most of the questions.
     for (what, (code, asked), ends, most, judges) in [
-        ("brief", place.asked(&["brief"], ""), 0, 19, true),
+        ("brief", place.asked(&["brief"], ""), 0, 22, true),
         (
             "dod check --no-run",
             place.asked(&["dod", "check", "--no-run"], ""),
             2,
-            18,
+            21,
             true,
         ),
         (

@@ -65,6 +65,9 @@
   拒绝的正是这种做法。现在两种语言都按测试的口径写：发版提交之后的条目留在 `[Unreleased]`，记给
   下一个版本；带日期的小节是发版提交当时带的内容；改标题字符串过不了这项检查。
 
+- **`PATH` 上的 `harness` 比当前 checkout 旧时，会话会得到提示（Refs [#456](https://github.com/Danceiny/harness/issues/456)）。** <!-- cli feature stale-binary-notice -->
+  会话简报多出一行：两个版本号，以及 checkout 的 `CHANGELOG.md` 说此后合入了哪些内容，免得会话把旧二进制的行为当成现在的行为来报告。比较离线进行（`rust/Cargo.toml` 对比 `harness version`）；没有 harness checkout、`PATH` 上没有 harness、版本相同或 `PATH` 上的更新时都不出声。`harness doctor` 写明 `PATH` 上的二进制、它的版本，以及它来自发布 tag 还是某次构建。
+
 ## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
 - **在 macOS 上稳定识别 Harness 自身进程。**
   即使系统偶尔只返回截短的进程名，同一个运行中的 CLI 也能保持一致的名称。

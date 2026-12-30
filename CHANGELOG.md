@@ -100,6 +100,9 @@ All notable changes to this project are recorded here. The format follows
   version, the dated section is what the release commit carried, and changing the heading string does
   not get past the check.
 
+- **A session is told when the `harness` on its `PATH` is older than the checkout it works in (Refs [#456](https://github.com/Danceiny/harness/issues/456)).** <!-- cli feature stale-binary-notice -->
+  The session brief adds one line: both versions, and the headlines of what the checkout's `CHANGELOG.md` says was merged since, so a session does not report an old binary's behaviour as current. The comparison is offline (`rust/Cargo.toml` against `harness version`), silent when there is no harness checkout, no harness on `PATH`, or the versions are equal or `PATH`'s is newer. `harness doctor` names the binary on `PATH`, its version and whether it came from a release tag or a build.
+
 ## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
 - **Keep Harness's own process name stable on macOS.** <!-- cli fix macos-self-process-name -->
   A second read now identifies the same running CLI even if the system returns a shortened name.

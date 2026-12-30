@@ -7,7 +7,9 @@
 //! * [`prompt_line`] — one compact line injected with every human message.
 //! * [`board`] — the human's view of all work (`harness board`).
 //!
-//! Everything here is cheap: nothing is executed and no check is run.
+//! Everything here is cheap: no check is run. The one thing it may start is `harness version` on
+//! a `harness` on `PATH` that has no installation receipt, to name a binary older than the
+//! checkout; a binary with a receipt, or this one, is read without starting anything.
 use std::fs;
 
 use regex::Regex;
@@ -24,6 +26,7 @@ use crate::leases;
 use crate::levels::{self, Layer};
 use crate::paths::Project;
 use crate::tasks::{self, Task};
+use crate::update;
 use crate::util::{self, Moment, Result};
 
 pub const MARK: &str = "[harness]";
@@ -96,6 +99,34 @@ pub fn identity_text(engineer: config::Identity) -> String {
         text += &format!("; reports to people in {}", engineer.language);
     }
     text
+}
+
+/// The line a session gets when the harness on `PATH` is older than the checkout it works in.
+///
+/// The checkout is the session's own: `rust/Cargo.toml` says what version its harness is at.
+/// The binary named is the `harness` a shell would run from `PATH`: the session's hooks and its
+/// commands use that one. Nothing is said when there is no harness checkout, when no `harness`
+/// answers on `PATH`, or when the versions are the same or `PATH`'s is newer. A session told its
+/// tool is behind is told both versions and what the checkout's changelog says was merged since:
+/// what it may not have yet. Nothing is blocked and nothing is asked of anybody.
+pub fn stale_line(project: &Project) -> Option<String> {
+    update::checkout_version(&project.root)?;
+    let on_path = update::harness_on_path()?;
+    let (mine, theirs) = update::behind_checkout(on_path.version.as_deref(), &project.root)?;
+    let missing = update::missing_changes(&project.root, &mine, &theirs);
+    let may_lack = match missing.len() {
+        0 => "behaviour merged since".to_string(),
+        n @ 1 | n @ 2 => format!("what was merged since: {}", missing.join("; ")),
+        n => format!(
+            "what was merged since: {}; and {} more",
+            missing[..2].join("; "),
+            n - 2
+        ),
+    };
+    Some(format!(
+        "Stale harness: `harness` on PATH is {mine}, this checkout is {theirs} — it may lack \
+         {may_lack}; rebuild or reinstall it to match."
+    ))
 }
 
 /// The first thing written under "Next steps" in the handoff, if anyone wrote one. The handoff
@@ -656,6 +687,11 @@ fn render_default_brief(
         .map(|age| format!(" · the human last spoke {} ago", util::human_delta(age)))
         .unwrap_or_default();
     head.push(format!("Now: {}{}.", util::local_stamp(moment), spoke));
+    // The head is kept whatever the budget says, so a harness that is behind the checkout is named
+    // in every brief: a session that reads it knows what its own tool does not know yet.
+    if let Some(line) = stale_line(project) {
+        head.push(line);
+    }
     if !crate::commands::is_agent() {
         let lanes = crate::lanes::summary(project);
         if !lanes.is_empty() {
@@ -990,6 +1026,9 @@ fn render_trimmed_brief(
         .map(|age| format!(" · the human last spoke {} ago", util::human_delta(age)))
         .unwrap_or_default();
     head.push(format!("Now: {}{}.", util::local_stamp(moment), spoke));
+    if let Some(line) = stale_line(project) {
+        head.push(line);
+    }
 
     let mut must: Vec<String> = Vec::new();
     let mut optional: Vec<String> = Vec::new();
@@ -1989,6 +2028,94 @@ mod tests {
             "{}",
             brief
         );
+    }
+
+    /// A checkout that says what version its harness is at, and a `harness` on `PATH` that
+    /// reports `on_path`, built beside `world`.
+    fn harness_checkout(world: &mut World, checkout: &str, on_path: Option<&str>) -> Project {
+        let repo = world.dir.path().join("repo");
+        fs::create_dir_all(repo.join("rust")).unwrap();
+        fs::write(
+            repo.join("rust").join("Cargo.toml"),
+            format!("[package]\nname = \"harness\"\nversion = \"{checkout}\"\n"),
+        )
+        .unwrap();
+        let bin = world.dir.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        if let Some(version) = on_path {
+            let script = bin.join("harness");
+            fs::write(
+                &script,
+                format!("#!/bin/sh\ncase \"$1\" in version) echo 'harness {version}' ;; esac\n"),
+            )
+            .unwrap();
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // Only the scratch bin: whatever harness this machine has on PATH must not decide.
+        world.home.set_more("PATH", &bin.display().to_string());
+        world.project()
+    }
+
+    #[test]
+    fn a_harness_older_than_the_checkout_is_named_in_the_brief() {
+        let mut world = world();
+        harness_checkout(&mut world, "0.2.19", Some("0.2.18"));
+        for mode in BRIEF_MODES {
+            let brief = session_brief_mode(&world.project(), "", mode).unwrap();
+            assert!(brief.contains("Stale harness: `harness` on PATH is 0.2.18"), "{brief}");
+            assert!(brief.contains("this checkout is 0.2.19"), "{brief}");
+        }
+    }
+
+    #[test]
+    fn a_harness_at_the_version_of_the_checkout_is_not_named_in_the_brief() {
+        let mut world = world();
+        harness_checkout(&mut world, "0.2.18", Some("0.2.18"));
+        for mode in BRIEF_MODES {
+            let brief = session_brief_mode(&world.project(), "", mode).unwrap();
+            assert!(!brief.contains("Stale harness"), "{brief}");
+        }
+    }
+
+    #[test]
+    fn a_harness_newer_than_the_checkout_is_not_named_in_the_brief() {
+        let mut world = world();
+        harness_checkout(&mut world, "0.2.18", Some("0.2.19"));
+        for mode in BRIEF_MODES {
+            let brief = session_brief_mode(&world.project(), "", mode).unwrap();
+            assert!(!brief.contains("Stale harness"), "{brief}");
+        }
+    }
+
+    #[test]
+    fn a_checkout_without_a_manifest_is_silent() {
+        let mut world = world();
+        harness_checkout(&mut world, "0.2.19", Some("0.2.18"));
+        fs::remove_file(world.dir.path().join("repo").join("rust").join("Cargo.toml")).unwrap();
+        let brief = session_brief(&world.project(), "").unwrap();
+        assert!(!brief.contains("Stale harness"), "{brief}");
+    }
+
+    #[test]
+    fn a_checkout_without_a_harness_on_path_is_silent() {
+        let mut world = world();
+        harness_checkout(&mut world, "0.2.19", None);
+        let brief = session_brief(&world.project(), "").unwrap();
+        assert!(!brief.contains("Stale harness"), "{brief}");
+    }
+
+    #[test]
+    fn an_older_harness_is_told_what_the_checkout_changelog_says_it_may_lack() {
+        let mut world = world();
+        harness_checkout(&mut world, "0.2.19", Some("0.2.18"));
+        fs::write(
+            world.dir.path().join("repo").join("CHANGELOG.md"),
+            "# Changelog\n\n## [Unreleased]\n- **A thing merged since.** Detail.\n\n## [0.2.18]\n- **Older.**\n",
+        )
+        .unwrap();
+        let brief = session_brief(&world.project(), "").unwrap();
+        assert!(brief.contains("what was merged since: A thing merged since"), "{brief}");
     }
 
     #[test]

@@ -43,7 +43,8 @@ test('real MCP stdio and CLI, simulated UI, temporary account only',async t=>{
     assert.deepEqual(params.requestedSchema.required,['target']);
     clicks++;
     if (clicks===1) return {action:'cancel'};
-    return {action:'accept',content:{target:clicks===2 ? 'something else' : 'publish'}};
+    if (clicks===2) return {action:'decline'};
+    return {action:'accept',content:{target:clicks===3 ? 'something else' : 'publish'}};
   });
   await client.connect(new StdioClientTransport({command:process.execPath,
     args:[fileURLToPath(new URL('./host.mjs',import.meta.url)),binary,cwd],
@@ -58,13 +59,14 @@ test('real MCP stdio and CLI, simulated UI, temporary account only',async t=>{
       return JSON.parse(result.content[0].text);
     }
     assert.equal((await read()).next,'dismissed');
+    assert.equal((await read()).state,'pending','an unsolicited decline cannot deny publication');
     assert.equal((await call({id})).isError,true,'the wrong target approves nothing');
     assert.equal((await read()).state,'approved');
     assert.equal((await read()).once,true);
     assert.ok(Number.isFinite(Date.parse((await read()).expires)));
     run(binary,request);
     assert.equal((await read()).state,'used');
-    assert.equal(clicks,3);
+    assert.equal(clicks,4);
   } finally {await client.close()}
 });
 

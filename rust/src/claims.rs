@@ -227,9 +227,34 @@ fn proposed_merge(message: &str, line: &str, sentence: &str) -> bool {
             .any(|item| item.label != UNLABELED && bare(&item.text) == bare(line).trim_end_matches('.'))
 }
 
+/// A neutral PR status in a discussion must identify its source. Do not treat
+/// a decorated action ("I merged ...") or a mismatched link as an attribution.
+fn cited_merge(sentence: &str) -> bool {
+    static STATUS: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
+        Regex::new(concat!(
+            r"(?i)^\[(?:([a-z0-9_.-]+(?:/[a-z0-9_.-]+)?)\s+)?#([1-9][0-9]*)\]",
+            r"\(https://github\.com/([a-z0-9_.-]+)/([a-z0-9_.-]+)/pull/([1-9][0-9]*)\)",
+            r"\s*(?:已(?:经)?合(?:并|入)|was merged)[，。；,.!;！]?$"
+        ))
+        .expect("linked merge status")
+    });
+    STATUS.captures(sentence).is_some_and(|m| {
+        m[2] == m[5] && m.get(1).is_none_or(|label| {
+            let label = label.as_str();
+            label.eq_ignore_ascii_case("PR")
+                || label.eq_ignore_ascii_case(&m[4])
+                || label.eq_ignore_ascii_case(&format!("{}/{}", &m[3], &m[4]))
+        })
+    })
+}
+
 /// The claims of `message`, in the order it makes them. Code fences, headings, a table's rule line
 /// and a quotation are not read.
 pub fn claims(message: &str) -> Vec<Claim> {
+    reply_claims(message, false)
+}
+
+pub(crate) fn reply_claims(message: &str, discussion: bool) -> Vec<Claim> {
     let rules = rules();
     let mut out = Vec::new();
     let mut fenced = false;
@@ -256,7 +281,9 @@ pub fn claims(message: &str) -> Vec<Claim> {
                 // Explicit run and revision citations always go through the normal checks.
                 if evidence.is_empty()
                     && commits.is_empty()
-                    && (historical_merge(rules, line, sentence) || proposed_merge(message, line, sentence))
+                    && (historical_merge(rules, line, sentence)
+                        || proposed_merge(message, line, sentence)
+                        || (discussion && cited_merge(sentence)))
                 {
                     continue;
                 }
@@ -1050,8 +1077,12 @@ pub fn problems(message: &str, task: &Task) -> Vec<String> {
 /// `project`: a cited evidence id must be a passing run of this project on the tree as it stands,
 /// and a cited commit must exist in the project's repository. Same rules as [`problems`].
 pub fn problems_in_project(message: &str, project: &Project) -> Vec<String> {
+    project_claim_problems(&claims(message), project)
+}
+
+pub(crate) fn project_claim_problems(claims: &[Claim], project: &Project) -> Vec<String> {
     let mut out = Vec::new();
-    for claim in claims(message) {
+    for claim in claims {
         if claim.evidence.is_empty() && claim.commits.is_empty() {
             out.push(format!(
                 "“{}” says an outcome is reached and cites no evidence. Run the check through harness — `harness prove -- <command>` keeps its output, exit code and commit — and cite the id it prints.",
@@ -1407,6 +1438,23 @@ mod tests {
         let bad = problems_in_project(&mixed, &world.project);
         assert_eq!(bad.len(), 2, "{bad:?}");
         assert!(bad[0].contains("cites abcdef1") && bad[1].contains("cites deadbeef"));
+    }
+
+    #[test]
+    fn only_an_attributed_status_is_exempt_in_a_discussion() {
+        let reference = "[owner/repo #12](https://github.com/owner/repo/pull/12) was merged.";
+        assert!(reply_claims(reference, true).is_empty());
+        assert_eq!(claims(reference).len(), 1);
+        for current in [
+            reference.replace("#12", "#13"),
+            reference.replace("owner/repo #", "other/repo #"),
+            reference.replace("was merged", "was merged by me"),
+            format!("{reference} E-20261218-abcdef"),
+            format!("{reference} deadbeef"),
+            "PR #12 was merged.".to_string(),
+        ] {
+            assert_eq!(reply_claims(&current, true).len(), 1, "{current}");
+        }
     }
 
     #[test]

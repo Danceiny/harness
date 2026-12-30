@@ -3007,7 +3007,13 @@ fn stop(run: &mut Run) -> Result<()> {
                 .get("last_assistant_message")
                 .and_then(Value::as_str)
             {
-                let claimed = crate::claims::claims(message);
+                let discussion = message.contains("/pull/")
+                    && state.turn_task.is_empty()
+                    && !state.turn_message.is_empty()
+                    && inbox::get(project, &state.turn_message).is_ok_and(|m| {
+                        m.session == run.session && m.kind == "question" && m.task.is_empty()
+                    });
+                let claimed = crate::claims::reply_claims(message, discussion);
                 if !claimed.is_empty() {
                     let closed = closed_done_this_session(project, &state);
                     // A session that closed a task with `harness done` this turn is reporting a
@@ -3021,7 +3027,7 @@ fn stop(run: &mut Run) -> Result<()> {
                             );
                         } else {
                             state.stop.no_task_blocks = 1;
-                            let unsupported = crate::claims::problems_in_project(message, project);
+                            let unsupported = crate::claims::project_claim_problems(&claimed, project);
                             if !left_over {
                                 marks.push(format!("no-task:{}", util::digest(message, 8)));
                             }
@@ -6876,6 +6882,30 @@ mod tests {
             "Please process the queue?",
         ] {
             assert!(!requests_queue(limited), "{limited}");
+        }
+    }
+
+    #[test]
+    fn question_cites_a_prior_merge_without_claiming_a_delivery() {
+        let mut world = world();
+        let project = Project::new(world.repo());
+        world.make_task_queued("Unrelated operation", &["Verify it"]);
+        let pr = "[sample #12](https://github.com/example/sample/pull/12)";
+        for (i, (prompt, answer, blocked)) in [
+            ("讨论下目前的进度", format!("{pr} 已合并，这是上次实验的起点。"), false),
+            ("What did we learn?", format!("{pr} was merged. Here is the lesson."), false),
+            ("本轮进度如何？", format!("本次 {pr} 已合并。"), true),
+            ("Any updates?", format!("{pr} was merged. I merged another PR."), true),
+        ].iter().enumerate() {
+            let event = json!({"session_id":"discussion", "prompt":prompt});
+            let reply = world.hook_as("prompt", event, "codex", &[]);
+            assert_eq!(reply.code, 0, "{}", reply.stderr);
+            inbox::triage(&project, &format!("M-{}", i + 1), "question", "", "").unwrap();
+            let event = json!({"session_id":"discussion", "last_assistant_message":answer});
+            let stop = world.hook_as("stop", event, "codex", &[]);
+            assert_eq!(stop.code, if *blocked { 2 } else { 0 }, "{answer}: {}", stop.stderr);
+            assert_eq!(stop.stderr.contains("harness task new"), *blocked, "{}", stop.stderr);
+            assert!(tasks::get_focus_in(&world.repo()).is_empty());
         }
     }
 

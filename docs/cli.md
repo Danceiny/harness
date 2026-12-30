@@ -150,7 +150,7 @@ run in belongs to an agent tool. They are marked *human* below. → [authorizati
 | `harness hypothesis list` | Every hypothesis, what it predicts and what settled it |
 | `harness interrogate` | Read-only review: every claim cites a failing run |
 | `harness correct` | Replay a check on bad/good trees; `--promote` after it hangs red then green |
-| `harness evidence show` | One run: what, where, on which commit, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
+| `harness evidence show` | One run: what, where, on which commit, the inner argv of any script, make target or package script its command ran, the end of its output (`--log` for all, `--json`), and whether the record is still what was written: exit 2 when it is not |
 | `harness evidence mirror` | Copy a record off this machine, redacted: `--to <dir:/path\|command>` (default: `[mirror] target`); `--flush` retries queued records; `--verify` checks a local mirror copy against its `MIRROR.json` digests. A failed mirror never fails the local record; it is queued |
 | `harness tools` | The operations of the organization, the engineer and the project: what each runs, what it needs, how it is rehearsed and undone (`--json`) |
 | `harness x` | Run a registered operation: authorized, recorded. `--dry-run` before the name runs its declared rehearsal |
@@ -190,6 +190,8 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness auth audit` | anyone | What ran without a question, by reason (`--task`, `--reason`, `--json`), where the project [keeps an audit](authorization.md#what-ran-without-a-question). `on`, `off` or `auto` switches it; less needs the human's message: `--from M-n` |
 | `harness auth approve` | human | Approve a request; a red line also takes its target: `<id> <target>`. `--shown <digest>` refuses if the request is not the one that was displayed. `--once` keeps it out of the count, `--always` makes it a standing grant now |
 | `harness auth deny` | human | Deny a request |
+| `harness auth codex-list` | anyone | Every pending request of every repository as one numbered list with each option's repository, request, action and binding, and the confirmation entries open per option; with a list id, read that list again and what each option became. Never records a decision (→ [a numbered list](authorization.md#a-numbered-list-across-repositories-561)) |
+| `harness auth codex-reply-list` | host | Registered Codex host only: record one bound, one-time choice of a numbered option (`--answer <number>=approve|deny --binding <digest>`, `--target` for a red line). An agent session cannot run it |
 | `harness auth grants` | anyone | Standing grants, and the counts towards new ones |
 | `harness auth grant` | human | Write a standing grant: `<scenario> --scope <label>` for everything under a rule's label, or `--like R-…` for exactly what a request asked; `--project`, `--all-projects`, `--expires` |
 | `harness auth revoke` | human | Revoke a standing grant |

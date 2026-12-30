@@ -5,6 +5,12 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **多个仓库的待批请求可以当作一份编号清单来答复。** <!-- cli feature numbered-approval-list -->
+  可信宿主用 `harness auth codex-list` 读出所有仓库的待决请求：每项有编号、仓库、请求编号、保存的动作和自己的绑定值，
+  以及当前可用的确认入口和关闭入口的原因。人选择的选项只由宿主用 `harness auth codex-reply-list` 提交；Agent 会话不能运行。
+  按清单编号回读会分别显示每项的状态（`pending`、`approved`、`used`、`expired`）、下一步，以及工具回报后的原动作结果。
+  动作已变、已过期或已答复的选项会被拒绝，过期、重排或重复的清单不会误批任何一项；聊天里没有清单编号的纯编号回复不绑定任何请求
+  （→ [跨仓库的编号清单](docs/authorization.zh-CN.md#跨仓库的编号清单561)）。
 - **显示并安全回收孤立的 MCP stdio 实例（Refs [#637](https://github.com/Danceiny/harness/issues/637)）。**
   `harness resource mcp [--service <name>] [--json]` 跨进程列出每个存活的 MCP stdio 实例及其 RSS/CPU、父进程、归属
   （`harness` 或 `external`）、判断依据和脱敏后的参数；冗余实例组会说明来源和处理办法。合法的并行会话以及活跃、
@@ -57,6 +63,9 @@
 
 - **`PATH` 上的 `harness` 比当前 checkout 旧时，会话会得到提示（Refs [#456](https://github.com/Danceiny/harness/issues/456)）。** <!-- cli feature stale-binary-notice -->
   会话简报多出一行：两个版本号，以及 checkout 的 `CHANGELOG.md` 说此后合入了哪些内容，免得会话把旧二进制的行为当成现在的行为来报告。比较离线进行（`rust/Cargo.toml` 对比 `harness version`）；没有 harness checkout、`PATH` 上没有 harness、版本相同或 `PATH` 上的更新时都不出声。`harness doctor` 写明 `PATH` 上的二进制、它的版本，以及它来自发布 tag 还是某次构建。
+
+- **两次只在脚本内层 argv 上不同的运行，不再被当成同一次检查一红一绿。** <!-- evidence inner-argv-458 -->
+  `harness prove -- sh scratch/red-then-green.sh` 只记下外层命令、提交和干净工作树，脚本里面跑了什么一个字没有——于是带 `cargo test -q`（会压掉按名称引用所需的逐测试行）的一次和不带的一次看起来一模一样，`harness upkeep` 把它们报成同一次检查在同一提交上时过时不过。记录现在带 `argv`：其 shell 行、make 目标、package 脚本或脚本所运行每条命令的完整词列表，脚本不论在仓库内还是仓库外都会读。`harness evidence show` 以 `argv:` / `argv[n]:` 行打印，`--json` 也带该字段；`upkeep` 会比较它，只在这里不同的两次运行因此可区分。普通单条命令不写 `argv` 键，更早的记录照旧可读。若按名称引用找不到，且某次通过的运行内层 argv 带 `-q` / `--quiet` / `--silent`，拒绝消息会指出该标志可能压掉逐测试行——但仍拒绝该引用，检查不放宽。(#458)
 
 ## [0.2.20] - 2026-12-30
 - **用 `harness doctor --features` 核对功能开关（Refs #692）。**

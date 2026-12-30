@@ -209,7 +209,7 @@ harness 不会替你注册。大多数工具在 MCP 设置里接受这样一项�
 
 它不提供审批，不新建或关闭任务，不接受 shell 或任意路径；工具结果会共享给调用方客户端，可能包含私有项目文本。它的测试支持的 MCP Python SDK 范围是 `>=1.21.1,<2`（CI 固定 `mcp==1.30.0`；其他版本会被明确拒绝），`test_mcp.py` 在 `mcp` CI 作业中用一次性的 `HOME` 和 `HARNESS_HOME` 运行。
 
-**Codex 审批宿主**——[integrations/codex/host.mjs](../integrations/codex/host.mjs)。只有一个工具 `present_request`：把一个固定仓库任意工作树里的待批申请显示成 Codex 里的表单；决定只来自人控制的客户端，绝不来自工具参数（见[授权](authorization.zh-CN.md#mcp-内嵌表单)）。Codex 插件安装检查（`test_install.py`）在 CI 里用 `@openai/codex@0.177.4` 运行；已验证的版本和手动步骤见 [integrations/chatgpt/TESTING.md](../integrations/chatgpt/TESTING.md)。
+**Codex 审批宿主**——[integrations/codex/host.mjs](../integrations/codex/host.mjs)。有两个工具：`present_request` 把一个固定仓库任意工作树里的待批申请显示成 Codex 里的表单；`present_requests` 把所有仓库的待决请求显示成一份编号表单，每项绑定到自己的请求和动作。决定只来自人控制的客户端，绝不来自工具参数（见[授权](authorization.zh-CN.md#mcp-内嵌表单)和[跨仓库的编号清单](authorization.zh-CN.md#跨仓库的编号清单561)）。Codex 插件安装检查（`test_install.py`）在 CI 里用 `@openai/codex@0.177.4` 运行；已验证的版本和手动步骤见 [integrations/chatgpt/TESTING.md](../integrations/chatgpt/TESTING.md)。
 
 ## 远端交付物
 

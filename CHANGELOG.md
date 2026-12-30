@@ -7,6 +7,14 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Pending approvals of several repositories can be answered as one numbered list.** <!-- cli feature numbered-approval-list -->
+  A trusted host reads `harness auth codex-list`: each pending request of every repository gets a number, its repository, its
+  request id, the stored action and its own binding, plus the confirmation entries that are open for it and why a closed one
+  is closed. A chosen option is submitted by the host alone with `harness auth codex-reply-list`; an agent session cannot run
+  it. Reading the list back by its id shows each option's own state (`pending`, `approved`, `used`, `expired`), the next step,
+  and the result of the original action once the tool reported it. A changed, expired or answered option is refused, so a
+  stale, reordered or duplicated list approves nothing, and numbered chat replies without a list id are not bound to anything
+  (→ [a numbered list](docs/authorization.md#a-numbered-list-across-repositories-561)).
 - **Show and reclaim orphaned MCP stdio instances safely (Refs [#637](https://github.com/Danceiny/harness/issues/637)).** <!-- cli feature mcp-instance-ownership -->
   `harness resource mcp [--service <name>] [--json]` lists each live MCP stdio instance across processes with RSS/CPU, parent,
   ownership (`harness` or `external`), the evidence behind the judgement and redacted arguments; a redundant group
@@ -90,6 +98,18 @@ All notable changes to this project are recorded here. The format follows
 
 - **A session is told when the `harness` on its `PATH` is older than the checkout it works in (Refs [#456](https://github.com/Danceiny/harness/issues/456)).** <!-- cli feature stale-binary-notice -->
   The session brief adds one line: both versions, and the headlines of what the checkout's `CHANGELOG.md` says was merged since, so a session does not report an old binary's behaviour as current. The comparison is offline (`rust/Cargo.toml` against `harness version`), silent when there is no harness checkout, no harness on `PATH`, or the versions are equal or `PATH`'s is newer. `harness doctor` names the binary on `PATH`, its version and whether it came from a release tag or a build.
+
+- **Two runs that differed only in a script's inner argv are no longer sealed as one check going both ways.** <!-- evidence inner-argv-458 -->
+  `harness prove -- sh scratch/red-then-green.sh` recorded the outer command, commit and clean tree, and
+  nothing of what the script ran inside it — so a run with `cargo test -q` (which suppresses the per-test
+  lines a by-name quote needs) and one without looked identical, and `harness upkeep` reported them as one
+  check that passed and failed on the same commit. A record now carries `argv`: the exact word list of
+  every command its shell line, make target, package script or script runs, read whether the script lives
+  inside the repository or outside it. `harness evidence show` prints them as `argv:` / `argv[n]:` lines
+  and `--json` exposes the field; `upkeep` compares it, so runs differing only there are distinguishable.
+  A plain command stores no `argv` key, and an older record reads as before. A by-name quote that is not
+  found in a passing run whose inner argv has `-q` / `--quiet` / `--silent` now says that flag can hide
+  the per-test lines — and still refuses the quote; the check is not loosened. (#458)
 
 ## [0.2.20] - 2026-12-30
 - **Check feature settings with `harness doctor --features` (Refs #692).** <!-- cli feature doctor-features -->

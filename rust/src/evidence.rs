@@ -127,6 +127,13 @@ pub struct Evidence {
     /// before.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pipeline: bool,
+    /// Every command the run's `command` carries inside it, as argv word lists in the order they
+    /// were written — what a shell line, a script, a make target or a package script it names runs
+    /// (#458). Two runs whose outer `command`, commit and tree agree can differ only here, in a
+    /// flag such as `cargo test -q`; keeping the words lets a reader tell them apart. Absent from a
+    /// run that carries nothing inside (a single program) and from older records, which read as before.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub argv: Vec<Vec<String>>,
     pub head: String,
     pub branch: String,
     /// Whether git saw changes; `None` when git could not look (never "clean").
@@ -331,6 +338,7 @@ impl Default for Evidence {
             exit_code: 0,
             timed_out: false,
             pipeline: false,
+            argv: Vec::new(),
             head: String::new(),
             branch: String::new(),
             dirty: None,
@@ -556,6 +564,7 @@ fn run_recorded_full(
     let workdir = cwd
         .map(Path::to_path_buf)
         .unwrap_or_else(|| project.root.clone());
+    let argv = inner_argv(command, &workdir);
     let log_path = directory.join("output.log");
 
     let wall = Instant::now();
@@ -600,6 +609,7 @@ fn run_recorded_full(
         plan_key,
         command: shown,
         pipeline: is_pipeline(command),
+        argv,
         cwd: if workdir == project.root {
             ".".to_string()
         } else {
@@ -765,6 +775,86 @@ pub(crate) fn shown_command(command: &CommandSpec) -> String {
             .map(|part| shell_quote(part))
             .collect::<Vec<_>>()
             .join(" "),
+    }
+}
+
+/// An argv as a shell line reads it back: words quoted where they need to be.
+pub fn argv_text(argv: &[String]) -> String {
+    argv.iter().map(|part| shell_quote(part)).collect::<Vec<_>>().join(" ")
+}
+
+/// The commands a recorded run carries inside it, as exact argv word lists in the order written
+/// (#458).
+///
+/// Only what the outer `command` does not already spell out: the commands a script, make target or
+/// package script the command names runs. The entry point is read the way harness reads entry
+/// points — outside the repository too, since a flag in a scratchpad script is the deciding input
+/// a record could not show — and the commands its text runs are listed, a shell line carried inside
+/// (`sh -c '…'`) flattened to the commands it carries. A plain command that names no such entry
+/// point carries nothing inside: the `command` field already holds its words.
+fn inner_argv(command: &CommandSpec, workdir: &Path) -> Vec<Vec<String>> {
+    let directory = workdir.to_string_lossy().into_owned();
+    let mut out: Vec<Vec<String>> = Vec::new();
+    match command {
+        CommandSpec::Shell(line) => collect_entries_of_line(line, &directory, 0, &mut out),
+        CommandSpec::Args(parts) => {
+            if let Some(line) = shell_line(parts) {
+                collect_entries_of_line(line, &directory, 0, &mut out);
+            } else if let Some(first) = parts.first() {
+                let segment = crate::shell::Segment {
+                    words: parts.clone(),
+                    program: first.clone(),
+                    cwd: directory.clone(),
+                    ..Default::default()
+                };
+                collect_entries(std::slice::from_ref(&segment), &directory, 0, &mut out);
+            }
+        }
+    }
+    out
+}
+
+fn collect_entries_of_line(line: &str, directory: &str, depth: usize, out: &mut Vec<Vec<String>>) {
+    let segments = crate::shell::parse(line, directory, None);
+    collect_entries(&segments, directory, depth, out);
+}
+
+fn collect_entries(
+    segments: &[crate::shell::Segment],
+    directory: &str,
+    depth: usize,
+    out: &mut Vec<Vec<String>>,
+) {
+    if depth >= crate::scripts::LEVELS {
+        return;
+    }
+    for segment in segments {
+        if segment.words.is_empty() {
+            continue;
+        }
+        let here = if segment.cwd.is_empty() { directory } else { segment.cwd.as_str() };
+        // A shell handed a command line is read as the line it carries, and the reader puts the
+        // carrier beside what it carries, the carried commands already flattened into this same
+        // list (#459): the carrier's own words only repeat the line.
+        if shell_line(&segment.words).is_some() {
+            continue;
+        }
+        let Some((_entry, inner, next)) = crate::scripts::recorded_body(segment, here) else {
+            continue;
+        };
+        // The entry point's own text is what the run carried inside: list its commands exactly,
+        // and follow an entry point one of them names one level deeper.
+        for inner_segment in &inner {
+            if inner_segment.words.is_empty() {
+                continue;
+            }
+            let inner_here = if inner_segment.cwd.is_empty() { next.as_str() } else { inner_segment.cwd.as_str() };
+            if shell_line(&inner_segment.words).is_some() {
+                continue;
+            }
+            out.push(inner_segment.words.clone());
+            collect_entries(std::slice::from_ref(inner_segment), inner_here, depth + 1, out);
+        }
     }
 }
 
@@ -3068,5 +3158,134 @@ mod tests {
         assert!(meta.artifacts.is_empty());
         assert!(meta.artifacts_not_kept.is_empty());
         let _ = repo;
+    }
+
+    /// #458: a script the command names can live outside the repository, and the flag it holds is
+    /// then the only input that decides what the run saw. The record keeps the commands inside it
+    /// as exact argv, and two runs that differ only there are distinguishable.
+    #[test]
+    fn a_run_records_the_inner_argv_of_a_script_outside_the_repository() {
+        let (home, _repo, project) = sandbox("evidence-inner-argv-");
+        let script = home.dir.path().join("red-then-green-428.sh");
+        let line = format!("sh {}", script.display());
+
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nprintf '1 passed; 2 failed unfixed\\n'\necho one -q\n",
+        )
+        .unwrap();
+        let quiet = shell(&project, &line).unwrap();
+        assert_eq!(
+            quiet.argv,
+            vec![
+                vec!["printf".to_string(), "1 passed; 2 failed unfixed\\n".to_string()],
+                vec!["echo".to_string(), "one".to_string(), "-q".to_string()],
+            ]
+        );
+        assert_eq!((quiet.exit_code, quiet.dirty), (0, Some(false)));
+        let stored = std::fs::read_to_string(
+            Path::new(quiet.path.as_deref().unwrap()).join("meta.json"),
+        )
+        .unwrap();
+        assert!(stored.contains("\"argv\""), "{stored}");
+
+        // The same script name, the same outer command and the same commit, with only the inner
+        // flag taken out: nothing in the record but `argv` tells the two apart.
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nprintf '1 passed; 2 failed unfixed\\n'\necho one\n",
+        )
+        .unwrap();
+        let plain = shell(&project, &line).unwrap();
+        assert_eq!(
+            plain.argv,
+            vec![
+                vec!["printf".to_string(), "1 passed; 2 failed unfixed\\n".to_string()],
+                vec!["echo".to_string(), "one".to_string()],
+            ]
+        );
+        assert_eq!(plain.command, quiet.command);
+        assert_eq!(plain.head, quiet.head);
+        assert_eq!(plain.dirty, quiet.dirty);
+        assert_eq!(plain.exit_code, quiet.exit_code);
+        assert_ne!(plain.argv, quiet.argv, "the records are distinguishable by argv");
+        assert_ne!(argv_text(&plain.argv.last().unwrap()), argv_text(&quiet.argv.last().unwrap()));
+    }
+
+    /// A command that spells its own words out carries nothing inside it: the record stores no
+    /// `argv` key, and older records that have none read the same way.
+    #[test]
+    fn a_plain_command_stores_no_argv_and_an_older_record_reads_without_one() {
+        let (_home, _repo, project) = sandbox("evidence-no-argv-");
+        let plain = shell(&project, "echo hi").unwrap();
+        assert!(plain.argv.is_empty(), "{:?}", plain.argv);
+        let stored = std::fs::read_to_string(
+            Path::new(plain.path.as_deref().unwrap()).join("meta.json"),
+        )
+        .unwrap();
+        assert!(!stored.contains("\"argv\""), "no argv key for an ordinary run: {stored}");
+
+        // A record written before the field existed: the same JSON minus `argv`, and that is what
+        // an older `meta.json` is.
+        let mut old: serde_json::Value = serde_json::from_str(&stored).unwrap();
+        old.as_object_mut().unwrap().remove("argv");
+        assert!(old.get("argv").is_none());
+        let loaded: Evidence = serde_json::from_value(old).unwrap();
+        assert!(loaded.argv.is_empty());
+        assert_eq!(loaded.command, plain.command);
+        assert_eq!(loaded.id, plain.id);
+    }
+
+    /// A make target is read where the makefile is, and its recipe's commands are kept as argv.
+    #[test]
+    fn a_make_target_keeps_the_commands_its_recipe_runs() {
+        let (_home, repo, project) = sandbox("evidence-make-argv-");
+        std::fs::write(repo.join("Makefile"), "check:\n\techo one -q\n").unwrap();
+        testutil::git(&repo, &["git", "add", "-A"]);
+        testutil::git(
+            &repo,
+            &[
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "add a makefile",
+            ],
+        );
+        let meta = shell(&project, "make check").unwrap();
+        assert_eq!(meta.exit_code, 0);
+        assert_eq!(
+            meta.argv,
+            vec![vec!["echo".to_string(), "one".to_string(), "-q".to_string()]]
+        );
+    }
+
+    /// A shell line carried inside a script — the `sh -c 'cd rust && cargo test -q'` a script so
+    /// often holds — is flattened to the commands it carries, rather than kept as the carrier or
+    /// dropped.
+    #[test]
+    fn a_shell_line_inside_a_script_is_flattened_to_the_commands_it_carries() {
+        let (home, _repo, project) = sandbox("evidence-inner-sh-");
+        let script = home.dir.path().join("wrapped.sh");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\nsh -c 'echo one -q; echo two' 2>/dev/null\n",
+        )
+        .unwrap();
+        let meta = shell(&project, &format!("sh {}", script.display())).unwrap();
+        assert_eq!(meta.exit_code, 0);
+        assert_eq!(
+            meta.argv,
+            vec![
+                vec!["echo".to_string(), "one".to_string(), "-q".to_string()],
+                vec!["echo".to_string(), "two".to_string()],
+            ],
+            "{:?}",
+            meta.argv
+        );
     }
 }

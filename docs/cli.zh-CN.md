@@ -144,7 +144,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness hypothesis list` | 列出所有假设、各自的预测，以及由什么得出结论 |
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
-| `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
+| `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，其命令所运行脚本、make 目标或 package 脚本的内层 argv，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
 | `harness evidence mirror` | 把一条记录脱敏后复制到本机之外：`--to <dir:/路径\|命令>`（默认 `[mirror] target`）；`--flush` 重试排队记录；`--verify` 按 `MIRROR.json` 的摘要核对本地镜像副本。镜像失败不影响本地记录，只进入队列 |
 | `harness tools` | 组织、工程师和项目的操作：各自执行什么、需要什么批准、怎么预演、怎么撤销（`--json`） |
 | `harness x` | 运行已登记的操作：经过授权、有记录。名称前加 `--dry-run` 则执行它声明的预演 |
@@ -184,6 +184,8 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness auth audit` | 任何人 | 哪些操作没有询问就执行了，按原因分组（`--task`、`--reason`、`--json`），需要项目[开启审计](authorization.zh-CN.md#哪些操作没有询问就执行了)。`on`、`off`、`auto` 切换；少记要引用人的消息：`--from M-n` |
 | `harness auth approve` | 人 | 批准请求；红线还要写出目标名：`<id> <target>`。`--shown <digest>` 在请求已不是当时显示的那条时拒绝。`--once` 不计入连续次数，`--always` 立即生成长期授权 |
 | `harness auth deny` | 人 | 拒绝请求 |
+| `harness auth codex-list` | 任何人 | 把所有仓库的待决请求作为一份编号清单读出：每个选项带仓库、请求、动作和绑定值，以及该选项可用的确认入口；带清单编号时回读该清单，看每个选项变成了什么。从不记录决定（→ [跨仓库的编号清单](authorization.zh-CN.md#跨仓库的编号清单561)） |
+| `harness auth codex-reply-list` | 宿主 | 仅已登记的 Codex 宿主：记录清单某一项绑定的一次性决定（`--answer <number>=approve|deny --binding <digest>`，红线加 `--target`）。Agent 会话不能运行 |
 | `harness auth grants` | 任何人 | 长期授权及距离新授权的计数 |
 | `harness auth grant` | 人 | 写一个长期授权：`<scenario> --scope <label>` 覆盖规则标签下的全部，或 `--like R-…` 恰好覆盖某个请求所问；`--project`、`--all-projects`、`--expires` |
 | `harness auth revoke` | 人 | 撤销长期授权 |

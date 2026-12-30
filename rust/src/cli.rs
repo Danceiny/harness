@@ -1531,6 +1531,26 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "auth codex-list",
+            "Read the requests waiting in every repository as one numbered list, or read that list again.",
+            false,
+            vec![],
+            vec![text_opt("id", "the list to read again")],
+        );
+        entry(
+            &mut all,
+            "auth codex-reply-list",
+            "Registered Codex host only: record one bound, one-time human choice of a list.",
+            false,
+            vec![
+                required("answer", "the option of the list: <number>=approve or <number>=deny"),
+                required("binding", "the binding of that option, from the list"),
+                opt("target", "the target the human typed; a red line needs it"),
+            ],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
             "auth show",
             "Show a request. Exit 0 approved, 3 waiting, 4 denied or gone.",
             false,

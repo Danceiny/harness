@@ -42,7 +42,7 @@
       "transferable": true
     },
     "counts": {
-      "excluded": 55,
+      "excluded": 56,
       "excluded_by_class": {
         "approval-record": 1,
         "authorizations": 5,
@@ -51,7 +51,7 @@
         "not-approved": 1,
         "old-pass-verdicts": 11,
         "outside-assets": 4,
-        "raw-logs": 12,
+        "raw-logs": 13,
         "runtime": 17
       },
       "included": 4
@@ -235,6 +235,11 @@
       },
       {
         "class": "raw-logs",
+        "path": "engineers/mira/obelisk-recall/",
+        "reason": "approved excerpts and repository scope stay local"
+      },
+      {
+        "class": "raw-logs",
         "path": "engineers/mira/sessions/starling-notes/s1.json",
         "reason": "raw command output, journals, sessions, inbox text and evidence logs stay in the source organization; export carries references, not logs"
       },
@@ -342,7 +347,7 @@
       "not-approved": 1,
       "old-pass-verdicts": 11,
       "outside-assets": 4,
-      "raw-logs": 12,
+      "raw-logs": 13,
       "runtime": 17
     },
     "id": "starling-release-second-review",

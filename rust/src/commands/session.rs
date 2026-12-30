@@ -568,6 +568,21 @@ fn confirmed(question: &str) -> Result<bool> {
     Ok(matches!(answer.trim().to_lowercase().as_str(), "y" | "yes"))
 }
 
+fn cmd_recall(args: &Args) -> Result<i32> {
+    let project = crate::commands::adopted_project()?;
+    let file = args.opt("usf");
+    let allow = args.opt("allow");
+    let drop = args.opt("drop");
+    let query = args.opt("search");
+    if !file.is_empty() || !allow.is_empty() || !drop.is_empty() {
+        not_an_agent("Selecting Obelisk history for task recall")?;
+    }
+    for line in sessions::recall::manage(&project, file, allow, drop, query)? {
+        say(&line);
+    }
+    Ok(EXIT_OK)
+}
+
 fn cmd_govern(args: &Args) -> Result<i32> {
     let data = crate::governance::command(&args.first("overview"), args.opt("request"))?;
     if args.flag("json") {
@@ -581,6 +596,7 @@ fn cmd_govern(args: &Args) -> Result<i32> {
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "govern" => cmd_govern,
+        "session recall" => cmd_recall,
         "session import" => cmd_import,
         "session list" => cmd_list,
         "session show" => cmd_show,

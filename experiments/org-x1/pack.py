@@ -214,6 +214,7 @@ def build_manifest(org_home, pack_src, meta):
     # 2. A file name can identify a checkout, session or message. Report one
     # exclusion per private directory without enumerating its contents.
     private_dirs = {
+        "obelisk-recall": ("raw-logs", "approved excerpts and repository scope stay local"),
         "distillation": ("raw-logs", "private question archives, delivery queues and keys stay local"),
         "gate-home": ("runtime", "private checkout and session bindings stay on the source machine"),
     }

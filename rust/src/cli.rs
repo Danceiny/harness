@@ -2117,6 +2117,19 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "session recall",
+            "Preview a local Obelisk USF export or list the excerpts allowed at task creation.",
+            false,
+            vec![
+                opt("usf", "one exported Codex session, preview only by default").with_value_name("FILE"),
+                opt("allow", "allow one preview ID in this repository with --usf").with_value_name("ID"),
+                opt("drop", "revoke one allowed excerpt").with_value_name("ID"),
+                opt("search", "search allowed excerpts locally").with_value_name("TEXT"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "session forget",
             "Drop what harness has of a session, never the tool's own files; the human's to do.",
             false,

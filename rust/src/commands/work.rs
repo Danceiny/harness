@@ -502,6 +502,8 @@ pub fn cmd_doctor(args: &Args) -> Result<i32> {
             "transcript_compression": crate::transcript_archive::enabled(),
             "route_hints": cfg.route.enabled,
             "memory_recall": cfg.memory.recall_in_brief,
+            "obelisk_task_recall": sessions::recall::active(&project),
+            "layerfs_cli": doctor::layerfs_available(),
             "resource_reclaim": cfg.resources.auto_reclaim,
             "advance_queue": cfg.stop.advance_queue,
         }).to_string());
@@ -980,6 +982,11 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         tasks::priority(&task, None),
         clock::line(times_of(&task), None)?
     ));
+    if project.initialized() {
+        for line in sessions::recall::matches(&project, &format!("{} {}", task.title, task.goal)) {
+            say(&line);
+        }
+    }
     if !task.severity.is_empty() {
         say(&format!("  severity: {}", tasks::severity_text(&task)));
     }

@@ -343,7 +343,7 @@ const SAYS_NOTHING: &[&str] = &[
 
 /// The words of the task in hand worth matching a memory against: four letters or more, and not
 /// one of the words almost every task uses. Lowercased, each word once.
-fn words_worth_matching(about: &str) -> Vec<String> {
+pub(crate) fn words_worth_matching(about: &str) -> Vec<String> {
     let mut words: Vec<String> = Vec::new();
     for word in about
         .to_lowercase()

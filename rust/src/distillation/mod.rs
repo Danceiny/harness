@@ -10,6 +10,11 @@ mod store;
 pub(crate) use capture::capture;
 pub(crate) use local::{advice, status};
 
+/// Explicitly selected local history must also respect the engineer's pause.
+pub(crate) fn permits_local_recall(project: &Project) -> bool {
+    local::enabled(project) && !local::managed()
+}
+
 use crate::{commands, paths::Project, util};
 use archive::{Archive, Event, Receipt};
 use evaluation::{Round, Rule, Verdict};

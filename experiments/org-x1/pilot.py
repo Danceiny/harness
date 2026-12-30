@@ -324,6 +324,9 @@ def run_pilot(bin_path, out_dir, keep=False):
         # a busy CI runner makes the binary write pressure/reclaim state into the scratch home;
         # drop it before the export so the manifest does not depend on the machine running the pilot
         prune_conditional_runtime(w.machine)
+        private = w.machine / "engineers" / "mira" / "obelisk-recall"
+        private.mkdir(parents=True, exist_ok=True)
+        (private / "synthetic-private.json").write_text("{}", encoding="utf-8")
 
         # --- export ---------------------------------------------------------------------------
         w.phase = "export"

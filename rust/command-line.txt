@@ -274,6 +274,7 @@ session forget	--imported
 session import	--agent --dry-run --json --within
 session keep	--drop --from
 session list	--agent --all --automated --json --limit --project -a
+session recall	--allow --drop --search --usf
 session show	--digest --json
 setup	--as --bio --focus --force --id --language --name --role
 skill	

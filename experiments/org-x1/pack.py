@@ -211,8 +211,22 @@ def build_manifest(org_home, pack_src, meta):
             })
             payload[manifest_rel] = data
 
-    # 2. The rest of the org home: classify every file not in the pack source.
-    for path in sorted(org_home.rglob("*")):
+    # 2. Keep the private archive opaque. Even a filename inside it can
+    # identify a checkout, author or message. Do not traverse it or include
+    # a record count in the transferable exclusion report.
+    outside = []
+    for current, dirs, files in os.walk(org_home):
+        parent = Path(current)
+        parts = parent.relative_to(org_home).parts
+        if len(parts) == 2 and parts[0] == "engineers" and "distillation" in dirs:
+            dirs.remove("distillation")
+            excluded.append({
+                "path": rel_posix(parent / "distillation", org_home) + "/",
+                "class": "raw-logs",
+                "reason": "private question archives, delivery queues and keys stay local",
+            })
+        outside.extend(parent / name for name in files)
+    for path in sorted(outside):
         if not path.is_file():
             continue
         rel = rel_posix(path, org_home)

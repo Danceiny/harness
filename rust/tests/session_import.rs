@@ -1573,9 +1573,20 @@ fn a_person_can_have_a_session_forgotten_and_an_agent_cannot() {
         "{:#?}",
         kept_of(&world, CLAUDE)
     );
+    // Imported links are still shared with the tool. Ending the session
+    // creates private compressed snapshots, whose actual bytes are freed.
+    let reclaimed: u64 = kept_of(&world, CLAUDE)
+        .iter()
+        .filter(|path| path.ends_with(".jsonl.gz"))
+        .map(|path| fs::metadata(path).unwrap().len())
+        .sum();
+    assert!(reclaimed > 0);
     let said = world.run(&["session", "forget", "11111111"]);
     assert!(
-        said.contains("Forgot 1 session. The tools' own files were not touched."),
+        said.contains(&format!(
+            "Forgot 1 session ({} given back). The tools' own files were not touched.",
+            harness::util::human_size(reclaimed)
+        )),
         "{said}"
     );
     assert_eq!(

@@ -221,6 +221,43 @@ fn a_check_went_both_ways_only_on_the_same_commit() {
     assert!(place.upkeep("2027-01-25T10:00:00Z").starts_with("Nothing is due here"), "old news");
 }
 
+/// #458: two runs of the same script name on the same commit with a clean tree are not one check
+/// that went both ways when the script's own inner argv differed — here `echo one` against
+/// `echo two`. The positive leg keeps standing: the same script, run once failing and once
+/// passing, is still reported.
+#[test]
+fn runs_whose_inner_argv_differ_are_not_read_as_one_check_going_both_ways() {
+    let place = Place::new("turns-argv", "2026-12-01T00:00:00Z", &[]);
+    // The script lives outside the repository: the tree stays clean at one commit while only its
+    // contents change, which is the #458 shape.
+    let script = place.0.join("red-then-green-428.sh");
+    let run = |place: &Place, script: &std::path::Path| {
+        place.at(TODAY, &["prove", "--", "sh", script.to_str().unwrap()]).0
+    };
+
+    std::fs::write(&script, "#!/bin/sh\necho one; exit 0\n").unwrap();
+    assert_eq!(run(&place, &script), 0);
+    std::fs::write(&script, "#!/bin/sh\necho two; exit 1\n").unwrap();
+    assert_ne!(run(&place, &script), 0);
+    let said = place.upkeep(TODAY);
+    assert!(
+        said.starts_with("Nothing is due here"),
+        "runs differing only in inner argv are not this check going both ways:\n{said}"
+    );
+
+    // The positive leg: the same script and argv on both runs, one red and one green.
+    let flag = place.0.join("turn-flag");
+    std::fs::write(&script, format!("#!/bin/sh\ntest -f '{}'\n", flag.display())).unwrap();
+    assert_ne!(run(&place, &script), 0);
+    std::fs::write(&flag, "").unwrap();
+    assert_eq!(run(&place, &script), 0);
+    let said = place.upkeep(TODAY);
+    assert!(
+        said.starts_with("Due here: 1.") && said.contains("passed once and failed once on commit "),
+        "the same inner argv going both ways is still reported:\n{said}"
+    );
+}
+
 #[test]
 fn a_rehearsal_is_due_until_its_own_command_passed_within_the_period() {
     let place = Place::new("declared", "2026-12-01T00:00:00Z", &[]);

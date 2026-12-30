@@ -17,6 +17,32 @@ All notable changes to this project are recorded here. The format follows
   where `harness doctor` shows it. `harness hook auto` (the borrowed adapter wires it with 30 s) answers
   inside that 30 s, and a clock `HARNESS_NOW` pins is a replay where a hook ends only what hangs.
   ([#518](https://github.com/Danceiny/harness/issues/518))
+- **Pending approvals of several repositories can be answered as one numbered list.** <!-- cli feature numbered-approval-list -->
+  A trusted host reads `harness auth codex-list`: each pending request of every repository gets a number, its repository, its
+  request id, the stored action and its own binding, plus the confirmation entries that are open for it and why a closed one
+  is closed. A chosen option is submitted by the host alone with `harness auth codex-reply-list`; an agent session cannot run
+  it. Reading the list back by its id shows each option's own state (`pending`, `approved`, `used`, `expired`), the next step,
+  and the result of the original action once the tool reported it. A changed, expired or answered option is refused, so a
+  stale, reordered or duplicated list approves nothing, and numbered chat replies without a list id are not bound to anything
+  (→ [a numbered list](docs/authorization.md#a-numbered-list-across-repositories-561)).
+- **Show and reclaim orphaned MCP stdio instances safely (Refs [#637](https://github.com/Danceiny/harness/issues/637)).** <!-- cli feature mcp-instance-ownership -->
+  `harness resource mcp [--service <name>] [--json]` lists each live MCP stdio instance across processes with RSS/CPU, parent,
+  ownership (`harness` or `external`), the evidence behind the judgement and redacted arguments; a redundant group
+  says where it came from and what to do. Legitimate parallel sessions and active, shared or unknown-ownership
+  processes are never killed. `harness mcp relay -- <server>` records a launch receipt and execs with stdio untouched;
+  `--apply` reclaims harness-managed orphans only after the grace period (default 10m), idempotently, while
+  externally managed instances stay diagnose-only. PID reuse is handled by the lease start token.
+- **The session brief now asks OpenViking once and shows its hits (Refs [#260](https://github.com/Danceiny/harness/issues/260)).** <!-- cli feature brief-openviking-recall -->
+  Both brief modes send one search at session start with the task's title, goal and project id, wait at most 500 ms,
+  and add up to `recall_limit` hits as one `Recall:` line after the local `Remember:` line; a fact the local line
+  already shows is not repeated, `recall_in_brief = false` sends nothing, and a slow or down server leaves the
+  brief as it was. The OpenViking check in `harness doctor` and `harness integrate openviking` is now a round trip:
+  it commits a fact with a unique `harness-probe-…` marker, searches for it and fails when the marker does not come
+  back, so a healthy server that stores nothing no longer passes. Measured against a stand-in on a synthetic
+  3-task sample (3/3 needed facts shown with recall, 2/3 without; 0 local repeats; a hanging server still gives a
+  brief, p95 995 ms default / 546 ms trimmed); no real OpenViking server was available, so real recall quality and
+  the keep-or-delete decision remain open.
+
 - **A session working in its own temporary home points the stop gate at it (Refs [#454](https://github.com/Danceiny/harness/issues/454)).** <!-- cli fix gate-home-pointer -->
   A command run in an adopted checkout with a non-default `HARNESS_HOME` and a session writes a
   per-checkout pointer (`<repo>/.harness/local/gate-home/<session>.json`, ignored) and a binding in
@@ -70,6 +96,58 @@ All notable changes to this project are recorded here. The format follows
   original length, what was kept and how many characters harness dropped from the end, and points to `--goal` for the
   full text. Reasons at or under the cap (exactly 200 included) print no notice. The cap is unchanged, the stored
   string keeps the same shape and no field is added, so old records load and round-trip as before.
+- **The frontend experiment now reruns paired arms in a seeded interleaved order with memory, disk and failure accounting (Refs #534).** `experiments/layerfs-frontend/paired.py` alternates the first arm of every pair across rounds, shuffles pairs per round from `--seed`, samples host pressure every 0.5 s and the round's process-tree RSS every 1.0 s (baseline to peak, shared pages double-counted), records per-tree logical and allocated sizes plus whole-filesystem free-space change with shared-host attribution marked unknown, and classifies each arm as import failure, timeout, artifact error or other. `paired_report.py` emits only allowlisted fields and proves both orders ran; a median appears only at five successful samples or more. A 2026-12-30 run (seed 5334, 2 rounds x 3 pairs, Mac and Linux, all 12 arm runs ok per host) is recorded in `mac-paired.json` and `linux-paired.json`; no speedup, percentile or saving is claimed.
+
+- **CONTRIBUTING no longer tells the tagger to fold entries into the dated section.** <!-- docs fix contributing-fold-guidance -->
+  #440 had added a rule to fold work that lands between the release commit and the tag into the dated
+  section, re-dating it at tag time and marking the heading with `<!-- refolded N -->`;
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` rejects exactly that. Both languages now
+  say what the test holds: entries after the release commit stay under `[Unreleased]` for the next
+  version, the dated section is what the release commit carried, and changing the heading string does
+  not get past the check.
+
+- **A session is told when the `harness` on its `PATH` is older than the checkout it works in (Refs [#456](https://github.com/Danceiny/harness/issues/456)).** <!-- cli feature stale-binary-notice -->
+  The session brief adds one line: both versions, and the headlines of what the checkout's `CHANGELOG.md` says was merged since, so a session does not report an old binary's behaviour as current. The comparison is offline (`rust/Cargo.toml` against `harness version`), silent when there is no harness checkout, no harness on `PATH`, or the versions are equal or `PATH`'s is newer. `harness doctor` names the binary on `PATH`, its version and whether it came from a release tag or a build.
+
+- **Two runs that differed only in a script's inner argv are no longer sealed as one check going both ways.** <!-- evidence inner-argv-458 -->
+  `harness prove -- sh scratch/red-then-green.sh` recorded the outer command, commit and clean tree, and
+  nothing of what the script ran inside it — so a run with `cargo test -q` (which suppresses the per-test
+  lines a by-name quote needs) and one without looked identical, and `harness upkeep` reported them as one
+  check that passed and failed on the same commit. A record now carries `argv`: the exact word list of
+  every command its shell line, make target, package script or script runs, read whether the script lives
+  inside the repository or outside it. `harness evidence show` prints them as `argv:` / `argv[n]:` lines
+  and `--json` exposes the field; `upkeep` compares it, so runs differing only there are distinguishable.
+  A plain command stores no `argv` key, and an older record reads as before. A by-name quote that is not
+  found in a passing run whose inner argv has `-q` / `--quiet` / `--silent` now says that flag can hide
+  the per-test lines — and still refuses the quote; the check is not loosened. (#458)
+
+## [0.2.20] - 2026-12-30
+- **Check feature settings with `harness doctor --features` (Refs #692).** <!-- cli feature doctor-features -->
+  The installed CLI reports effective project and engineer settings in JSON, without message bodies. The ordinary doctor still checks host wiring.
+- **Personal corrections and recovered checks become local candidates by default (Refs #692).** <!-- cli feature feedback-candidates-default -->
+  The next brief distinguishes unconfirmed candidates. A repeated correction can become a local memory without calling a remote backend. An explicit opt-out also applies to MCP.
+- **Project briefs suggest planning when a decision affects later work (Refs #692).** <!-- cli feature planning-guidance-default -->
+  The guidance is on by default. Independent review still depends on registering a plan. Disabling suggestions preserves existing reviews.
+- **Look back at allowed actions without enabling an audit in advance (Refs #692).** <!-- cli feature tool-audit-default -->
+  Initialized projects keep 30 days or 5 MB by default. Entries omit command arguments and output. Existing exclusions and authorization decisions stand.
+- **New session snapshots use verified gzip when it saves space (Refs #692).** <!-- cli feature snapshot-compression-default -->
+  The original host file and existing archives stay untouched. Set HARNESS_ARCHIVE_TRANSCRIPTS=0 to keep future snapshots plain.
+- **Local question memory starts on the next prompt in an initialized project (Refs #692).** <!-- cli feature local-question-default -->
+  Fresh installations and upgrades without a managed client use the same local default. A pause survives reinstall. An inbox configured to discard bodies also disables capture.
+- **Read exact local originals independently of inbox truncation (Refs #692).** <!-- cli feature private-question-originals -->
+  Private snapshots keep authors, revisions and original wording in a sealed archive scoped to one checkout. Reading raw text requires a human terminal. Personal archives stay local.
+- **Set a lifetime for originals or withdraw one source (Refs #692).** <!-- cli feature question-source-retention -->
+  A local retention window expires old sources during processing. Withdrawal also invalidates advice and prevents redelivery, even while capture is paused. The default keeps originals until withdrawal.
+- **Claude Code captures structured responses on install and refresh (Refs #692).** <!-- cli fix structured-answer-install -->
+  Both question tools share a single installed route. A stable tool use ID prevents retries from counting a selection or a typed answer twice.
+- **New sessions can suggest a check that recurs across decisions (Refs #692).** <!-- cli feature local-question-replay -->
+  A later decision must independently repeat a pattern from earlier decisions. A short, fixed reminder expires after 30 days without new questions. Replay calls no model.
+- **Recover pending originals after an interruption (Refs #692).** <!-- cli feature sealed-queue-recovery -->
+  Hooks coalesce local worker launches. A batch verifies the archive receipt before removing a queued copy and rotates past damaged records for later recovery.
+- **Managed delivery and verified publication inherit active grants (Refs #692).** <!-- cli feature managed-worker-defaults -->
+  Omitted worker switches default on. Explicit false values, host capture lists, role checks and independent publication gates still apply. An invalid managed client stops capture.
+- **Inspect the active policy and outstanding work without revealing originals (Refs #692).** <!-- cli feature effective-distill-status -->
+  The status command identifies local, managed and paused modes. It distinguishes a pending queue under an old client from work the current grant may deliver.
 - **`HARNESS_GOLDEN_JOBS` names the count outright, and the ceiling of 8 holds only for the other two sources (Refs #14).** <!-- cli fix golden-jobs-names-the-count -->
   A host's `HARNESS_RESOURCE_JOBS` budget and the machine's cores are each held to 8, because past that each
   extra worker buys less than the seat it copies costs; `HARNESS_GOLDEN_JOBS` is the number itself and nothing
@@ -82,15 +160,6 @@ All notable changes to this project are recorded here. The format follows
   because no case ran, and the reason says which counts mean something rather than leaving a reader to divide
   them out. Where the files cannot be read, nothing is claimed about any id. The scratch root is settled once
   for the whole run as well, the probe included, so neither a probe nor a sweep of `/tmp` sits on a per-world path.
-- **The frontend experiment now reruns paired arms in a seeded interleaved order with memory, disk and failure accounting (Refs #534).** `experiments/layerfs-frontend/paired.py` alternates the first arm of every pair across rounds, shuffles pairs per round from `--seed`, samples host pressure every 0.5 s and the round's process-tree RSS every 1.0 s (baseline to peak, shared pages double-counted), records per-tree logical and allocated sizes plus whole-filesystem free-space change with shared-host attribution marked unknown, and classifies each arm as import failure, timeout, artifact error or other. `paired_report.py` emits only allowlisted fields and proves both orders ran; a median appears only at five successful samples or more. A 2026-12-30 run (seed 5334, 2 rounds x 3 pairs, Mac and Linux, all 12 arm runs ok per host) is recorded in `mac-paired.json` and `linux-paired.json`; no speedup, percentile or saving is claimed.
-
-- **CONTRIBUTING no longer tells the tagger to fold entries into the dated section.** <!-- docs fix contributing-fold-guidance -->
-  #440 had added a rule to fold work that lands between the release commit and the tag into the dated
-  section, re-dating it at tag time and marking the heading with `<!-- refolded N -->`;
-  `nothing_was_added_to_the_newest_release_after_it_was_dated` rejects exactly that. Both languages now
-  say what the test holds: entries after the release commit stay under `[Unreleased]` for the next
-  version, the dated section is what the release commit carried, and changing the heading string does
-  not get past the check.
 
 ## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
 - **Keep Harness's own process name stable on macOS.** <!-- cli fix macos-self-process-name -->
@@ -3191,7 +3260,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.19...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.20...HEAD
+[0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17

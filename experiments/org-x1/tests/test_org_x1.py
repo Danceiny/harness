@@ -61,6 +61,18 @@ class ExportTest(unittest.TestCase):
         self.assertEqual(sorted(bundle["items"]), ["items/" + a for a in assets])
         self.assertTrue(self.out.is_file())
 
+    def test_question_archive_is_excluded_as_one_opaque_directory(self):
+        archive = self.home / "engineers/mira/distillation"
+        for name in ("keys/private-scope.json", "local/private-scope/records/private-message.box"):
+            path = archive / name
+            path.parent.mkdir(parents=True)
+            path.write_text("private-material", encoding="utf-8")
+        bundle = orgpack.export_bundle(self.home, self.out)
+        paths = [row["path"] for row in bundle["manifest"]["excluded"]]
+        self.assertEqual(paths.count("engineers/mira/distillation/"), 1)
+        for secret in ("private-scope", "private-message", "private-material"):
+            self.assertNotIn(secret, self.out.read_text(encoding="utf-8"))
+
     def test_every_included_item_carries_a_matching_sha256(self):
         bundle = orgpack.export_bundle(self.home, self.out)
         for row in bundle["manifest"]["included"]:

@@ -115,6 +115,13 @@ when a compact list takes less space than a warning. Otherwise, on overflow, it 
 the first ID, reports how many more are pending and directs the
 reader to `harness auth list`. Check those requests before acting. Reading a brief grants no permission.
 
+When the `harness` on `PATH` is older than the checkout the session works in, the brief adds one line naming
+both versions and the headlines of what the checkout's `CHANGELOG.md` says was merged since: the behaviour
+the binary it runs may not have. The check reads `rust/Cargo.toml` and the binary on `PATH` offline and
+says nothing when there is no harness checkout, no `harness` on `PATH`, or the versions are equal or the
+one on `PATH` is newer. `harness doctor` names the binary on `PATH`, its version and whether it came from
+a release tag or a build of a checkout.
+
 The frozen RSI-008 check still vetoes a brief missing any pending ID, contract weakening, blocked task's
 reason or need, goal, open item or next step. A pointer to omitted IDs still fails that check.
 
@@ -587,7 +594,14 @@ harness evidence show E-20260301-9d8892
 
 Each record holds the command, working directory, exit code, duration, the full output, the commit and
 branch, and any files named with `--artifact` or matched by the project's `[evidence] artifacts`
-declaration and written during the run. Records are kept for at least 100 days — the floor cannot be
+declaration and written during the run. It also holds the **inner argv** of any script, make target or
+package script the command ran (`meta.json`'s `argv`; `harness evidence show` prints it as `argv:` lines):
+the exact words each inner command ran with, the script read whether it lives inside the repository or
+outside it. Two runs of the same script on the same commit can differ only in that argv — `cargo test -q`
+against `cargo test`, say, where the quiet flag suppresses the per-test lines a by-name quote needs —
+and `argv` is the field that tells them apart; `harness upkeep` compares it too, so two such runs are not
+read as one check going both ways. A record with nothing inside (a plain command) stores no `argv` key,
+and an older record reads without it. Records are kept for at least 100 days — the floor cannot be
 configured away; a smaller number, including one written as 90, is raised to 100 and the file says so —
 and `harness gc` removes older ones. Session transcripts are kept alongside when the agent tool hands them over.
 The sessions from before harness come in with one command (→ [past sessions](sessions.md)).
@@ -882,10 +896,12 @@ harness memory search deploy
 ```
 
 The most relevant memories appear in the session brief. With [OpenViking](integrations.md#openviking--bridge)
-configured, recall is semantic and new facts are sent there too.
+configured, new facts are sent there too, and the brief asks the server once at session start (up to 500 ms, at
+most `recall_limit` hits) and shows them as one `Recall:` line after the local `Remember:` line, skipping what the
+local line already shows. `recall_in_brief = false` sends nothing.
 
-**Written down by itself.** Switched off until the human runs `harness memory auto on` in their own terminal. Then
-harness writes a **candidate** when a message is triaged as personal feedback (its `--note` if there is one, else the
+**Written down by itself.** Enabled by default. Use `harness memory auto off` in your own terminal to pause. Repeated corrections are saved locally without calling a remote backend. Candidate text is stored in `candidates.jsonl` separately from the encrypted question archive.
+Harness writes a **candidate** when a message is triaged as personal feedback (its `--note` if there is one, else the
 message), and when a check of the task or the project fails and later passes. No model is asked.
 
 ```sh

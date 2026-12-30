@@ -1,6 +1,6 @@
 import { demo } from './demo.ts'
 import { revision } from './version.ts'
-const digest = 'e0589fe3858e033802855cc5ff46ca632e3a8c985a354b1391154aac509748d6'
+const digest = '0609213accbac364c776a86215559f98cb12d8454cb4d35dc0f018af0de3f292'
 const path = 'export PATH="$HOME/.local/bin:$PATH"'
 const init = 'if [ ! -f .harness/project.toml ]; then harness init; fi; printf "\\nProject ready. Run harness task new to start, or Resume work to continue.\\n"'
 
@@ -29,7 +29,7 @@ function install(source: boolean) {
 const replay = demo.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll("'", "'\\''")
 // Keep this source pin immutable. The private CLI takes precedence over the
 // global one, so its package version must match the plugin even on an upgrade.
-const workbenchRevision = 'd5ce50cd8002a9c503d2536eb3365adc367b927d'
+const workbenchRevision = 'd8a7ed77f883454c2443371f658412a1aeec4795'
 export const commands = {
   workbench: shell([
     'cd "$HOME"',

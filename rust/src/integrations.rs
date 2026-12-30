@@ -1779,6 +1779,10 @@ impl Action {
 // --- the tools -----------------------------------------------------------------------------
 
 pub const CLAUDE_TOOLS: &str = "Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*";
+// Structured answers arrive only after a successful question. Do not run the
+// authorization or failure hooks when a host merely asks the user a question.
+const CLAUDE_POST_TOOLS: &str =
+    "Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*|AskUserQuestion|AskQuestion";
 
 pub const CLAUDE_EVENTS: [EventSpec; 8] = [
     EventSpec {
@@ -1802,7 +1806,7 @@ pub const CLAUDE_EVENTS: [EventSpec; 8] = [
     EventSpec {
         native: "PostToolUse",
         event: "post-tool",
-        matcher: Some(CLAUDE_TOOLS),
+        matcher: Some(CLAUDE_POST_TOOLS),
         timeout_s: 10,
     },
     // A failed tool call: its command digest goes to the journal, and a repeated failure of one
@@ -3066,31 +3070,50 @@ pub fn facts(name: &str) -> Vec<String> {
                 .into_iter()
                 .collect()
         }
-        "openviking" => {
-            let configured = config::load_engineer()
-                .map(|engineer| engineer.memory.openviking.url.clone())
-                .unwrap_or_default();
-            if configured.is_empty() {
-                vec![
-                    "not configured: set [memory.openviking] url in engineer.toml, or configure the `ov` CLI"
-                        .to_string(),
-                ]
-            } else {
-                let mut lines = vec![format!("configured: {configured}")];
-                if crate::openviking::healthy(2.0) {
-                    lines.push("reachable: /health ok".to_string());
-                } else {
-                    lines.push(
-                        "reachable: no — stand-in tests pass; live probe via rust/tests/openviking_live.sh"
-                            .to_string(),
-                    );
+        "openviking" => match crate::openviking::settings() {
+            Err(error) => vec![format!(
+                "not configured: {}",
+                util::one_line(&error.message, 160)
+            )],
+            Ok(None) => vec![
+                "not configured: set [memory.openviking] url in engineer.toml, or configure the `ov` CLI"
+                    .to_string(),
+            ],
+            Ok(Some(conf)) => {
+                let mut lines = vec![format!(
+                    "configured: {} ({}, from {})",
+                    conf.url,
+                    if conf.key.is_empty() {
+                        "no key"
+                    } else {
+                        "key set"
+                    },
+                    conf.source
+                )];
+                // The probe is a round trip: a fact is written, looked for and taken back. A server
+                // that is up but keeps nothing fails here, which /health alone cannot tell.
+                match crate::openviking::round_trip(2.0) {
+                    Ok(probe) => lines.push(format!(
+                        "round trip: ok — wrote {} and found it again (session {})",
+                        probe.marker, probe.session_id
+                    )),
+                    Err(error) => {
+                        let why = util::one_line(&error.message, 160);
+                        if crate::openviking::healthy(2.0) {
+                            lines.push(format!(
+                                "round trip: no — the server is up but the fact did not come back: {why}"
+                            ));
+                        } else {
+                            lines.push(format!("round trip: no — the server did not answer: {why}"));
+                        }
+                    }
                 }
-                if configured.starts_with("https://") {
+                if conf.url.starts_with("https://") {
                     lines.push("transport: https via curl".to_string());
                 }
                 lines
             }
-        }
+        },
         _ => Vec::new(),
     }
 }
@@ -4235,6 +4258,56 @@ mod tests {
         assert_eq!(updated, codex);
         let claude = util::read_json(&world.settings).unwrap().unwrap();
         assert_eq!(claude["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 10);
+    }
+
+    #[test]
+    fn structured_answers_are_wired_once_on_install_and_refresh() {
+        let mut world = World::new("integ-structured");
+        assert_eq!(world.integrate(&["claude"]), 0);
+        let fresh = util::read_json(&world.settings).unwrap().unwrap();
+        let plugin: Value = serde_json::from_str(include_str!("../../hooks/hooks.json")).unwrap();
+        for hooks in [&fresh["hooks"], &plugin["hooks"]] {
+            assert_eq!(hooks["PreToolUse"][0]["matcher"], CLAUDE_TOOLS);
+            assert_eq!(hooks["PostToolUseFailure"][0]["matcher"], CLAUDE_TOOLS);
+            assert_eq!(hooks["PostToolUse"].as_array().unwrap().len(), 1);
+            assert_eq!(
+                hooks["PostToolUse"][0]["matcher"],
+                format!("{CLAUDE_TOOLS}|AskUserQuestion|AskQuestion")
+            );
+        }
+
+        // Older installs could add the two questions separately to this file.
+        // Preserve another command even when it shares that matcher with ours.
+        let addon: Value = serde_json::from_str(include_str!(
+            "../../docs/question-distillation/claude-structured.json"
+        ))
+        .unwrap();
+        for had_addon in [false, true] {
+            let mut old = fresh.clone();
+            let post = &mut old["hooks"]["PostToolUse"];
+            post[0]["matcher"] = json!(CLAUDE_TOOLS);
+            let mut other = orca_hook();
+            other["matcher"] = json!("AskUserQuestion|AskQuestion");
+            let mut group = other.clone();
+            if had_addon {
+                group["hooks"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(addon["hooks"]["PostToolUse"][0]["hooks"][0].clone());
+            }
+            post.as_array_mut().unwrap().push(group);
+            fs::write(&world.settings, dump_json(&old, &Indent::Spaces(2))).unwrap();
+
+            assert!(refresh(&mut |_| {}).is_empty());
+            let updated = util::read_json(&world.settings).unwrap().unwrap();
+            assert_eq!(
+                updated["hooks"]["PostToolUse"],
+                json!([other, fresh["hooks"]["PostToolUse"][0]])
+            );
+            let before = world.bytes(&world.settings);
+            assert!(refresh(&mut |_| {}).is_empty());
+            assert_eq!(before, world.bytes(&world.settings));
+        }
     }
 
     #[test]
@@ -6310,5 +6383,83 @@ mod tests {
         }
         assert!(ADAPTER_HOOK_TIMEOUT_S >= hook_timeout("claude", "pre-tool"));
         assert!(ADAPTER_HOOK_TIMEOUT_S < hook_timeout("claude", "stop"));
+    }
+
+    // --- the OpenViking check is a round trip (M12, #260) ---------------------------------------
+
+    /// `facts("openviking")` against `server`, with a scratch home that never reads the real
+    /// `~/.openviking/ovcli.conf`.
+    fn openviking_facts(world: &World, url: &str) -> Vec<String> {
+        let file = paths::engineer_config();
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        util::atomic_write(
+            &file,
+            &format!("[memory.openviking]\nurl = \"{url}\"\n"),
+            0o600,
+        )
+        .unwrap();
+        config::forget();
+        facts("openviking")
+    }
+
+    #[test]
+    fn the_openviking_check_reports_a_round_trip_that_wrote_and_found_its_fact() {
+        let world = World::new("integ-ov-roundtrip");
+        let mut server = crate::openviking::stand_in::Server::storing();
+        let lines = openviking_facts(&world, &server.url);
+        let joined = lines.join("\n");
+        assert!(joined.contains("round trip: ok"), "{joined}");
+        assert!(joined.contains("harness-probe-"), "{joined}");
+        assert!(
+            server
+                .paths()
+                .iter()
+                .any(|path| path == "/api/v1/search/find"),
+            "{:?}",
+            server.paths()
+        );
+        server.close();
+    }
+
+    #[test]
+    fn the_openviking_check_fails_against_a_healthy_server_that_stores_nothing() {
+        let world = World::new("integ-ov-lost");
+        let mut server = crate::openviking::stand_in::Server::start();
+        let lines = openviking_facts(&world, &server.url);
+        let joined = lines.join("\n");
+        assert!(joined.contains("round trip: no"), "{joined}");
+        assert!(
+            joined.contains("the server is up but the fact did not come back"),
+            "{joined}"
+        );
+        server.close();
+    }
+
+    #[test]
+    fn the_openviking_check_fails_when_the_server_does_not_answer() {
+        let world = World::new("integ-ov-down");
+        let mut server = crate::openviking::stand_in::Server::start();
+        let url = server.url.clone();
+        server.close();
+        let lines = openviking_facts(&world, &url);
+        let joined = lines.join("\n");
+        assert!(joined.contains("round trip: no"), "{joined}");
+        assert!(joined.contains("the server did not answer"), "{joined}");
+    }
+
+    #[test]
+    fn without_a_server_the_openviking_check_says_what_to_set() {
+        let world = World::new("integ-ov-none");
+        let file = paths::engineer_config();
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        util::atomic_write(&file, "[memory.openviking]\nurl = \"\"\n", 0o600).unwrap();
+        config::forget();
+        let lines = facts("openviking");
+        assert!(
+            lines
+                .iter()
+                .any(|line| line.contains("not configured: set [memory.openviking] url")),
+            "{lines:?}"
+        );
     }
 }

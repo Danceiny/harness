@@ -3,9 +3,12 @@
 mod archive;
 mod capture;
 mod evaluation;
+mod insights;
 mod learning;
+mod local;
 mod store;
 pub(crate) use capture::capture;
+pub(crate) use local::{advice, status};
 
 use crate::{commands, paths::Project, util};
 use archive::{Archive, Event, Receipt};
@@ -637,7 +640,7 @@ impl State {
 // path, including a fresh replay against the current roots and baseline.
 fn tick(project: &Project, p: &Profile) -> Res<Value> {
     let mut report = capture::drain(project, p)?;
-    if p.client.auto_publish {
+    if p.client.auto_publish && p.allowed("publish") {
         let count = p.transaction(project, |state, grant, access, now| {
             grant.require("publish")?;
             let jobs: Vec<_> = state
@@ -660,9 +663,24 @@ fn tick(project: &Project, p: &Profile) -> Res<Value> {
     Ok(report)
 }
 
-pub(crate) fn command(project: &Project, worker: bool) -> util::Result<i32> {
-    let profile = Profile::open(project).map_err(util::HarnessError::new)?;
-    let answer = if worker {
+pub(crate) fn command(project: &Project, args: &crate::cli::Args) -> util::Result<i32> {
+    let controls = ["on", "off", "tick", "status"]
+        .iter()
+        .filter(|a| args.flag(a))
+        .count()
+        + usize::from(!args.opt("keep_days").is_empty());
+    if controls > 1 {
+        crate::bail!("choose one distill operation");
+    }
+    if args.flag("on") || !args.opt("keep_days").is_empty() {
+        commands::human("Resuming question capture or changing retention")?;
+    }
+    if let Some(output) = local::control(project, args).map_err(util::HarnessError::new)? {
+        commands::say(&output.to_string());
+        return Ok(0);
+    }
+    let answer = if args.flag("tick") {
+        let profile = Profile::open(project).map_err(util::HarnessError::new)?;
         tick(project, &profile)
     } else {
         let mut bytes = Vec::new();
@@ -672,9 +690,17 @@ pub(crate) fn command(project: &Project, worker: bool) -> util::Result<i32> {
         }
         let request = serde_json::from_slice(&bytes)
             .map_err(|_| util::HarnessError::new("invalid distillation request"))?;
-        profile.transaction(project, |state, grant, access, now| {
-            state.run(request, &profile.client, grant, access, now)
-        })
+        if local::managed() {
+            let profile = Profile::open(project).map_err(util::HarnessError::new)?;
+            profile.transaction(project, |state, grant, access, now| {
+                state.run(request, &profile.client, grant, access, now)
+            })
+        } else {
+            if matches!(request, Request::Snapshot { .. } | Request::Withdraw { .. }) {
+                commands::human("Reading or withdrawing local originals")?;
+            }
+            local::request(project, request)
+        }
     }
     .map_err(util::HarnessError::new)?;
     commands::say(&answer.to_string());

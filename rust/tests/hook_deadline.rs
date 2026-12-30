@@ -255,7 +255,7 @@ fn out_of_time_spent(errors: &[String]) -> Option<(f64, f64)> {
 }
 
 /// The hook answered on its own clock, inside the tool's budget, and its record says so.
-fn assert_answered_inside_budget(world: &World, budget: u64, run: &Run) {
+fn assert_answered_inside_budget(world: &World, budget: u64) {
     let errors = world.errors();
     let (used, host) = out_of_time_spent(&errors)
         .unwrap_or_else(|| panic!("no record that the hook ran out of time: {errors:?}"));
@@ -291,7 +291,7 @@ fn a_gate_that_runs_out_of_time_refuses_before_the_tool_gives_up() {
         run.stderr
     );
     assert!(run.stdout.is_empty(), "stdout: {}", run.stdout);
-    assert_answered_inside_budget(&world, BUDGET, &run);
+    assert_answered_inside_budget(&world, BUDGET);
 }
 
 #[test]
@@ -315,7 +315,7 @@ fn an_event_that_gates_nothing_passes_and_says_what_it_did_not_record() {
         "stdout: {}",
         run.stdout
     );
-    assert_answered_inside_budget(&world, BUDGET, &run);
+    assert_answered_inside_budget(&world, BUDGET);
 }
 
 #[test]
@@ -336,7 +336,7 @@ fn a_hook_that_cannot_be_stopped_is_answered_for() {
         "stderr: {}",
         run.stderr
     );
-    assert_answered_inside_budget(&world, BUDGET, &run);
+    assert_answered_inside_budget(&world, BUDGET);
 }
 
 #[test]

@@ -136,9 +136,10 @@ mode = "default"             # "default" (recorded layout) | "trimmed" (must-hav
 
 # --- memory ------------------------------------------------------------------------------------
 [memory]
+auto = true                  # propose memories and lessons locally
 backend = "auto"             # "auto" | "files" | "openviking" (| "mem0" reserved, experimental)
-recall_in_brief = true
-recall_limit = 3
+recall_in_brief = true        # false: the session brief sends no search
+recall_limit = 3              # hits shown in the brief's Recall: line (0: none)
 
 [memory.openviking]
 url = ""                     # empty: use what the `ov` CLI is configured for; http:// or https://
@@ -288,7 +289,10 @@ checks = "30m"               # for the checks marked `further`; never more than 
 for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
 commands = "one"             # or any: every command of the task
 
-# Write down what ran without a question (`harness auth audit`). Off by default; switching it off again asks the human.
+[planning]
+enabled = true               # suggest planning when useful. Existing review requirements remain in force
+
+# Record summaries of allowed actions by default. Recording less needs the human.
 [audit]
 on = true
 days = 30

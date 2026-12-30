@@ -42,7 +42,7 @@
       "transferable": true
     },
     "counts": {
-      "excluded": 53,
+      "excluded": 54,
       "excluded_by_class": {
         "approval-record": 1,
         "authorizations": 5,
@@ -51,7 +51,7 @@
         "not-approved": 1,
         "old-pass-verdicts": 11,
         "outside-assets": 4,
-        "raw-logs": 11,
+        "raw-logs": 12,
         "runtime": 16
       },
       "included": 4
@@ -187,6 +187,11 @@
         "class": "outside-assets",
         "path": "engineers/mira/projects.json",
         "reason": "not an org-pack acceptance asset (documentation, runtime store or machine state); never exported"
+      },
+      {
+        "class": "raw-logs",
+        "path": "engineers/mira/distillation/",
+        "reason": "private question archives, delivery queues and keys stay local"
       },
       {
         "class": "raw-logs",
@@ -332,7 +337,7 @@
       "not-approved": 1,
       "old-pass-verdicts": 11,
       "outside-assets": 4,
-      "raw-logs": 11,
+      "raw-logs": 12,
       "runtime": 16
     },
     "id": "starling-release-second-review",

@@ -98,6 +98,10 @@ fn publish(to: &Path, stored: &[u8], original: &[u8], gzip: bool) -> Result<()> 
     File::open(parent)?.sync_all()?;
     Ok(())
 }
+pub(crate) fn enabled() -> bool {
+    std::env::var_os("HARNESS_ARCHIVE_TRANSCRIPTS").is_none_or(|v| v == "1")
+}
+
 pub(crate) fn save_new(source: &Path, target: &Path) -> Result<Option<PathBuf>> {
     let gz = target.with_extension("jsonl.gz");
     if !regular(source)
@@ -386,12 +390,14 @@ mod tests {
         fs::hard_link(&source, dir.join("linked.jsonl")).unwrap();
         symlink(&source, dir.join("symlink.jsonl")).unwrap();
         fs::write(root.join("index.jsonl"), &original).unwrap();
+        home.set_more("HARNESS_ARCHIVE_TRANSCRIPTS", "0");
         let live = crate::evidence::keep_file(&project, &source, "live.jsonl").unwrap().unwrap();
+        assert!(live.ends_with("live.jsonl"));
         let rows = migrate(&project, true, false).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["action"], "skip");
         assert!(regular(Path::new(&live)));
-        home.set_more("HARNESS_ARCHIVE_TRANSCRIPTS", "1");
+        std::env::remove_var("HARNESS_ARCHIVE_TRANSCRIPTS");
         let kept = crate::evidence::keep_file(&project, &source, "compressed.jsonl").unwrap().unwrap();
         assert!(kept.ends_with(".jsonl.gz"));
         fs::write(&source, b"later").unwrap();

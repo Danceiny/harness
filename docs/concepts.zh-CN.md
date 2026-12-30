@@ -97,6 +97,11 @@ harness）、消息原文、命令、日志和绝对路径。常见敏感值（�
 RSI-008 的冻结检查依然会否决缺失待审批编号、契约弱化、任务阻塞原因或所需条件、目标、未完成项或下一步的简报。
 即使简报给出了查询方式，只要遗漏编号就仍然无法通过。
 
+当 `PATH` 上的 `harness` 比会话所在的 checkout 旧时，简报会多出一行：两个版本号，以及该 checkout 的
+`CHANGELOG.md` 说此后合入了哪些内容（标题），也就是它运行的二进制可能还没有的行为。这项比较离线读取
+`rust/Cargo.toml` 和 `PATH` 上的二进制；没有 harness checkout、`PATH` 上没有 `harness`、两者版本相同或
+`PATH` 上的更新时都不出声。`harness doctor` 写明 `PATH` 上的二进制、它的版本，以及它来自发布 tag 还是某次构建。
+
 ## 项目
 
 仓库通过 `harness init` 加入，它会写入 `.harness/project.toml`——项目契约：
@@ -309,7 +314,7 @@ harness evidence list
 harness evidence show E-20260301-9d8892
 ```
 
-每条记录保存命令、工作目录、退出码、耗时、完整输出、提交和分支，以及用 `--artifact` 指名的文件，还有项目 `[evidence] artifacts` 声明匹配、且在本次运行期间写入的文件。记录至少保留 100 天——这个下限无法通过配置取消；写得更小的数（包括写成 90 的）会被提高到 100，并说明已提高——`harness gc` 移除更旧的记录。Agent 工具交出会话记录时也会一并保存。装 harness 之前的会话，用一条命令收进来（→ [过去的会话](sessions.zh-CN.md)）。
+每条记录保存命令、工作目录、退出码、耗时、完整输出、提交和分支，以及用 `--artifact` 指名的文件，还有项目 `[evidence] artifacts` 声明匹配、且在本次运行期间写入的文件。记录还保存该命令所运行脚本、make 目标或 package 脚本的**内层 argv**（`meta.json` 的 `argv`，`harness evidence show` 以 `argv:` 行打印）：每条内层命令实际运行的完整词列表，脚本不论在仓库内还是仓库外，都会读出来。同一脚本、同一提交上的两次运行可以只在 argv 上不同——比如 `cargo test -q` 与 `cargo test`，静默标志会压掉按名称引用所需的逐测试行——`argv` 就是区分它们的那一字段；`harness upkeep` 也比较它，所以这种两次运行不会被读成同一次检查时红时绿。没有内层命令的记录（普通单条命令）不写 `argv` 键，更早的记录没有它也照常可读。记录至少保留 100 天——这个下限无法通过配置取消；写得更小的数（包括写成 90 的）会被提高到 100，并说明已提高——`harness gc` 移除更旧的记录。Agent 工具交出会话记录时也会一并保存。装 harness 之前的会话，用一条命令收进来（→ [过去的会话](sessions.zh-CN.md)）。
 
 完成标准和关闭记录通过 ID 引用证据，所以「它通过了」永远可以被打开查看。
 
@@ -500,9 +505,9 @@ harness memory add --type feedback --from M-9 "Use concise replies"
 harness memory search deploy
 ```
 
-最相关的记忆会出现在会话简报中。配置了 [OpenViking](integrations.zh-CN.md#openviking--bridge) 时，召回是语义化的，新事实也会发往那里。
+最相关的记忆会出现在会话简报中。配置了 [OpenViking](integrations.zh-CN.md#openviking--bridge) 时，新事实也会发往那里；会话开始时简报还会问服务器一次（最多 500 毫秒、最多 `recall_limit` 条），把命中作为一条 `Recall:` 行放在本地 `Remember:` 行之后，本地行已经显示过的跳过。`recall_in_brief = false` 时不发请求。
 
-**自动记下。** 默认关闭，要人类在自己的终端运行 `harness memory auto on`。开启后，当一条消息被归类为个人反馈（有
+**自动记下。** 默认开启。本人可在自己的终端运行 `harness memory auto off` 暂停。候选以明文保存在 `candidates.jsonl`，与加密提问档案分开。重复自动确认时仅写入本地。当一条消息被归类为个人反馈（有
 `--note` 就记它，否则记消息本身），或者任务、项目的某个检查先失败后通过时，harness 写下一条**候选**。不调用任何模型。
 
 ```sh

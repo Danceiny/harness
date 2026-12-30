@@ -489,6 +489,9 @@ say ""
 say 'In your repository, run `harness init` and then `harness brief`.'
 if [ "$INTEGRATE" -eq 1 ]; then
   say 'Restart your agent app and open a fresh session in that repository.'
+  say 'New prompts and replies in initialized projects feed private local question memory by default.'
+  say 'Local feedback candidates, planning hints, tool audit and snapshot compression also default on.'
+  say 'Check active settings in a project with `harness doctor --features`. Pause question capture with `harness distill --off`.'
   say 'Try: "Use Harness to find one missing test. Show me the task ID and what will prove the fix before editing."'
   say 'Next, open another session in the same checkout. Ask what task is open and how to prove it done.'
   say 'Check: run `harness brief` again. You should see the same task ID and Definition of Done.'

@@ -8,13 +8,19 @@
 
 **How you know** — the checks you ran and what they showed.
 
-<!-- Keep this section for material measurements. Otherwise remove it.
+<!-- Keep the applicable tables in this order. Remove the section if neither applies.
+Describe one action per scenario. Put regression checks under How you know.
+Keep Reproduce, Evidence and Limits only with the metric table.
 One row a metric, so the two number columns can be read against each other.
 Use the same workload and unit. Without a comparable baseline, report only the observation.
 Keep numbers here even if logs are in chat or temporary files. Link this PR from the handoff and release notes.
 Check the section with `harness report lint --pr body.md`. -->
 
 ## Before / After
+
+| Scenario | Before | After |
+| --- | --- | --- |
+| <user action> | <previous behavior> | <current behavior> |
 
 | Metric | Unit | Before | After |
 | --- | --- | ---: | ---: |

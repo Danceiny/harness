@@ -218,6 +218,8 @@ fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
     let lint = ["report", "lint", "--pr", "body.md"];
     // The template that `harness report --pr` prints, filled in, passes the lint.
     let filled = section
+        .replace("| <user action> | <previous behavior> | <current behavior> |",
+                 "| Cite a merged PR | Stop blocks | Stop allows |")
         .replace(
             "| <what was measured> | <unit of both values> | <value, or unavailable with a reason> | <measured value> |",
             "| median runtime | ms | 40 | 25 |",
@@ -234,6 +236,9 @@ fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
             "- Limits: <scope, variability and what was not tested>",
             "- Limits: warm cache only",
         );
+    let (behavior, _) = filled.split_once("| Metric |").unwrap();
+    place.write("body.md", behavior);
+    place.ok(&lint);
     place.write("body.md", &filled);
     assert!(place.ok(&lint).contains("Review comparability"), "{filled}");
 

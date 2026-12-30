@@ -168,6 +168,12 @@ and the platform; it does not judge the numbers. Put the input size in the comma
 spread. A figure measured elsewhere, in production for example, goes under `## Measurements`: before, after, the source,
 the input size and the machine. A gain claimed only in the chat is not noticed.
 
+Describe behavior in a Scenario / Before / After table, one action per row. Put regression checks under How you know. If reporting measurements too, put the metric table second in the same section. Only measurements need Reproduce, Evidence and Limits.
+
+| Scenario | Before | After |
+| --- | --- | --- |
+| Cite a previously merged PR in an answer | Stop treats the citation as a new delivery claim and blocks the answer | Stop recognizes the historical reference and allows the answer |
+
 For a material measurement, put the result in the pull request body under `## Before / After`.
 Print the section with `harness report --pr` and check the filled draft with `harness report lint --pr body.md`.
 The numbers go in a table, one metric a row, so that the two number columns are read against each other:

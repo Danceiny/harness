@@ -78,6 +78,7 @@ Ship features usable by default on fresh installs and upgrades. Exercise the ins
 - [Open an issue](docs/issues.md) first for anything that changes behaviour people rely on.
 - One change per pull request, with the reason in the description: what was wrong, what is true now, how you
   know.
+- Describe behavior in a Scenario / Before / After table, one action per row. Put regression checks under How you know. If reporting measurements too, put the metric table second in the same section. Only measurements need Reproduce, Evidence and Limits.
 - Keep material measurements under `## Before / After` in the pull request body: a table, one metric a row.
   Follow the [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and
   release notes. Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.

@@ -2,6 +2,9 @@
 
 #[cfg(test)]
 mod testutil;
+mod file_check;
+mod reader_trial;
+mod table_check;
 
 pub mod adapter_wire;
 pub mod archive;

@@ -35,7 +35,8 @@ def digest(path):
 
 
 def install(path):
-    run('npm', 'ci', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', cwd=path)
+    from prepare import INSTALL
+    run(*INSTALL, cwd=path)
 
 
 def git(path, *args):

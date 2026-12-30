@@ -164,7 +164,7 @@ pub struct Task {
     /// they were.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub layer: String,
-    /// The agent session that claimed this task (`HARNESS_SESSION` / hook `session_id`), when one
+    /// The agent session that claimed this task (`HARNESS_SESSION` or Codex thread ID), when one
     /// did. Empty when unclaimed (for example, created in a human terminal outside any agent
     /// session). Kept out of the record when empty so existing records stay unchanged.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -1615,6 +1615,24 @@ pub fn current_session() -> String {
     }
 }
 
+/// Task attribution only. Codex gives each child its own thread, while CODEX_SESSION_ID
+/// is shared with the parent. Never use a per-command ID or extend this fallback to grants.
+pub(crate) fn task_session() -> String {
+    let explicit = current_session();
+    if !explicit.is_empty() {
+        return explicit;
+    }
+    let thread = std::env::var("CODEX_THREAD_ID").unwrap_or_default();
+    let thread = thread.trim();
+    if thread.len() == 36 && thread.bytes().enumerate().all(|(i, b)| {
+        if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() }
+    }) && thread != "00000000-0000-0000-0000-000000000000" {
+        thread.to_ascii_lowercase()
+    } else {
+        String::new()
+    }
+}
+
 /// The old single `tasks/focus`, trusted only for the checkout the task it names belongs to, or
 /// for the main checkout when the record cannot be attributed. A linked worktree never inherits it.
 fn legacy_focus_for(root: &Path) -> String {
@@ -3040,7 +3058,7 @@ fn spawn_lineage(
         from_session: None,
         layer: parent.layer.clone(),
         session: if take_focus {
-            current_session()
+            task_session()
         } else {
             String::new()
         },
@@ -3457,7 +3475,7 @@ fn create_inner(
         from_session: None,
         layer: String::new(),
         session: if take_focus {
-            current_session()
+            task_session()
         } else {
             String::new()
         },
@@ -4841,8 +4859,9 @@ pub(crate) fn focus_claimed_in(root: &Path, task: &mut Task, reopen: &str) -> Re
         }
     }
     set_focus_in(root, &task.id)?;
-    let session = current_session();
-    let session_changed = moved || rebound || task.session != session;
+    let session = task_session();
+    // An unidentified shell refocusing the same task cannot erase its author.
+    let session_changed = moved || rebound || (!session.is_empty() && task.session != session);
     if session_changed {
         task.session = session;
     }

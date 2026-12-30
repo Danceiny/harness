@@ -10,10 +10,31 @@ harness does not let the agent stop until the check passes, holds what cannot be
 
 *The agent is scripted. harness's answers are real, shortened to fit ([how it was made](scripts/demo/record.py)). The phone app is a preview.*
 
-- **"Done" is checked, not claimed.** You say what done means; a command proves it. While it fails, the agent is sent back to work.
-- **What cannot be undone waits for you.** A force-push to main or a dropped production table is held until you approve or deny. Everyday edits and tests run without asking.
-- **The next session knows where to start.** What is open, what was tried and what proved it are kept in plain files, not in a chat.
-- **Change tools, keep what it learned.** What you had it remember and the mistakes it noted are yours, not the tool's: on the same machine, Claude Code and Codex start a session with the same ones. Switched on, it also notes your corrections by itself; two machines of yours, once [paired](docs/concepts.md#your-own-machines), stay the same over the local network while `harness peer serve` runs.
+## Core ideas
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="docs/concepts.md#definition-of-done"><img src="docs/assets/core-check.svg" width="100%" alt="A failing check passes after a fix"><br>
+      <b>01 · Test the outcome</b></a><br>
+      Two taps should charge once. If the test finds a second charge, the agent has to keep working.
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/authorization.md"><img src="docs/assets/core-approval.svg" width="100%" alt="A command pauses and the user denies it"><br>
+      <b>02 · Keep control</b></a><br>
+      The agent can edit code and run tests on its own. Dropping a production table waits for your approval.
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/concepts.md#handoff"><img src="docs/assets/core-handoff.svg" width="100%" alt="A file connects two sessions"><br>
+      <b>03 · Resume the task</b></a><br>
+      The next session reads the handoff file to see which tests ran, what passed, and what still needs work.
+    </td>
+  </tr>
+</table>
+
+Claude Code and Codex share [memories and lessons](docs/concepts.md#memory-and-lessons) on the same machine. To sync over your local network, [pair your machines](docs/concepts.md#your-own-machines) and run `harness peer serve`.
+
+## Quick start
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh

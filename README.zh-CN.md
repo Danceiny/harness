@@ -10,10 +10,31 @@
 
 *Agent 的言行是脚本。harness 的回答是真实输出，为了放得下做了删减（[制作过程](scripts/demo/record.py)）。手机 app 是预览版。*
 
-- **“做完了”要查过才算。** 你说清楚怎样算做完，由一条命令来证明。没通过，Agent 就得回去接着干。
-- **不能撤销的事等你决定。** 强制推送 main、删除生产库的表，都会先拦下，等你批准或拒绝。日常的改代码、跑测试直接执行，不来打扰你。
-- **下一场会话知道从哪接着做。** 还剩什么、试过什么、拿什么证明，都存在普通文件里，不在聊天记录里。
-- **换工具，记忆不丢。** 让它记住的事、它记下的错误属于你，不属于某个工具：同一台机器上，Claude Code 和 Codex 开工时拿到的是同一份。开启后它还会自己记下你的纠正；你的两台机器[配对](docs/concepts.zh-CN.md#你自己的几台机器)后，运行 `harness peer serve` 期间在局域网内保持一致。
+## 核心理念
+
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <a href="docs/concepts.zh-CN.md#完成标准"><img src="docs/assets/core-check.svg" width="100%" alt="同一项检查从失败到通过"><br>
+      <b>01 · 用检查验收</b></a><br>
+      连点两次付款，只能扣一笔。测试发现重复扣款，Agent 就得继续修。
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/authorization.zh-CN.md"><img src="docs/assets/core-approval.svg" width="100%" alt="命令暂停，用户拒绝执行"><br>
+      <b>02 · 由你决定放行</b></a><br>
+      Agent 可以直接改代码、跑测试。要删生产库的表，得先等你批准。
+    </td>
+    <td width="33%" valign="top">
+      <a href="docs/concepts.zh-CN.md#交接"><img src="docs/assets/core-handoff.svg" width="100%" alt="两次会话通过文件交接"><br>
+      <b>03 · 换会话接着做</b></a><br>
+      下一场会话能从交接文件里看到哪些测试跑过、结果如何、还差什么。
+    </td>
+  </tr>
+</table>
+
+同一台机器上的 Claude Code 和 Codex 共享[记忆与教训](docs/concepts.zh-CN.md#记忆与教训)。两台设备[配对](docs/concepts.zh-CN.md#你自己的几台机器)后，可运行 `harness peer serve` 在局域网内同步。
+
+## 快速开始
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Danceiny/harness/main/install.sh | sh

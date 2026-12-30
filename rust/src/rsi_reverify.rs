@@ -568,17 +568,43 @@ fn replay_golden(
                 &base_binary_sha256[..base_binary_sha256.len().min(12)]
             ));
         } else {
-            // Declaring a case change that the binary cannot produce is a contradiction. The ids
-            // are not unknown — the corpus is there and may well hold them — so they go where what
-            // is true of them says: declared, and not changed.
-            report.declared_unchanged = declared.len();
-            report.unchanged_declared = declared.to_vec();
+            // Declaring a case change that the binary cannot produce is a contradiction either
+            // way, but the two contradictions are different and the corpus is in hand to tell
+            // them apart: an id the corpus holds did not change, and an id it does not hold is
+            // one nothing could report on. Asking costs reading the case files, not a replay.
+            // Where the files cannot be read, nothing is claimed about which id is which.
+            match crate::golden::corpus_case_ids(corpus) {
+                Ok(known) => {
+                    for id in declared {
+                        if known.iter().any(|held| held == id) {
+                            report.unchanged_declared.push(id.clone());
+                        } else {
+                            report.unknown_declared.push(id.clone());
+                        }
+                    }
+                    report.declared_unchanged = report.unchanged_declared.len();
+                }
+                Err(error) => report
+                    .reasons
+                    .push(format!("could not read the corpus's case ids: {error}")),
+            }
             report.decision = "reject".to_string();
-            report.reasons.push(format!(
+            // `total` and `same` stay at zero because no case ran, and a reader must not take
+            // them for a measurement: the counts that mean something here are the declarations,
+            // so the reason says which is which rather than leaving it to be divided out.
+            let mut what = format!(
                 "the candidate declares {} expected case change(s) but compiles to the base's own binary ({}), which cannot change any case",
                 declared.len(),
                 &base_binary_sha256[..base_binary_sha256.len().min(12)]
-            ));
+            );
+            if !report.unknown_declared.is_empty() {
+                what.push_str(&format!(
+                    "; {} of them name no case the corpus holds ({})",
+                    report.unknown_declared.len(),
+                    report.unknown_declared.join(", ")
+                ));
+            }
+            report.reasons.push(what);
         }
         return report;
     }
@@ -823,18 +849,22 @@ struct WorldEnv {
 /// directory, gigabytes of it — and a disk that fills up fails later runs for no reason of their
 /// own. Only roots whose process is gone are removed, so runs beside each other keep theirs.
 fn short_temp_root() -> PathBuf {
-    let root = pick_temp_root();
     // A measurement makes a world per point per arm per repeat, and every one of them asks for
-    // this root. What earlier runs left is the same question each time, so it is asked once.
-    static SWEPT: std::sync::Once = std::sync::Once::new();
-    SWEPT.call_once(|| {
+    // this root. Which directory it is and what earlier runs left in it are both the same
+    // question each time, so both are asked once: the probe writes and removes a directory, and
+    // the sweep reads the whole of /tmp, and neither belongs in a per-world path.
+    static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    ROOT.get_or_init(|| {
+        let root = pick_temp_root();
         sweep_stale_worlds_in(&root);
-    });
-    root
+        root
+    })
+    .clone()
 }
 
 /// Picks the root without touching what is already in it, so that a test can ask which directory
-/// a run would use without clearing another run's worlds out of the machine's real `/tmp`.
+/// a run would use without clearing another run's worlds out of the machine's real `/tmp`. Every
+/// call probes, which is why `short_temp_root` calls it once and keeps the answer.
 fn pick_temp_root() -> PathBuf {
     let short = PathBuf::from("/tmp");
     // The probe writes a world-shaped name and removes it again: a root that cannot be written is
@@ -3841,6 +3871,27 @@ mod tests {
         assert!(live.is_dir(), "a running reverify's world is kept");
         assert!(wrapped.is_dir(), "a pid past what kill takes is not asked about at all");
         assert!(other.is_dir(), "a directory that is not a reverify world is left alone");
+    }
+
+    /// The root is settled once for the whole run: a measurement asks for it per world, and
+    /// neither the probe nor the sweep of /tmp belongs on that path.
+    #[test]
+    fn the_scratch_root_is_settled_once_however_many_worlds_ask_for_it() {
+        let first = short_temp_root();
+        // Something world-shaped from a run that is gone. If choosing the root swept on every
+        // call rather than once, the second call would clear it.
+        let dead_pid = (1..=i32::MAX as u32)
+            .rev()
+            .find(|pid| !crate::lineage::alive(*pid))
+            .expect("no pid on this machine is free");
+        let left = first.join(format!("rsi-rv-{dead_pid}-settled-once"));
+        fs::create_dir_all(&left).unwrap();
+        for _ in 0..4 {
+            assert_eq!(short_temp_root(), first, "the root does not move between worlds");
+        }
+        let still_there = left.is_dir();
+        let _ = fs::remove_dir_all(&left);
+        assert!(still_there, "{} was swept again by a later call", left.display());
     }
 
     /// Picking the scratch root leaves no probe directory behind.

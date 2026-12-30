@@ -12,6 +12,24 @@
   （「没有权衡任何东西：没有绊线、没有授权、没有批准」），不设闸门的事件放行并说明什么没有记下，
   每次超时都写进日志，`harness doctor` 会显示。
   （[#518](https://github.com/Danceiny/harness/issues/518)）
+- **`HARNESS_GOLDEN_JOBS` 直接指定并发数，8 的上限只对另外两个来源生效（Refs #14）。**
+  宿主的 `HARNESS_RESOURCE_JOBS` 预算和机器核数各自上限 8——再多的话，每多一个 worker 带来的收益还不够它复制
+  一个座位的开销；而 `HARNESS_GOLDEN_JOBS` 就是那个数本身，不受任何上限约束。0.2.17 那条写得像三个来源都受
+  8 的上限，其实只约束两个。
+- **同一二进制的拒绝会去读语料的用例 id，一条都不重放就能把两种矛盾区分开（Refs #14）。**
+  编译结果与 base 逐字节相同的候选不可能改变任何一条已记录的用例，所以声明了预期变更本身就是矛盾——但两种
+  矛盾并不相同，而语料就在手边可以区分：这次拒绝直接读用例文件，语料里确有的 id 记为「已声明且未变化」，
+  语料里没有的记为「未知」，并在理由里点名是哪些。这条路径上 `total` 和 `same` 保持为零，因为没有任何用例
+  运行过，理由会说明哪些计数有意义，而不是留给读者自己去除。文件读不出来时，对任何 id 都不下断言。
+  临时根现在也是整轮运行只定一次，探测也包括在内，所以探测和清扫 `/tmp` 都不再落在每个 world 的路径上。
+
+## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
+- **在 macOS 上稳定识别 Harness 自身进程。**
+  即使系统偶尔只返回截短的进程名，同一个运行中的 CLI 也能保持一致的名称。
+
+- **Orca 工作台安装与插件同版的 CLI。**
+  安装时校验工作台专用 CLI 的版本，保留全局 CLI 和 Agent 配置。
+
 - **项目关系按成员授权同步，由目标项目接单。**
   关系记录保留版本与环境，检查点补充线索。不同来源可共用一项修复，分别等待和验收。
 
@@ -19,7 +37,6 @@
 
 - **工作台可以查看和撤销整理。** 桌面与 Orca 共用本地记录，可查合并依据、预览证据保留清单，或把一条历史待办转入执行队列。
 
-## [0.2.19] - 2026-12-29
 - **在你最后一条消息的同一秒里、比它更早建的 worktree，不再被算作会话自己建的。**
   那条消息的时间原先只记到秒，同一秒里稍早建的 worktree 会被当成之后建的，会话结束时被删掉。现在 harness 按文件系统记录时间的精度记下这一刻。
 - **在 Orca 里单独发出的答复现在算数，哪怕 Orca 在它前面附了自己的上下文（Refs [#404](https://github.com/Danceiny/harness/issues/404)）。**
@@ -36,6 +53,7 @@
 - **装 harness 之前做过的事，也归到 harness 名下。** `harness session import` 找出本机十个 Agent 工具留下的会话（Claude Code、Codex、Qoder、Trae CLI、WorkBuddy、Cursor、dsh、ZCode、Grok Build、Hermes），归到各自的仓库，并链接原文，工具删掉它那份之后仍然在。`harness session list` 查找，`harness session show` 给出接着做的办法，`harness session forget` 删掉。安装脚本会数出有多少并给出命令：不会自动收进来，内容也不会发往任何地方。`harness gc` 现在让会话记录和原文留得一样久，以前 30 天就删；`harness gc --all` 覆盖所有项目。它报告的回收空间不再计入别处还有链接的文件，例如工具还没删掉的原文（→ [过去的会话](docs/sessions.zh-CN.md)）。
 
 - **接着做一个旧会话时，不再把之前就在的工作树和容器算作它的。** 执行 `git worktree add` 或 `docker compose up -d` 之后，harness 会登记这条命令新建的东西，并在会话结束时删除。以前只要晚于会话开始就算这个会话新建的，于是隔了几周再接着做的会话，再执行一次这样的命令，就会把别人在这期间建好的工作树或容器登记到自己名下。现在只有在你最近一条消息之后新建的才算（→ [租约与回收](docs/concepts.zh-CN.md#租约与回收)）。
+
 - **team 测试里有五处等待,放弃时现在会说出自己最后看到了什么。** <!-- test team-waits-say-what-they-saw -->
   `rust/tests/team.rs` 有三个测试在同一个辅助函数上超时:`a_named_service_is_reached_by_named_members_only`
   等名册、`asks_and_replies_cross_machines_even_without_the_server` 等回复,以及

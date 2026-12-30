@@ -103,6 +103,19 @@ All notable changes to this project are recorded here. The format follows
 - **A session is told when the `harness` on its `PATH` is older than the checkout it works in (Refs [#456](https://github.com/Danceiny/harness/issues/456)).** <!-- cli feature stale-binary-notice -->
   The session brief adds one line: both versions, and the headlines of what the checkout's `CHANGELOG.md` says was merged since, so a session does not report an old binary's behaviour as current. The comparison is offline (`rust/Cargo.toml` against `harness version`), silent when there is no harness checkout, no harness on `PATH`, or the versions are equal or `PATH`'s is newer. `harness doctor` names the binary on `PATH`, its version and whether it came from a release tag or a build.
 
+- **Two runs that differed only in a script's inner argv are no longer sealed as one check going both ways.** <!-- evidence inner-argv-458 -->
+  `harness prove -- sh scratch/red-then-green.sh` recorded the outer command, commit and clean tree, and
+  nothing of what the script ran inside it — so a run with `cargo test -q` (which suppresses the per-test
+  lines a by-name quote needs) and one without looked identical, and `harness upkeep` reported them as one
+  check that passed and failed on the same commit. A record now carries `argv`: the exact word list of
+  every command its shell line, make target, package script or script runs, read whether the script lives
+  inside the repository or outside it. `harness evidence show` prints them as `argv:` / `argv[n]:` lines
+  and `--json` exposes the field; `upkeep` compares it, so runs differing only there are distinguishable.
+  A plain command stores no `argv` key, and an older record reads as before. A by-name quote that is not
+  found in a passing run whose inner argv has `-q` / `--quiet` / `--silent` now says that flag can hide
+  the per-test lines — and still refuses the quote; the check is not loosened. (#458)
+
+
 ## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
 - **Keep Harness's own process name stable on macOS.** <!-- cli fix macos-self-process-name -->
   A second read now identifies the same running CLI even if the system returns a shortened name.

@@ -122,3 +122,7 @@ On Linux hosts LayerFS host mounts read `layerfs-daemon` from
 (or follow the official bundle instructions). On macOS the daemon sits beside
 the CLI. The sanitized outputs of the 2026-12-30 paired run are
 `mac-paired.json` and `linux-paired.json`.
+
+For a local presence check, `harness doctor` reports an executable LayerFS CLI
+on PATH without running it. This is optional. CLI discovery does not establish
+mount support, change the Git backend or imply a performance advantage.

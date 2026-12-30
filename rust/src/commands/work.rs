@@ -968,6 +968,11 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         tasks::priority(&task, None),
         clock::line(times_of(&task), None)?
     ));
+    if project.initialized() {
+        for line in sessions::recall::matches(&project, &format!("{} {}", task.title, task.goal)) {
+            say(&line);
+        }
+    }
     if !task.severity.is_empty() {
         say(&format!("  severity: {}", tasks::severity_text(&task)));
     }

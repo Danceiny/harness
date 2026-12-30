@@ -177,6 +177,9 @@ pub fn run(project: Option<&Project>) -> Report {
     let mut report = Report::new();
 
     report.section("Runtime");
+    if which("layerfs").is_some() {
+        report.add(OK, "LayerFS CLI found (optional, mounts not tested)", "");
+    }
     let git_found = which("git").is_some();
     report.add(
         if git_found { OK } else { FAIL },

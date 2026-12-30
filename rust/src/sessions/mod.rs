@@ -27,6 +27,7 @@ use crate::util::{self, HarnessError, Moment, Result};
 pub mod digest;
 pub mod distill;
 pub mod place;
+pub mod recall;
 pub mod redact;
 pub mod sources;
 

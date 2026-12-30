@@ -789,6 +789,31 @@ your phone — must be one you registered: list its name under `[auth] channels`
 `HARNESS_HUMAN_CHANNEL` to that name. An unregistered name is ignored, and so is a registered one when the
 command comes out of an agent's shell.
 
+### Business decisions in Orca
+
+An owner can choose a plan without granting permission to carry it out. A registered desktop channel
+needs `[auth] channel_identity` set to the engineer ID or name for `desktop`. A channel without an
+identity cannot choose. A direct terminal choice is also available to the owner.
+
+1. The agent runs `harness decision propose --task TASK --question "Which window?" --option "09:00" --option "16:00" --evidence "Two slots remain"`.
+   Use the full task ID. The first option is the recommendation. Use `--due` with an ISO timestamp
+   to override the task deadline. An identical proposal returns the same record. Editing the options,
+   deadline or evidence for a pending question invalidates old snapshots.
+2. The owner selects in Orca or reads `business_decisions` in `harness board --json` and runs
+   `harness decision choose --id ID --revision REVISION --option "09:00"`.
+   After a lost reply, refresh the board and inspect the receipt. Selecting the same answer returns
+   that receipt. A conflicting answer is refused.
+3. The owning agent sees the selection in the task brief, then runs
+   `harness decision claim --id ID --receipt RECEIPT` in its task session. A claim has one winner. The task must be assigned to that session.
+   Check existing permissions before acting. If the worker stops, inspect target state before any
+   retry. No automatic second claim is issued. After a handoff, the new task session must read back
+   target state and use `harness decision result --reconcile` without replaying the operation.
+4. Use the claim’s random `evidence_label` for EVIDENCE_LABEL. Run `harness prove --task TASK --label EVIDENCE_LABEL -- COMMAND` against the target and record
+   `harness decision result --id ID --receipt RECEIPT --status succeeded --result "Observed outcome" --evidence E-ID`.
+   Use `failed` for failure. The worker must supply intact evidence from this task after claiming.
+   Success requires a passing readback. The evidence check cannot determine whether the command
+   actually observes the intended target. Review the linked evidence.
+
 ## Environment variables
 
 | Variable | Meaning |

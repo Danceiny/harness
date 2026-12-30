@@ -630,7 +630,7 @@ pub fn session_brief_for_mode(
     let moment = util::now();
     // The next check that reaches the agent is where an overdue deadline is reminded once (A10):
     // the reminder rides the brief, and the brief records that it was given.
-    let reminders: Vec<String> = match task
+    let mut reminders: Vec<String> = match task
         .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
         .map(|task| crate::asks::record_overdue_reminders(&task.id, Some(moment)))
     {
@@ -640,6 +640,9 @@ pub fn session_brief_for_mode(
             .collect(),
         _ => Vec::new(),
     };
+    if let Some(task) = task {
+        reminders.extend(crate::business::reminders(task));
+    }
     match mode {
         BriefMode::Default => render_default_brief(project, source, task, &reminders),
         BriefMode::Trimmed => render_trimmed_brief(project, source, task, &reminders, true),

@@ -680,6 +680,25 @@ command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) 
 
 一个同时把**你的决定**转回来的聊天桥——在你从手机答复时运行 `harness auth approve`——必须是你注册过的桥：把它的名字列在 `[auth] channels` 下，并让桥把 `HARNESS_HUMAN_CHANNEL` 设置为该名字。未注册的名字会被忽略；命令来自 Agent 的 shell 时，已注册的名字也会被忽略。
 
+### Orca 业务决策
+
+负责人选择方案不会扩大执行权限。使用已登记的桌面通道时，需在 `[auth] channel_identity` 中把
+`desktop` 映射到工程师 ID 或姓名。未绑定身份的通道无法选择。负责人也可通过自己的终端选择。
+
+1. 模型调用 `harness decision propose --task TASK --question "选择哪个窗口？" --option "09:00" --option "16:00" --evidence "还剩两个窗口"`。
+   使用完整任务 ID。第一个选项是推荐方案。可用 `--due` 指定 ISO 格式的决策截止时间，默认沿用任务截止时间。
+   重复提交相同内容返回同一记录。修改待决问题的选项、截止时间或依据会使旧版本失效。
+2. 负责人在 Orca 选择方案，也可读取 `harness board --json` 中的 `business_decisions` 并执行
+   `harness decision choose --id ID --revision REVISION --option "09:00"`。
+   未收到响应时先刷新看板核对回执。重复选择相同答案返回原回执，冲突答案会被拒绝。
+3. 负责该任务的模型在简报中看到选择后，在任务会话中执行
+   `harness decision claim --id ID --receipt RECEIPT`。只有任务绑定的会话能领取，每次选择仅能领取一次。
+   执行前须核对现有权限。执行中断后应先核实目标状态，系统不会自动重新分配。交接后的新任务会话应回读目标并通过 `harness decision result --reconcile` 记录观察结果，不可重复执行。
+4. 将 EVIDENCE_LABEL 替换为领取时返回的随机 `evidence_label`。通过 `harness prove --task TASK --label EVIDENCE_LABEL -- COMMAND` 回读目标系统，再执行
+   `harness decision result --id ID --receipt RECEIPT --status succeeded --result "实际结果" --evidence E-ID`。
+   若执行失败，使用 `failed`。执行者须提供领取后针对该任务的完整证据。成功记录须通过回读检查。
+   系统无法判断命令是否实际检查了预期目标，仍需审阅关联证据。
+
 ## 环境变量
 
 | 变量 | 含义 |

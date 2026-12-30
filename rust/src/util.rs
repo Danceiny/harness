@@ -1509,7 +1509,13 @@ pub fn git_default_branches(root: &Path, configured: &str) -> Vec<String> {
 /// Paths that differ from ``base`` including uncommitted and untracked ones.
 pub fn git_changed_files(root: &Path, base: &str) -> Option<Vec<String>> {
     let mut files = git_files_between(root, base, "HEAD")?;
-    files.extend(status_with(root, &["--no-renames"])?.into_iter().map(|entry| entry.path));
+    // Share the verdict's status reading. Only a rename or copy can hide the other
+    // path, in which case ask Git for both sides exactly as in the committed diff.
+    let mut entries = git_status(root)?;
+    if entries.iter().any(|entry| entry.code.contains(['R', 'C'])) {
+        entries = status_with(root, &["--no-renames"])?;
+    }
+    files.extend(entries.into_iter().map(|entry| entry.path));
     files.sort();
     files.dedup();
     Some(files)

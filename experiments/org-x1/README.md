@@ -10,7 +10,7 @@
 
 | 指标（记录运行，`results/report.json`） | 值 |
 |---|---|
-| 导出纳入 / 排除 | **4** / **51**（按类：raw-logs 11、credentials 2、customer-data 2、authorizations 5、old-pass-verdicts 11、runtime 15、not-approved 1、approval-record 1、outside-assets 3） |
+| 导出纳入 / 排除 | **4** / **54**（其中 raw-logs 12、credentials 2、customer-data 2、authorizations 5、old-pass-verdicts 11、runtime 16、not-approved 1、approval-record 1、outside-assets 4）。个人提问档案按目录整体排除，清单不列内部文件名。 |
 | 包标识 | `starling-release-second-review` 版本 `1.0.0`，来源组织 `starling-press`，digest `80a14ee2…` |
 | 导入空白工作区 | `imported`，12/12 回归案例通过（`harness prove`，各自新证据 id，`proved=true`） |
 | 二次导入 | `noop`，状态摘要一致（`90295e75…`） |
@@ -94,7 +94,7 @@ cargo test --manifest-path rust/Cargo.toml --test org_x1
 `replay.sh` 末行可断言：
 
 ```text
-orgx1-replay-ok tests=38/38 exported=4 excluded=51 imported_ok=true idempotent=true tamper_refused=true
+orgx1-replay-ok tests=39/39 exported=4 excluded=54 imported_ok=true idempotent=true tamper_refused=true
 ```
 
 单步命令（离线）：
@@ -115,7 +115,7 @@ python3 experiments/org-x1/pack.py state --workspace <空白工作区>
 | `fixture_org.py` | 无二进制也能用的合成 org home 与 pack 源素材 |
 | `fixtures/pack/` | 已批准复用的 4 个资产 + 1 个未批准草稿 |
 | `fixtures/org/` | 默认排除的非资产样例：客户、凭据、授权、旧通过结论、原始日志、私有文档 |
-| `tests/test_org_x1.py` | 38 个自动测试 |
+| `tests/test_org_x1.py` | 39 个自动测试 |
 | `replay.sh` | 一条复跑命令，末行可断言；`ORGX1_OUT=<dir>` 时与已提交的 `results/` 比对 |
 | `results/report.json`、`report.md` | 记录运行（已脱敏：无机器路径、无随机 id） |
 | `../../rust/tests/org_x1.rs` | 接入 `make verify` 的 Rust 集成测试（记录运行断言 + 复跑 Python 套件 + 复跑 `replay.sh`） |

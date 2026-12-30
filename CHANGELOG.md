@@ -7,6 +7,22 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **`harness rsi reverify` reuses a repository's own build instead of compiling the base tree cold again (Refs [#439](https://github.com/Danceiny/harness/issues/439)).** <!-- cli fix reverify-warm-build -->
+  The two RSI-012 pilots copy the repository's `target/` into a scratch directory and run
+  `harness rsi reverify --target-dir` against the copy; every arm still compiled `harness` from
+  zero, because `build_arm` touched every exported file (the base arm included) so cargo could
+  never reuse the build that was already in the copy, and `copy_build_directory` dropped the
+  harness crate's own library and binary fingerprints (and harness-bridge's unit on cargo's new
+  build layout). Now the base arm aligns every input cargo recorded (`debug/harness.d` and each
+  unit's `out/*.d`) with the build in the target directory, clamping equal inputs to just below
+  the target's outputs so a checkout whose mtimes moved still reuses; a change to a file the
+  crate includes from outside `rust/` (`CHANGELOG.md`, `install.sh`, ...) differs and resets the
+  harness fingerprints to force the rebuild, and the candidate arm still builds against the base
+  arm's file times. The copy keeps the harness library, binary and build-script units and
+  `harness-bridge`'s library (in both cargo target layouts) and still takes cargo's lock. No
+  check is weakened: both arms still build a binary and compare its sha256. Two new regression
+  tests hand reverify a pre-built copied target and assert the base sha is reused and an included
+  outside file still triggers a rebuild.
 - **A hook that runs out of time answers for itself, and a gate that could not finish refuses.** <!-- cli fix hook-timeout -->
   A tool takes a hook that is late for one that did not answer — Claude Code says that the hook "didn't
   answer in time, so it didn't check this action", and runs the action. harness keeps its own clock now:

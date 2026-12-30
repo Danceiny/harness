@@ -5,6 +5,17 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`harness rsi reverify` 复用仓库已有的构建，不再对 base 树冷编译一次（Refs [#439](https://github.com/Danceiny/harness/issues/439)）。**
+  两个 RSI-012 pilot 把仓库的 `target/` 复制进临时目录，再用 `harness rsi reverify --target-dir` 指向这份副本；
+  但每个臂仍然从零编译 `harness`：`build_arm` 会 touch 导出树的每个文件（base 臂也不例外），cargo 因此永远
+  不会复用副本里已有的构建；`copy_build_directory` 又把 harness crate 自身的库和二进制指纹过滤掉了（还有
+  cargo 新构建布局下 harness-bridge 的单元）。现在 base 臂会按 cargo 记录的输入（`debug/harness.d` 与各单元
+  的 `out/*.d`）对齐 target 目录里的构建，把内容相同的输入时间压到 target 输出之前，所以即便检出切换过分支导致
+  mtime 变新也能复用；如果 crate 从 `rust/` 之外 include 的文件（`CHANGELOG.md`、`install.sh` 等）有变化，
+  就不再对齐并重置 harness 指纹强制重编；候选臂仍按 base 臂的文件时间构建。复制时会保留 harness 的库、二进制、
+  build-script 单元以及 `harness-bridge` 的库（新旧两种 cargo target 布局都处理），并照旧先拿 cargo 的锁。
+  没有削弱任何检查：两个臂都仍要构建出真实二进制并比较其 sha256。新增的两个回归测试把一个预先构建好的复制
+  target 交给 reverify，断言 base 的 sha256 被复用、而改动被 include 的外部文件仍会触发重编。
 - **超时的 hook 自己作答，完不成的闸门会拒绝。**
   工具把迟到的 hook 当作没有作答的 hook——Claude Code 会说那个 hook「没有及时回答，所以这次动作没有被
   检查」，然后照常执行动作。现在 harness 有自己的钟：预算是 harness 写进工具自己文件里的那个超时，对程序

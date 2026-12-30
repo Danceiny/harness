@@ -345,11 +345,13 @@ harness "$D" integrate claude codex > "$D/wiring"
 harness "$D" -C "$D/repo" init > "$D/project"
 harness "$D" -C "$D/repo" integrate claude --scope project >> "$D/project"
 cp "$D/repo/AGENTS.md" "$D/contract.before"
-status=0
-(cd "$D" && env -i PATH="$PATH" HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_UPDATE=off \
-  HARNESS_APPLICATIONS="$D/nowhere" CLAUDECODE=1 "$D/bin/harness" uninstall --yes) > "$D/agent" 2>&1 || status=$?
-[ "$status" -eq 4 ] && [ -x "$D/bin/harness" ] && cmp -s "$identity" "$D/original" ||
-  { cat "$D/agent"; fail "agent uninstall was not refused unchanged"; }
+for marker in CLAUDECODE HARNESS_DELEGATED HARNESS_DRIVEN; do
+  status=0
+  (cd "$D" && env -i PATH="$PATH" HOME="$D/home" HARNESS_HOME="$D/harness" TMPDIR="$D/tmp" HARNESS_UPDATE=off \
+    HARNESS_APPLICATIONS="$D/nowhere" "$marker=1" "$D/bin/harness" uninstall --yes --projects) > "$D/agent" 2>&1 || status=$?
+  [ "$status" -eq 4 ] && [ -x "$D/bin/harness" ] && cmp -s "$identity" "$D/original" &&
+    cmp -s "$D/contract.before" "$D/repo/AGENTS.md" || { cat "$D/agent"; fail "$marker uninstall was not refused unchanged"; }
+done
 ok "--yes cannot authorize an agent-originated uninstall"
 harness "$D" uninstall --dry-run > "$D/preview" || { cat "$D/preview"; fail "uninstall preview"; }
 [ -L "$D/bin/harness" ] && [ -x "$D/inst/bin/harness" ] && [ ! -e "$D/inst/update.lock" ] && cmp -s "$identity" "$D/original" ||

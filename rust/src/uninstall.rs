@@ -146,7 +146,10 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
     let keep = args.flag("keep_data");
     let clean = args.flag("projects");
     let legacy = std::env::var_os("HARNESS_LEGACY_UNINSTALL").is_some();
-    if !dry && (!auth::agent_origin().is_empty() || (legacy && auth::human_channel().is_empty())) {
+    if !dry {
+        crate::commands::not_an_agent("Uninstalling harness")?;
+    }
+    if !dry && legacy && auth::human_channel().is_empty() {
         eprintln!("nothing was removed: run this from your own terminal");
         return Ok(util::EXIT_DENY);
     }

@@ -9,6 +9,7 @@ import platform
 import resource
 import shutil
 import subprocess
+import tempfile
 import time
 
 from failure import ArtifactError, ImportFailure
@@ -62,7 +63,12 @@ def setup(root, source):
     git(export, 'commit', '-qm', 'export')
     base.mkdir()
     git(base, 'init', '-q')
-    git(base, 'submodule', 'add', '-q', export, 'frontend')
+    # Pin the gitlink without materializing the module in the parent.
+    git(base, 'config', '-f', '.gitmodules', 'submodule.frontend.path', 'frontend')
+    git(base, 'config', '-f', '.gitmodules', 'submodule.frontend.url', export)
+    git(base, 'add', '.gitmodules')
+    git(base, 'update-index', '--add', '--cacheinfo', '160000',
+        git(export, 'rev-parse', 'HEAD'), 'frontend')
     git(base, 'commit', '-qm', 'pin')
     return base
 
@@ -72,9 +78,43 @@ def cpu():
     return r.ru_utime + r.ru_stime
 
 
-def batch(root, base, n, backend, expected):
+def prepare_project(root, produce):
+    from prepare import ensure
+
+    def attempt():
+        # Under the producer lock, before any branch can be mounted. Keep
+        # failed imports for diagnosis without reusing a half-written store.
+        if (root / '.import-started').exists():
+            failed = Path(tempfile.mkdtemp(prefix='failed-', dir=root))
+            for name in ('seed', 'lr'):
+                path = root / name
+                if path.exists():
+                    path.rename(failed / name)
+        (root / '.import-started').touch()
+        produce()
+
+    return ensure(root, root / 'export', attempt)
+
+
+def inspect_parent(root, base, n):
+    # Source-only tasks need the parent's gitlink, not the frontend checkout.
+    def checkout(i):
+        path = root / f'inspect{i}'
+        git(base, 'worktree', 'add', '-q', '--detach', path, 'HEAD')
+        if not git(path, 'submodule', 'status', 'frontend').startswith('-'):
+            raise ArtifactError('unexpected initialized frontend')
+
+    start = clock()
+    parallel(n, checkout)
+    print(json.dumps(dict(backend='inspect', workers=n, prep_s=clock()-start)))
+
+
+def batch(root, base, n, backend, expected, wave=0):
     layer = backend != 'git'
-    paths = [root/(backend+str(i)) for i in range(n)]
+    prefix = f'w{wave}-' if wave else ''
+    names = [prefix+'f'+str(i) for i in range(n)]
+    paths = [root/(prefix+backend+str(i)) for i in range(n)]
+    report = root / (prefix+backend+'.json')
     live = set()
     start, initial = clock(), cpu()
 
@@ -93,7 +133,8 @@ def batch(root, base, n, backend, expected):
         seed = root/'seed'
 
         def clone():
-            git(root, 'clone', '-q', '--recurse-submodules', '--no-local', base, seed)
+            git(root, 'clone', '-q', '--no-local', base, seed)
+            git(seed, 'submodule', 'update', '-q', '--init', 'frontend')
             if backend == 'layer':
                 install(seed/'frontend')
             lf('home', 'init')
@@ -104,7 +145,7 @@ def batch(root, base, n, backend, expected):
 
     def mount(i):
         paths[i].mkdir(exist_ok=True)
-        name = 'f'+str(i)
+        name = names[i]
 
         def do_mount():
             lf('workspace', 'mount', 's/h', name, '--host', '--path', paths[i], '--name', name)
@@ -115,11 +156,11 @@ def batch(root, base, n, backend, expected):
         prepare_call('mount', do_mount)
 
     def discard(i):
-        lf('workspace', 'unmount', 'host:f'+str(i), '--discard')
+        lf('workspace', 'unmount', 'host:'+names[i], '--discard')
         live.remove(i)
 
     def commit(i):
-        lf('workspace', 'commit', 'host:f'+str(i), '-m', 'checkpoint')
+        lf('workspace', 'commit', 'host:'+names[i], '-m', 'checkpoint')
 
     def checkout(i):
         def clone_worktree():
@@ -131,7 +172,10 @@ def batch(root, base, n, backend, expected):
 
     def build(i):
         folder = paths[i]/'frontend'
-        (folder/'node_modules/.probe').write_text(str(i))
+        probe = folder/'node_modules/.probe'
+        if probe.exists():
+            raise ArtifactError('dependency writes leaked into a fresh branch')
+        probe.write_text(prefix+str(i))
         t = clock()
         try:
             run('npm', 'run', 'build', cwd=folder)
@@ -143,14 +187,15 @@ def batch(root, base, n, backend, expected):
 
     try:
         if layer:
-            from prepare import ensure
             from recovery import recover
             if backend == 'layer':
-                prepare_call('prepare', lambda: parallel(n, lambda _: ensure(root, root/'export', produce)))
+                # All siblings share the same immutable export. Validate once per
+                # wave, keeping the file lock for independent callers.
+                prepare_call('prepare', lambda: prepare_project(root, produce))
             else:
                 produce()
             for i in range(n):
-                prepare_call('branch', lambda: lf('branch', 'fork', 's/h', 'f'+str(i)))
+                prepare_call('branch', lambda: lf('branch', 'fork', 's/h', names[i]))
                 mount(i)
             if backend == 'source':
                 prepare_call('install', lambda: parallel(n, lambda i: install(paths[i]/'frontend')))
@@ -163,15 +208,14 @@ def batch(root, base, n, backend, expected):
         cost = cpu()-initial
         for i, path in enumerate(paths):
             probe = path/'frontend/node_modules/.probe'
-            if not probe.is_file() or probe.read_text() != str(i):
+            if not probe.is_file() or probe.read_text() != prefix+str(i):
                 raise ArtifactError('dependency writes leaked')
             if digest(path/'frontend/dist') != expected:
                 raise ArtifactError('output mismatch')
         result = dict(backend=backend, workers=n, prep_s=ready-start,
                       build_s=end-ready, worker_s=times, child_cpu_s=cost,
                       builds_min=n*60/(end-start), equivalent=True)
-        print(json.dumps(result), flush=True)
-        (root/(backend+'.json')).write_text(json.dumps(result))
+
         if layer:
             if (root/'seed/frontend/node_modules/.probe').exists():
                 raise ArtifactError('seed changed')
@@ -179,7 +223,8 @@ def batch(root, base, n, backend, expected):
                 result['recovery'] = recover(paths, commit, discard, mount)
             except Exception as exc:
                 raise ArtifactError(f'recovery failed: {exc}') from exc
-            (root/(backend+'.json')).write_text(json.dumps(result))
+        report.write_text(json.dumps(result))
+        print(json.dumps(result), flush=True)
     finally:
         for i in sorted(live):
             discard(i)
@@ -190,8 +235,11 @@ def main():
     parser.add_argument('source', type=Path)
     parser.add_argument('root', type=Path)
     parser.add_argument('--workers', type=int, default=2)
-    parser.add_argument('--backend', choices=['git', 'layer', 'source', 'both'], default='both')
+    parser.add_argument('--backend', choices=['git', 'layer', 'source', 'both', 'inspect'], default='both')
+    parser.add_argument('--waves', type=int, default=1)
     args = parser.parse_args()
+    if args.waves < 1 or (args.waves > 1 and args.backend in ('inspect', 'source')):
+        parser.error('multiple waves require git, layer or both')
     if args.workers < 2:
         parser.error('need siblings')
     root = args.root.resolve()
@@ -201,12 +249,14 @@ def main():
                       GIT_CONFIG_SYSTEM='/dev/null', GIT_AUTHOR_NAME='bench',
                       GIT_AUTHOR_EMAIL='bench@example.invalid', GIT_COMMITTER_NAME='bench',
                       GIT_COMMITTER_EMAIL='bench@example.invalid')
+    if args.backend == 'inspect':
+        return inspect_parent(root, setup(root, args.source), args.workers)
     print(platform.system(), run('node', '-v'), run('npm', '-v'), flush=True)
     expected = digest(args.source/'dist')
     base = setup(root, args.source)
     for backend in (('git', 'layer') if args.backend == 'both' else (args.backend,)):
-        if args.backend in ('both', backend):
-            batch(root, base, args.workers, backend, expected)
+        for wave in range(args.waves):
+            batch(root, base, args.workers, backend, expected, wave)
 
 
 if __name__ == '__main__':

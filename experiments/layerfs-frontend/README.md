@@ -126,3 +126,16 @@ the CLI. The sanitized outputs of the 2026-12-30 paired run are
 For a local presence check, `harness doctor` reports an executable LayerFS CLI
 on PATH without running it. This is optional. CLI discovery does not establish
 mount support, change the Git backend or imply a performance advantage.
+
+For parent-only source tasks use `python3 "$S/bench.py" src inspect --backend inspect`.
+The fixture pins a gitlink without checking it out. Each detached task checks
+the uninitialized gitlink without invoking Node, npm or LayerFS. The existing
+`source` arm is a **build** control with per-mount installs.
+
+Use `python3 "$S/bench.py" src waves --waves 2` for two batches of fresh
+siblings per backend. Compare git.json and layer.json with w1-git.json and
+w1-layer.json. Sum preparation and build seconds across waves before dividing
+total builds by elapsed minutes. Each LayerFS wave validates the export once
+under the producer lock. A waiting producer can retry an unpublished import
+in the same private root. Failed seed and store directories are retained
+under failed-* before retry. A failed CLI run still needs a fresh root.

@@ -7000,11 +7000,46 @@ pub fn changed_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
     Ok(Evaluation::new(root, task, false)?.changed())
 }
 
+/// The repositories of this task, by path below the root, without asking git for a tree identity:
+/// the baselines' repositories, or the ones found under the root when the task has no baseline.
+/// A reader of the review digest must not pay for an `Evaluation::new`, which writes the index.
+fn own_repo_list(root: &Path, task: &Task) -> Vec<(String, PathBuf)> {
+    if !task.baselines.is_empty() {
+        return task
+            .baselines
+            .iter()
+            .map(|record| (record.path.clone(), root.join(&record.path)))
+            .collect();
+    }
+    repo_paths(root)
+        .into_iter()
+        .map(|rel| {
+            let path = if rel.is_empty() { root.to_path_buf() } else { root.join(&rel) };
+            (rel, path)
+        })
+        .collect()
+}
+
 /// The files this task's own change touches, over all its repositories; None when that cannot be
 /// told. What it wrote that the default branch does not hold, what it committed here that the branch
 /// took in, and what it has not committed yet (#407).
 pub fn own_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
-    Ok(Evaluation::new(root, task, false)?.own())
+    let repos = own_repo_list(root, task);
+    if repos.is_empty() {
+        return Ok(None);
+    }
+    let mut files = Vec::new();
+    for (rel, path) in &repos {
+        let Some(parts) = own_repo_parts(path, task) else {
+            return Ok(None);
+        };
+        for file in parts.into_keys() {
+            files.push(if rel.is_empty() { file } else { format!("{rel}/{file}") });
+        }
+    }
+    files.sort();
+    files.dedup();
+    Ok(Some(files))
 }
 
 /// The change this task's own work makes, as text: for each file it touches, the lines it adds and
@@ -7013,19 +7048,19 @@ pub fn own_files(root: &Path, task: &Task) -> Result<Option<Vec<String>>> {
 /// same before and after it is committed, and after the default branch moves. None when git cannot
 /// say what changed here.
 pub fn own_change(root: &Path, task: &Task) -> Result<Option<String>> {
-    let evaluation = Evaluation::new(root, task, false)?;
-    if evaluation.repos.is_empty() {
+    let repos = own_repo_list(root, task);
+    if repos.is_empty() {
         return Ok(None);
     }
     let read = |path: &str| !crate::fundamentals::is_prose(path) && !crate::loosened::is_test(path);
     let mut out: BTreeMap<String, String> = BTreeMap::new();
-    for repo in &evaluation.repos {
-        let Some(parts) = own_repo_parts(&repo.path, task) else {
+    for (rel, path) in &repos {
+        let Some(parts) = own_repo_parts(path, task) else {
             return Ok(None);
         };
-        for (path, lines) in parts {
-            if read(&path) {
-                let key = if repo.rel.is_empty() { path } else { format!("{}/{}", repo.rel, path) };
+        for (file, lines) in parts {
+            if read(&file) {
+                let key = if rel.is_empty() { file } else { format!("{rel}/{file}") };
                 out.entry(key).or_default().push_str(&lines);
             }
         }

@@ -559,7 +559,7 @@ pub fn of_task(task: &Task) -> Result<String> {
     let new = changed.unwrap_or_default().into_iter().filter(|path| !known.contains(path));
     found.extend(new.map(|path| File { path, status: '?', ..File::default() }));
     if found.is_empty() {
-        return Ok(format!("{} has no change of its own yet: there is nothing to review.", task.id));
+        return Ok(format!("{}: no commits authored by this task and no uncommitted changes — it has no change of its own yet: there is nothing to review.", task.id));
     }
 
     let mut page = Page::from_paths(found, &root, &config.core.path, &config.owners, loosened::tests_changed(&root, task));

@@ -195,12 +195,15 @@ fn a_command_asks_git_each_question_once() {
     // may not, nor where the directory is in git, which the files say. The last word is whether it waits for a
     // verdict on the work, which takes most of the questions.
     for (what, (code, asked), ends, most, judges) in [
-        ("brief", place.asked(&["brief"], ""), 0, 19, true),
+        // 26 and 25: `reviewed` reads the task's own commit range (#407) — the upstream merge-base,
+        // the branch's own commits, what this checkout committed since the task began, and the diff
+        // of that own change (for its digest) beside the checkout-wide change.
+        ("brief", place.asked(&["brief"], ""), 0, 26, true),
         (
             "dod check --no-run",
             place.asked(&["dod", "check", "--no-run"], ""),
             2,
-            18,
+            25,
             true,
         ),
         (

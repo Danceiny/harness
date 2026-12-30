@@ -319,7 +319,7 @@ fn digest(task: &Task) -> String {
 pub fn review(task: &mut Task, project: &crate::paths::Project, evidence: &str, given: &str, human: bool) -> crate::util::Result<()> {
     let root = std::path::PathBuf::from(&task.root);
     if crate::tasks::own_files(&root, task)?.is_some_and(|files| files.is_empty()) {
-        crate::bail!("this task has no change of its own here: there is nothing for somebody else to read");
+        crate::bail!("no commits authored by this task and no uncommitted changes: this task has no change of its own here, so there is nothing for somebody else to read");
     }
     let digest = digest(task);
     if given != digest {
@@ -575,8 +575,8 @@ fn reviewed(task: &Task, changed: &Option<Vec<String>>, own: &Option<Vec<String>
         return Some(item(
             "skip",
             format!(
-                "nothing of this task's own to read: this checkout holds {holds}, and its tree is clean. \
-                 What is in it came from elsewhere, so there is nothing here for somebody else to read"
+                "no commits authored by this task and a clean tree: this checkout holds {holds}. \
+                 Nothing of this task's own to read — what is in it came from elsewhere, so there is nothing for somebody else to review"
             ),
         ));
     }
@@ -1067,11 +1067,11 @@ mod tests {
         let found = results(&task, &changed, &own, &[], &[], None);
         let reviewed = found.iter().find(|item| item.id == "reviewed").expect("the item is answered");
         assert_eq!(reviewed.status, "skip", "{}", reviewed.detail);
-        assert!(reviewed.detail.contains("nothing of this task's own to read"), "{}", reviewed.detail);
+        assert!(reviewed.detail.contains("no commits authored by this task and a clean tree"), "{}", reviewed.detail);
         // There is nothing to attest either: the item does not ask for a review that did not happen.
         let project = crate::paths::Project::new(&mine);
         let refused = review(&mut task, &project, "I read it", "0000", false).unwrap_err().to_string();
-        assert!(refused.contains("no change of its own"), "{refused}");
+        assert!(refused.contains("no commits authored by this task and no uncommitted changes"), "{refused}");
     }
 
     /// The item keeps its teeth: a task that changed a path that handles money or access is asked
@@ -1156,7 +1156,7 @@ mod tests {
         let found = results(&task, &changed, &own, &[], &[], None);
         let reviewed = found.iter().find(|item| item.id == "reviewed").expect("answered");
         assert_eq!(reviewed.status, "skip", "{}", reviewed.detail);
-        assert!(reviewed.detail.contains("nothing of this task's own to read"), "{}", reviewed.detail);
+        assert!(reviewed.detail.contains("no commits authored by this task and a clean tree"), "{}", reviewed.detail);
     }
 
     /// The default branch moving does not change the verdict: what is read is this task's change,

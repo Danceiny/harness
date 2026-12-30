@@ -457,8 +457,8 @@ mod tests {
         assert_eq!(call.last().unwrap(), "add");
         assert_eq!(World::option(call, "--goal-id"), "goal-shop");
         assert_eq!(World::option(call, "--role"), "agent");
-        // A two-hour deadline makes the task urgent and important: P0.
-        assert_eq!(World::option(call, "--priority"), "P0");
+        // A two-hour work budget is ordinary work.
+        assert_eq!(World::option(call, "--priority"), "P2");
         assert!(World::option(call, "--text").contains("Add retry"));
         // No origin remote, so no repository identity is claimed.
         assert!(!call.iter().any(|arg| arg == "--task-repository"));

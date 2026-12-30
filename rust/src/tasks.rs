@@ -201,6 +201,12 @@ pub struct Task {
     /// Why the task cannot wait, and why it matters, in the words of whoever set it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why_urgent: String,
+    /// Latest safe time to begin preventing an irreversible loss.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub critical_at: String,
+    /// Derived on inventory reads only. Never transfer priority to a task file.
+    #[serde(skip)]
+    pub priority_support: Option<(&'static str, String, usize)>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why_important: String,
     /// `now` when the damage is under way, `possible` when it is only a risk; empty when not stated.
@@ -454,6 +460,8 @@ impl Default for Task {
             severity: String::new(),
             defect: String::new(),
             severity_evidence: String::new(),
+            critical_at: String::new(),
+            priority_support: None,
             why_urgent: String::new(),
             why_important: String::new(),
             harm: String::new(),
@@ -1446,6 +1454,7 @@ pub fn tasks_in(home: &Path) -> Result<Vec<Task>> {
         }
     }
     follow_mount(&mut found);
+    crate::priority::attach(&mut found, util::now());
     Ok(found)
 }
 
@@ -1917,30 +1926,20 @@ pub fn deadline_of(task: &Task) -> Option<DateTime<Utc>> {
     util::parse_iso(deadline).ok()
 }
 
-/// Explicit when the human said so; otherwise a deadline within a day makes it urgent.
+/// An ordinary deadline alone never establishes immediate harm.
 pub fn is_urgent(task: &Task, moment: Option<DateTime<Utc>>) -> bool {
-    if let Some(urgent) = task.urgent {
-        return urgent;
-    }
-    let Some(deadline) = deadline_of(task) else {
-        return false;
-    };
-    deadline - moment.unwrap_or_else(util::now) <= TimeDelta::hours(24)
+    crate::priority::evaluate(task, moment.unwrap_or_else(util::now)).urgent
 }
 
-/// Eisenhower quadrant as P0..P3.
 pub fn priority(task: &Task, moment: Option<DateTime<Utc>>) -> &'static str {
-    let (urgent, important) = (is_urgent(task, moment), task.important);
-    match (urgent, important) {
-        (true, true) => "P0",
-        (false, true) => "P1",
-        (true, false) => "P2",
-        (false, false) => "P3",
-    }
+    crate::priority::evaluate(task, moment.unwrap_or_else(util::now)).level
 }
 
 /// Why the task is as urgent as it is: what was said, else its deadline.
 pub fn urgency_reason(task: &Task, moment: Option<DateTime<Utc>>) -> String {
+    if !crate::priority::legacy_mode() {
+        return crate::priority::evaluate(task, moment.unwrap_or_else(util::now)).reason;
+    }
     if !task.why_urgent.is_empty() {
         task.why_urgent.clone()
     } else if task.urgent.is_none() && is_urgent(task, moment) {
@@ -1962,7 +1961,7 @@ pub fn why_text(task: &Task, moment: Option<DateTime<Utc>>) -> String {
         "possible" => parts.push("harm possible, not under way".to_string()),
         _ => {}
     }
-    if is_urgent(task, moment) {
+    if is_urgent(task, moment) || task.urgent == Some(true) {
         if !task.why_urgent.is_empty() {
             parts.push(format!("urgent: {}", task.why_urgent));
         } else if task.urgent == Some(true) {
@@ -1972,12 +1971,19 @@ pub fn why_text(task: &Task, moment: Option<DateTime<Utc>>) -> String {
     if task.important {
         if !task.why_important.is_empty() {
             parts.push(format!("important: {}", task.why_important));
-        } else if task.severity_evidence.is_empty() && purpose(task).is_empty() && reason_of_whole(task).is_empty() {
-            missing.push("important");
+        } else if task.severity_evidence.is_empty() && task.critical_at.is_empty() && task.harm != "now"
+            && task.priority_support.is_none() && purpose(task).is_empty() && reason_of_whole(task).is_empty() {
+            missing.push("the task goal");
         }
     }
     if !missing.is_empty() {
         parts.push(format!("no reason given for {}", missing.join(" or ")));
+    }
+    if !crate::priority::legacy_mode() {
+        let d = crate::priority::evaluate(task, moment.unwrap_or_else(util::now));
+        if (parts.is_empty() || d.source != "default" || d.review) && !parts.iter().any(|part| part.contains(&d.reason)) {
+            parts.push(d.reason);
+        }
     }
     parts.join("; ")
 }
@@ -2018,13 +2024,13 @@ fn reason_of_whole(task: &Task) -> String {
     String::new()
 }
 
-/// Check a stated harm: `now`, `possible`, or empty (`none`). Harm that is under way is a fact, so it
+/// Keep explicit recovery (`none`) distinct from an absent declaration. Harm that is under way is a fact, so it
 /// comes with one: why the task cannot wait, or the evidence of its severity.
 pub fn normalize_harm(raw: &str, facts: &[&str]) -> Result<String> {
     let harm = raw.trim().to_lowercase();
     match harm.as_str() {
-        "" | "none" => Ok(String::new()),
-        "possible" => Ok(harm),
+        "" => Ok(String::new()),
+        "none" | "possible" => Ok(harm),
         "now" if facts.iter().any(|fact| !fact.trim().is_empty()) => Ok(harm),
         "now" => bail!("harm under way needs a fact: pass --why-urgent \"<what is failing or being lost now>\""),
         _ => bail!("unknown harm `{}`: use now, possible or none", raw.trim()),
@@ -2034,7 +2040,7 @@ pub fn normalize_harm(raw: &str, facts: &[&str]) -> Result<String> {
 /// Whether damage is under way: stated as such, or the task is in the ladder's highest class
 /// (`incident` by default), which means the same.
 pub fn harm_under_way(task: &Task, ladder: &[String]) -> bool {
-    task.harm == "now" || (ladder.len() > 1 && !task.severity.is_empty() && severity_rank(&task.severity, ladder) == 0)
+    task.harm == "now" || (task.harm.is_empty() && ladder.len() > 1 && !task.severity.is_empty() && severity_rank(&task.severity, ladder) == 0)
 }
 
 /// The precedence ladder in force for a project: `[priority] ladder` from `.harness/project.toml`
@@ -3070,6 +3076,8 @@ fn spawn_lineage(
         severity: String::new(),
         defect: String::new(),
         severity_evidence: String::new(),
+        critical_at: String::new(),
+        priority_support: None,
         why_urgent: String::new(),
         why_important: String::new(),
         harm: String::new(),
@@ -3243,12 +3251,8 @@ pub fn writeback_to_parent(child: &mut Task) -> Result<()> {
     Ok(())
 }
 
-/// Harm under way first ([`harm_under_way`]), then severity class (a higher class outranks a lower one whatever the quadrant — an `incident`
-/// P1 sorts before a `hygiene` P0; a task that states no severity sits with the ladder's lowest
-/// class, so a board where no task states a severity sorts exactly as it did before severities
-/// existed), then priority, then deadline (none last), then age — and the id last, so that two
-/// tasks never tie: a board that sorted by this key keeps each task's rows together whatever was
-/// created when.
+/// Effective level, descending score, then the next relevant deadline and stable ties.
+/// Rollback preserves the earlier severity-first order.
 pub fn sort_key(
     task: &Task,
     moment: Option<DateTime<Utc>>,
@@ -3264,6 +3268,19 @@ pub fn sort_key_in(
     moment: Option<DateTime<Utc>>,
     ladder: &[String],
 ) -> (bool, usize, String, DateTime<Utc>, String, String) {
+    if !crate::priority::legacy_mode() {
+        let now = moment.unwrap_or_else(util::now);
+        let d = crate::priority::evaluate_in(task, now, ladder);
+        let deadline = deadline_of(task).filter(|end| *end > now).unwrap_or(DateTime::<Utc>::MAX_UTC);
+        return (
+            d.level != "P0",
+            d.level.as_bytes()[1] as usize,
+            format!("{:03}", 100 - d.score),
+            deadline,
+            task.created.clone(),
+            task.id.clone(),
+        );
+    }
     let rank = severity_rank(&task.severity, ladder);
     (
         !harm_under_way(task, ladder),
@@ -3282,6 +3299,9 @@ pub fn sort_key_cached(
     moment: Option<DateTime<Utc>>,
     ladders: &mut std::collections::HashMap<String, Vec<String>>,
 ) -> (bool, usize, String, DateTime<Utc>, String, String) {
+    if task.severity.is_empty() && !crate::priority::legacy_mode() {
+        return sort_key_in(task, moment, &[]);
+    }
     let ladder = ladders
         .entry(task.root.clone())
         .or_insert_with(|| ladder_of(task));
@@ -3341,7 +3361,7 @@ pub fn create(
     origin: &[&str],
     focus: Option<bool>,
 ) -> Result<Task> {
-    create_inner(cwd, root, title, goal, due, urgent, important, dod, checks, origin, focus, None)
+    create_inner(cwd, root, title, goal, due, urgent, important, dod, checks, origin, focus, None, |_| {})
 }
 
 /// Create queued work on behalf of a project's designated receiver. The caller has
@@ -3371,11 +3391,11 @@ pub(crate) fn create_reserved(
     }
     create_inner(root, Some(root), title, goal, "", None, true,
         &["Verify the requested behavior in the specified environment and version."],
-        &[], &[&marker], Some(false), Some(task_id))
+        &[], &[&marker], Some(false), Some(task_id), |_| {})
 }
 
 #[allow(clippy::too_many_arguments)]
-fn create_inner(
+pub(crate) fn create_inner(
     cwd: &Path,
     root: Option<&Path>,
     title: &str,
@@ -3388,6 +3408,7 @@ fn create_inner(
     origin: &[&str],
     focus: Option<bool>,
     reserved: Option<&str>,
+    initialize: impl FnOnce(&mut Task),
 ) -> Result<Task> {
     let expected = crate::expected::infer(&format!("{title}\n{goal}\n{}", dod.join("\n")));
     let title = util::one_line(title, 160);
@@ -3487,6 +3508,8 @@ fn create_inner(
         severity: String::new(),
         defect: String::new(),
         severity_evidence: String::new(),
+        critical_at: String::new(),
+        priority_support: None,
         why_urgent: String::new(),
         why_important: String::new(),
         harm: String::new(),
@@ -3498,6 +3521,7 @@ fn create_inner(
         rest: Map::new(),
         loaded: None,
     };
+    initialize(&mut task);
     for text in dod {
         if text.contains(" :: ") {
             bail!(
@@ -4689,6 +4713,11 @@ pub fn amend(task: &mut Task, what: &str, fields: &[(&str, Value)]) -> Result<()
         let object = value
             .as_object_mut()
             .expect("a task serializes to an object");
+        // A latest safe start belongs to one specific deadline. A later
+        // extension must not reactivate an expired emergency window.
+        if fields.iter().any(|(key, field)| *key == "deadline" && object.get("deadline") != Some(field)) {
+            object.remove("critical_at");
+        }
         for (key, field) in fields {
             object.insert((*key).to_string(), field.clone());
         }
@@ -9075,7 +9104,7 @@ mod tests {
         let mut child = part(&mut whole, "");
         let grandchild = part(&mut child, "");
         assert_eq!(reason(&child), "", "what it is part of is no reason either");
-        assert_eq!(why_text(&child, None), "no reason given for important");
+        assert_eq!(why_text(&child, None), "no reason given for the task goal");
         whole.parent = Some(grandchild.id.clone());
         save(&mut whole).unwrap();
         assert_eq!(reason(&grandchild), "", "a circle of parts ends");
@@ -9085,7 +9114,7 @@ mod tests {
         save(&mut whole).unwrap();
         for part in [&child, &grandchild] {
             assert_eq!(reason(part), "nobody pays twice (part of Add retry to the payment client)");
-            assert_eq!(why_text(part, None), "", "nothing is asked for twice");
+            assert_eq!(why_text(part, None), "ordinary work", "the parent explains the work without elevating the part");
         }
         child.why_urgent = "the demo is at six".to_string();
         assert_eq!(reason(&child), "the demo is at six", "its own reason comes first");
@@ -9106,10 +9135,10 @@ mod tests {
         for (goal, said) in [("", ""), (" Export  the\nbookings ", ""), ("the auditors come on Monday", "the auditors come on Monday")] {
             task.goal = goal.to_string();
             assert_eq!(reason(&task), said);
-            assert_eq!(why_text(&task, None).contains("no reason given for important"), said.is_empty(), "{goal:?}");
+            assert_eq!(why_text(&task, None).contains("no reason given for the task goal"), said.is_empty(), "{goal:?}");
         }
         task.urgent = Some(true);
-        assert_eq!(why_text(&task, None), "no reason given for urgent", "a goal does not say what cannot wait");
+        assert!(why_text(&task, None).contains("no reason given for urgent"), "a goal does not say what cannot wait");
     }
 
     #[test]
@@ -9630,12 +9659,12 @@ mod tests {
     // --- priority and time -----------------------------------------------------------------------
 
     #[test]
-    fn priority_is_urgent_times_important() {
+    fn ordinary_due_and_unverified_urgency_stay_ordinary() {
         let (mut home, root) = sandbox("tasks-");
         at(&mut home, "2026-03-01T09:00:00Z");
         let cases: Vec<(&str, Task)> = vec![
             (
-                "P0",
+                "P2",
                 new_task(
                     &root,
                     "Outage",
@@ -9647,7 +9676,7 @@ mod tests {
                 ),
             ),
             (
-                "P1",
+                "P2",
                 new_task(
                     &root,
                     "Migration",
@@ -9659,7 +9688,7 @@ mod tests {
                 ),
             ),
             (
-                "P2",
+                "P3",
                 new_task(
                     &root,
                     "Chore due today",
@@ -9684,7 +9713,7 @@ mod tests {
                 ),
             ),
             (
-                "P0",
+                "P2",
                 new_task(
                     &root,
                     "Said urgent",
@@ -9696,7 +9725,7 @@ mod tests {
                 ),
             ),
             (
-                "P1",
+                "P2",
                 new_task(
                     &root,
                     "Said not urgent",
@@ -9715,7 +9744,7 @@ mod tests {
     }
 
     #[test]
-    fn a_deadline_makes_a_task_urgent_as_it_approaches() {
+    fn an_ordinary_deadline_never_forces_intervention() {
         let (mut home, root) = sandbox("tasks-");
         at(&mut home, "2026-03-01T09:00:00Z");
         let task = new_task(
@@ -9726,9 +9755,9 @@ mod tests {
                 ..NewTask::default()
             },
         );
-        assert_eq!(priority(&load(&task.id).unwrap(), None), "P1");
+        assert_eq!(priority(&load(&task.id).unwrap(), None), "P2");
         at(&mut home, "2026-03-03T12:00:00Z");
-        assert_eq!(priority(&load(&task.id).unwrap(), None), "P0");
+        assert_eq!(priority(&load(&task.id).unwrap(), None), "P2");
         at(&mut home, "");
     }
 
@@ -9971,14 +10000,14 @@ mod tests {
             }
             load(&task.id).unwrap()
         };
-        // An `incident` P1 sorts before a `hygiene` P0: the class outranks the quadrant.
+        // Evidence of an incident takes precedence over an unsupported urgent flag.
         let incident = make("Prod down", "incident", "500s for 4 days", false);
         let hygiene = make("Tidy docs", "hygiene", "", true);
-        assert_eq!(priority(&incident, None), "P1");
-        assert_eq!(priority(&hygiene, None), "P0");
+        assert_eq!(priority(&incident, None), "P0");
+        assert_eq!(priority(&hygiene, None), "P2");
         assert!(
             sort_key(&incident, None) < sort_key(&hygiene, None),
-            "incident P1 must sort before hygiene P0"
+            "evidenced incident must sort before ordinary hygiene"
         );
         // Within the same class the quadrant and deadline still decide.
         let exposure = make("Exposed secret", "exposure", "default secret in prod", false);
@@ -9996,7 +10025,7 @@ mod tests {
         let mut all = vec![hygiene.clone(), unstated.clone(), incident.clone()];
         all.sort_by_key(|task| sort_key(task, None));
         let titles: Vec<&str> = all.iter().map(|task| task.title.as_str()).collect();
-        // Both sit at the lowest rank and P0; the id breaks the tie (same moment, no deadline).
+        // Both sit at the lowest rank and P2; the id breaks the tie (same moment, no deadline).
         assert_eq!(titles, vec!["Prod down", "Later cleanup", "Tidy docs"]);
         // A project ladder of its own decides the order: on ["blocker", "minor"] `minor` is the
         // lowest class and sorts after `blocker`.
@@ -10054,7 +10083,7 @@ mod tests {
         board.sort_by_key(|task| sort_key(task, None));
         let titles: Vec<&str> = board.iter().map(|task| task.title.as_str()).collect();
         assert_eq!(titles, vec!["Outage", "Migration", "Someday"]);
-        // Now an incident P1 next to a hygiene P0: the incident sorts first on the board.
+        // Now an incident P0 next to a hygiene P2: the incident sorts first on the board.
         let mut incident = new_task(
             &root,
             "Prod down",
@@ -10092,7 +10121,7 @@ mod tests {
         let titles: Vec<&str> = board.iter().map(|task| task.title.as_str()).collect();
         assert_eq!(
             titles,
-            vec!["Prod down", "Outage", "Tidy docs", "Migration", "Someday"]
+            vec!["Prod down", "Outage", "Migration", "Tidy docs", "Someday"]
         );
         at(&mut home, "");
     }

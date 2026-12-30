@@ -105,6 +105,8 @@ pub mod paths;
 mod plan;
 pub mod peer;
 pub mod place_slots;
+pub mod priority;
+pub mod priority_ledger;
 pub mod projects;
 mod project_rules;
 mod correction;

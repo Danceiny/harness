@@ -35,7 +35,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
@@ -105,7 +105,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
@@ -128,18 +128,18 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nNow: 2026-12-18 10:00 +00 Fri.\nTask in hand: Add retry (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used.\n  Goal: Stop the double charge\n  DoD not checked yet (`harness dod check`)\n  Still to prove: D1 Retries proven; D2 Retry file\n  Asks: none recorded \u2014 if anything this task needs comes from someone else (an account, a permission, a route, a dataset, a review), record it now and send it in this turn: `harness ask add`\n  Economics: R 3/4 \u2014 attention 0/5 decisions, asks waiting 0 \u2014 `harness economics score`\n  Level: P5 (1-2) \u2014 P5 [layer=task]; ladder tops at P10 (company).\n  Problem: classify kind (craft/stack/domain/site) and layer; fix at task.layer minimum \u2014 if the cause is higher, escalate before more code (no down-level patch).\n  Read the handoff before you act: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\nSprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end.\nLimits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\nFor decisions, dependencies or handoffs, use harness playbook planning. Reassess as facts change; answer simple requests directly.\nTool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `.harness/tools.toml`. What you learn the hard way goes in as a step, never into a note.\nSkills: craft: harness playbooks (`harness playbook`); site: this repo's `.harness/tools`.\nPriority ladder: incident > exposure > gate > hygiene \u2014 a higher class outranks a lower one; when a lower gate blocks a higher class, first look for a path that satisfies both.\nMethod: `harness playbook` lists craft playbooks; stack/domain packs load by project. Levels run through P10 (company). See docs/skills-and-levels.md. Done is `harness done`, never a sentence.\n",
+          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nNow: 2026-12-18 10:00 +00 Fri.\nTask in hand: Add retry (T-demo-20261218-add-retry) [active P2] \u2014 due in 3h [sprint] \u00b7 0% of the time used.\n  Goal: Stop the double charge\n  Why: ordinary work\n  DoD not checked yet (`harness dod check`)\n  Still to prove: D1 Retries proven; D2 Retry file\n  Asks: none recorded \u2014 if anything this task needs comes from someone else (an account, a permission, a route, a dataset, a review), record it now and send it in this turn: `harness ask add`\n  Economics: R 3/4 \u2014 attention 0/5 decisions, asks waiting 0 \u2014 `harness economics score`\n  Level: P5 (1-2) \u2014 P5 [layer=task]; ladder tops at P10 (company).\n  Problem: classify kind (craft/stack/domain/site) and layer; fix at task.layer minimum \u2014 if the cause is higher, escalate before more code (no down-level patch).\n  Read the handoff before you act: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\nSprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end.\nLimits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\nFor decisions, dependencies or handoffs, use harness playbook planning. Reassess as facts change; answer simple requests directly.\nTool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `.harness/tools.toml`. What you learn the hard way goes in as a step, never into a note.\nSkills: craft: harness playbooks (`harness playbook`); site: this repo's `.harness/tools`.\nPriority ladder: incident > exposure > gate > hygiene \u2014 a higher class outranks a lower one; when a lower gate blocks a higher class, first look for a path that satisfies both.\nMethod: `harness playbook` lists craft playbooks; stack/domain packs load by project. Levels run through P10 (company). See docs/skills-and-levels.md. Done is `harness done`, never a sentence.\n",
           "err": ""
         }
       ],
       "after": {
-        ".harness/local/sessions/S1.json": "{\n  \"id\": \"S1\",\n  \"tools\": 0,\n  \"stop\": {\n    \"signature\": \"\",\n    \"same\": 0,\n    \"idle\": 0,\n    \"progress\": \"\",\n    \"waited\": \"\",\n    \"lint_blocks\": 0,\n    \"claims_blocks\": 0,\n    \"core_blocks\": 0,\n    \"leftover_blocks\": 0,\n    \"no_task_blocks\": 0,\n    \"prompted\": \"\",\n    \"nudged\": false,\n    \"refused\": 0\n  },\n  \"mode\": \"\",\n  \"agent\": \"claude\",\n  \"started\": \"2026-12-18T10:00:00Z\",\n  \"transcript\": \"\",\n  \"model\": \"\",\n  \"source\": \"startup\",\n  \"pane\": \"\",\n  \"delegated\": false,\n  \"seen\": \"2026-12-18T10:00:00Z\",\n  \"ended\": \"\",\n  \"kept\": \"\"\n}\n"
+        ".harness/local/sessions/S1.json": "{\n  \"id\": \"S1\",\n  \"tools\": 0,\n  \"stop\": {\n    \"signature\": \"\",\n    \"same\": 0,\n    \"idle\": 0,\n    \"progress\": \"\",\n    \"waited\": \"\",\n    \"lint_blocks\": 0,\n    \"claims_blocks\": 0,\n    \"leftover_blocks\": 0,\n    \"no_task_blocks\": 0,\n    \"prompted\": \"\",\n    \"nudged\": false,\n    \"refused\": 0\n  },\n  \"mode\": \"\",\n  \"agent\": \"claude\",\n  \"started\": \"2026-12-18T10:00:00Z\",\n  \"transcript\": \"\",\n  \"model\": \"\",\n  \"source\": \"startup\",\n  \"pane\": \"\",\n  \"delegated\": false,\n  \"seen\": \"2026-12-18T10:00:00Z\",\n  \"ended\": \"\",\n  \"kept\": \"\"\n}\n"
       }
     },
     "hooks-v1/session-start-resume": {
@@ -153,13 +153,13 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nThis session was resumed: trust the handoff and this brief over what you remember.\nNow: 2026-12-18 10:00 +00 Fri.\nTask in hand: Add retry (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used.\n  Goal: Stop the double charge\n  DoD not checked yet (`harness dod check`)\n  Still to prove: D1 Retries proven; D2 Retry file\n  Asks: none recorded \u2014 if anything this task needs comes from someone else (an account, a permission, a route, a dataset, a review), record it now and send it in this turn: `harness ask add`\n  Economics: R 3/4 \u2014 attention 0/5 decisions, asks waiting 0 \u2014 `harness economics score`\n  Level: P5 (1-2) \u2014 P5 [layer=task]; ladder tops at P10 (company).\n  Problem: classify kind (craft/stack/domain/site) and layer; fix at task.layer minimum \u2014 if the cause is higher, escalate before more code (no down-level patch).\n  Read the handoff before you act: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\nSprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end.\nLimits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\nFor decisions, dependencies or handoffs, use harness playbook planning. Reassess as facts change; answer simple requests directly.\nTool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `.harness/tools.toml`. What you learn the hard way goes in as a step, never into a note.\nSkills: craft: harness playbooks (`harness playbook`); site: this repo's `.harness/tools`.\nPriority ladder: incident > exposure > gate > hygiene \u2014 a higher class outranks a lower one; when a lower gate blocks a higher class, first look for a path that satisfies both.\nMethod: `harness playbook` lists craft playbooks; stack/domain packs load by project. Levels run through P10 (company). See docs/skills-and-levels.md. Done is `harness done`, never a sentence.\n",
+          "out": "[harness] You are Ada (ada-test) \u2014 backend engineer.\nThis session was resumed: trust the handoff and this brief over what you remember.\nNow: 2026-12-18 10:00 +00 Fri.\nTask in hand: Add retry (T-demo-20261218-add-retry) [active P2] \u2014 due in 3h [sprint] \u00b7 0% of the time used.\n  Goal: Stop the double charge\n  Why: ordinary work\n  DoD not checked yet (`harness dod check`)\n  Still to prove: D1 Retries proven; D2 Retry file\n  Asks: none recorded \u2014 if anything this task needs comes from someone else (an account, a permission, a route, a dataset, a review), record it now and send it in this turn: `harness ask add`\n  Economics: R 3/4 \u2014 attention 0/5 decisions, asks waiting 0 \u2014 `harness economics score`\n  Level: P5 (1-2) \u2014 P5 [layer=task]; ladder tops at P10 (company).\n  Problem: classify kind (craft/stack/domain/site) and layer; fix at task.layer minimum \u2014 if the cause is higher, escalate before more code (no down-level patch).\n  Read the handoff before you act: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\nSprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end.\nLimits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\nFor decisions, dependencies or handoffs, use harness playbook planning. Reassess as facts change; answer simple requests directly.\nTool: this repository has none yet. `harness bootstrap` says how it builds, tests and deploys; `harness bootstrap --write` puts that in `.harness/tools.toml`. What you learn the hard way goes in as a step, never into a note.\nSkills: craft: harness playbooks (`harness playbook`); site: this repo's `.harness/tools`.\nPriority ladder: incident > exposure > gate > hygiene \u2014 a higher class outranks a lower one; when a lower gate blocks a higher class, first look for a path that satisfies both.\nMethod: `harness playbook` lists craft playbooks; stack/domain packs load by project. Levels run through P10 (company). See docs/skills-and-levels.md. Done is `harness done`, never a sentence.\n",
           "err": ""
         }
       ],
@@ -176,7 +176,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
@@ -691,7 +691,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
@@ -749,7 +749,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
@@ -790,7 +790,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Rotate key (T-demo-20261218-rotate-key)\n  active P1 \u00b7 no deadline [open]\n  why: no reason given for important \u2014 say it: `harness task edit --goal \"<for whom, what changes>\"` (or --why-important)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-rotate-key/HANDOFF.md\n  D1 Key rotated\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "out": "Rotate key (T-demo-20261218-rotate-key)\n  active P2 \u00b7 no deadline [open]\n  why: no reason given for the task goal \u2014 say it: `harness task edit --goal \"<for whom, what changes>\"`\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-rotate-key/HANDOFF.md\n  D1 Key rotated\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
           "err": ""
         },
         {
@@ -825,13 +825,13 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P1 \u00b7 no deadline [open]\n  why: no reason given for important \u2014 say it: `harness task edit --goal \"<for whom, what changes>\"` (or --why-important)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 no deadline [open]\n  why: no reason given for the task goal \u2014 say it: `harness task edit --goal \"<for whom, what changes>\"`\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "Update the changelog (T-demo-20261218-update-the-changelog)\n  queued P1 \u00b7 no deadline [open]\n  why: no reason given for important \u2014 say it: `harness task edit -t T-demo-20261218-update-the-changelog --goal \"<for whom, what changes>\"` (or --why-important)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-update-the-changelog/HANDOFF.md\n  D1 x\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due -t T-demo-20261218-update-the-changelog`).\n",
+          "out": "Update the changelog (T-demo-20261218-update-the-changelog)\n  queued P2 \u00b7 no deadline [open]\n  why: no reason given for the task goal \u2014 say it: `harness task edit -t T-demo-20261218-update-the-changelog --goal \"<for whom, what changes>\"`\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-update-the-changelog/HANDOFF.md\n  D1 x\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due -t T-demo-20261218-update-the-changelog`).\n",
           "err": ""
         },
         {
@@ -849,14 +849,14 @@
         {
           "step": 7,
           "exit": 0,
-          "out": "DONE Add retry (T-demo-20261218-add-retry) @<HEAD> \u2014 Retries added and proven\nNext by priority: Update the changelog (T-demo-20261218-update-the-changelog) (`harness task focus T-demo-20261218-update-the-changelog`)\n",
+          "out": "DONE Add retry (T-demo-20261218-add-retry) @7fe0e618a375 \u2014 Retries added and proven\nNext by priority: Update the changelog (T-demo-20261218-update-the-changelog) (`harness task focus T-demo-20261218-update-the-changelog`)\n",
           "err": ""
         },
         {
           "step": 8,
           "exit": 2,
           "out": "",
-          "err": "[harness] 1 task(s) are waiting in the queue and nothing is in hand. Next by priority: Update the changelog (T-demo-20261218-update-the-changelog, P1, no deadline [open]). Take it: `harness task focus T-demo-20261218-update-the-changelog`. Stop instead only if the human asked for no more than what you just did \u2014 then say so in your reply.\n"
+          "err": "[harness] 1 task(s) are waiting in the queue and nothing is in hand. Next by priority: Update the changelog (T-demo-20261218-update-the-changelog, P2, no deadline [open]). Take it: `harness task focus T-demo-20261218-update-the-changelog`. Stop instead only if the human asked for no more than what you just did \u2014 then say so in your reply.\n"
         },
         {
           "step": 9,
@@ -878,13 +878,13 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P1 \u00b7 no deadline [open]\n  why: no reason given for important \u2014 say it: `harness task edit --goal \"<for whom, what changes>\"` (or --why-important)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 no deadline [open]\n  why: no reason given for the task goal \u2014 say it: `harness task edit --goal \"<for whom, what changes>\"`\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
           "err": "harness: raised [retention] evidence_days from 90 to 100 in <ROOT>/engineer/engineer.toml (three calendar months can last 92 days)\n"
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "Update the changelog (T-demo-20261218-update-the-changelog)\n  queued P1 \u00b7 no deadline [open]\n  why: no reason given for important \u2014 say it: `harness task edit -t T-demo-20261218-update-the-changelog --goal \"<for whom, what changes>\"` (or --why-important)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-update-the-changelog/HANDOFF.md\n  D1 x\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due -t T-demo-20261218-update-the-changelog`).\n",
+          "out": "Update the changelog (T-demo-20261218-update-the-changelog)\n  queued P2 \u00b7 no deadline [open]\n  why: no reason given for the task goal \u2014 say it: `harness task edit -t T-demo-20261218-update-the-changelog --goal \"<for whom, what changes>\"`\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-update-the-changelog/HANDOFF.md\n  D1 x\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due -t T-demo-20261218-update-the-changelog`).\n",
           "err": ""
         },
         {
@@ -902,7 +902,7 @@
         {
           "step": 7,
           "exit": 0,
-          "out": "DONE Add retry (T-demo-20261218-add-retry) @<HEAD> \u2014 Retries added and proven\nNext by priority: Update the changelog (T-demo-20261218-update-the-changelog) (`harness task focus T-demo-20261218-update-the-changelog`)\n",
+          "out": "DONE Add retry (T-demo-20261218-add-retry) @7fe0e618a375 \u2014 Retries added and proven\nNext by priority: Update the changelog (T-demo-20261218-update-the-changelog) (`harness task focus T-demo-20261218-update-the-changelog`)\n",
           "err": ""
         },
         {
@@ -925,13 +925,13 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Rotate key (T-demo-20261218-rotate-key)\n  active P1 \u00b7 no deadline [open]\n  why: no reason given for important \u2014 say it: `harness task edit --goal \"<for whom, what changes>\"` (or --why-important)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-rotate-key/HANDOFF.md\n  D1 Key rotated\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
+          "out": "Rotate key (T-demo-20261218-rotate-key)\n  active P2 \u00b7 no deadline [open]\n  why: no reason given for the task goal \u2014 say it: `harness task edit --goal \"<for whom, what changes>\"`\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-rotate-key/HANDOFF.md\n  D1 Key rotated\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due`).\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "Update the changelog (T-demo-20261218-update-the-changelog)\n  queued P1 \u00b7 no deadline [open]\n  why: no reason given for important \u2014 say it: `harness task edit -t T-demo-20261218-update-the-changelog --goal \"<for whom, what changes>\"` (or --why-important)\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-update-the-changelog/HANDOFF.md\n  D1 x\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due -t T-demo-20261218-update-the-changelog`).\n",
+          "out": "Update the changelog (T-demo-20261218-update-the-changelog)\n  queued P2 \u00b7 no deadline [open]\n  why: no reason given for the task goal \u2014 say it: `harness task edit -t T-demo-20261218-update-the-changelog --goal \"<for whom, what changes>\"`\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-update-the-changelog/HANDOFF.md\n  D1 x\n  open mode: No deadline is set: work at the standard pace, and set one if the task grows (`harness task due -t T-demo-20261218-update-the-changelog`).\n",
           "err": ""
         },
         {
@@ -966,7 +966,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
@@ -995,7 +995,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": "harness: raised [retention] evidence_days from 90 to 100 in <ROOT>/engineer/engineer.toml (three calendar months can last 92 days)\n"
         },
         {
@@ -1025,7 +1025,7 @@
       ],
       "after": {
         "$ROOT/notified.jsonl": "{\"kind\": \"stalled\", \"title\": \"Stalled: Add retry\", \"body\": \"The agent stopped 4 times against the same open items: D1, D2, handoff.\\nLook: harness board\", \"urgent\": true, \"engineer\": \"ada-test\", \"engineer_name\": \"Ada\", \"project\": \"demo\", \"task\": \"T-demo-20261218-add-retry\", \"request\": \"\", \"at\": \"2026-12-18T10:00:00Z\"}",
-        ".harness/tasks/T-demo-20261218-add-retry/task.json": "{\n  \"id\": \"T-demo-20261218-add-retry\",\n  \"title\": \"Add retry\",\n  \"goal\": \"Stop the double charge\",\n  \"state\": \"stalled\",\n  \"urgent\": null,\n  \"important\": true,\n  \"created\": \"2026-12-18T10:00:00Z\",\n  \"started\": \"2026-12-18T10:00:00Z\",\n  \"updated\": \"2026-12-18T10:00:00Z\",\n  \"closed\": null,\n  \"deadline\": \"2026-12-18T13:00:00Z\",\n  \"owner\": \"ada-test\",\n  \"branch\": \"main\",\n  \"base\": \"7fe0e618a3754d305dcc9268c8957b8a602061ad\",\n  \"origin\": [],\n  \"dod\": [\n    {\n      \"id\": \"D1\",\n      \"text\": \"Retries proven\",\n      \"check\": \"\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    },\n    {\n      \"id\": \"D2\",\n      \"text\": \"Retry file\",\n      \"check\": \"test -f retry.txt\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    }\n  ],\n  \"blocked\": null,\n  \"summary\": \"\",\n  \"result\": null,\n  \"history\": [\n    {\n      \"at\": \"2026-12-18T10:00:00Z\",\n      \"by\": \"ada-test\",\n      \"what\": \"created\"\n    },\n    {\n      \"at\": \"2026-12-18T10:00:00Z\",\n      \"by\": \"ada-test\",\n      \"what\": \"active -> stalled: stopped 4 times against the same open items: D1, D2, handoff\"\n    }\n  ],\n  \"root\": \"<ROOT>/proj\",\n  \"baselines\": [\n    {\n      \"path\": \"\",\n      \"place\": \"691a73c9\",\n      \"head\": \"7fe0e618a3754d305dcc9268c8957b8a602061ad\",\n      \"tree\": \"2b1b14d2d85ea7fc08aac56607dcf8eed87a3f22\",\n      \"branch\": \"main\"\n    }\n  ]\n}\n"
+        ".harness/tasks/T-demo-20261218-add-retry/task.json": "{\n  \"id\": \"T-demo-20261218-add-retry\",\n  \"title\": \"Add retry\",\n  \"goal\": \"Stop the double charge\",\n  \"state\": \"stalled\",\n  \"urgent\": null,\n  \"important\": true,\n  \"created\": \"2026-12-18T10:00:00Z\",\n  \"started\": \"2026-12-18T10:00:00Z\",\n  \"updated\": \"2026-12-18T10:00:00Z\",\n  \"closed\": null,\n  \"deadline\": \"2026-12-18T13:00:00Z\",\n  \"owner\": \"ada-test\",\n  \"branch\": \"main\",\n  \"base\": \"7fe0e618a3754d305dcc9268c8957b8a602061ad\",\n  \"origin\": [],\n  \"dod\": [\n    {\n      \"id\": \"D1\",\n      \"text\": \"Retries proven\",\n      \"check\": \"\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    },\n    {\n      \"id\": \"D2\",\n      \"text\": \"Retry file\",\n      \"check\": \"test -f retry.txt\",\n      \"when\": [],\n      \"status\": \"open\",\n      \"evidence\": \"\",\n      \"why\": \"\",\n      \"at\": \"\"\n    }\n  ],\n  \"blocked\": null,\n  \"summary\": \"\",\n  \"result\": null,\n  \"history\": [\n    {\n      \"at\": \"2026-12-18T10:00:00Z\",\n      \"by\": \"ada-test\",\n      \"what\": \"created\"\n    },\n    {\n      \"at\": \"2026-12-18T10:00:00Z\",\n      \"by\": \"ada-test\",\n      \"what\": \"active -> stalled: stopped 4 times against the same open items: D1, D2, handoff\"\n    }\n  ],\n  \"root\": \"<ROOT>/proj\",\n  \"baselines\": [\n    {\n      \"path\": \"\",\n      \"place\": \"330e00f4\",\n      \"head\": \"7fe0e618a3754d305dcc9268c8957b8a602061ad\",\n      \"tree\": \"2b1b14d2d85ea7fc08aac56607dcf8eed87a3f22\",\n      \"branch\": \"main\"\n    }\n  ]\n}\n"
       }
     },
     "hooks-v1/stop-enforce-off": {
@@ -1039,7 +1039,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": "harness: raised [retention] evidence_days from 90 to 100 in <ROOT>/engineer/engineer.toml (three calendar months can last 92 days)\n"
         },
         {
@@ -1062,7 +1062,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
@@ -1085,13 +1085,13 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {
           "step": 3,
           "exit": 0,
-          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P0] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 \"Add retry\" (T-demo-20261218-add-retry) [active P2] \u2014 due in 3h [sprint] \u00b7 0% of the time used \u00b7 DoD not checked yet (`harness dod check`)\n[harness] This message is M-1. Say what it is before you finish: `harness inbox triage M-1 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]`\n[harness] Sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute. Work side by side only where it pays, and integrate early. Verify each lane with its own tests, then the project gate once at the end. Wait for a human only with other work in hand; at the limit take the reversible branch. Limits: 3 lanes side by side, 15m of waiting for a human, 45m for checks beyond the least.\n",
           "err": ""
         },
         {
@@ -1114,7 +1114,7 @@
         {
           "step": 2,
           "exit": 0,
-          "out": "Add retry (T-demo-20261218-add-retry)\n  active P0 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
+          "out": "Add retry (T-demo-20261218-add-retry)\n  active P2 \u00b7 due in 3h [sprint] \u00b7 0% of the time used\n  why: ordinary work\n  handoff: <ROOT>/engineer/tasks/T-demo-20261218-add-retry/HANDOFF.md\n  D1 Retries proven\n  D2 Retry file \u2014 check: `test -f retry.txt`\n  sprint mode: A few hours. Plan in five minutes, write the plan in the handoff, then execute.\n",
           "err": ""
         },
         {

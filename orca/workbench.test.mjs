@@ -220,3 +220,49 @@ test('governance rejects unknown formats and failed CLI responses including stal
   await assert.rejects(dispatch('govern',{input:{action:'undo',id:'G-1',revision:'old',confirmed:true}}),
     {...fail,text:'changed'})
 })
+
+const selection = {id:'B-'+'a'.repeat(32),revision:'b'.repeat(32),choice:'--延期至明天'}
+const proposal = {...selection,choice:'',options:[selection.choice,'取消'],status:'pending'}
+const shownDecision = {...board(),channels:['desktop'],can_choose_business:true,business_decisions:[proposal]}
+const accepted = {...selection,status:'accepted',receipt:'receipt-1'}
+
+test('business decisions bind the displayed revision and option without granting authority',async()=>{
+  const {dispatch,calls}=fixture(reply(shownDecision),reply(accepted))
+  const choose = args=>dispatch('choose_decision',{...selection,...args})
+  await assert.rejects(choose(),fail)
+  await dispatch('board')
+  for(const wrong of [{revision:'c'.repeat(32)},{id:'B-'+'d'.repeat(32)},{choice:'other'},{choice:42}])
+    await assert.rejects(choose(wrong),fail)
+  assert.deepEqual(await choose(),accepted)
+  await assert.rejects(choose(),fail)
+  assert.equal(calls.length,2)
+  assert.deepEqual(calls[1],{argv:['decision','choose','--id',selection.id,'--revision',selection.revision,
+    '--option='+selection.choice],options:{channel:'desktop'}})
+})
+
+test('lost and mismatched receipts require a fresh board and cannot replay an accepted choice',async()=>{
+  for(const response of [new Error('timeout'),reply({...accepted,receipt:''}),reply({...accepted,choice:'取消'})]){
+    const {dispatch,calls}=fixture(reply(shownDecision),response,reply({...shownDecision,business_decisions:[accepted]}))
+    await dispatch('board')
+    const choose=()=>dispatch('choose_decision',selection)
+    await assert.rejects(choose())
+    await assert.rejects(choose(),fail)
+    await dispatch('board')
+    await assert.rejects(choose(),fail)
+    assert.equal(calls.filter(c=>c.argv[0]==='decision').length,1)
+  }
+})
+
+test('the business decision bridge requires the enrolled channel',async()=>{
+  const {dispatch,calls}=fixture(reply({...shownDecision,channels:[]}))
+  await dispatch('board')
+  await assert.rejects(dispatch('choose_decision',selection),{kind:'failed',text:/auth channel desktop/})
+  assert.equal(calls.length,1)
+})
+
+test('channel enrollment alone cannot submit for a different owner',async()=>{
+  const {dispatch,calls}=fixture(reply({...shownDecision,can_choose_business:false}))
+  await dispatch('board')
+  await assert.rejects(dispatch('choose_decision',selection),{kind:'failed',text:/identity/})
+  assert.equal(calls.length,1)
+})

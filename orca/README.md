@@ -14,6 +14,14 @@ The Orca plugin runs independently with a local Harness CLI on macOS and Linux. 
 
 The trusted Node worker calls the CLI directly on the Orca host. The plugin stores language and reading preferences. Save drafts before switching workspaces. SSH workspaces keep the board local. **Harness Tools** terminal actions run on the selected host, so select a local workspace for the workbench CLI.
 
+### Decide from Home
+
+Home lists decisions across projects ahead of delivery risks. For matching merge requests the panel checks Git and GitHub CLI read-only. Confirmed merges drop out of Home. Unknown states stay under **Unverified**.
+
+The first business option is the recommendation. A selection records intent only. The task agent must claim it, check existing permissions and record the observed result. Open **Decision history** to distinguish a receipt from execution. See [owner identity and execution](../docs/configuration.md#business-decisions-in-orca). Older CLIs still show existing approvals.
+
+Run `node orca/management-trial.mjs` from the checkout. Ask an independent participant unfamiliar with the sample to open the printed loopback URL on the same machine, start the clock, list the decision questions verbatim, one per line, and submit. Save the displayed JSON with the commit and participant role. This exercise uses synthetic data and a simulated worker. Stop with Ctrl+C.
+
 ### Task governance
 
 Open **Task governance** to enable local indexing and scan a batch across projects. Filter activity by project, review the original tasks and source revisions, and undo a change together with its dependent records. Compact summaries and knowledge have separate views. Retention previews count protected and expired material without deleting files.

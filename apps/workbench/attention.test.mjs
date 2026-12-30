@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { deskRows, outcomes, portfolio, attentionMemory, resumeText } from './attention.js'
+import { management, mergeTarget, deskRows, outcomes, portfolio, attentionMemory, resumeText } from './attention.js'
 
 const storage=new Map()
 const local={getItem:key=>storage.get(key),setItem:(key,v)=>storage.set(key,v)}
@@ -103,4 +103,69 @@ test('an execution deadline does not promise delivery for the project',()=>{
   const m=attentionMemory(local,{id:'scheduler'})
   const [project]=portfolio([{...t('run'),key:'run',deadline:'2026-12-29T13:50:00Z'}],'',m)
   assert.equal(project.deadline,undefined)
+})
+
+const offer = {
+  id:'B-1', task:'api', question:'Delay?', options:['Yes','No'],
+  due:'2030-01-02T12:00:00Z', revision:'v1', status:'pending'
+}
+const reviewBoard = {
+  ...data,
+  open:[t('api',{harm:'now'}),t('pr',{title:'PR #41',block_revision:'a'}),t('reminder',{attention:{personal:true}})],
+  requests:[{id:'R-merge',also:['R-copy'],digest:'merge',merge_target:{repo:'owner/app',number:41},command:'gh pr merge 41 -R owner/app --squash',task:'pr'}],
+  asks:[], business_decisions:[offer]
+}
+const classify = state => management(reviewBoard,{merges:new Map([['R-merge',{repo:'Owner/App',state,number:41}]])})
+test('only questions for the person count; execution, risks and personal reminders stay separate',()=>{
+  const business_decisions=[{...offer,id:'later',due:''},offer,...['accepted','claimed','succeeded','failed']
+    .map(status=>({...offer,id:status,status}))]
+  const {decisions,history,risks,unverified}=management({...reviewBoard,business_decisions})
+  assert.deepEqual(decisions.map(d=>d.id),['B-1','later'])
+  assert.deepEqual(history.map(d=>d.status),['accepted','claimed','succeeded','failed'])
+  assert.deepEqual(risks.map(r=>r.id),['api'])
+  assert.deepEqual(unverified.map(r=>r.id),['R-merge'])
+})
+test('verified matching open PR presents one CLI approval with every original source',()=>{
+  const {decisions}=classify('OPEN')
+  assert.equal(decisions.length,2)
+  assert.deepEqual(decisions[1].also,['R-copy'])
+  assert.equal(classify('MERGED').unverified.length,0)
+  assert.equal(classify('MERGED').decisions.length,1)
+  assert.equal(classify('CLOSED').unverified.length,1)
+  for (const mismatch of [{number:41,repo:'other/app'},{number:42,repo:'owner/app'}]) {
+    const result=management(reviewBoard,{merges:new Map([['R-merge',{...mismatch,state:'MERGED'}]])})
+    assert.equal(result.unverified.length,1)
+  }
+})
+test('an unrelated grant never disappears with a merged PR; ambiguous operations stay unverified',()=>{
+  const requests = [...reviewBoard.requests,
+    {id:'R-publish',task:'pr',command:'publish',digest:'other'},
+    {id:'R-shell',task:'pr',command:'gh pr merge 41 && publish',digest:'shell'}]
+  assert.equal(mergeTarget(requests[1]),null)
+  const result=management({...reviewBoard,requests},{merges:new Map([['R-merge',{repo:'owner/app',number:41,state:'MERGED'}]])})
+  assert.deepEqual(result.decisions.map(r=>r.id),['B-1','R-publish'])
+  assert.deepEqual(result.unverified.map(r=>r.id),['R-shell'])
+  assert.deepEqual(management({...reviewBoard,requests},{stale:true}).decisions,[])
+})
+test('active work, expired claims and unsent drafts are not new decisions',()=>{
+  const extra=['claimed','expired'].map(status=>({
+    key:'claim:'+status,kind:'shared',task:'api',actionable:true,initiated:true,
+    claim:{status,owner:status==='claimed'?'alice':''}
+  }))
+  const asks=['asked','draft'].map(status=>({id:status,status,who:'user',task:'api'}))
+  const result=management({...reviewBoard,asks},{extra})
+  assert.deepEqual(result.decisions.map(row=>row.id),['B-1','asked'])
+  assert.deepEqual(result.unverified.map(row=>row.key),['request:R-merge','claim:expired'])
+})
+test('only the CLI-verified target can retire a wrapped merge request',()=>{
+  const request=reviewBoard.requests[0]
+  const merges=new Map([['R-merge',{repo:'owner/app',number:41,state:'MERGED'}]])
+  const resolve=fields=>management({...reviewBoard,requests:[{...request,...fields}]},{merges})
+  const command='cd /tmp/demo && timeout 60 gh pr merge 41 --repo owner/app --merge 2>&1 | tail -3'
+  assert.equal(resolve({command}).unverified.length,0)
+  for(const fields of [
+    {command,merge_target:undefined},
+    {command:'gh pr merge 41 -R owner/app --delete-branch',merge_target:{}},
+    {command,merge_target:{...request.merge_target,head:'a'.repeat(40)}}
+  ]) assert.deepEqual(resolve(fields).unverified.map(r=>r.id),['R-merge'])
 })

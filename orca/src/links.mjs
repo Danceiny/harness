@@ -171,7 +171,30 @@ async function merge(execute,{id,revision,number},board) {
   } catch { return null }
 }
 
+// Read only the exact target verified by the CLI for the displayed request.
+// An active task need not be blocked or mention a PR in its title.
+async function requestMerge(execute,{requestId,digest},board) {
+  if (!isString(requestId) || !isString(digest) || !digest) return null
+  const row=rows(board,'requests').find(r=>r.id===requestId && r.digest===digest)
+  const {repo,number,head}=row?.merge_target || {}
+  if (!/^[a-zA-Z0-9_][a-zA-Z0-9_.-]*\/[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/.test(repo) ||
+      !Number.isSafeInteger(number) || number<1) return null
+  try {
+    const data = JSON.parse(await execute('gh',['pr','view',String(number),'--repo','github.com/'+repo,
+      '--json','state,number,headRefOid,url,mergedAt,mergeCommit']))
+    if (data?.number !== number || !['OPEN','CLOSED','MERGED'].includes(data.state)) return null
+    if (data.url?.toLowerCase() !== ('https://github.com/'+repo+'/pull/'+number).toLowerCase() ||
+        !/^[a-f0-9]{40}$/i.test(data.headRefOid)) return null
+    if (data.state==='MERGED' && (!Number.isFinite(Date.parse(data.mergedAt)) ||
+        !/^[a-f0-9]{40}$/i.test(data.mergeCommit?.oid))) return null
+    if (data.state==='OPEN' && (data.mergedAt || data.mergeCommit)) return null
+    if (head && head!==data.headRefOid) return null
+    return {repo,number,state:data.state,head:data.headRefOid}
+  } catch { return null }
+}
+
 export async function links(command,args,board,execute=run) {
+  if (command === 'check_merge' && args?.requestId) return requestMerge(execute,args,board)
   if (command === 'check_merge') return merge(execute,args??{},board)
   if (!['orca_chats','orca_read','orca_send'].includes(command)) throw problem('invalid')
   return chat(execute,command,args??{},board)

@@ -1372,6 +1372,28 @@ fn golden_corpus_is_not_replayed_when_the_candidate_is_the_base_binary() {
         "the corpus holds demo/hello, so it is not an unknown id: {report}"
     );
     assert_eq!(report["verdict"]["decision"], "reject", "{report}");
+    // No case ran, so the run counts say nothing and must not be left looking like a measurement.
+    assert_eq!(report["golden"]["total"], 0, "{report}");
+    assert_eq!(report["golden"]["same"], 0, "{report}");
+
+    // The two contradictions are not the same one. An id the corpus does not hold is nothing the
+    // replay could have reported on, and saying it "did not change" would be a claim about a case
+    // that is not there — so the skip reads the case ids rather than assume.
+    let both = toy.candidate_outside_the_crate("readme-both", &["demo/hello", "demo/no-such-case"]);
+    let (code, report, _out, err) = toy.run("readme-both", &both, &[]);
+    assert_eq!(code, 2, "{err}");
+    assert_eq!(report["golden"]["status"], "same-binary", "{report}");
+    assert_eq!(report["golden"]["unchanged_declared"], serde_json::json!(["demo/hello"]), "{report}");
+    assert_eq!(report["golden"]["declared_unchanged"], 1, "{report}");
+    assert_eq!(
+        report["golden"]["unknown_declared"], serde_json::json!(["demo/no-such-case"]),
+        "an id the corpus does not hold is unknown, not unchanged: {report}"
+    );
+    let reasons = report["golden"]["reasons"].as_array().unwrap();
+    assert!(
+        reasons.iter().any(|r| r.as_str().unwrap_or("").contains("name no case the corpus holds")),
+        "the reason names the ids the corpus does not hold: {reasons:?}"
+    );
 }
 
 /// The outcomes follow the corpus, whichever worker judged which case and whether a case needed a

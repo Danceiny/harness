@@ -419,7 +419,7 @@ fn containers(segments: &[Segment], output: &str) -> (Vec<String>, bool) {
             continue; // compose is asked what it started: see `compose_started`
         }
         if compose || verb == "compose" {
-            if args.iter().any(|word| word == "up") && args.iter().any(detached) {
+            if args.iter().any(|word| word == "up") && args.iter().any(|word| detached(word) || word == "--wait") {
                 started += 1;
                 sure = false;
             }
@@ -459,6 +459,7 @@ fn containers(segments: &[Segment], output: &str) -> (Vec<String>, bool) {
 struct ComposeUp {
     cwd: PathBuf,
     argv: Vec<String>,
+    services: Vec<String>,
     env: Vec<(String, String)>,
 }
 
@@ -486,7 +487,41 @@ fn compose_up(segment: &Segment) -> Option<ComposeUp> {
         .collect();
     let mut argv = vec![segment.program.clone()];
     argv.extend(words[1..up].iter().cloned());
-    Some(ComposeUp { cwd: PathBuf::from(&segment.cwd), argv, env })
+    // Only an unqualified up is evidence about the whole project. If an option's
+    // arity is unknown, let containers() ask for manual registration instead.
+    let mut services = Vec::new();
+    let mut args = words[up + 1..].iter();
+    let mut options = true;
+    while let Some(arg) = args.next() {
+        if options {
+            match arg.as_str() {
+                "--" => {
+                    options = false;
+                    continue;
+                }
+                "-d" | "--detach" | "--wait" | "--build" | "--no-build" | "--no-deps"
+                | "--force-recreate" | "--no-recreate" | "--always-recreate-deps"
+                | "--remove-orphans" | "--renew-anon-volumes" | "-V" | "--quiet-pull"
+                | "--quiet-build" | "--no-color" | "--no-log-prefix" | "--timestamps" => continue,
+                "--scale" | "--pull" | "--wait-timeout" | "-t" | "--timeout" => {
+                    let value = args.next()?;
+                    if value.is_empty() || value.starts_with('-') {
+                        return None;
+                    }
+                    continue;
+                }
+                _ if arg.split_once('=').is_some_and(|(key, value)| {
+                    matches!(key, "--scale" | "--pull" | "--wait-timeout" | "--timeout") && !value.is_empty()
+                }) => continue,
+                _ => {}
+            }
+        }
+        if arg.is_empty() || arg.starts_with('-') || !arg.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+            return None;
+        }
+        services.push(arg.clone());
+    }
+    Some(ComposeUp { cwd: PathBuf::from(&segment.cwd), argv, services, env })
 }
 
 /// The containers of the project `up` ran for that were made since it `began`, and a line for the ones it found
@@ -500,6 +535,7 @@ fn compose_started(up: &ComposeUp, began: Option<util::Moment>) -> Result<(Vec<S
     };
     let mut ps = up.argv.clone();
     ps.extend(util::strings(&["ps", "--all", "--quiet"]));
+    ps.extend(up.services.iter().cloned());
     let (code, out, err) = util::capture(&ps, &up.cwd, util::patience(Duration::from_secs(20)), &up.env);
     if code != 0 {
         return unknown(&util::one_line(&err, 120));
@@ -1104,6 +1140,13 @@ mod tests {
         );
         assert_eq!(words("docker-compose up --detach"), Some(util::strings(&["docker-compose"])));
         assert_eq!(words("docker compose up --wait"), Some(util::strings(&["docker", "compose"])));
+        let services = |args: &str| up(&format!("docker compose up {args}"), "/r").map(|up| up.services);
+        assert_eq!(services("-d"), Some(Vec::new()));
+        assert_eq!(services("--wait --wait-timeout 30 api db"), Some(util::strings(&["api", "db"])));
+        assert_eq!(services("-d --scale api=2 --pull=always api"), Some(util::strings(&["api"])));
+        assert_eq!(services("-d --unknown api"), None);
+        assert_eq!(services("-d --unknown=api"), None);
+        assert_eq!(services("-d --scale"), None);
         let env = up("COMPOSE_PROJECT_NAME=shop docker compose up -d", "/r").unwrap().env;
         assert_eq!(env, vec![("COMPOSE_PROJECT_NAME".to_string(), "shop".to_string())]);
         assert_eq!(up("cd /srv/shop && docker compose up -d", "/r").unwrap().cwd, PathBuf::from("/srv/shop"));
@@ -1240,6 +1283,38 @@ mod tests {
         assert!(made.is_empty() && unknown.len() == 1, "{unknown:?}");
         let (made, unknown) = note_command(&world.owner("S1"), &segments, "", Some(at(50))).unwrap();
         assert_eq!((made.len(), unknown.len()), (1, 0), "{unknown:?}");
+    }
+
+    #[test]
+    fn concurrent_compose_services_in_one_project_keep_separate_owners() {
+        use std::os::unix::fs::PermissionsExt;
+        let world = world("reclaim-compose-services-");
+        let [api, db] = ["a", "b"].map(|id| id.repeat(64));
+        let docker = world.home.dir.path().join("docker");
+        // Both services started at the same time and in the same directory.
+        // An unfiltered project listing would give the first caller both leases.
+        let script = format!(r#"#!/bin/sh
+case "$*" in
+    "compose ps --all --quiet api") echo {api} ;;
+    "compose ps --all --quiet db") echo {db} ;;
+    "compose ps --all --quiet") echo {api}; echo {db} ;;
+    inspect*) shift 3; for id do echo "$id 2026-03-03T10:00:00Z $PWD"; done ;;
+    *) exit 2 ;;
+esac
+"#);
+        std::fs::write(&docker, script).unwrap();
+        std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let up = |session: &str, args: &str| {
+            let line = format!("{} compose up -d {args}", docker.display());
+            let segments = crate::shell::parse(&line, world.project.root.to_str().unwrap(), None);
+            let began = util::parse_iso("2026-03-03T09:59:59Z").ok();
+            let (made, unknown) = note_command(&world.owner(session), &segments, "", began).unwrap();
+            (made.into_iter().map(|lease| lease.reference).collect::<Vec<_>>(), unknown.join("\n"))
+        };
+        assert_eq!(up("S1", "--build api"), (vec![api], String::new()));
+        let (made, unknown) = up("S1", "--unknown value db");
+        assert!(made.is_empty() && unknown.contains("lease add container"), "{unknown}");
+        assert_eq!(up("S2", "db"), (vec![db], String::new()));
     }
 
     /// Compose lists a project's containers whoever made them, and the engine says when that was.

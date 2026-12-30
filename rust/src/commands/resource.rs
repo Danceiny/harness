@@ -35,8 +35,15 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "resource reclaim" => Some(cmd_reclaim(args)),
         "resource disk" => Some(cmd_disk(args)),
         "resource costs" => Some(cmd_costs(args)),
+        "resource mcp" => Some(cmd_mcp(args)),
         _ => None,
     }
+}
+
+/// `harness resource mcp [--service NAME] [--json] [--apply] [--grace DURATION]`: ownership, resource
+/// use and evidence for MCP stdio instances across processes (#637). Read-only without `--apply`.
+fn cmd_mcp(args: &Args) -> Result<i32> {
+    crate::mcp_instances::cmd_resource(args)
 }
 
 /// `harness resource costs [--json]`: the p95 cost of each cached check and how much running it

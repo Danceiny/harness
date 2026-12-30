@@ -266,6 +266,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness memory withdraw` | 把传出的记忆从所有接收方收回 |
 | `harness memory search` | 搜索记忆（配置了 OpenViking 时也搜索它） |
 | `harness mcp serve` | 通过 MCP 向工具提供简报、记忆检索和候选记录 |
+| `harness mcp relay` | 记录启动回执后 exec MCP stdio 服务端，stdio 原样保留（`--service <name>`）；成为孤儿后 harness 可以回收 → [主机资源管理](host-resources.zh-CN.md#跨进程的-mcp-stdio-实例) |
 | `harness lesson add` | 记录哪里出错以及防止它的规则；再次出现时用 `--same L-n` |
 | `harness lesson list` | 列出教训 |
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |
@@ -350,6 +351,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness resource run` | 在共享槽位中运行前台命令：`--priority interactive\|normal\|low`、`--interactive`、`--parent <id>`、`--task <id>`、`--adaptive`；见[主机资源管理](host-resources.zh-CN.md#使用-p1-2压力优先级与父预算) |
 | `harness resource disk` | 统计托管临时目录和可选路径（KiB）；只有 `--apply` 会删除闲置的托管临时目录 |
 | `harness resource costs` | 本检出中每条缓存检查学习到的 p95 耗时，以及缓存命中和运行中合并避免的执行（`--json`）；见[主机资源管理](host-resources.zh-CN.md#使用-p2-1合并确定性检查并学习命令耗时) |
+| `harness resource mcp` | 统计跨进程 MCP stdio 实例的数量、RSS/CPU、归属（`harness` 或 `external`）、判断依据与脱敏后的参数：`--service <name>`、`--json`（`harness.resource.mcp/v1`）、`--apply` 在 `--grace <duration>`（默认 10m）后回收 harness 管理的孤儿；不加 `--apply` 时只读；见[主机资源管理](host-resources.zh-CN.md#跨进程的-mcp-stdio-实例) |
 
 ## 桥
 
@@ -480,6 +482,7 @@ harness economics reconcile --round round-1 --offline --events events.json
 | `harness ask list --json` | `harness.asks/v1` |
 | `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |
 | `harness handoff --json` | `harness.handoff/v1`：上次写入的内容，读取前不更新 |
+| `harness resource mcp --json` | `harness.resource.mcp/v1` |
 | `harness summary export --json` · `harness summary merge --json` | `harness.team.summary/v1`，`kind` 为 `engineer` 或 `merge` |
 
 它们不运行任何检查，也不写入任何内容，仓库和工程师主目录都不写。`harness dod check` 不在其列：即使加了

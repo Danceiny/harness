@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Show and reclaim orphaned MCP stdio instances safely (Refs [#637](https://github.com/Danceiny/harness/issues/637)).** <!-- cli feature mcp-instance-ownership -->
+  `harness resource mcp [--service <name>] [--json]` lists each live MCP stdio instance across processes with RSS/CPU, parent,
+  ownership (`harness` or `external`), the evidence behind the judgement and redacted arguments; a redundant group
+  says where it came from and what to do. Legitimate parallel sessions and active, shared or unknown-ownership
+  processes are never killed. `harness mcp relay -- <server>` records a launch receipt and execs with stdio untouched;
+  `--apply` reclaims harness-managed orphans only after the grace period (default 10m), idempotently, while
+  externally managed instances stay diagnose-only. PID reuse is handled by the lease start token.
 
 ## [0.2.19] - 2026-12-30
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->

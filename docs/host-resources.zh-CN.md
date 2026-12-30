@@ -379,3 +379,47 @@ rustc 输出规则和二进制文件头都匹配的单链接可执行文件。�
 仅处理本地 src/lib.rs 编译记录和库指纹都匹配的 rlib 与 rmeta 配对。每个库保留最新的
 完整版本及时间相同的版本。存在硬链接或与顶层库大小相同的配对也保留。不删除指纹和源码。
 下次切回旧编译配置时可能需要重新编译。
+
+## 跨进程的 MCP stdio 实例
+
+每个打开 stdio MCP 服务的会话都会为一条连接起一个子进程。客户端崩溃或重连时没有停掉旧服务端，
+旧服务端就留了下来；一个 Codex 父进程下曾出现过 21 个 `kimi-cu` 实例（#637）。`harness resource mcp`
+跨进程列出每个存活的 stdio 实例及其 RSS、CPU、父进程、stdio 持有者、归属和判断依据，并隐藏敏感参数。
+扫描是显式的：任何 hook 都不会跑它（`ps` 和 `lsof` 比 hook 的时间预算慢得多）。
+
+```sh
+harness resource mcp
+harness resource mcp --service kimi-cu
+harness resource mcp --service kimi-cu --json
+harness mcp relay -- kimi-cu mcp -s user
+harness resource mcp --service kimi-cu --apply --grace 10m
+```
+
+**归属看证据，不看名字。** 只有启动回执（由 `harness mcp relay -- <服务端>` 写入；它是一次透明的
+`exec`，stdio 原样保留）或匹配的进程租约（`harness lease add process <pid>`，包括 hook 自动登记的）
+用**同一个启动记号**（Linux 的 `tick N`、macOS 的 `ps lstart`）命中该 pid，进程才算 `harness` 管理。
+启动记号不同的记录已经陈旧（pid 被复用）：不会被匹配，`--apply` 只把它清掉，不发送任何信号。其余
+都是 `external`，只做诊断。
+
+**判断与不误杀。**
+
+| 状态 | 含义 | 是否回收 |
+|---|---|---|
+| `active` | 父进程存活，或 stdio 对端仍被活着的消费者持有 | 否 |
+| `idle` | 父进程存活但 stdio 对端已关闭（客户端断开了连接） | 父进程活着时不回收 |
+| `shared` | stdio 对端被多个存活进程持有，或父进程消失后仍是带存活成员的进程组长 | 否 |
+| `orphan` | 父进程已消失且没有存活的 stdio 持有者 | 仅 harness 管理的实例，宽限期后 |
+| `unknown` | stdio 或租约无法检查 | 否 |
+
+服务端自己继承描述符的子进程属于它的家族，不算外部消费者。同一服务的多个实例共用一个父进程时，
+报告会把该组标为冗余，给出它们的来源（父进程的 pid 与启动时间）和处理办法：关闭多余会话或重启客户端，
+或自行停掉多余的 pid；harness 绝不停止活跃或外部实例。
+
+**回收有宽限期且幂等。** `--apply` 在 `$HARNESS_HOME/engineers/<name>/mcp-orphans.json` 里按
+`pid:start` 记下每个由 harness 管理的孤儿的首次观察时间；只要它仍是孤儿，这个时间就不会变。只有过了
+`--grace`（默认 10m）之后的 `--apply` 才会停掉它，走与租约归还相同的保护性停止（发信号前再次核对启动
+记号，绝不碰 harness 自身及其祖先）。到期的进程租约改走 `harness lease release`。进程消失后回执被删除，
+再次回收是空操作。`--apply` 报告动作之后的状态。原始参数既不打印也不落盘：名字像机密的选项值
+（`--api-key`、`--token`、`password=` 等）、凭据形状和高熵片段沿用现有脱敏规则。测试用无害的替身进程和
+临时 HARNESS_HOME 覆盖异常退出、存活消费者、共享 stdout 和 PID 复用；不接触真实的 `kimi-cu` 或真实
+agent 的 MCP 进程。

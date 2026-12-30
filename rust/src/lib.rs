@@ -86,6 +86,7 @@ pub mod lineage;
 pub mod liveness;
 pub mod machine;
 pub mod mem0;
+pub mod mcp_instances;
 pub mod memory;
 pub mod mirror;
 pub mod notify;

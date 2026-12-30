@@ -272,6 +272,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness memory withdraw` | Take a memory you passed on back from everybody who got it |
 | `harness memory search` | Search memory (and OpenViking, when configured) |
 | `harness mcp serve` | Serve the brief, memory search and candidate notes to a tool that speaks MCP |
+| `harness mcp relay` | Record a launch receipt and exec an MCP stdio server with stdio untouched (`--service <name>`); harness can then reclaim it if orphaned → [host resources](host-resources.md#mcp-stdio-instances-across-processes) |
 | `harness lesson add` | Note what went wrong and the rule that prevents it; `--same L-n` when it came back |
 | `harness lesson list` | List lessons |
 | `harness lesson promote` | Turn a lesson into a Definition-of-Done check for the project |
@@ -356,6 +357,7 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness resource run` | Run a foreground command in a shared slot: `--priority interactive\|normal\|low`, `--interactive`, `--parent <id>`, `--task <id>`, `--adaptive`; see [host resources](host-resources.md#operating-p1-2-pressure-priority-and-parent-budget) |
 | `harness resource disk` | Measure managed scratch and optional paths in KiB; only `--apply` removes idle managed scratch |
 | `harness resource costs` | Learned p95 cost per cached check and the executions avoided by cache hits and in-flight joins in this checkout (`--json`); see [host resources](host-resources.md#operating-p2-1-coalesce-deterministic-verification-and-learn-command-costs) |
+| `harness resource mcp` | Count MCP stdio instances across processes with RSS/CPU, ownership (`harness` or `external`), evidence and redacted arguments: `--service <name>`, `--json` (`harness.resource.mcp/v1`), `--apply` reclaims harness-managed orphans after `--grace <duration>` (default 10m); read-only without `--apply`, see [host resources](host-resources.md#mcp-stdio-instances-across-processes) |
 
 ## Bridges
 
@@ -514,6 +516,7 @@ A panel or an app reads harness through these, never through the files:
 | `harness ask list --json` | `harness.asks/v1` |
 | `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |
 | `harness handoff --json` | `harness.handoff/v1`: the text as last written, not brought up to date first |
+| `harness resource mcp --json` | `harness.resource.mcp/v1` |
 | `harness summary export --json` · `harness summary merge --json` | `harness.team.summary/v1`, `kind` `engineer` or `merge` |
 
 They run no check and write nothing, in the repository or in the engineer home. `harness dod check` is not

@@ -2821,14 +2821,17 @@ fn report_facts(
         record: crate::requirements::record(task),
     };
     facts.record.extend(crate::requirements::waiting(task));
-    let base = tasks::change_base(&project.root, task);
-    if !base.is_empty() {
-        let reference = format!("{}...HEAD", base);
-        let (code, stat, _err) = util::git(&project.root, &["diff", "--shortstat", &reference]);
+    let mut stats = Vec::new();
+    for piece in crate::own_change::pieces(&project.root, task).iter().filter(|piece| !piece.from.is_empty()) {
+        let reference = format!("{}...{}", piece.from, piece.to.as_deref().unwrap_or("HEAD"));
+        let paths = piece.paths();
+        let words = ["diff", "--shortstat", &reference, "--"].into_iter().chain(paths.iter().map(String::as_str));
+        let (code, stat, _err) = util::git(&project.root, &words.collect::<Vec<_>>());
         if code == 0 && !stat.trim().is_empty() {
-            facts.change = Some(stat.trim().to_string());
+            stats.push(stat.trim().to_string());
         }
     }
+    facts.change = (!stats.is_empty()).then(|| stats.join("; "));
     Ok(facts)
 }
 
@@ -3994,17 +3997,17 @@ pub fn cmd_economics_reconcile(args: &Args) -> Result<i32> {
 
 pub fn cmd_lease_add(args: &Args) -> Result<i32> {
     let project = maybe_project();
-    let focus = project
-        .as_ref()
-        .map(|project| tasks::get_focus_in(&project.root))
-        .unwrap_or_default();
     let kind = args.first("");
     let reference = args.positionals.get(1).cloned().unwrap_or_default();
-    let task = args
-        .given("task")
-        .filter(|task| !task.is_empty())
-        .map(str::to_string)
-        .unwrap_or(focus);
+    // The `leases` item and `gc --task` look for the whole id: kept as typed, a part of one would
+    // hold no task open.
+    let task = match args.opt("task") {
+        "" => project
+            .as_ref()
+            .map(|project| tasks::get_focus_in(&project.root))
+            .unwrap_or_default(),
+        named => tasks::resolve(named)?.id,
+    };
     let lease = leases::add_in(
         project.as_ref(),
         &kind,
@@ -5932,6 +5935,7 @@ mod command_tests {
     #[test]
     fn a_lease_records_its_environment_and_shows_it() {
         let mut sandbox = Sandbox::new("gates-lease-env-");
+        let task = sandbox.new_task("Log in to the dev site", &["x"]);
         let scratch = sandbox.tree.path().join("profile-dev");
         fs::create_dir_all(&scratch).unwrap();
         let added = sandbox.ok(
@@ -5944,7 +5948,7 @@ mod command_tests {
                 "--env",
                 "dev",
                 "--task",
-                "T-1",
+                &task.id,
                 "--note",
                 "browser profile",
             ],
@@ -5955,7 +5959,7 @@ mod command_tests {
         let book = util::read_json(&paths::leases_file()).unwrap().unwrap();
         let record = book.as_object().unwrap().values().next().unwrap().clone();
         assert_eq!(record["env"], json!("dev"));
-        assert_eq!(record["task"], json!("T-1"));
+        assert_eq!(record["task"], json!(task.id));
         let plain = sandbox.tree.path().join("plain");
         fs::create_dir_all(&plain).unwrap();
         sandbox.ok(
@@ -5982,6 +5986,68 @@ mod command_tests {
         );
         assert_eq!(refused.code, EXIT_ERROR);
         assert!(refused.err.contains("env must be a name"), "{}", refused.err);
+    }
+
+    #[test]
+    fn a_lease_for_a_part_of_a_task_id_holds_that_task_open_until_it_is_given_back() {
+        let mut sandbox = Sandbox::new("gates-lease-part-");
+        let task = sandbox.new_task("Load-test the checkout", &["x"]);
+        let scratch = sandbox.tree.path().join("scratch-data");
+        fs::create_dir_all(&scratch).unwrap();
+        let added = sandbox.ok(
+            "lease add",
+            &["path", scratch.to_str().unwrap(), "--task", "load-test"],
+        );
+        let check = ["--task", task.id.as_str()];
+        sandbox
+            .run("dod check", &check, &[])
+            .says("FAIL  leases")
+            .says(&format!("`harness gc --task {}`", task.id));
+        added.says(&format!(" for {}", task.id));
+        sandbox
+            .ok("gc", &["--task", "load-test"])
+            .says("released");
+        assert!(!scratch.exists(), "it was given back");
+        sandbox.run("dod check", &check, &[]).says("PASS  leases");
+    }
+
+    #[test]
+    fn a_lease_for_no_task_or_for_several_is_refused_and_registers_nothing() {
+        let mut sandbox = Sandbox::new("gates-lease-unknown-");
+        sandbox.new_task("Load-test the checkout", &["x"]);
+        sandbox.new_task("Load-test the search", &["x"]);
+        let scratch = sandbox.tree.path().join("scratch-data");
+        fs::create_dir_all(&scratch).unwrap();
+        for (named, why) in [
+            ("no-such-task", "no task matches"),
+            ("load-test", "matches 2 tasks"),
+        ] {
+            sandbox
+                .run(
+                    "lease add",
+                    &["path", scratch.to_str().unwrap(), "--task", named],
+                    &[],
+                )
+                .ends_with(named, EXIT_ERROR)
+                .refuses_with(why);
+            assert!(
+                leases::all_leases(None, "").unwrap().is_empty(),
+                "{named}: nothing was registered"
+            );
+        }
+    }
+
+    #[test]
+    fn a_lease_that_names_no_task_is_for_the_task_in_hand() {
+        let mut sandbox = Sandbox::new("gates-lease-focus-");
+        let task = sandbox.new_task("Load-test the checkout", &["x"]);
+        sandbox.new_task("Load-test the search", &["x"]);
+        sandbox.ok("task focus", &[&task.id]);
+        let scratch = sandbox.tree.path().join("scratch-data");
+        fs::create_dir_all(&scratch).unwrap();
+        sandbox
+            .ok("lease add", &["path", scratch.to_str().unwrap()])
+            .says(&format!(" for {}", task.id));
     }
 
     #[test]

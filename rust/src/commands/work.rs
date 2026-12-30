@@ -2778,6 +2778,14 @@ pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+pub fn cmd_dod_packet(args: &Args) -> Result<i32> {
+    crate::reader_trial::run(args, false)
+}
+
+pub fn cmd_dod_trial(args: &Args) -> Result<i32> {
+    crate::reader_trial::run(args, true)
+}
+
 pub fn cmd_dod_review(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
     let file = args.opt("file");
@@ -3782,6 +3790,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "dod add" => cmd_dod_add,
         "dod rm" => cmd_dod_rm,
         "dod waive" => cmd_dod_waive,
+        "dod packet" => cmd_dod_packet,
+        "dod trial" => cmd_dod_trial,
         "dod review" => cmd_dod_review,
         "dod attest" => cmd_dod_attest,
         "review" => cmd_review,

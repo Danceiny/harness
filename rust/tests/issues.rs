@@ -67,6 +67,7 @@ impl World {
             .current_dir(self.repo())
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HOOK_TIMEOUT", "600")
             .env("PATH", format!("{}:/usr/bin:/bin", self.base.display()))
             .env("HARNESS_NOW", "2026-12-01T10:00:00Z")
             .env("HOME", self.base.join("home"))

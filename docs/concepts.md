@@ -40,6 +40,7 @@ belongs to *who is working* rather than *what is being worked on*:
 | `exchange.json`, `exchange/` | The repository shared with other machines, what is passed on through it and taken in; and its checkout |
 | `evidence/<project>/<day>/` | Every recorded verification: command, output, exit code, commit |
 | `leases.json` | What tasks started and have not yet given back |
+| `calls/` | When each `git worktree add` and `docker compose up -d` of a session began; those older than a week go when the next one begins |
 | `journal/` | An append-only log of what happened |
 | `inbox/<project>.jsonl` | The human's messages and how each was triaged |
 
@@ -221,7 +222,7 @@ path = ["payments/**", "migrations/**"]   # when any of these changed,
 run = ["make e2e", "make migrate-dry"]    # these run on top of the gate
 ```
 
-The level comes from what changed since the task began, committed or not. One file outside `low` and the gate
+The level comes from what the task changed, committed or not. One file outside `low` and the gate
 runs; one file in `high` and the task has a `risk` item. What is at stake counts too: a task whose severity is
 above the ladder's lowest class is never low-risk, and one at layer `system` or above is high-risk. A project
 that declares no level is verified as before.
@@ -800,6 +801,22 @@ harness delegate --role coder "Implement backoff in client/retry.py per the hand
 boundaries and the required reply shape (`RESULT / CHANGED / EVIDENCE / CHOSE / OPEN`; `CHOSE` is what the order left open and the seat decided) — runs it on that tier, and
 keeps the output as evidence. What comes back is a claim: the Definition of Done still decides.
 
+A `claude` it starts does not take itself for part of your session. In a Claude Code session, one of the desktop app's
+included, harness holds back the variables that Claude Code and the app set for that session: its id and inbox token,
+the account, what hosts it. The session's level of effort (`CLAUDE_CODE_EFFORT_LEVEL`) stays behind too, because it
+would outrank an `--effort` in the runner's command. The names that
+[Claude Code's documentation](https://code.claude.com/docs/en/env-vars) leaves to you are passed on with the value they
+have there, such as `CLAUDE_CONFIG_DIR`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_USE_BEDROCK`. For
+a few, such as `API_TIMEOUT_MS`, that value may be the app's. `harness drive`, `harness session distill` and lanes go by
+the same list; a lane in a terminal of Orca starts with the environment of that terminal. In a session in the cloud only
+the level of effort is held back: `claude` needs the rest there to sign commits and to have an id of its
+own.
+
+Keep an endpoint or a token of your own in the `env` of `~/.claude/settings.json`, or of the `settings.json` in your
+`CLAUDE_CONFIG_DIR` if you set one. Every `claude` reads that file itself, workers included, so a level of effort there
+holds for them too. harness sees only what a session hands to its commands: Claude Code keeps `CLAUDE_CODE_OAUTH_TOKEN`
+to itself, and the app overrides an endpoint or a token from your shell profile.
+
 `harness drive` is the outer loop for agent tools without a stop hook, and for unattended runs: it starts the
 agent on the task in hand, checks the Definition of Done when the agent stops, and sends it back with the
 open items until the task is done, blocked, or the iteration and time budgets are spent — then it marks the
@@ -1094,20 +1111,23 @@ session left running, for the task in hand, and tells the agent after the comman
   list` shows it as unknown, and harness leaves it alone;
 - a container, when `docker run -d` printed its id and nothing else on the line could have, or when `docker compose
   up -d` started it: compose lists it in the project of the directory the command ran in, and the engine says it
-  was made there after your last message (a second after, since that time is written to the second). The
-  project's older containers stay. Podman and remote engines are named as not registered;
-- a worktree that `git worktree add` made in this session, after your last message. One that was there before is not
-  the session's, whatever its commands say.
+  was made there while the command ran. The project's older containers stay. Podman and remote engines are named as
+  not registered;
+- a worktree that `git worktree add` made while it ran. One that was there before is not the session's, whatever its
+  commands say.
 
-Your last message is the latest one in any repository that uses harness. In a repository the session only came to,
-nothing of compose and worktrees is registered until the tool starts the session there (you resume it, or the tool
-compacts it). From then on it is what was made after both: that start and your last message.
+So a worktree or a container you made yourself stays yours when a command of the session finds it there. In Claude Code
+that includes what you make while the command waits for you to allow it, up to three seconds before you do; other tools
+do not say how long it waited, and there the wait counts as part of the command. What you or another session make while
+the command runs looks the same as what it makes, and counts as its own. Two things show that it is not: git says that
+it made no worktree (`fatal: …`), or Claude Code says that the command failed.
 
 **The end of the session gives them back.** The hook starts `harness gc --auto` in the background: it also takes
 processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent
 process is gone, and the next hook of any session does the same. A container is removed with what was written
 inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, or an open task or a process working in
-it; `harness lease list` says why, and it is tried again after an hour. **Content the repository told git to ignore does
+it; `harness lease list` says why, and it is tried again after an hour. A new file nobody has added counts as such a
+change, also where your git is set not to show those (`status.showUntrackedFiles = no`). **Content the repository told git to ignore does
 not hold a worktree back, and goes with it**: a `target/`, a `node_modules/` or a `.env` that `.gitignore` names is
 removed along with the rest, and the release says how many such paths went (`worktree removed (2.0 KB, with 1 path git
 ignores)`). That is a decision, not an oversight. Holding a worktree back for ignored content would free nothing on any

@@ -545,7 +545,31 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
     let quote = squeezed(quote);
     let holds = |message: &Message| !quote.is_empty() && squeezed(&message.text).contains(&quote);
     let mut said = human_messages(text, task, project)?;
-    if !quote.is_empty() && !said.iter().any(holds) && !passed.iter().any(|run| shows(run, &quote)) {
+    // A string baked into an inline program can be found twice, in the command and
+    // in its output. Neither occurrence independently observes what the string claims.
+    let mut inline = None;
+    let supports = |run: &Evidence| {
+        if !shows(run, &quote) {
+            return false;
+        }
+        if crate::shell::parse(&run.command, "", None)
+            .iter()
+            .filter_map(|segment| segment.inline_source())
+            .any(|source| squeezed(&source).contains(&quote))
+        {
+            inline = Some(run.id.clone());
+            return false;
+        }
+        true
+    };
+    if !quote.is_empty() && !said.iter().any(holds) && !passed.iter().any(supports) {
+        if let Some(id) = inline {
+            crate::bail!(
+                "{id}: the quoted words are already in the inline program or print arguments. Printing them cannot establish “{}”. \
+                 Review what the check measured. Cite an observed result or leave the item open for review.",
+                util::one_line(item, 80)
+            );
+        }
         // The words can be in a run that was set aside, and then the run is why nothing read them:
         // say which side of that run has them, and why the run does not count. The quote is not what
         // is wrong (#435, #449).
@@ -1733,7 +1757,8 @@ mod tests {
         assert!(rests(&world, &mixed, "满减看过了，可以").is_ok());
         assert!(rests(&world, &mixed, "满减全对").unwrap_err().contains("none of what is cited"));
 
-        let run = prove(&world, "printf 'partial_discount ok' && test -d .").id;
+        std::fs::write(world.repo.join("result"), "partial_discount ok").unwrap();
+        let run = prove(&world, "cat result").id;
         world.task.layer = "task".into();
         assert!(rests(&world, &run, "").is_ok(), "work that says it is a task's own is not asked for the words");
         world.task.layer = String::new();
@@ -1798,6 +1823,75 @@ mod tests {
         assert!(!refused.contains("is in none of what is cited"), "{refused}");
     }
 
+    #[test]
+    fn inline_source_distinguishes_a_program_from_a_named_check() {
+        for (command, expected) in [
+            (
+                r#"python3 -c 'assert rows == 12; print("12 posts and formulas OK")'"#,
+                true,
+            ),
+            ("env python3.12 -c 'print(42)'", true),
+            ("node -e 'console.log(42)'", true),
+            ("bash -lc 'cargo test check_rows'", false),
+            ("cargo test check_rows", false),
+            ("python3 -m pytest -k check_rows", false),
+        ] {
+            assert_eq!(
+                crate::shell::parse(command, "", None)
+                    .iter()
+                    .any(|s| s.inline_source().is_some()),
+                expected,
+                "{command}"
+            );
+        }
+    }
+
+    #[test]
+    fn inline_source_cannot_supply_its_own_attestation() {
+        let world = world("attestation-inline-");
+        let item = "交付有一手来源、四周实验、英文样稿与转化口径的策略";
+        let run = prove(
+            &world,
+            r#"sh -c 'test -d . && printf "12 posts and formulas OK"'"#,
+        );
+        assert_eq!(run.exit_code, 0);
+        let attest = |ids: &str, quote: &str| {
+            attestation(ids, quote, item, &world.task, &world.project).map_err(|e| e.message)
+        };
+        let summary = "12 posts and formulas OK";
+        for quote in [summary, "formulas OK", "12  posts"] {
+            let error = attest(&run.id, quote).unwrap_err();
+            assert!(
+                error.contains("inline") && error.contains(&run.id),
+                "{error}"
+            );
+        }
+        let other = prove(&world, "test -d .");
+        assert!(attest(&format!("{} {}", other.id, run.id), summary).is_err());
+        std::fs::write(world.repo.join("result"), "observed 3 drafts").unwrap();
+        let measured = prove(&world, "sh -c 'cat result'");
+        assert!(attestation(
+            &measured.id,
+            "observed 3 drafts",
+            "count drafts",
+            &world.task,
+            &world.project
+        )
+        .is_ok());
+        let direct = prove(&world, "test -d . && echo '12 posts and formulas OK'");
+        assert!(attest(&direct.id, summary).is_err());
+        std::fs::write(world.repo.join("result"), summary).unwrap();
+        let observed = prove(&world, "cat result");
+        assert!(attestation(
+            &format!("{} {}", run.id, observed.id),
+            summary,
+            "spreadsheet result",
+            &world.task,
+            &world.project,
+        )
+        .is_ok());
+    }
+
     /// #433: a task that names no layer has not chosen the rung that asks for the least. The words
     /// are asked of every layer from `module` (P6) up, and of a task that names none — a record
     /// from before layers existed among them. Only a task that says `task` (P5) is not asked.
@@ -1805,7 +1899,8 @@ mod tests {
     fn an_attestation_asks_for_the_words_from_module_up_and_of_a_task_that_names_no_layer() {
         let mut world = world("attestation-layer-");
         let item = "the limit holds";
-        let run = prove(&world, "printf 'the limit holds' && test -d .").id;
+        std::fs::write(world.repo.join("result"), "the limit holds").unwrap();
+        let run = prove(&world, "cat result").id;
         let rests = |world: &World, quote: &str| {
             attestation(&run, quote, item, &world.task, &world.project).map_err(|error| error.message)
         };

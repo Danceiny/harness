@@ -9,8 +9,8 @@
 //!   server, a terminal multiplexer. It is listed as unknown and left alone;
 //! - a **container** is the full id that `docker run -d` printed, or one `docker compose up -d` started: compose
 //!   lists it in the project of the directory the command ran in, and it was created there, by the same
-//!   engine, after the human last spoke in the session;
-//! - a **worktree** is one the command names, git lists, and that is younger than the human's last message.
+//!   engine, while the command ran;
+//! - a **worktree** is one the command names, git lists, and that was made while the command ran.
 //!
 //! Giving back happens in a process of its own (`harness gc --auto`), started by a hook when something is
 //! due: a hook has no time to wait for a server to stop. Whatever has a cleanup command, and every plain
@@ -320,14 +320,20 @@ fn register(owner: &Owner, kind: &str, reference: &str, what: &str, mark: &str, 
     leases::add_found(owner.project, kind, reference, owner.task, what, owner.session, mark, repo, None)
 }
 
+/// Whether a command may make something that looks the same when it was there already: [`note_command`] then has to
+/// know when the command began.
+pub fn makes(segments: &[Segment]) -> bool {
+    segments.iter().any(|segment| compose_up(segment).is_some() || worktree_of(segment).is_some())
+}
+
 /// What a finished command says it started: containers and worktrees. What was there already looks the same in
-/// a worktree's command and in compose's, so of these only what was made after `since` counts, and nothing when
-/// that is not known. Returns the leases, and a line for each thing that could not be told.
+/// a worktree's command and in compose's, so of these only what was made since the command `began` counts, and
+/// nothing when that is not known. Returns the leases, and a line for each thing that could not be told.
 pub fn note_command(
     owner: &Owner,
     segments: &[Segment],
     output: &str,
-    since: impl FnOnce() -> Option<util::Moment>,
+    began: Option<util::Moment>,
 ) -> Result<(Vec<Lease>, Vec<String>)> {
     let (mut made, mut unknown) = (Vec::new(), Vec::new());
     let (ids, unsure) = containers(segments, output);
@@ -343,10 +349,8 @@ pub fn note_command(
     if unsure {
         unknown.push("the containers that command started: `harness lease add container <id>`".to_string());
     }
-    // Asked for only now: the answer takes the session's records of every repository.
-    let since = if ups.is_empty() && trees.is_empty() { None } else { since() };
     for up in &ups {
-        let (new, old) = compose_started(up, since.as_ref())?;
+        let (new, old) = compose_started(up, began)?;
         for id in new {
             made.push(register(owner, "container", &id, "", &mark, None)?);
         }
@@ -360,12 +364,10 @@ pub fn note_command(
         if known || !path.join(".git").is_file() {
             continue; // git did not make it, or it is registered
         }
-        // A command that failed because the worktree was there before is no proof.
-        let new = path
-            .join(".git")
-            .metadata()
-            .and_then(|meta| meta.modified())
-            .is_ok_and(|made| since.is_some_and(|since| chrono::DateTime::<chrono::Utc>::from(made) >= since));
+        // A command that failed because the worktree was there before is no proof, nor is one that goes on after git
+        // said so.
+        let refused = output.rfind("fatal: ") > output.rfind("HEAD is now at ");
+        let new = !refused && began.is_some_and(|began| made_at(&path).is_some_and(|made| made >= began));
         let listed = util::git(&repo, &["worktree", "list", "--porcelain"]).1.lines().any(|line| {
             line.strip_prefix("worktree ")
                 .is_some_and(|one| util::realpath(Path::new(one)) == util::realpath(&path))
@@ -377,6 +379,14 @@ pub fn note_command(
         }
     }
     Ok((made, unknown))
+}
+
+/// When git made the worktree at `path`. Of the files it writes then, only this one is never written again: `.git` is
+/// when the worktree is moved, and by a command that rewrites every file it finds.
+fn made_at(path: &Path) -> Option<util::Moment> {
+    let own = crate::gitdir::of(path).ok().flatten()?.own;
+    let written = own.join("commondir").metadata().and_then(|meta| meta.modified()).ok()?;
+    Some(util::Moment::from(written))
 }
 
 /// The full ids `docker run -d` printed, and whether containers were started that cannot be told. An id
@@ -409,7 +419,7 @@ fn containers(segments: &[Segment], output: &str) -> (Vec<String>, bool) {
             continue; // compose is asked what it started: see `compose_started`
         }
         if compose || verb == "compose" {
-            if args.iter().any(|word| word == "up") && args.iter().any(detached) {
+            if args.iter().any(|word| word == "up") && args.iter().any(|word| detached(word) || word == "--wait") {
                 started += 1;
                 sure = false;
             }
@@ -449,6 +459,7 @@ fn containers(segments: &[Segment], output: &str) -> (Vec<String>, bool) {
 struct ComposeUp {
     cwd: PathBuf,
     argv: Vec<String>,
+    services: Vec<String>,
     env: Vec<(String, String)>,
 }
 
@@ -476,20 +487,55 @@ fn compose_up(segment: &Segment) -> Option<ComposeUp> {
         .collect();
     let mut argv = vec![segment.program.clone()];
     argv.extend(words[1..up].iter().cloned());
-    Some(ComposeUp { cwd: PathBuf::from(&segment.cwd), argv, env })
+    // Only an unqualified up is evidence about the whole project. If an option's
+    // arity is unknown, let containers() ask for manual registration instead.
+    let mut services = Vec::new();
+    let mut args = words[up + 1..].iter();
+    let mut options = true;
+    while let Some(arg) = args.next() {
+        if options {
+            match arg.as_str() {
+                "--" => {
+                    options = false;
+                    continue;
+                }
+                "-d" | "--detach" | "--wait" | "--build" | "--no-build" | "--no-deps"
+                | "--force-recreate" | "--no-recreate" | "--always-recreate-deps"
+                | "--remove-orphans" | "--renew-anon-volumes" | "-V" | "--quiet-pull"
+                | "--quiet-build" | "--no-color" | "--no-log-prefix" | "--timestamps" => continue,
+                "--scale" | "--pull" | "--wait-timeout" | "-t" | "--timeout" => {
+                    let value = args.next()?;
+                    if value.is_empty() || value.starts_with('-') {
+                        return None;
+                    }
+                    continue;
+                }
+                _ if arg.split_once('=').is_some_and(|(key, value)| {
+                    matches!(key, "--scale" | "--pull" | "--wait-timeout" | "--timeout") && !value.is_empty()
+                }) => continue,
+                _ => {}
+            }
+        }
+        if arg.is_empty() || arg.starts_with('-') || !arg.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+            return None;
+        }
+        services.push(arg.clone());
+    }
+    Some(ComposeUp { cwd: PathBuf::from(&segment.cwd), argv, services, env })
 }
 
-/// The containers of the project `up` ran for that were made after `since`, and a line for the ones it found
+/// The containers of the project `up` ran for that were made since it `began`, and a line for the ones it found
 /// there already. One that is registered is neither: an earlier command of the session started it, or somebody
 /// holds it. Compose names the project, so its rules for the name need not be repeated here; the engine says
 /// when each was created and in which directory.
-fn compose_started(up: &ComposeUp, since: Option<&util::Moment>) -> Result<(Vec<String>, Option<String>)> {
+fn compose_started(up: &ComposeUp, began: Option<util::Moment>) -> Result<(Vec<String>, Option<String>)> {
     let unknown = |why: &str| Ok((Vec::new(), Some(format!("the containers `docker compose up` started ({why}): `harness lease add container <id>`"))));
-    let Some(since) = since else {
-        return unknown("since when this session is at work there is not known");
+    let Some(began) = began else {
+        return unknown("when it began is not known");
     };
     let mut ps = up.argv.clone();
     ps.extend(util::strings(&["ps", "--all", "--quiet"]));
+    ps.extend(up.services.iter().cloned());
     let (code, out, err) = util::capture(&ps, &up.cwd, util::patience(Duration::from_secs(20)), &up.env);
     if code != 0 {
         return unknown(&util::one_line(&err, 120));
@@ -510,9 +556,6 @@ fn compose_started(up: &ComposeUp, since: Option<&util::Moment>) -> Result<(Vec<
     }
     let here = util::realpath(&up.cwd);
     let held: HashSet<String> = leases::all_leases(None, "")?.into_iter().map(|lease| lease.reference).collect();
-    // That time is written to the second: a container made in that same second may be older, and removing it
-    // would lose what is in it.
-    let after = util::truncate_seconds(*since) + chrono::Duration::seconds(1);
     let (mut new, mut old) = (Vec::new(), 0usize);
     for line in out.lines() {
         let mut parts = line.splitn(3, ' ');
@@ -520,8 +563,9 @@ fn compose_started(up: &ComposeUp, since: Option<&util::Moment>) -> Result<(Vec<
         if held.contains(id) {
             continue;
         }
+        // To the fraction of a second: an engine is quick to make one.
         let ours = id.len() == 64
-            && util::parse_iso(created).is_ok_and(|created| created >= after)
+            && chrono::DateTime::parse_from_rfc3339(created).is_ok_and(|created| created >= began)
             && !dir.is_empty()
             && util::realpath(Path::new(dir)) == here;
         if ours {
@@ -531,7 +575,7 @@ fn compose_started(up: &ComposeUp, since: Option<&util::Moment>) -> Result<(Vec<
         }
     }
     let old = (old > 0).then(|| {
-        format!("whether the {old} other container(s) of that compose project are this session's (made before the human last spoke, or in another directory), so they stay: `harness lease add container <id>`")
+        format!("whether the {old} other container(s) of that compose project are this session's (made before this command began, or in another directory), so they stay: `harness lease add container <id>`")
     });
     Ok((new, old))
 }
@@ -1096,6 +1140,13 @@ mod tests {
         );
         assert_eq!(words("docker-compose up --detach"), Some(util::strings(&["docker-compose"])));
         assert_eq!(words("docker compose up --wait"), Some(util::strings(&["docker", "compose"])));
+        let services = |args: &str| up(&format!("docker compose up {args}"), "/r").map(|up| up.services);
+        assert_eq!(services("-d"), Some(Vec::new()));
+        assert_eq!(services("--wait --wait-timeout 30 api db"), Some(util::strings(&["api", "db"])));
+        assert_eq!(services("-d --scale api=2 --pull=always api"), Some(util::strings(&["api"])));
+        assert_eq!(services("-d --unknown api"), None);
+        assert_eq!(services("-d --unknown=api"), None);
+        assert_eq!(services("-d --scale"), None);
         let env = up("COMPOSE_PROJECT_NAME=shop docker compose up -d", "/r").unwrap().env;
         assert_eq!(env, vec![("COMPOSE_PROJECT_NAME".to_string(), "shop".to_string())]);
         assert_eq!(up("cd /srv/shop && docker compose up -d", "/r").unwrap().cwd, PathBuf::from("/srv/shop"));
@@ -1134,7 +1185,7 @@ mod tests {
 
         fn command(&self, line: &str) -> (Vec<Lease>, Vec<String>) {
             let segments = crate::shell::parse(line, self.project.root.to_str().unwrap(), None);
-            note_command(&self.owner("S1"), &segments, "", || util::parse_iso("2020-01-01T00:00:00Z").ok()).unwrap()
+            note_command(&self.owner("S1"), &segments, "", util::parse_iso("2020-01-01T00:00:00Z").ok()).unwrap()
         }
 
         fn run(&self) -> Vec<String> {
@@ -1154,6 +1205,8 @@ mod tests {
     #[test]
     fn a_worktree_the_session_made_goes_when_it_ends_unless_something_would_be_lost() {
         let world = world("reclaim-tree-");
+        // Whatever git is told to show: a new file is work all the same.
+        testutil::git(&world.project.root, &["git", "config", "status.showUntrackedFiles", "no"]);
         let clean = world.worktree("clean");
         let dirty = world.worktree("dirty");
         let lived = world.worktree("lived");
@@ -1208,33 +1261,65 @@ mod tests {
     }
 
     #[test]
-    fn a_worktree_from_before_the_session_is_not_taken() {
+    fn a_worktree_from_before_the_command_is_not_taken() {
         let world = world("reclaim-old-tree-");
         world.worktree("old");
         let segments = crate::shell::parse("git worktree add ../old", world.project.root.to_str().unwrap(), None);
         let (made, unknown) =
-            note_command(&world.owner("S1"), &segments, "", || util::parse_iso("2999-01-01T00:00:00Z").ok()).unwrap();
+            note_command(&world.owner("S1"), &segments, "", util::parse_iso("2999-01-01T00:00:00Z").ok()).unwrap();
         assert!(made.is_empty() && unknown.len() == 1, "{unknown:?}");
     }
 
     #[test]
     fn a_worktree_made_earlier_in_the_same_second_is_not_taken() {
         let world = world("reclaim-same-second-");
-        let tree = world.worktree("early");
+        world.worktree("early");
         let second = util::parse_iso("2026-12-29T10:00:00Z").unwrap();
         let at = |ms: i64| second + chrono::Duration::milliseconds(ms);
-        let file = std::fs::File::options().write(true).open(tree.join(".git")).unwrap();
-        file.set_modified(at(100).into()).unwrap();
+        let written = world.project.root.join(".git/worktrees/early/commondir");
+        std::fs::File::options().write(true).open(written).unwrap().set_modified(at(100).into()).unwrap();
         let segments = crate::shell::parse("git worktree add ../early", world.project.root.to_str().unwrap(), None);
-        let (made, unknown) = note_command(&world.owner("S1"), &segments, "", || Some(at(500))).unwrap();
+        let (made, unknown) = note_command(&world.owner("S1"), &segments, "", Some(at(500))).unwrap();
         assert!(made.is_empty() && unknown.len() == 1, "{unknown:?}");
-        let (made, unknown) = note_command(&world.owner("S1"), &segments, "", || Some(at(50))).unwrap();
+        let (made, unknown) = note_command(&world.owner("S1"), &segments, "", Some(at(50))).unwrap();
         assert_eq!((made.len(), unknown.len()), (1, 0), "{unknown:?}");
+    }
+
+    #[test]
+    fn concurrent_compose_services_in_one_project_keep_separate_owners() {
+        use std::os::unix::fs::PermissionsExt;
+        let world = world("reclaim-compose-services-");
+        let [api, db] = ["a", "b"].map(|id| id.repeat(64));
+        let docker = world.home.dir.path().join("docker");
+        // Both services started at the same time and in the same directory.
+        // An unfiltered project listing would give the first caller both leases.
+        let script = format!(r#"#!/bin/sh
+case "$*" in
+    "compose ps --all --quiet api") echo {api} ;;
+    "compose ps --all --quiet db") echo {db} ;;
+    "compose ps --all --quiet") echo {api}; echo {db} ;;
+    inspect*) shift 3; for id do echo "$id 2026-03-03T10:00:00Z $PWD"; done ;;
+    *) exit 2 ;;
+esac
+"#);
+        std::fs::write(&docker, script).unwrap();
+        std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let up = |session: &str, args: &str| {
+            let line = format!("{} compose up -d {args}", docker.display());
+            let segments = crate::shell::parse(&line, world.project.root.to_str().unwrap(), None);
+            let began = util::parse_iso("2026-03-03T09:59:59Z").ok();
+            let (made, unknown) = note_command(&world.owner(session), &segments, "", began).unwrap();
+            (made.into_iter().map(|lease| lease.reference).collect::<Vec<_>>(), unknown.join("\n"))
+        };
+        assert_eq!(up("S1", "--build api"), (vec![api], String::new()));
+        let (made, unknown) = up("S1", "--unknown value db");
+        assert!(made.is_empty() && unknown.contains("lease add container"), "{unknown}");
+        assert_eq!(up("S2", "db"), (vec![db], String::new()));
     }
 
     /// Compose lists a project's containers whoever made them, and the engine says when that was.
     #[test]
-    fn a_container_compose_had_before_the_human_last_spoke_is_not_taken() {
+    fn a_container_compose_had_before_the_command_is_not_taken() {
         use std::os::unix::fs::PermissionsExt;
         let world = world("reclaim-compose-");
         let [old, new, newer] = ["a", "b", "c"].map(|id| id.repeat(64));
@@ -1246,20 +1331,19 @@ mod tests {
             std::fs::write(&docker, script).unwrap();
             std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
         };
-        let up = |since: &str| {
+        let up = |began: &str| {
             let line = format!("{} compose up -d", docker.display());
             let segments = crate::shell::parse(&line, world.project.root.to_str().unwrap(), None);
-            let (made, unknown) = note_command(&world.owner("S1"), &segments, "", || util::parse_iso(since).ok()).unwrap();
+            let (made, unknown) = note_command(&world.owner("S1"), &segments, "", util::parse_iso(began).ok()).unwrap();
             (made.into_iter().map(|lease| lease.reference).collect::<Vec<_>>(), unknown.join("\n"))
         };
         says(&[(&old, "2026-03-01"), (&new, "2026-03-03")]);
-        // A past session that is gone on with, before anybody said a word in it: when it began says nothing.
         let (made, unknown) = up("");
-        assert!(made.is_empty() && unknown.contains("since when this session is at work there is not known"), "{unknown}");
+        assert!(made.is_empty() && unknown.contains("when it began is not known"), "{unknown}");
         let (made, unknown) = up("2026-03-02T00:00:00Z");
         assert_eq!(made, [new.clone()]);
         assert!(unknown.contains("whether the 1 other container(s)"), "{unknown}");
-        // After the next message what is registered stays so, and is not asked about.
+        // At the next command what is registered stays so, and is not asked about.
         says(&[(&old, "2026-03-01"), (&new, "2026-03-03"), (&newer, "2026-03-05")]);
         let (made, unknown) = up("2026-03-04T00:00:00Z");
         assert_eq!(made, [newer.clone()]);

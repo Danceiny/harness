@@ -3504,6 +3504,7 @@ fn create_inner(
         }
         add_item(&mut task, text, command, &[])?;
     }
+    crate::file_check::freeze(&mut task)?;
     expect(&mut task, expected);
     let created_note = if task.baselines.is_empty() {
         "created — no git repository under the root"
@@ -3746,6 +3747,9 @@ fn moved_since_sign_off(item: &Item, root: &Path) -> Option<String> {
 /// the refusal. Returns how the human is speaking; empty when the item names nobody, so an item
 /// without a signer behaves exactly as it did.
 fn signer_speaking(item: &Item, task_id: &str, doing: &str) -> Result<String> {
+    if crate::file_check::bound(item) && item.signer.is_empty() && item.review.is_none() {
+        bail!("{} has a frozen file check and cannot be signed off manually", item.id);
+    }
     if item.signer.is_empty() {
         return Ok(String::new());
     }
@@ -4225,6 +4229,9 @@ pub fn record_expired_waivers(task: &mut Task) -> Result<Vec<String>> {
 }
 
 pub(crate) fn signed_output(task: &Task, file: &Path, session: &str) -> bool {
+    if let Some(decision) = crate::file_check::delivery(task, file) {
+        return decision.is_ok();
+    }
     task.dod.iter().any(|item| {
         item.status == "attested"
             && item.review.as_ref().is_some_and(|r| {
@@ -4245,6 +4252,9 @@ pub(crate) fn require_output(task: &mut Task, file: &Path, session: &str) -> Res
             .as_ref()
             .is_some_and(|r| !r.producer.is_empty() && Path::new(&r.file) == file)
     });
+    let at = at.or_else(|| task.dod.iter().position(|i| {
+        i.review.is_none() && i.signer.is_empty() && crate::file_check::covers(i, file)
+    }));
     let at = if let Some(at) = at {
         at
     } else {
@@ -4300,7 +4310,13 @@ pub fn dod_review(
         .as_ref()
         .map(|r| r.producer.clone())
         .unwrap_or_default();
-    let file = if !producer.is_empty() {
+    let file = if crate::file_check::bound(item) {
+        let path = std::fs::canonicalize(Path::new(&task.root).join(file))?;
+        if !crate::file_check::covers(item, &path) {
+            bail!("review must cover the configured file");
+        }
+        path.to_string_lossy().into_owned()
+    } else if !producer.is_empty() {
         let path = std::fs::canonicalize(Path::new(&task.root).join(file))?;
         if path != Path::new(&item.review.as_ref().unwrap().file) {
             bail!("a delivery review cannot be redirected to a different file");
@@ -5076,8 +5092,22 @@ fn baseline_record(repo: &Path, relative: &str) -> Baseline {
     }
 }
 
+/// Where the task began in `repo`, as its record has it. Empty when it has nothing on that.
+pub fn began_at(repo: &Path, task: &Task) -> String {
+    task.baselines
+        .iter()
+        .find(|record| {
+            let candidate = Path::new(&task.root).join(&record.path);
+            util::realpath(&candidate) == util::realpath(repo)
+        })
+        .map(|record| record.head.clone())
+        .filter(|head| !head.is_empty())
+        .unwrap_or_else(|| task.base.clone())
+}
+
 /// The commit a task's change is measured from in `repo`: where the branch left the default branch,
-/// or, when that point has no distance left to `HEAD`, where the task began.
+/// or, when that point has no distance left to `HEAD`, where the task began. Once the default branch has
+/// taken the work in, [`crate::own_change::pieces`] tells it from what others merged, as far as that can be told.
 ///
 /// Either alone goes blind. On the default branch, pushed work leaves the branch point on `HEAD`,
 /// where it shows nothing, and only the task's own starting point still does. Everywhere else the
@@ -5090,16 +5120,7 @@ pub fn change_base(repo: &Path, task: &Task) -> String {
         .map(|config| config.project.base.clone())
         .unwrap_or_default();
     let branch_point = util::git_base(repo, &configured);
-    let start = task
-        .baselines
-        .iter()
-        .find(|record| {
-            let candidate = Path::new(&task.root).join(&record.path);
-            util::realpath(&candidate) == util::realpath(repo)
-        })
-        .map(|record| record.head.clone())
-        .filter(|head| !head.is_empty())
-        .unwrap_or_else(|| task.base.clone());
+    let start = began_at(repo, task);
     if start.is_empty() || branch_point.is_empty() || start == branch_point {
         return if start.is_empty() {
             branch_point
@@ -5212,7 +5233,7 @@ pub fn least_over(root: &Path, task: &Task, left: f64) -> Result<Option<f64>> {
     if gate.is_empty() || most <= left {
         return Ok(None);
     }
-    let risk = crate::risk::of(&project, task, || util::git_changed_files(root, &change_base(root, task)));
+    let risk = crate::risk::of(&project, task, || crate::own_change::files(root, task));
     let (owes_gate, others) = match risk.as_ref().map(|risk| risk.level) {
         Some(crate::risk::Level::Low) => (false, risk.map(|risk| risk.run).unwrap_or_default()),
         Some(crate::risk::Level::High) => (true, risk.map(|risk| risk.run).unwrap_or_default()),
@@ -5443,11 +5464,7 @@ impl<'a> Evaluation<'a> {
         }
         let mut files = Vec::new();
         for repo in &self.repos {
-            let base = change_base(&repo.path, self.task);
-            let Some(changed) = util::git_changed_files(&repo.path, &base) else {
-                return None;
-            };
-            for file in changed {
+            for file in crate::own_change::files(&repo.path, self.task)? {
                 files.push(if repo.rel.is_empty() {
                     file
                 } else {
@@ -5571,7 +5588,7 @@ impl<'a> Evaluation<'a> {
 
     /// What one repository changed, by path from its own root. None when git cannot say.
     fn changed_in(&self, repo: &Path) -> Option<Vec<String>> {
-        util::git_changed_files(repo, &change_base(repo, self.task))
+        crate::own_change::files(repo, self.task)
     }
 
     /// The `verify` item at the depth the change's risk asks for: the checks of a low-risk change stand in
@@ -7481,6 +7498,19 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
     let moment = util::now();
     let mut changes: Option<Vec<crate::inbox::Message>> = None;
     for item in &task.dod {
+        if crate::file_check::bound(item) {
+            match crate::file_check::check(item, root) {
+                Err(reason) => {
+                    results.push(result(&item.id, &item.text, "task", "fail", &reason, ""));
+                    continue;
+                }
+                Ok(receipt) if item.signer.is_empty() && item.review.is_none() && item.on.is_empty() => {
+                    results.push(result(&item.id, &item.text, "task", "pass", &receipt, ""));
+                    continue;
+                }
+                Ok(_) => {}
+            }
+        }
         if item.status == "waived" {
             if waiver_expired(item, moment) {
                 results.push(result(

@@ -39,6 +39,7 @@ harness 的活动部件不多。本页解释每个部件是什么、为什么存
 | `exchange.json`、`exchange/` | 和其他机器共用的仓库、经它传出和收进的内容，以及它的检出目录 |
 | `evidence/<project>/<day>/` | 每次记录的验证：命令、输出、退出码、提交 |
 | `leases.json` | 任务启动且尚未归还的东西 |
+| `calls/` | 会话的每条 `git worktree add` 和 `docker compose up -d` 何时开始；超过一周的，在下一条开始时删除 |
 | `journal/` | 只追加的事件日志 |
 | `inbox/<project>.jsonl` | 人的消息以及每条消息的归类 |
 
@@ -167,7 +168,7 @@ path = ["payments/**", "migrations/**"]   # when any of these changed,
 run = ["make e2e", "make migrate-dry"]    # these run on top of the gate
 ```
 
-等级由任务开始以来的改动决定，不论是否已提交。只要有一个文件不在 `low` 里，就运行门禁；只要有一个文件在 `high` 里，任务就多出一个 `risk` 项。影响大小也算：severity 高于阶梯最低级的任务不会算作低风险，层级为 `system` 或更高的任务算作高风险。没有声明等级的项目，验证方式不变。
+等级由这个任务的改动决定，不论是否已提交。只要有一个文件不在 `low` 里，就运行门禁；只要有一个文件在 `high` 里，任务就多出一个 `risk` 项。影响大小也算：severity 高于阶梯最低级的任务不会算作低风险，层级为 `system` 或更高的任务算作高风险。没有声明等级的项目，验证方式不变。
 
 - **等级只是基准，单个任务可以在运行时调整。** 你说「快速验一下就行」或「这个要仔细测」，Agent 就用 `harness task depth light|full|deep --from M-n` 记录下来，`auto` 恢复基准。Agent 可以自己要求多验；少验必须有你的消息，而且高风险文件的检查仍然保留。
 - **单元测试证明不了的地方，要求更高的测试级别。** 给 `[[dod.item]]` 写上 `level`（`unit`、`integration`、`api`、`e2e`），给 `[risk.high]`
@@ -436,6 +437,10 @@ harness delegate --role coder "Implement backoff in client/retry.py per the hand
 
 `delegate` 写一份**工单**——任务和为什么做、交接的相关部分、指令、边界以及要求的回复格式（`RESULT / CHANGED / EVIDENCE / CHOSE / OPEN`，其中 `CHOSE` 写工单没说清、席位自己定了的事）——在该层级上运行，并把输出留作证据。返回的内容是一个断言：仍由完成标准决定。
 
+它启动的 `claude` 不会把自己当成你会话的一部分。在 Claude Code 会话里运行时，包括桌面应用的会话，harness 会扣下 Claude Code 和应用给那个会话设的变量：会话 ID、收件箱令牌、账号、由谁托管。会话的思考强度（`CLAUDE_CODE_EFFORT_LEVEL`）也扣下，否则它会盖过运行器命令里的 `--effort`。[Claude Code 文档](https://code.claude.com/docs/en/env-vars)里归你设的变量照样传，会话里是什么值就传什么值，例如 `CLAUDE_CONFIG_DIR`、`ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN` 和 `CLAUDE_CODE_USE_BEDROCK`；其中少数几个，例如 `API_TIMEOUT_MS`，值可能是应用设的。`harness drive`、`harness session distill` 和通道用的是同一份名单；在 Orca 终端里跑的通道，从那个终端的环境开始。在云端会话里只扣下思考强度：那里的 `claude` 要靠其余的变量给提交签名，也要靠它们才有自己的会话 ID。
+
+你自己的服务地址和令牌请写在 `~/.claude/settings.json` 的 `env` 里；设了 `CLAUDE_CONFIG_DIR` 的，写在那个目录的 `settings.json` 里。每个 `claude` 都会自己读这个文件，派出去的也一样，所以写在那里的思考强度对它们也生效。会话没有交给命令的东西，harness 看不到：`CLAUDE_CODE_OAUTH_TOKEN` 只留在 Claude Code 自己手里，shell 配置里的服务地址和令牌会被应用覆盖。
+
 `harness drive` 是面向没有停止 hook 的 Agent 工具以及无人值守运行的外层循环：它在手头任务上启动 Agent，Agent 停止时检查完成标准，把未完成项发回去，直到任务完成、阻塞，或迭代与时间预算耗尽——然后标记任务 `stalled` 并通知人。
 
 ### 通道：同时在后台做几个任务
@@ -654,12 +659,12 @@ harness gc                                  # everything expired or orphaned, pl
 
 - 进程：环境里带有本会话的 `HARNESS_SESSION`，并且仍在 Agent 之下运行，或由它的 shell 留下。自行转为守护进程的（构建服务、`tmux`）可能还在为别人服务，`harness lease list` 把它列为未知（`unknown`），harness 不去动它；
 - 容器：`docker run -d` 打印了 ID，并且这行命令里没有别的东西可能打印它；或者由 `docker compose up -d` 启动：compose 在命令运行目录的项目里列出了它，
-  引擎也说明它是在你最近一条消息之后、在那个目录创建的（这个时间只记到秒，所以要晚一秒以上）。项目里更早的容器不动。Podman 和远程引擎启动的，会说明没有登记；
-- 工作树：本会话在你最近一条消息之后用 `git worktree add` 新建的。之前就在的不算这个会话的，不管它的命令怎么写。
+  引擎也说明它是在这条命令运行期间、在那个目录创建的。项目里更早的容器不动。Podman 和远程引擎启动的，会说明没有登记；
+- 工作树：`git worktree add` 在运行期间新建的。之前就在的不算这个会话的，不管它的命令怎么写。
 
-最近一条消息，指在所有用 harness 的仓库里最晚的那一条。会话不是从这个仓库开始的，compose 启动的容器和新建的工作树都不登记，直到工具在这里启动它（你续接，或工具压缩上下文）；从那时起，登记在这次启动和你最近一条消息之后新建的。
+所以会话的命令发现你自己建的工作树或容器已经在那里时，它们仍然是你的。在 Claude Code 里，命令等你批准时你做的也算你的，只有批准前的最后三秒除外；其他工具不说明等了多久，等待的时间会算进命令的运行期间。命令运行期间你或另一个会话做的，和命令自己做的看起来一样，会算成它的。有两种情况能看出不是它做的：git 说没有建成工作树（`fatal: …`），或者 Claude Code 说命令失败了。
 
-**会话结束时归还。** hook 在后台启动 `harness gc --auto`，同时处理你登记的、已到期或任务已关闭的进程、容器和工作树。会话崩溃时它的 Agent 进程已经不在，之后任何会话的下一次 hook 都会补上。容器会连同写在里面的数据一起删除。工作树有未提交的改动、有不在任何分支上的提交，或有未关闭的任务或进程在里面工作时会保留，`harness lease list` 写明原因，一小时后再试。**仓库让 git 忽略的内容不会拦住工作树，会随它一起删除**：`.gitignore` 点名的 `target/`、`node_modules/` 或 `.env` 都随其余部分一起删除，归还时会说明有多少条这样的路径一并没了（`worktree removed (2.0 KB, with 1 path git ignores)`）。这是有意的决定，不是疏漏。若让被忽略的内容拦住工作树，任何构建过的检出都再也回收不到任何东西；而仅从被忽略路径的形态上，也分不出陈旧的构建目录和手写的 `.env`——所以 harness 听你自己的 `.gitignore`，不去猜，但会说明删掉了什么。想保留的被忽略内容，就提交它、把它挪出工作树，或者给这个工作树单独登记一条租约。在这之前手动运行 `harness gc --auto`，会列出还留着什么、为什么、何时再试。路径以及带 `--cleanup` 命令的租约仍要等 `harness gc`。想让某样东西在会话结束后继续存在，就自己登记：`harness lease add process <pid> --ttl 3d`。`[resources] auto_reclaim = false` 关闭自动归还。
+**会话结束时归还。** hook 在后台启动 `harness gc --auto`，同时处理你登记的、已到期或任务已关闭的进程、容器和工作树。会话崩溃时它的 Agent 进程已经不在，之后任何会话的下一次 hook 都会补上。容器会连同写在里面的数据一起删除。工作树有未提交的改动、有不在任何分支上的提交，或有未关闭的任务或进程在里面工作时会保留，`harness lease list` 写明原因，一小时后再试。还没 `git add` 的新文件也算未提交的改动，哪怕你的 git 设置成不显示它们（`status.showUntrackedFiles = no`）。**仓库让 git 忽略的内容不会拦住工作树，会随它一起删除**：`.gitignore` 点名的 `target/`、`node_modules/` 或 `.env` 都随其余部分一起删除，归还时会说明有多少条这样的路径一并没了（`worktree removed (2.0 KB, with 1 path git ignores)`）。这是有意的决定，不是疏漏。若让被忽略的内容拦住工作树，任何构建过的检出都再也回收不到任何东西；而仅从被忽略路径的形态上，也分不出陈旧的构建目录和手写的 `.env`——所以 harness 听你自己的 `.gitignore`，不去猜，但会说明删掉了什么。想保留的被忽略内容，就提交它、把它挪出工作树，或者给这个工作树单独登记一条租约。在这之前手动运行 `harness gc --auto`，会列出还留着什么、为什么、何时再试。路径以及带 `--cleanup` 命令的租约仍要等 `harness gc`。想让某样东西在会话结束后继续存在，就自己登记：`harness lease add process <pid> --ttl 3d`。`[resources] auto_reclaim = false` 关闭自动归还。
 
 把进程和会话联系起来的是环境变量，目前只有 Claude Code 会把它传给自己运行的命令。在其他工具里什么也找不到，仍要用 `harness lease add`。macOS 会隐藏系统自带程序的环境变量。以上都是在 Linux 上用替身代替 Agent 工具运行的，还没有在真实会话里跑过。
 

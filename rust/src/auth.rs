@@ -5318,6 +5318,73 @@ pub fn requests(project: Option<&Project>, states: &[&str]) -> Result<Vec<Value>
     Ok(out)
 }
 
+/// Only interactive summaries consult GitHub. Ordinary permission checks, the
+/// per-tool hook and unattended ledger reads never depend on network access.
+pub(crate) fn refreshed_requests(project: Option<&Project>, states: &[&str]) -> Result<Vec<Value>> {
+    use crate::github_sync::{merge_observation, merge_target, MergeObservation};
+    let deadline = Instant::now() + Duration::from_secs(3);
+    let mut listed = requests(project, states)?;
+    let mut targets = listed.iter_mut()
+        .filter(|r| state_of(r) == PENDING)
+        .filter_map(|r| merge_target(r).map(|target| (r, target)))
+        .collect::<Vec<_>>().into_iter();
+    // Reserve time for later requests even when the oldest PR never answers.
+    while let Some((request, (repo, number, expected))) = targets.next() {
+        let observed = deadline.checked_duration_since(Instant::now()).and_then(|left| {
+            let share = left / (targets.len() + 1) as u32;
+            merge_observation(&repo, number, expected.as_deref(), share.min(Duration::from_millis(1500)))
+        });
+        let note = match observed {
+            Some(MergeObservation::Open) => continue,
+            Some(MergeObservation::Obsolete(note)) => note,
+            None => {
+                // Display only. A failed read cannot alter an outstanding decision or its digest.
+                request["merge_unknown"] = json!(true);
+                continue;
+            }
+        };
+        // Compare after the remote read, under the usual ledger lock. Never
+        // overwrite a concurrent answer or retire the same request twice.
+        let id = text_field(request, "id").to_owned();
+        let mut retired = false;
+        util::update_json(
+            &paths::auth_state(),
+            empty_state(),
+            util::PRIVATE_MODE,
+            |ledger| {
+                normalise(ledger)?;
+                let Some(current) = ledger["requests"].get_mut(&id) else {
+                    *request = Value::Null;
+                    return Ok(());
+                };
+                if current == request {
+                    current["state"] = json!("withdrawn");
+                    current["decided"] = json!(util::iso(util::now()));
+                    current["note"] = json!(note);
+                    current["external_merge_observation"] = json!(true);
+                    retired = true;
+                }
+                *request = current.clone();
+                Ok(())
+            },
+        )?;
+        if retired {
+            journal::log(
+                "auth.external",
+                None,
+                vec![
+                    ("request", json!(id)),
+                    ("project_id", request["project"].clone()),
+                    ("task", request["task"].clone()),
+                    ("result", json!(note)),
+                ],
+            );
+        }
+    }
+    listed.retain(|r| !r.is_null() && (states.is_empty() || states.contains(&state_of(r))));
+    Ok(listed)
+}
+
 pub fn pending(project: Option<&Project>) -> Result<Vec<Value>> {
     requests(project, &[PENDING])
 }

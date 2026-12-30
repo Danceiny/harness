@@ -2144,6 +2144,8 @@ mod tests {
 
     #[test]
     fn a_timeout_says_how_long_the_budget_was_even_when_it_was_under_a_second() {
+        // Other tests replace PATH with a directory containing only their own stand-ins.
+        let _env = Env::set(&[("PATH", "/usr/bin:/bin")]);
         // `timeout.as_secs()` reported every sub-second budget as "0 seconds", which is exactly the
         // budget whose deadline is tightest. The "timed out after" opening stays: `upkeep::lockfiles`,
         // `leases` and `integrations` all decide a child was cut off by looking for it.
@@ -2170,6 +2172,8 @@ mod tests {
 
     #[test]
     fn a_hung_child_is_not_waited_for_past_the_deadline() {
+        // Other tests replace PATH with a directory containing only their own stand-ins.
+        let _env = Env::set(&[("PATH", "/usr/bin:/bin")]);
         // The poll slept a flat 5 ms and read the deadline only on waking, so no budget under 5 ms could
         // be honoured at all: a 1 ms budget cost at least one whole sleep. That is read from the naps the
         // poll asks for and not from a clock. A clock cannot say it on a busy machine: starting and ending
@@ -2214,6 +2218,8 @@ mod tests {
 
     #[test]
     fn a_hung_child_does_not_cost_what_a_grandchild_costs() {
+        // Other tests replace PATH with a directory containing only their own stand-ins.
+        let _env = Env::set(&[("PATH", "/usr/bin:/bin")]);
         // The streams are drained on helper threads so that a hung child costs no more than the timeout —
         // and then the timeout path joined those very threads, which is where the guarantee went. A
         // grandchild holds the write end of stdout open after the child is killed, so the join waits for

@@ -126,6 +126,12 @@ impl World {
                 "user.name=t",
                 "-c",
                 "user.email=t@example.invalid",
+                // A detached maintenance process can create or remove
+                // .git/objects/maintenance.lock between the read-only snapshots.
+                "-c",
+                "maintenance.auto=false",
+                "-c",
+                "gc.auto=0",
                 "commit",
                 "-q",
                 "--allow-empty",

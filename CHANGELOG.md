@@ -22,6 +22,13 @@ All notable changes to this project are recorded here. The format follows
   OOM-killed on a host whose swap was full, and 4.33 GB inside a 4.3 GB cgroup cap before the final
   crate finished. Build on a spare host, not a production one, and cap the build with a cgroup
   (`MemoryMax`) on a shared host.
+- **Before / After measurements are a table now.** <!-- cli feature before-after-table -->
+  `harness report --pr` prints the numbers in a table, one metric a row, so that the two number columns are
+  read against each other at a glance; what a reader needs beside them — how to repeat the measurement, what
+  proves it, where it stops — is written under the table. `harness report lint --pr body.md` reads the table
+  and checks it as it checked the list the table replaces: the fields, the unit, a gain claim that needs a
+  comparable baseline, evidence a reader on another machine can open. A pull request written before the table
+  keeps passing; the pull request template, the measurement guide and the playbooks say which form to write.
 - **Only the registered `desktop` channel can move a task's acceptance from the app (Refs [#552](https://github.com/Danceiny/harness/issues/552)).** <!-- desktop fix accept-desktop-channel -->
   Another registered channel such as `phone` or a chat bridge is refused with exit 4 and told to run
   `harness auth channel desktop`. The checklist names that command while the channel is missing, the phone

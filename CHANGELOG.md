@@ -111,6 +111,10 @@ All notable changes to this project are recorded here. The format follows
   found in a passing run whose inner argv has `-q` / `--quiet` / `--silent` now says that flag can hide
   the per-test lines — and still refuses the quote; the check is not loosened. (#458)
 
+- **Cite a past merge in an answer without opening a delivery task.** <!-- cli fix question-merge-citation -->
+  When a question has no task, a linked GitHub PR status can stand on its own.
+  Claiming you performed a merge still requires evidence.
+
 ## [0.2.20] - 2026-12-30
 - **Check feature settings with `harness doctor --features` (Refs #692).** <!-- cli feature doctor-features -->
   The installed CLI reports effective project and engineer settings in JSON, without message bodies. The ordinary doctor still checks host wiring.

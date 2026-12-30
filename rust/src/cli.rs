@@ -628,13 +628,19 @@ fn specs() -> &'static Vec<CmdSpec> {
             "doctor",
             "Check that everything is set up and healthy.",
             false,
-            vec![],
+            vec![flag("features", "Show active project feature settings as JSON without originals.")],
             vec![],
         );
         entry(&mut all, "whoami", "Who this engineer is.", false, vec![], vec![]);
         entry(&mut all, "version", "Print the version.", false, vec![], vec![]);
 
-        entry(&mut all, "distill", "Handle one authorized question archive request from stdin, or drain the local outbox.", false, vec![flag("tick", "Retry pending events under the current grant.")], vec![]);
+        entry(&mut all, "distill", "Learn from questions locally or use a configured organization archive.", false, vec![
+            flag("status", "Show the effective mode, delivery and insights without message text."),
+            flag("off", "Pause question capture and suggestions for this engineer, keeping existing records."),
+            flag("on", "Resume subject to existing privacy and organization settings."),
+            opt("keep_days", "Set local retention for this checkout in days (0 keeps until withdrawal).").with_long("keep-days"),
+            flag("tick", "Retry delivery and refresh eligible advice."),
+        ], vec![]);
         entry(&mut all, "followup", "Answer from versioned evidence and deliver updates.", true, vec![], vec![]);
         entry(&mut all, "followup request", "Read one JSON request from stdin.", false, vec![], vec![]);
         entry(&mut all, "followup serve", "Handle one authenticated team request.", false, vec![], vec![]);

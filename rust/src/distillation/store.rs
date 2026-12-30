@@ -14,6 +14,10 @@ use std::{
     time::Duration,
 };
 
+fn automatic() -> bool {
+    true
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Client {
@@ -28,9 +32,9 @@ pub(super) struct Client {
     pub vault: PathBuf,
     #[serde(default)]
     pub capture: BTreeSet<String>,
-    #[serde(default)]
+    #[serde(default = "automatic")]
     pub auto_tick: bool,
-    #[serde(default)]
+    #[serde(default = "automatic")]
     pub auto_publish: bool,
 }
 
@@ -173,6 +177,16 @@ impl Profile {
             return Err("organization policy inactive".into());
         }
         Ok((access, util::digest(&raw, 64)))
+    }
+
+    // A default never grants a role. Recheck the grant inside every transaction.
+    pub fn allowed(&self, role: &str) -> bool {
+        self.access().is_ok_and(|(access, _)| {
+            access
+                .grants
+                .get(&self.fingerprint)
+                .is_some_and(|g| g.roles.contains(role))
+        })
     }
 
     // Original, receipt, pending work, evaluation and version pointers share

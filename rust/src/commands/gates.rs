@@ -990,7 +990,7 @@ pub fn cmd_auth_audit(args: &Args) -> Result<i32> {
                 if by.is_empty() { "by the agent" } else { &by }
             )
         }
-        (true, None) => "on ([audit] in project.toml)".to_string(),
+        (true, None) => "on (project policy)".to_string(),
         (false, None) => {
             "off. `harness auth audit on`, or `[audit] on = true` in project.toml, starts it"
                 .to_string()

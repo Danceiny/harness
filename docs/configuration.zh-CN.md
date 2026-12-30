@@ -134,6 +134,7 @@ mode = "default"             # "default"（已录制版式）| "trimmed"（必�
 
 # --- memory ------------------------------------------------------------------------------------
 [memory]
+auto = true                  # 自动生成记忆和教训候选
 backend = "auto"             # "auto" | "files" | "openviking" (| "mem0" reserved, experimental)
 recall_in_brief = true        # false：会话简报不发搜索
 recall_limit = 3              # 简报 Recall: 行最多显示几条（0：不显示）
@@ -284,7 +285,10 @@ checks = "30m"               # for the checks marked `further`; never more than 
 for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
 commands = "one"             # or any: every command of the task
 
-# Write down what ran without a question (`harness auth audit`). Off by default; switching it off again asks the human.
+[planning]
+enabled = true               # 提示按需规划，已有计划的复核仍然生效
+
+# 默认记录放行摘要。减少记录需要本人授权。
 [audit]
 on = true
 days = 30

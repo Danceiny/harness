@@ -1525,7 +1525,9 @@ pub fn prompt_line_for(
         parts.push("no task in hand".to_string());
     }
     let mut lines = vec![parts.join(" · ")];
-    lines.extend(crate::plan::guidance(project, task.as_ref()));
+    // The general invitation belongs in the session brief. Only repeat a
+    // specific registered plan when the user sends another prompt.
+    lines.extend(task.as_ref().and_then(crate::plan::hint));
     if let Some(task) = task.as_ref() {
         let waiting = crate::relations::dispatch::summary(&crate::paths::home(), &task.id);
         if !waiting.is_empty() { lines.push(waiting); }

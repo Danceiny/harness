@@ -621,7 +621,7 @@ pub(crate) fn guidance(project: &Project, task: Option<&Task>) -> Option<String>
     if let Some(line) = task.and_then(hint) {
         return Some(line);
     }
-    if project.config().ok()?.planning.enabled {
+    if project.initialized() && project.config().ok()?.planning.enabled {
         Some("For decisions, dependencies or handoffs, use harness playbook planning. Reassess as facts change; answer simple requests directly.".into())
     } else {
         None

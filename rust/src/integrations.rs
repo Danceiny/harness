@@ -1779,6 +1779,10 @@ impl Action {
 // --- the tools -----------------------------------------------------------------------------
 
 pub const CLAUDE_TOOLS: &str = "Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*";
+// Structured answers arrive only after a successful question. Do not run the
+// authorization or failure hooks when a host merely asks the user a question.
+const CLAUDE_POST_TOOLS: &str =
+    "Bash|Write|Edit|MultiEdit|NotebookEdit|mcp__.*|AskUserQuestion|AskQuestion";
 
 pub const CLAUDE_EVENTS: [EventSpec; 8] = [
     EventSpec {
@@ -1802,7 +1806,7 @@ pub const CLAUDE_EVENTS: [EventSpec; 8] = [
     EventSpec {
         native: "PostToolUse",
         event: "post-tool",
-        matcher: Some(CLAUDE_TOOLS),
+        matcher: Some(CLAUDE_POST_TOOLS),
         timeout_s: 10,
     },
     // A failed tool call: its command digest goes to the journal, and a repeated failure of one
@@ -4212,6 +4216,56 @@ mod tests {
         assert_eq!(updated, codex);
         let claude = util::read_json(&world.settings).unwrap().unwrap();
         assert_eq!(claude["hooks"]["SessionEnd"][0]["hooks"][0]["timeout"], 10);
+    }
+
+    #[test]
+    fn structured_answers_are_wired_once_on_install_and_refresh() {
+        let mut world = World::new("integ-structured");
+        assert_eq!(world.integrate(&["claude"]), 0);
+        let fresh = util::read_json(&world.settings).unwrap().unwrap();
+        let plugin: Value = serde_json::from_str(include_str!("../../hooks/hooks.json")).unwrap();
+        for hooks in [&fresh["hooks"], &plugin["hooks"]] {
+            assert_eq!(hooks["PreToolUse"][0]["matcher"], CLAUDE_TOOLS);
+            assert_eq!(hooks["PostToolUseFailure"][0]["matcher"], CLAUDE_TOOLS);
+            assert_eq!(hooks["PostToolUse"].as_array().unwrap().len(), 1);
+            assert_eq!(
+                hooks["PostToolUse"][0]["matcher"],
+                format!("{CLAUDE_TOOLS}|AskUserQuestion|AskQuestion")
+            );
+        }
+
+        // Older installs could add the two questions separately to this file.
+        // Preserve another command even when it shares that matcher with ours.
+        let addon: Value = serde_json::from_str(include_str!(
+            "../../docs/question-distillation/claude-structured.json"
+        ))
+        .unwrap();
+        for had_addon in [false, true] {
+            let mut old = fresh.clone();
+            let post = &mut old["hooks"]["PostToolUse"];
+            post[0]["matcher"] = json!(CLAUDE_TOOLS);
+            let mut other = orca_hook();
+            other["matcher"] = json!("AskUserQuestion|AskQuestion");
+            let mut group = other.clone();
+            if had_addon {
+                group["hooks"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(addon["hooks"]["PostToolUse"][0]["hooks"][0].clone());
+            }
+            post.as_array_mut().unwrap().push(group);
+            fs::write(&world.settings, dump_json(&old, &Indent::Spaces(2))).unwrap();
+
+            assert!(refresh(&mut |_| {}).is_empty());
+            let updated = util::read_json(&world.settings).unwrap().unwrap();
+            assert_eq!(
+                updated["hooks"]["PostToolUse"],
+                json!([other, fresh["hooks"]["PostToolUse"][0]])
+            );
+            let before = world.bytes(&world.settings);
+            assert!(refresh(&mut |_| {}).is_empty());
+            assert_eq!(before, world.bytes(&world.settings));
+        }
     }
 
     #[test]

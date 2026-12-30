@@ -86,18 +86,6 @@ All notable changes to this project are recorded here. The format follows
   original length, what was kept and how many characters harness dropped from the end, and points to `--goal` for the
   full text. Reasons at or under the cap (exactly 200 included) print no notice. The cap is unchanged, the stored
   string keeps the same shape and no field is added, so old records load and round-trip as before.
-- **`HARNESS_GOLDEN_JOBS` names the count outright, and the ceiling of 8 holds only for the other two sources (Refs #14).** <!-- cli fix golden-jobs-names-the-count -->
-  A host's `HARNESS_RESOURCE_JOBS` budget and the machine's cores are each held to 8, because past that each
-  extra worker buys less than the seat it copies costs; `HARNESS_GOLDEN_JOBS` is the number itself and nothing
-  caps it. The note under 0.2.17 read as though the ceiling held all three sources. It held two.
-- **The same-binary refusal reads the corpus's case ids, and replays none of them to tell two contradictions apart (Refs #14).** <!-- cli feature same-binary-reject-reads-the-corpus -->
-  A candidate that compiles to the base's own bytes cannot change a recorded case, so a declared expected case
-  change is a contradiction either way — but the two kinds differ, and the corpus is in hand to tell them apart.
-  The refusal now reads the case files: an id the corpus holds is reported as declared and unchanged, an id it
-  does not hold as unknown, and the reason names which is which. `total` and `same` stay at zero on that path,
-  because no case ran, and the reason says which counts mean something rather than leaving a reader to divide
-  them out. Where the files cannot be read, nothing is claimed about any id. The scratch root is settled once
-  for the whole run as well, the probe included, so neither a probe nor a sweep of `/tmp` sits on a per-world path.
 - **The frontend experiment now reruns paired arms in a seeded interleaved order with memory, disk and failure accounting (Refs #534).** `experiments/layerfs-frontend/paired.py` alternates the first arm of every pair across rounds, shuffles pairs per round from `--seed`, samples host pressure every 0.5 s and the round's process-tree RSS every 1.0 s (baseline to peak, shared pages double-counted), records per-tree logical and allocated sizes plus whole-filesystem free-space change with shared-host attribution marked unknown, and classifies each arm as import failure, timeout, artifact error or other. `paired_report.py` emits only allowlisted fields and proves both orders ran; a median appears only at five successful samples or more. A 2026-12-30 run (seed 5334, 2 rounds x 3 pairs, Mac and Linux, all 12 arm runs ok per host) is recorded in `mac-paired.json` and `linux-paired.json`; no speedup, percentile or saving is claimed.
 
 - **CONTRIBUTING no longer tells the tagger to fold entries into the dated section.** <!-- docs fix contributing-fold-guidance -->
@@ -123,6 +111,45 @@ All notable changes to this project are recorded here. The format follows
   found in a passing run whose inner argv has `-q` / `--quiet` / `--silent` now says that flag can hide
   the per-test lines — and still refuses the quote; the check is not loosened. (#458)
 
+## [0.2.20] - 2026-12-30
+- **Check feature settings with `harness doctor --features` (Refs #692).** <!-- cli feature doctor-features -->
+  The installed CLI reports effective project and engineer settings in JSON, without message bodies. The ordinary doctor still checks host wiring.
+- **Personal corrections and recovered checks become local candidates by default (Refs #692).** <!-- cli feature feedback-candidates-default -->
+  The next brief distinguishes unconfirmed candidates. A repeated correction can become a local memory without calling a remote backend. An explicit opt-out also applies to MCP.
+- **Project briefs suggest planning when a decision affects later work (Refs #692).** <!-- cli feature planning-guidance-default -->
+  The guidance is on by default. Independent review still depends on registering a plan. Disabling suggestions preserves existing reviews.
+- **Look back at allowed actions without enabling an audit in advance (Refs #692).** <!-- cli feature tool-audit-default -->
+  Initialized projects keep 30 days or 5 MB by default. Entries omit command arguments and output. Existing exclusions and authorization decisions stand.
+- **New session snapshots use verified gzip when it saves space (Refs #692).** <!-- cli feature snapshot-compression-default -->
+  The original host file and existing archives stay untouched. Set HARNESS_ARCHIVE_TRANSCRIPTS=0 to keep future snapshots plain.
+- **Local question memory starts on the next prompt in an initialized project (Refs #692).** <!-- cli feature local-question-default -->
+  Fresh installations and upgrades without a managed client use the same local default. A pause survives reinstall. An inbox configured to discard bodies also disables capture.
+- **Read exact local originals independently of inbox truncation (Refs #692).** <!-- cli feature private-question-originals -->
+  Private snapshots keep authors, revisions and original wording in a sealed archive scoped to one checkout. Reading raw text requires a human terminal. Personal archives stay local.
+- **Set a lifetime for originals or withdraw one source (Refs #692).** <!-- cli feature question-source-retention -->
+  A local retention window expires old sources during processing. Withdrawal also invalidates advice and prevents redelivery, even while capture is paused. The default keeps originals until withdrawal.
+- **Claude Code captures structured responses on install and refresh (Refs #692).** <!-- cli fix structured-answer-install -->
+  Both question tools share a single installed route. A stable tool use ID prevents retries from counting a selection or a typed answer twice.
+- **New sessions can suggest a check that recurs across decisions (Refs #692).** <!-- cli feature local-question-replay -->
+  A later decision must independently repeat a pattern from earlier decisions. A short, fixed reminder expires after 30 days without new questions. Replay calls no model.
+- **Recover pending originals after an interruption (Refs #692).** <!-- cli feature sealed-queue-recovery -->
+  Hooks coalesce local worker launches. A batch verifies the archive receipt before removing a queued copy and rotates past damaged records for later recovery.
+- **Managed delivery and verified publication inherit active grants (Refs #692).** <!-- cli feature managed-worker-defaults -->
+  Omitted worker switches default on. Explicit false values, host capture lists, role checks and independent publication gates still apply. An invalid managed client stops capture.
+- **Inspect the active policy and outstanding work without revealing originals (Refs #692).** <!-- cli feature effective-distill-status -->
+  The status command identifies local, managed and paused modes. It distinguishes a pending queue under an old client from work the current grant may deliver.
+- **`HARNESS_GOLDEN_JOBS` names the count outright, and the ceiling of 8 holds only for the other two sources (Refs #14).** <!-- cli fix golden-jobs-names-the-count -->
+  A host's `HARNESS_RESOURCE_JOBS` budget and the machine's cores are each held to 8, because past that each
+  extra worker buys less than the seat it copies costs; `HARNESS_GOLDEN_JOBS` is the number itself and nothing
+  caps it. The note under 0.2.17 read as though the ceiling held all three sources. It held two.
+- **The same-binary refusal reads the corpus's case ids, and replays none of them to tell two contradictions apart (Refs #14).** <!-- cli feature same-binary-reject-reads-the-corpus -->
+  A candidate that compiles to the base's own bytes cannot change a recorded case, so a declared expected case
+  change is a contradiction either way — but the two kinds differ, and the corpus is in hand to tell them apart.
+  The refusal now reads the case files: an id the corpus holds is reported as declared and unchanged, an id it
+  does not hold as unknown, and the reason names which is which. `total` and `same` stay at zero on that path,
+  because no case ran, and the reason says which counts mean something rather than leaving a reader to divide
+  them out. Where the files cannot be read, nothing is claimed about any id. The scratch root is settled once
+  for the whole run as well, the probe included, so neither a probe nor a sweep of `/tmp` sits on a per-world path.
 
 ## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
 - **Keep Harness's own process name stable on macOS.** <!-- cli fix macos-self-process-name -->
@@ -3223,7 +3250,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.19...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.20...HEAD
+[0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17

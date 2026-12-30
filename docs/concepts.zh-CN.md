@@ -507,7 +507,7 @@ harness memory search deploy
 
 最相关的记忆会出现在会话简报中。配置了 [OpenViking](integrations.zh-CN.md#openviking--bridge) 时，新事实也会发往那里；会话开始时简报还会问服务器一次（最多 500 毫秒、最多 `recall_limit` 条），把命中作为一条 `Recall:` 行放在本地 `Remember:` 行之后，本地行已经显示过的跳过。`recall_in_brief = false` 时不发请求。
 
-**自动记下。** 默认关闭，要人类在自己的终端运行 `harness memory auto on`。开启后，当一条消息被归类为个人反馈（有
+**自动记下。** 默认开启。本人可在自己的终端运行 `harness memory auto off` 暂停。候选以明文保存在 `candidates.jsonl`，与加密提问档案分开。重复自动确认时仅写入本地。当一条消息被归类为个人反馈（有
 `--note` 就记它，否则记消息本身），或者任务、项目的某个检查先失败后通过时，harness 写下一条**候选**。不调用任何模型。
 
 ```sh

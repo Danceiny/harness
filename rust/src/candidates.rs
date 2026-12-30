@@ -1,4 +1,4 @@
-//! What harness writes down by itself, once the human has switched it on: candidates, from a correction the
+//! What harness writes down by default: candidates, from a correction the
 //! human made and from a check that failed before it passed.
 //!
 //! A candidate is a guess kept apart from memory and lessons: it is shown to agents as unconfirmed, never becomes
@@ -25,7 +25,7 @@ pub const FROM_MCP: &str = "mcp";
 /// What became of a proposal.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Proposed {
-    /// The human has not switched it on.
+    /// Disabled by policy.
     Off,
     /// Empty, too long, or it looks like a secret or personal data.
     Refused,
@@ -55,7 +55,9 @@ fn file() -> PathBuf {
 
 pub fn on() -> bool {
     crate::config::load_engineer()
-        .map(|config| config.memory.auto)
+        .map(|config| {
+            config.memory.auto && config.inbox.max_chars >= 0 && crate::config::problem().is_empty()
+        })
         .unwrap_or(false)
 }
 
@@ -116,7 +118,7 @@ fn append(record: Value) -> Result<()> {
 }
 
 /// Write one down, or count it: `key` says what makes two of them the same thing, `from` where it was seen.
-/// Off unless the human switched it on. Nothing that looks like a secret is kept.
+/// Nothing that looks like a secret is kept.
 pub fn propose(kind: &str, text: &str, key: &str, project: &str, from: &str) -> Result<Proposed> {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if !on() {
@@ -164,7 +166,7 @@ pub fn propose(kind: &str, text: &str, key: &str, project: &str, from: &str) -> 
     };
     // It came back: no longer a guess.
     if let Some(id) = again {
-        confirm(&id)?;
+        promote(&id, false)?;
     }
     Ok(outcome)
 }
@@ -183,6 +185,10 @@ fn close(id: &str, ev: &str) -> Result<Candidate> {
 
 /// Make it a memory or a lesson, and say what it is called there.
 pub fn confirm(id: &str) -> Result<String> {
+    promote(id, true)
+}
+
+fn promote(id: &str, explicit: bool) -> Result<String> {
     let candidate = close(id, "confirm")?;
     if candidate.kind == "lesson" {
         return Ok(memory::learn(&candidate.text, &candidate.project, "", "")?
@@ -190,7 +196,12 @@ pub fn confirm(id: &str) -> Result<String> {
             .id);
     }
     let source = candidate.refs.first().cloned().unwrap_or_default();
-    Ok(memory::remember(&candidate.text, "feedback", "", &candidate.project, &source)?.name)
+    let save = if explicit {
+        memory::remember
+    } else {
+        memory::remember_local
+    };
+    Ok(save(&candidate.text, "feedback", "", &candidate.project, &source)?.name)
 }
 
 pub fn drop_one(id: &str) -> Result<()> {

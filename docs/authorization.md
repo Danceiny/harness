@@ -377,11 +377,11 @@ in the project you are standing in unless you name another with `--project` or s
 
 ### What ran without a question
 
-By default nothing is written about it. A project that wants to look back switches an audit on:
+Initialized projects keep a bounded audit by default. The project can set its limits.
 
 ```toml
 [audit]
-on = true        # default: false
+on = true        # default: true
 days = 30        # older entries go
 megabytes = 5    # so do the oldest beyond this
 ```
@@ -401,7 +401,7 @@ repository only. The audit changes no decision. When it cannot be written, the c
 says so.
 
 `harness auth audit on` or `off` changes it while the work goes on, and `auto` goes back to the project's word. An agent
-may have more written down; less is your word (`--from M-n`), and taking `[audit]` out of `project.toml` asks you like
+may have more written down; less is your word (`--from M-n`), and setting `on = false` under `[audit]` in `project.toml` asks you like
 any other weakening of the [contract](#the-project-contract).
 
 ### Operations that say so themselves

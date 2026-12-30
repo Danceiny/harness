@@ -20,6 +20,14 @@ All notable changes to this project are recorded here. The format follows
   them out. Where the files cannot be read, nothing is claimed about any id. The scratch root is settled once
   for the whole run as well, the probe included, so neither a probe nor a sweep of `/tmp` sits on a per-world path.
 
+- **CONTRIBUTING no longer tells the tagger to fold entries into the dated section.** <!-- docs fix contributing-fold-guidance -->
+  #440 had added a rule to fold work that lands between the release commit and the tag into the dated
+  section, re-dating it at tag time and marking the heading with `<!-- refolded N -->`;
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` rejects exactly that. Both languages now
+  say what the test holds: entries after the release commit stay under `[Unreleased]` for the next
+  version, the dated section is what the release commit carried, and changing the heading string does
+  not get past the check.
+
 ## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
 - **Keep Harness's own process name stable on macOS.** <!-- cli fix macos-self-process-name -->
   A second read now identifies the same running CLI even if the system returns a shortened name.

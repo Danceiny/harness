@@ -7,6 +7,15 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Finish a scoped answer without taking an unrelated job.** A direct request can still advance the queue. <!-- cli fix scoped-queue -->
+  Keep future observations and planning or acceptance reviews off the automatic work list.
+  Task IDs in a handoff no longer count as commit citations. A retry can cite a new local check
+  for the task this message already names in a sibling worktree. Each pending action can cite
+  its own approval request from that task without treating the request as a grant.
+
+- **Show the remaining queue action in the workbench.** See when to revisit a task, which record owns shared work, <!-- desktop fix queue-action -->
+  and when a review is needed before sending work to an agent.
+
 - **Only the registered `desktop` channel can move a task's acceptance from the app (Refs [#552](https://github.com/Danceiny/harness/issues/552)).** <!-- desktop fix accept-desktop-channel -->
   Another registered channel such as `phone` or a chat bridge is refused with exit 4 and told to run
   `harness auth channel desktop`. The checklist names that command while the channel is missing, the phone
@@ -50,15 +59,6 @@ All notable changes to this project are recorded here. The format follows
 
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->
   Checkpoints pick up leads. Two sources can share one repair and track their waiting steps separately.
-
-- **Finish a scoped answer without taking an unrelated job.** A direct request can still advance the queue. <!-- cli fix scoped-queue -->
-  Keep future observations and planning or acceptance reviews off the automatic work list.
-  Task IDs in a handoff no longer count as commit citations. A retry can cite a new local check
-  for the task this message already names in a sibling worktree. Each pending action can cite
-  its own approval request from that task without treating the request as a grant.
-
-- **Show the remaining queue action in the workbench.** See when to revisit a task, which record owns shared work, <!-- desktop fix queue-action -->
-  and when a review is needed before sending work to an agent.
 
 - **Share execution and preserve separate acceptance.** Opt in with `harness govern enable`. <!-- cli feature task-governance -->
   [Local governance](docs/governance.md) indexes past sessions in batches, records missed requests outside the queue

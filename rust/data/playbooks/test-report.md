@@ -5,80 +5,55 @@ load_when: writing or reviewing a test report, recommending release, or handing 
 ---
 # Test reports for release and defect handoff
 
-## Agent authoring loop
-
-Start from one reader decision. Use `harness template test-report` for the human outline.
-Write in the readers' language. Keep one stable
-report for everyone. Before replacing a reviewed round, freeze its build, results, evidence
-references and decisions in a dated snapshot. Link it from the new round. Compare against
-that named round. Flag changed scope and stale evidence before comparing counts.
-
-1. **Route the question.** Run guide on a concrete journey. If it returns clarify, inspect
-   the acceptance criteria or ask which user outcome matters. Choose only the matching
-   scenarios. Treat suggested systems as hypotheses. Map them to the local service catalog,
-   configured read-only tools and runbooks. Do not guess company URLs or upload evidence.
-2. **Draft the smallest candidate.** Use init with the same journey. Read just the selected
-   fields and one shape example per boundary. Use stable case IDs. Split independent paths.
-   Write a candidate before rendering. Use fresh observations only. Do not edit the HTML.
-3. **Gather evidence by claim.** Start from the actual version and request in the tested
-   environment. Follow one correlation ID to the last confirmed effect. Record each
-   source, operation, clock and direct record in investigation order. Stop at the first
-   unavailable boundary and give the recovery action. A code path alone proves no run.
-4. **Repair only diagnosed gaps.** Validate on every edit. Inspect subject, evidence and
-   repair. Keep the scope, failed cases and required sources intact. After two attempts
-   without progress on the same missing evidence, stop and report the exact blocker.
-5. **Review the candidate.** Open the draft. The first screen must explain the decision.
-   Check that a new engineer can find the first divergent step and open the right record.
-   Check long labels and thin screens. Confirm links as the recipient before setting
-   reviewed. Validate again. Keep the source digest. Do not change it after this point.
-6. **Deliver the checked version.** Deliver rechecks the file before writing. Compare the
-   source digest with the accepted one. A nonzero exit leaves any previous output in
-   place. Never present that stale file as this round. Attach the receipt to the quality
-   item. Neither a structural pass nor a delivery receipt authorizes release.
+## Author one report from evidence
+1. **Route.** Run guide on one reader question. If unclear, ask which journey and outcome
+   to verify. Use only matching scenarios. Treat suggested sources as hypotheses. Map
+   them to the project's service catalog, read-only tools and runbooks.
+2. **Draft.** Run init on the same journey. Split independent paths into cases with
+   stable IDs. Write TOML first. Use `harness template test-report` for the human outline.
+   The fictional `harness report test example` shows shape only. Never copy its facts.
+3. **Trace.** Start at the deployed revision and route. Follow one business key and
+   time window to the last confirmed effect. Code alone cannot prove a run. For each
+   case name required_infra up front. In cases.infra record system, kind, record ID,
+   timestamp with zone, finding and direct URL in investigation order. Arrows show
+   inspection order only. Never invent provider URLs.
+4. **Repair.** Validate after every edit. Follow subject, evidence and repair. Keep
+   required checks and failures intact. After two attempts without progress, name
+   the exact gap and owner. Warn early when needed.
+5. **Review.** Preview HTML. Check the first screen, long labels and evidence access
+   as the recipient. Set reviewed only after the checklist passes. Validate again.
+6. **Deliver.** Pass the final source_sha256 from validation. Deliver checks that input
+   before replacing a generated .html or .md. On failure, never present an older file
+   as current. Keep the receipt and dated snapshot. Update one stable report, linking
+   the prior round and highlighting changes in scope, risk and recommendation.
 
 ```sh
 harness report test guide "RPC callback ledger"
 harness report test init "RPC callback ledger" > candidate.toml
-# Fill the selected fields with observed facts. Preserve the prior round.
-harness report test validate candidate.toml
+# Fill in observed facts. Preview only, even if the draft exits 2.
 harness report test html candidate.toml > draft.html
-# Review, then save source_sha256 from this validation in the shell variable below.
 harness report test validate candidate.toml
 harness report test deliver candidate.toml review.html "$source_sha256"
 ```
 
-Use a new filename for each round. `harness report test example` prints a fictional fixture.
-Check, render and html give previews. Validate and deliver reject the example.org evidence.
-Use `harness report test render candidate.toml` for a Markdown draft. A draft may be open
-(exit 2). Only deliver to a .md or .html output. Link shape is checked offline.
+## Choose the visual and its evidence
+Use coverage and blockers first. Combine rows across boundaries. Redact secrets and
+personal data. Links are checked offline for shape only.
 
-## Choose the smallest useful visual
-| Reader question | View | Evidence rule |
-|---|---|---|
-| What still blocks release? | Coverage matrix and blocker table first | Keep the denominator and untested cases visible |
-| Where did the request diverge? | Request/response comparison and linked service path | Label every hop with the actual system, record and observation |
-| Did a retry cause duplicate effects? | Observation timeline and before/after business records | Keep attempts and outcomes separate |
-| Did performance change? | Baseline versus measured result under matched load | Never invent a trend from two unrelated windows |
-| What did a person see? | Expected vs actual with direct capture | Preserve the entry action and surrounding UI |
+| Scenario | Visual and required observations |
+|---|---|
+| UI | Steps and expected vs actual, real screenshot or recording, client and role. |
+| HTTP / RPC | Request vs response, gateway and service path, LogID and trace span links. |
+| Queue / job | Timeline from message or trigger through consumer execution record to result. Include retries and dead letters. |
+| Data | Before/after records for the same key. Correlate cache, database, ledger and reconciliation. |
+| Performance | Same load, duration and baseline vs observation. Link scoped metrics. |
+| Partner | Pair redacted exchange with partner ID, timestamp and ticket. |
 
-## Connect the systems behind a case
-Name the sources needed to prove the claim in required_infra before collecting evidence.
-For each observation add a cases.infra table in investigation order. Record the system,
-record ID, timestamp with zone, finding and direct URL from the actual company tool.
-A required source without a matching row in that case leaves the report open.
-Old reports without a list remain readable. No provider credentials or network are needed.
-
-| Question | Where to look | What to link |
-|---|---|---|
-| What ran and who reached it? | CI, deployment, gateway, mesh, identity | Build, live revision, route, cohort and role decision |
-| What configuration was effective? | Configuration centre, feature flags, cache | Consumed revision, evaluated flag and cache hit or miss |
-| Where did the request stop? | Service logs, APM, external provider | LogID, trace span, outbound request and partner receipt |
-| Did background work finish? | Broker, scheduler, workers | Message ID, consumer attempt, retry or dead letter and job result |
-| Did the business effect occur? | Database, ledger, reconciliation | Redacted before/after query and correlated transaction |
-| How large is the impact? | Metrics, alerts, issue tracker | Scoped time window, baseline, affected series and owner ticket |
-
-A trace with no second callback cannot prove idempotency. Arrows show inspection order only.
-Distinguish a missing event from a missing source. Use HTML for expandable detail.
+Check CI, runtime, config revision and feature cohort when they affect the outcome.
+For absence, show where and when you searched. For missing proof name the reason,
+substitute, owner and recovery. For intermittent failures keep original evidence,
+trigger path, initial frequency and separate retries. Stable reproduction is optional.
+A clean retry cannot prove a fix.
 
 ## Decide in three steps
 1. Count each planned case once on this build. PASS meets the expectation, FAIL contradicts
@@ -93,26 +68,6 @@ Distinguish a missing event from a missing source. Use HTML for expandable detai
    costs and what would change the advice. Limited release needs demonstrated isolation
    including existing data and background work. The release owner decides. Record their
    decision separately when known.
-
-## Evidence by scenario
-Combine rows when the defect crosses boundaries. Use real captures. Redact secrets and
-personal data while retaining safe correlation IDs. Check links as the intended reader.
-Keep the ID next to a deep link scoped to the actual event, environment and time window.
-
-| Scenario | Required observations and direct entry points |
-|---|---|
-| UI | Readable screenshot with the discrepancy marked, or recording of the interaction. Include surrounding state and related request. |
-| HTTP / RPC | Endpoint or service and method, redacted request and response, LogID or Trace link to that call. |
-| Queue / scheduled task | Trigger, message or run ID, execution record, consumer logs and resulting state. A successful enqueue alone proves no downstream effect. |
-| Data / cross-service | Before and after records, expected invariant, correlated timeline and trace links across the failing boundary. |
-| Performance | Load, duration, baseline, observed metric and a time-scoped dashboard or run link. |
-| Third party | Redacted exchange, partner request ID, timestamp and accessible tracking record. |
-
-If an event is absent, show where and when you searched and the last observed event.
-For missing or inaccessible proof name the reason, substitute, owner and recovery step.
-An intermittent failure can qualify with the original traceable evidence, trigger path,
-initial frequency and separate retry results. Stable reproduction is optional. A clean
-retry does not prove a fix.
 
 ## Report quality gate
 Add a separate report-quality item to the Definition of Done for manually created tasks.

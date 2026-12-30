@@ -15,7 +15,7 @@ cat > runner <<'RUNNER'
 echo "${PWD##*/}" >> "$HOME/calls"
 RUNNER
 chmod +x runner
-cat >> "$HARNESS_HOME/engineers/default/engineer.toml" <<EOF
+cat > "$HARNESS_HOME/engineers/default/engineer.toml" <<EOF
 
 [tiers.flash]
 agent="local-test"

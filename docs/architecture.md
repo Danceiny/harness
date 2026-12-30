@@ -99,6 +99,7 @@ task, check the Definition of Done when it exits, send it back with what is open
 | `candidates` | What is written down by itself, kept apart until confirmed |
 | `sessions` | The tools' past sessions: a reader for each way of writing one down, the project it belongs to, its record |
 | `lanes` | Tasks worked on in the background, one worktree each: turn, process, standing, news |
+| `front` | The variables of the session at hand that a client harness starts must not inherit |
 | `leases`, `reclaim` | What tasks start, finding it, and giving it back |
 | `integrations`, `bootstrap`, `doctor` | Wiring agent tools; setup and init; health checks |
 | `bridge::{loopx,openviking}`, `notify` | Bridges (module boundary for Wave-5 extraction; see [landscape](integrations-landscape.md)) |

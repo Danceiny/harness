@@ -12,8 +12,8 @@ use serde_json::{json, Value};
 
 use crate::bail;
 use crate::config;
+use crate::front;
 use crate::integrations;
-use crate::lanes;
 use crate::memory::{self, EVERYWHERE};
 use crate::paths;
 use crate::route;
@@ -155,13 +155,15 @@ impl Reader {
         (argv, env, digests.to_string())
     }
 
-    /// Have the digests read. Nothing of this process's directory is offered: the child stands at the root. Nor is
-    /// it told of the session around this process: started from Claude's desktop app and believing itself part of
-    /// it, Claude Code asks the app's provider with the key that the person's settings give for theirs.
+    /// Have the digests read. Nothing of this process's directory is offered: the child stands at the root. Nor does
+    /// it get what [`front`] holds back of the session around this process: started from Claude's desktop app and
+    /// believing itself part of it, Claude Code asks the app's provider with the key that the person's settings give
+    /// for theirs.
     fn read(&self, digests: &str) -> Result<Answer> {
         let (argv, env, input) = self.call(digests);
-        let (root, without) = (Path::new("/"), &lanes::FRONT_ONLY);
-        let (code, out, err) = util::capture_fed(&argv, &input, root, PATIENCE, &env, without);
+        let (root, without) = (Path::new("/"), front::all());
+        let without: Vec<&str> = without.iter().map(String::as_str).collect();
+        let (code, out, err) = util::capture_fed(&argv, &input, root, PATIENCE, &env, &without);
         let answer = match self.agent.as_str() {
             "codex" => from_codex(&out),
             _ => from_claude(&out),

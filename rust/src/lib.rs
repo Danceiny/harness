@@ -55,6 +55,7 @@ mod footprint;
 pub mod formal;
 pub mod freeze;
 pub mod gate_home;
+mod front;
 mod far;
 pub mod fundamentals;
 mod gitdir;

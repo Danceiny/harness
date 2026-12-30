@@ -207,6 +207,20 @@ All notable changes to this project are recorded here. The format follows
   of an answer after it had been decided and lost the note saying so; an answer the hook read is now filed as the
   decision it is, and the agent is not sent looking for a rule. The message of that day, as the session transcript
   holds it, is one test; forged answers quoted in every position of a block are another.
+- **A worker started from the Claude desktop app is no longer taken for part of your session.** <!-- cli fix worker-apart-from-session -->
+  `harness delegate` and `harness drive` handed `claude` every variable the app had set for the session at hand: its
+  id, its inbox token, your account, the app's own switches. Told that it ran in the app, `claude` ignored the
+  endpoint in your settings and sent your token to the app's, which refuses it. Those variables now stay behind, and
+  what you set yourself is still passed on (→ [delegation](docs/concepts.md#model-tiers-delegation-and-driving)). Lanes,
+  which dropped only four of them, and `harness session distill` go by the same list. The session's
+  `CLAUDE_CODE_EFFORT_LEVEL` no longer decides how hard a worker thinks either.
+
+- **harness no longer writes into your own `CLAUDE_ENV_FILE` script.** <!-- cli fix env-file-is-yours -->
+  Under that name Claude Code gives harness's hook a file of the session, for `export HARNESS_SESSION=…`. In another
+  agent tool, Codex say, it is the script you exported yourself, and harness added that line to it at the start of every
+  session. Now it writes to a file of the session only. You can delete the lines it left in your script: the sessions
+  they name are over.
+
 - **What past sessions are worth remembering.** `harness session distill` has the scribe's model read digests of them <!-- cli feature session-distill -->
   and propose lessons and memories; `harness session keep` is where you decide. It sends what you said and how each
   turn ended, never the transcript, without what looks like a secret, and only after your yes, which is for that very

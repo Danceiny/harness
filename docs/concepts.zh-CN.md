@@ -435,6 +435,10 @@ harness delegate --role coder "Implement backoff in client/retry.py per the hand
 
 `delegate` 写一份**工单**——任务和为什么做、交接的相关部分、指令、边界以及要求的回复格式（`RESULT / CHANGED / EVIDENCE / CHOSE / OPEN`，其中 `CHOSE` 写工单没说清、席位自己定了的事）——在该层级上运行，并把输出留作证据。返回的内容是一个断言：仍由完成标准决定。
 
+它启动的 `claude` 不会把自己当成你会话的一部分。在 Claude Code 会话里运行时，包括桌面应用的会话，harness 会扣下 Claude Code 和应用给那个会话设的变量：会话 ID、收件箱令牌、账号、由谁托管。会话的思考强度（`CLAUDE_CODE_EFFORT_LEVEL`）也扣下，否则它会盖过运行器命令里的 `--effort`。[Claude Code 文档](https://code.claude.com/docs/en/env-vars)里归你设的变量照样传，会话里是什么值就传什么值，例如 `CLAUDE_CONFIG_DIR`、`ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN` 和 `CLAUDE_CODE_USE_BEDROCK`；其中少数几个，例如 `API_TIMEOUT_MS`，值可能是应用设的。`harness drive`、`harness session distill` 和通道用的是同一份名单；在 Orca 终端里跑的通道，从那个终端的环境开始。在云端会话里只扣下思考强度：那里的 `claude` 要靠其余的变量给提交签名，也要靠它们才有自己的会话 ID。
+
+你自己的服务地址和令牌请写在 `~/.claude/settings.json` 的 `env` 里；设了 `CLAUDE_CONFIG_DIR` 的，写在那个目录的 `settings.json` 里。每个 `claude` 都会自己读这个文件，派出去的也一样，所以写在那里的思考强度对它们也生效。会话没有交给命令的东西，harness 看不到：`CLAUDE_CODE_OAUTH_TOKEN` 只留在 Claude Code 自己手里，shell 配置里的服务地址和令牌会被应用覆盖。
+
 `harness drive` 是面向没有停止 hook 的 Agent 工具以及无人值守运行的外层循环：它在手头任务上启动 Agent，Agent 停止时检查完成标准，把未完成项发回去，直到任务完成、阻塞，或迭代与时间预算耗尽——然后标记任务 `stalled` 并通知人。
 
 ### 通道：同时在后台做几个任务

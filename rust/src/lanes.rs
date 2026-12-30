@@ -22,6 +22,7 @@ use serde_json::{json, Map, Value};
 use crate::bail;
 use crate::clock;
 use crate::config;
+use crate::front;
 use crate::journal;
 use crate::leases;
 use crate::paths::{self, Project};
@@ -611,8 +612,8 @@ fn log_file(task: &str) -> PathBuf {
     tasks::task_dir(task).join("lane.log")
 }
 
-/// The process that holds the lane. It belongs to no session: the front session may end, and nothing it
-/// passes on may make the worker look like that session, or like an agent inside another.
+/// The process that holds the lane. It belongs to no session: the front session may end, and what would make the
+/// worker look like that session, or like an agent inside another, stays behind ([`front`]).
 fn launch(lane: &Lane) -> Result<()> {
     let log = std::fs::File::create(log_file(&lane.task))?;
     let mut command = Command::new(std::env::current_exe()?);
@@ -622,7 +623,7 @@ fn launch(lane: &Lane) -> Result<()> {
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
-    for name in FRONT_ONLY {
+    for name in front::all() {
         command.env_remove(name);
     }
     // SAFETY: `setsid` is async-signal-safe, and nothing else runs between fork and exec.
@@ -637,20 +638,6 @@ fn launch(lane: &Lane) -> Result<()> {
     std::thread::spawn(move || child.wait());
     Ok(())
 }
-
-/// What a front session has in its environment that is not true of its lanes, nor of any client it starts that
-/// is not to be part of it.
-pub(crate) const FRONT_ONLY: [&str; 9] = [
-    "HARNESS_SESSION",
-    "HARNESS_PROJECT",
-    "HARNESS_ENV",
-    "CLAUDECODE",
-    "CLAUDE_CODE_ENTRYPOINT",
-    "CLAUDE_CODE_SESSION_ID",
-    "CLAUDE_ENV_FILE",
-    "CLAUDE_PROJECT_DIR",
-    "ORCA_PANE_KEY",
-];
 
 /// Wait until the lane's own process has written itself down.
 fn reported(task: &str) -> bool {
@@ -714,8 +701,10 @@ impl Orca {
 
     fn terminal(&self, lane: &Lane) -> std::result::Result<(), String> {
         let program = std::env::current_exe().map_err(|error| error.to_string())?;
+        // Orca types this line into a terminal, and one of macOS takes no more than 1024 bytes: the rest of what
+        // belongs to a session the lane drops itself.
         let mut words = vec!["env".to_string()];
-        words.extend(FRONT_ONLY.iter().flat_map(|name| ["-u".to_string(), name.to_string()]));
+        words.extend(front::MARKS.iter().flat_map(|name| ["-u".to_string(), name.to_string()]));
         for name in ["HARNESS_HOME", "HARNESS_ENGINEER"] {
             if let Ok(value) = std::env::var(name) {
                 words.push(format!("{name}={value}"));

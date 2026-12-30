@@ -794,6 +794,22 @@ harness delegate --role coder "Implement backoff in client/retry.py per the hand
 boundaries and the required reply shape (`RESULT / CHANGED / EVIDENCE / CHOSE / OPEN`; `CHOSE` is what the order left open and the seat decided) — runs it on that tier, and
 keeps the output as evidence. What comes back is a claim: the Definition of Done still decides.
 
+A `claude` it starts does not take itself for part of your session. In a Claude Code session, one of the desktop app's
+included, harness holds back the variables that Claude Code and the app set for that session: its id and inbox token,
+the account, what hosts it. The session's level of effort (`CLAUDE_CODE_EFFORT_LEVEL`) stays behind too, because it
+would outrank an `--effort` in the runner's command. The names that
+[Claude Code's documentation](https://code.claude.com/docs/en/env-vars) leaves to you are passed on with the value they
+have there, such as `CLAUDE_CONFIG_DIR`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_AUTH_TOKEN` and `CLAUDE_CODE_USE_BEDROCK`. For
+a few, such as `API_TIMEOUT_MS`, that value may be the app's. `harness drive`, `harness session distill` and lanes go by
+the same list; a lane in a terminal of Orca starts with the environment of that terminal. In a session in the cloud only
+the level of effort is held back: `claude` needs the rest there to sign commits and to have an id of its
+own.
+
+Keep an endpoint or a token of your own in the `env` of `~/.claude/settings.json`, or of the `settings.json` in your
+`CLAUDE_CONFIG_DIR` if you set one. Every `claude` reads that file itself, workers included, so a level of effort there
+holds for them too. harness sees only what a session hands to its commands: Claude Code keeps `CLAUDE_CODE_OAUTH_TOKEN`
+to itself, and the app overrides an endpoint or a token from your shell profile.
+
 `harness drive` is the outer loop for agent tools without a stop hook, and for unattended runs: it starts the
 agent on the task in hand, checks the Definition of Done when the agent stops, and sends it back with the
 open items until the task is done, blocked, or the iteration and time budgets are spent — then it marks the

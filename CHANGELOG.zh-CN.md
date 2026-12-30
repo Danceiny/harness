@@ -143,6 +143,12 @@
   它自己的行、挂在这些行下面的块，别的都不算。只认 harness 已知的那几种提示：Orca 也用同样的标记说明消息来自队友，这一行和任何未列出的行都会让答复被拒。块比它引用的文字里最长的一串 `>` 更宽，所以被引用的文字关不掉自己的块，也写不出块外的答复。
   答复仍须独占最后一行、前面有一个空行，负责人自己多敲一个字仍然不算。Orca 自己的行会被读成「团队规则」（「Check it there before acting, and read a PR's state and checks」），
   于是答复生效之后归档被卡住、告诉席位的那句提示也丢了；现在 hook 读出的答复按它本来的决定归档，也不再叫席位去找什么团队规则。当天会话记录里的原样消息是一条用例，塞进块里各个位置的伪造答复是另一条。
+- **从 Claude 桌面应用里派出去的 worker，不再被当成你会话的一部分。** <!-- cli fix worker-apart-from-session -->
+  `harness delegate` 和 `harness drive` 原先把应用给当前会话设的变量全部交给 `claude`：会话 ID、收件箱令牌、你的账号、应用自己的开关。`claude` 因此以为自己在应用里，不理会你设置里的服务地址，把你的令牌发到了应用的地址，结果被拒绝。现在这些变量都不再传，你自己设的照样传（→ [委派](docs/concepts.zh-CN.md#模型分层委派与驱动)）。通道原先只去掉其中四个，现在和 `harness session distill` 都用同一份名单。会话的 `CLAUDE_CODE_EFFORT_LEVEL` 也不再决定 worker 想得多深。
+
+- **harness 不再往你自己的 `CLAUDE_ENV_FILE` 脚本里写东西。** <!-- cli fix env-file-is-yours -->
+  Claude Code 用这个名字给 harness 的 hook 一个会话自己的文件，用来写 `export HARNESS_SESSION=…`。在 Codex 等工具里，它是你自己导出的脚本，而 harness 每次开会话都往里追加这一行。现在只写会话自己的文件。脚本里留下的这些行可以删掉：它们记的会话都已经结束了。
+
 - **从过去的会话里提炼出值得记住的。** `harness session distill` 让 scribe 角色的模型读会话摘录，提出教训和记忆；留不留由你用 `harness session keep` 决定。发出去的是你说的话和每轮的结论，从不发原文，看起来像机密的先去掉，并且只在你同意之后发，同意只对那一份文本有效。每条提议必须引用会话原话，否则丢弃。`harness session show <id> --digest` 显示将要发出的内容（→ [过去的会话](docs/sessions.zh-CN.md#提炼出值得记住的)）。
 
 - **过去的会话可以转成任务。** `harness task new "<标题>" --from-session <id>` 用旧会话里没做完的事建任务：交接写明来自哪个会话；没写 `--goal` 时，目标取会话的第一句需求，并去掉看起来像机密的内容。`harness session show` 会给出这条命令，会话属于别的仓库时连 `-C` 一起写好（→ [过去的会话](docs/sessions.zh-CN.md#转成任务)）。

@@ -99,6 +99,8 @@ pub enum CommandSpec {
     Shell(String),
     /// An argv, run directly; recorded shell-quoted.
     Args(Vec<String>),
+    /// The argv of an agent tool: it starts without what belongs to the session around it ([`crate::front`]).
+    Client(Vec<String>),
 }
 
 /// One recorded run: what ran, where, on what commit, and how it ended.
@@ -747,7 +749,7 @@ pub(crate) fn pipeline_in(line: &str) -> bool {
 fn is_pipeline(command: &CommandSpec) -> bool {
     match command {
         CommandSpec::Shell(line) => pipeline_in(line),
-        CommandSpec::Args(parts) => shell_line(parts).is_some_and(pipeline_in),
+        CommandSpec::Args(parts) | CommandSpec::Client(parts) => shell_line(parts).is_some_and(pipeline_in),
     }
 }
 
@@ -770,7 +772,7 @@ fn shell_line(parts: &[String]) -> Option<&str> {
 pub(crate) fn shown_command(command: &CommandSpec) -> String {
     match command {
         CommandSpec::Shell(line) => line.clone(),
-        CommandSpec::Args(parts) => parts
+        CommandSpec::Args(parts) | CommandSpec::Client(parts) => parts
             .iter()
             .map(|part| shell_quote(part))
             .collect::<Vec<_>>()
@@ -797,7 +799,7 @@ fn inner_argv(command: &CommandSpec, workdir: &Path) -> Vec<Vec<String>> {
     let mut out: Vec<Vec<String>> = Vec::new();
     match command {
         CommandSpec::Shell(line) => collect_entries_of_line(line, &directory, 0, &mut out),
-        CommandSpec::Args(parts) => {
+        CommandSpec::Args(parts) | CommandSpec::Client(parts) => {
             if let Some(line) = shell_line(parts) {
                 collect_entries_of_line(line, &directory, 0, &mut out);
             } else if let Some(first) = parts.first() {
@@ -879,7 +881,7 @@ fn build_command(command: &CommandSpec, workdir: &Path, extra_env: &[(String, St
             built.arg("-c").arg(line);
             built
         }
-        CommandSpec::Args(parts) => {
+        CommandSpec::Args(parts) | CommandSpec::Client(parts) => {
             let mut built = Command::new(&parts[0]);
             built.args(&parts[1..]);
             built
@@ -888,6 +890,11 @@ fn build_command(command: &CommandSpec, workdir: &Path, extra_env: &[(String, St
     built.current_dir(workdir);
     // A command that is run for its output does not speak for the human who asked for it.
     built.env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN);
+    if matches!(command, CommandSpec::Client(_)) {
+        for name in crate::front::of_the_session() {
+            built.env_remove(name);
+        }
+    }
     built.envs(extra_env.iter().map(|(key, value)| (key, value)));
     built
 }
@@ -904,7 +911,7 @@ fn run_into_log(
     deadline: Option<Instant>,
     stream: bool,
 ) -> io::Result<(i32, bool)> {
-    if matches!(command, CommandSpec::Args(parts) if parts.is_empty()) {
+    if matches!(command, CommandSpec::Args(parts) | CommandSpec::Client(parts) if parts.is_empty()) {
         log.write_all(b"harness: cannot start: an empty command\n")?;
         return Ok((127, false));
     }
@@ -2275,7 +2282,7 @@ mod tests {
         .unwrap();
         assert_eq!(log(&meta).trim(), "1|keep me");
         assert!(
-            std::env::var("HARNESS_DELEGATED").is_err(),
+            std::env::var("HARNESS_DELEGATED").unwrap_or_default().is_empty(),
             "this process was not marked"
         );
         assert_eq!(std::env::var("HARNESS_DRIVEN").unwrap(), "keep me");

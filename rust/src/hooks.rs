@@ -1430,8 +1430,12 @@ fn note_transcript(run: &Run, state: &mut SessionState) {
 // --- events ----------------------------------------------------------------------------------
 
 fn session_start(run: &mut Run) -> Result<()> {
+    // Claude Code gives this hook a file of the session here, from the folder where it keeps those
+    // (<https://code.claude.com/docs/en/claude-directory>). Anywhere else it is a script that the person exported
+    // themself, and other tools hand that on as they find it.
     let env_file = std::env::var("CLAUDE_ENV_FILE").unwrap_or_default();
-    if !env_file.is_empty() && !run.session.is_empty() {
+    let of_the_session = Path::new(&env_file).iter().any(|part| part == "session-env");
+    if of_the_session && !run.session.is_empty() {
         let line = format!("export HARNESS_SESSION={}\n", session_name(&run.session));
         let _ = fs::OpenOptions::new()
             .append(true)
@@ -4895,6 +4899,24 @@ mod tests {
                 expected,
                 outcome.stdout
             );
+        }
+    }
+
+    #[test]
+    fn the_name_of_the_session_goes_into_a_file_of_the_session_and_no_script_of_the_persons() {
+        let mut world = world();
+        let line = "export HARNESS_SESSION=S1\n";
+        for (file, agent, written) in [
+            ("env.sh", "codex", ""),
+            ("env.sh", "claude", ""),
+            ("session-env/S1/sessionstart-hook-0.sh", "claude", line),
+        ] {
+            let file = world.dir.path().join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, "export MINE=1\n").unwrap();
+            let path = file.to_string_lossy().into_owned();
+            world.hook_as("session-start", json!({"source": "startup"}), agent, &[("CLAUDE_ENV_FILE", &path)]);
+            assert_eq!(fs::read_to_string(&file).unwrap(), format!("export MINE=1\n{written}"), "{agent}: {path}");
         }
     }
 

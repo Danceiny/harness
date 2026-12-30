@@ -2397,9 +2397,15 @@ fn a_model_gets_digests_only_after_a_yes_and_only_what_it_can_quote_is_taken() {
     assert_eq!(noted(&world, "claude", "calls"), "", "no model was started");
     assert!(!world.home().join("distilled.jsonl").exists());
 
-    world
-        .env
-        .insert("CLAUDE_CODE_ENTRYPOINT", "claude-desktop".to_string());
+    let of_the_app = [
+        "CLAUDE_CODE_ENTRYPOINT",
+        "CLAUDE_CODE_SESSION_ID",
+        "CLAUDE_CODE_MESSAGING_TOKEN",
+        "CLAUDE_CODE_EFFORT_LEVEL",
+    ];
+    for name in of_the_app {
+        world.env.insert(name, "made-up".to_string());
+    }
     let (said, code) = approved(&mut world, &["session", "distill", "44444444"]);
     assert_eq!(code, Some(0), "{said}");
     assert_eq!(noted(&world, "claude", "calls"), "called\n");
@@ -2426,10 +2432,12 @@ fn a_model_gets_digests_only_after_a_yes_and_only_what_it_can_quote_is_taken() {
     }
     let env = noted(&world, "claude", "env");
     assert!(env.contains("HARNESS_DELEGATED=1\n"), "{env}");
-    assert!(
-        !env.contains("CLAUDE_CODE_ENTRYPOINT"),
-        "or it asks the provider of the app around it, not the person's own: {env}"
-    );
+    for name in of_the_app {
+        assert!(
+            !env.contains(name),
+            "or it asks the provider of the app around it, not the person's own: {name}"
+        );
+    }
     assert_eq!(noted(&world, "claude", "cwd"), "/\n");
 
     assert!(

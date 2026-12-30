@@ -39,4 +39,12 @@ grep -q healthy "$SCRATCH/health.json" || {
   cat "$SCRATCH/health.json" >&2
   exit 1
 }
-echo "openviking_live: ok against ${OPENVIKING_URL} ($("$BIN" version 2>/dev/null || echo harness))"
+# The round trip: `harness doctor` (or `integrate openviking`) writes a marked fact and must find it again.
+round_trip=$(HARNESS_HOME="$HARNESS_HOME" "$BIN" integrate openviking 2>&1 || true)
+printf '%s\n' "$round_trip" | grep -q 'round trip: ok' || {
+  echo "openviking_live: round trip failed" >&2
+  printf '%s\n' "$round_trip" >&2
+  exit 1
+}
+echo "openviking_live: ok against ${OPENVIKING_URL} ($("$BIN" version 2>/dev/null || echo harness)) — $(printf '%s\n' "$round_trip" | grep 'round trip: ok')"
+

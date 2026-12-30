@@ -882,7 +882,9 @@ harness memory search deploy
 ```
 
 The most relevant memories appear in the session brief. With [OpenViking](integrations.md#openviking--bridge)
-configured, recall is semantic and new facts are sent there too.
+configured, new facts are sent there too, and the brief asks the server once at session start (up to 500 ms, at
+most `recall_limit` hits) and shows them as one `Recall:` line after the local `Remember:` line, skipping what the
+local line already shows. `recall_in_brief = false` sends nothing.
 
 **Written down by itself.** Switched off until the human runs `harness memory auto on` in their own terminal. Then
 harness writes a **candidate** when a message is triaged as personal feedback (its `--note` if there is one, else the

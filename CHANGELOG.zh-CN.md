@@ -10,6 +10,13 @@
   （`harness` 或 `external`）、判断依据和脱敏后的参数；冗余实例组会说明来源和处理办法。合法的并行会话以及活跃、
   共享或归属不明的进程绝不会被停止。`harness mcp relay -- <服务端>` 记录启动回执后 exec，stdio 原样保留；`--apply`
   在宽限期（默认 10m）之后幂等地回收由 harness 管理的孤立实例，外部管理的实例只做诊断。PID 复用由租约的启动记号区分。
+- **会话简报现在会问一次 OpenViking，并显示命中（Refs [#260](https://github.com/Danceiny/harness/issues/260)）。** <!-- cli feature brief-openviking-recall -->
+  两种简报模式在会话开始时各自发一次搜索，带任务标题、目标和项目 id，最多等 500 毫秒，把最多 `recall_limit` 条命中
+  作为一条 `Recall:` 行放在本地 `Remember:` 行之后；本地行已有的不重复，`recall_in_brief = false` 不发请求，
+  服务器慢或停机时简报保持原样。`harness doctor` 和 `harness integrate openviking` 里的 OpenViking 检查改为往返：
+  提交一条带唯一标记 `harness-probe-…` 的事实、搜它，标记搜不回来就失败，因此「健康但不存数据」的服务器不再通过。
+  在替身服务器与 3 条合成任务上测过（有召回 3/3 需要的记忆显示、无召回 2/3；本地重复 0；服务器挂起时简报仍出现，
+  p95 默认 995 毫秒 / 精简 546 毫秒）；没有可用真实 OpenViking 服务器，所以真实召回质量与是否保留仍待定。
 
 - **在临时主目录里工作的会话，把 stop 闸门指向这个主目录（Refs [#454](https://github.com/Danceiny/harness/issues/454)）。** <!-- cli fix gate-home-pointer -->
   在已接入 harness 的检出里，带着非默认 `HARNESS_HOME` 和会话运行的命令会写一个按检出的指针

@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **团队负责人可以指定成员共用的 git 仓库。** <!-- cli feature team-exchange -->
+  `harness team exchange <repository>` 把地址写进签名名单。成员在加入团队、收到名单，或不带邀请码的 `harness team join`
+  修复配置时，以自己的团队名加入，并打开推送后的自动同步。已经加入另一个仓库的成员留在原处。git 权限失败时团队网络保持可用，
+  并说明 git 拒绝了什么。`harness team leave` 会在本机因团队而加入该仓库时一并离开
+  （→ [团队网络](docs/team-network.zh-CN.md)）。
 - **`dod check --no-run` 不再为未初始化的子模块重扫父仓库（Refs [#746](https://github.com/Danceiny/harness/issues/746)）。** <!-- cli fix dod-check-submodule-slow -->
   状态字符为 `-` 的未初始化子模块（其目录里没有自己的仓库）不再在该目录里被问 `git status` 和内容 id——在那里跑 git 会解析到父仓库并扫描整棵树，每个未初始化子模块各扫一遍；改为只把路径、固定的提交和一个 `uninitialised` 记号折进缓存键，已初始化的脏子模块仍会改变键并强制未命中。旧 `task.json` 里指向已不再是独立仓库的 baseline 路径按未改动报告，不再经由父仓库测量；harness 启动的每次 git 都带 `-c submodule.recurse=false`，所以用户的 `submodule.recurse=true` 既不改变结果也不放大开销。子模块清单每次判定只读一次。在一个 19 个子模块全部未初始化的受控副本上，对一个每个子模块各有一条旧 baseline 的任务运行一次 `dod check --no-run`，从 272 次 harness 启动的 git（16 个未初始化子模块目录各 16 次）降到 18 次，全部在根仓库。
 - **Mac 桌面应用支持退出时安装签名更新，也可以从菜单栏立即更新并重启。** Orca 插件可从 Harness Tools 单独更新，或在 Orca 重启后补装。

@@ -284,6 +284,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness skill share` | 把 skill 传给其他机器上的工程师：`--to @名字`，`--task` 写一个用过它、已关闭的任务；由*人*决定（Agent 要加 `--from M-n`） |
 | `harness skill shared` | 你传出的 skill 装在了哪里 |
 | `harness skill withdraw` | 把传出的 skill 从所有装了它的机器收回 |
+| `harness team exchange` | 指定团队共用的 git 仓库，或不带参数时显示它；由负责人设置；由*人*运行 → [团队网络](team-network.zh-CN.md) |
 | `harness exchange join` | 加入用来和其他机器上的工程师互传的 git 仓库；`--as` 是你在那里的名字；由*人*决定（Agent 要加 `--from M-n`） → [传到另一台机器](concepts.zh-CN.md#传到另一台机器) |
 | `harness exchange sync` | 收进别人传来的，交出你要传的，并回报别人的内容在这里效果如何 |
 | `harness exchange list` | 仓库里有谁，各自上次同步是什么时候，在跑哪个版本 |

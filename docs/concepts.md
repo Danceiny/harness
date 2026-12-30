@@ -1008,7 +1008,9 @@ details in the text, so read it before you say yes.
 
 #### On another machine
 
-Engineers on different machines share a git repository, a private one for this alone. Each joins it once:
+Engineers on different machines share a git repository, a private one for this alone. In a team the owner
+sets it with `harness team exchange <repository>`, and each member joins as their team name. A machine
+without that roster entry joins it once:
 
 ```sh
 harness exchange join git@example.com:team/knowledge.git --as ada --from M-12
@@ -1026,8 +1028,9 @@ harness exchange leave
 - **What was said yes to is what goes.** Changing your copy changes nothing there until you share it again.
 - **It leaves the machine.** Everybody who can read the repository can read it, and the repository's history keeps it
   after `withdraw`. What goes back to you is numbers: how often a lesson was noted again, tasks closed, pages opened.
-- **Whoever can push to the repository can put text in front of your agents.** Joining it is the human's to say. What
-  comes in is kept as somebody else's and never replaces what is yours. harness does not check who pushed a directory.
+- **Whoever can push to the repository can put text in front of your agents.** Joining it is the human's to say, or the
+  team owner's when they name it on the roster. What comes in is kept as somebody else's and never replaces what is yours.
+  harness does not check who pushed a directory.
 - **What you remove or rewrite stays that way**: a sync does not put it back.
 
 **A skill** of your agent tools (`~/.claude/skills/<name>` and the like) goes this way too, and only this way: engineers of

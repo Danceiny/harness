@@ -334,6 +334,7 @@ team allow	--off
 team announce	--for --text
 team announcements	
 team cancel	--force
+team exchange	
 team follow	
 team followup	--as
 team invite	--org

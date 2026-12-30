@@ -246,6 +246,7 @@ fn cmd_team_join(args: &Args) -> Result<i32> {
             overlay::install(&home)?;
         }
         start_listener(&home, foreground)?;
+        say_adopt(&home);
         report(&home);
         return Ok(EXIT_OK);
     }
@@ -303,8 +304,17 @@ fn cmd_team_join(args: &Args) -> Result<i32> {
         return Err(error);
     }
     say(&format!("Joined as @{}.", invitation.name));
+    say_adopt(&home);
     report(&home);
     Ok(EXIT_OK)
+}
+
+fn say_adopt(home: &Path) {
+    match features::adopt_exchange(home) {
+        Ok(Some(text)) => say(&text),
+        Ok(None) => {}
+        Err(error) => say(&error.message),
+    }
 }
 
 fn report(home: &Path) {
@@ -392,6 +402,11 @@ fn cmd_team_leave(_: &Args) -> Result<i32> {
     if state.settings.publish {
         let _ = features::publish(&home, false);
         let _ = node::online(&home, || node::flush(&home));
+    }
+    match features::leave_team_exchange(&home) {
+        Ok(Some(text)) => say(&text),
+        Ok(None) => {}
+        Err(error) => say(&error.message),
     }
     undo(&home);
     say("Left the team. What setup created is removed.");
@@ -548,6 +563,27 @@ fn cmd_team_retract(args: &Args) -> Result<i32> {
     features::retract(&paths::home(), &args.first(""))?;
     nudge();
     say("Withdrawn.");
+    Ok(EXIT_OK)
+}
+
+fn cmd_team_exchange(args: &Args) -> Result<i32> {
+    humans_terminal("Setting the team's exchange repository")?;
+    let home = paths::home();
+    let given = args.first("");
+    if given.is_empty() {
+        let current = node::exchange_of(&home)?;
+        if current.is_empty() {
+            say("The team has no exchange repository.");
+        } else {
+            say(&format!("The team shares {current}."));
+        }
+        say_adopt(&home);
+        return Ok(EXIT_OK);
+    }
+    node::online(&home, || node::set_exchange(&home, &given))?;
+    let current = node::exchange_of(&home)?;
+    say(&format!("The team shares {current}."));
+    say_adopt(&home);
     Ok(EXIT_OK)
 }
 
@@ -884,6 +920,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "team announcements" => cmd_team_announcements,
         "team retract" => cmd_team_retract,
         "team follow" => cmd_team_follow,
+        "team exchange" => cmd_team_exchange,
         "team transfers" => cmd_team_transfers,
         "team accept" => cmd_team_accept,
         "team refuse" => cmd_team_refuse,

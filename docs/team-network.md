@@ -45,6 +45,13 @@ created.
 listens for your own machines. `harness team listen off` stops the listener, and `harness team sync` then
 sends and fetches when you run it. `--foreground` on setup registers no service.
 
+The owner names the git repository the team shares with `harness team exchange <repository>`. The address
+goes on the signed roster. Each member joins that repository as their team name when they join the team, when
+the roster arrives, or when `harness team join` repairs the setup. Following notices of a push is on for a
+member the team just joined. A member already joined to another repository stays there until they leave it.
+A git permission failure leaves the team network up and says what git refused. `harness team leave` leaves
+that repository when this machine joined it for the team.
+
 ## Working together
 
 | To | Run |
@@ -57,6 +64,7 @@ sends and fetches when you run it. `--foreground` on setup registers no service.
 | See the team's progress | `harness team progress` |
 | Announce something | `harness team announce "Release freeze" --text "Until Friday" --for 2d` |
 | Read or withdraw announcements | `harness team announcements`, `harness team retract <id>` |
+| Name the git repository the team shares | `harness team exchange git@example.com:team/knowledge.git` |
 | Sync the exchange repository when a member pushed | `harness team follow on` |
 | Write a message | `harness team say @bob "lunch?"`, `harness team say channel "hello"` |
 | Read messages | `harness team messages @bob`, `harness team messages channel` |

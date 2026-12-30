@@ -956,6 +956,88 @@ pub fn tend(home: &Path) -> Result<()> {
     Ok(())
 }
 
+fn same_repository(held: &str, wanted: &str) -> bool {
+    if held == wanted {
+        return true;
+    }
+    let named =
+        |text: &str| crate::exchange::named_repository(text).unwrap_or_else(|_| text.to_string());
+    named(held) == named(wanted)
+}
+
+/// Join the repository the roster names, as this machine's team name. A git failure is reported and
+/// the team network stays up. Already joined to another repository is refused.
+pub fn adopt_exchange(home: &Path) -> Result<Option<String>> {
+    if home != crate::paths::home() {
+        return Ok(None);
+    }
+    let Ok(state) = State::load(home) else {
+        return Ok(None);
+    };
+    let Ok(roster) = live_roster(home, &state) else {
+        return Ok(None);
+    };
+    if roster.exchange.is_empty() {
+        return Ok(None);
+    }
+    let wanted = crate::exchange::named_repository(&roster.exchange)?;
+    let current = crate::exchange::repository().unwrap_or_default();
+    if !current.is_empty() && !same_repository(&current, &wanted) {
+        let message = format!(
+            "joined to {current} already: the team shares {wanted}. `harness exchange leave` first"
+        );
+        return hold_adopt_error(home, message);
+    }
+    if same_repository(&current, &wanted) {
+        let _ = std::fs::remove_file(file(home, "exchange-adopt"));
+        return Ok(None);
+    }
+    match crate::exchange::join(&wanted, &state.name, "team") {
+        Ok(said) => {
+            State::edit(home, |state| {
+                state.settings.follow_exchange = true;
+                Ok(())
+            })?;
+            let _ = std::fs::remove_file(file(home, "exchange-adopt"));
+            Ok(said.into_iter().next())
+        }
+        Err(error) => hold_adopt_error(home, error.message),
+    }
+}
+
+fn hold_adopt_error(home: &Path, message: String) -> Result<Option<String>> {
+    let path = file(home, "exchange-adopt");
+    let previous = std::fs::read_to_string(&path).unwrap_or_default();
+    let _ = std::fs::write(&path, &message);
+    if previous == message {
+        Ok(None)
+    } else {
+        bail!("{}", message);
+    }
+}
+
+/// Leave the repository when this machine joined it because the team named it.
+pub fn leave_team_exchange(home: &Path) -> Result<Option<String>> {
+    if home != crate::paths::home() {
+        return Ok(None);
+    }
+    let Ok(state) = State::load(home) else {
+        return Ok(None);
+    };
+    let Ok(held) = roster(home, &state) else {
+        return Ok(None);
+    };
+    if held.exchange.is_empty() {
+        return Ok(None);
+    }
+    let current = crate::exchange::repository().unwrap_or_default();
+    if current.is_empty() || !same_repository(&current, &held.exchange) {
+        return Ok(None);
+    }
+    let said = crate::exchange::leave()?;
+    Ok(said.into_iter().last())
+}
+
 /// What follows a round.
 pub fn after(home: &Path) {
     let path = file(home, "notice.json");

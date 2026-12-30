@@ -423,6 +423,7 @@ command = ["{}", "{{prompt}}"]
                 owner: state.name.clone(),
                 members: vec![state.me(), from.clone()],
                 expires: now() + DAY,
+                exchange: String::new(),
             };
             take_roster(&home, &state, &roster.signed(&state.keys).unwrap()).unwrap();
             let mut task = tasks::create(

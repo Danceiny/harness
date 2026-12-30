@@ -323,6 +323,7 @@ fn an_agent_cannot_set_up_or_change_a_team() {
         &["team", "remove", "bob"],
         &["team", "leave"],
         &["team", "publish", "on"],
+        &["team", "exchange", "git@example.com:team/knowledge.git"],
         &["team", "accept", "x"],
         &["team", "offer", "web", "--port", "80", "--to", "@bob"],
     ] {
@@ -674,6 +675,173 @@ fn a_notice_of_the_exchange_leads_to_a_sync() {
             }
         }
     }
+}
+
+fn bare(world: &World, name: &str) -> String {
+    let between = world.0.join(name);
+    let done = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "init",
+            "-q",
+            "--bare",
+            "-b",
+            "main",
+            &between.to_string_lossy(),
+        ])
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .status()
+        .unwrap();
+    assert!(done.success());
+    between.to_string_lossy().into_owned()
+}
+
+fn human_join(member: &Machine, repository: &str) {
+    let message =
+        json!({"session_id": "s1", "cwd": member.repo(), "prompt": "yes, share it"}).to_string();
+    let mut child = member
+        .command(&["hook", "prompt", "--agent", "claude"])
+        .env("CLAUDECODE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(message.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap();
+    member.run(&["inbox", "triage", "M-1", "--kind", "other"]);
+    member.run(&[
+        "exchange",
+        "join",
+        repository,
+        "--as",
+        &member.name(),
+        "--from",
+        "M-1",
+    ]);
+}
+
+#[test]
+fn the_owner_sets_the_exchange_and_members_join_it() {
+    let world = World::new("team-exchange");
+    let (_server, mut members) = team_of(&world, &["ada", "bob"], None);
+    let bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    let between = bare(&world, "between.git");
+    let (said, code) = bob.human(&["team", "exchange", &between]);
+    assert_ne!(code, Some(0), "{said}");
+    ada.does(&["team", "exchange", &between]);
+    until("bob joins the exchange", || {
+        bob.run(&["exchange", "list"]).contains(&between)
+            && ada.run(&["exchange", "list"]).contains(&between)
+    });
+    assert!(bob.run(&["exchange", "list"]).contains("@bob"));
+    let invite = invitation(&ada.does(&["team", "invite", "cy"]));
+    let mut cy = world.machine("cy");
+    cy.does(&["team", "join", &invite, "--foreground"]);
+    cy.listen();
+    until("cy joins the exchange", || {
+        cy.run(&["exchange", "list"]).contains(&between)
+    });
+    ada.run(&[
+        "memory",
+        "add",
+        "--type",
+        "reference",
+        "--name",
+        "staging",
+        "Staging resets at 02:00 UTC",
+    ]);
+    let message =
+        json!({"session_id": "s1", "cwd": ada.repo(), "prompt": "yes, share it"}).to_string();
+    let mut child = ada
+        .command(&["hook", "prompt", "--agent", "claude"])
+        .env("CLAUDECODE", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(message.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap();
+    ada.run(&["inbox", "triage", "M-1", "--kind", "other"]);
+    ada.run(&[
+        "memory", "share", "staging", "--to", "@bob", "--from", "M-1",
+    ]);
+    ada.run(&["exchange", "sync"]);
+    until("the sync", || {
+        bob.run(&["memory", "list", "--all"])
+            .contains("Staging resets at 02:00 UTC")
+    });
+}
+
+#[test]
+fn a_member_already_on_another_exchange_is_not_moved() {
+    let world = World::new("team-exchange-held");
+    let (_server, mut members) = team_of(&world, &["ada", "bob"], None);
+    let bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    let held = bare(&world, "held.git");
+    let between = bare(&world, "between.git");
+    human_join(&bob, &held);
+    ada.does(&["team", "exchange", &between]);
+    until("ada joins the team exchange", || {
+        ada.run(&["exchange", "list"]).contains(&between)
+    });
+    bob.sync();
+    let listed = bob.run(&["exchange", "list"]);
+    assert!(listed.contains(&held), "{listed}");
+    assert!(!listed.contains(&between), "{listed}");
+    assert!(bob.run(&["team", "status"]).contains("@ada"));
+}
+
+#[test]
+fn a_git_failure_keeps_the_team() {
+    let world = World::new("team-exchange-git");
+    let (_server, mut members) = team_of(&world, &["ada", "bob"], None);
+    let bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    let missing = world.0.join("missing.git").to_string_lossy().into_owned();
+    let said = ada.does(&["team", "exchange", &missing]);
+    assert!(
+        said.contains("The team shares") && !ada.run(&["exchange", "list"]).contains(&missing),
+        "{said}"
+    );
+    bob.sync();
+    assert!(bob.run(&["team", "status"]).contains("@ada"));
+    assert!(bob
+        .run(&["exchange", "list"])
+        .contains("Not joined to a repository"));
+}
+
+#[test]
+fn leaving_the_team_leaves_the_exchange_it_named() {
+    let world = World::new("team-exchange-leave");
+    let (_server, mut members) = team_of(&world, &["ada", "bob"], None);
+    let mut bob = members.pop().unwrap();
+    let ada = members.pop().unwrap();
+    let between = bare(&world, "between.git");
+    ada.does(&["team", "exchange", &between]);
+    until("bob joins the exchange", || {
+        bob.run(&["exchange", "list"]).contains(&between)
+    });
+    bob.stop();
+    bob.does(&["team", "leave"]);
+    assert!(bob
+        .run(&["exchange", "list"])
+        .contains("Not joined to a repository"));
 }
 
 #[test]

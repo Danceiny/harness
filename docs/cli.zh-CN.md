@@ -221,10 +221,32 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness report` | 面向受众的结论先行报告骨架，可以一次给几位读者（`--for lead,quality`）；`harness report lint` 按读者检查草稿，比对多个版本，并核对根因引用的是已证实的假设 |
 | `harness report --pr` | 打印拉取请求正文的 `## Before / After` 实测区块，方便检索。用 `harness report lint --pr body.md` 检查字段。见[实测留档](fundamentals.zh-CN.md#性能结论) |
 
+## 项目关系
+
+[项目关系使用说明](project-relations.zh-CN.md)
+
+| 命令 | 用途 |
+|---|---|
+| `harness relation projects` | 查看包含托管主机、仓库和嵌套项目路径的项目身份 |
+| `harness relation scan` | 从本地依赖声明、任务和工作区变化中收集线索 |
+| `harness relation list` | 按项目、资源、版本或环境查询当前可见的关系 |
+| `harness relation show` | 查看一条关系和允许读取的依据 |
+| `harness relation record` | 记录或修正依赖及线索，默认仅本机可见 |
+| `harness relation withdraw` | 撤回本机的观察，保留历史 |
+| `harness relation trace` | 列出变更可能影响的消费者以及要核对的修订 |
+| `harness relation assess` | 记录影响结论，必要时自动请求协查或修复 |
+| `harness relation access` | 为一个项目设置或撤销成员权限（由人决定） |
+| `harness relation route` | 指定或冻结项目接单节点（由人决定） |
+| `harness relation sync` | 刷新已授权的关系并重试协作请求 |
+| `harness relation waits` | 查看收到的请求，或用 `--task` 查看本地等待的步骤 |
+| `harness relation reply` | 按请求的版本与环境返回获准披露的结论 |
+| `harness relation cancel` | 撤销本地请求，不代表验收通过 |
+
 ## 记忆
 
 | 命令 | 做什么 |
 |---|---|
+| `harness govern guide` | [本地任务与历史会话治理](governance.zh-CN.md)。`--request -` 从标准输入读 JSON，`--json` 输出供程序读取。 |
 | `harness session import` | 把本机各个 Agent 工具里过去的会话收到 harness 名下：`--dry-run` 只看有什么，`--agent` 指定工具（可重复）。可以重复运行 → [过去的会话](sessions.zh-CN.md) |
 | `harness session list` | 本仓库的会话，最近的在前：`--all`、`--project`、`--agent`、`--limit`；`--automated` 加上程序打开的 |
 | `harness session show` | 一个会话：在哪里工作、原文在哪、怎么接着做。`--digest` 显示模型会看到的内容 |

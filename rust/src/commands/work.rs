@@ -415,6 +415,7 @@ pub fn cmd_init(args: &Args) -> Result<i32> {
     // not make adoption fail.
     let project = Project::new(&root);
     let _ = commands::project::register_root(&root, &project.id(), "");
+    let _ = crate::relations::scan(&project, None);
     // The engineer takes the contract as written now; from here on, loosening it is the human's call.
     say("");
     say(
@@ -1748,13 +1749,16 @@ pub fn cmd_task_card(args: &Args) -> Result<i32> {
 pub fn cmd_task_show(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let task = tasks::resolve(args.positionals.first().map(String::as_str).unwrap_or(""))?;
+    let context = crate::governance::brief(&task, crate::brief::DEFAULT_MAX_CHARS);
     if args.flag("json") {
-        let value =
+        let mut value =
             serde_json::to_value(&task).map_err(|error| HarnessError::new(error.to_string()))?;
+        if !context.is_empty() { value["governance"] = json!(context); }
         say(&auth::python_json(&value, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
     say(&task.named());
+    for line in context { say(&line); }
     for spec in &task.expected {
         say(&format!("Expected: {spec}"));
     }
@@ -3028,6 +3032,12 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         bail!("{} is already {}", task.id, task.state);
     }
     let project = cwd_project();
+    let scope = Project::new(PathBuf::from(&task.root));
+    let gaps = crate::relations::impact::problems(&scope, &task)?;
+    if !gaps.is_empty() {
+        for gap in gaps { say(&gap); }
+        return Ok(EXIT_NOT_DONE);
+    }
     let mut files = crate::delivery::links(Path::new(&task.root), args.opt("summary"));
     files.extend(crate::expected::files(&task));
     files.sort();
@@ -3298,6 +3308,13 @@ pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
     }
     let path = handoff::checkpoint_with_next(&task, args.opt("message"), next)?;
     say(&format!("Noted in {}", project.relative(&path)));
+    let scope = Project::new(PathBuf::from(&task.root));
+    if scope.initialized() {
+        match crate::relations::checkpoint(&scope, &task) {
+            Ok(lines) => { for line in lines { say(&line); } }
+            Err(error) => say(&format!("Relation check deferred: {error}")),
+        }
+    }
     if let Some(step) = next {
         say(&format!(
             "Next: {}",

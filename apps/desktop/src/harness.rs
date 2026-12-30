@@ -113,6 +113,62 @@ pub fn team(binary: &Path, input: &Value) -> Result<Value, Problem> {
     serde_json::from_str(&reply.stdout).map_err(|_| failed("Invalid desktop response"))
 }
 
+/// A desk can select one record. Free text, paths and deletion requests never
+/// cross this bridge. The CLI owns the revision check and human authorization.
+pub fn govern(binary: &Path, input: &Value) -> Result<Value, Problem> {
+    let action = input["action"].as_str().unwrap_or_default();
+    let invalid = || failed("Invalid governance request");
+    let token = |name: &str| {
+        input[name]
+            .as_str()
+            .filter(|s| {
+                !s.is_empty()
+                    && s.len() <= 160
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+            })
+            .ok_or_else(invalid)
+    };
+    let mut args = vec!["govern", action];
+    let mut request = None;
+    let count = match action {
+        "overview" => 1,
+        "enable" | "pause" | "tick" | "retention-preview" => 2,
+        "undo" | "history-promote" | "history-undo" => {
+            let id = token("id")?;
+            if !id.starts_with(if action == "undo" { "G-" } else { "H-" }) {
+                return Err(invalid());
+            }
+            request = Some(serde_json::json!({"id":id, "revision":token("revision")?}).to_string());
+            args.extend(["--request", "-"]);
+            4
+        }
+        _ => return Err(invalid()),
+    };
+    let write = action != "overview";
+    if input.as_object().map(|o| o.len()) != Some(count) || (write && input["confirmed"] != true) {
+        return Err(invalid());
+    }
+    args.push("--json");
+    let result = run_input(
+        binary,
+        ANYWHERE,
+        &args,
+        write.then_some(DESKTOP),
+        None,
+        None,
+        None,
+        request.as_deref().map(str::as_bytes),
+    )?;
+    if !result.success {
+        return Err(result.problem());
+    }
+    serde_json::from_str::<Value>(&result.stdout)
+        .ok()
+        .filter(|v| v.is_object() && (write || v["schema"] == 1))
+        .ok_or_else(|| failed("Unexpected governance response"))
+}
+
 const SYNC_GITHUB: &[&str] = &["task", "sync-github"];
 
 /// Only a confirmed change merits an immediate reread. Offline and older CLIs
@@ -189,7 +245,9 @@ impl Said {
     fn problem(&self) -> Problem {
         let text = self.stderr.trim();
         Problem {
-            kind: match text.contains("unexpected argument '--") {
+            kind: match text.contains("unexpected argument '--")
+                || text.contains("unrecognized subcommand")
+            {
                 true => Kind::Old,
                 false => Kind::Failed,
             },
@@ -382,6 +440,11 @@ fn run_input(
 ) -> Result<Said, Problem> {
     let mut command = Command::new(binary);
     command.env_remove("HARNESS_DESKTOP_ACCEPT");
+    if args[0] == "govern" {
+        command
+            .env_remove("HARNESS_SESSION")
+            .env_remove("HARNESS_PROJECT");
+    }
     if let Some(shown) = shown {
         command.env("HARNESS_DESKTOP_ACCEPT", shown);
         command.env_remove("HARNESS_PROJECT");
@@ -447,7 +510,15 @@ fn run_input(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|error| failed(format!("{}: {error}", binary.display())))?;
-    let (stdout, stderr) = (drain(child.stdout.take()), drain(child.stderr.take()));
+    let limit = if args[0] == "govern" {
+        32 * 1024 * 1024
+    } else {
+        u64::MAX
+    };
+    let (stdout, stderr) = (
+        drain(child.stdout.take(), limit),
+        drain(child.stderr.take(), limit),
+    );
     if let Some(bytes) = input {
         use std::io::Write;
         if let Err(e) = child.stdin.take().expect("piped stdin").write_all(bytes) {
@@ -495,6 +566,9 @@ fn run_input(
         stdout.join().unwrap_or_default(),
         stderr.join().unwrap_or_default(),
     );
+    if stdout.len() as u64 >= limit || stderr.len() as u64 >= limit {
+        return Err(failed("Harness response too large"));
+    }
     Ok(Said {
         success: status.success(),
         stdout,
@@ -519,11 +593,14 @@ fn ask(binary: &Path, cwd: &str, args: &[&str], schema: &str) -> Result<Value, P
     }
 }
 
-fn drain(stream: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+fn drain(
+    stream: Option<impl Read + Send + 'static>,
+    limit: u64,
+) -> std::thread::JoinHandle<String> {
     std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        if let Some(mut stream) = stream {
-            let _ = stream.read_to_end(&mut bytes);
+        if let Some(stream) = stream {
+            let _ = stream.take(limit).read_to_end(&mut bytes);
         }
         String::from_utf8_lossy(&bytes).into_owned()
     })
@@ -590,6 +667,69 @@ mod tests {
             &serde_json::json!({"action":"join","invitation":"x".repeat(65536)})
         )
         .is_err());
+    }
+
+    #[test]
+    fn governance_only_forwards_a_confirmed_selection_and_never_free_text() {
+        use serde_json::json;
+        let bin = cli(
+            "govern",
+            r#"
+            test "$PWD" = / && test -z "$HARNESS_PROJECT$HARNESS_SESSION" || exit 1
+            if test "$*" = "govern overview --json"; then
+                test -z "$HARNESS_HUMAN_CHANNEL" && echo '{"schema":1}'
+            else
+                test "$HARNESS_HUMAN_CHANNEL" = desktop || exit 1
+                case "$*" in
+                    "govern undo --request - --json"|"govern history-promote --request - --json"|"govern history-undo --request - --json") cat;;
+                    "govern enable --json"|"govern pause --json"|"govern retention-preview --json"|"govern tick --json") echo '{}';;
+                    *) exit 1;;
+                esac
+            fi"#,
+        );
+        assert_eq!(
+            govern(&bin, &json!({"action":"overview"})).unwrap()["schema"],
+            1
+        );
+        for action in ["enable", "pause", "tick", "retention-preview"] {
+            assert!(govern(&bin, &json!({"action":action,"confirmed":true})).is_ok());
+            assert!(govern(&bin, &json!({"action":action})).is_err());
+        }
+        for action in ["undo", "history-promote", "history-undo"] {
+            let id = if action == "undo" { "G-2" } else { "H-2" };
+            let input = json!({"action":action, "id":id, "revision":"seen", "confirmed":true});
+            assert_eq!(
+                govern(&bin, &input).unwrap(),
+                json!({"id":id,"revision":"seen"})
+            );
+            for (key, invalid) in [
+                ("action", json!("retention-purge")),
+                ("confirmed", json!(false)),
+                ("revision", json!("")),
+                ("id", json!("../other")),
+                ("id", json!("T-1")),
+                ("id", json!("x".repeat(161))),
+                ("path", json!("/other")),
+            ] {
+                let mut changed = input.clone();
+                changed[key] = invalid;
+                assert!(govern(&bin, &changed).is_err());
+            }
+        }
+        for script in ["echo '{\"schema\":2}'", "echo '{\"schema\":1}'; exit 1"] {
+            assert!(govern(
+                &cli("invalid-govern", script),
+                &json!({"action":"overview"})
+            )
+            .is_err());
+        }
+        let old = cli("old-govern", "echo 'unrecognized subcommand' >&2; exit 2");
+        assert_eq!(
+            govern(&old, &json!({"action":"overview"}))
+                .unwrap_err()
+                .kind,
+            Kind::Old
+        );
     }
 
     #[test]

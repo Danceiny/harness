@@ -76,7 +76,10 @@ function receive(reading, force=false) {
       const find = doc => id && doc && (doc.open.find(t=>t.id===id) || doc.closed.find(t=>t.id===id))
       const old = find(previous), next = find(reading.board)
       const sameOwner = previous && JSON.stringify(previous.engineer)===JSON.stringify(reading.board.engineer)
-      if (!sameOwner) forget()
+      if (!sameOwner) {
+        forget()
+        if (section === 'governance') governance?.reload()
+      }
       else {
         // Keep at most the visible detail across snapshots. Never carry a
         // revision into another checkout or across an open/closed transition.
@@ -153,7 +156,7 @@ async function leave() {
 // Every frame of the example is another moment: nothing read in one is true in the next.
 function forget() {
   Object.assign(state, { runs: {}, handoffs: {}, shown: new Set() })
-
+  governance?.reset()
 }
 
 async function decide(one, approve) {
@@ -627,6 +630,7 @@ const txt = (value, cls = '') => el('span', { class: cls }, value)
 const cut = value => el('span', { class: 'cut', title: value }, value)
 const tool = (key, glyph, label, action, props = {}) => button(key, icon(glyph), action, { class: 'tool', title: label, 'aria-label': label, ...props })
 const captions = () => ({
+  governance: tr('任务治理','Task governance'),
   bulletins:tr('黑板','Blackboard'), initiative:tr('项目','Projects'), shared:tr('团队协作','Shared work'), team: tr('团队设置','Team settings'), impact: tr('效能复盘','Impact'), all: tr('进展', 'Progress'), waiting: tr('工作台', 'Workbench'), open: tr('进行中', 'In progress'),
   closed: tr('最近结束', 'Recently closed'), asks: tr('等待回复', 'Waiting on others'), project,
   blocked: tr('受阻任务', 'Blocked'), request: tr('审批请求', 'Approvals'), ask: tr('等待回复', 'Waiting on others'),
@@ -638,6 +642,7 @@ let showResults=false
 let picked = new Map(), onlyLate = false, batch = null
 function resetDesk() {
   raw=false; teamFilter=''
+  governance?.cancel()
   review?.reset()
   picked.clear()
   onlyLate = false
@@ -652,6 +657,7 @@ function select(name, folder = '') {
   state.page = null
   if (!state.demo) collaboration?.reload()
   if (name === 'impact') return loadImpact(period)
+  if (name === 'governance') return governance.reload()
   draw()
 }
 function choose(key, reveal = true) {
@@ -692,7 +698,8 @@ function sidebar(data) {
         navigate('open','circle'), navigate('asks','ask',data?.asks.length), navigate('closed','done')
       ] : [
         navigate('waiting','inbox',data && desktopRows('attention').length),
-        navigate('all','layers'), tauri && navigate('bulletins','list'), tauri && navigate('team','team'), tauri && navigate('impact','chart')
+        navigate('all','layers'), tauri && navigate('bulletins','list'), tauri && navigate('team','team'), tauri && navigate('impact','chart'),
+        governance && navigate('governance','history')
       ]),
       projects.size > 0 && el('section', { class:'projects' }, el('h2', {},tr('项目','Projects')),
         [...projects].sort((a,b) => b[1]-a[1]).map(([name, total]) =>
@@ -1171,13 +1178,15 @@ function paintDesk(view) {
   }
   if (!row && data && !showResults) { selected = ''; expanded = narrowDetail = false }
   const phone = state.page === PHONES
-  const dashboard = ['team','bulletins','impact'].includes(section) && !phone
+  const dashboard = ['team','bulletins','impact','governance'].includes(section) && !phone
   const single = dashboard || phone || !data || (state.demo && !queue(data,'all','','','default').length)
   const detailMode = narrow.matches ? narrowDetail : expanded
   document.body.className = ['desktop',drawer && 'drawer',!single && detailMode && 'reading',single && 'single'].filter(Boolean).join(' ')
   bar.replaceChildren(...drawn(sidebar(data)))
   bar.querySelector('.side-scroll').scrollTop = railTop
-  const full = dashboard ? (section === 'impact' ? impactPage() : collaboration.page(section==='bulletins')) : phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) : single ? landing() : null
+  const full = phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) :
+    section === 'governance' ? governance.page() : section === 'impact' ? impactPage() :
+    dashboard ? collaboration.page(section==='bulletins') : single ? landing() : null
   view.replaceChildren(...drawn([
     drawer && small.matches && button('dismiss','',()=>{drawer=false;draw()},{class:'scrim','aria-label':words().back}),
     state.demo && guide(),
@@ -1221,7 +1230,7 @@ function handleKey(event) {
     return
   }
   if (event.isComposing) return
-  if (['team','bulletins','impact'].includes(section) && state.page !== PHONES && !drawer) {
+  if (['team','bulletins','impact','governance'].includes(section) && state.page !== PHONES && !drawer) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==='k') {
       event.preventDefault(); select('all'); document.getElementById('lookup')?.select(); return
     }
@@ -1327,6 +1336,12 @@ const accepting = !onPhone ? (await import('./accept.js')).acceptPanel({
   },
 }) : null
 const attention = !onPhone ? await import('./attention.js') : null
+const governance = tauri && !onPhone ? (await import('./governance.js')).governDesk({
+  el,button,tr,draw,wrong,refresh,board,openTask,clock,
+  live:()=>!state.demo && !panel?.expired, stale:()=>!board() || !!state.problem,
+  invoke:input=>tauri.core.invoke('govern',{input}),
+  menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
+}) : null
 const collaboration = tauri && !onPhone ? (await import('./team.js')).teamDesk({
   el,button,tr,draw,say,wrong,refresh,board,openTask,select,live:()=>!state.demo && !panel?.expired,
   invoke:(cmd,args)=>tauri.core.invoke(cmd,args),

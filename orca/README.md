@@ -14,6 +14,16 @@ The Orca plugin runs independently with a local Harness CLI on macOS and Linux. 
 
 The trusted Node worker calls the CLI directly on the Orca host. The plugin stores language and reading preferences. Save drafts before switching workspaces. SSH workspaces keep the board local. **Harness Tools** terminal actions run on the selected host, so select a local workspace for the workbench CLI.
 
+### Task governance
+
+Open **Task governance** to enable local indexing and scan a batch across projects. Filter activity by project, review the original tasks and source revisions, and undo a change together with its dependent records. Compact summaries and knowledge have separate views. Retention previews count protected and expired material without deleting files.
+
+Backlog entries come from past sessions. Check the quoted request and source before choosing **Create task**. Confirmation queues the task in its original project without assigning it to an agent.
+
+This view requires a CLI with `harness govern overview --json`. For older installations choose **Harness Tools → Install workbench CLI** and refresh.
+
+### Install from source
+
 To install from this source revision, run the following at the repository root and review the permission prompt.
 
 ```sh
@@ -65,7 +75,7 @@ Harness Tools runs fixed commands in new terminals without reading their output.
 
 ## Release from the repository root
 
-Run `node --test orca/standalone.test.mjs` to test the staged plugin in a scratch account with only the CLI, including task capture, a checkpoint, restart, Compact and handoff.
+Run `node --test orca/standalone.test.mjs` to test the staged plugin with a scratch account. This covers capture, checkpoint, restart, Compact, handoff, undo, history promotion and retention preview.
 
 Use a single tag matching the Cargo package version, both plugin manifests and `orca/src/version.ts`. Update the installer digest in `orca/src/commands.ts` when install.sh changes. Mirror the skill from rust/data/skill into skills/harness as a regular file. The distribution test checks these invariants. Keep generated experiment binaries out of Git.
 

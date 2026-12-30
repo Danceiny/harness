@@ -383,7 +383,15 @@ fn read(files: &[(String, PathBuf)]) -> Vec<Session> {
 
 /// Every session once, the latest first.
 pub fn all() -> Vec<Session> {
-    once_each(read(&recorded(None)))
+    inventory().0
+}
+
+/// Also count records that could not be read. A history scan must not equate them with no work.
+pub(crate) fn inventory() -> (Vec<Session>, usize) {
+    let files = recorded(None);
+    let records = read(&files);
+    let unread = files.len() - records.len();
+    (once_each(records), unread)
 }
 
 /// The same, of these projects only. What the record of another repository says of one of them counts as well.
@@ -653,7 +661,7 @@ const STAND_BACK: Duration = Duration::from_millis(75);
 pub fn import(tools: &[&'static Tool], mode: Mode) -> Result<Imported> {
     let so_far = Arc::new(Mutex::new(SoFar::default()));
     let Mode::Glance(seconds) = mode else {
-        return bring_in(tools, mode, None, &so_far);
+        return bring_in(tools, mode, None, &so_far, &|_| true);
     };
     // It stops by itself when most of the time is up. What holds it up longer is a file that does not open: on a disk
     // that does not answer, or while a program that looks at every file has much to do. That one is left behind.
@@ -661,13 +669,18 @@ pub fn import(tools: &[&'static Tool], mode: Mode) -> Result<Imported> {
     let until = Instant::now() + patience.mul_f64(0.9);
     let (tools, known) = (tools.to_vec(), so_far.clone());
     let (tell, told) = mpsc::channel();
-    std::thread::spawn(move || tell.send(bring_in(&tools, mode, Some(until), &known)));
+    std::thread::spawn(move || tell.send(bring_in(&tools, mode, Some(until), &known, &|_| true)));
     told.recv_timeout(patience).unwrap_or_else(|_| {
         Ok(Imported {
             cut: Some(*now_known(&so_far)),
             ..Imported::default()
         })
     })
+}
+
+/// Automatic imports must establish ownership before recording a session or linking its transcript.
+pub(crate) fn import_where(accept: impl Fn(&Found) -> bool) -> Result<Imported> {
+    bring_in(&chosen(&[])?, Mode::Write, None, &Mutex::default(), &accept)
 }
 
 fn now_known(so_far: &Mutex<SoFar>) -> std::sync::MutexGuard<'_, SoFar> {
@@ -681,6 +694,7 @@ fn bring_in(
     mode: Mode,
     until: Option<Instant>,
     so_far: &Mutex<SoFar>,
+    accept: &dyn Fn(&Found) -> bool,
 ) -> Result<Imported> {
     let dry_run = mode != Mode::Write;
     let known: BTreeMap<String, Session> = all()
@@ -702,7 +716,8 @@ fn bring_in(
     let mut done = Imported::default();
     let mut held: Vec<Vec<Found>> = Vec::new();
     for (tool, files) in tools.iter().zip(&listed) {
-        let holding = sources::holding(tool, files, &has, until);
+        let mut holding = sources::holding(tool, files, &has, until);
+        holding.found.retain(accept);
         let programs = holding.found.iter().filter(|found| found.automated).count();
         done.tools.push(Tally {
             tool,

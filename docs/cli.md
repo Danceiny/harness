@@ -227,10 +227,32 @@ When the command exactly matches the project gate, `harness prove` runs it with 
 | `harness report` | A conclusion-first report skeleton for an audience, or for several (`--for lead,quality`); `harness report lint` checks a draft for its reader, compares several, and that its root cause cites a confirmed hypothesis |
 | `harness report --pr` | Print the searchable `## Before / After` block for material PR measurements. `harness report lint --pr body.md` checks its fields. [What to keep](fundamentals.md#a-claim-of-speed) |
 
+## Project relations
+
+[Working with project relations](project-relations.md)
+
+| Command | What it does |
+|---|---|
+| `harness relation projects` | Show repository identities, including the host and nested project path |
+| `harness relation scan` | Collect bounded local manifest, task and checkout references |
+| `harness relation list` | Search active observations by project, resource, version or environment |
+| `harness relation show` | Read one observation and its permitted provenance |
+| `harness relation record` | Record or correct a dependency or clue. Default visibility is private |
+| `harness relation withdraw` | Retract a local observation without destroying its history |
+| `harness relation trace` | List possible consumers of a changed resource and the revision to check |
+| `harness relation assess` | Record an impact finding and request a check or repair when warranted |
+| `harness relation access` | Set or revoke one member’s rights to this project (human) |
+| `harness relation route` | Designate the target project’s receiving node or freeze it (human) |
+| `harness relation sync` | Refresh authorized views and retry queued requests |
+| `harness relation waits` | List incoming requests, or step dependencies with `--task` |
+| `harness relation reply` | Return the permitted result for the requested version and environment |
+| `harness relation cancel` | Withdraw a local request without marking the step successful |
+
 ## Remember
 
 | Command | What it does |
 |---|---|
+| `harness govern guide` | [Local task and history governance](governance.md). Use `--request -` for JSON on stdin and `--json` for machine output. |
 | `harness session import` | Bring the past sessions of the agent tools on this machine under harness: `--dry-run` says what is there, `--agent` names a tool (repeatable). Safe to repeat → [past sessions](sessions.md) |
 | `harness session list` | This repository's sessions, latest first: `--all`, `--project`, `--agent`, `--limit`; `--automated` adds the ones programs opened |
 | `harness session show` | One session: where it worked, where its transcript is, how to go on with it. `--digest` prints what a model would get of it |

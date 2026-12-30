@@ -7,6 +7,38 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.19] - 2026-12-30
+- **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->
+  Checkpoints pick up leads. Two sources can share one repair and track their waiting steps separately.
+
+- **Share execution and preserve separate acceptance.** Opt in with `harness govern enable`. <!-- cli feature task-governance -->
+  [Local governance](docs/governance.md) indexes past sessions in batches, records missed requests outside the queue
+  and keeps summaries and reusable methods tied to their sources. Inspect and undo individual decisions.
+  Expired evidence requires a separate, revision-bound decision before deletion.
+
+- **Review local governance in the workbench.** See why tasks were grouped, undo a decision, inspect evidence <!-- desktop feature governance-workbench -->
+  retention or deliberately move a historical request into the queue. Desktop and Orca use the same local records.
+
+- **A worktree made earlier in the same second as your last message is no longer taken for the session's.** <!-- cli fix worktree-same-second -->
+  The time of that message was kept to the second, so a worktree made just before it, in that same second, read as
+  made after it and was removed when the session ended. harness now keeps that moment as precisely as the file
+  system writes times.
+- **An answer typed alone in Orca counts, though Orca writes its own context in front of it (Refs [#404](https://github.com/Danceiny/harness/issues/404)).** <!-- cli fix orca-context-answer -->
+  Both fixes for #404 read a client's context as whole blocks with a tag (`<environment_context>…</environment_context>`).
+  Orca marks its own lines with `[Orca: ` and quotes everything else — an item's title, a pull request's, a memory
+  note, a file — between a line of `<` and a line of `>` of the same width. None of that is a block, so a lone
+  `approve R-…` behind it was refused as "not a message of its own", and the owner's own answer to
+  `R-20261229-12630c` did not count on 2026-12-29. Orca's context is now read as the client's: its own lines, the
+  blocks that hang from them, and nothing else. Only the notes harness knows are read so: Orca marks a teammate's
+  message the same way, and that line, like any line not listed, refuses the answer. A block is wider than the
+  longest run of `>` in what it quotes, so
+  quoted text cannot close its own block and write an answer outside it. The answer is still the whole last line,
+  with a blank line in front of it, and a word of the human's own beside it still refuses. Orca's own lines read
+  as a project rule ("Check it there before acting, and read a PR's state and checks"), which held back the filing
+  of an answer after it had been decided and lost the note saying so; an answer the hook read is now filed as the
+  decision it is, and the agent is not sent looking for a rule. The message of that day, as the session transcript
+  holds it, is one test; forged answers quoted in every position of a block are another.
 - **What past sessions are worth remembering.** `harness session distill` has the scribe's model read digests of them <!-- cli feature session-distill -->
   and propose lessons and memories; `harness session keep` is where you decide. It sends what you said and how each
   turn ended, never the transcript, without what looks like a secret, and only after your yes, which is for that very
@@ -3069,7 +3101,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.19...HEAD
+[0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16

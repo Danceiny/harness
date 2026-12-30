@@ -119,6 +119,34 @@ export function workbench(run) {
     return change(send)
   }
 
+  async function govern(input) {
+    const {action, id, revision} = input ?? {}
+    const write = action !== 'overview'
+    const token = value => typeof value === 'string' && /^[a-zA-Z0-9_.:-]{1,160}$/.test(value)
+    const argv = ['govern', action]
+    let request, count = write ? 2 : 1
+    switch (action) {
+      case 'overview': case 'enable': case 'pause': case 'tick': case 'retention-preview': break
+      case 'undo': case 'history-promote': case 'history-undo':
+        if (!token(id) || !id.startsWith(action === 'undo' ? 'G-' : 'H-') || !token(revision))
+          throw failed('Invalid governance selection.')
+        argv.push('--request', '-')
+        request = {id,revision}
+        count += 2
+        break
+      default: throw failed('Invalid governance operation.')
+    }
+    if (Object.keys(input).length !== count || (write && input.confirmed !== true))
+      throw failed('Invalid governance request.')
+    const send = async () => {
+      const doc = json(await run([...argv, '--json'], {input:request,channel:write ? 'desktop' : undefined,allowFailure:true}))
+      if (!doc || typeof doc !== 'object' || Array.isArray(doc) || (!write && doc.schema !== 1))
+        throw failed('Unexpected governance response.')
+      return doc
+    }
+    return write ? change(send) : send()
+  }
+
   async function accept(step) {
     const {root} = task(step?.id, true)
     if (updating.has(step.id)) throw failed('Wait for the previous check to refresh.')
@@ -184,6 +212,7 @@ export function workbench(run) {
         return doc
       }
       case 'team': return team(args.input)
+      case 'govern': return govern(args.input)
       case 'setup_approvals':
         return change(async () => {
           if (process.platform !== 'darwin') throw failed(registration)

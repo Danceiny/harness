@@ -8,6 +8,15 @@ away. The design is in the [team network plan](team-network-plan.md).
 
 ## Setting it up
 
+For a reusable agent prompt and private terminal helper, see [team onboarding](../skills/harness-team/SKILL.md).
+
+Owners can install the skill by copying `skills/harness-team` to their agent's skills directory.
+Ask it to prepare a server and roster. The generated launcher resumes a private owner session.
+Each invitation is valid for one member for 24 hours. Deliver each file privately. The optional
+UFW action requires explicit approval and opens the TCP port to all IPv4 addresses.
+Members can run `bash scripts/team-join.sh` in a personal terminal. It accepts the private
+command or token without putting it in shell history. The CLI still receives a process argument.
+
 Every setup command is run by a human in their own terminal.
 
 On the server, with its public address:

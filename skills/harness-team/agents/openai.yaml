@@ -1,0 +1,4 @@
+interface:
+  display_name: "Harness Team"
+  short_description: "Prepare a team server, enroll owners and invite members"
+  default_prompt: "Use $harness-team to prepare my organization’s Harness team and verify enrollment."

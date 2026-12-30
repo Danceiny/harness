@@ -417,6 +417,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "lane run" => cmd_lane_run,
         "delegate" => cmd_delegate,
         "drive" => cmd_drive,
+        "schedule" => crate::global_scheduler::run,
         _ => return None,
     };
     Some(run(args))

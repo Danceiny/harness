@@ -598,6 +598,19 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "uninstall",
+            "Remove this installation, user integrations and all engineers' data by default.",
+            false,
+            vec![
+                flag("keep_data", "retain engineer data and leased resources for reinstallation").with_long("keep-data"),
+                flag("projects", "also remove managed wiring in registered repositories"),
+                flag("dry_run", "preview without changing files or services").with_long("dry-run"),
+                flag("yes", "skip confirmation (never permits agent self-removal)"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
             "integrate",
             "Wire harness into the agent tools on this machine.",
             false,
@@ -4174,6 +4187,7 @@ Start
   project      the engineer's projects: list · add · remove · use · current
   relation     discover dependencies, assess impact and coordinate with project peers
   init         adopt the repository you are in
+  uninstall    remove this installation and its data (--keep-data to retain)
   integrate    wire harness into the agent tools on this machine
   doctor       check that everything is set up and healthy
   whoami       who this engineer is

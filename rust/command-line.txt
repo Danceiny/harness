@@ -373,6 +373,7 @@ tool generate
 tool learn	--check --failed --name --passed --run --task --what -t
 tool note	--because --task -t
 tools	--json
+uninstall	--dry-run --keep-data --projects --yes
 upkeep	
 verify	--part --publishable --task --whole --workspace -t
 version	

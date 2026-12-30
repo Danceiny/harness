@@ -450,6 +450,10 @@ fn accept_contract(project: Option<&Project>) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+fn cmd_uninstall(args: &Args) -> Result<i32> {
+    crate::uninstall::run(args)
+}
+
 pub fn cmd_integrate(args: &Args) -> Result<i32> {
     let scope = args.opt("scope").to_string();
     // The same refusals the kernel makes, in the Python's order: scope first, then the gate.
@@ -3738,6 +3742,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "setup" => cmd_setup,
         "init" => cmd_init,
         "integrate" => cmd_integrate,
+        "uninstall" => cmd_uninstall,
         "doctor" => cmd_doctor,
         "whoami" => cmd_whoami,
         "version" => cmd_version,

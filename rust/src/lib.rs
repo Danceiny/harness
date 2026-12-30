@@ -147,6 +147,7 @@ pub mod toml_edit;
 pub mod toolgen;
 pub mod tools;
 pub mod tripwires;
+mod uninstall;
 pub mod update;
 mod takeover;
 mod timeline;

@@ -448,7 +448,7 @@ pub fn find_environments(root: &Path) -> Vec<Found> {
 }
 
 /// The rungs nothing in the repository names. A gate that is itself a test command is the unit level.
-fn missing_levels(found: &[Found]) -> Vec<&'static str> {
+pub(crate) fn missing_levels(found: &[Found]) -> Vec<&'static str> {
     let named = |level: &str| {
         found.iter().any(|entry| entry.kind == level || (entry.kind == "gate" && level_of(&entry.what) == Some(level)))
     };
@@ -495,6 +495,16 @@ fn draft_checks(found: &[Found]) -> String {
     out.push("# Where a mistake costs most, ask for a level: a change there is not done on unit tests alone.".to_string());
     out.push("# [risk.high]\n# path = [\"<such paths>/**\"]\n# level = \"integration\"".to_string());
     out.join("\n")
+}
+
+/// Reuse the exact generated comments when distinguishing a stock contract from local edits.
+pub(crate) fn initial_checks(found: &[Found], missing: &[&str]) -> String {
+    let mut checks = draft_checks(found);
+    if !missing.is_empty() {
+        let example = if checks.is_empty() { config::EXAMPLE_CHECK } else { "" };
+        checks = format!("{checks}{example}\n# No script or configuration names these test levels: {}.", missing.join(", "));
+    }
+    checks
 }
 
 /// [`find_environments`] for a person: what was found, which rungs of the ladder nothing names, and where
@@ -581,11 +591,7 @@ pub fn init(
     };
     let found = find_environments(&project.root);
     let missing = missing_levels(&found);
-    let mut checks = draft_checks(&found);
-    if !missing.is_empty() {
-        let example = if checks.is_empty() { config::EXAMPLE_CHECK } else { "" };
-        checks = format!("{checks}{example}\n# No script or configuration names these test levels: {}.", missing.join(", "));
-    }
+    let checks = initial_checks(&found, &missing);
     util::atomic_write(
         &project.config_path(),
         &config::project_toml(&identifier, &display, &command, &reason, &checks),

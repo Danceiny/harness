@@ -4,9 +4,13 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod harness;
+#[cfg(target_os = "macos")]
+mod install_update;
 mod merge;
 mod orca;
 mod phone;
+#[cfg(target_os = "macos")]
+mod update;
 
 use std::sync::{mpsc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -324,6 +328,12 @@ fn menu(app: &AppHandle, waiting: &[(String, String)]) -> tauri::Result<Menu<Wry
         true,
         None::<&str>,
     )?)?;
+    #[cfg(target_os = "macos")]
+    {
+        let updates = app.state::<update::Updates>();
+        menu.append(&updates.item)?;
+        menu.append(&updates.automatic)?;
+    }
     menu.append(&MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?)?;
     Ok(menu)
 }
@@ -441,6 +451,8 @@ fn orca_send(
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
+    install_update::wait_for_previous();
     tauri::Builder::default()
         .manage(Desk::default())
         .manage(TaskLink::default())
@@ -474,16 +486,24 @@ fn main() {
                     let _ = told.emit("phones", told.state::<Phones>().show());
                 },
             ));
+            #[cfg(target_os = "macos")]
+            app.manage(update::Updates::new(&handle)?);
             TrayIconBuilder::with_id("desk")
                 .icon_templated(tauri::include_image!("icons/tray.png"))
                 .menu(&menu(&handle, &[])?)
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => open(app, None),
+                    #[cfg(target_os = "macos")]
+                    "desktop-update" => app.state::<update::Updates>().request(app, true),
+                    #[cfg(target_os = "macos")]
+                    "desktop-auto" => app.state::<update::Updates>().toggle(app),
                     "quit" => app.exit(0),
                     // `task <index> <id>`: two requests of one task are two entries.
                     other => open(app, other.splitn(3, ' ').nth(2)),
                 })
                 .build(app)?;
+            #[cfg(target_os = "macos")]
+            update::Updates::start(handle.clone());
             let (changed, changes) = mpsc::channel();
             std::thread::spawn(move || watch(handle, changes));
             std::thread::spawn(move || sync_github(changed));
@@ -508,6 +528,10 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("the window could not be opened")
         .run(|_app, _event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Exit = _event {
+                _app.state::<update::Updates>().exit();
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Opened { ref urls } = _event {
                 for url in urls {

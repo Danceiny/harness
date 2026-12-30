@@ -16,6 +16,7 @@
   "pluginApi": 1,
   "main": "orca/src/worker.ts",
   "contributes": {
+    "events": [{ "on": "workspace.changed" }],
     "panels": [
       {
         "id": "harness",

@@ -1,6 +1,14 @@
 #!/bin/bash
 # Build in a disposable home, then check the actual mounted image.
 set -euo pipefail
+# Keep the private PEM out of child process environments, including build scripts.
+signing_key=${HARNESS_UPDATE_PRIVATE_KEY:-}
+unset HARNESS_UPDATE_PRIVATE_KEY
+case "${1:-}" in
+  '') build=yes ;;
+  --sign-update) build=no ;;
+  *) echo "Usage: $0 [--sign-update]" >&2; exit 1 ;;
+esac
 cd "$(dirname "$0")"
 export CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}" RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}"
 work=$(mktemp -d)
@@ -43,8 +51,6 @@ verify_app() {
     test "$(lipo -archs "$app/Contents/MacOS/$binary")" = "$arch"
   done
 }
-./Install.command --no-open
-ln -s /Applications "$HOME/Applications/Applications"
 case "${CARGO_BUILD_TARGET:-}" in
   aarch64-apple-darwin) arch=arm64 ;;
   x86_64-apple-darwin) arch=x86_64 ;;
@@ -52,19 +58,56 @@ case "${CARGO_BUILD_TARGET:-}" in
   *) exit 1 ;;
 esac
 name="Harness-$arch.dmg"
-hdiutil create -ov -volname Harness -srcfolder "$HOME/Applications" -format UDZO "$work/$name"
-hdiutil verify "$work/$name"
-hdiutil attach -readonly -nobrowse -mountpoint "$work/mounted" "$work/$name"
+archive="Harness-$arch.app.zip"
+if [[ $build == yes ]]; then
+  ./Install.command --no-open
+  ln -s /Applications "$HOME/Applications/Applications"
+  image="$work/$name"
+  hdiutil create -ov -volname Harness -srcfolder "$HOME/Applications" -format UDZO "$image"
+else
+  : "${signing_key:?Set HARNESS_UPDATE_PRIVATE_KEY to sign updates}"
+  image="dist/$name"
+  (cd dist && shasum -a 256 -c "$name.sha256")
+fi
+hdiutil verify "$image"
+hdiutil attach -readonly -nobrowse -mountpoint "$work/mounted" "$image"
 app="$work/mounted/Harness.app"
 test "$(readlink "$work/mounted/Applications")" = /Applications
 verify_app "$app"
 ditto "$app" "$work/Harness.app"
 detach
 verify_app "$work/Harness.app"
-if [[ $arch == "$(uname -m)" ]]; then
-  "$work/Harness.app/Contents/MacOS/harness" board --json >/dev/null
+if [[ $build == yes ]]; then
+  if [[ $arch == "$(uname -m)" ]]; then
+    "$work/Harness.app/Contents/MacOS/harness" board --json >/dev/null
+  fi
+  # Do not leave a previous release's update beside a new, unsigned build.
+  rm -f "dist/$archive" "dist/$archive.sig"
+  mv "$image" dist/
+  (cd dist && shasum -a 256 "$name" > "$name.sha256" && shasum -a 256 -c "$name.sha256")
 fi
-mv "$work/$name" dist/
-cd dist
-shasum -a 256 "$name" > "$name.sha256"
-shasum -a 256 -c "$name.sha256"
+if [[ -z $signing_key ]]; then exit 0; fi
+
+: "${HARNESS_UPDATE_PUBLIC_KEY:?Build the DMG with HARNESS_UPDATE_PUBLIC_KEY first}"
+printf '%s\n' "$HARNESS_UPDATE_PUBLIC_KEY" > "$work/public.pem"
+bits=$(/usr/bin/openssl rsa -pubin -in "$work/public.pem" -noout -text |
+  sed -n 's/.*(\([0-9]*\) bit).*/\1/p')
+if [[ ${bits:-0} -lt 2048 ]]; then
+  echo "Desktop updates require an RSA key of at least 2048 bits." >&2
+  exit 1
+fi
+python3 - "$work/Harness.app/Contents/MacOS/harness-desktop" "$work/public.pem" <<'PY'
+import pathlib, sys
+
+binary, public = map(pathlib.Path, sys.argv[1:])
+if public.read_bytes().strip() not in binary.read_bytes():
+    sys.exit("The packaged app does not contain this update public key.")
+PY
+ditto -c -k --keepParent "$work/Harness.app" "$work/$archive"
+ditto -x -k "$work/$archive" "$work/unpacked"
+verify_app "$work/unpacked/Harness.app"
+printf '%s\n' "$signing_key" | /usr/bin/openssl dgst -sha256 -sign /dev/stdin \
+  -out "$work/$archive.sig" "$work/$archive"
+/usr/bin/openssl dgst -sha256 -verify "$work/public.pem" \
+  -signature "$work/$archive.sig" "$work/$archive"
+mv "$work/$archive" "$work/$archive.sig" dist/

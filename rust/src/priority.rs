@@ -47,10 +47,35 @@ pub fn legacy(t: &Task, now: Moment) -> &'static str {
         (false, false) => "P3",
     }
 }
-pub fn wait_bonus(t: &Task, now: Moment) -> u16 {
-    util::parse_iso(&t.updated)
+fn wait_bonus(t: &Task, now: Moment, after: Option<Moment>) -> u16 {
+    let updated = util::parse_iso(&t.updated)
         .or_else(|_| util::parse_iso(&t.created))
-        .map_or(0, |at| (now - at).num_hours().clamp(0, 5) as u16)
+        .unwrap_or(now);
+    let since = after.map_or(updated, |at| at.max(updated));
+    (now - since).num_hours().clamp(0, 5) as u16
+}
+
+fn ready_after(all: &[Task], now: Moment) -> HashMap<String, Moment> {
+    let closed: HashMap<_, _> = all
+        .iter()
+        .filter(|t| t.state == "done")
+        .map(|t| {
+            (
+                t.id.as_str(),
+                util::parse_iso(t.closed.as_deref().unwrap_or(&t.updated)).unwrap_or(now),
+            )
+        })
+        .collect();
+    all.iter()
+        .filter_map(|task| {
+            let at = task
+                .needs
+                .iter()
+                .map(|id| closed.get(id.as_str()).copied().unwrap_or(now))
+                .max()?;
+            Some((task.id.clone(), at.min(now)))
+        })
+        .collect()
 }
 
 pub fn critical_at(text: &str, deadline: Option<Moment>, why: &str) -> Result<String> {
@@ -111,7 +136,7 @@ fn base(t: &Task, now: Moment, ladder: &[String]) -> Decision {
             0
         };
     let mut points = Points {
-        waiting: wait_bonus(t, now),
+        waiting: wait_bonus(t, now, t.priority_ready_after),
         intent,
         ..Points::default()
     };
@@ -261,14 +286,24 @@ fn graph(all: &[Task], now: Moment) -> (HashMap<String, Decision>, HashMap<Strin
     (decisions, support)
 }
 pub fn contextual(all: &[Task], now: Moment) -> HashMap<String, Decision> {
-    graph(all, now).0
+    let mut decisions = graph(all, now).0;
+    let after = ready_after(all, now);
+    for t in all {
+        if let Some(d) = decisions.get_mut(&t.id) {
+            d.points.waiting = wait_bonus(t, now, after.get(&t.id).copied());
+            d.score = d.points.total();
+        }
+    }
+    decisions
 }
 
 /// This ephemeral projection is never serialized back into task records.
 pub(crate) fn attach(all: &mut [Task], now: Moment) {
     let mut support = graph(all, now).1;
+    let mut after = ready_after(all, now);
     for t in all {
         t.priority_support = support.remove(&t.id);
+        t.priority_ready_after = after.remove(&t.id);
     }
 }
 pub(crate) fn inventory(now: Moment) -> Result<Vec<Task>> {
@@ -286,6 +321,7 @@ pub(crate) fn refresh(t: &mut Task) {
         Ok(all) => {
             if let Some(fresh) = all.into_iter().find(|row| row.id == t.id) {
                 t.priority_support = fresh.priority_support;
+                t.priority_ready_after = fresh.priority_ready_after;
             }
         }
         Err(error) => eprintln!("warning: priority context unavailable: {error}"),

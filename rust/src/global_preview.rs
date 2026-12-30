@@ -178,13 +178,9 @@ fn rank(all: &[Task], now: Moment) -> Result<Value> {
                 )
             }
         } else {
-            // Count time spent ready, not time blocked on another task. This
-            // replaces the ordinary age contribution; it never changes the level.
-            let bonus = (now - since).num_hours().min(5) as u16;
-            let score =
-                (decision.score.saturating_sub(priority::wait_bonus(t, now)) + bonus).min(100);
-            row["score"] = json!(score);
-            row["wait_bonus"] = json!(bonus);
+            // The board and history count the same uninterrupted ready time.
+            let score = decision.score;
+            row["wait_bonus"] = json!(decision.points.waiting);
             (
                 decision.level,
                 Reverse(score),
@@ -306,13 +302,23 @@ mod tests {
         let mut done = task(&home, "T-done", &[]);
         done.state = "done".into();
         done.closed = Some("2026-01-02T02:30:00Z".into());
-        let old = task(&home, "T-old", &[]);
+        let mut old = task(&home, "T-old", &[]);
+        old.updated = "2026-01-02T02:00:00Z".into();
         let recent = task(&home, "T-recent", &["T-done"]);
         let mut deferred = task(&home, "T-deferred", &[]);
         deferred.important = false;
-        let r = rank(&[done, old, recent, deferred], now).unwrap();
+        let mut all = vec![done, old, recent, deferred];
+        let r = rank(&all, now).unwrap();
+        priority::attach(&mut all, now);
+        let mut visible = vec![&all[2], &all[1]];
+        order::sort(&mut visible, now);
+        assert_eq!(visible[0].id, "T-old");
+        for (i, task) in visible.iter().enumerate() {
+            assert_eq!(r["ready"][i]["id"], task.id);
+            assert_eq!(r["ready"][i]["score"], priority::evaluate(task, now).score);
+        }
         assert_eq!(r["ready"][0]["id"], "T-old");
-        assert_eq!(r["ready"][0]["wait_bonus"], 5);
+        assert_eq!(r["ready"][0]["wait_bonus"], 2);
         assert_eq!(r["ready"][1]["id"], "T-recent");
         assert_eq!(r["ready"][1]["wait_bonus"], 1);
         assert_eq!(r["waiting"][0]["id"], "T-deferred");

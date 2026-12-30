@@ -207,6 +207,9 @@ pub struct Task {
     /// Derived on inventory reads only. Never transfer priority to a task file.
     #[serde(skip)]
     pub priority_support: Option<(&'static str, String, usize)>,
+    /// While a prerequisite is open the task is not accumulating ready time.
+    #[serde(skip)]
+    pub priority_ready_after: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why_important: String,
     /// `now` when the damage is under way, `possible` when it is only a risk; empty when not stated.
@@ -462,6 +465,7 @@ impl Default for Task {
             severity_evidence: String::new(),
             critical_at: String::new(),
             priority_support: None,
+            priority_ready_after: None,
             why_urgent: String::new(),
             why_important: String::new(),
             harm: String::new(),
@@ -3078,6 +3082,7 @@ fn spawn_lineage(
         severity_evidence: String::new(),
         critical_at: String::new(),
         priority_support: None,
+        priority_ready_after: None,
         why_urgent: String::new(),
         why_important: String::new(),
         harm: String::new(),
@@ -3510,6 +3515,7 @@ pub(crate) fn create_inner(
         severity_evidence: String::new(),
         critical_at: String::new(),
         priority_support: None,
+        priority_ready_after: None,
         why_urgent: String::new(),
         why_important: String::new(),
         harm: String::new(),

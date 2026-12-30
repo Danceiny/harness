@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`harness task new` 和 `harness task edit` 在被 200 字符上限截断理由时会说明（#460）。**
+  `--why-important` 和 `--why-urgent` 由 `util::one_line` 保留 200 字符，截的是**末尾**，于是一条长理由会丢掉结尾的那个从句——写明这项工作为谁解开阻塞的那句。原先和现在存进 `task.json` 的都是截断后的文本，而命令只报告一次平常的成功。现在被截断时，命令会点名标志、原长、保留了多少，以及 harness 从末尾丢了多少字符，并提示完整内容可以写进 `--goal`。未超限（正好 200 字符也算）不提示。上限没有改动，存储的字符串保持原样，也不新增字段，旧记录照常加载和往返。
 - **`HARNESS_GOLDEN_JOBS` 直接指定并发数，8 的上限只对另外两个来源生效（Refs #14）。**
   宿主的 `HARNESS_RESOURCE_JOBS` 预算和机器核数各自上限 8——再多的话，每多一个 worker 带来的收益还不够它复制
   一个座位的开销；而 `HARNESS_GOLDEN_JOBS` 就是那个数本身，不受任何上限约束。0.2.17 那条写得像三个来源都受

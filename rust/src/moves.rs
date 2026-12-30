@@ -249,7 +249,7 @@ pub fn here(task: &Task, cwd: &Path, why: &str) -> Result<Moved> {
     let left: Vec<String> = left.chain(behind.files.into_iter().take(NAMED)).collect();
 
     // Not every tool tells a shell which session runs it. Its hook noted the process instead.
-    let session = tasks::current_session();
+    let session = tasks::task_session();
     let mover = match session.as_str() {
         "" => auth::noted_session().map_or_else(String::new, |(_, session)| session),
         session => session.to_string(),
@@ -1110,6 +1110,21 @@ mod tests {
             last.line()
         );
         assert!(last.line().contains("(+41 more)"), "{}", last.line());
+    }
+
+    #[test]
+    fn a_codex_thread_keeps_its_claim_across_worktrees() {
+        let mut lab = Lab::new();
+        let thread = "12345678-1234-7123-8123-123456789abc";
+        lab.home.set_more("CODEX_THREAD_ID", thread);
+        let main = lab.at.join("main");
+        let mut task = lab.task(&main);
+        tasks::set_state(&mut task, "active", "", None).unwrap();
+        let feat = lab.worktree("feat", "feat");
+        let moved = here(&task, &feat, "").unwrap().task;
+        assert_eq!(moved.session, thread);
+        assert_eq!(moved.moves[0].session, thread);
+        assert_eq!(taken_from(&main, thread).unwrap().id, task.id);
     }
 
     #[test]

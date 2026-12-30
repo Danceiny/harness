@@ -255,7 +255,7 @@ pub fn somebody_else(task: &Task, project: &Project, evidence: &str, human: bool
                  the message (M-…)"
             );
         }
-        if session == task.session {
+        if session.eq_ignore_ascii_case(&task.session) {
             bail!(
                 "the session that did the work cannot also be the one that looks. Another agent session can, or the \
                  human: name the message in which they said yes (M-…)"
@@ -712,6 +712,9 @@ mod tests {
         tasks::focus_in(&root, &mut task, "").unwrap();
         assert_eq!(task.session, author);
         assert!(read(&task).is_err());
+        home.set_more("HARNESS_SESSION", &author.to_ascii_uppercase());
+        assert!(read(&task).is_err());
+        home.set_more("HARNESS_SESSION", "");
         for unknown in ["", "bad/id", "00000000-0000-0000-0000-000000000000"] {
             home.set_more("CODEX_THREAD_ID", unknown);
             assert!(read(&task).is_err());

@@ -550,7 +550,7 @@ pub fn of_task(task: &Task) -> Result<String> {
 
     let layer = tasks::layer_code(&task.layer);
     let head = format!("{}{}: {}", task.id, if layer.is_empty() { String::new() } else { format!(" ({layer})") }, plain(&task.title, 160));
-    let session = tasks::current_session();
+    let session = tasks::task_session();
     let diffs = own_change::pieces(&root, task).into_iter().filter(|piece| !piece.from.is_empty()).map(|Piece { from, to, only }| {
         let to = to.map(|to| format!(" {}", short(&to))).unwrap_or_default();
         let only: String = only.iter().map(|path| format!(" {}", plain(&crate::shell::quote(path), 400))).collect();
@@ -565,7 +565,7 @@ pub fn of_task(task: &Task) -> Result<String> {
         Some(item) => format!("nothing to sign, {}", if item.detail.is_empty() { &item.status } else { &item.detail }),
         None => format!("this change does not ask for somebody else's review. A finding still becomes an item: `harness dod add \"<finding>\" -t {}`", task.id),
     });
-    if !session.is_empty() && session == task.session {
+    if !session.is_empty() && session.eq_ignore_ascii_case(&task.session) {
         tail.push_str("\nThis session did the work, so it cannot sign.");
     }
     Ok(page.render(&head, &tail))

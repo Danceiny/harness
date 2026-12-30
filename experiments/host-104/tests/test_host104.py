@@ -28,6 +28,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -255,10 +256,35 @@ class BuildCacheTest(unittest.TestCase):
 # --- 1, 2, 3, 6, 7: lease-backed resources through the real binary ---------------------------
 
 
-class LeaseSandboxTest(unittest.TestCase):
+class BinaryTest(unittest.TestCase):
     def setUp(self):
         if not os.path.exists(BINARY):
             self.skipTest("harness binary not built; set HARNESS_BIN or build target/debug/harness")
+
+
+class CheckoutTest(BinaryTest):
+    def test_checkout_keeps_the_git_wait_budget_in_the_scratch_environment(self):
+        # Observe the real launches instead of making a slow git hold up every replay.
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"HARNESS_PATIENCE": "1"}):
+            with mock.patch.object(subprocess, "run", wraps=subprocess.run) as launches:
+                sandbox = services.Sandbox(BINARY, Path(tmp))
+                sandbox.checkout("checkout-a")
+                sandbox.checkout("checkout-b", project="checkout-a")
+            commands = [launch.args[0][0] for launch in launches.call_args_list]
+            self.assertIn(BINARY, commands)
+            self.assertIn("git", commands)
+            for launch in launches.call_args_list:
+                with self.subTest(command=launch.args[0]):
+                    env = launch.kwargs.get("env") or {}
+                    self.assertEqual(env.get("HARNESS_PATIENCE"), str(services.HANG_SECONDS))
+                    self.assertEqual(env.get("HOME"), str(sandbox.user_home))
+                    self.assertEqual(env.get("GIT_CONFIG_GLOBAL"), "/dev/null")
+                    self.assertEqual(env.get("GIT_CONFIG_NOSYSTEM"), "1")
+
+
+class LeaseSandboxTest(BinaryTest):
+    def setUp(self):
+        super().setUp()
         self.root = Path(tempfile.mkdtemp(prefix="host104-lease-"))
         self.sandbox = services.Sandbox(BINARY, self.root)
         self.services = services.Services(self.sandbox)

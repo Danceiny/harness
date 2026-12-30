@@ -33,6 +33,7 @@ fn the_host104_tests_and_the_replay_hold() {
         "experiments/host-104/replay.sh failed:\n{stdout}\n{stderr}"
     );
     for name in [
+        "test_checkout_keeps_the_git_wait_budget_in_the_scratch_environment",
         "test_a_changed_input_misses_and_the_same_inputs_hit",
         "test_a_missing_input_misses_and_compiles_nothing",
         "test_the_cache_is_immutable_and_reused_across_checkouts_with_local_writable_output",
@@ -55,7 +56,7 @@ fn the_host104_tests_and_the_replay_hold() {
         last.starts_with("host104-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=22/22"), "unexpected test count: {last}");
+    assert!(last.contains("tests=23/23"), "unexpected test count: {last}");
     assert!(last.contains("unclaimed_listeners=0"), "unexpected listeners: {last}");
     assert!(last.contains("idle_after=0"), "unexpected idle count: {last}");
     assert!(stdout.contains("ok - measured build:"), "{stdout}");

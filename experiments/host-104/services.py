@@ -163,6 +163,8 @@ class Sandbox:
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
             "HOME": str(self.user_home),
             "HARNESS_HOME": str(self.home),
+            # Rebuilding the environment would otherwise lose the gate's wait for git during init.
+            "HARNESS_PATIENCE": str(HANG_SECONDS),
             "LANG": "en_US.UTF-8",
             "TZ": "UTC",
             "GIT_CONFIG_NOSYSTEM": "1",
@@ -249,33 +251,34 @@ class Sandbox:
         """
         if name in self.checkouts:
             return self.checkouts[name]
-        git = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"]
-        if project is not None:
-            main = self.checkout(project)
-            path = self.root / "checkouts" / name
+
+        def git(*args: str) -> None:
             subprocess.run(
-                git + ["-C", str(main), "worktree", "add", "-q", "-b", "branch-%s" % name, str(path)],
+                ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
+                 "-c", "maintenance.auto=false", *args],
+                env=self.env,
+                timeout=HANG_SECONDS,
                 check=True,
                 capture_output=True,
             )
+
+        path = self.root / "checkouts" / name
+        if project is not None:
+            main = self.checkout(project)
+            git("-C", str(main), "worktree", "add", "-q", "-b", "branch-%s" % name, str(path))
             self.checkouts[name] = path
             return path
-        path = self.root / "checkouts" / name
         path.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["git", "init", "-q", "-b", "main", str(path)], check=True, capture_output=True)
+        git("init", "-q", "-b", "main", str(path))
         (path / "README.md").write_text("# %s\n" % name, encoding="utf-8")
-        subprocess.run(git + ["-C", str(path), "add", "-A"], check=True, capture_output=True)
-        subprocess.run(git + ["-C", str(path), "commit", "-q", "-m", "initial"], check=True, capture_output=True)
+        git("-C", str(path), "add", "-A")
+        git("-C", str(path), "commit", "-q", "-m", "initial")
         self._run(
             ["init", "--id", "host104-%s" % name, "--name", "Host104 %s" % name, "--verify", "true"],
             cwd=path,
         )
-        subprocess.run(git + ["-C", str(path), "add", "-A"], check=True, capture_output=True)
-        subprocess.run(
-            git + ["-C", str(path), "commit", "-q", "-m", "adopt harness"],
-            check=True,
-            capture_output=True,
-        )
+        git("-C", str(path), "add", "-A")
+        git("-C", str(path), "commit", "-q", "-m", "adopt harness")
         self.checkouts[name] = path
         return path
 

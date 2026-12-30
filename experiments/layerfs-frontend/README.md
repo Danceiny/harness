@@ -157,8 +157,8 @@ cache and compare all files, paths and modes in dist.
 ```sh
 umask 077
 mkdir state
-export NODE_ENV=development
-(cd "$REF" && npm ci --cache "$OLDPWD/state/npm" --ignore-scripts --no-audit --no-fund && npm run build) || exit 1
+export NODE_ENV=production
+(cd "$REF" && npm ci --include=dev --cache "$OLDPWD/state/npm" --ignore-scripts --no-audit --no-fund && npm run build) || exit 1
 expected=$(cd "$S" && python3 -B -c 'from pathlib import Path; from reuse import fingerprint; import sys; print(fingerprint(Path(sys.argv[1])))' "$REF/dist")
 check() {
   python3 -B "$S/reuse.py" "$1" state "$2" "$3" --domain local-reviewed \
@@ -180,7 +180,9 @@ reference-matching results with unchanged inputs become visible.
 The key includes the declared trust domain, parent and module commits,
 frontend contents, installation and build commands, platform, runtime ABI,
 Node and npm versions and executable digests, the controlled environment
-(including NODE_ENV) and the expected digest. Use separate private state for
+(including NODE_ENV) and the expected digest. Development bundles may embed absolute source paths and fail the reference
+comparison. Use the same file creation mask for the reference and both
+worktrees. Use separate private state for
 different trust domains. The build runs on a copy without Git metadata or
 existing outputs. Untracked or ignored files, dirty modules, unavailable
 identity inputs, missing declarations and online checks force execution.

@@ -52,6 +52,7 @@ class WorkspaceTest(unittest.TestCase):
         return reuse.run(self.root / workspace, self.state, self.root / task, task, **opts)
 
     def test_offline_build_and_clear(self):
+        self.assertIn('--include=dev', reuse.BUILD_INSTALL)
         cold = self.check('cold', 'a')
         self.assertFalse(cold['hit'])
         self.assertEqual(cold['reason'], 'cold')

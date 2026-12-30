@@ -15,6 +15,9 @@ import uuid
 
 from prepare import INSTALL, _runtime
 
+# Production bundles still need the build tools declared as devDependencies.
+BUILD_INSTALL = (*INSTALL, '--include=dev')
+
 
 def fingerprint(tree, *, source=False):
     """Include ignored files, executable bits, empty dirs and raw file names."""
@@ -72,7 +75,7 @@ def identity(workspace, domain, env, expected):
             binary = Path(shutil.which(name, path=env['PATH']) or '')
             tools.append(hashlib.sha256(binary.read_bytes()).hexdigest())
         data = ['frontend-v1', domain, pins, fingerprint(workspace / 'frontend', source=True),
-                INSTALL, 'npm run build', tools, env, expected]
+                BUILD_INSTALL, 'npm run build', tools, env, expected]
         return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
     except (OSError, ValueError, subprocess.CalledProcessError):
         return None
@@ -89,7 +92,7 @@ def build(source, output, packages, env):
             raise ValueError('use a source checkout without generated outputs')
         settings = dict(env, HOME=tmp, npm_config_cache=str(packages),
                         npm_config_update_notifier='false', npm_config_offline='true')
-        for command in (INSTALL, ('npm', 'run', 'build')):
+        for command in (BUILD_INSTALL, ('npm', 'run', 'build')):
             subprocess.run(command, cwd=tree, env=settings, check=True, timeout=300,
                            stdout=subprocess.DEVNULL)
         dist = tree / 'dist'
@@ -118,7 +121,7 @@ def run(workspace, state, output, task, *, domain='', expected='', deterministic
     state.mkdir(mode=0o700, parents=True, exist_ok=True)
     if state.stat().st_mode & 0o077:
         raise ValueError('private state must not grant group or other access')
-    env = {'PATH': os.environ['PATH'], 'NODE_ENV': os.environ.get('NODE_ENV', 'development'),
+    env = {'PATH': os.environ['PATH'], 'NODE_ENV': os.environ.get('NODE_ENV', 'production'),
            'LANG': 'C', 'TZ': 'UTC'}
     source = workspace / 'frontend'
     if source.is_symlink() or not source.is_dir():

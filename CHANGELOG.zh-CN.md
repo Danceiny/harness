@@ -11,6 +11,8 @@
   `scripts/release-local-remote.sh` 从 main 0.2.19 在一台 Ubuntu 24.04 x86_64 主机（4 核）上以默认的两个 cargo 任务构建完成，构建跑在 `systemd-run` 的 scope 里（`MemoryMax=6000M`、`MemorySwapMax=4G`）：x86_64 用时 29 分 29 秒，aarch64 用时 31 分 42 秒（合计 62 分钟），cgroup 峰值 4.14 GB（3.85 GiB）且没有 OOM，x86_64 二进制的 version 输出为 "harness 0.2.19"，
   `readelf -h` 对两个二进制分别报告 X86-64 和 AArch64。远端脚本现在会在 `MemAvailable` 低于 4 GB 加每个 cargo 任务 1 GB 时拒绝开始：
   单个 rustc 曾用掉 3.2 GB 并在 swap 已满的主机上被 OOM 杀掉，也在最后一个 crate 完成前于 4.3 GB 的 cgroup 上限里用到 4.33 GB。请用空闲主机构建，不要用生产主机；共享主机上给构建加 cgroup 上限（`MemoryMax`）。
+- **`harness task new` 和 `harness task edit` 在被 200 字符上限截断理由时会说明（#460）。**
+  `--why-important` 和 `--why-urgent` 由 `util::one_line` 保留 200 字符，截的是**末尾**，于是一条长理由会丢掉结尾的那个从句——写明这项工作为谁解开阻塞的那句。原先和现在存进 `task.json` 的都是截断后的文本，而命令只报告一次平常的成功。现在被截断时，命令会点名标志、原长、保留了多少，以及 harness 从末尾丢了多少字符，并提示完整内容可以写进 `--goal`。未超限（正好 200 字符也算）不提示。上限没有改动，存储的字符串保持原样，也不新增字段，旧记录照常加载和往返。
 - **`HARNESS_GOLDEN_JOBS` 直接指定并发数，8 的上限只对另外两个来源生效（Refs #14）。**
   宿主的 `HARNESS_RESOURCE_JOBS` 预算和机器核数各自上限 8——再多的话，每多一个 worker 带来的收益还不够它复制
   一个座位的开销；而 `HARNESS_GOLDEN_JOBS` 就是那个数本身，不受任何上限约束。0.2.17 那条写得像三个来源都受
@@ -21,6 +23,12 @@
   语料里没有的记为「未知」，并在理由里点名是哪些。这条路径上 `total` 和 `same` 保持为零，因为没有任何用例
   运行过，理由会说明哪些计数有意义，而不是留给读者自己去除。文件读不出来时，对任何 id 都不下断言。
   临时根现在也是整轮运行只定一次，探测也包括在内，所以探测和清扫 `/tmp` 都不再落在每个 world 的路径上。
+
+- **CONTRIBUTING 不再叫打标签的人把条目折进带日期的小节。** <!-- docs fix contributing-fold-guidance -->
+  #440 曾加入一条规则：发版提交与打标签之间合入的工作要折进带日期的小节，日期按打标签时刻重定，并在
+  标题加 `<!-- refolded N -->` 标记；而 `nothing_was_added_to_the_newest_release_after_it_was_dated`
+  拒绝的正是这种做法。现在两种语言都按测试的口径写：发版提交之后的条目留在 `[Unreleased]`，记给
+  下一个版本；带日期的小节是发版提交当时带的内容；改标题字符串过不了这项检查。
 
 ## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
 - **在 macOS 上稳定识别 Harness 自身进程。**

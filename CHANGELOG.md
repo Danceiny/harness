@@ -22,6 +22,13 @@ All notable changes to this project are recorded here. The format follows
   OOM-killed on a host whose swap was full, and 4.33 GB inside a 4.3 GB cgroup cap before the final
   crate finished. Build on a spare host, not a production one, and cap the build with a cgroup
   (`MemoryMax`) on a shared host.
+- **`harness task new` and `harness task edit` say when the 200-character cap cuts a reason (#460).** <!-- cli fix reason-cut-notice -->
+  `--why-important` and `--why-urgent` are kept to 200 characters by `util::one_line`, which takes the **end**, so a
+  long reason loses the clause it ends with — the one naming what the work unblocks. The stored `task.json` was and is
+  the cut string, and the command reported a plain success. Now, when the cap cuts, the command names the flag, the
+  original length, what was kept and how many characters harness dropped from the end, and points to `--goal` for the
+  full text. Reasons at or under the cap (exactly 200 included) print no notice. The cap is unchanged, the stored
+  string keeps the same shape and no field is added, so old records load and round-trip as before.
 - **`HARNESS_GOLDEN_JOBS` names the count outright, and the ceiling of 8 holds only for the other two sources (Refs #14).** <!-- cli fix golden-jobs-names-the-count -->
   A host's `HARNESS_RESOURCE_JOBS` budget and the machine's cores are each held to 8, because past that each
   extra worker buys less than the seat it copies costs; `HARNESS_GOLDEN_JOBS` is the number itself and nothing
@@ -34,6 +41,14 @@ All notable changes to this project are recorded here. The format follows
   because no case ran, and the reason says which counts mean something rather than leaving a reader to divide
   them out. Where the files cannot be read, nothing is claimed about any id. The scratch root is settled once
   for the whole run as well, the probe included, so neither a probe nor a sweep of `/tmp` sits on a per-world path.
+
+- **CONTRIBUTING no longer tells the tagger to fold entries into the dated section.** <!-- docs fix contributing-fold-guidance -->
+  #440 had added a rule to fold work that lands between the release commit and the tag into the dated
+  section, re-dating it at tag time and marking the heading with `<!-- refolded N -->`;
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` rejects exactly that. Both languages now
+  say what the test holds: entries after the release commit stay under `[Unreleased]` for the next
+  version, the dated section is what the release commit carried, and changing the heading string does
+  not get past the check.
 
 ## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
 - **Keep Harness's own process name stable on macOS.** <!-- cli fix macos-self-process-name -->

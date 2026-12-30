@@ -73,6 +73,25 @@ class ExportTest(unittest.TestCase):
         for secret in ("private-scope", "private-message", "private-material"):
             self.assertNotIn(secret, self.out.read_text(encoding="utf-8"))
 
+    def test_gate_home_hides_session_paths_without_changing_approved_items(self):
+        before = orgpack.export_bundle(self.home, self.out)
+        pointers = self.home / "engineers/mira/gate-home/private-checkout"
+        pointers.mkdir(parents=True)
+        for session in ("private-session-a", "private-session-b"):
+            (pointers / (session + ".json")).write_text("private-machine-path", encoding="utf-8")
+        other = self.home / "docs/gate-home"
+        other.mkdir(parents=True)
+        (other / "note.md").write_text("unapproved", encoding="utf-8")
+        after = orgpack.export_bundle(self.home, self.out)
+        self.assertEqual(after["items"], before["items"])
+        rows = after["manifest"]["excluded"]
+        self.assertEqual(
+            [(r["path"], r["class"]) for r in rows if "gate-home" in r["path"]],
+            [("docs/gate-home/note.md", "outside-assets"), ("engineers/mira/gate-home/", "runtime")],
+        )
+        for marker in ("private-checkout", "private-session", "private-machine-path"):
+            self.assertNotIn(marker, self.out.read_text(encoding="utf-8"))
+
     def test_every_included_item_carries_a_matching_sha256(self):
         bundle = orgpack.export_bundle(self.home, self.out)
         for row in bundle["manifest"]["included"]:

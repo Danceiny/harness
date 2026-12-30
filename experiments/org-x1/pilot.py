@@ -263,6 +263,12 @@ def build_org_home(w):
     # old pass verdicts, raw logs, private notes
     fixture_org.copy_non_assets(w.machine)
 
+    # The host may create a different number of gate bindings on each run.
+    # Always exercise the private directory, including on a host with none.
+    binding = w.machine / "engineers" / "mira" / "gate-home" / "synthetic-checkout" / "synthetic-session.json"
+    binding.parent.mkdir(parents=True, exist_ok=True)
+    binding.write_text("{}\n", encoding="utf-8")
+
     focus_files = [f.name for f in (w.machine / "engineers" / "mira" / "tasks").glob("focus-*") if not f.name.endswith(".lock")]
     w.checkout_id = focus_files[0].split("focus-", 1)[1] if focus_files else ""
     return {

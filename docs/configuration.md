@@ -492,6 +492,19 @@ branch to stay current is not held to the upstream files it took in. Without `wh
 task. A task made in one checkout and worked on in another is measured there after `harness task move --here`
 (→ [concepts](concepts.md#task)).
 
+A merge does not change that. Once the default branch holds all that the checkout stands on, a task answers for what
+its commits had over the default branch just before the merge, for each of its pull requests, and not for what others
+merged meanwhile. Of a branch that was squashed into the default branch, or rebased there, every file counts that both
+its own commits and the new ones on the default branch changed. Work that was given up or amended away before the
+merge does not come back, unless others changed the same file.
+
+Which commits are the task's is read from git's log of the checkout (`git reflog`) and from the runs recorded for the
+task. They are the ones made here, the ones a branch here was moved on to before the default branch had them, and the
+ones harness ran something on. Where that does not settle it, everything since the task began counts: when it worked
+on the default branch itself, when nothing is known of its work, and when the log has a gap, begins later than the
+task, or may have lost lines because the task is older than thirty days. While the checkout stands on commits that the
+default branch does not hold, its branch alone counts, and not what an earlier one brought in.
+
 `[tools]` is how a team gets one discoverable entry point for its operations — deploys, migrations, log
 queries, test accounts — instead of a wiki page of shell snippets. Every run is recorded as evidence, and
 operations that cannot be undone go through authorization like anything else.

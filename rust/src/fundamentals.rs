@@ -440,7 +440,9 @@ fn compared(task: &Task) -> Result<String, String> {
     let how = "`harness prove --label bench -- <command>`, once without the change (`git stash`) and once with it";
     let mut why = format!("no benchmark is on record: {how}");
     for project in crate::claims::projects(task) {
-        let base = crate::tasks::change_base(&project.root, task);
+        let pieces = crate::own_change::pieces(&project.root, task);
+        // Once the work is merged, what is not committed yet starts from commits that hold the rest of it.
+        let began = |run: &crate::evidence::Evidence| pieces.iter().any(|piece| piece.from == run.head && (piece.to.is_some() || pieces.len() == 1));
         let runs: Vec<crate::evidence::Evidence> = crate::evidence::entries(&project, 0, &task.id)
             .iter()
             .filter_map(|row| crate::evidence::load(&project, row.get("id")?.as_str()?).ok())
@@ -449,8 +451,8 @@ fn compared(task: &Task) -> Result<String, String> {
         if runs.is_empty() {
             continue;
         }
-        let before: Vec<_> = runs.iter().filter(|run| run.dirty == Some(false) && !base.is_empty() && run.head == base).collect();
-        let after: Vec<_> = runs.iter().filter(|run| (run.head != base || run.dirty != Some(false)) && crate::claims::stale(run, &project).is_none()).collect();
+        let before: Vec<_> = runs.iter().filter(|run| run.dirty == Some(false) && !run.head.is_empty() && began(run)).collect();
+        let after: Vec<_> = runs.iter().filter(|run| (!began(run) || run.dirty != Some(false)) && crate::claims::stale(run, &project).is_none()).collect();
         why = match (before.last(), after.last()) {
             (None, _) => format!("no benchmark ran on the commit the task began at: {how}"),
             (_, None) => format!("no benchmark ran on the tree as it stands: {how}"),
@@ -824,6 +826,37 @@ mod tests {
         assert_eq!(detail().0, "fail", "the tree moved on");
         write(&task, "## Measurements\np99 from 900 ms to 210 ms in production, 40k orders\n");
         assert_eq!(detail().0, "pass");
+    }
+
+    #[test]
+    fn a_gain_is_measured_against_the_start_of_the_work_after_its_merge_too() {
+        let home = Home::new("basics-gain-merged-");
+        let (repo, task) = begun(&home, "gain", &[("src/list.py", "slow\n")]);
+        let main = home.dir.path().join("main");
+        let git = |at: &std::path::Path, words: &str| {
+            let words = format!("-c user.name=t -c user.email=t@example.invalid {words}");
+            assert_eq!(crate::util::git(at, &words.split(' ').collect::<Vec<_>>()).0, 0, "{words}");
+        };
+        let project = crate::paths::Project::new(&repo);
+        let bench = || tasks::prove(&project, &crate::evidence::CommandSpec::Shell("cat src/list.py".into()), "bench", &task.id, None, &[]).unwrap();
+        git(&repo, "switch -q -c feat");
+        put(&repo, &[("src/list.py", "fast\n")]);
+        git(&repo, "commit -q -a -m fast");
+        git(&repo, &format!("worktree add -q {} main", main.display()));
+        git(&main, "merge -q --no-ff --no-edit feat");
+        // What was merged holds the gain already: against that, a note that is not committed gained nothing.
+        bench();
+        put(&repo, &[("note.txt", "x\n")]);
+        bench();
+        let missing = compared(&task).unwrap_err();
+        assert!(missing.contains("no benchmark ran on the commit the task began at"), "{missing}");
+        std::fs::remove_file(repo.join("note.txt")).unwrap();
+        git(&repo, &format!("switch -q --detach {}", task.base));
+        let before = bench();
+        git(&repo, "switch -q feat");
+        let after = bench();
+        let said = compared(&task).unwrap();
+        assert!(said.contains(&before.id) && said.contains(&after.id), "{said}");
     }
 
     #[test]

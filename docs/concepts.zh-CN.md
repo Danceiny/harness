@@ -168,7 +168,7 @@ path = ["payments/**", "migrations/**"]   # when any of these changed,
 run = ["make e2e", "make migrate-dry"]    # these run on top of the gate
 ```
 
-等级由任务开始以来的改动决定，不论是否已提交。只要有一个文件不在 `low` 里，就运行门禁；只要有一个文件在 `high` 里，任务就多出一个 `risk` 项。影响大小也算：severity 高于阶梯最低级的任务不会算作低风险，层级为 `system` 或更高的任务算作高风险。没有声明等级的项目，验证方式不变。
+等级由这个任务的改动决定，不论是否已提交。只要有一个文件不在 `low` 里，就运行门禁；只要有一个文件在 `high` 里，任务就多出一个 `risk` 项。影响大小也算：severity 高于阶梯最低级的任务不会算作低风险，层级为 `system` 或更高的任务算作高风险。没有声明等级的项目，验证方式不变。
 
 - **等级只是基准，单个任务可以在运行时调整。** 你说「快速验一下就行」或「这个要仔细测」，Agent 就用 `harness task depth light|full|deep --from M-n` 记录下来，`auto` 恢复基准。Agent 可以自己要求多验；少验必须有你的消息，而且高风险文件的检查仍然保留。
 - **单元测试证明不了的地方，要求更高的测试级别。** 给 `[[dod.item]]` 写上 `level`（`unit`、`integration`、`api`、`e2e`），给 `[risk.high]`

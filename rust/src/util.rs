@@ -1474,13 +1474,15 @@ pub fn git_is_pushed(root: &Path) -> bool {
 
 /// The commit a task's change is measured from: merge-base with the default branch.
 pub fn git_base(root: &Path, configured: &str) -> String {
-    for reference in git_default_branches(root, configured) {
-        let (code, out, _) = git_ask(root, &["merge-base", "HEAD", &reference]);
-        if code == 0 && !out.is_empty() {
-            return out;
-        }
-    }
-    String::new()
+    git_default_branch(root, configured).map(|(_, base)| base).unwrap_or_default()
+}
+
+/// The default branch by the first name that is known here, and the commit where `HEAD` and it last agreed.
+pub fn git_default_branch(root: &Path, configured: &str) -> Option<(String, String)> {
+    git_default_branches(root, configured).into_iter().find_map(|reference| {
+        let (code, base, _) = git_ask(root, &["merge-base", "HEAD", &reference]);
+        (code == 0 && !base.is_empty()).then_some((reference, base))
+    })
 }
 
 /// The names the default branch may have here, the likeliest first. Not every one need exist.
@@ -1506,23 +1508,25 @@ pub fn git_default_branches(root: &Path, configured: &str) -> Vec<String> {
 
 /// Paths that differ from ``base`` including uncommitted and untracked ones.
 pub fn git_changed_files(root: &Path, base: &str) -> Option<Vec<String>> {
-    if base.is_empty() {
-        return None;
-    }
-    // A file that moved changed both places.
-    let captured = git_ask_raw(root, &["diff", "--name-only", "--no-renames", "-z", &format!("{}...HEAD", base)]);
-    if captured.code != 0 {
-        return None;
-    }
-    let mut files: Vec<String> = String::from_utf8_lossy(&captured.out)
-        .split('\0')
-        .filter(|path| !path.is_empty())
-        .map(|path| path.to_string())
-        .collect();
+    let mut files = git_files_between(root, base, "HEAD")?;
     files.extend(status_with(root, &["--no-renames"])?.into_iter().map(|entry| entry.path));
     files.sort();
     files.dedup();
     Some(files)
+}
+
+/// Paths that ``to`` changed since it left ``from``.
+pub fn git_files_between(root: &Path, from: &str, to: &str) -> Option<Vec<String>> {
+    if from.is_empty() {
+        return None;
+    }
+    // A file that moved changed both places.
+    let captured = git_ask_raw(root, &["diff", "--name-only", "--no-renames", "-z", &format!("{from}...{to}")]);
+    if captured.code != 0 {
+        return None;
+    }
+    let paths = String::from_utf8_lossy(&captured.out).into_owned();
+    Some(paths.split('\0').filter(|path| !path.is_empty()).map(String::from).collect())
 }
 
 /// A tree id for the working tree as it stands (committed or not).

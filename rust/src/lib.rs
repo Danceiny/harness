@@ -97,6 +97,7 @@ pub mod memory;
 pub mod mirror;
 pub mod notify;
 pub mod order;
+mod own_change;
 pub mod packs;
 pub mod org_packs;
 pub mod paths;

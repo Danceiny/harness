@@ -17,6 +17,13 @@ All notable changes to this project are recorded here. The format follows
   where `harness doctor` shows it. `harness hook auto` (the borrowed adapter wires it with 30 s) answers
   inside that 30 s, and a clock `HARNESS_NOW` pins is a replay where a hook ends only what hangs.
   ([#518](https://github.com/Danceiny/harness/issues/518))
+- **A task whose branch is merged answers for its own change, and no longer for what others merged meanwhile.** <!-- cli fix own-change-after-merge -->
+  Once the default branch held the work, everything merged since the task began looked like the task's own, and it
+  was asked for every check, review and rehearsal that all of that calls for. Two minutes after its pull request was
+  merged, a task that had changed 5 files answered for 291. Now it answers for what its commits had over the
+  default branch just before the merge, for each of its pull requests, the squashed ones included. Git's log of the
+  checkout and the runs recorded for the task say which commits are its own. Where they do not, everything since the
+  task began counts, as before.
 - **Pending approvals of several repositories can be answered as one numbered list.** <!-- cli feature numbered-approval-list -->
   A trusted host reads `harness auth codex-list`: each pending request of every repository gets a number, its repository, its
   request id, the stored action and its own binding, plus the confirmation entries that are open for it and why a closed one

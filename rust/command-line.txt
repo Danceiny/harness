@@ -13,7 +13,7 @@ ask reschedule	--by --note --task -t
 ask send	--channel --note --task --to --where -t
 ask withdraw	--task --why -t
 auth	
-auth approve	--always --note --once --shown
+auth approve	--always --note --once --reconsider --shown
 auth audit	--from --json --reason --task -t
 auth channel	--remove
 auth check	--json --path --tool

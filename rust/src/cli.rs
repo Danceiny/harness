@@ -1605,6 +1605,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "this time only: keep it out of the count towards a standing grant",
                 ),
                 flag("always", "and from now on: a standing grant for exactly this"),
+                flag("reconsider", "reverse a denial once from your own terminal, naming the target"),
                 opt("note", ""),
                 opt("shown", "the request's digest in `--json`: refuse if it has changed since"),
             ],

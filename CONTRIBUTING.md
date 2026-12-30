@@ -73,12 +73,14 @@ clean and drifted.
 
 ## Making a change
 
-- Open an issue first for anything that changes behaviour people rely on.
+Ship features usable by default on fresh installs and upgrades. Exercise the installed entry point on first use, after upgrade and after reinstall with an explicit opt-out. Preserve privacy settings and existing authority. Where a feature needs external accounts, spending, sharing or write access, make those prerequisites visible, run what is permitted automatically and expose the effective state.
+
+- [Open an issue](docs/issues.md) first for anything that changes behaviour people rely on.
 - One change per pull request, with the reason in the description: what was wrong, what is true now, how you
   know.
-- Keep material measurements under `## Before / After` in the pull request body. Follow the
-  [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and release notes.
-  Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
+- Keep material measurements under `## Before / After` in the pull request body: a table, one metric a row.
+  Follow the [measurement guide](docs/fundamentals.md#a-claim-of-speed) and link the PR from the handoff and
+  release notes. Use `harness report --pr` for the section and `harness report lint --pr body.md` to check it.
 - **Say what you are about to touch, before you touch it.** Several sessions work this repository at
   once. Post one line to the others naming the file or test you are starting on, do not wait for an
   answer, and leave alone whatever someone else has named. On 2026-12-29 two sessions independently
@@ -148,11 +150,19 @@ clean and drifted.
 - A release commit moves the entries under `[Unreleased]` to a dated section for its version, in both files,
   and updates the comparison links at the bottom.
 - Work can land between that release commit and the tag: a release by hand tags a commit of main once every
-  build is there. Those entries belong to the version being tagged, because the tag contains them. Fold them
-  into the dated section and set its date when the tag is taken, not when the release commit was written.
-  The person tagging checks that the release notes match the tagged tree. On the day the release commit
-  already carries, end the heading in both files with a new mark such as `<!-- refolded 1 -->`, and commit that in a commit of its own, after any merge:
-  `nothing_was_added_to_the_newest_release_after_it_was_dated` then reads the section as that commit left it.
+  build is there. Those entries stay under `[Unreleased]`, where the work is, as the record for the next
+  version; do not fold them into the dated section of the version being tagged.
+  `nothing_was_added_to_the_newest_release_after_it_was_dated` reads that section as the commit that first
+  wrote its heading left it, and rejects any entry added after that. For work to ship in the version being
+  tagged, it has to be under `[Unreleased]` before the release commit that moves it into the dated section
+  is written. Do not try to get past the check by changing the heading — its date, or a mark such as
+  `<!-- refolded 1 -->`: the check knows no such mark, and finds the oldest commit where the count of the
+  exact heading string changed. A changed heading makes the commit that wrote it the one the section is
+  read from, so the check passes having compared the folded section with itself. The dated section is what
+  the release commit carried. The person tagging checks that the release notes match the tagged tree; a tag
+  on a later commit carries work that is recorded under `[Unreleased]`, for the next version. (The
+  `<!-- refolded N -->` marks on the `[0.2.18]` and `[0.2.19]` headings were written before this rule; they
+  stay as history.)
 - If a release lands on `main` while your branch is open, merging it conflicts in both files. Take main's
   `[Unreleased]` list and put your own line back on top of it: keeping both sides of the conflict copies the
   released entries back under `[Unreleased]`, where they are a second time. Check where your own line ended

@@ -1,0 +1,11 @@
+# Project-specific guidance shared by the forms and agent rules.
+[guidance]
+reproduction = "Give the OS, harness and agent versions, commands in order, and redacted doctor output."
+acceptance = "State an observable pass condition. Example: restarting the agent resumes the same task exactly once."
+
+# Extend a base type without replacing its fields:
+# [types.investigation]
+# base = "task"
+# name = "Investigation"
+# [types.investigation.fields]
+# hypothesis = "Which explanation will you test?"

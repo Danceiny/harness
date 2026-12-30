@@ -10,6 +10,120 @@
   有个任务只改了 5 个文件，合并两分钟后就要对 291 个文件负责。现在它只对自己的提交在合并前那一刻比默认分支多出来的
   内容负责，每个合并请求都算，压缩合入的也算。哪些提交是它自己的，由这个检出的 git 日志和任务名下记录的运行说明；
   说明不了时，仍和以前一样，从任务开始以来的所有改动都算。
+- **多个仓库的待批请求可以当作一份编号清单来答复。** <!-- cli feature numbered-approval-list -->
+  可信宿主用 `harness auth codex-list` 读出所有仓库的待决请求：每项有编号、仓库、请求编号、保存的动作和自己的绑定值，
+  以及当前可用的确认入口和关闭入口的原因。人选择的选项只由宿主用 `harness auth codex-reply-list` 提交；Agent 会话不能运行。
+  按清单编号回读会分别显示每项的状态（`pending`、`approved`、`used`、`expired`）、下一步，以及工具回报后的原动作结果。
+  动作已变、已过期或已答复的选项会被拒绝，过期、重排或重复的清单不会误批任何一项；聊天里没有清单编号的纯编号回复不绑定任何请求
+  （→ [跨仓库的编号清单](docs/authorization.zh-CN.md#跨仓库的编号清单561)）。
+- **显示并安全回收孤立的 MCP stdio 实例（Refs [#637](https://github.com/Danceiny/harness/issues/637)）。**
+  `harness resource mcp [--service <name>] [--json]` 跨进程列出每个存活的 MCP stdio 实例及其 RSS/CPU、父进程、归属
+  （`harness` 或 `external`）、判断依据和脱敏后的参数；冗余实例组会说明来源和处理办法。合法的并行会话以及活跃、
+  共享或归属不明的进程绝不会被停止。`harness mcp relay -- <服务端>` 记录启动回执后 exec，stdio 原样保留；`--apply`
+  在宽限期（默认 10m）之后幂等地回收由 harness 管理的孤立实例，外部管理的实例只做诊断。PID 复用由租约的启动记号区分。
+- **会话简报现在会问一次 OpenViking，并显示命中（Refs [#260](https://github.com/Danceiny/harness/issues/260)）。** <!-- cli feature brief-openviking-recall -->
+  两种简报模式在会话开始时各自发一次搜索，带任务标题、目标和项目 id，最多等 500 毫秒，把最多 `recall_limit` 条命中
+  作为一条 `Recall:` 行放在本地 `Remember:` 行之后；本地行已有的不重复，`recall_in_brief = false` 不发请求，
+  服务器慢或停机时简报保持原样。`harness doctor` 和 `harness integrate openviking` 里的 OpenViking 检查改为往返：
+  提交一条带唯一标记 `harness-probe-…` 的事实、搜它，标记搜不回来就失败，因此「健康但不存数据」的服务器不再通过。
+  在替身服务器与 3 条合成任务上测过（有召回 3/3 需要的记忆显示、无召回 2/3；本地重复 0；服务器挂起时简报仍出现，
+  p95 默认 995 毫秒 / 精简 546 毫秒）；没有可用真实 OpenViking 服务器，所以真实召回质量与是否保留仍待定。
+
+- **在临时主目录里工作的会话，把 stop 闸门指向这个主目录（Refs [#454](https://github.com/Danceiny/harness/issues/454)）。** <!-- cli fix gate-home-pointer -->
+  在已接入 harness 的检出里，带着非默认 `HARNESS_HOME` 和会话运行的命令会写一个按检出的指针
+  （`<repo>/.harness/local/gate-home/<session>.json`，被忽略）和所指主目录里的绑定
+  （`<engineer home>/gate-home/<checkout>/<session>.json`）。stop hook 跑在 Agent 的长驻进程里、
+  那里没有 `HARNESS_HOME`，当绑定一致、且所指主目录是真实的工程师主目录、又不是（也不在）默认
+  `~/.harness`、检出目录或仓库的 git 目录里时，就读指针指向的主目录；别的项目、别的会话或伪造的
+  指针都会被拒绝。hook 自己的环境里有 `HARNESS_HOME` 或没有指针时，默认行为不变；阴性回答会说
+  明闸门读了哪个主目录以及原因（→ [stop 闸门与会话自己的主目录](docs/configuration.zh-CN.md#stop-闸门与会话自己的主目录)）。
+- **回答单个问题后，不再要求接手无关任务。** 明确要求推进队列时，仍会推荐当前可执行的工作。未来回访、仅规划和待核验事项单独列明。交接里的任务编号不再被当成 Git 提交。同轮复查认得消息已关联的同仓其他工作区任务，仍须在答复目录重新取证。每项等待决定的操作可以引用原任务各自的待批记录，不改变授权。
+
+- **工作台标明排队任务的下一步。** 可以看到何时复查、共用哪个执行入口，以及哪些事项需要先核验再派工。
+
+- **`scripts/release-local.sh` 的 Linux 部分可以不用 `/tmp` 做基目录，并且两个 musl 二进制已在有内存上限的 scope 里真实构建并校验。** <!-- cli feature release-local-remote-dir -->
+  `--linux-dir <dir>`（或 `RELEASE_LOCAL_REMOTE_DIR`，默认 `/tmp`）指定主机上 `release-local.XXXXXX` 工作目录建在哪里，适合感染扫描会把 `/tmp` 里的可执行文件当成感染、或 `/tmp` 不可写的主机；基目录不存在时会创建并保留，结束时只删除它下面的
+  `release-local.*` 目录，带空格的路径会被正确引用。两个 musl 二进制（`x86_64-unknown-linux-musl`、`aarch64-unknown-linux-musl`）已由
+  `scripts/release-local-remote.sh` 从 main 0.2.19 在一台 Ubuntu 24.04 x86_64 主机（4 核）上以默认的两个 cargo 任务构建完成，构建跑在 `systemd-run` 的 scope 里（`MemoryMax=6000M`、`MemorySwapMax=4G`）：x86_64 用时 29 分 29 秒，aarch64 用时 31 分 42 秒（合计 62 分钟），cgroup 峰值 4.14 GB（3.85 GiB）且没有 OOM，x86_64 二进制的 version 输出为 "harness 0.2.19"，
+  `readelf -h` 对两个二进制分别报告 X86-64 和 AArch64。远端脚本现在会在 `MemAvailable` 低于 4 GB 加每个 cargo 任务 1 GB 时拒绝开始：
+  单个 rustc 曾用掉 3.2 GB 并在 swap 已满的主机上被 OOM 杀掉，也在最后一个 crate 完成前于 4.3 GB 的 cgroup 上限里用到 4.33 GB。请用空闲主机构建，不要用生产主机；共享主机上给构建加 cgroup 上限（`MemoryMax`）。
+- **Before / After 实测改用表格展示。**
+  `harness report --pr` 把数字印成表格，一行一个指标，两列数字可以一眼对比；读者需要的其余信息——怎么复测、
+  凭什么可信、适用范围到哪——写在表格下方。`harness report lint --pr body.md` 认表格，检查与它取代的旧清单
+  一样：字段齐全、单位齐全、增益声明要有可比基线、证据要在别的机器上也能打开。表格之前的拉取请求照样通过；
+  拉取请求模板、实测留档文档和 playbook 都写明了该写哪种形式。
+- **只有已登记的 `desktop` 通道才能从 app 推进任务验收（Refs [#552](https://github.com/Danceiny/harness/issues/552)）。** <!-- desktop fix accept-desktop-channel -->
+  登记了 `phone` 或聊天桥等其他通道也会被拒绝（退出码 4），并提示运行 `harness auth channel desktop`。
+  未登记时验收清单会直接给出这条命令；手机端只读查看验收清单，拿不到 revision 和逐项写操作；任务已关闭、
+  目录不符或任务/代码在展示后变化时，拒绝并要求刷新重看。
+- **`harness task new` 和 `harness task edit` 在被 200 字符上限截断理由时会说明（#460）。**
+  `--why-important` 和 `--why-urgent` 由 `util::one_line` 保留 200 字符，截的是**末尾**，于是一条长理由会丢掉结尾的那个从句——写明这项工作为谁解开阻塞的那句。原先和现在存进 `task.json` 的都是截断后的文本，而命令只报告一次平常的成功。现在被截断时，命令会点名标志、原长、保留了多少，以及 harness 从末尾丢了多少字符，并提示完整内容可以写进 `--goal`。未超限（正好 200 字符也算）不提示。上限没有改动，存储的字符串保持原样，也不新增字段，旧记录照常加载和往返。
+- **前端实验现在按随机种子的交错顺序配对复测，并补齐内存、磁盘与失败分类计量（Refs #534）。** `experiments/layerfs-frontend/paired.py` 让每一对的首个 arm 逐轮交替，按 `--seed` 打乱各对轮次顺序；每 0.5 秒采样主机压力、每 1.0 秒采样本轮进程树 RSS（基线到峰值，共享页重复计数），分列每棵树逻辑与分配大小和整机剩余空间变化（共享主机归因标未知），并把每个 arm 归为导入失败、超时、产物错误或其他。`paired_report.py` 只输出允许列表字段并证明两种顺序都跑过；中位数只在成功样本达到 5 个时出现。2026-12-30 的一次复测（种子 5334，2 轮 × 3 对，Mac 与 Linux，每台主机 12 个 arm 全部 ok）记录在 `mac-paired.json` 与 `linux-paired.json`；不声称加速、分位数或节省量。
+
+- **CONTRIBUTING 不再叫打标签的人把条目折进带日期的小节。** <!-- docs fix contributing-fold-guidance -->
+  #440 曾加入一条规则：发版提交与打标签之间合入的工作要折进带日期的小节，日期按打标签时刻重定，并在
+  标题加 `<!-- refolded N -->` 标记；而 `nothing_was_added_to_the_newest_release_after_it_was_dated`
+  拒绝的正是这种做法。现在两种语言都按测试的口径写：发版提交之后的条目留在 `[Unreleased]`，记给
+  下一个版本；带日期的小节是发版提交当时带的内容；改标题字符串过不了这项检查。
+
+- **`PATH` 上的 `harness` 比当前 checkout 旧时，会话会得到提示（Refs [#456](https://github.com/Danceiny/harness/issues/456)）。** <!-- cli feature stale-binary-notice -->
+  会话简报多出一行：两个版本号，以及 checkout 的 `CHANGELOG.md` 说此后合入了哪些内容，免得会话把旧二进制的行为当成现在的行为来报告。比较离线进行（`rust/Cargo.toml` 对比 `harness version`）；没有 harness checkout、`PATH` 上没有 harness、版本相同或 `PATH` 上的更新时都不出声。`harness doctor` 写明 `PATH` 上的二进制、它的版本，以及它来自发布 tag 还是某次构建。
+
+- **两次只在脚本内层 argv 上不同的运行，不再被当成同一次检查一红一绿。** <!-- evidence inner-argv-458 -->
+  `harness prove -- sh scratch/red-then-green.sh` 只记下外层命令、提交和干净工作树，脚本里面跑了什么一个字没有——于是带 `cargo test -q`（会压掉按名称引用所需的逐测试行）的一次和不带的一次看起来一模一样，`harness upkeep` 把它们报成同一次检查在同一提交上时过时不过。记录现在带 `argv`：其 shell 行、make 目标、package 脚本或脚本所运行每条命令的完整词列表，脚本不论在仓库内还是仓库外都会读。`harness evidence show` 以 `argv:` / `argv[n]:` 行打印，`--json` 也带该字段；`upkeep` 会比较它，只在这里不同的两次运行因此可区分。普通单条命令不写 `argv` 键，更早的记录照旧可读。若按名称引用找不到，且某次通过的运行内层 argv 带 `-q` / `--quiet` / `--silent`，拒绝消息会指出该标志可能压掉逐测试行——但仍拒绝该引用，检查不放宽。(#458)
+
+## [0.2.20] - 2026-12-30
+- **用 `harness doctor --features` 核对功能开关（Refs #692）。**
+  安装后的命令可直接读取当前工程师和项目的生效配置，结果不含原文。普通健康检查继续核查宿主接线。
+- **个人纠正与失败后通过的检查默认生成本地候选（Refs #692）。**
+  下次简报标出未确认候选。重复纠正自动转为记忆时只写本地。明确关闭后，MCP 同样不能写入候选。
+- **项目简报默认提示按需规划（Refs #692）。**
+  影响后续工作的决策可记录为计划。登记计划才触发独立复核，关闭提示不解除已有复核要求。
+- **项目默认记录工具放行原因（Refs #692）。**
+  默认保留 30 天，容量上限 5 MB。省略命令参数和输出，尊重原有关闭选择和授权判定。
+- **新增会话快照在节省空间时默认压缩（Refs #692）。**
+  逐字节复核压缩结果，保留宿主原件和已有快照。设置 HARNESS_ARCHIVE_TRANSCRIPTS=0 可保留原格式。
+- **初始化项目后，从下一次提问起自动积累本地记忆（Refs #692）。**
+  新装与升级采用同一默认值。重装会保留明确暂停的选择，禁止收件箱保存正文也会停用采集。
+- **本人可回看收件箱截断前的原话（Refs #692）。**
+  按工作树隔离的加密档案保留作者、修订和原文。仅限本人终端查看，不会自动上传。
+- **原文可设置保留天数，也可逐条撤回（Refs #692）。**
+  本地原件默认保留至撤回。设置期限后按批清理过期来源。暂停期间仍可撤回，旧建议随之失效，重投也无法恢复。
+- **Claude Code 安装和刷新时均接入结构化回答（Refs #692）。**
+  两类提问工具共用一个钩子。宿主提供稳定调用编号时，重投的用户选择和手写回答只记一次。
+- **新会话可提示多次决策中反复出现的检查项（Refs #692）。**
+  用较晚的决策检验早期问题模式。复现后才给出一条预设建议，连续 30 天没有新提问则停止提示。回放无需调用模型。
+- **后台中断后可继续归档待处理原文（Refs #692）。**
+  并发唤醒合并处理。回读归档回执后才移除待处理副本，损坏文件留待恢复，后续新问题仍可入库。
+- **组织模式默认按有效授权投递和发布（Refs #692）。**
+  省略开关时自动处理。显式关闭、采集范围、角色检查与独立验证仍然有效。组织配置失效时停止采集。
+- **可查看实际运行模式与积压，无需读取原文（Refs #692）。**
+  状态命令区分本地、组织与暂停模式，并单列旧配置留下的待发记录。
+- **`HARNESS_GOLDEN_JOBS` 直接指定并发数，8 的上限只对另外两个来源生效（Refs #14）。**
+  宿主的 `HARNESS_RESOURCE_JOBS` 预算和机器核数各自上限 8——再多的话，每多一个 worker 带来的收益还不够它复制
+  一个座位的开销；而 `HARNESS_GOLDEN_JOBS` 就是那个数本身，不受任何上限约束。0.2.17 那条写得像三个来源都受
+  8 的上限，其实只约束两个。
+- **同一二进制的拒绝会去读语料的用例 id，一条都不重放就能把两种矛盾区分开（Refs #14）。**
+  编译结果与 base 逐字节相同的候选不可能改变任何一条已记录的用例，所以声明了预期变更本身就是矛盾——但两种
+  矛盾并不相同，而语料就在手边可以区分：这次拒绝直接读用例文件，语料里确有的 id 记为「已声明且未变化」，
+  语料里没有的记为「未知」，并在理由里点名是哪些。这条路径上 `total` 和 `same` 保持为零，因为没有任何用例
+  运行过，理由会说明哪些计数有意义，而不是留给读者自己去除。文件读不出来时，对任何 id 都不下断言。
+  临时根现在也是整轮运行只定一次，探测也包括在内，所以探测和清扫 `/tmp` 都不再落在每个 world 的路径上。
+
+## [0.2.19] - 2026-12-30 <!-- refolded 2 -->
+- **在 macOS 上稳定识别 Harness 自身进程。**
+  即使系统偶尔只返回截短的进程名，同一个运行中的 CLI 也能保持一致的名称。
+
+- **Orca 工作台安装与插件同版的 CLI。**
+  安装时校验工作台专用 CLI 的版本，保留全局 CLI 和 Agent 配置。
+
+- **项目关系按成员授权同步，由目标项目接单。**
+  关系记录保留版本与环境，检查点补充线索。不同来源可共用一项修复，分别等待和验收。
+
+- **重复任务共用执行入口，保留各自验收。** 用 `harness govern enable` 开启[本地治理](docs/governance.zh-CN.md)。按批清点历史会话，遗漏的请求单独登记。简报和经验可追溯、可撤销。删除过期证据前需另行确认范围。
+
+- **工作台可以查看和撤销整理。** 桌面与 Orca 共用本地记录，可查合并依据、预览证据保留清单，或把一条历史待办转入执行队列。
+
 - **在你最后一条消息的同一秒里、比它更早建的 worktree，不再被算作会话自己建的。**
   那条消息的时间原先只记到秒，同一秒里稍早建的 worktree 会被当成之后建的，会话结束时被删掉。现在 harness 按文件系统记录时间的精度记下这一刻。
 - **在 Orca 里单独发出的答复现在算数，哪怕 Orca 在它前面附了自己的上下文（Refs [#404](https://github.com/Danceiny/harness/issues/404)）。**
@@ -1807,7 +1921,9 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.18...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.20...HEAD
+[0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20
+[0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18
 [0.2.17]: https://github.com/Danceiny/harness/compare/v0.2.16...v0.2.17
 [0.2.16]: https://github.com/Danceiny/harness/compare/v0.2.15...v0.2.16

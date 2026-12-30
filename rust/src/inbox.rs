@@ -101,7 +101,7 @@ fn said_here(dir: &str, project: &Project) -> bool {
 ///
 /// The log is replayed, not read: a triage event changes the message it names, and a torn line
 /// (a crash mid-append) costs only itself.
-fn replay(path: &Path) -> Vec<Message> {
+pub(crate) fn replay(path: &Path) -> Vec<Message> {
     let mut messages: Vec<Message> = Vec::new();
     // Where each id sits: a log grows for as long as the engineer lives, and a search per line would
     // make reading it quadratic.

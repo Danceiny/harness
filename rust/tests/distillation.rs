@@ -37,6 +37,11 @@ impl Pilot {
             "[project]\nid=\"demo\"\nname=\"demo\"\n",
         )
         .unwrap();
+        fs::write(
+            pilot.local().parent().unwrap().join("engineer.toml"),
+            "[auth]\nchannels = [\"fixture\"]\n",
+        )
+        .unwrap();
         private(&pilot.vault().join("withdrawn.json"), &json!([]));
         pilot
     }
@@ -63,11 +68,15 @@ impl Pilot {
         );
     }
     fn cli(&self, args: &[&str], request: Value, pass: bool) -> String {
+        self.run_as(args, request, pass, "fixture")
+    }
+    fn run_as(&self, args: &[&str], request: Value, pass: bool, channel: &str) -> String {
         let mut child = Command::new(env!("CARGO_BIN_EXE_harness"))
             .current_dir(self.repo())
             .args(args)
             .env_clear()
             .env("HARNESS_PATIENCE", "600")
+            .env("HARNESS_HUMAN_CHANNEL", channel)
             .env("HOME", self.0.join("user"))
             .env("HARNESS_HOME", self.0.join("machine"))
             .env("PATH", std::env::var_os("PATH").unwrap())
@@ -128,7 +137,10 @@ impl Pilot {
 #[test]
 fn originals_survive_inbox_truncation_offline_delivery_retry_and_withdrawal() {
     let p = Pilot::new();
+    p.switch("--off");
     p.prompt("disabled", "确定吗？");
+    assert!(!p.local().join("local").exists());
+    p.switch("--on");
     assert!(p.pending().is_empty());
     p.as_role("owner", &["upload", "review", "withdraw", "receipt"]);
     let original = format!(
@@ -330,17 +342,16 @@ fn changing_the_client_or_grant_does_not_expand_authority() {
 
 #[test]
 fn structured_selection_is_never_attributed_as_a_user_question() {
-    let adapter: Value = serde_json::from_str(include_str!(
-        "../../docs/question-distillation/claude-structured.json"
-    ))
-    .unwrap();
-    let hook = &adapter["hooks"]["PostToolUse"][0];
-    assert_eq!(
-        hook["hooks"][0]["command"],
-        "harness hook post-tool --agent claude"
-    );
+    let plugin: Value = serde_json::from_str(include_str!("../../hooks/hooks.json")).unwrap();
+    let hook = &plugin["hooks"]["PostToolUse"][0];
+    assert!(hook["hooks"][0]["command"]
+        .as_str()
+        .unwrap()
+        .ends_with(" hook post-tool --agent claude"));
     let matcher = hook["matcher"].as_str().unwrap();
-    assert!(matcher.split('|').any(|name| name == "AskUserQuestion"));
+    for tool in ["AskUserQuestion", "AskQuestion"] {
+        assert_eq!(matcher.split('|').filter(|name| *name == tool).count(), 1);
+    }
     let p = Pilot::new();
     p.as_role("owner", &["upload", "review"]);
     let event = json!({"session_id":"s","cwd":p.repo(),"message_id":"item","tool_name":"AskUserQuestion",
@@ -502,4 +513,267 @@ fn an_independent_counterexample_improves_a_live_rule_only_after_a_fresh_paired_
         "latency_ms":1,"outcome_root":"miss"}}),
     );
     assert_eq!(p.call(recall)["version"], old["version"]);
+}
+
+impl Pilot {
+    fn switch(&self, flag: &str) -> Value {
+        serde_json::from_str(&self.cli(&["distill", flag], Value::Null, true)).unwrap()
+    }
+    fn local_dir(&self) -> PathBuf {
+        let dirs: Vec<_> = fs::read_dir(self.local().join("local"))
+            .unwrap()
+            .map(|d| d.unwrap().path())
+            .collect();
+        assert_eq!(dirs.len(), 1);
+        dirs[0].clone()
+    }
+    fn codex(&self, session: &str, id: &str, text: &str) -> String {
+        self.cli(
+            &["hook", "prompt", "--agent", "codex"],
+            json!({"cwd":self.repo(),"session_id":session,"message_id":id,"prompt":text}),
+            true,
+        )
+    }
+    fn files(&self, area: &str) -> Vec<PathBuf> {
+        fs::read_dir(self.local_dir().join(area))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect()
+    }
+}
+#[test]
+fn default_original_is_sealed_and_scoped_and_withdrawal_survives_redelivery() {
+    let p = Pilot::new();
+    let text = format!("{}\n私人原文🙂 怎么证明？  第一次呢？  ", "长".repeat(4100));
+    p.codex("one", "stable", &text);
+    p.codex("one", "stable", &text);
+    p.tick();
+    let status = p.switch("--status");
+    assert_eq!(status["mode"], "local");
+    assert_eq!(status["questions"], 2);
+    assert!(!status.to_string().contains("私人原文"));
+    assert_eq!(p.files("records").len(), 1);
+    assert!(p.files("pending").is_empty());
+    let saved = p.files("records").pop().unwrap();
+    assert!(!fs::read_to_string(&saved).unwrap().contains("私人原文"));
+    assert_eq!(
+        fs::metadata(&saved).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let d = p.call(json!({"op":"decisions"}))["decisions"][0].clone();
+    let request = json!({"op":"snapshot","decision":d,"cutoff":UNTIL});
+    p.run_as(&["distill"], request.clone(), false, "");
+    let snap = p.call(request.clone());
+    assert_eq!(snap["events"][0]["body"], text);
+    assert_eq!(snap["exact_messages"], 1);
+    assert_eq!(p.call(json!({"op":"memory","decision":d}))["questions"], 2);
+    assert!(p.call(json!({"op":"knowledge","decision":d})).is_null());
+    let original_path = p.repo().join(".harness/project.toml");
+    let cfg = fs::read(&original_path).unwrap();
+    fs::write(
+        &original_path,
+        "[project]\nid=\"another\"\nname=\"other\"\n",
+    )
+    .unwrap();
+    assert_eq!(p.switch("--status")["questions"], 0);
+    fs::write(original_path, cfg).unwrap();
+    let withdraw = json!({"op":"withdraw","root":snap["events"][0]["root"]});
+    p.run_as(&["distill"], withdraw.clone(), false, "");
+    p.switch("--off");
+    p.cli(&["distill"], request.clone(), false);
+    p.call(withdraw);
+    assert!(!saved.exists());
+    assert_eq!(p.switch("--status")["enabled"], false);
+    p.switch("--on");
+    p.codex("one", "stable", &text);
+    p.tick();
+    assert_eq!(p.switch("--status")["questions"], 0);
+    assert_eq!(p.call(request)["events"], json!([]));
+}
+#[test]
+fn automatic_advice_depends_on_distinct_decisions_and_is_never_verbatim() {
+    let p = Pilot::new();
+    let mut first = None;
+    for i in 0..3 {
+        let session = format!("s-{i}");
+        p.codex(&session, "a", "私人原文 请检查回滚条件？");
+        p.tick();
+        if i == 0 {
+            first = Some(p.call(json!({"op":"decisions"}))["decisions"][0].clone());
+        }
+        if i < 2 {
+            assert!(p.switch("--status")["advice"].is_null());
+        }
+    }
+    let result = p.switch("--status");
+    assert_eq!(result["replay"]["hits"], 1, "{result}");
+    let tip = result["advice"].as_str().unwrap();
+    let next: Value = serde_json::from_str(&p.codex("s-4", "next", "下一步")).unwrap();
+    let next = next["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(next.contains(tip), "{next}");
+    assert!(!next.contains("私人原文"));
+    assert!(!p
+        .codex("s-4", "again", "然后呢？")
+        .contains("Local question pattern"));
+    let snap = p.call(json!({"op":"snapshot","decision":first,"cutoff":UNTIL}));
+    p.call(json!({"op":"withdraw","root":snap["events"][0]["root"]}));
+    assert!(p.switch("--status")["advice"].is_null());
+}
+#[test]
+fn local_retention_removes_old_sources_and_prevents_resurrection() {
+    let p = Pilot::new();
+    p.prompt("past", "还有呢？");
+    p.tick();
+    let record = p.files("records").pop().unwrap();
+    let backup = fs::read(&record).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&record)
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+    assert_eq!(
+        p.tick()["questions"],
+        1,
+        "no automatic expiry unless chosen"
+    );
+    let args = ["distill", "--keep-days", "7"];
+    p.run_as(&args, Value::Null, false, "");
+    assert!(record.exists());
+    p.cli(&args, Value::Null, true);
+    assert!(!record.exists());
+    fs::write(&record, backup).unwrap();
+    assert_eq!(p.call(json!({"op":"decisions"}))["decisions"], json!([]));
+    assert_eq!(p.tick()["questions"], 0);
+    assert!(!record.exists());
+    p.prompt("past", "还有呢？");
+    p.tick();
+    assert_eq!(p.switch("--status")["questions"], 0);
+}
+#[test]
+fn disabled_storage_and_malformed_org_configuration_never_fall_back_to_personal_capture() {
+    let p = Pilot::new();
+    let cfg = p.local().parent().unwrap().join("engineer.toml");
+    let original = fs::read(&cfg).unwrap();
+    fs::write(&cfg, "[inbox]\nmax_chars=-1\n").unwrap();
+    p.prompt("inbox", "私人原文呢？");
+    assert!(!p.local().join("local").exists());
+    fs::write(cfg, original).unwrap();
+    private(&p.local().join("client.json"), &json!({}));
+    p.prompt("blocked", "私人原文呢？");
+    let status = p.switch("--status");
+    assert_eq!(status["mode"], "organization");
+    assert_eq!(status["enabled"], false);
+    assert!(!p.local().join("local").exists());
+    assert!(p.pending().is_empty());
+    p.as_role("owner", &["upload", "review"]);
+    assert_eq!(p.switch("--status")["auto_tick"], false);
+    p.prompt("managed", "私人原文呢？");
+    assert_eq!(p.pending().len(), 1);
+    assert!(!p.local().join("local").exists());
+}
+#[test]
+fn local_failure_cannot_corrupt_an_original_or_decide_that_upload_succeeded() {
+    let p = Pilot::new();
+    p.prompt("stable", "私人原文呢？");
+    p.tick();
+    let name = p.files("records").pop().unwrap();
+    let bytes = fs::read(&name).unwrap();
+    p.prompt("stable", "改写成其他问题？");
+    p.tick();
+    assert_eq!(p.switch("--status")["conflict"], true);
+    assert_eq!(fs::read(&name).unwrap(), bytes);
+    fs::write(&name, "\"not-ciphertext\"").unwrap();
+    p.prompt("stable", "私人原文呢？");
+    p.cli(&["distill", "--tick"], Value::Null, false);
+    assert_eq!(p.files("pending").len(), 1);
+    fs::write(name, bytes).unwrap();
+    p.tick();
+    assert_eq!(p.files("pending").len(), 0);
+    assert_eq!(p.switch("--status")["questions"], 1);
+}
+
+#[test]
+fn unreadable_batches_do_not_block_new_originals() {
+    let p = Pilot::new();
+    p.tick();
+    let dir = p.local_dir();
+    fs::write(dir.join("wake"), "").unwrap();
+    for n in 0..256 {
+        private(
+            &dir.join(format!("pending/{n:040x}-old.box")),
+            &json!("damaged"),
+        );
+    }
+    p.prompt("stable", "还可以继续保存吗？");
+    p.tick();
+    p.tick();
+    assert_eq!(p.files("records").len(), 1);
+    assert_eq!(p.files("pending").len(), 256);
+    assert_eq!(p.switch("--status")["advice"], Value::Null);
+}
+
+#[test]
+fn managed_defaults_wake_delivery_only_for_the_active_grant() {
+    let p = Pilot::new();
+    p.as_role("writer", &["upload", "review"]);
+    let client = p.local().join("client.json");
+    let old = fs::read_to_string(&client).unwrap();
+    p.prompt("queued", "原授权问题？");
+    let mut c: Value = serde_json::from_str(&old).unwrap();
+    c.as_object_mut().unwrap().remove("auto_tick");
+    c.as_object_mut().unwrap().remove("auto_publish");
+    private(&client, &c);
+    let access = p.vault().join("access.json");
+    let mut grants: Value = serde_json::from_slice(&fs::read(&access).unwrap()).unwrap();
+    let active = digest(&c.to_string(), 64);
+    grants["grants"] = json!({(active.clone()):{"roles":["upload","review"]}});
+    private(&access, &grants);
+    let status = p.switch("--status");
+    assert_eq!(status["auto_tick"], true);
+    assert_eq!(
+        status["auto_publish"], false,
+        "no implicit publication role"
+    );
+    assert_eq!(status["pending_other_profiles"], 1);
+    let start = std::time::Instant::now();
+    p.prompt("new", "当前授权问题？");
+    loop {
+        let current = p.switch("--status");
+        if current["pending"] == 0 {
+            break;
+        }
+        assert!(start.elapsed().as_secs() < 60, "{current}");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let stored = fs::read_to_string(p.vault().join("state.json")).unwrap();
+    assert!(stored.contains("当前授权问题"));
+    assert!(!stored.contains("原授权问题"));
+    assert_eq!(p.pending().len(), 1);
+    grants["grants"][&active]["roles"] = json!(["publish"]);
+    private(&access, &grants);
+    assert_eq!(p.switch("--status")["auto_publish"], true);
+}
+
+#[test]
+fn stable_tool_use_ids_prevent_duplicate_structured_free_text() {
+    let p = Pilot::new();
+    let item = json!({"session_id":"s","cwd":p.repo(),"tool_use_id":"t",
+    "tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"要继续吗？","options":[{"label":"继续"}]}]},
+    "tool_response":{"answers":{"要继续吗？":{"selected":"继续","free_text":"成本是多少？"}}}});
+    for _ in 0..2 {
+        p.cli(
+            &["hook", "post-tool", "--agent", "claude"],
+            item.clone(),
+            true,
+        );
+    }
+    p.tick();
+    let status = p.switch("--status");
+    assert_eq!(status["questions"], 1);
+    assert_eq!(status["unstable_ids"], 0);
+    assert_eq!(status["observations"], 3);
+    assert_eq!(status["patterns"][0]["topic"], "cost");
 }

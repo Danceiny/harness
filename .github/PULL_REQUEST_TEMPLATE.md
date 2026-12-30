@@ -9,16 +9,17 @@
 **How you know** — the checks you ran and what they showed.
 
 <!-- Keep this section for material measurements. Otherwise remove it.
+One row a metric, so the two number columns can be read against each other.
 Use the same workload and unit. Without a comparable baseline, report only the observation.
 Keep numbers here even if logs are in chat or temporary files. Link this PR from the handoff and release notes.
 Check the section with `harness report lint --pr body.md`. -->
 
 ## Before / After
 
-- Metric: <what was measured>
-- Unit: <unit of both values>
-- Before: <value, or unavailable with a reason and no gain claim>
-- After: <measured value>
+| Metric | Unit | Before | After |
+| --- | --- | ---: | ---: |
+| <what was measured> | <unit of both values> | <value, or unavailable with a reason> | <measured value> |
+
 - Reproduce: <command or procedure, workload, environment and repetitions>
 - Evidence: <revisions and results or durable source>
 - Limits: <scope, variability and what was not tested>

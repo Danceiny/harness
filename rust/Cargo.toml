@@ -4,7 +4,7 @@ resolver = "2"
 
 [package]
 name = "harness"
-version = "0.2.18"
+version = "0.2.20"
 edition = "2021"
 rust-version = "1.85"
 description = "An engineer that finishes the job: Definition of Done, evidence, authorization, a clock and a handoff for any coding agent."
@@ -40,6 +40,8 @@ flate2 = { version = "1", default-features = false, features = ["rust_backend"] 
 # The encrypted link between one human's own machines (`peer`): the Noise protocol, in Rust, with only the
 # primitives the one pattern needs.
 snow = { version = "=0.10.0", default-features = false, features = ["default-resolver", "use-curve25519", "use-chacha20poly1305", "use-blake2", "use-getrandom"] }
+# Private question records use the same RustCrypto implementation already linked by snow.
+chacha20poly1305 = { version = "0.10.1", default-features = false, features = ["alloc"] }
 # Signatures on what members of a team send each other (`team`): a message may wait on a server, so the link
 # alone cannot say who wrote it. Shares the curve arithmetic `snow` already brings.
 ed25519-dalek = { version = "=2.2.0", default-features = false, features = ["std", "fast"] }

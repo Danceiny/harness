@@ -3,7 +3,7 @@
 //! The hook reads records; it creates none, runs nothing and spends no grant.
 use super::{auth, inbox, task_owned_by_session, Project, Task};
 use crate::claims::{self, Leftover};
-use crate::{tasks, util};
+use crate::{paths, tasks, util};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -15,6 +15,9 @@ pub(super) struct Gap {
     since: String,
     task: String,
     count: usize,
+    /// An existing task in another worktree, bound at the first refusal only.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(super) linked: String,
     /// Tasks closed in the very second of the challenge: their closure answers nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     earlier: Vec<String>,
@@ -83,11 +86,19 @@ fn unsettled(
     project: &Project,
     session: &str,
     task: Option<&Task>,
+    linked: Option<&Task>,
     all: &[Task],
     items: Vec<Leftover>,
-) -> Vec<Leftover> {
+) -> (Vec<Leftover>, Vec<String>) {
     let requests = if items.iter().any(|item| item.text.contains("R-")) {
-        auth::requests_for(Some(project), &[auth::PENDING, "denied"]).unwrap_or_default()
+        // A request records a wait, never permission. Keep the checkout filter, but
+        // look in the bound task's own checkout for work reported from a sibling.
+        let source = linked.map(|task| Project::new(&task.root));
+        auth::requests_for(
+            Some(source.as_ref().unwrap_or(project)),
+            &[auth::PENDING, "denied"],
+        )
+        .unwrap_or_default()
     } else {
         Vec::new()
     };
@@ -95,6 +106,10 @@ fn unsettled(
         .iter()
         .filter(|request| {
             let owner = field(request, "task");
+            if let Some(bound) = linked {
+                let asker = field(request, "session");
+                return owner == bound.id && (asker.is_empty() || asker == session);
+            }
             (!owner.is_empty() && task.is_some_and(|t| t.id == owner))
                 || (!session.is_empty() && field(request, "session") == session)
         })
@@ -118,7 +133,46 @@ fn unsettled(
     if open.len() == 1 && task.is_some_and(|t| blocked(t) && !spent.contains(&t.id.as_str())) {
         open.clear();
     }
-    open
+    let waits = spent
+        .into_iter()
+        .filter(|id| id.starts_with("R-"))
+        .map(str::to_owned)
+        .collect();
+    (open, waits)
+}
+
+/// A report can refer to work in a sibling checkout without taking it over.
+/// This association is for proof only: it grants neither focus nor authority.
+fn reporting_task(
+    project: &Project,
+    session: &str,
+    turn_message: &str,
+    spoken: Option<&inbox::Message>,
+) -> Option<Task> {
+    let m = spoken?;
+    if session.is_empty()
+        || m.session != session
+        || turn_message.is_empty()
+        || m.id != turn_message
+        || !matches!(m.kind.as_str(), "change" | "task")
+        || !m.task.starts_with("T-")
+        || m.task.contains(['/', '\\', '\0'])
+    {
+        return None;
+    }
+    let t = tasks::load(&m.task).ok()?;
+    let root = std::path::Path::new(&t.root);
+    if t.id != m.task
+        || t.state != "active"
+        || !task_owned_by_session(&t, session)
+        || !root.is_dir()
+        || paths::checkout(root) == paths::checkout(&project.root)
+        || paths::place(root) != paths::place(&project.root)
+        || Project::new(root).id() != project.id()
+    {
+        return None;
+    }
+    Some(t)
 }
 
 /// A passing run made since the challenge, on the work this turn is about.
@@ -128,6 +182,7 @@ fn proven(
     task: Option<&Task>,
     all: &[Task],
     gap: &Gap,
+    linked: &str,
     message: &str,
 ) -> bool {
     static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"E-[0-9]{8}-[0-9a-f]{6}").unwrap());
@@ -135,14 +190,19 @@ fn proven(
         let Ok(run) = crate::evidence::load_intact(project, id.as_str()) else {
             return false;
         };
-        let ours = run.task.is_empty()
-            || run.task == gap.task
-            || task.is_some_and(|t| t.id == run.task)
-            || all.iter().any(|other| {
-                other.id == run.task
-                    && other.created >= gap.since
-                    && task_owned_by_session(other, session)
-            });
+        let ours = if !gap.linked.is_empty() {
+            // Recheck the binding and owner. The reporting tree still has to match below.
+            gap.linked == linked && run.task == linked && !run.head.is_empty()
+        } else {
+            run.task.is_empty()
+                || run.task == gap.task
+                || task.is_some_and(|t| t.id == run.task)
+                || all.iter().any(|other| {
+                    other.id == run.task
+                        && other.created >= gap.since
+                        && task_owned_by_session(other, session)
+                })
+        };
         ours && run.started >= gap.since
             && !run.timed_out
             && run.exit_code == 0
@@ -170,7 +230,7 @@ fn chinese(message: &str) -> bool {
     message.chars().any(|c| ('一'..='鿿').contains(&c))
 }
 
-fn refusal(open: &[Leftover], task: Option<&Task>, zh: bool) -> String {
+fn refusal(open: &[Leftover], task: Option<&Task>, linked: &str, zh: bool) -> String {
     let mut lines: Vec<String> = open
         .iter()
         .take(8)
@@ -187,7 +247,11 @@ fn refusal(open: &[Leftover], task: Option<&Task>, zh: bool) -> String {
     let block = format!(
         "`harness ask add \"<need>\" --who \"<who>\"`, `harness ask send <id> --channel …`, `harness task block{on} --reason \"<fact>\" --need \"<need>\" --tried \"<tried>\" --why-human \"<why only they can>\" --ask <id>`"
     );
-    let record = if active {
+    let check;
+    let record = if !linked.is_empty() {
+        check = format!("`harness prove --task {linked} -- <command>`");
+        check.as_str()
+    } else if active {
         "`harness dod add \"<acceptance>\"`"
     } else if task.is_some() {
         "`harness task fork \"<title>\" --due <when> --dod \"<acceptance>\"` / `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`"
@@ -227,29 +291,40 @@ fn unanswered(gap: &Gap, zh: bool) -> String {
 
 /// Hold a stop that leaves work listed. `exempt` is the caller's own reason to stand down:
 /// a detached session or a planning mode.
+/// On success, share just the request IDs matched one-to-one to open actions.
 pub(super) fn challenge(
     project: &Project,
     session: &str,
+    turn_message: &str,
     task: Option<&Task>,
     message: &str,
     exempt: bool,
     prior: &mut Option<Gap>,
-) -> Option<Challenge> {
+) -> Result<Vec<String>, Challenge> {
     let items = listed(message);
     if items.is_empty() && prior.is_none() {
-        return None;
+        return Ok(Vec::new());
     }
     let spoken = inbox::messages(project)
         .into_iter()
         .rev()
         .find(|m| m.session == session);
     if exempt
-        || spoken.is_some_and(|m| m.kind == "stop" || (m.kind == "question" && task.is_none()))
+        || spoken
+            .as_ref()
+            .is_some_and(|m| m.kind == "stop" || (m.kind == "question" && task.is_none()))
         || task.is_some_and(|t| matches!(t.state.as_str(), "paused" | "cancelled"))
     {
         *prior = None;
-        return None;
+        return Ok(Vec::new());
     }
+    let reporting = if task.is_none() {
+        reporting_task(project, session, turn_message, spoken.as_ref())
+            .filter(|t| prior.as_ref().is_none_or(|gap| gap.linked == t.id))
+    } else {
+        None
+    };
+    let linked = reporting.as_ref().map_or("", |t| t.id.as_str());
     let all: Vec<Task> = tasks::all_tasks()
         .unwrap_or_default()
         .into_iter()
@@ -259,20 +334,36 @@ pub(super) fn challenge(
         .collect();
     let zh = chinese(message);
     if items.is_empty() {
-        let gap = prior.as_ref()?;
-        if proven(project, session, task, &all, gap, message) || closed(session, &all, gap) {
+        let Some(gap) = prior.as_ref() else {
+            return Ok(Vec::new());
+        };
+        if proven(project, session, task, &all, gap, linked, message) || closed(session, &all, gap)
+        {
             *prior = None;
-            return None;
+            return Ok(Vec::new());
         }
-        return Some(Challenge {
+        return Err(Challenge {
             reason: unanswered(gap, zh),
             open: gap.count,
         });
     }
-    let open = unsettled(project, session, task, &all, items);
+    let count = items.len();
+    let (open, waits) = unsettled(project, session, task, reporting.as_ref(), &all, items);
     if open.is_empty() {
+        // A shortened list of approvals cannot silently drop a previous obligation.
+        if let Some(gap) = prior
+            .as_ref()
+            .filter(|gap| !waits.is_empty() && count < gap.count)
+        {
+            if !proven(project, session, task, &all, gap, linked, message) {
+                return Err(Challenge {
+                    reason: unanswered(gap, zh),
+                    open: gap.count,
+                });
+            }
+        }
         *prior = None;
-        return None;
+        return Ok(waits);
     }
     let gap = prior.get_or_insert_with(|| {
         let since = util::iso(util::now());
@@ -285,6 +376,7 @@ pub(super) fn challenge(
                 .map(|t| t.id.clone())
                 .collect(),
             since,
+            linked: linked.to_string(),
             task: String::new(),
             count: open.len(),
         }
@@ -295,8 +387,8 @@ pub(super) fn challenge(
             gap.task = task.id.clone();
         }
     }
-    Some(Challenge {
-        reason: refusal(&open, task, zh),
+    Err(Challenge {
+        reason: refusal(&open, task, &gap.linked, zh),
         open: open.len(),
     })
 }
@@ -329,8 +421,8 @@ mod tests {
     #[test]
     fn the_refusal_speaks_the_language_of_the_reply() {
         let items = listed("TODO:\n- Rerun the suite");
-        assert!(refusal(&items, None, false).contains("lists what is still left"));
-        assert!(refusal(&items, None, true).contains("现在就去做"));
-        assert!(refusal(&items, None, false).contains("harness task new"));
+        assert!(refusal(&items, None, "", false).contains("lists what is still left"));
+        assert!(refusal(&items, None, "", true).contains("现在就去做"));
+        assert!(refusal(&items, None, "", false).contains("harness task new"));
     }
 }

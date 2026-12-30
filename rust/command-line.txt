@@ -13,13 +13,15 @@ ask reschedule	--by --note --task -t
 ask send	--channel --note --task --to --where -t
 ask withdraw	--task --why -t
 auth	
-auth approve	--always --note --once --shown
+auth approve	--always --note --once --reconsider --shown
 auth audit	--from --json --reason --task -t
 auth channel	--remove
 auth check	--json --path --tool
 auth codex	
 auth codex-dialog	
+auth codex-list	
 auth codex-reply	--binding --target
+auth codex-reply-list	--answer --binding --target
 auth deny	--note --shown
 auth grant	--all-projects --expires --incident --like --note --project --scope
 auth grants	
@@ -57,8 +59,8 @@ decision resolve	--note --verdict
 decision show	
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 desktop-team	--foreground
-distill	--tick
-doctor	
+distill	--keep-days --off --on --status --tick
+doctor	--features
 dod	
 dod add	--check --from --on --signer --task --when -t
 dod attest	--evidence --quote --review --task -t
@@ -115,6 +117,7 @@ formal
 formal check	
 formal init	
 gc	--all --auto --dry-run --release-all --task -a -t
+govern	--json --request
 growth	--days --gaps --layer --out
 handoff	--check --json --path --task -t
 hook	--agent
@@ -133,6 +136,11 @@ init	--accept --force --id --local-state --name --verify
 intake	--commit --done --due --evidence
 integrate	--dry-run --list --remove --scope
 interrogate	--claim --command --evidence
+issue	
+issue draft	--task -t
+issue generate	--check
+issue publish	--task -t
+issue review	--report --task -t
 judge	--layer --scene --task -t
 judge take	--from --stop-at --task --why -t
 lane	
@@ -164,6 +172,7 @@ loopx status	--task -t
 loopx unbind	
 loopx version-ok	
 mcp	
+mcp relay	--service
 mcp serve	
 memory	
 memory add	--everywhere --from --name --type
@@ -213,11 +222,27 @@ queue
 queue run	--label
 queue status	
 record	--json --period --project
+relation	
+relation access	--member --mode --target
+relation assess	--environment --evidence --goal --id --outcome --step --task --version -t
+relation cancel	--id
+relation list	--all --environment --query --target --version
+relation projects	
+relation record	--component --confidence --detail --environment --evidence --kind --resource --share --target --target-component --task --version -t
+relation reply	--environment --id --result --verdict --version
+relation route	--epoch --file --member --target
+relation scan	--task -t
+relation show	--id
+relation sync	
+relation trace	--environment --resource --task --version -t
+relation waits	--task -t
+relation withdraw	--id
 report	--for --pr --task -t
 resource	
 resource archive	--apply --restore
 resource costs	--json
 resource disk	--apply --path
+resource mcp	--apply --grace --json --service
 resource prune	--apply --go --ts
 resource reclaim	--apply --cold-deps --cold-project --cold-tests --path
 resource run	--adaptive --interactive --parent --priority --task -t
@@ -234,6 +259,7 @@ rsi reverify	--candidate-bin --fold --json --manifest --out --repeats --rsi --sp
 rsi rollback	--manifest
 rsi sample	
 rsi seeds	--blind --dir --json --only --repo --report --split --target-dir --verify
+schedule	--interval --once --passes --slots --stop --watch
 secret	
 secret check	
 secret list	--json

@@ -432,6 +432,7 @@ pub fn delegate(
             prompt,
         });
     }
+    let _claim = crate::governance::claim(&task.id)?;
     let who = if target.role.is_empty() {
         target.tier.clone()
     } else {
@@ -521,16 +522,24 @@ pub fn drive(
         evidence: Vec::new(),
         reason: String::new(),
     };
-    let mut current = task.clone();
+    let mut current = tasks::load(&task.id)?;
+    let mut guard = crate::drive_guard::Guard::acquire(project, &current)?;
+    let _claim = crate::governance::claim(&task.id)?;
+    let reserved = limit;
+    let (limit, budget) = guard.budget(limit, budget);
     if ["queued", "paused", "stalled"].contains(&current.state.as_str()) {
-        tasks::focus_in(&project.root, &mut current, "")?;
+        tasks::focus_claimed_in(&project.root, &mut current, "")?;
     }
     let mut stopped: Option<String> = None;
     for iteration in 1..=limit {
         current = tasks::load(&current.id)?;
-        if ["done", "cancelled", "integrated", "blocked"].contains(&current.state.as_str()) {
+        if ["done", "cancelled", "integrated", "blocked", "paused"].contains(&current.state.as_str()) {
             stopped = Some(format!("task is {}", current.state));
             break;
+        }
+        crate::governance::admit(&current.id)?;
+        if guard.scheduled {
+            crate::drive_guard::Guard::check(project, &current)?;
         }
         if util::now().signed_duration_since(started) > budget {
             stopped = Some(format!("time limit {} reached", util::human_delta(budget)));
@@ -570,17 +579,29 @@ pub fn drive(
         ));
         let tree_before = crate::decisions::begin(&root);
         let remaining = (budget - util::now().signed_duration_since(started)).num_seconds() as f64;
-        let run = run_token(&current);
+        if guard.scheduled {
+            current = tasks::load(&current.id)?;
+            if current.state != "active" || remaining <= 0.0 {
+                stopped = Some("not active or out of time".into());
+                break;
+            }
+            crate::drive_guard::Guard::check(project, &current)?;
+        }
+        // Consecutive passes may share a clock tick and pid. A late ACK
+        // must never apply to another scheduled pass.
+        let run = if guard.scheduled { util::random_hex(8)? } else { run_token(&current) };
+        let mut env = driven_env(&run);
+        guard.start(&current, &run, &mut env)?;
         let meta = evidence::run_recorded_env(
             project,
             &evidence::CommandSpec::Args(argv),
             &format!("drive-{}", iteration),
             &current.id,
-            Some(remaining.max(60.0)),
+            Some(if guard.scheduled { remaining } else { remaining.max(60.0) }),
             &[],
             echo,
             None,
-            &driven_env(&run),
+            &env,
         )?;
         outcome.iterations = iteration;
         outcome.evidence.push(meta.id.clone());
@@ -620,7 +641,7 @@ pub fn drive(
         } else {
             (crate::decisions::KEEP, "no tree change")
         };
-        let _ = crate::decisions::record(
+        crate::decisions::record(
             Some(project),
             &current,
             &format!("drive pass {iteration}"),
@@ -630,7 +651,22 @@ pub fn drive(
             verdict,
             note,
             &meta.id,
-        );
+        )?;
+        if guard.finish(
+            &meta,
+            &tree_after,
+            reserved - iteration,
+            limit - iteration,
+            budget - util::now().signed_duration_since(started),
+        )? {
+            outcome.state = "yielded".into();
+            outcome.reason = "scheduler requested a safe checkpoint".into();
+            return Ok(outcome);
+        }
+        if guard.scheduled && meta.exit_code != 0 && meta.exit_code != 127 {
+            stopped = Some(format!("runner failed (exit {}, evidence {})", meta.exit_code, meta.id));
+            break;
+        }
         if meta.exit_code == 127 {
             stopped = Some(format!(
                 "the {} runner did not start (see evidence {})",
@@ -1316,5 +1352,100 @@ mod tests {
         )
         .unwrap();
         assert_eq!(world.call(1, "model"), "big-9");
+    }
+
+    #[test]
+    fn drive_fences_both_the_task_and_checkout_even_after_an_interruption() {
+        let world = World::new("drive-fence-");
+        let task = world.new_task("one", "", "", &["evidence"]);
+        let project = world.project();
+        let mut guard = crate::drive_guard::Guard::acquire(&project, &task).unwrap();
+        let mut other = task.clone();
+        other.id.push_str("-other");
+        assert!(crate::drive_guard::Guard::acquire(&project, &other).is_err());
+        assert!(crate::drive_guard::Guard::acquire(&project, &task).is_err());
+        guard.start(&task, "abandoned", &mut vec![]).unwrap();
+        drop(guard);
+        assert!(crate::drive_guard::Guard::acquire(&project, &other).is_err());
+    }
+
+    #[test]
+    fn a_manual_pause_stops_drive_and_overrides_an_old_scheduler_snapshot() {
+        let mut world = World::new("drive-pause-");
+        let task = world.new_task("pause", "", "", &["evidence"]);
+        flip_state_script(&world, &task, "paused");
+        let outcome = drive(&world.project(), &task, "coder", Some(3), "", false, &mut quiet()).unwrap();
+        assert_eq!(outcome.state, "paused");
+        world.home.set_more("HARNESS_SCHEDULED", "1");
+        assert!(drive(&world.project(), &task, "coder", Some(3), "", false, &mut quiet()).is_err());
+        assert_eq!(world.count(), 1);
+        assert_eq!(tasks::load(&task.id).unwrap().state, "paused");
+    }
+
+    #[test]
+    fn a_scheduled_transition_cannot_overwrite_a_concurrent_manual_pause_or_focus() {
+        let mut world = World::new("drive-stale-");
+        let mut live = world.new_task("one", "", "", &["evidence"]);
+        let mut stale = tasks::load(&live.id).unwrap();
+        world.home.set_more("HARNESS_SCHEDULED", "1");
+        assert!(tasks::set_focus_in(&world.root, "another-task").is_err());
+        assert_eq!(tasks::get_focus_in(&world.root), live.id);
+        tasks::set_state(&mut live, "paused", "manual pause", None).unwrap();
+        assert!(tasks::set_state(&mut stale, "queued", "yield", None).is_err());
+        assert_eq!(tasks::load(&live.id).unwrap().state, "paused");
+    }
+
+    #[test]
+    fn scheduled_drive_yields_only_after_exit_and_resumes_with_the_remaining_budget() {
+        use crate::drive_guard::{checkpoint, request_yield};
+        use std::time::{Duration, Instant};
+        for (ack, expected) in [
+            ("cat \"$HARNESS_YIELD_REQUEST\" > \"$HARNESS_YIELD_ACK\"", "L2"),
+            ("echo old > \"$HARNESS_YIELD_ACK\"", "L1"),
+            ("true", "L1"),
+        ] {
+            let mut world = World::new("drive-yield-");
+            let mut task = world.new_task("yield", "", "", &["evidence"]);
+            tasks::set_state(&mut task, "queued", "test", None).unwrap();
+            world.home.set_more("HARNESS_SCHEDULED", "1");
+            let signal = world.calls.join("release");
+            world.script(&format!(
+                "while [ ! -f '{}' ]; do sleep 0.05; done\n{ack}\n",
+                signal.display()
+            ));
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            let result = std::thread::scope(|scope| {
+                scope.spawn(|| {
+                    let end = Instant::now() + Duration::from_secs(30);
+                    while checkpoint(&task.id).unwrap()["state"] != "running" {
+                        if stop.load(std::sync::atomic::Ordering::Relaxed) { return; }
+                        assert!(Instant::now() < end, "no running pass");
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    request_yield(&task.id).unwrap();
+                    request_yield(&task.id).unwrap();
+                    fs::write(&signal, "").unwrap();
+                });
+                let result = drive(&world.project(), &task, "coder", Some(2), "1m", false, &mut quiet());
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                result
+            }).unwrap();
+            assert_eq!(result.state, "yielded");
+            let saved = checkpoint(&task.id).unwrap();
+            assert_eq!(saved["level"], expected);
+            assert_eq!(saved["state"], "yielded");
+            assert_eq!(saved["passes_left"], 1);
+            assert_eq!(saved["evidence"], result.evidence[0]);
+            assert_eq!(tasks::load(&task.id).unwrap().state, "queued");
+            world.script("true");
+            let resumed = drive(&world.project(), &task, "coder", Some(5), "1m", false, &mut quiet()).unwrap();
+            assert_eq!(resumed.iterations, 1);
+            assert_eq!(resumed.state, "stalled");
+            let finished = checkpoint(&task.id).unwrap();
+            assert_eq!(finished["state"], "finished");
+            assert_eq!(finished["passes_left"], 4, "return unused reservation");
+            assert_eq!(finished["continuation_passes"], 0);
+            assert_ne!(finished["run"], saved["run"]);
+        }
     }
 }

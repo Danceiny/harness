@@ -377,11 +377,11 @@ in the project you are standing in unless you name another with `--project` or s
 
 ### What ran without a question
 
-By default nothing is written about it. A project that wants to look back switches an audit on:
+Initialized projects keep a bounded audit by default. The project can set its limits.
 
 ```toml
 [audit]
-on = true        # default: false
+on = true        # default: true
 days = 30        # older entries go
 megabytes = 5    # so do the oldest beyond this
 ```
@@ -401,7 +401,7 @@ repository only. The audit changes no decision. When it cannot be written, the c
 says so.
 
 `harness auth audit on` or `off` changes it while the work goes on, and `auto` goes back to the project's word. An agent
-may have more written down; less is your word (`--from M-n`), and taking `[audit]` out of `project.toml` asks you like
+may have more written down; less is your word (`--from M-n`), and setting `on = false` under `[audit]` in `project.toml` asks you like
 any other weakening of the [contract](#the-project-contract).
 
 ### Operations that say so themselves
@@ -788,6 +788,35 @@ another worktree's HEAD. Cancel and timeout leave it pending. You type the targe
 and the native approval button then grants one use. Check the returned displayed_head and push that exact commit. The receipt records
 macos-dialog separately from a Codex host callback. No channel registration changes.
 
+### A numbered list across repositories (#561)
+
+A scheduled inspection may find pending requests in more than one repository. A trusted host
+can show them as one numbered list instead of one card at a time. The list never creates an
+approval channel of its own:
+
+1. Read `harness auth codex-list` (from any checkout; the list covers every repository this
+   engineer has requests in). The JSON gives the list id (`L-...`), a digest of it, and one
+   option per pending request, numbered in the order shown, each with the repository, the
+   request id, the stored action and its own binding. Each option also carries `entries`: the
+   ways the human can confirm it (`host`, `chat`, `terminal`), each with `available` and the
+   reason when it is not open. Ask and tell on the first prompt: an entry that is closed is
+   named with its reason, never after the human has already replied to it.
+2. `codexApprovalHost({binary, cwd, present, presentList})` presents the list through
+   `presentList`; `host.mjs` exposes it as the MCP tool `present_requests`. Each chosen option
+   is submitted by the host alone with
+   `harness auth codex-reply-list <L-id> --answer <number>=approve|deny --binding <binding>`
+   (a red line takes its target typed in its own card and is not offered in the list). An
+   agent session cannot run it; a binding is only the digest of what was shown.
+3. Read back `harness auth codex-list <L-id>`: every option shows its own state (`pending`,
+   `approved`, `denied`, `used`, `expired`, `withdrawn`), the next step, and for a used
+   approval the result of the original action when the tool reported one. `unhandled` names
+   the options still waiting.
+4. A list is its content: reading it again after a request joined or left gives another list,
+   and the old list keeps the numbers it was shown with. An option whose action changed,
+   expired, or was answered is refused when submitted, so a stale, reordered, forwarded or
+   duplicated pasted list approves nothing. A chat message that is only numbered replies with
+   no list id (`1. 允许`) is not bound to anything: nothing changes and the human is told why.
+
 ### Inline MCP form
 
 The optional [stdio server](../integrations/codex/host.mjs) accepts only a request ID
@@ -828,5 +857,5 @@ binary's sha256 and reported version. `--root <repo root>` pins another checkout
 
 A form-capable client displays the stored action and one required field: the decision to select or, for a red line, its
 target to type. Accept with that field filled grants once; an accept without it decides nothing, because a client set to
-ask nobody may send one by itself. Decline denies, also when the client declines unasked, and cancellation leaves it pending. Re-read the receipt before retrying. Ordinary question
+ask nobody may send one by itself. Decline and cancellation leave the request pending. Submit Deny in the form to refuse. To reverse a fresh denial once, review it with `harness auth show <id>` and run `harness auth approve <id> <target> --reconsider` in your own terminal. The original denial stays in the record. Re-read the receipt before retrying. Ordinary question
 replies cannot be imported. CI uses simulated client events and isolated accounts.

@@ -31,7 +31,8 @@ import math
 import pathlib
 import re
 import sys
-import tomllib
+sys.dont_write_bytecode = True
+from manifest_reader import loads as read_manifest
 
 HERE = pathlib.Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -94,7 +95,7 @@ def load_source(rel, root):
         if rel.endswith(".json"):
             _cache[key] = json.loads(path.read_text(encoding="utf-8"))
         elif rel.endswith(".toml"):
-            _cache[key] = tomllib.loads(path.read_text(encoding="utf-8"))
+            _cache[key] = read_manifest(path.read_text(encoding="utf-8"))
         else:
             _cache[key] = path.read_text(encoding="utf-8")
     return _cache[key]

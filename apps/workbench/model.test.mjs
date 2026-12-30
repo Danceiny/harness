@@ -8,6 +8,27 @@ import { WORDS } from './words.js'
 const item = (status, more = {}) => ({ id: status, text: status, source: 'task', status, evidence: '', why: '', waived_until: '', ...more })
 const task = (tree, items, more = {}) => ({ state: 'active', blocked: null, closed: null, acceptance: { tree, items }, ...more })
 
+test('queue guidance follows the CLI decision without dropping the original rows', async () => {
+  const {queue, queueStep, canRunNext, selectableBlocks} = await import('./model.js')
+  const actions = ['execute','review','plan','wait','observe','confirm','shared','blocked','unknown']
+  const open = actions.map((queue_action,i)=>({id:'T-'+i, state:i%2?'paused':'queued',queue_action}))
+  open[3].queue_until = '2030-03-04T01:02:00Z'
+  open[6].queue_leader = 'T-0'
+  const rows = queue({open,closed:[]},'tracking','','')
+  assert.deepEqual(rows.map(r=>r.id),open.map(r=>r.id))
+  const label = row => queueStep(row,(_zh,en)=>en,iso=>'local '+iso)
+  assert.deepEqual(rows.map(label),['Can proceed','Review evidence','Planning only',
+    'Wait until local 2030-03-04T01:02:00Z','Follow-up due','Needs confirmation',
+    'Work shared with T-0','Blocked','Needs confirmation'])
+  assert.equal(queueStep(rows[2],zh=>zh),'仅规划')
+  assert.equal(queueStep(rows[6],zh=>zh),'与 T-0 共用执行')
+  assert.deepEqual(rows.filter(canRunNext).map(r=>r.id),['T-0'])
+  const blocked = rows.map(r=>({...r,kind:'blocked',previous_block:{need:'check'},block_revision:'v',next_action:'check'}))
+  assert.deepEqual(selectableBlocks(blocked).map(r=>r.id),['T-0'])
+  assert.equal(label({}), '')
+  assert.equal(canRunNext({}),true)
+})
+
 test('only a pass on the tree it was reached on is a pass', () => {
   for (const [tree, expected] of [['same', 'pass'], ['recorded', 'pass'], ['changed', 'stale'], ['unknown', 'stale'], ['unchecked', 'stale'], ['later', 'stale']]) {
     assert.equal(verdict(item('pass'), tree), expected, tree)

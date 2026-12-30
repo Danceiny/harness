@@ -100,7 +100,7 @@ max_blocks_without_progress = 3    # refusals in a row with no progress in betwe
                                    # another open item, a changed tree or new evidence, not just any tool call
 max_blocks_same_gaps = 10          # refusals against the same open items even with progress in between
 max_blocks_per_turn = 12           # refusals in one turn, whatever the reasons
-advance_queue = true               # nothing in hand but tasks waiting: refuse the stop once, naming the next task
+advance_queue = true               # 本轮明确要求推进队列或宿主未发送提问和答复时，提示下一项一次
 
 # --- 路线检查点提示（M3，#257）------------------------------------------------------------------
 # 只提示，从不拦截：同一规范化命令连续失败达到这个次数且中间没有编辑文件，或距上次检查点的时间
@@ -134,9 +134,10 @@ mode = "default"             # "default"（已录制版式）| "trimmed"（必�
 
 # --- memory ------------------------------------------------------------------------------------
 [memory]
+auto = true                  # 自动生成记忆和教训候选
 backend = "auto"             # "auto" | "files" | "openviking" (| "mem0" reserved, experimental)
-recall_in_brief = true
-recall_limit = 3
+recall_in_brief = true        # false：会话简报不发搜索
+recall_limit = 3              # 简报 Recall: 行最多显示几条（0：不显示）
 
 [memory.openviking]
 url = ""                     # empty: use what the `ov` CLI is configured for; http:// or https://
@@ -284,7 +285,10 @@ checks = "30m"               # for the checks marked `further`; never more than 
 for = "task"                 # once, task, today, a duration (2h) or a time (18:30); never past the task
 commands = "one"             # or any: every command of the task
 
-# Write down what ran without a question (`harness auth audit`). Off by default; switching it off again asks the human.
+[planning]
+enabled = true               # 提示按需规划，已有计划的复核仍然生效
+
+# 默认记录放行摘要。减少记录需要本人授权。
 [audit]
 on = true
 days = 30
@@ -678,7 +682,7 @@ command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) 
 
 | 变量 | 含义 |
 |---|---|
-| `HARNESS_HOME` | 工程师主目录（默认 `~/.harness`）。不同的主目录就是不同的工程师。hook 不指定主目录：它们从启动 Agent 工具的环境中继承，所以同一操作系统用户下的第二位工程师要在那里设置它 |
+| `HARNESS_HOME` | 工程师主目录（默认 `~/.harness`）。不同的主目录就是不同的工程师。hook 不指定主目录：它们从启动 Agent 工具的环境中继承，所以同一操作系统用户下的第二位工程师要在那里设置它。那里没有设置时，在临时主目录里工作的会话可以把 stop 闸门指向自己在用的主目录（→ [stop 闸门与会话自己的主目录](#stop-闸门与会话自己的主目录)） |
 | `HARNESS_HOOKS=off` | 让所有 hook 静默（总开关） |
 | `HARNESS_UPDATE=off` | 不[自动升级](updates.zh-CN.md) |
 | `HARNESS_PROJECT` | 把这个目录当作项目，而不是从工作目录发现 |
@@ -691,6 +695,30 @@ command = "osascript -e 'on run argv' -e 'display notification (item 2 of argv) 
 | `HARNESS_SESSION`, `HARNESS_DELEGATED`, `HARNESS_DRIVEN`, `HARNESS_ROLE` | 由 harness 为它启动的进程设置；不需要你来设 |
 
 安装脚本读取 `HARNESS_VERSION`、`HARNESS_INSTALL`、`HARNESS_INSTALL_DIR`、`HARNESS_BIN_DIR`、`HARNESS_REPO`、`HARNESS_RELEASE_URL` 和 `HARNESS_REF`；见 `install.sh --help`。
+
+### stop 闸门与会话自己的主目录
+
+`AGENTS.md` 要求测试或实验使用临时 `HARNESS_HOME`，这样的会话会给每条命令（`harness task …`、`harness prove -- …`、`harness auth …`）导出它。
+stop hook 并不按命令运行：它在 Agent 自己的长驻进程里、在每一轮结束时运行，那里没有 `HARNESS_HOME`，默认读 `~/.harness/engineers/<name>`。
+于是它会对着会话临时主目录里的记录回答「no task in hand」「no run recorded」。
+
+所以在已接入 harness 的检出里，带着非默认 `HARNESS_HOME` 和会话（`HARNESS_SESSION`）运行的命令会写两个小文件：
+
+- `<repo>/.harness/local/gate-home/<session>.json`——指针，按检出和会话各一份，永不提交（`local/` 被忽略）；
+- `<engineer home>/gate-home/<checkout>/<session>.json`——所指主目录里的绑定，由同一条命令写入，写明同一个主目录、机器主目录、
+  项目 id、检出摘要（git 目录摘要，同 `tasks/focus-<checkout>`）、根目录和会话。
+
+之后该检出会话的 stop 闸门（以及这次会话的每个 hook 事件）在整个事件期间都读指针指向的工程师主目录，和带该 `HARNESS_HOME` 的命令一样。
+指针来自可被改写的仓库，是外部输入，只有同时满足以下条件才被采信：
+
+- 指针与所指主目录里的绑定逐字段一致；
+- 所指目录是真实的工程师主目录：`<machine home>/engineers/<name>/engineer.toml`；
+- 主目录及其机器主目录都不是 `~/.harness`、不在它里面、不在检出目录或仓库的 git 目录里——所以不可信仓库里伪造的指针无法把闸门引到人的真实主目录或仓库自己种下的假主目录；
+- 项目 id、检出摘要、根目录和会话都与本检出、本会话相符——别的项目或别的会话的指针会被拒绝。
+
+hook 自己的环境里设了 `HARNESS_HOME`（Agent 工具启动时带着它）时按原样使用它、忽略指针；完全没有指针时按原样读默认主目录。
+stop 闸门给出的阴性回答（以及没有任务在手时 prompt 的那一行）会点名读了哪个主目录、为什么——默认主目录、指针指向的主目录、还是默认主目录外加被忽略的指针及原因——不一致时一眼可见，而不是悄无声息的缺失。
+命令用会话自己的 `HARNESS_HOME` 运行时，不会向默认主目录写任何东西。
 
 ## 状态放在哪里
 
@@ -731,10 +759,13 @@ $HARNESS_HOME/                    the engineer (mode 700; not in any repository)
                                   legacy shared files; read once as a seed by the checkout of the
                                   task their dod-last.json names (or the main checkout), never
                                   trusted by a sibling checkout and never deleted
+  gate-home/<checkout>/<session>.json
+                                  会话 stop 闸门指针的绑定：该会话的命令用的就是这个工程师主目录（mode 600）
 
 <repo>/.harness/
   project.toml                    the project contract                          committed
   local/                          session state, caches, backups                ignored
+    gate-home/<session>.json      指针：本检出的会话读哪个工程师主目录
 ```
 
 代码和文档会提交并推送，所以任何机器都能继续。任务记录和交接永不提交：它们只保存在工程师主目录，`harness task export` / `harness task import` 以可移植任务包把单个任务迁移到另一台机器或另一位工程师。一切可以重新生成的东西留在本地。

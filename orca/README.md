@@ -14,6 +14,16 @@ The Orca plugin runs independently with a local Harness CLI on macOS and Linux. 
 
 The trusted Node worker calls the CLI directly on the Orca host. The plugin stores language and reading preferences. Save drafts before switching workspaces. SSH workspaces keep the board local. **Harness Tools** terminal actions run on the selected host, so select a local workspace for the workbench CLI.
 
+### Task governance
+
+Open **Task governance** to enable local indexing and scan a batch across projects. Filter activity by project, review the original tasks and source revisions, and undo a change together with its dependent records. Compact summaries and knowledge have separate views. Retention previews count protected and expired material without deleting files.
+
+Backlog entries come from past sessions. Check the quoted request and source before choosing **Create task**. Confirmation queues the task in its original project without assigning it to an agent.
+
+This view requires a CLI with `harness govern overview --json`. For older installations choose **Harness Tools → Install workbench CLI** and refresh.
+
+### Install from source
+
 To install from this source revision, run the following at the repository root and review the permission prompt.
 
 ```sh
@@ -65,7 +75,7 @@ Harness Tools runs fixed commands in new terminals without reading their output.
 
 ## Release from the repository root
 
-Run `node --test orca/standalone.test.mjs` to test the staged plugin in a scratch account with only the CLI, including task capture, a checkpoint, restart, Compact and handoff.
+Run `node --test orca/standalone.test.mjs` to test the staged plugin with a scratch account. This covers capture, checkpoint, restart, Compact, handoff, undo, history promotion and retention preview.
 
 Use a single tag matching the Cargo package version, both plugin manifests and `orca/src/version.ts`. Update the installer digest in `orca/src/commands.ts` when install.sh changes. Mirror the skill from rust/data/skill into skills/harness as a regular file. The distribution test checks these invariants. Keep generated experiment binaries out of Git.
 
@@ -87,7 +97,7 @@ printf 'Tag this release commit %s\n' "$release"
 
 Then start the `Release` workflow on main with the reviewed commit's full id (`gh workflow run release.yml --ref main -f commit=<id>`, or Actions → Release → Run workflow). It builds every platform, and only when all are there makes this same child commit, tags it and publishes the release. Without an id it only tries the build. Pushing the tag by hand still works.
 
-When GitHub-hosted runners are stuck in a long queue or have given a macOS build up, or when `main` has changed a workflow file since the reviewed commit (the workflow's own token is then refused when it pushes the tag with `refusing to allow a GitHub App to create or update workflow ... without workflows permission`), build and publish from this Mac and one Linux host instead. `scripts/release-local.sh` runs the same checks as `what is released`, builds the two macOS binaries here (arm64 natively, x86_64 cross-compiled and started under Rosetta), builds the two Linux binaries over ssh on the host you name (in a `/tmp/release-local.*` directory it removes on exit), verifies each, packs the same `harness-<tag>-<target>.tar.gz` files with `.sha256` and `SHA256SUMS`, makes the same release commit, pushes the tag with your own credentials and creates the release with the same previous-version notes check. It needs macOS with the command line tools and Rosetta, a Rust toolchain on `PATH`, `gh` logged in, and a Linux host with ssh and sudo for `musl-tools gcc-aarch64-linux-gnu`. `release.yml` remains the CI path.
+When GitHub-hosted runners are stuck in a long queue or have given a macOS build up, or when `main` has changed a workflow file since the reviewed commit (the workflow's own token is then refused when it pushes the tag with `refusing to allow a GitHub App to create or update workflow ... without workflows permission`), build and publish from this Mac and one Linux host instead. `scripts/release-local.sh` runs the same checks as `what is released`, builds the two macOS binaries here (arm64 natively, x86_64 cross-compiled and started under Rosetta), builds the two Linux binaries over ssh on the host you name (in a `release-local.*` directory under `/tmp`, or under `--linux-dir <dir>` when the host's `/tmp` is scanned for executables or is not writable; it removes only that directory on exit), verifies each, packs the same `harness-<tag>-<target>.tar.gz` files with `.sha256` and `SHA256SUMS`, makes the same release commit, pushes the tag with your own credentials and creates the release with the same previous-version notes check. It needs macOS with the command line tools and Rosetta, a Rust toolchain on `PATH`, `gh` logged in, and a Linux host with ssh and sudo for `musl-tools gcc-aarch64-linux-gnu`; that host must have about 4 GB plus 1 GB per cargo job (`RELEASE_LOCAL_JOBS`, default 2) of available memory, because a single rustc of the final crate exceeded 4.3 GB before finishing, and the remote script refuses to start when `MemAvailable` is lower (override: `RELEASE_LOCAL_MIN_MEMORY_MB`); pick a spare host rather than a production one, and on a shared host run the build inside a memory-capped scope (`MemoryMax`) so a shortfall kills only the build. `release.yml` remains the CI path.
 
 ```sh
 sh scripts/release-local.sh <commit> --dry-run    # checks only: tag, targets, products already built

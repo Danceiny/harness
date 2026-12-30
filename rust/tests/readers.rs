@@ -215,13 +215,43 @@ fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
         .contains("harness report --pr"));
 
     let lint = ["report", "lint", "--pr", "body.md"];
-    let body = "Summary\n\n## Before / After\n\n- Metric: median runtime\n- Unit: ms\n- Before: 40\n- After: 25\n- Reproduce: make bench, 100 requests, Linux, 5 runs\n- Evidence: commits abc123 and def456, benchmark output in this PR\n- Limits: warm cache only\n";
-    place.write("body.md", body);
-    assert!(place.ok(&lint).contains("Review comparability"));
-    place.write(
-        "body.md",
-        &body.replace("Before: 40", "Before: unavailable — first sample"),
+    // The template that `harness report --pr` prints, filled in, passes the lint.
+    let filled = section
+        .replace(
+            "| <what was measured> | <unit of both values> | <value, or unavailable with a reason> | <measured value> |",
+            "| median runtime | ms | 40 | 25 |",
+        )
+        .replace(
+            "- Reproduce: <command or procedure, workload, environment and repetitions>",
+            "- Reproduce: make bench, 100 requests, Linux, 5 runs",
+        )
+        .replace(
+            "- Evidence: <revisions and results or durable source>",
+            "- Evidence: commits abc123 and def456, benchmark output in this PR",
+        )
+        .replace(
+            "- Limits: <scope, variability and what was not tested>",
+            "- Limits: warm cache only",
+        );
+    place.write("body.md", &filled);
+    assert!(place.ok(&lint).contains("Review comparability"), "{filled}");
+
+    let notes = "- Reproduce: make bench, 100 requests, Linux, 5 runs\n- Evidence: commits abc123 and def456, benchmark output in this PR\n- Limits: warm cache only\n";
+    let body = format!(
+        "Summary\n\n## Before / After\n\n- Metric: median runtime\n- Unit: ms\n- Before: 40\n- After: 25\n{notes}"
     );
+    let table = format!(
+        "Summary\n\n## Before / After\n\n| Metric | Unit | Before | After |\n| --- | --- | --- | --- |\n| median runtime | ms | 40 | 25 |\n\n{notes}"
+    );
+    let two = format!(
+        "Summary\n\n## Before / After\n\n| Metric | Unit | Before | After |\n| --- | --- | --- | --- |\n| median runtime | ms | 40 | 25 |\n| peak memory | MB | 512 | 300 |\n\n{notes}"
+    );
+    // The table the template prints, and the list it replaces, are both read.
+    for good in [body.as_str(), table.as_str(), two.as_str()] {
+        place.write("body.md", good);
+        assert!(place.ok(&lint).contains("Review comparability"), "{good}");
+    }
+    place.write("body.md", &body.replace("Before: 40", "Before: unavailable — first sample"));
     place.ok(&lint);
     place.write("body.md", &format!("{body}\n{body}"));
     place.ok(&lint);
@@ -259,6 +289,39 @@ fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
         ),
         format!("{body}- After: 30\n"),
         format!("{body}\n## Before / After\n- Metric: memory\n"),
+    ] {
+        place.write("body.md", &invalid);
+        assert!(!place.any(&lint).0, "{invalid}");
+    }
+
+    for invalid in [
+        // A cell left empty.
+        table.replace("| median runtime | ms | 40 | 25 |", "| median runtime |  | 40 | 25 |"),
+        // A column left out, and a column too many.
+        table.replace("| Metric | Unit | Before | After |", "| Metric | Unit | Before | After | Notes |"),
+        table.replace("| Metric | Unit | Before | After |", "| Metric | Before | After |"),
+        // A row that does not fill its columns.
+        table.replace("| median runtime | ms | 40 | 25 |", "| median runtime | ms | 40 |"),
+        // No separator row under the header.
+        table.replace("| --- | --- | --- | --- |\n", ""),
+        // A note left out.
+        table.replace("- Limits: warm cache only\n", ""),
+        // Evidence only the machine that made it can open.
+        table.replace(
+            "commits abc123 and def456, benchmark output in this PR",
+            "E-123, E-456",
+        ),
+        // No baseline, and no reason.
+        table.replace("| median runtime | ms | 40 | 25 |", "| median runtime | ms | unavailable | 25 |"),
+        // No number to compare.
+        table.replace("| median runtime | ms | 40 | 25 |", "| median runtime | ms | 40 | faster |"),
+        // A gain claimed where there is no baseline.
+        format!(
+            "25% faster overall.\n\n{}",
+            table.replace("| median runtime | ms | 40 | 25 |", "| median runtime | ms | unavailable — first sample | 25 |")
+        ),
+        // The table and the list in one section.
+        table.replace("- Reproduce:", "- Metric: median runtime\n- Reproduce:"),
     ] {
         place.write("body.md", &invalid);
         assert!(!place.any(&lint).0, "{invalid}");

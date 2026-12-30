@@ -11,6 +11,8 @@ import shutil
 import subprocess
 import time
 
+from failure import ArtifactError, ImportFailure
+
 clock = time.monotonic
 
 
@@ -25,9 +27,11 @@ def parallel(n, fn):
 
 def digest(path):
     h = hashlib.sha256()
+    if not path.exists():
+        raise ArtifactError('artifact missing')
     files = sorted(p for p in path.rglob('*') if p.is_file())
     if not files:
-        raise ValueError('empty build')
+        raise ArtifactError('empty build')
     for p in files:
         h.update(str(p.relative_to(path)).encode() + b'\0')
         h.update(hashlib.sha256(p.read_bytes()).digest())
@@ -35,7 +39,13 @@ def digest(path):
 
 
 def install(path):
-    run('npm', 'ci', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', cwd=path)
+    from prepare import INSTALL
+    try:
+        run(*INSTALL, cwd=path)
+    except subprocess.TimeoutExpired as exc:
+        raise ImportFailure(f'npm ci timed out: {exc}') from exc
+    except subprocess.CalledProcessError as exc:
+        raise ImportFailure(f'npm ci failed: {exc}') from exc
 
 
 def git(path, *args):
@@ -71,22 +81,38 @@ def batch(root, base, n, backend, expected):
     def lf(*args):
         return run('layerfs', *args)
 
+    def prepare_call(step, fn):
+        try:
+            return fn()
+        except subprocess.TimeoutExpired as exc:
+            raise ImportFailure(f'{step} timed out: {exc}') from exc
+        except (subprocess.CalledProcessError, RuntimeError) as exc:
+            raise ImportFailure(f'{step} failed: {exc}') from exc
+
     def produce():
         seed = root/'seed'
-        git(root, 'clone', '-q', '--recurse-submodules', '--no-local', base, seed)
-        if backend == 'layer':
-            install(seed/'frontend')
-        lf('home', 'init')
-        lf('store', 'create', 's')
-        lf('project', 'init', 's/h', seed)
+
+        def clone():
+            git(root, 'clone', '-q', '--recurse-submodules', '--no-local', base, seed)
+            if backend == 'layer':
+                install(seed/'frontend')
+            lf('home', 'init')
+            lf('store', 'create', 's')
+
+        prepare_call('clone', clone)
+        prepare_call('project init', lambda: lf('project', 'init', 's/h', seed))
 
     def mount(i):
         paths[i].mkdir(exist_ok=True)
         name = 'f'+str(i)
-        lf('workspace', 'mount', 's/h', name, '--host', '--path', paths[i], '--name', name)
-        live.add(i)
-        if not os.path.ismount(paths[i]):
-            raise RuntimeError('mount not confirmed')
+
+        def do_mount():
+            lf('workspace', 'mount', 's/h', name, '--host', '--path', paths[i], '--name', name)
+            live.add(i)
+            if not os.path.ismount(paths[i]):
+                raise RuntimeError('mount not confirmed')
+
+        prepare_call('mount', do_mount)
 
     def discard(i):
         lf('workspace', 'unmount', 'host:f'+str(i), '--discard')
@@ -96,15 +122,23 @@ def batch(root, base, n, backend, expected):
         lf('workspace', 'commit', 'host:f'+str(i), '-m', 'checkpoint')
 
     def checkout(i):
-        git(base, 'worktree', 'add', '-q', '--detach', paths[i], 'HEAD')
-        git(paths[i], 'submodule', 'update', '-q', '--init', 'frontend')
-        install(paths[i]/'frontend')
+        def clone_worktree():
+            git(base, 'worktree', 'add', '-q', '--detach', paths[i], 'HEAD')
+            git(paths[i], 'submodule', 'update', '-q', '--init', 'frontend')
+            install(paths[i]/'frontend')
+
+        prepare_call('git-worktree', clone_worktree)
 
     def build(i):
         folder = paths[i]/'frontend'
         (folder/'node_modules/.probe').write_text(str(i))
         t = clock()
-        run('npm', 'run', 'build', cwd=folder)
+        try:
+            run('npm', 'run', 'build', cwd=folder)
+        except subprocess.TimeoutExpired as exc:
+            raise ArtifactError(f'build timed out: {exc}') from exc
+        except subprocess.CalledProcessError as exc:
+            raise ArtifactError(f'build failed: {exc}') from exc
         return clock()-t
 
     try:
@@ -112,14 +146,14 @@ def batch(root, base, n, backend, expected):
             from prepare import ensure
             from recovery import recover
             if backend == 'layer':
-                parallel(n, lambda _: ensure(root, root/'export', produce))
+                prepare_call('prepare', lambda: parallel(n, lambda _: ensure(root, root/'export', produce)))
             else:
                 produce()
             for i in range(n):
-                lf('branch', 'fork', 's/h', 'f'+str(i))
+                prepare_call('branch', lambda: lf('branch', 'fork', 's/h', 'f'+str(i)))
                 mount(i)
             if backend == 'source':
-                parallel(n, lambda i: install(paths[i]/'frontend'))
+                prepare_call('install', lambda: parallel(n, lambda i: install(paths[i]/'frontend')))
         else:
             parallel(n, checkout)
         ready = clock()
@@ -128,10 +162,11 @@ def batch(root, base, n, backend, expected):
         end = clock()
         cost = cpu()-initial
         for i, path in enumerate(paths):
-            if (path/'frontend/node_modules/.probe').read_text() != str(i):
-                raise RuntimeError('dependency writes leaked')
+            probe = path/'frontend/node_modules/.probe'
+            if not probe.is_file() or probe.read_text() != str(i):
+                raise ArtifactError('dependency writes leaked')
             if digest(path/'frontend/dist') != expected:
-                raise RuntimeError('output mismatch')
+                raise ArtifactError('output mismatch')
         result = dict(backend=backend, workers=n, prep_s=ready-start,
                       build_s=end-ready, worker_s=times, child_cpu_s=cost,
                       builds_min=n*60/(end-start), equivalent=True)
@@ -139,8 +174,11 @@ def batch(root, base, n, backend, expected):
         (root/(backend+'.json')).write_text(json.dumps(result))
         if layer:
             if (root/'seed/frontend/node_modules/.probe').exists():
-                raise RuntimeError('seed changed')
-            result['recovery'] = recover(paths, commit, discard, mount)
+                raise ArtifactError('seed changed')
+            try:
+                result['recovery'] = recover(paths, commit, discard, mount)
+            except Exception as exc:
+                raise ArtifactError(f'recovery failed: {exc}') from exc
             (root/(backend+'.json')).write_text(json.dumps(result))
     finally:
         for i in sorted(live):

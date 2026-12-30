@@ -3,14 +3,14 @@
 **结论。** 离线、只用标准库 Python 的实验（`experiments/org-x1/`），在临时 `HARNESS_HOME` 里用真实
 `harness` 二进制构造一个合成组织（`starling-press`），把**已批准复用**的验收契约、规则、检查和回归案例打成
 一个带版本与来源的 Org Pack 包，导入一个空白工作区并用真实二进制重放 12 个回归案例——全部按预期退出码通过，
-每个案例都有接收方自己新记的证据 id（真实二进制 `harness prove` 记录的）。默认排除原始日志、客户数据、凭据、授权记录与旧通过结论，**每一份被排除的
-文件都在清单里带类别和理由**。重复导入是幂等的 no-op（状态摘要不变）；篡改（改内容、改清单、改声明摘要、删条目）
+每个案例都有接收方自己新记的证据 id（真实二进制 `harness prove` 记录的）。默认排除原始日志、客户数据、凭据、授权记录与旧通过结论，**清单为每个排除项
+列出类别和理由**。重复导入是幂等的 no-op（状态摘要不变）；篡改（改内容、改清单、改声明摘要、删条目）
 与版本冲突（同版本不同摘要、降级）一律拒绝且不改变已安装树；新版本可原地升级并重放 13 个案例；载荷里有敏感内容
 （手机号、密钥等）时导出直接拒绝，只报类型和位置、不回显原值。
 
 | 指标（记录运行，`results/report.json`） | 值 |
 |---|---|
-| 导出纳入 / 排除 | **4** / **54**（其中 raw-logs 12、credentials 2、customer-data 2、authorizations 5、old-pass-verdicts 11、runtime 16、not-approved 1、approval-record 1、outside-assets 4）。个人提问档案按目录整体排除，清单不列内部文件名。 |
+| 导出纳入 / 排除 | **4** / **55**（其中 raw-logs 12、credentials 2、customer-data 2、authorizations 5、old-pass-verdicts 11、runtime 17、not-approved 1、approval-record 1、outside-assets 4）。个人提问档案和会话绑定各按目录整体排除，清单不列内部文件名。 |
 | 包标识 | `starling-release-second-review` 版本 `1.0.0`，来源组织 `starling-press`，digest `80a14ee2…` |
 | 导入空白工作区 | `imported`，12/12 回归案例通过（`harness prove`，各自新证据 id，`proved=true`） |
 | 二次导入 | `noop`，状态摘要一致（`90295e75…`） |
@@ -55,7 +55,7 @@
 | `credentials` | `credentials/prod-credentials.json`、`credentials/api-token.txt` | 凭据、密钥和 token 绝不离开来源组织 |
 | `authorizations` | `authorizations/grants.json`、`engineers/mira/auth.json`、`policy.toml`、`worker.json` | 授权/审批记录是来源组织的权限事实，接收组织自己决定自己的授权 |
 | `old-pass-verdicts` | `results/old-verdict.json`、`verdicts/release-1.5.0-pass.json`、`projects/**/dod-last.json`、`contracts/*.json`、`tasks/**` | 旧通过结论不是给接收方的证明；接收方自己重放回归案例 |
-| `runtime` | 锁文件、`machine.toml`（以及导出前被剪除的 `pressure.json`/`reclaim.lock`，见下） | 机器运行时状态，不导出 |
+| `runtime` | 会话绑定目录 `engineers/mira/gate-home/`、锁文件、`machine.toml`（以及导出前被剪除的 `pressure.json`/`reclaim.lock`，见下） | 机器运行时状态，不导出 |
 | `not-approved` | `org-pack/rules/release-brevity-draft.md` | 未在批准记录里标记为可复用；默认不导出 |
 | `approval-record` | `org-pack/approval.json` | 批准记录是生成清单的输入，不是导出条目 |
 | `outside-assets` | `docs/private-notes.md`、`engineers/mira/lessons.jsonl` 等 | 不是 org-pack 验收资产（文档、运行时存储），不导出 |
@@ -94,7 +94,7 @@ cargo test --manifest-path rust/Cargo.toml --test org_x1
 `replay.sh` 末行可断言：
 
 ```text
-orgx1-replay-ok tests=39/39 exported=4 excluded=54 imported_ok=true idempotent=true tamper_refused=true
+orgx1-replay-ok tests=40/40 exported=4 excluded=55 imported_ok=true idempotent=true tamper_refused=true
 ```
 
 单步命令（离线）：
@@ -115,7 +115,7 @@ python3 experiments/org-x1/pack.py state --workspace <空白工作区>
 | `fixture_org.py` | 无二进制也能用的合成 org home 与 pack 源素材 |
 | `fixtures/pack/` | 已批准复用的 4 个资产 + 1 个未批准草稿 |
 | `fixtures/org/` | 默认排除的非资产样例：客户、凭据、授权、旧通过结论、原始日志、私有文档 |
-| `tests/test_org_x1.py` | 39 个自动测试 |
+| `tests/test_org_x1.py` | 40 个自动测试 |
 | `replay.sh` | 一条复跑命令，末行可断言；`ORGX1_OUT=<dir>` 时与已提交的 `results/` 比对 |
 | `results/report.json`、`report.md` | 记录运行（已脱敏：无机器路径、无随机 id） |
 | `../../rust/tests/org_x1.rs` | 接入 `make verify` 的 Rust 集成测试（记录运行断言 + 复跑 Python 套件 + 复跑 `replay.sh`） |

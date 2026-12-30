@@ -409,11 +409,7 @@ pub fn run_lsof(table: &[ProcRow]) -> Option<LsofSnapshot> {
                 continue;
             };
             // A named FIFO shows its path for both ends, like a pipe inode: pair by that name.
-            let key = if kind == "FIFO" {
-                target.clone()
-            } else {
-                target.clone()
-            };
+            let key = target.clone();
             snap.holders
                 .entry((kind.to_string(), key.clone()))
                 .or_default()

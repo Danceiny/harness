@@ -97,6 +97,11 @@ harness）、消息原文、命令、日志和绝对路径。常见敏感值（�
 RSI-008 的冻结检查依然会否决缺失待审批编号、契约弱化、任务阻塞原因或所需条件、目标、未完成项或下一步的简报。
 即使简报给出了查询方式，只要遗漏编号就仍然无法通过。
 
+当 `PATH` 上的 `harness` 比会话所在的 checkout 旧时，简报会多出一行：两个版本号，以及该 checkout 的
+`CHANGELOG.md` 说此后合入了哪些内容（标题），也就是它运行的二进制可能还没有的行为。这项比较离线读取
+`rust/Cargo.toml` 和 `PATH` 上的二进制；没有 harness checkout、`PATH` 上没有 `harness`、两者版本相同或
+`PATH` 上的更新时都不出声。`harness doctor` 写明 `PATH` 上的二进制、它的版本，以及它来自发布 tag 还是某次构建。
+
 ## 项目
 
 仓库通过 `harness init` 加入，它会写入 `.harness/project.toml`——项目契约：

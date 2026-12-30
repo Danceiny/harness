@@ -115,6 +115,13 @@ when a compact list takes less space than a warning. Otherwise, on overflow, it 
 the first ID, reports how many more are pending and directs the
 reader to `harness auth list`. Check those requests before acting. Reading a brief grants no permission.
 
+When the `harness` on `PATH` is older than the checkout the session works in, the brief adds one line naming
+both versions and the headlines of what the checkout's `CHANGELOG.md` says was merged since: the behaviour
+the binary it runs may not have. The check reads `rust/Cargo.toml` and the binary on `PATH` offline and
+says nothing when there is no harness checkout, no `harness` on `PATH`, or the versions are equal or the
+one on `PATH` is newer. `harness doctor` names the binary on `PATH`, its version and whether it came from
+a release tag or a build of a checkout.
+
 The frozen RSI-008 check still vetoes a brief missing any pending ID, contract weakening, blocked task's
 reason or need, goal, open item or next step. A pointer to omitted IDs still fails that check.
 

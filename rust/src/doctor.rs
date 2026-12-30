@@ -183,8 +183,31 @@ pub fn run(project: Option<&Project>) -> Report {
         format!("git {}", if git_found { "found" } else { "missing" }),
         if git_found { "" } else { "install git" },
     );
-    match which("harness") {
-        Some(found) => report.add(OK, format!("`harness` on PATH: {}", found.display()), ""),
+    // The `harness` a session's shells would run: where it is, its version, and what its receipt
+    // says it was built from. This is the one that matters -- every shell command runs what PATH
+    // finds, and a hook runs this binary only if the agent tool's settings name it.
+    let on_path = crate::update::harness_on_path();
+    match on_path.as_ref() {
+        Some(found) => {
+            let version = found
+                .version
+                .as_deref()
+                .map(|version| format!(" — {version}"))
+                .unwrap_or_default();
+            let source = if found.source.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", found.source)
+            };
+            report.add(
+                OK,
+                format!(
+                    "`harness` on PATH: {}{version}{source}",
+                    found.path.display()
+                ),
+                "",
+            );
+        }
         None => report.add(
             WARN,
             "`harness` is not on PATH",
@@ -192,32 +215,25 @@ pub fn run(project: Option<&Project>) -> Report {
         ),
     }
 
-    // Which binary this is: the version it was built at, and where it sits. A session runs this one,
-    // so the doctor says it here too -- the path tells an installed release from a checkout's build.
-    let here = std::env::current_exe().ok().map(|path| util::realpath(&path));
-    report.add(
-        OK,
-        format!(
-            "this binary: harness {}{}",
-            crate::VERSION,
-            here.as_ref()
-                .map(|path| format!(" at {}", path.display()))
-                .unwrap_or_default()
-        ),
-        "",
-    );
-    // And whether it is behind the checkout it is run in. A binary that is behind says so in the
-    // session brief too; here it is where a human looks.
-    if let Some((mine, theirs)) = project
-        .and_then(|project| crate::update::behind_checkout(Some(crate::VERSION), &project.root))
-    {
-        report.add(
-            WARN,
-            format!(
-                "this binary ({mine}) is older than this checkout ({theirs}): it may lack behaviour merged since"
-            ),
-            "build this checkout's binary and install it, or run the build in rust/target",
-        );
+    // Whether the `harness` on PATH is older than the checkout this doctor runs in. The session
+    // brief says so too; here it is where a human looks, with the source it came from.
+    if let Some(project) = project {
+        let installed = on_path.as_ref().and_then(|found| found.version.as_deref());
+        if let Some((mine, theirs)) = crate::update::behind_checkout(installed, &project.root) {
+            let source = on_path
+                .as_ref()
+                .map(|found| found.source.as_str())
+                .filter(|source| !source.is_empty())
+                .map(|source| format!(" (from {source})"))
+                .unwrap_or_default();
+            report.add(
+                WARN,
+                format!(
+                    "`harness` on PATH is {mine}{source}, this checkout is {theirs}: it may lack behaviour merged since"
+                ),
+                "run `sh install.sh --in-place` from this checkout, or rebuild and reinstall the release",
+            );
+        }
     }
 
     if let Some((well, text, fix)) = crate::update::health() {
@@ -1642,5 +1658,86 @@ mod tests {
         );
         let report = run(None);
         assert_broken_cli_is_not_usable(&report);
+    }
+
+    /// A `harness` on PATH that reports `version`, and a checkout at `checkout`.
+    fn path_harness(home: &mut Home, version: &str) -> std::path::PathBuf {
+        let bin = home.dir.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let script = bin.join("harness");
+        fs::write(
+            &script,
+            format!("#!/bin/sh\ncase \"$1\" in version) echo 'harness {version}' ;; esac\n"),
+        )
+        .unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        home.set_more("PATH", &bin.to_string_lossy());
+        script
+    }
+
+    fn checkout_at(home: &Home, version: &str) -> Project {
+        let root = home.dir.path().join("repo");
+        crate::testutil::repository(&root);
+        fs::create_dir_all(root.join("rust")).unwrap();
+        fs::write(
+            root.join("rust").join("Cargo.toml"),
+            format!("[package]\nname = \"harness\"\nversion = \"{version}\"\n"),
+        )
+        .unwrap();
+        Project::new(&root)
+    }
+
+    #[test]
+    fn an_older_harness_on_path_is_named_in_doctor_with_its_source() {
+        let mut home = Home::new("doctor-stale-");
+        machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
+        let bin = home.dir.path().join("bin");
+        let script = path_harness(&mut home, "0.2.18");
+        let project = checkout_at(&home, "0.2.19");
+        let report = run(Some(&project));
+        let text = lines(&report).join("\n");
+        assert!(
+            text.contains(&format!("`harness` on PATH: {}", script.display()))
+                && text.contains("0.2.18"),
+            "doctor names the PATH binary and its version: {text}"
+        );
+        assert!(
+            text.contains("`harness` on PATH is 0.2.18, this checkout is 0.2.19"),
+            "{text}"
+        );
+
+        // A receipt beside it says where it came from, and its version is taken from the receipt.
+        fs::write(
+            bin.parent().unwrap().join(".install"),
+            format!("version=0.2.17\nsource=release\nbin={}", bin.display()),
+        )
+        .unwrap();
+        let report = run(Some(&project));
+        let text = lines(&report).join("\n");
+        assert!(
+            text.contains(
+                "`harness` on PATH is 0.2.17 (from release tag), this checkout is 0.2.19"
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_harness_on_path_at_or_ahead_of_the_checkout_is_not_a_warning() {
+        let mut home = Home::new("doctor-current-");
+        machine::create(machine::DEFAULT_NAME, &Identity::default(), false).unwrap();
+        path_harness(&mut home, crate::VERSION);
+        let project = checkout_at(&home, crate::VERSION);
+        let report = run(Some(&project));
+        assert!(
+            !lines(&report)
+                .iter()
+                .any(|line| line.contains("this checkout is")),
+            "{:?}",
+            lines(&report)
+        );
     }
 }

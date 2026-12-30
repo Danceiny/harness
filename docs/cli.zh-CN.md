@@ -39,7 +39,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness project current` | 当前项目，或说明未选择（`--json`） |
 | `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`；找到的测试级别写成注释草稿，缺失的列出来；并在项目注册表里登记它。`--accept`（*人的*）按现状接受被放松的项目契约 |
 | `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入。在仓库之外，user 作用域工具照常接入，仅 project 作用域的工具（`dsh`）被跳过并说明原因；没有项目时显式 `--scope project|local` 仍然报错 |
-| `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。项目固定 `[packs]` 时，报告固定版本的副本是否已同步、manifest 是否有效（以及声明的 domain / stack id 能否解析）。失败时退出 1 |
+| `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。写明 `PATH` 上的 `harness`、它的版本以及其安装凭据说它来自发布 tag 还是某次构建；当该二进制比当前 checkout 的 `rust/Cargo.toml` 旧时发出警告。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。项目固定 `[packs]` 时，报告固定版本的副本是否已同步、manifest 是否有效（以及声明的 domain / stack id 能否解析）。失败时退出 1 |
 | `harness whoami` | 这位工程师是谁 |
 | `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它，并为每个交付物与每次执行说明其证明是在本机、在本机读不到的某个证据库里，还是哪里都没有；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
 | `harness version` | 版本 |
@@ -59,7 +59,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness brief` | 当前状况：任务、时钟、未完成项、等待人的事项。`--mode trimmed` 选择裁剪版式（→ [会话简报](concepts.zh-CN.md#会话简报)） |
+| `harness brief` | 当前状况：任务、时钟、未完成项、等待人的事项。`--mode trimmed` 选择裁剪版式。当 `PATH` 上的 `harness` 比它所在的 checkout 旧时，写出两个版本号（→ [会话简报](concepts.zh-CN.md#会话简报)） |
 | `harness board` | 所有打开的任务及其理由：先是正在发生的损害，再是人说过的顺序，然后按 severity 和优先级；`--team` 加上本机所有工程师，只读；`--json` 输出[供其他程序读取的快照](#供其他程序读取的-json) |
 | `harness summary export` | 预览（默认，不写任何文件）或导出本工程师的只读团队进展汇总（`harness.team.summary/v1`）供其他机器读取：未完成事项、截止时间、阻塞、待决定事项和证据编号（`--out FILE`、`--json`；`--dry-run` 即使给了 `--out` 也只预览）→ [跨机器的团队进展汇总](concepts.zh-CN.md#跨机器的团队进展汇总) |
 | `harness summary merge` | 把多台机器的汇总文件合并成一份文件，按延期风险和待决策排序，标出每份的来源 `generated_at`，较早于 `--stale-after`（默认 `24h`）的来源标为不是最新（`--out FILE`、`--json`）→ [跨机器的团队进展汇总](concepts.zh-CN.md#跨机器的团队进展汇总) |

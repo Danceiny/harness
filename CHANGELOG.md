@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A session is told when the `harness` on its `PATH` is older than the checkout it works in (Refs [#456](https://github.com/Danceiny/harness/issues/456)).** <!-- cli feature stale-binary-notice -->
+  The session brief adds one line: both versions, and the headlines of what the checkout's `CHANGELOG.md` says was merged since, so a session does not report an old binary's behaviour as current. The comparison is offline (`rust/Cargo.toml` against `harness version`), silent when there is no harness checkout, no harness on `PATH`, or the versions are equal or `PATH`'s is newer. `harness doctor` names the binary on `PATH`, its version and whether it came from a release tag or a build.
 - **Share scoped project relations with selected peers and route work to a designated receiver.** <!-- cli feature project-relations -->
   Checkpoints pick up leads. Two sources can share one repair and track their waiting steps separately.
 

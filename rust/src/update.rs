@@ -917,14 +917,15 @@ pub fn health() -> Option<(bool, String, String)> {
     ))
 }
 
-// --- the checkout ahead of the binary that is speaking ---------------------------------------------------
+// --- the checkout ahead of the harness on PATH ----------------------------------------------------------
 
-/// The version the checkout at `root` says its harness has, or nothing when there is no harness checkout there.
+/// The version the checkout at `root` says its harness has, or nothing when there is no harness
+/// checkout there.
 ///
-/// The manifest is the checkout's own word about itself: `rust/Cargo.toml` names the package `harness`
-/// and the version it is at. A checkout that says nothing -- no manifest, another project's manifest, one
-/// that does not parse -- is compared with nothing: a version read out of the wrong file would name a
-/// difference that is not there.
+/// The manifest is the checkout's own word about itself: `rust/Cargo.toml` names the package
+/// `harness` and the version it is at. A checkout that says nothing -- no manifest, another
+/// project's manifest, one that does not parse -- is compared with nothing: a version read out of
+/// the wrong file would name a difference that is not there.
 pub fn checkout_version(root: &Path) -> Option<String> {
     let manifest = root.join("rust").join("Cargo.toml");
     let text = fs::read_to_string(&manifest).ok()?;
@@ -937,15 +938,119 @@ pub fn checkout_version(root: &Path) -> Option<String> {
     (!version.is_empty()).then_some(version)
 }
 
-/// The two versions, when the harness that is speaking is older than the checkout it is in.
+/// The `harness` a shell would run from `PATH`: where it is, the version it has, and how its
+/// installation says it was built.
+pub struct OnPath {
+    pub path: PathBuf,
+    /// The stable version, as `harness version` reports it; `None` when it cannot be told.
+    pub version: Option<String>,
+    /// `release tag`, `source build` or `checkout build`, from the receipt beside it; empty when
+    /// there is no receipt or it names none of these.
+    pub source: String,
+}
+
+/// The `harness` on `PATH`, offline.
 ///
-/// `installed` is the version of the binary that is speaking, when it is known; `root` is the checkout
-/// the session works in. Nothing is said when the installed version is not known, when the checkout says
-/// nothing, or when the two versions are the same or the binary is the newer one: a session that hears
-/// nothing has nothing to act on, and a difference that is not there is worse than no difference.
+/// The version is known without the network: this very binary answers for itself; an installation
+/// receipt beside the binary has the version `install.sh` recorded; any other binary is asked
+/// `harness version` with the hourly update check shut off. Nothing on `PATH`, or a binary that
+/// does not answer with a stable version, gives no version -- and nothing is compared.
+pub fn harness_on_path() -> Option<OnPath> {
+    let path = crate::route::which("harness")?;
+    let resolved = util::realpath(&path);
+    let receipt = receipt_of(&resolved);
+    let source = receipt
+        .as_deref()
+        .and_then(recorded_source)
+        .unwrap_or_default();
+    let version = if is_self(&resolved) {
+        Some(crate::VERSION.to_string())
+    } else if let Some(version) = receipt.as_deref().and_then(recorded_version) {
+        Some(version)
+    } else {
+        reported_by(&resolved)
+    };
+    Some(OnPath {
+        path,
+        version,
+        source,
+    })
+}
+
+/// Whether `resolved` is the binary that is running now.
+fn is_self(resolved: &Path) -> bool {
+    std::env::current_exe()
+        .ok()
+        .map(|exe| util::realpath(&exe))
+        .as_deref()
+        == Some(resolved)
+}
+
+/// The installation receipt beside `resolved`: `<dir>/bin/harness` or
+/// `<dir>/target/release/harness` has `<dir>/.install`.
+fn receipt_of(resolved: &Path) -> Option<String> {
+    let parent = resolved.parent()?;
+    let dir = if parent.file_name()? == "bin" {
+        parent.parent()?
+    } else if parent.file_name()? == "release" && parent.parent()?.file_name()? == "target" {
+        parent.parent()?.parent()?
+    } else {
+        return None;
+    };
+    if resolved != dir.join("bin/harness") && resolved != dir.join("target/release/harness") {
+        return None;
+    }
+    fs::read_to_string(dir.join(".install")).ok()
+}
+
+/// `version=0.2.18` in a receipt, as a stable version.
+fn recorded_version(receipt: &str) -> Option<String> {
+    let version = receipt
+        .lines()
+        .find_map(|line| line.strip_prefix("version="))?;
+    Some(show(stable(version.trim())?))
+}
+
+/// `source=release|source|in-place` in a receipt, in words; anything else says nothing.
+fn recorded_source(receipt: &str) -> Option<String> {
+    let source = receipt
+        .lines()
+        .find_map(|line| line.strip_prefix("source="))?
+        .trim();
+    Some(match source {
+        "release" => "release tag",
+        "source" => "source build",
+        "in-place" => "checkout build",
+        _ => return None,
+    }
+    .to_string())
+}
+
+/// What the binary at `path` prints for `harness version`, without network.
+fn reported_by(path: &Path) -> Option<String> {
+    let (code, out, _) = util::capture(
+        &[path.to_string_lossy().into_owned(), "version".to_string()],
+        Path::new("/"),
+        util::patience(Duration::from_secs(2)),
+        &[(INSIDE.to_string(), "1".to_string())],
+    );
+    if code != 0 {
+        return None;
+    }
+    let text = out.trim().strip_prefix("harness ")?;
+    Some(show(stable(text)?))
+}
+
+/// The two versions, when the harness on `PATH` is older than the checkout it is in.
 ///
-/// A version that is not three plain numbers -- a prerelease, a text with words in it -- is not compared:
-/// the order of two of those is a matter of opinion, and this answers with facts.
+/// `installed` is the version of the harness on `PATH`, when it is known; `root` is the checkout
+/// the session works in. Nothing is said when the installed version is not known, when the
+/// checkout says nothing, or when the two versions are the same or the binary on `PATH` is the
+/// newer one: a session that hears nothing has nothing to act on, and a difference that is not
+/// there is worse than no difference.
+///
+/// A version that is not three plain numbers -- a prerelease, a text with words in it -- is not
+/// compared: the order of two of those is a matter of opinion, and this answers with facts.
 pub fn behind_checkout(installed: Option<&str>, root: &Path) -> Option<(String, String)> {
     let installed = installed?.trim();
     let checkout = checkout_version(root)?;
@@ -953,9 +1058,37 @@ pub fn behind_checkout(installed: Option<&str>, root: &Path) -> Option<(String, 
     (mine < theirs).then(|| (installed.to_string(), checkout))
 }
 
+/// Headlines from the checkout's own `CHANGELOG.md` for what was merged after `installed` and up
+/// to `checkout`, plus what stands under `[Unreleased]`: what an older binary may not have yet.
+/// Empty when the file is missing or names no entry in that range.
+pub fn missing_changes(root: &Path, installed: &str, checkout: &str) -> Vec<String> {
+    let (Some(from), Some(to)) = (stable(installed), stable(checkout)) else {
+        return Vec::new();
+    };
+    let Ok(text) = fs::read_to_string(root.join("CHANGELOG.md")) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for section in text.split("\n## [").skip(1) {
+        let Some((name, rest)) = section.split_once(']') else {
+            continue;
+        };
+        let name = name.trim();
+        let wanted =
+            name == "Unreleased" || stable(name).is_some_and(|version| version > from && version <= to);
+        if !wanted {
+            continue;
+        }
+        let body = rest.split_once('\n').map_or("", |(_, body)| body);
+        out.extend(entries(body).into_iter().map(|entry| entry.headline));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testutil;
     use crate::util::TempDir;
 
     /// A checkout that says what version its harness is at.
@@ -1015,6 +1148,61 @@ mod tests {
     fn a_version_that_is_not_three_plain_numbers_is_not_compared() {
         let dir = checkout("0.2.19-rc.1");
         assert!(behind_checkout(Some("0.2.18"), dir.path()).is_none());
+    }
+
+    #[test]
+    fn the_checkout_changelog_names_what_was_merged_after_the_binary() {
+        let dir = checkout("0.2.19");
+        fs::write(
+            dir.path().join("CHANGELOG.md"),
+            "# Changelog\n\n## [Unreleased]\n- **Newest fix.** Detail.\n\n## [0.2.19] - 2026-12-29\n- **A thing in 0.2.19.** Detail.\n\n## [0.2.18] - 2026-12-29\n- **Already there.** Detail.\n",
+        )
+        .unwrap();
+        let missing = missing_changes(dir.path(), "0.2.18", "0.2.19");
+        assert_eq!(missing, vec!["Newest fix", "A thing in 0.2.19"], "{missing:?}");
+        // A binary at the checkout's version has nothing missing.
+        assert!(missing_changes(dir.path(), "0.2.19", "0.2.19") == vec!["Newest fix"]);
+        // A directory with no changelog says nothing rather than failing.
+        let bare = TempDir::new("update-bare").expect("scratch directory");
+        assert!(missing_changes(bare.path(), "0.2.18", "0.2.19").is_empty());
+    }
+
+    #[test]
+    fn harness_on_path_reports_the_binary_and_the_version_it_answers() {
+        let dir = TempDir::new("update-on-path").expect("scratch directory");
+        let bin = dir.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        let script = bin.join("harness");
+        fs::write(&script, "#!/bin/sh\ncase \"$1\" in version) echo 'harness 0.2.18' ;; esac\n").unwrap();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let bin_text = bin.to_string_lossy().into_owned();
+        {
+            let _env = testutil::Env::set(&[("PATH", &bin_text)]);
+            let found = harness_on_path().expect("the fake harness on PATH");
+            assert_eq!(found.path, script);
+            assert_eq!(found.version.as_deref(), Some("0.2.18"));
+            assert_eq!(found.source, "");
+
+            // A receipt beside it names the version without starting it and says where it came from.
+            fs::write(
+                dir.path().join(".install"),
+                format!("version=0.2.17\nsource=release\nbin={}", bin.display()),
+            )
+            .unwrap();
+            let found = harness_on_path().expect("the fake harness with a receipt");
+            assert_eq!(found.version.as_deref(), Some("0.2.17"));
+            assert_eq!(found.source, "release tag");
+        }
+
+        // Nothing on PATH: nothing to compare.
+        let empty = dir.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        let empty_text = empty.to_string_lossy().into_owned();
+        let _none = testutil::Env::set(&[("PATH", &empty_text)]);
+        assert!(harness_on_path().is_none());
     }
 
     #[test]

@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **`PATH` 上的 `harness` 比当前 checkout 旧时，会话会得到提示（Refs [#456](https://github.com/Danceiny/harness/issues/456)）。** <!-- cli feature stale-binary-notice -->
+  会话简报多出一行：两个版本号，以及 checkout 的 `CHANGELOG.md` 说此后合入了哪些内容，免得会话把旧二进制的行为当成现在的行为来报告。比较离线进行（`rust/Cargo.toml` 对比 `harness version`）；没有 harness checkout、`PATH` 上没有 harness、版本相同或 `PATH` 上的更新时都不出声。`harness doctor` 写明 `PATH` 上的二进制、它的版本，以及它来自发布 tag 还是某次构建。
 - **项目关系按成员授权同步，由目标项目接单。**
   关系记录保留版本与环境，检查点补充线索。不同来源可共用一项修复，分别等待和验收。
 

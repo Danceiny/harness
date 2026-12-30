@@ -1616,6 +1616,18 @@ fn chat_refusal(raw: &str, text: &str, alone: bool) -> Option<String> {
 fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String>) -> bool {
     let (decisions, alone) = auth::prompt_decisions(raw, text);
     if decisions.is_empty() {
+        // A numbered reply names no list harness can bind it to: it decides nothing, and the human
+        // is told why instead of finding out that nothing moved (#561).
+        if auth::unbound_numbered_answers(text) {
+            notes.push(
+                "A numbered reply names no list harness can bind it to: nothing changed. Numbers count \
+                 only on a list a trusted client showed (each option bound to its request), or send \
+                 `approve <request id>` (or `deny ...`) alone. Otherwise answer with `harness auth \
+                 approve <request id>` in your own terminal."
+                    .to_string(),
+            );
+            return false;
+        }
         // A copied Markdown example is still a quotation. Explain the syntax without
         // ever passing the unquoted content to the decision path.
         if let Some(line) = raw.trim().strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
@@ -1749,10 +1761,16 @@ fn prompt(run: &mut Run) -> Result<()> {
     let mut notes: Vec<String> = Vec::new();
     let mut record: Option<Message> = None;
     if !own && !text.is_empty() {
-        if let Some(project) = &run.project {
+        if let Some(project) = run.project.as_ref().filter(|_| !run.delegated() && !refused) {
+            let prior = load_session(run);
+            if prior.stop.prompted.is_empty() && !run.session.is_empty() {
+                if let Some(advice) = crate::distillation::advice(project) {
+                    notes.push(advice);
+                }
+            }
             crate::distillation::capture(
                 project, &run.agent, &run.session,
-                || session_task(run, &load_session(run)).ok().flatten().map_or_else(String::new, |t| t.id),
+                || session_task(run, &prior).ok().flatten().map_or_else(String::new, |t| t.id),
                 &run.payload, "prompt",
             );
         }
@@ -2511,6 +2529,9 @@ fn post_tool(run: &mut Run) -> Result<()> {
         run.say(&told);
     }
     let tool_use_id = run.text("tool_use_id");
+    // What the retried action did, recorded on the request whose approval it spent. The result
+    // is separate from the approval and the use, and never read as a new approval.
+    quiet("housekeeping", || auth::note_action_result(&tool_use_id, true));
     let outcome = quiet("housekeeping", || auth::confirm_native(&tool_use_id));
     let outcome = outcome.flatten();
     if let Some(outcome) = outcome {
@@ -4383,6 +4404,8 @@ fn route_after_success(run: &Run, cfg: &config::RouteConfig, state: &mut Session
 fn post_tool_failure(run: &mut Run) -> Result<()> {
     let project = adopted(run);
     run.project = Some(project);
+    let tool_use_id = run.text("tool_use_id");
+    quiet("housekeeping", || auth::note_action_result(&tool_use_id, false));
     let tool = run.text("tool_name");
     let error_text = run
         .payload
@@ -5562,6 +5585,62 @@ mod tests {
                 sentence
             );
         }
+    }
+
+    /// #561: a numbered reply that names no list is bound to nothing; nothing changes and the
+    /// human is told why, while plain lines that only mention a number stay ordinary messages.
+    #[test]
+    fn a_numbered_reply_without_a_list_decides_nothing_and_says_why() {
+        let mut world = world();
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t1"}),
+            "codex",
+            &[],
+        );
+        let request = planned_id();
+        let said = world.hook("prompt", json!({"prompt": "1. 允许\n2. 允许"}));
+        assert!(said.stdout.contains("numbered reply names no list"), "{}", said.stdout);
+        assert_eq!(auth::get_request(&request).unwrap()["state"], "pending");
+        // The same numbers inside a longer message, or a list that names a request, are not the refusal.
+        let ordinary = world.hook("prompt", json!({"prompt": "1. 允许\nand check the docs too"}));
+        assert!(!ordinary.stdout.contains("numbered reply names no list"), "{}", ordinary.stdout);
+        assert_eq!(auth::get_request(&request).unwrap()["state"], "pending");
+        // The plain single answer keeps its #404/#446 meaning: alone, it approves.
+        world.hook("prompt", json!({"prompt": format!("approve {} main", request)}));
+        assert_eq!(auth::get_request(&request).unwrap()["state"], "approved");
+    }
+
+    /// #561: the result of the action an approval was spent on is recorded from the tool's
+    /// outcome and shown apart from the approval and its use.
+    #[test]
+    fn the_result_of_a_spent_action_is_recorded_from_the_tool_outcome() {
+        let mut world = world();
+        world.hook_as(
+            "pre-tool",
+            json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"}, "tool_use_id": "t9"}),
+            "codex",
+            &[],
+        );
+        let request = planned_id();
+        let prompt = world.hook("prompt", json!({"prompt": format!("approve {} main", request)}));
+        assert!(prompt.stdout.contains("approved") || prompt.stdout.contains("expired"), "{}", prompt.stdout);
+        assert_eq!(auth::get_request(&request).unwrap()["state"], "approved");
+        // The retried call is the same tool call that asked; it consumes the approval.
+        let event = json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"},
+            "tool_use_id": "t9", "tool_response": {"stdout": "ok"}});
+        world.hook("pre-tool", event.clone());
+        let used = auth::get_request(&request).unwrap();
+        assert_eq!(used["state"], "used");
+        assert_eq!(used["used_by_tool"], "t9");
+        let failed = json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"},
+            "tool_use_id": "t9", "error": "exit 1"});
+        world.hook("post-tool-failure", failed);
+        let done = auth::get_request(&request).unwrap();
+        assert_eq!(done["result"]["ok"], json!(false));
+        // A later success of the same id never overwrites it.
+        world.hook("post-tool", event.clone());
+        assert_eq!(auth::get_request(&request).unwrap()["result"]["ok"], json!(false));
     }
 
     // --- the stop gate -----------------------------------------------------------------------------------

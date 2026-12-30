@@ -124,8 +124,10 @@ def main():
         private(vault / "withdrawn.json", [])
         private(vault / "access.json", dict(org="org", project="demo", revision="1",
                 expires_at=expires, grants={key: dict(roles=["upload", "review", "import"])}))
-        addon = ROOT / "docs/question-distillation/claude-structured.json"
-        hooks = json.loads(addon.read_text())["hooks"]
+        post = json.loads((ROOT / "hooks/hooks.json").read_text())["hooks"]["PostToolUse"]
+        assert {"AskUserQuestion", "AskQuestion"} <= set(post[0]["matcher"].split("|"))
+        post[0]["hooks"][0]["command"] = shlex.join([str(BINARY), "hook", "post-tool", "--agent", "claude"])
+        hooks = {"PostToolUse": post}
         env["PATH"] = os.pathsep.join([str(BINARY.parent), env["PATH"]])
         for native, kind in (("UserPromptSubmit", "prompt"), ("Stop", "stop")):
             cmd = shlex.join([str(BINARY), "hook", kind, "--agent", "claude"])

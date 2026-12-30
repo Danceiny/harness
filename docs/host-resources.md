@@ -496,10 +496,10 @@ Use `harness resource archive --restore` to preview reversal, including today, a
 `harness resource archive --restore --apply` to restore before downgrading or using a
 plain-file reader. Allow enough free space for both forms during each conversion.
 
-Opt in with HARNESS_ARCHIVE_TRANSCRIPTS=1 to compress eligible new session snapshots.
+Eligible new session snapshots use verified gzip by default when it saves space. Set HARNESS_ARCHIVE_TRANSCRIPTS=0 for plain snapshots.
 HARNESS_MIGRATE_TRANSCRIPTS=1 separately allows a session-end hook to migrate at most one
 older snapshot, considering up to 8 MiB of candidate content, minimum 1 KiB per file.
-Unset both to stop automatic changes. Use the explicit batch for larger records.
+Leave HARNESS_MIGRATE_TRANSCRIPTS unset to avoid changing existing snapshots. Use the explicit batch for larger records.
 The snapshot must be independent. A hard link to a tool's live file is skipped during
 migration while another name exists. External consumers must follow the kept path or
 read gzip directly. These options do not enable build cleanup.
@@ -592,3 +592,53 @@ lock guards as for test programs apply. A local src/lib.rs output rule and a mat
 library fingerprint must identify both the rlib and rmeta. Keep the newest complete
 generation of each crate, ties, hard links, and pairs matching a top-level library size.
 Keep fingerprints and sources. Rebuilding a previous configuration may recompile the library.
+
+## MCP stdio instances across processes
+
+Every session that opens a stdio MCP server spawns one child per connection. A client that crashes
+or reconnects without stopping the old server leaves the old server behind; under one Codex parent,
+twenty-one `kimi-cu` instances were once found (#637). `harness resource mcp` lists each live
+stdio instance across processes with its RSS and CPU, its parent, its stdio holders, its ownership
+and the evidence for the judgement, and hides sensitive arguments. The scan is explicit: no hook
+runs it (`ps` and `lsof` take far longer than a hook has).
+
+```sh
+harness resource mcp
+harness resource mcp --service kimi-cu
+harness resource mcp --service kimi-cu --json
+harness mcp relay -- kimi-cu mcp -s user
+harness resource mcp --service kimi-cu --apply --grace 10m
+```
+
+**Ownership is evidence, never a name.** A process is `harness`-managed only when a launch receipt (written by `harness mcp relay -- <server>`,
+a transparent `exec` that leaves stdio untouched) or a matching process lease (`harness lease add process <pid>`, including those the hooks register)
+names its pid **with the same start token** the leases use (`tick N` on Linux, `ps lstart` on
+macOS). A record whose start token differs is stale (the pid was reused): it is never matched, and
+`--apply` prunes it without signalling anything. Everything else is `external`, diagnose-only.
+
+**Judgement and what is never killed.**
+
+| State | Meaning | Reclaimed? |
+|---|---|---|
+| `active` | parent alive, or stdio peers still held by a live consumer | no |
+| `idle` | parent alive, stdio peers closed (client dropped the connection) | no, while the parent lives |
+| `shared` | stdio peers held by more than one live process, or a process-group leader with live members after its parent is gone | no |
+| `orphan` | parent gone and no live stdio holder | only `harness`-managed, after the grace period |
+| `unknown` | stdio or a lease could not be checked | no |
+
+A server's own descendants that inherited its descriptors are its family, not consumers. When
+several instances of one service share a parent, the report marks the group redundant and says
+where they came from (the parent's pid and start) and what to do about it: close the extra sessions
+or restart the client, or stop the extra pids; harness never stops active or external instances.
+
+**Reclamation is graced and idempotent.** `--apply` records the first observation of each managed
+orphan under `$HARNESS_HOME/engineers/<name>/mcp-orphans.json`, keyed by `pid:start`; the
+observation time never moves while it stays orphaned. Only after `--grace` (default 10m) does a
+later `--apply` stop it, through the same guarded stop a lease release uses (start token checked
+again just before signalling, never the harness itself or its ancestors). A due process lease is
+released through `harness lease release` instead. The receipt is removed once the process is gone;
+reclaiming again is a no-op. `--apply` reports the state after the action. Raw argv is never printed
+or stored: option values whose name marks a secret (`--api-key`, `--token`, `password=`, ...),
+credential shapes and high-entropy spans from the existing redaction rules are masked. Tests cover
+abnormal exit, live consumers, a shared stdout and PID reuse using harmless stand-in processes and a
+scratch home; nothing touches a real `kimi-cu` or a real agent's MCP processes.

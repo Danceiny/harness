@@ -133,6 +133,19 @@ pub fn remember(
     project_id: &str,
     source: &str,
 ) -> Result<MemoryMeta> {
+    let mut meta = remember_local(text, kind, name, project_id, source)?;
+    meta.mirror = mirror(&meta);
+    Ok(meta)
+}
+
+/// Repetition alone is not permission to send a correction to a remote backend.
+pub(crate) fn remember_local(
+    text: &str,
+    kind: &str,
+    name: &str,
+    project_id: &str,
+    source: &str,
+) -> Result<MemoryMeta> {
     let text = text.trim();
     if text.is_empty() {
         bail!("a memory needs text: the fact, and for feedback the why and when to apply it");
@@ -206,7 +219,6 @@ pub fn remember(
         ],
     );
     meta.path = path.to_string_lossy().into_owned();
-    meta.mirror = mirror(&meta);
     Ok(meta)
 }
 

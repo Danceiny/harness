@@ -1,4 +1,4 @@
-//! `[audit]` end to end with the real binary: nothing is written unless the project asks, and what is written
+//! `[audit]` end to end with the real binary: the default respects an opt-out, and what is written
 //! says why a call was let through without giving its arguments away.
 #![cfg(unix)]
 
@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 
 const BIN: &str = env!("CARGO_BIN_EXE_harness");
 const ON: &str = "[audit]\non = true\n";
+const OFF: &str = "[audit]\non = false\n";
 
 struct World {
     base: PathBuf,
@@ -139,8 +140,8 @@ impl World {
 }
 
 #[test]
-fn without_the_switch_nothing_is_written() {
-    let world = World::new("off", "");
+fn an_explicit_opt_out_writes_nothing() {
+    let world = World::new("off", OFF);
     for line in [
         "rm -rf build",
         "git push --force origin my-topic",
@@ -155,7 +156,7 @@ fn without_the_switch_nothing_is_written() {
 
 #[test]
 fn an_entry_says_why_and_holds_no_argument() {
-    let world = World::new("on", ON);
+    let world = World::new("on", "");
     fs::write(
         world.home().join("policy.toml"),
         "[[rule]]\nid = \"mine\"\nscenario = \"shared-change\"\ndecision = \"allow\"\ncommand = '^docker push localhost'\n",
@@ -215,7 +216,7 @@ fn only_the_human_has_less_written_down() {
     let (code, text) = world.run(&["auth", "audit", "off"]);
     assert!(code == 1 && text.contains("--from M-n"), "{text}");
     // Out of the project's file: not in force until the human says yes.
-    world.project("");
+    world.project(OFF);
     assert!(world.tries("ls"));
     assert_eq!(world.entries().len(), 2);
     world.project(ON);
@@ -244,7 +245,7 @@ fn only_the_human_has_less_written_down() {
         world.home().join("peers/paired.json").display()
     )));
 
-    let other = World::new("switch-on", "");
+    let other = World::new("switch-on", OFF);
     other.ok(&["auth", "audit", "on"]);
     assert!(other.tries("ls"));
     assert_eq!(other.entries().len(), 1);

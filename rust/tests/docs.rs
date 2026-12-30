@@ -2157,3 +2157,194 @@ fn both_editions_of_h2_say_an_evidence_id_cited_elsewhere_is_worth_the_records_r
         );
     }
 }
+
+#[test]
+fn test_report_handoff_is_available_in_the_binary() {
+    let scratch = Scratch::new();
+    for (command, required) in [
+        (
+            "template",
+            &[
+                "**Exit**",
+                "**Release advice**",
+                "**Execution**",
+                "LogID",
+                "Retries",
+                "Snapshot",
+            ][..],
+        ),
+        (
+            "playbook",
+            &[
+                "harness template test-report",
+                "BLOCKED",
+                "screenshot",
+                "HTTP / RPC",
+                "execution record",
+                "A warning never completes handoff",
+                "Stable reproduction is optional",
+            ][..],
+        ),
+    ] {
+        let (code, out, err) = scratch.run(&[command, "test-report"]);
+        assert_eq!(code, 0, "{err}");
+        for field in required {
+            assert!(out.contains(field), "{command} missing {field}");
+        }
+    }
+}
+
+#[test]
+fn structured_report_checks_handoff_separately_from_release() {
+    let scratch = Scratch::new();
+    let (code, draft, err) = scratch.run(&["report", "test", "init"]);
+    assert_eq!(code, 0, "{err}");
+    let path = scratch.dir.join("report.toml");
+    let file = path.to_str().unwrap();
+    std::fs::write(&path, &draft).unwrap();
+    let (code, out, err) = scratch.run(&["report", "test", "check", file]);
+    assert_eq!(code, 2, "{out} {err}");
+    assert!(out.contains("undetermined"));
+    let facts = r#"
+build = "rc1"
+environment = "UAT"
+round = "1"
+changes = "baseline"
+advice = "delay"
+reason = "duplicate refund"
+reviewed = true
+[[cases]]
+id = "C1"
+scope = "Refund"
+required = true
+status = "FAIL"
+scenarios = ["api"]
+expected = "one refund"
+observed = "two refunds"
+steps = "send the callback twice"
+owner = "Payments"
+action = "deduplicate callbacks"
+retest = "one ledger entry after replay"
+review = "after fix"
+request = "POST callback"
+response = "200 OK"
+log = "https://example.org/log/abc"
+"#;
+    std::fs::write(&path, facts).unwrap();
+    for action in ["check", "render"] {
+        let (code, out, err) = scratch.run(&["report", "test", action, file]);
+        assert_eq!(code, 0, "{out} {err}");
+        assert!(out.contains("unmet") && out.contains("delay"));
+        if action == "render" {
+            assert!(out.contains("https://example.org/log/abc"));
+        }
+    }
+    std::fs::write(&path, facts.replace("https://example.org/log/abc", "abc")).unwrap();
+    let (code, out, _) = scratch.run(&["report", "test", "check", file]);
+    assert_eq!(code, 2);
+    assert!(out.contains("C1") && out.contains("log"));
+}
+
+#[test]
+fn report_charts_keep_infra_evidence_on_the_right_case() {
+    let s = Scratch::new();
+    let p = s.dir.join("sample.toml");
+    let file = p.to_str().unwrap();
+    let sample = include_str!("../data/test-report-example.toml");
+    std::fs::write(&p, sample).unwrap();
+    for mode in ["render", "html"] {
+        let (code, body, err) = s.run(&["report", "test", mode, file]);
+        assert_eq!(code, 0, "{body} {err}");
+        for needle in [
+            "R-02",
+            "demo-refund",
+            "demo-callback",
+            "https://example.org/traces/t-42",
+            "BLOCKED",
+            "PASS",
+        ] {
+            assert!(body.contains(needle), "{mode} missing {needle}");
+        }
+        if mode == "html" {
+            assert!(body.contains("<table") && body.contains("<details"));
+        } else {
+            assert!(body.contains("|---") && body.contains('█'));
+        }
+    }
+    std::fs::write(
+        &p,
+        sample.replace("https://example.org/traces/t-42", "https://example.org/"),
+    )
+    .unwrap();
+    let (code, body, _) = s.run(&["report", "test", "check", file]);
+    assert_eq!(code, 2);
+    assert!(body.contains("R-02") && body.contains("trace"));
+    std::fs::write(&p, sample.replace("kind = \"trace\"", "kind = \"gateway\"")).unwrap();
+    let (code, body, _) = s.run(&["report", "test", "check", file]);
+    assert_eq!(code, 2);
+    assert!(body.contains("missing infra trace"));
+    std::fs::write(&p, sample.replace("demo-callback", "<script>BAD</script>")).unwrap();
+    let (_, html, _) = s.run(&["report", "test", "html", file]);
+    assert!(!html.contains("<script>BAD"));
+    assert!(html.contains("&lt;script&gt;BAD"));
+}
+
+#[test]
+fn report_agent_routes_repairs_and_preserves_last_good_output() {
+    let s = Scratch::new();
+    let goal = "退款 RPC 重复回调 资金流水";
+    let run = |args: &[&str]| {
+        let mut command = vec!["report", "test"];
+        command.extend_from_slice(args);
+        s.run(&command)
+    };
+    let parse = |text: &str| serde_json::from_str::<serde_json::Value>(text).unwrap();
+    let (code, guide, err) = run(&["guide", goal]);
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(parse(&guide)["routes"].as_array().unwrap().len(), 3);
+    assert!(parse(&run(&["guide", "write report"]).1)["clarify"].is_string());
+    let (code, draft, err) = run(&["init", goal]);
+    assert_eq!(code, 0, "{err}");
+    let source = s.dir.join("input.toml");
+    let file = source.to_str().unwrap();
+    let target = s.dir.join("review.html");
+    let output = target.to_str().unwrap();
+    std::fs::write(file, &draft).unwrap();
+    let toml: toml::Value = toml::from_str(&draft).unwrap();
+    let case = &toml["cases"][0];
+    for field in ["request", "execution", "before", "after"] {
+        assert_eq!(case[field].as_str(), Some(""));
+    }
+    assert!(case.get("capture").is_none());
+    let (code, result, _) = run(&["validate", file]);
+    assert_eq!(code, 2);
+    assert!(parse(&result)["diagnostics"][0]["repair"].is_string());
+    let demo = include_str!("../data/test-report-example.toml");
+    std::fs::write(file, demo).unwrap();
+    assert_eq!(run(&["deliver", file, output]).0, 2);
+    assert!(!target.exists());
+    let fixture = demo.replace("example.org", "fixture.invalid");
+    std::fs::write(file, &fixture).unwrap();
+    let validated = parse(&run(&["validate", file]).1);
+    assert_eq!(run(&["deliver", file, output, "stale"]).0, 2);
+    assert!(!target.exists());
+    let sha = validated["source_sha256"].as_str().unwrap();
+    let (code, receipt, err) = run(&["deliver", file, output, sha]);
+    assert_eq!(code, 0, "{receipt} {err}");
+    let saved = std::fs::read_to_string(output).unwrap();
+    let receipt = parse(&receipt);
+    assert_eq!(validated["source_sha256"], receipt["source_sha256"]);
+    assert_eq!(
+        receipt["artifact"]["sha256"],
+        harness::util::digest(&saved, 64)
+    );
+    for bad in [draft, "broken = [".to_string()] {
+        std::fs::write(file, bad).unwrap();
+        assert_eq!(run(&["deliver", file, output]).0, 2);
+        assert_eq!(std::fs::read_to_string(output).unwrap(), saved);
+    }
+    std::fs::write(file, fixture).unwrap();
+    std::fs::write(output, "unrelated").unwrap();
+    assert_ne!(run(&["deliver", file, output]).0, 0);
+    assert_eq!(std::fs::read_to_string(output).unwrap(), "unrelated");
+}

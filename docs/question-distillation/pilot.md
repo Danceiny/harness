@@ -1,10 +1,34 @@
-# Single-host pilot for learning from questions
+# Local question memory and the organization pilot
 
 [简体中文](pilot.zh-CN.md) · [Design overview](README.md) · [Acceptance scenarios](rollout.md)
 
+**Local question memory is on by default.** Once an agent is integrated and the project initialized, its next prompt can start a local history. Upgrades use the same default. No organization, data migration, team upload, model account or separate service is required. Existing pauses and restrictions still apply.
+
+## Check what is running
+
+Ask a question such as “What evidence covers the first attempt?” in the integrated tool. Run `harness distill --status` in that checkout. In local mode, look for `enabled`, a changing `questions` count and a drained `pending` count. No original is printed. The optional `harness distill --tick` retries a stalled batch. Check the active client policy and the host hook if nothing arrives.
+
+- The engineer's `harness distill --off` pauses new capture and advice across checkouts and survives reinstall. Resume with `harness distill --on` in your own terminal. `HARNESS_DISTILL=off` suspends a process. Disabling inbox text with a negative `inbox.max_chars` also stops capture.
+- New prompts, final replies and structured answers are separated by actor. Choices and assistant questions never count as original user questions. Bodies over 1 MiB become gaps. `unstable_ids` means the host provided no dependable message identity. Repeated words alone cannot prove a retry.
+- The host seals a local pending file. A short-lived worker checks delivery, reads the receipt back and only then removes the pending copy. Concurrent launches coalesce. A tick processes up to 256 files. Watch `held`, `pending`, `capture_gap`, `gaps` and `conflict`. Retry after fixing storage errors. In organization mode, `pending_other_profiles` counts files this policy must never send.
+- The local memory counts question spans and recurring topics over the most recent 256 sources, up to 16 MiB of sealed files. A time-ordered replay holds later decisions aside. Only a repeated topic supported by separate earlier groups and the holdout can surface a fixed suggestion at the start of a later session. It expires after 30 days of inactivity. No generated command, original text or identifier goes into that suggestion. This measures recurrence, not correctness or superiority over the team.
+- Extraction and replay run in Rust, without a model call. A tip contributes a short piece of context to the normal host conversation. `harness session distill` is a separate historical, model-assisted operation.
+
+### Files and retention
+
+Within the engineer home, `distillation/local/<checkout digest>/` keeps encrypted pending events, records by source root and a replaceable insight summary. The project identity and canonical checkout path select the directory. The private key lives separately in `distillation/keys/`. Protect and back up both together. An account that can read the key can also read its records. A missing key for existing data stops processing instead of generating a replacement.
+
+By default the local archive retains originals until withdrawal. A human can run `harness distill --keep-days 90` to expire local sources 90 days after their last stored revision. **This can erase existing sources immediately.** Cleanup runs on ticks. Zero disables age-based removal. Withdrawal leaves a denial marker to block redelivery. A pause does not erase data. The separate ordinary inbox and the agent's own transcripts have their own retention rules.
+
+Use `harness distill` with one JSON object on standard input. `{"op":"decisions"}` lists IDs. In your own terminal, request `{"op":"snapshot","decision":"ID","cutoff":SECONDS}` with an integer Unix timestamp and use `{"op":"withdraw","root":"ROOT"}` for a source from that snapshot. A local question can create pending memory. Knowledge and organization skills require independent evidence.
+
+## Organization pilot
+
+A private `distillation/client.json` takes precedence over the personal mode, including when the file is unreadable, empty or expired. Profiles never import the personal archive. Scope, capture permissions, current roles and independent reviews still govern delivery and release. The operator provides private storage outside the checkout.
+
 If the only receipt covers retry B, can the assistant spot that request A is still unverified? This pilot works for decisions with an expected set and a verified subset. It preserves verbatim questions and keeps unverified hypotheses in task memory. The only skill it can publish suggests checking the evidence, proceeding or asking a follow-up. It cannot run commands, block delivery or change permissions.
 
-**Disabled by default.** Tests require no live conversations. The pilot runs isolated processes under one trusted operating system account. Operator-controlled files assign roles. Anyone with direct access to those files can also access the originals. A multi-tenant deployment needs a separate service account and independent verification of identity, transport, protection at rest and retention procedures.
+Tests require no live conversations. The pilot runs isolated processes under one trusted operating system account. Operator-controlled files assign roles. Anyone with direct access to those files can also access the originals. A multi-tenant deployment needs a separate service account and independent verification of identity, transport, protection at rest and retention procedures.
 
 ## Reproduce the example
 
@@ -26,7 +50,7 @@ The pilot operator provisions two private directories outside the project with m
 | File | Contents |
 | --- | --- |
 | `distillation/client.json` in the engineer's home | `org`, `project`, `checkout`, `host`, `principal`, `device`, `revision`, `expires_at` and `vault`. The project ID and checkout must match. Use canonical absolute paths for the checkout and vault. |
-| Same client file | `capture` individually permits `prompt`, `answer`, `question`, `selection` and `free_text`. An empty list disables host capture. Set `auto_tick` to wake a delivery worker on enqueue. It defaults to off. |
+| Same client file | `capture` individually permits `prompt`, `answer`, `question`, `selection` and `free_text`. An empty list disables host capture. `auto_tick` and `auto_publish` default to true when omitted. Explicit false is respected. Automatic release requires a separate authorized publisher and an independent pass. |
 | `access.json` in the vault | Matching `org`, `project`, `revision` and an organization `expires_at`. Each key in `grants` is the lowercase hexadecimal SHA-256 digest of the exact approved client file. Values contain `roles` and optional `roots` for access to originals. Omission covers the project. An empty array denies all sources. |
 | Same organization file | `calibration` fixes `min_groups`, `min_gain` and `repeats`. Adoption requires calibration. Serialize configuration changes and withdrawals with vault writes. |
 | `withdrawn.json` in the vault | The operator initializes this once with `[]`. Preserve it independently of `state.json` during recovery. A missing or invalid denial ledger prevents reads and writes. |
@@ -79,7 +103,7 @@ python3 tests/distillation-live.py --quality
 python3 tests/distillation-live.py
 ```
 
-An authorized Claude Code pilot can add the [supplemental hook](claude-structured.json) to the project hook settings for structured answers. Preserve other entries and avoid duplicate subscriptions. The default installation leaves this channel off. The same hook also invokes standard inbox handling. A combined answer alone cannot establish authorship of free text.
+Claude Code receives structured answers by default. Refresh consolidates the [former add-on](claude-structured.json) in the same settings file. Check for duplicates installed manually in other settings layers. A combined answer alone cannot establish authorship of free text.
 
 - Pass a user event key in the optional `through` field of `snapshot`. Only currently authorized material visible at that event is returned. Within a second, ordering uses a sequence from the same source or local observation times. Ambiguous peers stay out of earlier evidence. An inaccessible, withdrawn or future anchor yields null.
 - `knowledge` requires `memory`, `read_evidence` and access to the relevant origins. Supply a `decision` to get the current fact version, digests of observed and missing item IDs, scope and expiry. To match an ID, use the first 40 lowercase hex digits of the SHA-256 digest of its UTF-8 bytes. Short IDs may be guessable. The digests still require evidence access. A question alone, conflicting receipts or expired evidence yield null.

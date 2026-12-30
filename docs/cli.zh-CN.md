@@ -39,7 +39,8 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness project current` | 当前项目，或说明未选择（`--json`） |
 | `harness init` | 采用所在仓库：找到验证命令，写入 `.harness/project.toml`；找到的测试级别写成注释草稿，缺失的列出来；并在项目注册表里登记它。`--accept`（*人的*）按现状接受被放松的项目契约 |
 | `harness integrate` | 把 harness 接入本机 Agent 工具；`--list`、`--dry-run`、`--scope`；`--remove`（*人的*）。无法读写某文件时会点名并原样保留（退出码 1）；其他工具仍然接入。在仓库之外，user 作用域工具照常接入，仅 project 作用域的工具（`dsh`）被跳过并说明原因；没有项目时显式 `--scope project|local` 仍然报错 |
-| `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。项目固定 `[packs]` 时，报告固定版本的副本是否已同步、manifest 是否有效（以及声明的 domain / stack id 能否解析）。失败时退出 1 |
+| `harness doctor --features` | 在初始化的项目中用 JSON 查看生效的提问记忆、反馈候选、规划提示、工具审计、快照压缩和其他本地开关。宿主接线请另用常规检查。 |
+| `harness doctor` | 检查一切：运行时、工程师、策略、项目、Agent 工具、分层、桥。写明 `PATH` 上的 `harness`、它的版本以及其安装凭据说它来自发布 tag 还是某次构建；当该二进制比当前 checkout 的 `rust/Cargo.toml` 旧时发出警告。能读到 Claude Code 的 `disableAllHooks: true` 时报告该键。项目固定 `[packs]` 时，报告固定版本的副本是否已同步、manifest 是否有效（以及声明的 domain / stack id 能否解析）。失败时退出 1 |
 | `harness whoami` | 这位工程师是谁 |
 | `harness worker` | Worker 记录（`harness.worker/v1`）：一个在执行它的 Agent 工具变化时仍保住负责人、组织、预算余额、交付物、未完成项和执行历史的席位。`init` 写入它（`--org`、`--owner`、`--round`）；`show` 读取它（`--json`、`--worker`）；`use` 追加一次带版本的执行（会话：`HARNESS_SESSION`，否则取命令上方记下的 Agent 会话，否则不记）；`deliver` 在一个交付键下记录内容寻址的交付物，并把该键在 worker 的轮次里标为有效，只标一次；`check` 校验它，并为每个交付物与每次执行说明其证明是在本机、在本机读不到的某个证据库里，还是哪里都没有；`migrate` 从旧 Engineer 数据派生一个 → [worker 记录](worker-record.zh-CN.md) |
 | `harness version` | 版本 |
@@ -59,7 +60,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness brief` | 当前状况：任务、时钟、未完成项、等待人的事项。`--mode trimmed` 选择裁剪版式（→ [会话简报](concepts.zh-CN.md#会话简报)） |
+| `harness brief` | 当前状况：任务、时钟、未完成项、等待人的事项。`--mode trimmed` 选择裁剪版式。当 `PATH` 上的 `harness` 比它所在的 checkout 旧时，写出两个版本号（→ [会话简报](concepts.zh-CN.md#会话简报)） |
 | `harness board` | 所有打开的任务及其理由：先是正在发生的损害，再是人说过的顺序，然后按 severity 和优先级；`--team` 加上本机所有工程师，只读；`--json` 输出[供其他程序读取的快照](#供其他程序读取的-json) |
 | `harness summary export` | 预览（默认，不写任何文件）或导出本工程师的只读团队进展汇总（`harness.team.summary/v1`）供其他机器读取：未完成事项、截止时间、阻塞、待决定事项和证据编号（`--out FILE`、`--json`；`--dry-run` 即使给了 `--out` 也只预览）→ [跨机器的团队进展汇总](concepts.zh-CN.md#跨机器的团队进展汇总) |
 | `harness summary merge` | 把多台机器的汇总文件合并成一份文件，按延期风险和待决策排序，标出每份的来源 `generated_at`，较早于 `--stale-after`（默认 `24h`）的来源标为不是最新（`--out FILE`、`--json`）→ [跨机器的团队进展汇总](concepts.zh-CN.md#跨机器的团队进展汇总) |
@@ -143,7 +144,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness hypothesis list` | 列出所有假设、各自的预测，以及由什么得出结论 |
 | `harness interrogate` | 只读审查：每条断言都要引用一次失败运行 |
 | `harness correct` | 在坏树和好树上重放检查；先红后绿后 `--promote` |
-| `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
+| `harness evidence show` | 一次运行：什么、在哪、在哪个提交上，其命令所运行脚本、make 目标或 package 脚本的内层 argv，输出末尾（`--log` 查看全部，`--json`），以及记录是否仍是当时写下的内容：不是时以 2 退出 |
 | `harness evidence mirror` | 把一条记录脱敏后复制到本机之外：`--to <dir:/路径\|命令>`（默认 `[mirror] target`）；`--flush` 重试排队记录；`--verify` 按 `MIRROR.json` 的摘要核对本地镜像副本。镜像失败不影响本地记录，只进入队列 |
 | `harness tools` | 组织、工程师和项目的操作：各自执行什么、需要什么批准、怎么预演、怎么撤销（`--json`） |
 | `harness x` | 运行已登记的操作：经过授权、有记录。名称前加 `--dry-run` 则执行它声明的预演 |
@@ -183,6 +184,8 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness auth audit` | 任何人 | 哪些操作没有询问就执行了，按原因分组（`--task`、`--reason`、`--json`），需要项目[开启审计](authorization.zh-CN.md#哪些操作没有询问就执行了)。`on`、`off`、`auto` 切换；少记要引用人的消息：`--from M-n` |
 | `harness auth approve` | 人 | 批准请求；红线还要写出目标名：`<id> <target>`。`--shown <digest>` 在请求已不是当时显示的那条时拒绝。`--once` 不计入连续次数，`--always` 立即生成长期授权 |
 | `harness auth deny` | 人 | 拒绝请求 |
+| `harness auth codex-list` | 任何人 | 把所有仓库的待决请求作为一份编号清单读出：每个选项带仓库、请求、动作和绑定值，以及该选项可用的确认入口；带清单编号时回读该清单，看每个选项变成了什么。从不记录决定（→ [跨仓库的编号清单](authorization.zh-CN.md#跨仓库的编号清单561)） |
+| `harness auth codex-reply-list` | 宿主 | 仅已登记的 Codex 宿主：记录清单某一项绑定的一次性决定（`--answer <number>=approve|deny --binding <digest>`，红线加 `--target`）。Agent 会话不能运行 |
 | `harness auth grants` | 任何人 | 长期授权及距离新授权的计数 |
 | `harness auth grant` | 人 | 写一个长期授权：`<scenario> --scope <label>` 覆盖规则标签下的全部，或 `--like R-…` 恰好覆盖某个请求所问；`--project`、`--all-projects`、`--expires` |
 | `harness auth revoke` | 人 | 撤销长期授权 |
@@ -250,6 +253,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness session import` | 把本机各个 Agent 工具里过去的会话收到 harness 名下：`--dry-run` 只看有什么，`--agent` 指定工具（可重复）。可以重复运行 → [过去的会话](sessions.zh-CN.md) |
 | `harness session list` | 本仓库的会话，最近的在前：`--all`、`--project`、`--agent`、`--limit`；`--automated` 加上程序打开的 |
 | `harness session show` | 一个会话：在哪里工作、原文在哪、怎么接着做。`--digest` 显示模型会看到的内容 |
+| `harness distill` | [本地提问记忆与组织试点](question-distillation/pilot.zh-CN.md)。用 `--status` 检查状态，`--off` 暂停，`--on` 恢复，`--tick` 重试，`--keep-days` 设置本地原件保留期限。|
 | `harness session distill` | 让 scribe 角色的模型读过去会话的摘录，提出值得记住的内容；发送前先问。`--dry-run` 什么都不发，`--since`（30d），`--all` 读所有项目，`--keep` 直接记住、不再问 → [发出去什么](sessions.zh-CN.md#提炼出值得记住的) |
 | `harness session keep` | 模型的提议：列出来，留下 `K-n` 或 `all`，`--drop` 不要；由*人*决定，或带 `--from M-n` |
 | `harness session forget` | 删掉 harness 这边的一个会话，工具自己的文件不动（`--imported`：导入时加进来、之后没有接着做过的全部）；由*人*决定 |
@@ -266,6 +270,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness memory withdraw` | 把传出的记忆从所有接收方收回 |
 | `harness memory search` | 搜索记忆（配置了 OpenViking 时也搜索它） |
 | `harness mcp serve` | 通过 MCP 向工具提供简报、记忆检索和候选记录 |
+| `harness mcp relay` | 记录启动回执后 exec MCP stdio 服务端，stdio 原样保留（`--service <name>`）；成为孤儿后 harness 可以回收 → [主机资源管理](host-resources.zh-CN.md#跨进程的-mcp-stdio-实例) |
 | `harness lesson add` | 记录哪里出错以及防止它的规则；再次出现时用 `--same L-n` |
 | `harness lesson list` | 列出教训 |
 | `harness lesson promote` | 把教训变成项目的完成标准检查 |
@@ -350,6 +355,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness resource run` | 在共享槽位中运行前台命令：`--priority interactive\|normal\|low`、`--interactive`、`--parent <id>`、`--task <id>`、`--adaptive`；见[主机资源管理](host-resources.zh-CN.md#使用-p1-2压力优先级与父预算) |
 | `harness resource disk` | 统计托管临时目录和可选路径（KiB）；只有 `--apply` 会删除闲置的托管临时目录 |
 | `harness resource costs` | 本检出中每条缓存检查学习到的 p95 耗时，以及缓存命中和运行中合并避免的执行（`--json`）；见[主机资源管理](host-resources.zh-CN.md#使用-p2-1合并确定性检查并学习命令耗时) |
+| `harness resource mcp` | 统计跨进程 MCP stdio 实例的数量、RSS/CPU、归属（`harness` 或 `external`）、判断依据与脱敏后的参数：`--service <name>`、`--json`（`harness.resource.mcp/v1`）、`--apply` 在 `--grace <duration>`（默认 10m）后回收 harness 管理的孤儿；不加 `--apply` 时只读；见[主机资源管理](host-resources.zh-CN.md#跨进程的-mcp-stdio-实例) |
 
 ## 桥
 
@@ -480,6 +486,7 @@ harness economics reconcile --round round-1 --offline --events events.json
 | `harness ask list --json` | `harness.asks/v1` |
 | `harness evidence list --json` · `harness evidence show <id> --json` | `harness.evidence.list/v1` · `harness.evidence/v1` |
 | `harness handoff --json` | `harness.handoff/v1`：上次写入的内容，读取前不更新 |
+| `harness resource mcp --json` | `harness.resource.mcp/v1` |
 | `harness summary export --json` · `harness summary merge --json` | `harness.team.summary/v1`，`kind` 为 `engineer` 或 `merge` |
 
 它们不运行任何检查，也不写入任何内容，仓库和工程师主目录都不写。`harness dod check` 不在其列：即使加了

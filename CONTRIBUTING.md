@@ -73,6 +73,8 @@ clean and drifted.
 
 ## Making a change
 
+Ship features usable by default on fresh installs and upgrades. Exercise the installed entry point on first use, after upgrade and after reinstall with an explicit opt-out. Preserve privacy settings and existing authority. Where a feature needs external accounts, spending, sharing or write access, make those prerequisites visible, run what is permitted automatically and expose the effective state.
+
 - [Open an issue](docs/issues.md) first for anything that changes behaviour people rely on.
 - One change per pull request, with the reason in the description: what was wrong, what is true now, how you
   know.

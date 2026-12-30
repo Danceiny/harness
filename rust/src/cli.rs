@@ -628,13 +628,19 @@ fn specs() -> &'static Vec<CmdSpec> {
             "doctor",
             "Check that everything is set up and healthy.",
             false,
-            vec![],
+            vec![flag("features", "Show active project feature settings as JSON without originals.")],
             vec![],
         );
         entry(&mut all, "whoami", "Who this engineer is.", false, vec![], vec![]);
         entry(&mut all, "version", "Print the version.", false, vec![], vec![]);
 
-        entry(&mut all, "distill", "Handle one authorized question archive request from stdin, or drain the local outbox.", false, vec![flag("tick", "Retry pending events under the current grant.")], vec![]);
+        entry(&mut all, "distill", "Learn from questions locally or use a configured organization archive.", false, vec![
+            flag("status", "Show the effective mode, delivery and insights without message text."),
+            flag("off", "Pause question capture and suggestions for this engineer, keeping existing records."),
+            flag("on", "Resume subject to existing privacy and organization settings."),
+            opt("keep_days", "Set local retention for this checkout in days (0 keeps until withdrawal).").with_long("keep-days"),
+            flag("tick", "Retry delivery and refresh eligible advice."),
+        ], vec![]);
         entry(&mut all, "followup", "Answer from versioned evidence and deliver updates.", true, vec![], vec![]);
         entry(&mut all, "followup request", "Read one JSON request from stdin.", false, vec![], vec![]);
         entry(&mut all, "followup serve", "Handle one authenticated team request.", false, vec![], vec![]);
@@ -1525,6 +1531,26 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "auth codex-list",
+            "Read the requests waiting in every repository as one numbered list, or read that list again.",
+            false,
+            vec![],
+            vec![text_opt("id", "the list to read again")],
+        );
+        entry(
+            &mut all,
+            "auth codex-reply-list",
+            "Registered Codex host only: record one bound, one-time human choice of a list.",
+            false,
+            vec![
+                required("answer", "the option of the list: <number>=approve or <number>=deny"),
+                required("binding", "the binding of that option, from the list"),
+                opt("target", "the target the human typed; a red line needs it"),
+            ],
+            vec![text("id", "")],
+        );
+        entry(
+            &mut all,
             "auth show",
             "Show a request. Exit 0 approved, 3 waiting, 4 denied or gone.",
             false,
@@ -1876,7 +1902,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                 task_opt(),
             ],
             vec![
-                text_opt("action", "check a draft instead of printing a skeleton"),
+                text_opt("action", "lint a draft, or test guide GOAL | init [GOAL] | example | check FILE | render FILE | html FILE | validate FILE | deliver FILE OUTPUT [SHA256]"),
                 words("file", "for lint: a file, or - for stdin; several are versions of one report and are compared"),
             ],
         );
@@ -2276,6 +2302,7 @@ fn specs() -> &'static Vec<CmdSpec> {
 
         entry(&mut all, "mcp", "For an agent tool that speaks MCP.", true, vec![], vec![]);
         entry(&mut all, "mcp serve", "Serve the brief, memory search and candidate notes over MCP on stdin and stdout.", false, vec![], vec![]);
+        entry(&mut all, "mcp relay", "Record a launch receipt for an MCP stdio server and exec it with stdio untouched; harness can then reclaim it if orphaned.", false, vec![opt("service", "the MCP service name (default: derived from the command)").with_value_name("NAME")], vec![tail("command", "-- <command> [args]")]);
 
         entry(&mut all, "skill", "The agent tools' skills: pass one on to another machine, or install one that came from there.", true, vec![], vec![]);
         entry(&mut all, "skill list", "The skills here, and those from other machines that wait for a yes.", false, vec![], vec![]);
@@ -2954,6 +2981,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![text("bridge", "")],
         );
         entry(&mut all, "resource costs", "Show the learned p95 cost of cached checks and the executions they avoided in this checkout.", false, vec![flag("json", "machine-readable JSON")], vec![]);
+        entry(&mut all, "resource mcp", "Show ownership, resource use and evidence for MCP stdio instances across processes, hiding sensitive arguments; --apply reclaims harness-managed orphans after a grace period.", false, vec![flag("json", "machine-readable JSON"), opt("service", "only instances of this MCP service (e.g. kimi-cu)").with_value_name("NAME"), flag("apply", "reclaim harness-managed orphans whose grace period has passed"), opt("grace", "how long an orphan must be observed before --apply reclaims it (default 10m)").with_value_name("DURATION")], vec![]);
         entry(&mut all, "lease", "Register what you start, so it is given back.", true, vec![], vec![]);
         entry(
             &mut all,
@@ -4191,7 +4219,7 @@ Remember
   govern       shared task execution and local history: guide · overview · scan · review · undo
   session      the tools' past sessions on this machine: import · list · show · forget
   memory       add · list · show · rm · search · auto · candidates · confirm · drop
-  mcp          serve: the brief and memory for a tool that speaks MCP
+  mcp          serve: the brief and memory for a tool that speaks MCP · relay: launch a stdio server harness can reclaim
   lesson       add · list · promote · rm — a lesson that recurs becomes a check
   retro        what the journal says about how work has gone
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
@@ -4205,7 +4233,7 @@ Remember
 
 Keep the machine clean
   lease        add · list · release — register what you start
-  resource     shared foreground slots and scratch: status · run · disk
+  resource     shared foreground slots and scratch: status · run · disk · mcp
   gc           give back what is no longer needed
 
 Bridges

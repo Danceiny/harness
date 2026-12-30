@@ -18,7 +18,7 @@
 //!   version with another digest, an older version) are refused and leave the installed tree
 //!   unchanged; a newer version upgrades in place and replays its 13 cases; none of the excluded
 //!   content appears anywhere in the written bundle;
-//! * the Python suite (`tests/test_org_x1.py`, 38 tests) and the offline replay (`replay.sh`,
+//! * the Python suite (`tests/test_org_x1.py`) and the offline replay (`replay.sh`,
 //!   last line assertable) run end to end with the binary built by cargo
 //!   (`CARGO_BIN_EXE_harness`).
 
@@ -289,6 +289,7 @@ fn the_orgx1_python_tests_and_the_replay_hold() {
     );
     for name in [
         "test_export_includes_only_the_four_approved_assets",
+        "test_question_archive_is_excluded_as_one_opaque_directory",
         "test_default_exclusions_cover_raw_logs_customer_data_credentials_authorizations_old_verdicts",
         "test_manifest_records_identity_provenance_conditions_maintainer_revocation",
         "test_unapproved_asset_is_excluded_with_its_reason_and_never_exported",
@@ -315,7 +316,13 @@ fn the_orgx1_python_tests_and_the_replay_hold() {
         last.starts_with("orgx1-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=38/38"), "unexpected test count: {last}");
+    // Match the tests shipped with this checkout. A suite truncated to a
+    // smaller set of passing tests must not count as a complete replay.
+    let suite = read(&experiment().join("tests/test_org_x1.py"));
+    let count = suite.lines().filter(|line| line.trim_start().starts_with("def test_")).count();
+    assert!(count >= 39, "missing export or replay coverage");
+    assert!(last.contains(&format!("tests={count}/{count} ")), "unexpected test count: {last}");
+    assert!(!stdout.contains("(skipped)"), "{stdout}");
     assert!(last.contains("exported=4 "), "unexpected exported count: {last}");
     let recorded = json(&root.join("experiments/org-x1/results/report.json"));
     let excluded = recorded["export"]["counts"]["excluded"].as_u64().expect("recorded excluded count");

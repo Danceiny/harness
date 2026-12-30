@@ -29,7 +29,7 @@ function setup(t, listing, read) {
     sent.push(args)
     throw 'uncertain'
   }})
-  return {sent,modal,bar:panel.controls(task)}
+  return {sent,modal,panel,bar:panel.controls(task)}
 }
 function find(node,key){
   if(node?.key===key)return node
@@ -99,6 +99,23 @@ test('progress reads existing records, auto-refreshes and stops on close without
   t.mock.timers.tick(60000)
   assert.equal(reads,3)
   assert.deepEqual(sent,[])
+})
+
+test('a draft fills the editor and sends nothing until the person confirms',async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {modal,sent,panel}=setup(t,()=>({chats:[chat]}),()=>({entries:[{role:'assistant',text:'ready'}]}))
+  await tick()
+  const opening=panel.draft(task,'「Check receipts」 These checks are still open. Do not approve or publish for me:\n- D2 Tests pass')
+  for (let i = 0; i < 8; i++) await tick()
+  assert.deepEqual(sent,[], 'opening a draft never sends')
+  const editor=modal.children.at(-1).children.find(el=>el.tag==='textarea')
+  assert.ok(editor,'the draft is placed in the message editor')
+  assert.match(editor.value,/Check receipts/)
+  assert.match(editor.value,/D2 Tests pass/)
+  assert.equal(find(modal,'orca-send').disabled,false,'the person presses Send')
+  await opening
+  modal.close()
+  modal.close()
 })
 
 test('an old read cannot update a different chat or restart its poller',async t=>{

@@ -333,10 +333,21 @@ fn process(home: &Path) -> Result<()> {
         if live_roster(home, &State::load(home)?).is_err() {
             return Ok(None);
         }
-        Ok(q.events.iter().find(|e| e.status == "queued").cloned())
+        for event in q.events.iter_mut().filter(|e| e.status == "queued") {
+            let task = tasks::load(&event.task)?;
+            let key = paths::checkout(Path::new(&task.root));
+            let slot = paths::tasks_dir().join(format!("desktop-{key}"));
+            if let Some(guard) = util::locked_within(&slot, Duration::ZERO)? {
+                return Ok(Some((event.clone(), guard)));
+            }
+            event.update("held", "Checkout busy");
+        }
+        Ok(None)
     })?;
-    let Some(mut event) = next else { return Ok(()) };
-    if let Err(error) = recheck(home, &mut event) {
+    let Some((mut event, guard)) = next else {
+        return Ok(());
+    };
+    if let Err(error) = recheck(home, &mut event, guard) {
         event.update("failed", &error.message);
     }
     edit(&path(home), |q: &mut Queue| {
@@ -369,7 +380,7 @@ fn reserve(home: &Path, e: &Event) -> Result<bool> {
     })
 }
 
-fn recheck(home: &Path, e: &mut Event) -> Result<()> {
+fn recheck(home: &Path, e: &mut Event, guard: util::LockGuard) -> Result<()> {
     let task = tasks::load(&e.task)?;
     if revision(&task) != e.revision || member(home, &e.from)?.sign != e.sign {
         e.update("skipped", "Task or member changed");
@@ -398,10 +409,6 @@ fn recheck(home: &Path, e: &mut Event) -> Result<()> {
             bail!("team: local project no longer matches the requested repair");
         }
         let check = assist::local_check(home, &project)?;
-        let _checkout = util::locked(
-            &paths::tasks_dir().join(format!("desktop-{}", paths::checkout(root))),
-            Duration::from_millis(100),
-        )?;
         let current = || {
             now() - e.at <= DAY * WAIT_DAYS
                 && !crate::governance::scheduler_paused().unwrap_or(true)
@@ -463,7 +470,7 @@ fn recheck(home: &Path, e: &mut Event) -> Result<()> {
         e.update("skipped", "Check no longer permitted");
         return Ok(());
     }
-    let receipt = snapshot::resume::run(&e.task, &shown)?;
+    let receipt = snapshot::resume::run_with_lock(&e.task, &shown, Some(guard))?;
     e.evidence = text_of(&receipt, "evidence");
     let state = text_of(&receipt, "status");
     let detail = ["open", "proof", "changed"]
@@ -791,6 +798,68 @@ command = ["{}", "{{prompt}}"]
             1
         );
         assert_eq!(case.status()["events"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn interrupted_send_is_recovered_before_delivery_and_never_revives_a_withdrawal() {
+        let case = Case::new();
+        let state = State::load(&case.home).unwrap();
+        let task = &case.task.id;
+        let ask = asks::add(task, "Check the service", "bob", "", "", None).unwrap();
+        let project = "git:example.invalid/demo/service";
+        send_scoped(&case.home, task, &ask, "@bob", project).unwrap();
+        let out = node::outgoing(&case.home)
+            .into_iter()
+            .find(|out| out.signed.peek::<Envelope>().unwrap().body["id"] == ask.id)
+            .unwrap();
+        // Simulate termination between saving the envelope, pinning its
+        // recipient and marking the draft sent.
+        edit(
+            &asks_path(&case.home),
+            |all: &mut BTreeMap<String, SentAsk>| {
+                all.remove(&ask_key(task, &ask.id));
+                Ok(())
+            },
+        )
+        .unwrap();
+        for _ in 0..2 {
+            assert!(release_ask(&case.home, &state, &out).unwrap());
+        }
+        let sent = asks::load(task)
+            .unwrap()
+            .into_iter()
+            .find(|a| a.id == ask.id)
+            .unwrap();
+        assert_eq!(sent.status, asks::ASKED);
+        assert_eq!(sent.sent.unwrap().reference, "@bob");
+        assert!(ask_delivery(&case.home, task, &ask.id).is_some());
+        asks::withdraw(task, &ask.id, "no longer needed").unwrap();
+        assert!(!release_ask(&case.home, &state, &out).unwrap());
+    }
+
+    #[test]
+    fn a_busy_checkout_waits_without_spending_a_run_or_consuming_the_answer() {
+        let case = Case::new();
+        case.enable();
+        case.reply();
+        let key = paths::checkout(Path::new(&case.task.root));
+        let guard = util::locked(
+            &paths::tasks_dir().join(format!("desktop-{key}")),
+            Duration::ZERO,
+        )
+        .unwrap();
+        process(&case.home).unwrap();
+        let q: Queue = load(&path(&case.home)).unwrap();
+        assert_eq!(q.events[0].status, "held");
+        assert_eq!(q.used, 0);
+        assert_eq!(asks::open(&case.task.id).unwrap().len(), 1);
+        drop(guard);
+        for _ in 0..2 {
+            process(&case.home).unwrap();
+        }
+        assert_eq!(case.status()["used"], 1);
+        assert_eq!(case.status()["events"][0]["status"], "checked");
+        assert_eq!(tasks::load(&case.task.id).unwrap().state, "active");
     }
 
     #[test]

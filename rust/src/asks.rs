@@ -541,11 +541,48 @@ pub(crate) fn send_scoped(
         note: one_line(note, 300),
     });
     edit(task_id, |asks| {
-        *find_mut(asks, ask_id)? = sent.clone();
+        let current = find_mut(asks, ask_id)?;
+        if current.status != DRAFT && !(current.status == ASKED && !project.is_empty()
+            && current.sent.as_ref().is_some_and(|s| s.reference == reference)) {
+            bail!("ask changed during delivery");
+        }
+        *current = sent.clone();
         Ok(())
     })?;
     journal(task_id, "ask.send", &sent, channel);
     Ok(sent)
+}
+
+/// Recover the last step of an interrupted local send before the listener
+/// releases it. Never replace an answer, withdrawal, edit or different addressee.
+pub(crate) fn recover_assistance(task: &str, id: &str, to: &str, body: &Value, at: i64) -> Result<bool> {
+    let addressed = |a: &Ask| a.status == ASKED && a.sent.as_ref()
+        .is_some_and(|s| s.channel == "engineer" && s.reference == to);
+    let Some(ask) = read(task)?.into_iter().find(|a| a.id == id) else {
+        return Ok(false);
+    };
+    if ask.status != DRAFT {
+        return Ok(addressed(&ask));
+    }
+    edit(task, |asks| {
+        let a = find_mut(asks, id)?;
+        if a.status != DRAFT {
+            return Ok(addressed(a));
+        }
+        if body["what"] != a.what || body["why"] != a.why || body["needed_for"] != a.needed_for
+            || body["by"] != serde_json::json!(a.by) {
+            return Ok(false);
+        }
+        a.status = ASKED.into();
+        a.sent = Some(Sent {
+            at: chrono::DateTime::from_timestamp(at,0).map(util::iso)
+                .ok_or_else(|| HarnessError::new("invalid assistance timestamp"))?,
+            channel: "engineer".into(),
+            reference: to.into(),
+            note: String::new(),
+        });
+        Ok(true)
+    })
 }
 
 /// The mailbox one engineer's peers write to: append-only, one JSON event per line. An ask is
@@ -754,9 +791,13 @@ pub(crate) fn reply_scoped(ask_id: &str, what: &str, resolved: Option<&str>) -> 
             .unwrap_or_default();
         let to = crate::team::features::reply_scoped(&home, &event, &what, resolved)?;
         let me = crate::machine::current()?;
+        // A progress report on an assistance request keeps the question open.
+        let progress = resolved.is_none()
+            && event["team"]["project"].as_str().is_some_and(|s| !s.is_empty());
+        let kind = if progress { "progress" } else { "reply" };
         util::append_jsonl(
             &peer_file(&home),
-            &serde_json::json!({ "ev": "reply", "id": ask_id, "from": me, "what": what, "at": util::iso(util::now()) }),
+            &serde_json::json!({ "ev": kind, "id": ask_id, "from": me, "what": what, "at": util::iso(util::now()) }),
         )?;
         return Ok(to);
     }

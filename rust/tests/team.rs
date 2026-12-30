@@ -348,12 +348,23 @@ fn assistance_reconnects_both_ways_and_resumes_the_bound_task_once() {
     std::fs::write(origin.join("dependency"), "repaired").unwrap();
     ada.git(&["-C", upstream, "add", "dependency"]);
     ada.git(&["-C", upstream, "commit", "-qm", "dependency repair"]);
-    let fix = harness::util::git_head(&origin);
+    let revision = |at: &Path| {
+        let output = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(at)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    };
+    let fix = revision(&origin);
     ada.git(&["checkout", "-qb", "feat/order"]);
     std::fs::write(ada.repo().join("order"), "local work").unwrap();
     ada.git(&["add", "order"]);
     ada.git(&["commit", "-qm", "local feature"]);
-    let own = harness::util::git_head(&ada.repo());
+    let own = revision(&ada.repo());
     for member in [&mut ada, &mut bob] {
         member.stop();
         let url = "https://example.invalid/orders/checkout.git";
@@ -449,6 +460,9 @@ command = ["sh", "{}", "{{prompt}}"]
         "{shown}"
     );
     assert!(!bob.at.join("calls").exists());
+    let mailbox_id = format!("{ask}.{task}@ada");
+    bob.does(&["ask", "reply", &mailbox_id, "Checking the request"]);
+    assert!(bob.run(&["brief"]).contains("Restore access to staging"));
     let (plan, code) = bob.told(&[
         "auth",
         "plan",
@@ -479,6 +493,11 @@ command = ["sh", "{}", "{{prompt}}"]
     });
     bob.sync();
     ada.listen();
+    until_seen(
+        "the progress update",
+        || ada.mailbox(),
+        |s| s.contains("Checking the request"),
+    );
     let wake = || ada.run(&["team", "wake", "status"]);
     until_seen("early reply", wake, |s| {
         s.contains("Waiting for the original question")
@@ -522,12 +541,12 @@ command = ["sh", "{}", "{{prompt}}"]
         assert!(event[field].as_str().unwrap().contains("E-"), "{result}");
     }
     assert!(ada.run(&["task", "show", &task]).contains("active"));
-    let head = harness::util::git_head(&ada.repo());
+    let head = revision(&ada.repo());
     assert_ne!(head, own);
     assert_ne!(head, fix);
     ada.git(&["merge-base", "--is-ancestor", &own, &head]);
     ada.git(&["merge-base", "--is-ancestor", &fix, &head]);
-    assert_eq!(harness::util::git_head(&origin), fix);
+    assert_eq!(revision(&origin), fix);
     assert_eq!(
         std::fs::read_to_string(ada.repo().join("dependency")).unwrap(),
         "repaired"

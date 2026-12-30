@@ -739,6 +739,10 @@ pub fn flush(home: &Path) -> Result<Vec<String>> {
             drop_outgoing(home, &out.id);
             continue;
         }
+        if out.kind == "ask" && !super::features::release_ask(home, &state, &out)? {
+            drop_outgoing(home, &out.id);
+            continue;
+        }
         let direct_only = out.kind == relations::KIND;
         if direct_only && !relations::outbound(home, to, &out.signed)? {
             drop_outgoing(home, &out.id);

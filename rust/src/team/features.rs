@@ -149,6 +149,58 @@ pub(crate) fn send_scoped(
     .inspect_err(|_| drop_outgoing(home, &message))
 }
 
+/// The outbox is written first and survives a crash at either later write.
+/// While holding the flush lock, repair the local association and sent flag
+/// before allowing the peer to act. The envelope must be ours.
+pub(super) fn release_ask(home: &Path, state: &State, out: &node::Outgoing) -> Result<bool> {
+    let envelope: Envelope = out.signed.open(&state.keys.sign_public, "envelope")?;
+    let body = &envelope.body;
+    if body["assist"] != true {
+        return Ok(true);
+    }
+    let task = id_of(body, "task")?;
+    let ask = id_of(body, "id")?;
+    let project = text_of(body, "project");
+    if home != crate::paths::home()
+        || envelope.id != out.id
+        || envelope.from != state.name
+        || envelope.team != state.team
+        || envelope.to != out.to
+        || envelope.kind != "ask"
+        || out.recipient.is_empty()
+        || !project.starts_with("git:")
+        || !crate::bundle::valid_task_id(&task)
+    {
+        return Ok(false);
+    }
+    let key = ask_key(&task, &ask);
+    let sent = load::<BTreeMap<String, SentAsk>>(&asks_path(home))?;
+    if let Some(record) = sent.get(&key) {
+        if record.message != out.id
+            || record.to != out.to
+            || record.project != project
+            || record.sign != out.recipient
+        {
+            return Ok(false);
+        }
+    } else {
+        edit(&asks_path(home), |all: &mut BTreeMap<String, SentAsk>| {
+            all.insert(
+                key,
+                SentAsk {
+                    to: out.to.clone(),
+                    sign: out.recipient.clone(),
+                    message: out.id.clone(),
+                    project,
+                    at: envelope.at,
+                },
+            );
+            Ok(())
+        })?;
+    }
+    asks::recover_assistance(&task, &ask, &format!("@{}", out.to), body, envelope.at)
+}
+
 pub fn ask_delivery(home: &Path, task: &str, ask: &str) -> Option<String> {
     let all: BTreeMap<String, SentAsk> = load(&asks_path(home)).ok()?;
     all.get(&ask_key(task, ask))

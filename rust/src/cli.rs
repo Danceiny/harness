@@ -3487,11 +3487,55 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(
             &mut all,
             "decision",
-            "Micro-change ledger: keep or discard with evidence.",
+            "Task decisions: micro-change ledger and business choices with execution receipts.",
             true,
             vec![],
             vec![],
         );
+        entry(
+            &mut all,
+            "decision propose",
+            "Offer a business choice for this task's owner. Repeating the question updates a pending offer.",
+            false,
+            vec![
+                required("task", "open task id"),
+                required("question", "decision the owner needs to make"),
+                append("option", "TEXT", "one option (repeat for each choice)"),
+                required("evidence", "why this decision is needed"),
+                opt("due", "last useful decision time in ISO 8601 (default: task deadline)"),
+            ],
+            vec![],
+        );
+        entry(
+            &mut all,
+            "decision choose",
+            "Owner only: select a shown business option. This grants no execution permission.",
+            false,
+            vec![
+                required("id", "business decision id"),
+                required("revision", "revision displayed on the board"),
+                required("option", "exact option displayed"),
+            ],
+            vec![],
+        );
+        for (name, help, outcome) in [
+            ("decision claim", "Claim a selected business decision for the current session.", false),
+            ("decision result", "Record execution and the target readback for a claimed decision.", true),
+        ] {
+            let mut args = vec![
+                required("id", "business decision id"),
+                required("receipt", "owner selection receipt"),
+            ];
+            if outcome {
+                args.extend([
+                    required("status", "succeeded or failed"),
+                    required("result", "observed outcome"),
+                    required("evidence", "task readback evidence id labelled with the claim's evidence_label"),
+                    flag("reconcile", "new task owner session: report observed state without repeating execution"),
+                ]);
+            }
+            entry(&mut all, name, help, false, args, vec![]);
+        }
         entry(
             &mut all,
             "decision show",

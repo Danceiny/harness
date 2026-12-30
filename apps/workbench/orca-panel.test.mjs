@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { orcaDesk } from './orca-panel.js'
 import { attentionMemory } from './attention.js'
+import { managerDesk } from './manager.js'
 
 const flush = () => new Promise(resolve=>setImmediate(resolve))
 function host() {
@@ -103,4 +104,49 @@ test('an unavailable plugin store falls back to memory',async()=>{
   storage.setItem('lang','en')
   await flush()
   assert.equal(storage.getItem('lang'),'en')
+})
+
+// Exercise the real panel handlers without a DOM or a mounted agent home.
+function setupManager(invoke) {
+  const entry={id:'B-1',task:'T-1',status:'pending',revision:'v1',options:['Delay','Cancel'],question:'Release?'}
+  const data={business_decisions:[entry],channels:['desktop'],can_choose_business:true,open:[{id:entry.task}],closed:[],requests:[],asks:[]}
+  const state={movedAt:-Infinity,deciding:''}
+  const buttons=new Map(), refreshes=[]
+  const manager=managerDesk({
+    el:(_tag,_props,...nodes)=>nodes,button:(id,_label,click)=>buttons.set(id,click),
+    board:()=>data,state,panel:{core:{invoke}},refresh:mode=>refreshes.push(mode),
+    active:()=>false,extras:()=>[],tr:(_,en)=>en,words:()=>({}),menu:()=>{},capture:()=>{},
+    draw:()=>{},say:()=>{},wrong:String,
+  })
+  manager.page()
+  return {entry,buttons,state,refreshes,data}
+}
+
+test('one click dispatches once even if a response is lost, then refreshes for the authoritative receipt',async()=>{
+  const calls=[]
+  const {buttons,refreshes,state}=setupManager(async(cmd,args)=>{
+    calls.push([cmd,args])
+    throw Error('no response')
+  })
+  await Promise.all([buttons.get('choose-B-1-1')(),buttons.get('choose-B-1-0')()])
+  assert.deepEqual(calls,[['choose_decision',{id:'B-1',revision:'v1',choice:'Cancel'}]])
+  assert.deepEqual(refreshes,['write'])
+  assert.equal(state.deciding,'')
+})
+test('an old business choice handler cannot submit after refresh, failure, or channel removal',async()=>{
+  const calls=[]
+  const {entry,buttons,state,data}=setupManager(async cmd=>calls.push(cmd))
+  const submit=buttons.get('choose-B-1-0')
+  state.problem={kind:'failed'}
+  await submit()
+  state.problem=null
+  entry.revision='v2'
+  await submit()
+  entry.revision='v1'
+  data.can_choose_business=false
+  await submit()
+  data.can_choose_business=true
+  data.channels=[]
+  await submit()
+  assert.deepEqual(calls,[])
 })

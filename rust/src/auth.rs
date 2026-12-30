@@ -1695,7 +1695,8 @@ pub const ORDINARY: &str = "scenario";
 // the original cannot be read.
 // `phones.json` is the desktop app's: a phone listed there may pass on the human's answers.
 // `exchange.json` says which repository this engineer passes knowledge on through, and what the human let out.
-const AUTHORITY_FILES: [&str; 8] = [
+const AUTHORITY_FILES: [&str; 9] = [
+    "business-decisions.json",
     "auth.json",
     "policy.toml",
     "engineer.toml",
@@ -1706,7 +1707,8 @@ const AUTHORITY_FILES: [&str; 8] = [
     "exchange.json",
 ];
 const AUTHORITY_DIRS: [&str; 6] = ["journal", "evidence", "contracts", "audit", "peers", "team"];
-const HUMAN_VERBS: [(&str, &str); 10] = [
+const HUMAN_VERBS: [(&str, &str); 11] = [
+    ("decision", "choose"),
     ("auth", "approve"),
     ("auth", "channel"),
     ("auth", "codex-reply"),
@@ -1826,7 +1828,7 @@ fn human_phrase() -> &'static FancyRegex {
     // Between words as typed, or as items of a list in some language, indented or not.
     static_regex(
         &SLOT,
-        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|codex-reply-list|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|uninstall\b|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
+        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|codex-reply-list|grant|revoke)\b|decision["'\],\s\\]{1,64}choose\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|uninstall\b|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
     )
 }
 
@@ -1834,7 +1836,7 @@ fn names_authority() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     static_regex(
         &SLOT,
-        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json|org-tools\.json|phones\.json|exchange\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
+        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json|org-tools\.json|phones\.json|exchange\.json|business-decisions\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
     )
 }
 
@@ -8532,6 +8534,7 @@ mod tests {
             "cd /tmp && harness auth approve R-1",
             "harness auth approve R-1 --always",
             "harness auth channel desktop",
+            "harness decision choose --id B-1 --revision x --option yes",
             "HARNESS_HUMAN_CHANNEL=desktop harness auth approve R-1 main --once --shown 0",
         ] {
             assert_eq!(self_case(command).action, DENY, "{}", command);

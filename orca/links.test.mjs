@@ -155,3 +155,23 @@ test('missing, ambiguous or unrelated origins and malformed GitHub answers give 
   assert.deepEqual(await lookup(url,'ssh://git@github.com/owner/project.git'),
     {repo:'owner/project',number:21,state:'OPEN'})
 })
+
+test('a merge check binds the displayed request, repo, head and actual merge receipt',async()=>{
+  const head='a'.repeat(40)
+  const request={id:'R-1',digest:'revision',merge_target:{repo:'owner/project',number:21,head}}
+  const args={requestId:request.id,digest:request.digest,number:22,repo:'other/project'}
+  const data={requests:[request]}
+  const response={url:'https://github.com/owner/project/pull/21',number:21,state:'MERGED',
+    headRefOid:head,mergedAt:'2026-12-31T00:00:00Z',mergeCommit:{oid:'b'.repeat(40)}}
+  const calls=[]
+  const lookup=(input,changes={})=>links('check_merge',input,data,async(tool,argv)=>{
+    calls.push([tool,...argv])
+    return JSON.stringify({...response,...changes})
+  })
+  assert.equal(await lookup({...args,digest:'old'}),null)
+  assert.equal(calls.length,0)
+  for(const change of [{headRefOid:'b'.repeat(40)},{url:'another'},{mergedAt:null},{mergeCommit:null},{number:22}])
+    assert.equal(await lookup(args,change),null)
+  assert.deepEqual(await lookup(args),{repo:'owner/project',number:21,state:'MERGED',head})
+  assert.deepEqual(calls[0].slice(0,6),['gh','pr','view','21','--repo','github.com/owner/project'])
+})

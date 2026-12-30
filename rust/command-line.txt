@@ -54,8 +54,12 @@ comments scan	--all --changed
 comments score	--json --misses
 correct	--bad --check --good --lesson --promote
 decision	
+decision choose	--id --option --revision
+decision claim	--id --receipt
+decision propose	--due --evidence --option --question --task
 decision record	--action --command --evidence --exit --note --verdict
 decision resolve	--note --verdict
+decision result	--evidence --id --receipt --reconcile --result --status
 decision show	
 delegate	--dry-run --quiet --role --task --timeout -q -r -t
 desktop-team	--foreground

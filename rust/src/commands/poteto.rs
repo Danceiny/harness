@@ -33,6 +33,11 @@ pub fn cmd_intake(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+fn business_decision(args: &Args) -> Result<i32> {
+    say(&crate::business::apply(args)?.to_string());
+    Ok(EXIT_OK)
+}
+
 pub fn cmd_decision_show(args: &Args) -> Result<i32> {
     let task = resolve_task(args)?;
     say(&decisions::show_work(&task.id)?);
@@ -459,6 +464,7 @@ pub fn cmd_correct(args: &Args) -> Result<i32> {
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "intake" => cmd_intake,
+        "decision propose" | "decision choose" | "decision claim" | "decision result" => business_decision,
         "decision show" => cmd_decision_show,
         "decision record" => cmd_decision_record,
         "decision resolve" => cmd_decision_resolve,

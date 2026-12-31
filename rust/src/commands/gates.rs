@@ -2822,7 +2822,7 @@ fn report_facts(
     };
     facts.record.extend(crate::requirements::waiting(task));
     let mut stats = Vec::new();
-    for piece in crate::own_change::pieces(&project.root, task).iter().filter(|piece| !piece.from.is_empty()) {
+    for piece in crate::own_change::raw_pieces(&project.root, task).iter().filter(|piece| !piece.from.is_empty()) {
         let reference = format!("{}...{}", piece.from, piece.to.as_deref().unwrap_or("HEAD"));
         let paths = piece.paths();
         let words = ["diff", "--shortstat", &reference, "--"].into_iter().chain(paths.iter().map(String::as_str));

@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The deadline tests start a child only while the serial lock holds a real `PATH`.** <!-- cli fix deadline-test-path -->
+  Another unit test can replace `PATH` with a directory that has no `sh`, and the gate then failed because the child never started.
 - **A teammate who joins the shared git repository tells the others.** <!-- cli fix exchange-join-notice -->
   Following a push now syncs when a member first appears, so `@name` can be addressed without a manual sync.
 - **`harness exchange join` accepts the engineer id this machine already uses.** <!-- cli fix exchange-join-long-id -->

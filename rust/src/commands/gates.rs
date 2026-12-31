@@ -954,7 +954,7 @@ pub(crate) fn approval_help(request: &Value) {
         say(&format!("  Use present_request in the current client if available. Otherwise read `harness auth codex {id}` for the chat reply. Verify the receipt before retrying."));
         return;
     } else if std::env::var_os("CODEX_THREAD_ID").is_some() {
-        say(&format!("  {}", crate::hooks::codex_form_first(id)));
+        say(&format!("  {}", crate::hooks::codex_form_first(&id)));
     }
     approval_route(&answer);
     say("  then do exactly what was asked about; until then continue with work that does not need it");

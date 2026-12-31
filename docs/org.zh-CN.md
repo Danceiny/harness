@@ -2,7 +2,7 @@
 
 [English](org.md)
 
-[README](../README.zh-CN.md) 阐述了公司的运转闭环：做出来、找到客户、卖出去、持续改进——用 token 换取人类注意力。本页是这个闭环下的组织模型。负责人保留决定；执行席位跑在 token 上。责任、权限、证据和未完成的工作，存在于文件与闸门之中，而不是某个人的脑子里。
+[从工程团队到公司](company-loop.zh-CN.md) 介绍了公司如何运转：做出来、找到客户、卖出去、持续改进——用 token 换取人类注意力。本页是这个闭环下的组织模型。负责人保留决定；执行席位跑在 token 上。责任、权限、证据和未完成的工作，存在于文件与闸门之中，而不是某个人的脑子里。
 
 工程研发是第一个已经跑起来的 Builder 席位。CLI、主目录和仓库都使用 `harness` 这个名字。
 
@@ -169,7 +169,7 @@ dsh 是运行时：skills 根、`AGENTS.md`、插件闸门、无头运行。集�
 
 | 缺口 | 今天 | 要加的机制 | 验收 |
 |---|---|---|---|
-| 创始人叙事 | README 勾勒公司闭环（Builder、Seller、独立验证、RSI）、注意力原则，以及今天随附的 0.2 工程席位；CLI 保持 `harness` | 让六步创始人闭环在一个席位和一个 site 上成立 | 创始人不用读内核内部就能走完六步表 |
+| 创始人叙事 | [从工程团队到公司](company-loop.zh-CN.md) 勾勒公司闭环（Builder、Seller、独立验证、RSI）、注意力原则，以及今天随附的 0.2 工程席位；CLI 保持 `harness` | 让六步创始人闭环在一个席位和一个 site 上成立 | 创始人不用读内核内部就能走完六步表 |
 | Pack 物化 | `harness packs sync` 把固定 rev 只读地检出到席位主目录；离线时用已有副本 | 每次同步检查 manifest，让缓存保持最新 | pin 无法解析或 manifest 无效时 `doctor` 失败 |
 | Pack 创建 | `harness packs new <name>` 从随附模板写出 kind、scope 和 path 并跑同一套检查 | 出现新类型时补充模板 | 新 pack 有合法 manifest |
 | 组织操作目录 | 样例联邦了三个 hotel-be make 目标；每个 `harness x` 都等待批准且未部署。hotel-be 自己的 `project.toml` 仍未联邦 | 让联邦留在 site 契约上 | 三个真实操作通过 `harness x` 运行并留下证据 |

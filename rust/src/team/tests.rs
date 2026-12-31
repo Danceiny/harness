@@ -39,6 +39,7 @@ fn a_message_is_bound_to_its_sender_and_receiver() {
         expires: now() + DAY,
         owner: "ada".into(),
         members: vec![member("ada", &ada), member("bob", &bob)],
+        exchange: String::new(),
     };
     let envelope = Envelope::new("t", "ada", "bob", "ask", json!({ "what": "x" })).unwrap();
     let signed = envelope.signed(&ada).unwrap();
@@ -77,6 +78,7 @@ fn an_older_roster_is_refused() {
         expires: now() + DAY,
         owner: "ada".into(),
         members: vec![member("ada", &owner), member("bob", &bob)],
+        exchange: String::new(),
     };
     let old = roster.signed(&owner).unwrap();
     assert!(take_roster(&home, &state, &old).unwrap());
@@ -263,6 +265,7 @@ fn a_summary_prepared_before_a_withdrawal_does_not_replace_it() {
         expires: now() + DAY,
         owner: "ada".into(),
         members: vec![member("ada", &ada), member("bob", &bob)],
+        exchange: String::new(),
     };
     take_roster(&home, &state, &roster.signed(&ada).unwrap()).unwrap();
     features::republish(&home, Some(summary_of("bob")), 1).unwrap();

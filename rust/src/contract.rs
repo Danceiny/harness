@@ -150,6 +150,9 @@ fn extract(config: &ProjectConfig, raw_items: Vec<Value>, raw_rules: Vec<Value>)
         "disable".to_string(),
         Value::Array(disable.into_iter().map(Value::String).collect()),
     );
+    if let Some(policy) = &config.git_delivery {
+        terms.insert("git_delivery".to_string(), policy.terms());
+    }
     terms.insert("items".to_string(), Value::Object(items));
     terms.insert("rules".to_string(), Value::Object(rules));
     let mut core = Map::new();
@@ -367,14 +370,22 @@ fn baseline(project: &Project, now: Option<&Terms>) -> Option<Value> {
 const UNIDENTIFIED: &str =
     "this LayerFS workspace could not be identified, so what was accepted for its project is not known";
 
-/// The change a first contract makes when nothing can say what was accepted before it; empty when the
-/// place is known. Only a LayerFS Workspace this computer's records do not name is in that position.
+/// A first local delivery exception needs a human too: a fresh checkout has no
+/// accepted exception. An unidentified LayerFS workspace also needs confirmation.
 fn unnamed(project: &Project) -> Vec<String> {
-    if crate::layerfs::unknown(&project.root) {
-        vec![UNIDENTIFIED.to_string()]
-    } else {
-        Vec::new()
+    // Even a brand-new checkout may not silently opt out of Git delivery.
+    let mut reasons = Vec::new();
+    if let Ok(config) = project.config() {
+        if let Some(policy) = &config.git_delivery {
+            if policy.local() {
+                reasons.push(format!("allow local Git delivery on first use: {}", policy.terms()));
+            }
+        }
     }
+    if crate::layerfs::unknown(&project.root) {
+        reasons.push(UNIDENTIFIED.to_string());
+    }
+    reasons
 }
 
 /// Whether a value is a contract record: its `contract` terms are an object.
@@ -527,6 +538,9 @@ fn turned(old: &Value, new: &Value, names: &[&str]) -> String {
 /// human reads, and the question is the same one wherever the sentences are ([`review`]).
 pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    if let Some(change) = crate::task_delivery::change(old, new) {
+        out.push(change);
+    }
     let old_verify = old.get("verify").and_then(Value::as_str).unwrap_or("");
     let new_verify = new.get("verify").and_then(Value::as_str).unwrap_or("");
     if !old_verify.is_empty() && new_verify != old_verify {
@@ -1051,6 +1065,10 @@ fn strictest(old: &Value, new: &Value) -> Terms {
             old_verify.to_string()
         }),
     );
+    // A different delivery target cannot stand in for the one the human accepted.
+    if let Some(policy) = old.get("git_delivery") {
+        put(&mut terms, "git_delivery", policy.clone());
+    }
     put(&mut terms, "disable", Value::Array(disable));
     put(&mut terms, "items", Value::Object(items));
     put(&mut terms, "rules", Value::Object(rules));
@@ -1169,7 +1187,13 @@ fn accepted(stored: &Value) -> Map<String, Value> {
 pub fn in_force(project: &Project) -> Terms {
     let now = current(project);
     let Some(record) = baseline(project, now.as_ref()) else {
-        return now.unwrap_or(Value::Object(empty_terms()));
+        let mut first = now.unwrap_or(Value::Object(empty_terms()));
+        if first.get("git_delivery").is_some() && !unnamed(project).is_empty() {
+            if let Some(map) = first.as_object_mut() {
+                map.remove("git_delivery");
+            }
+        }
+        return first;
     };
     let accepted = Value::Object(accepted(&record));
     let Some(now) = now else {

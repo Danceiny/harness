@@ -647,8 +647,8 @@ pub(crate) fn accept(reference: &str, roots: &[PathBuf], by: &str) -> Result<Vec
 
 // --- joining and syncing ------------------------------------------------------------------------------
 
-/// Join the repository through which engineers on other machines are reached. `by` is the human's word.
-pub fn join(repository: &str, name: &str, by: &str) -> Result<Vec<String>> {
+/// The address as this machine will store it: a local path is made absolute.
+pub fn named_repository(repository: &str) -> Result<String> {
     let repository = repository.trim();
     if repository.is_empty() || repository.starts_with('-') || repository.chars().any(|c| c.is_control()) {
         bail!("name the git repository: an address `git clone` takes");
@@ -656,12 +656,26 @@ pub fn join(repository: &str, name: &str, by: &str) -> Result<Vec<String>> {
     if repository.split_once("://").is_some_and(|(_, rest)| rest.split('/').next().is_some_and(|host| host.split_once('@').is_some_and(|(user, _)| user.contains(':') || repository.starts_with("http")))) {
         bail!("a password or token in the address would be written down: let git's own credential store or SSH hold it");
     }
+    // A path is meant from here; git is run from the checkout.
+    let local = paths::expand_user(repository);
+    Ok(if !repository.contains("://") && local.exists() { util::realpath(&local).display().to_string() } else { repository.to_string() })
+}
+
+/// Where this engineer is joined, or empty.
+pub fn repository() -> Result<String> {
+    Ok(state()?.repository)
+}
+
+/// Join the repository through which engineers on other machines are reached. `by` is the human's word,
+/// or `team` when the team's owner set the repository.
+pub fn join(repository: &str, name: &str, by: &str) -> Result<Vec<String>> {
+    let repository = named_repository(repository)?;
     let id = match (state()?.id, name) {
         (known, _) if !known.is_empty() => known,
         (_, "") => util::slugify(&tasks::me()?, 60),
         (_, name) => name.trim_start_matches('@').to_string(),
     };
-    if id.is_empty() || id == "all" || id != util::slugify(&id, 60) {
+    if id == "all" || crate::machine::check_name(&id).is_err() {
         bail!("say what others there call this engineer: `--as <name>`, in lower-case letters, digits and dashes");
     }
     if by.is_empty() {
@@ -671,9 +685,6 @@ pub fn join(repository: &str, name: &str, by: &str) -> Result<Vec<String>> {
              It should be private, and for this alone."
         )));
     }
-    // A path is meant from here; git is run from the checkout.
-    let local = paths::expand_user(repository);
-    let repository = if !repository.contains("://") && local.exists() { util::realpath(&local).display().to_string() } else { repository.to_string() };
     {
         let checkout = alone(checkout(), PATIENCE)?;
         // Whoever changes the repository, the id or the key has the checkout, so what this says of them stays true.

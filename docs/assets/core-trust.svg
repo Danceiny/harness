@@ -1,0 +1,313 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 180 80" shape-rendering="crispEdges" role="img">
+  <title>Three approvals for Ada, a new decision for Bob and a permanent red line</title>
+  <style>
+    text { font-family: ui-monospace, Menlo, Consolas, monospace; font-weight: bold; text-anchor: middle; }
+    @media (prefers-reduced-motion: reduce) { .trust-live { display: none; } .trust-poster { display: inline; } }
+  </style>
+  <defs>
+    <g id="trust-maker">
+      <g transform="translate(-6 -15)">
+        <path fill="#21203e" d="M5 0h3v1h-3ZM4 1h1v1h-1ZM8 1h1v1h-1ZM3 2h1v1h-1ZM9 2h1v1h-1ZM2 3h1v1h-1ZM10 3h1v1h-1ZM1 4h1v1h-1ZM10 4h1v1h-1ZM1 5h1v1h-1ZM11 5h1v1h-1ZM0 6h12v1h-12ZM1 7h1v1h-1ZM7 7h1v1h-1ZM10 7h1v1h-1ZM1 8h1v1h-1ZM7 8h1v1h-1ZM10 8h1v1h-1ZM2 9h2v1h-2ZM9 9h2v1h-2ZM1 10h1v1h-1ZM3 10h2v1h-2ZM9 10h2v1h-2ZM1 11h1v1h-1ZM4 11h1v1h-1ZM9 11h1v1h-1ZM11 11h1v1h-1ZM1 12h1v1h-1ZM4 12h1v1h-1ZM9 12h2v1h-2ZM2 13h8v1h-8ZM3 14h2v1h-2ZM8 14h2v1h-2Z"/>
+        <path fill="#ffce55" d="M5 1h3v1h-3ZM7 10h2v1h-2Z"/>
+        <path fill="#12b9ab" d="M4 2h5v1h-5ZM3 3h1v1h-1ZM6 3h4v1h-4ZM2 4h1v1h-1ZM4 4h6v1h-6ZM2 5h9v1h-9ZM4 9h5v1h-5ZM5 10h2v1h-2ZM5 11h4v1h-4ZM5 12h4v1h-4Z"/>
+        <path fill="#fff5d6" d="M4 3h2v1h-2ZM3 4h1v1h-1ZM2 7h3v1h-3ZM2 8h3v1h-3Z"/>
+        <path fill="#ffb079" d="M5 7h2v1h-2ZM8 7h2v1h-2ZM5 8h2v1h-2ZM8 8h2v1h-2ZM10 11h1v1h-1Z"/>
+        <path fill="#96605e" d="M2 10h1v1h-1ZM2 11h2v1h-2ZM2 12h2v1h-2Z"/>
+      </g>
+    </g>
+    <g id="trust-scout">
+      <g transform="translate(-6 -15)">
+        <path fill="#21203e" d="M5 0h3v1h-3ZM4 1h1v1h-1ZM8 1h1v1h-1ZM3 2h1v1h-1ZM9 2h1v1h-1ZM2 3h1v1h-1ZM10 3h1v1h-1ZM1 4h1v1h-1ZM10 4h1v1h-1ZM1 5h1v1h-1ZM11 5h1v1h-1ZM0 6h12v1h-12ZM1 7h1v1h-1ZM7 7h1v1h-1ZM10 7h1v1h-1ZM1 8h1v1h-1ZM7 8h1v1h-1ZM10 8h1v1h-1ZM2 9h2v1h-2ZM9 9h2v1h-2ZM1 10h1v1h-1ZM3 10h2v1h-2ZM9 10h2v1h-2ZM1 11h1v1h-1ZM4 11h1v1h-1ZM9 11h1v1h-1ZM11 11h1v1h-1ZM1 12h1v1h-1ZM4 12h1v1h-1ZM9 12h2v1h-2ZM2 13h8v1h-8ZM3 14h2v1h-2ZM8 14h2v1h-2Z"/>
+        <path fill="#ffce55" d="M5 1h3v1h-3ZM7 10h2v1h-2Z"/>
+        <path fill="#f97545" d="M4 2h5v1h-5ZM3 3h1v1h-1ZM6 3h4v1h-4ZM2 4h1v1h-1ZM4 4h6v1h-6ZM2 5h9v1h-9ZM4 9h5v1h-5ZM5 10h2v1h-2ZM5 11h4v1h-4ZM5 12h4v1h-4Z"/>
+        <path fill="#fff5d6" d="M4 3h2v1h-2ZM3 4h1v1h-1ZM2 7h3v1h-3ZM2 8h3v1h-3Z"/>
+        <path fill="#ffb079" d="M5 7h2v1h-2ZM8 7h2v1h-2ZM5 8h2v1h-2ZM8 8h2v1h-2ZM10 11h1v1h-1Z"/>
+        <path fill="#96605e" d="M2 10h1v1h-1ZM2 11h2v1h-2ZM2 12h2v1h-2Z"/>
+      </g>
+    </g>
+  </defs>
+  <!-- Harbour -->
+  <path fill="#f37162" d="M0 0h180v4h-180Z"/>
+  <path fill="#f47765" d="M0 4h180v4h-180Z"/>
+  <path fill="#f47d68" d="M0 8h180v4h-180Z"/>
+  <path fill="#f5836b" d="M0 12h180v4h-180Z"/>
+  <path fill="#f6896e" d="M0 16h180v4h-180Z"/>
+  <path fill="#f68f71" d="M0 20h180v4h-180Z"/>
+  <path fill="#f79574" d="M0 24h180v4h-180Z"/>
+  <path fill="#f79b77" d="M0 28h180v4h-180Z"/>
+  <path fill="#f8a17a" d="M0 32h180v4h-180Z"/>
+  <path fill="#f9a77d" d="M0 36h180v4h-180Z"/>
+  <path fill="#f9ad7f" d="M0 40h180v4h-180Z"/>
+  <path fill="#fab382" d="M0 44h180v4h-180Z"/>
+  <path fill="#fbb985" d="M0 48h180v4h-180Z"/>
+  <path fill="#fbbf88" d="M0 52h180v4h-180Z"/>
+  <path fill="#fcc58b" d="M0 56h180v4h-180Z"/>
+  <path fill="#fccb8e" d="M0 60h180v4h-180Z"/>
+  <path fill="#fdd191" d="M0 64h180v4h-180Z"/>
+  <path fill="#fed794" d="M0 68h180v4h-180Z"/>
+  <path fill="#fedd97" d="M0 72h180v4h-180Z"/>
+  <path fill="#ffe39a" d="M0 76h180v4h-180Z"/>
+  <path fill="#fffef6" d="M154 5h6v1h-6ZM152 6h10v1h-10ZM150 7h14v1h-14ZM149 8h16v1h-16ZM149 9h16v1h-16ZM148 10h18v1h-18ZM147 11h20v1h-20ZM147 12h20v1h-20ZM147 13h20v1h-20ZM147 14h20v1h-20ZM147 15h20v1h-20ZM147 16h20v1h-20ZM147 17h20v1h-20ZM147 18h20v1h-20ZM147 19h20v1h-20ZM148 20h18v1h-18ZM149 21h16v1h-16ZM149 22h16v1h-16ZM150 23h14v1h-14ZM152 24h10v1h-10ZM154 25h6v1h-6Z"/>
+  <path fill="#ffbc74" d="M60 8h24v2h-24ZM65 6h12v2h-12ZM56 11h8v1h-8ZM123 22h23v2h-23ZM128 20h11v2h-11ZM119 25h7v1h-7ZM86 20h10v2h-10ZM91 18h5v2h-5ZM82 23h3v1h-3ZM27 12h22v2h-22ZM32 10h11v2h-11ZM23 15h7v1h-7ZM97 33h12v2h-12ZM102 31h6v2h-6ZM93 36h4v1h-4ZM80 21h20v2h-20ZM85 19h10v2h-10ZM76 24h6v1h-6ZM-8 8h18v2h-18ZM-3 6h9v2h-9ZM-12 11h6v1h-6ZM91 21h10v2h-10ZM96 19h5v2h-5ZM87 24h3v1h-3ZM52 9h12v2h-12ZM57 7h6v2h-6ZM48 12h4v1h-4Z"/>
+  <path fill="#b96679" d="M0 36h5v80h-5ZM5 41h5v80h-5ZM10 37h5v80h-5ZM15 44h5v80h-5ZM20 38h5v80h-5ZM25 41h5v80h-5ZM30 46h5v80h-5ZM35 41h5v80h-5ZM40 40h5v80h-5ZM45 35h5v80h-5ZM50 47h5v80h-5ZM55 34h5v80h-5ZM60 48h5v80h-5ZM65 43h5v80h-5ZM70 48h5v80h-5ZM75 40h5v80h-5ZM80 35h5v80h-5ZM85 43h5v80h-5ZM90 40h5v80h-5ZM95 44h5v80h-5ZM100 48h5v80h-5ZM105 48h5v80h-5ZM110 39h5v80h-5ZM115 42h5v80h-5ZM120 36h5v80h-5ZM125 36h5v80h-5ZM130 40h5v80h-5ZM135 42h5v80h-5ZM140 44h5v80h-5ZM145 42h5v80h-5ZM150 45h5v80h-5ZM155 36h5v80h-5ZM160 38h5v80h-5ZM165 35h5v80h-5ZM170 39h5v80h-5ZM175 36h5v80h-5Z"/>
+  <path fill="#714973" d="M0 53h5v80h-5ZM5 52h5v80h-5ZM10 47h5v80h-5ZM15 53h5v80h-5ZM20 50h5v80h-5ZM25 51h5v80h-5ZM30 52h5v80h-5ZM35 47h5v80h-5ZM40 50h5v80h-5ZM45 41h5v80h-5ZM50 44h5v80h-5ZM55 41h5v80h-5ZM60 44h5v80h-5ZM65 51h5v80h-5ZM70 52h5v80h-5ZM75 49h5v80h-5ZM80 48h5v80h-5ZM85 48h5v80h-5ZM90 43h5v80h-5ZM95 43h5v80h-5ZM100 52h5v80h-5ZM105 42h5v80h-5ZM110 53h5v80h-5ZM115 43h5v80h-5ZM120 42h5v80h-5ZM125 43h5v80h-5ZM130 51h5v80h-5ZM135 50h5v80h-5ZM140 44h5v80h-5ZM145 45h5v80h-5ZM150 44h5v80h-5ZM155 49h5v80h-5ZM160 50h5v80h-5ZM165 47h5v80h-5ZM170 42h5v80h-5ZM175 49h5v80h-5Z"/>
+  <path fill="#415382" d="M0 55h180v25h-180Z"/>
+  <path fill="#687199" d="M43 79h8v1h-8ZM54 60h7v1h-7ZM59 74h6v1h-6ZM152 60h9v1h-9ZM61 72h8v1h-8ZM172 68h7v1h-7ZM171 62h3v1h-3ZM171 77h9v1h-9ZM37 57h8v1h-8ZM159 56h5v1h-5ZM67 58h6v1h-6ZM11 60h7v1h-7ZM39 59h8v1h-8ZM156 68h7v1h-7ZM171 56h4v1h-4ZM76 70h3v1h-3ZM47 73h4v1h-4ZM38 60h3v1h-3ZM63 66h8v1h-8ZM53 67h5v1h-5ZM49 60h3v1h-3ZM66 57h9v1h-9ZM23 77h9v1h-9ZM49 63h7v1h-7ZM83 66h5v1h-5ZM93 65h3v1h-3ZM43 77h6v1h-6ZM66 58h6v1h-6ZM57 78h3v1h-3ZM83 79h4v1h-4ZM76 64h5v1h-5ZM110 77h8v1h-8ZM142 71h8v1h-8ZM1 74h9v1h-9ZM153 78h6v1h-6ZM68 76h3v1h-3ZM129 57h8v1h-8ZM29 71h6v1h-6ZM53 58h8v1h-8ZM66 75h3v1h-3ZM73 64h9v1h-9ZM132 61h9v1h-9ZM4 66h7v1h-7ZM62 62h3v1h-3ZM166 66h6v1h-6ZM26 63h8v1h-8ZM91 60h3v1h-3ZM19 72h4v1h-4Z"/>
+  <g transform="translate(25 34)">
+    <path fill="#21203e" d="M-10 0h20v46h-20Z"/>
+    <path fill="#955570" d="M-9 0h14v46h-14Z"/>
+    <path fill="#ffb459" d="M-9 0h3v46h-3Z"/>
+    <path fill="#21203e" d="M-12 0h24v5h-24Z"/>
+    <path fill="#ce776a" d="M-11 0h22v3h-22Z"/>
+    <path fill="#ce776a" d="M-11 -3h4v4h-4Z"/>
+    <path fill="#ce776a" d="M-5 -3h4v4h-4Z"/>
+    <path fill="#ce776a" d="M1 -3h4v4h-4Z"/>
+    <path fill="#ce776a" d="M7 -3h4v4h-4Z"/>
+    <path fill="#21203e" d="M-4 8h6v8h-6Z"/>
+    <path fill="#ffce55" d="M-3 9h3v5h-3Z"/>
+    <path fill="#88516d" d="M4 14h4v2h-4Z"/>
+    <path fill="#21203e" d="M-4 20h6v8h-6Z"/>
+    <path fill="#ffce55" d="M-3 21h3v5h-3Z"/>
+    <path fill="#88516d" d="M4 26h4v2h-4Z"/>
+    <path fill="#21203e" d="M-4 32h6v8h-6Z"/>
+    <path fill="#ffce55" d="M-3 33h3v5h-3Z"/>
+    <path fill="#88516d" d="M4 38h4v2h-4Z"/>
+  </g>
+  <g transform="translate(154 34)">
+    <path fill="#21203e" d="M-10 0h20v46h-20Z"/>
+    <path fill="#955570" d="M-9 0h14v46h-14Z"/>
+    <path fill="#ffb459" d="M-9 0h3v46h-3Z"/>
+    <path fill="#21203e" d="M-12 0h24v5h-24Z"/>
+    <path fill="#ce776a" d="M-11 0h22v3h-22Z"/>
+    <path fill="#ce776a" d="M-11 -3h4v4h-4Z"/>
+    <path fill="#ce776a" d="M-5 -3h4v4h-4Z"/>
+    <path fill="#ce776a" d="M1 -3h4v4h-4Z"/>
+    <path fill="#ce776a" d="M7 -3h4v4h-4Z"/>
+    <path fill="#21203e" d="M-4 8h6v8h-6Z"/>
+    <path fill="#ffce55" d="M-3 9h3v5h-3Z"/>
+    <path fill="#88516d" d="M4 14h4v2h-4Z"/>
+    <path fill="#21203e" d="M-4 20h6v8h-6Z"/>
+    <path fill="#ffce55" d="M-3 21h3v5h-3Z"/>
+    <path fill="#88516d" d="M4 26h4v2h-4Z"/>
+    <path fill="#21203e" d="M-4 32h6v8h-6Z"/>
+    <path fill="#ffce55" d="M-3 33h3v5h-3Z"/>
+    <path fill="#88516d" d="M4 38h4v2h-4Z"/>
+  </g>
+  <path fill="#21203e" d="M0 46h37v5h-37Z"/>
+  <path fill="#21203e" d="M143 46h37v5h-37Z"/>
+  <path fill="#ffce55" d="M0 46h37v1h-37Z"/>
+  <path fill="#ffce55" d="M143 46h37v1h-37Z"/>
+  <path fill="#21203e" d="M39 7h104v23h-104Z"/>
+  <path fill="#21203e" d="M38 5h104v23h-104Z"/>
+  <path fill="#bd8051" d="M39 6h102v21h-102Z"/>
+  <path fill="#ffce55" d="M39 6h102v2h-102Z"/>
+  <path fill="#21203e" d="M41 8h98v17h-98Z"/>
+  <g class="trust-live">
+    <!-- The grant is scoped to one recipient -->
+    <g opacity="1">
+      <animate attributeName="opacity" dur="12s" values="1;1;0;0" keyTimes="0;0.624;0.634;1" repeatCount="indefinite"/>
+      <text x="60" y="19" fill="#fff5d6" font-size="8">@ada</text>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.635;0.645;0.818;0.828;1" repeatCount="indefinite"/>
+      <text x="60" y="19" fill="#fff5d6" font-size="8">@bob</text>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.827;0.837;0.975;0.985;1" repeatCount="indefinite"/>
+      <text x="66" y="19" fill="#fff5d6" font-size="7">PUBLISH</text>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="1;1;0;0" keyTimes="0;0.419;0.429;1" repeatCount="indefinite"/>
+      <path fill="#484766" d="M81 11h11v11h-11Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.1;0.11;0.419;0.429;1" repeatCount="indefinite"/>
+      <path fill="#64efd0" d="M82 16h2v2h-2ZM83 17h2v2h-2ZM84 18h2v2h-2ZM85 17h2v2h-2ZM86 16h2v2h-2ZM87 15h2v2h-2ZM88 14h2v2h-2ZM89 13h2v2h-2Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.0025;0.0125;0.102;0.112;1" repeatCount="indefinite"/>
+      <g transform="translate(86 19)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="14 40;14 40;56 33;86 19;86 19" keyTimes="0;0.008;0.065;0.103;1" repeatCount="indefinite"/>
+        <g transform="translate(-5 -3)">
+          <path fill="#21203e" d="M0 0h11v1h-11ZM0 1h1v1h-1ZM10 1h1v1h-1ZM0 2h1v1h-1ZM10 2h1v1h-1ZM0 3h1v1h-1ZM10 3h1v1h-1ZM0 4h1v1h-1ZM10 4h1v1h-1ZM0 5h1v1h-1ZM10 5h1v1h-1ZM0 6h11v1h-11Z"/>
+          <path fill="#fffef6" d="M1 1h9v1h-9ZM2 2h7v1h-7ZM1 3h1v1h-1ZM4 3h3v1h-3ZM9 3h1v1h-1ZM1 4h3v1h-3ZM7 4h3v1h-3ZM1 5h9v1h-9Z"/>
+          <path fill="#f97545" d="M1 2h1v1h-1ZM9 2h1v1h-1ZM2 3h2v1h-2ZM7 3h2v1h-2ZM4 4h3v1h-3Z"/>
+        </g>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="1;1;0;0" keyTimes="0;0.419;0.429;1" repeatCount="indefinite"/>
+      <path fill="#484766" d="M95 11h11v11h-11Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.226;0.236;0.419;0.429;1" repeatCount="indefinite"/>
+      <path fill="#64efd0" d="M96 16h2v2h-2ZM97 17h2v2h-2ZM98 18h2v2h-2ZM99 17h2v2h-2ZM100 16h2v2h-2ZM101 15h2v2h-2ZM102 14h2v2h-2ZM103 13h2v2h-2Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.1285;0.1385;0.228;0.238;1" repeatCount="indefinite"/>
+      <g transform="translate(100 19)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="14 40;14 40;56 33;100 19;100 19" keyTimes="0;0.134;0.191;0.229;1" repeatCount="indefinite"/>
+        <g transform="translate(-5 -3)">
+          <path fill="#21203e" d="M0 0h11v1h-11ZM0 1h1v1h-1ZM10 1h1v1h-1ZM0 2h1v1h-1ZM10 2h1v1h-1ZM0 3h1v1h-1ZM10 3h1v1h-1ZM0 4h1v1h-1ZM10 4h1v1h-1ZM0 5h1v1h-1ZM10 5h1v1h-1ZM0 6h11v1h-11Z"/>
+          <path fill="#fffef6" d="M1 1h9v1h-9ZM2 2h7v1h-7ZM1 3h1v1h-1ZM4 3h3v1h-3ZM9 3h1v1h-1ZM1 4h3v1h-3ZM7 4h3v1h-3ZM1 5h9v1h-9Z"/>
+          <path fill="#f97545" d="M1 2h1v1h-1ZM9 2h1v1h-1ZM2 3h2v1h-2ZM7 3h2v1h-2ZM4 4h3v1h-3Z"/>
+        </g>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="1;1;0;0" keyTimes="0;0.419;0.429;1" repeatCount="indefinite"/>
+      <path fill="#484766" d="M109 11h11v11h-11Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.352;0.362;0.419;0.429;1" repeatCount="indefinite"/>
+      <path fill="#64efd0" d="M110 16h2v2h-2ZM111 17h2v2h-2ZM112 18h2v2h-2ZM113 17h2v2h-2ZM114 16h2v2h-2ZM115 15h2v2h-2ZM116 14h2v2h-2ZM117 13h2v2h-2Z"/>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.2545;0.2645;0.354;0.364;1" repeatCount="indefinite"/>
+      <g transform="translate(114 19)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="14 40;14 40;56 33;114 19;114 19" keyTimes="0;0.26;0.317;0.355;1" repeatCount="indefinite"/>
+        <g transform="translate(-5 -3)">
+          <path fill="#21203e" d="M0 0h11v1h-11ZM0 1h1v1h-1ZM10 1h1v1h-1ZM0 2h1v1h-1ZM10 2h1v1h-1ZM0 3h1v1h-1ZM10 3h1v1h-1ZM0 4h1v1h-1ZM10 4h1v1h-1ZM0 5h1v1h-1ZM10 5h1v1h-1ZM0 6h11v1h-11Z"/>
+          <path fill="#fffef6" d="M1 1h9v1h-9ZM2 2h7v1h-7ZM1 3h1v1h-1ZM4 3h3v1h-3ZM9 3h1v1h-1ZM1 4h3v1h-3ZM7 4h3v1h-3ZM1 5h9v1h-9Z"/>
+          <path fill="#f97545" d="M1 2h1v1h-1ZM9 2h1v1h-1ZM2 3h2v1h-2ZM7 3h2v1h-2ZM4 4h3v1h-3Z"/>
+        </g>
+      </g>
+    </g>
+    <g opacity="1">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.426;0.436;0.624;0.634;1" repeatCount="indefinite"/>
+      <text x="108" y="19" fill="#64efd0" font-size="8">AUTO</text>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.635;0.645;0.818;0.828;1" repeatCount="indefinite"/>
+      <text x="111" y="19" fill="#ffce55" font-size="8">ASK</text>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.828;0.838;0.975;0.985;1" repeatCount="indefinite"/>
+      <text x="110" y="19" fill="#f97545" font-size="8">ASK</text>
+    </g>
+    <!-- Gate and courier -->
+    <g transform="translate(152.36 31)">
+      <animateTransform attributeName="transform" type="translate" dur="12s" values="161 31;152 31;161 31" keyTimes="0;0.5;1" repeatCount="indefinite"/>
+      <g transform="translate(0 0)">
+        <g transform="scale(-1 1)">
+          <use xlink:href="#trust-maker" x="0" y="0"/>
+        </g>
+      </g>
+    </g>
+    <path fill="#21203e" d="M130 29h3v17h-3Z"/>
+    <path fill="#21203e" d="M125 29h13v10h-13Z"/>
+    <path fill="#c33649" d="M128 31h7v6h-7Z"/>
+    <g opacity="1">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.413;0.423;0.625;0.635;1" repeatCount="indefinite"/>
+      <path fill="#64efd0" d="M128 31h7v6h-7Z"/>
+    </g>
+    <g transform="translate(37 46) scale(1 1)">
+      <g>
+        <path fill="#21203e" d="M0 0h53v4h-53Z"/>
+        <path fill="#ffce55" d="M0 0h53v1h-53Z"/>
+        <path fill="#b97544" d="M0 2h53v1h-53Z"/>
+        <animateTransform attributeName="transform" type="rotate" dur="12s" values="-15;-15;0;0;-15;-15" keyTimes="0;0.382;0.446;0.634;0.687;1" repeatCount="indefinite"/>
+      </g>
+    </g>
+    <g transform="translate(143 46) scale(-1 1)">
+      <g>
+        <path fill="#21203e" d="M0 0h53v4h-53Z"/>
+        <path fill="#ffce55" d="M0 0h53v1h-53Z"/>
+        <path fill="#b97544" d="M0 2h53v1h-53Z"/>
+        <animateTransform attributeName="transform" type="rotate" dur="12s" values="-15;-15;0;0;-15;-15" keyTimes="0;0.382;0.446;0.634;0.687;1" repeatCount="indefinite"/>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.001;0.011;0.975;0.985;1" repeatCount="indefinite"/>
+      <g transform="translate(91 60)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="6 60;69 60;124 60;183 60" keyTimes="0;0.4;0.7;1" repeatCount="indefinite"/>
+        <path fill="#21203e" d="M5 0h1v1h-1ZM5 1h1v1h-1ZM5 2h1v1h-1ZM5 3h1v1h-1ZM5 4h1v1h-1ZM5 5h1v1h-1ZM0 6h10v1h-10ZM2 8h6v1h-6Z"/>
+        <path fill="#fff5d6" d="M4 1h1v1h-1ZM3 2h2v1h-2ZM6 2h1v1h-1ZM2 3h3v1h-3ZM6 3h2v1h-2ZM1 4h4v1h-4ZM6 4h3v1h-3Z"/>
+        <path fill="#f97545" d="M1 7h8v1h-8Z"/>
+        <path fill="#12b9ab" d="M6 5h3v2h-3Z"/>
+      </g>
+    </g>
+    <g transform="translate(82.36364 46)">
+      <animateTransform attributeName="transform" type="translate" dur="12s" values="14 46;34 46;90 46;143 46;165 46;198 46" keyTimes="0;0.444;0.532;0.62;0.74;1" repeatCount="indefinite"/>
+      <g transform="translate(0 0)">
+        <use xlink:href="#trust-scout" x="0" y="0"/>
+      </g>
+      <g transform="translate(7 -4)">
+        <g transform="translate(-5 -3)">
+          <path fill="#21203e" d="M0 0h11v1h-11ZM0 1h1v1h-1ZM10 1h1v1h-1ZM0 2h1v1h-1ZM10 2h1v1h-1ZM0 3h1v1h-1ZM10 3h1v1h-1ZM0 4h1v1h-1ZM10 4h1v1h-1ZM0 5h1v1h-1ZM10 5h1v1h-1ZM0 6h11v1h-11Z"/>
+          <path fill="#fffef6" d="M1 1h9v1h-9ZM2 2h7v1h-7ZM1 3h1v1h-1ZM4 3h3v1h-3ZM9 3h1v1h-1ZM1 4h3v1h-3ZM7 4h3v1h-3ZM1 5h9v1h-9Z"/>
+          <path fill="#f97545" d="M1 2h1v1h-1ZM9 2h1v1h-1ZM2 3h2v1h-2ZM7 3h2v1h-2ZM4 4h3v1h-3Z"/>
+        </g>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.65;0.66;0.975;0.985;1" repeatCount="indefinite"/>
+      <g transform="translate(-10 46)">
+        <animateTransform attributeName="transform" type="translate" dur="12s" values="-10 46;-10 46;32 46;32 46;-12 46" keyTimes="0;0.66;0.754;0.944;1" repeatCount="indefinite"/>
+        <g transform="translate(0 0)">
+          <use xlink:href="#trust-scout" x="0" y="0"/>
+        </g>
+        <g transform="translate(7 -4)">
+          <g transform="translate(-5 -3)">
+            <path fill="#21203e" d="M0 0h11v1h-11ZM0 1h1v1h-1ZM10 1h1v1h-1ZM0 2h1v1h-1ZM10 2h1v1h-1ZM0 3h1v1h-1ZM10 3h1v1h-1ZM0 4h1v1h-1ZM10 4h1v1h-1ZM0 5h1v1h-1ZM10 5h1v1h-1ZM0 6h11v1h-11Z"/>
+            <path fill="#fffef6" d="M1 1h9v1h-9ZM2 2h7v1h-7ZM1 3h1v1h-1ZM4 3h3v1h-3ZM9 3h1v1h-1ZM1 4h3v1h-3ZM7 4h3v1h-3ZM1 5h9v1h-9Z"/>
+            <path fill="#f97545" d="M1 2h1v1h-1ZM9 2h1v1h-1ZM2 3h2v1h-2ZM7 3h2v1h-2ZM4 4h3v1h-3Z"/>
+          </g>
+        </g>
+      </g>
+    </g>
+    <g opacity="0">
+      <animate attributeName="opacity" dur="12s" values="0;0;1;1;0;0" keyTimes="0;0.74;0.75;0.975;0.985;1" repeatCount="indefinite"/>
+      <text x="52" y="35" fill="#21203e" font-size="9">?</text>
+    </g>
+  </g>
+  <g class="trust-poster" display="none">
+    <g>
+      <g opacity="1">
+        <text x="60" y="19" fill="#fff5d6" font-size="8">@ada</text>
+      </g>
+      <g opacity="1">
+        <text x="108" y="19" fill="#64efd0" font-size="8">AUTO</text>
+      </g>
+      <g transform="translate(152.36 31)">
+        <g transform="translate(0 0)">
+          <g transform="scale(-1 1)">
+            <use xlink:href="#trust-maker" x="0" y="0"/>
+          </g>
+        </g>
+      </g>
+      <path fill="#21203e" d="M130 29h3v17h-3Z"/>
+      <path fill="#21203e" d="M125 29h13v10h-13Z"/>
+      <path fill="#c33649" d="M128 31h7v6h-7Z"/>
+      <g opacity="1">
+        <path fill="#64efd0" d="M128 31h7v6h-7Z"/>
+      </g>
+      <g transform="translate(37 46) scale(1 1)">
+        <g transform="rotate(0)">
+          <path fill="#21203e" d="M0 0h53v4h-53Z"/>
+          <path fill="#ffce55" d="M0 0h53v1h-53Z"/>
+          <path fill="#b97544" d="M0 2h53v1h-53Z"/>
+        </g>
+      </g>
+      <g transform="translate(143 46) scale(-1 1)">
+        <g transform="rotate(0)">
+          <path fill="#21203e" d="M0 0h53v4h-53Z"/>
+          <path fill="#ffce55" d="M0 0h53v1h-53Z"/>
+          <path fill="#b97544" d="M0 2h53v1h-53Z"/>
+        </g>
+      </g>
+      <g transform="translate(82.36364 46)">
+        <g transform="translate(0 0)">
+          <use xlink:href="#trust-scout" x="0" y="0"/>
+        </g>
+        <g transform="translate(7 -4)">
+          <g transform="translate(-5 -3)">
+            <path fill="#21203e" d="M0 0h11v1h-11ZM0 1h1v1h-1ZM10 1h1v1h-1ZM0 2h1v1h-1ZM10 2h1v1h-1ZM0 3h1v1h-1ZM10 3h1v1h-1ZM0 4h1v1h-1ZM10 4h1v1h-1ZM0 5h1v1h-1ZM10 5h1v1h-1ZM0 6h11v1h-11Z"/>
+            <path fill="#fffef6" d="M1 1h9v1h-9ZM2 2h7v1h-7ZM1 3h1v1h-1ZM4 3h3v1h-3ZM9 3h1v1h-1ZM1 4h3v1h-3ZM7 4h3v1h-3ZM1 5h9v1h-9Z"/>
+            <path fill="#f97545" d="M1 2h1v1h-1ZM9 2h1v1h-1ZM2 3h2v1h-2ZM7 3h2v1h-2ZM4 4h3v1h-3Z"/>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

@@ -1695,7 +1695,8 @@ pub const ORDINARY: &str = "scenario";
 // the original cannot be read.
 // `phones.json` is the desktop app's: a phone listed there may pass on the human's answers.
 // `exchange.json` says which repository this engineer passes knowledge on through, and what the human let out.
-const AUTHORITY_FILES: [&str; 8] = [
+const AUTHORITY_FILES: [&str; 9] = [
+    "business-decisions.json",
     "auth.json",
     "policy.toml",
     "engineer.toml",
@@ -1706,7 +1707,8 @@ const AUTHORITY_FILES: [&str; 8] = [
     "exchange.json",
 ];
 const AUTHORITY_DIRS: [&str; 6] = ["journal", "evidence", "contracts", "audit", "peers", "team"];
-const HUMAN_VERBS: [(&str, &str); 10] = [
+const HUMAN_VERBS: [(&str, &str); 11] = [
+    ("decision", "choose"),
     ("auth", "approve"),
     ("auth", "channel"),
     ("auth", "codex-reply"),
@@ -1826,7 +1828,7 @@ fn human_phrase() -> &'static FancyRegex {
     // Between words as typed, or as items of a list in some language, indented or not.
     static_regex(
         &SLOT,
-        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|codex-reply-list|grant|revoke)\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|uninstall\b|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
+        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|codex-reply-list|grant|revoke)\b|decision["'\],\s\\]{1,64}choose\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|uninstall\b|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
     )
 }
 
@@ -1834,7 +1836,7 @@ fn names_authority() -> &'static FancyRegex {
     static SLOT: OnceLock<FancyRegex> = OnceLock::new();
     static_regex(
         &SLOT,
-        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json|org-tools\.json|phones\.json|exchange\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
+        r"(?:\.harness|HARNESS_HOME\}?)/(?:engineers/[\w.-]+/)?(?:auth\.json|policy\.toml|engineer\.toml|secret-leases\.json|audit-switch\.json|org-tools\.json|phones\.json|exchange\.json|business-decisions\.json)\b|(?:\.harness|HARNESS_HOME\}?)/machine\.toml\b",
     )
 }
 
@@ -2144,7 +2146,8 @@ fn human_only(segment: &Segment) -> Option<String> {
     if first == "peer" && matches!(second, "pair" | "join" | "serve" | "remove") {
         return Some("Which machines share what you know, and opening a port for them, is the human's to do.".to_string());
     }
-    if first == "team" && crate::team::HUMAN_VERBS.contains(&second) {
+    if first == "team" && (crate::team::HUMAN_VERBS.contains(&second)
+        || (matches!(second, "assist" | "wake") && verbs.get(2) != Some(&"status"))) {
         return Some("Who is in the team, and what this machine shares with it, is the human's to decide.".to_string());
     }
     if first == "memory" && second == "auto" && verbs.len() > 2 {
@@ -2860,7 +2863,7 @@ fn find_grant(
     key: &str,
     kind: &str,
 ) -> Option<Value> {
-    if level == RED {
+    if level == RED || std::env::var_os("HARNESS_TEAM_ASSIST").is_some() {
         return None;
     }
     state
@@ -3373,7 +3376,7 @@ pub fn inspect(
                 decision.freeze = freeze;
                 return decision;
             }
-            ALLOW => continue,
+            ALLOW if std::env::var_os("HARNESS_TEAM_ASSIST").is_none() => continue,
             _ => {}
         }
         if let Some(window) = &freeze {
@@ -3690,7 +3693,7 @@ pub fn gate(
         }
         return Ok(decision);
     }
-    let (request, status) = file_with(
+    let filed = file_with(
         project,
         &decision.scenario,
         &decision.scope,
@@ -3706,7 +3709,17 @@ pub fn gate(
         &decision.facts,
         &decision.remote,
         true,
-    )?;
+    );
+    let (request, status) = match filed {
+        // A hook error may be treated as a missing hook. A stale assistance
+        // binding or ambiguous target must instead be an explicit refusal.
+        Err(error) if std::env::var_os("HARNESS_TEAM_ASSIST").is_some() => {
+            decision.action = DENY.into();
+            decision.reason = error.message;
+            return Ok(decision);
+        }
+        result => result?,
+    };
     decision.request = request.clone();
     if status == "approved" {
         decision.action = ALLOW.to_string();
@@ -3944,6 +3957,14 @@ fn file_with(
                 .join(", ")
         );
     }
+    // Even an identical command in this checkout cannot spend another request's approval.
+    let local = std::env::var("HARNESS_TEAM_ASSIST").unwrap_or_default();
+    let (task, assistance) = if local.is_empty() {
+        (task, String::new())
+    } else {
+        let binding = crate::team::features::receiver::binding(&paths::home(), &local)?;
+        (local.as_str(), binding)
+    };
     let mut scope = if scope.is_empty() { scenario } else { scope }
         .trim()
         .to_string();
@@ -3967,6 +3988,23 @@ fn file_with(
         // The asker chose the label; what was asked is part of the scope, so approvals of different things
         // under one label never add up to a standing grant for the label.
         scope = format!("{}#{}", scope, &mark[..10.min(mark.len())]);
+    }
+    if !assistance.is_empty() && rule == "exposure.repo-public" {
+        // Use the locally parsed operation, never a repository named in the question.
+        // The normal rule matches the whole class and has no target of its own.
+        let segments = read(command, "");
+        let repo = segments.first().filter(|s| segments.len() == 1 && s.name() == "gh")
+            .map(|s| s.args())
+            .and_then(|args| match args {
+                [noun, action, target, ..] if noun == "repo" && matches!(action.as_str(), "edit" | "create") => Some(target),
+                _ => None,
+            })
+            .filter(|target| target.split('/').count() == 2 && target.split('/').all(|part| {
+                !part.is_empty() && !part.starts_with('-') && !matches!(part, "." | "..")
+                    && part.bytes().all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+            }))
+            .ok_or_else(|| HarnessError::new("team: use a single repository operation with an explicit OWNER/REPO target"))?;
+        scope = format!("public-repository:{repo}#{}", util::digest(&scope, 10));
     }
     let level = policy.level_of(scenario, rule, &scope);
     let freeze = crate::freeze::active(&policy.freezes, util::now(), scenario, &scope).cloned();
@@ -4025,7 +4063,8 @@ fn file_with(
                             == Some(scenario.as_str())
                             && request.get("scope").and_then(Value::as_str) == Some(scope.as_str())
                             && request.get("project").and_then(Value::as_str) == Some(key.as_str())
-                            && same_checkout;
+                            && same_checkout
+                            && text_field(&request, "assistance") == assistance;
                         if !same_filing {
                             continue;
                         }
@@ -4128,6 +4167,9 @@ fn file_with(
                             ("scope", Value::String(scope.clone())),
                             ("project", Value::String(key.clone())),
                         ];
+                        if !assistance.is_empty() {
+                            fields.push(("assistance", Value::String(assistance.clone())));
+                        }
                         if let Some(checkout) = checkout.as_deref() {
                             fields.push(("checkout", Value::String(checkout.to_string())));
                         }
@@ -4720,6 +4762,11 @@ pub(crate) fn decide_checked(
                     );
                 }
                 let policy = load_policy(None, false);
+                let assisted = !text_field(&state["requests"][request_id.as_str()], "assistance").is_empty();
+                if assisted && always {
+                    bail!("team assistance permits one operation on this request only");
+                }
+                let once = once || assisted;
                 let red = policy.level_of_request(&state["requests"][request_id.as_str()]) == RED;
                 if red && approve && always {
                     bail!(
@@ -8532,6 +8579,7 @@ mod tests {
             "cd /tmp && harness auth approve R-1",
             "harness auth approve R-1 --always",
             "harness auth channel desktop",
+            "harness decision choose --id B-1 --revision x --option yes",
             "HARNESS_HUMAN_CHANNEL=desktop harness auth approve R-1 main --once --shown 0",
         ] {
             assert_eq!(self_case(command).action, DENY, "{}", command);

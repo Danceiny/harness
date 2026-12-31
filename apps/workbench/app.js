@@ -59,7 +59,8 @@ function receive(reading, force=false) {
       if (stamp && !state.demo && stamp.textContent!==syncTime()) stamp.textContent = syncTime()
       return
     }
-    const list = one => JSON.stringify(one?.requests.map(({ id, digest }) => [id, digest]))
+    const list = one => JSON.stringify([one?.requests.map(({ id, digest }) => [id, digest]),
+      one?.business_decisions?.map(({id,revision,status})=>[id,revision,status])])
     if (state.board && list(state.board) !== list(reading.board)) state.movedAt = performance.now()
     // A refresh may remove the selected task from the open list. Explain where it went
     // without switching filters or interrupting a draft.
@@ -621,7 +622,7 @@ const phoneMenu = () => onPhone && !state.page && el('nav', { class: 'last' }, e
 const tr = (zh, en) => state.lang === 'zh' ? zh : en
 let refreshing = false
 let slow = false
-let section = 'waiting', project = '', query = '', order = 'default'
+let section = panel ? 'home' : 'waiting', project = '', query = '', order = 'default'
 let selected = '', tab = 'checks', expanded = false, drawer = false, narrowDetail = false
 let visible = [], pendingRead, composing = false
 const narrow = matchMedia('(max-width: 810px)')
@@ -630,7 +631,7 @@ const txt = (value, cls = '') => el('span', { class: cls }, value)
 const cut = value => el('span', { class: 'cut', title: value }, value)
 const tool = (key, glyph, label, action, props = {}) => button(key, icon(glyph), action, { class: 'tool', title: label, 'aria-label': label, ...props })
 const captions = () => ({
-  governance: tr('任务治理','Task governance'),
+  home: tr('首页','Home'), governance: tr('任务治理','Task governance'),
   bulletins:tr('黑板','Blackboard'), initiative:tr('项目','Projects'), shared:tr('团队协作','Shared work'), team: tr('团队设置','Team settings'), impact: tr('效能复盘','Impact'), all: tr('进展', 'Progress'), waiting: tr('工作台', 'Workbench'), open: tr('进行中', 'In progress'),
   closed: tr('最近结束', 'Recently closed'), asks: tr('等待回复', 'Waiting on others'), project,
   blocked: tr('受阻任务', 'Blocked'), request: tr('审批请求', 'Approvals'), ask: tr('等待回复', 'Waiting on others'),
@@ -697,6 +698,7 @@ function sidebar(data) {
         navigate('all','layers'), navigate('waiting','inbox',data && waiting(data)),
         navigate('open','circle'), navigate('asks','ask',data?.asks.length), navigate('closed','done')
       ] : [
+        panel && navigate('home','layers'),
         navigate('waiting','inbox',data && desktopRows('attention').length),
         navigate('all','layers'), tauri && navigate('bulletins','list'), tauri && navigate('team','team'), tauri && navigate('impact','chart'),
         governance && navigate('governance','history')
@@ -1093,7 +1095,7 @@ function backToList() {
   document.querySelector('.ticket[aria-current]')?.focus()
 }
 function openTask(id, captured=false) {
-  const fromWorkbench = section==='waiting'
+  const fromWorkbench = section==='waiting' || section==='home'
   resetDesk()
   if (fromWorkbench && captured && board()?.open.some(t=>t.id===id && t.attention?.personal)) section='waiting'
   if (board()?.closed.some(t=>t.id===id)) section='closed'
@@ -1158,12 +1160,12 @@ function paintDesk(view) {
   const bar = document.getElementById('bar')
   const railTop = bar.querySelector('.side-scroll')?.scrollTop || 0
   const feed = view.querySelector('.feed')
-  const paper = view.querySelector('.paper, .impact-page')
+  const paper = view.querySelector('.paper, .impact-page, .manager-home')
   const feedTop = feed?.scrollTop
   const paperTop = paper?.scrollTop
   const previous = selected
   const source = state.demo ? section : section==='waiting'?'attention': ['all','project'].includes(section)?'tracking':section
-  visible = state.demo ? queue(data,source,project,query,order) : desktopRows(source,{project,query,order,raw,selected,filter:teamFilter})
+  visible = section==='home' ? [] : state.demo ? queue(data,source,project,query,order) : desktopRows(source,{project,query,order,raw,selected,filter:teamFilter})
   if (!state.demo && source==='tracking' && !raw && !teamFilter && !query && !visible.some(r=>r.key===selected && r.kind!=='initiative' && attention.initiative(r)!==project)) {
     visible=attention.portfolio(visible,project,review.memory(),order)
   }
@@ -1180,13 +1182,14 @@ function paintDesk(view) {
   }
   if (!row && data && !showResults) { selected = ''; expanded = narrowDetail = false }
   const phone = state.page === PHONES
-  const dashboard = ['team','bulletins','impact','governance'].includes(section) && !phone
+  const dashboard = ['home','team','bulletins','impact','governance'].includes(section) && !phone
   const single = dashboard || phone || !data || (state.demo && !queue(data,'all','','','default').length)
   const detailMode = narrow.matches ? narrowDetail : expanded
   document.body.className = ['desktop',drawer && 'drawer',!single && detailMode && 'reading',single && 'single'].filter(Boolean).join(' ')
   bar.replaceChildren(...drawn(sidebar(data)))
   bar.querySelector('.side-scroll').scrollTop = railTop
   const full = phone ? el('div',{class:'pair-page'},button('back',[icon('back'),words().back],()=>go(null)),phonesPage()) :
+    section === 'home' ? data ? manager.page() : landing() :
     section === 'governance' ? governance.page() : section === 'impact' ? impactPage() :
     dashboard ? collaboration.page(section==='bulletins') : single ? landing() : null
   view.replaceChildren(...drawn([
@@ -1197,7 +1200,7 @@ function paintDesk(view) {
   ]))
   const list = view.querySelector('.feed')
   if (list && feed?.dataset.scope===list.dataset.scope) list.scrollTop=feedTop
-  const next = view.querySelector('.paper, .impact-page')
+  const next = view.querySelector('.paper, .impact-page, .manager-home')
   if (next && paper?.dataset.row===next.dataset.row) next.scrollTop=paperTop
   const active = !showResults && !single && row && ['open','closed','blocked'].includes(row.kind) && (!narrow.matches || narrowDetail) ? row.id : null
   if (!phone) state.page = active
@@ -1232,7 +1235,7 @@ function handleKey(event) {
     return
   }
   if (event.isComposing) return
-  if (['team','bulletins','impact','governance'].includes(section) && state.page !== PHONES && !drawer) {
+  if (['home','team','bulletins','impact','governance'].includes(section) && state.page !== PHONES && !drawer) {
     if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase()==='k') {
       event.preventDefault(); select('all'); document.getElementById('lookup')?.select(); return
     }
@@ -1349,6 +1352,13 @@ const collaboration = tauri && !onPhone ? (await import('./team.js')).teamDesk({
   invoke:(cmd,args)=>tauri.core.invoke(cmd,args),
   menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
 }) : null
+const manager = panel ? (await import('./manager.js')).managerDesk({
+  el,button,tr,clock,board,state,panel,draw,say,wrong,words,refresh,requestCard,openTask,
+  active:()=>section==='home' && !document.hidden && !panel.expired,
+  review:row=>{select('waiting');choose(row.key)},
+  menu:()=>small.matches && tool('menu','menu',tr('导航','Navigation'),()=>{drawer=true;draw()}),
+  capture:()=>collaboration.capture(''),extras:()=>collaboration.rows(),progress:()=>select('all'),
+}) : null
 const review = !onPhone ? (await import('./review.js')).reviewDesk({
   el,button,tr,draw,board,openTask,select,clock,storage,
   showChecks:()=>{
@@ -1383,7 +1393,18 @@ if (!onPhone) {
 }
 
 if (tauri) {
-  if (!panel) {
+  if (panel) {
+    // Hidden panels skip polling. Revalidate before offering a previously
+    // displayed action on return, even when the last read was successful.
+    document.addEventListener('visibilitychange',()=>{
+      if (document.hidden || panel.expired || state.deciding) return
+      if (state.board) {
+        state.problem = {kind:'stale',text:words().stale}
+        draw()
+      }
+      refresh('restore')
+    })
+  } else {
     await tauri.event.listen('board', event => receive(event.payload))
     await tauri.event.listen('phones', event => { state.phones = event.payload; draw() })
     await tauri.event.listen('task', event => { if (state.demo) forget(); state.demo = null; openTask(event.payload) })

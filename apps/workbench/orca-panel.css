@@ -43,3 +43,29 @@ html.dark { color-scheme:dark; }
   .desktop .team-dialog label { grid-template-columns:minmax(0,1fr); }
   .desktop .team-dialog :is(input,select,textarea) { min-width:0; }
 }
+
+.manager-home { grid-column:1/-1; grid-row:3; overflow:auto; background:var(--ground); overflow-wrap:anywhere; }
+.manager-wrap { margin:auto; max-width:1050px; padding:clamp(12px,3vw,36px); }
+.manager-toolbar,.manager-choices,.manager-line { display:flex; align-items:center; flex-wrap:wrap; gap:10px; }
+.manager-toolbar { margin-bottom:20px; }
+.manager-toolbar h1 { font-size:21px; margin:0 auto 0 0; }
+.manager-count { color:var(--accent); margin-left:12px; font-variant-numeric:tabular-nums; }
+.manager-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr)); gap:14px; }
+.manager-card { min-width:0; padding:18px; display:flex; flex-direction:column; background:var(--paper); border:1px solid var(--line); border-radius:14px; }
+.manager-card h3 { margin:8px 0; font-size:17px; }
+.manager-card .card { border:0; padding:0; margin:0; }
+.manager-note { color:var(--dim); font-size:12px; }
+.manager-choices { margin-top:auto; padding-top:14px; }
+.manager-wrap button { max-width:100%; overflow-wrap:anywhere; white-space:normal; }
+.manager-choices button { background:var(--tint); color:var(--accent); border-color:var(--edge); }
+.manager-line { justify-content:space-between; border-bottom:1px solid var(--line); padding:12px 0; }
+.manager-line > div { flex:1 1 190px; }
+.manager-home h2 { color:var(--warn); margin:26px 0 0; }
+.manager-wrap > details { margin-top:14px; background:var(--paper); border:1px solid var(--line); border-radius:10px; padding:12px 16px; }
+.manager-wrap summary { cursor:pointer; font-weight:550; }
+.manager-wrap details[open] > summary { margin-bottom:10px; }
+.manager-wrap details article { border-top:1px solid var(--line); padding:12px 0; }
+.manager-card summary { color:var(--dim); font-size:12px; }
+.manager-choices button:first-child { background:var(--accent); color:var(--orca-primary-foreground,var(--paper)); }
+.manager-card .card > footer :is(input,.id) { min-width:0; max-width:100%; }
+.manager-card .card dl { grid-template-columns:fit-content(32%) minmax(0,1fr); }

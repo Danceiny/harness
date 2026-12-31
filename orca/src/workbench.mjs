@@ -235,6 +235,27 @@ export function workbench(run) {
           return report
         }, true)
       }
+      case 'choose_decision': {
+        const {choice} = args
+        const row = items(shown?.business_decisions).find(d => d.id === id)
+        if (!string(id) || !/^B-[a-f0-9]{32}$/.test(id) ||
+            !string(revision) || !/^[a-f0-9]{32}$/.test(revision) ||
+            row?.status !== 'pending' || row.revision !== revision ||
+            !string(choice) || !items(row.options).includes(choice))
+          throw failed('Decision changed. Refresh and review the current options.')
+        if (!items(shown.channels).includes('desktop')) throw failed(registration)
+        if (shown.can_choose_business !== true) throw failed('Check the desktop channel identity.')
+        // Business choices never route through auth approve. A lost reply
+        // invalidates this snapshot too; read the receipt before another action.
+        return change(async () => {
+          const updated = json(await run(['decision','choose','--id',id,'--revision',revision,
+            '--option=' + choice], {channel:'desktop'}))
+          if (updated?.id !== id || updated.revision !== revision || updated.choice !== choice ||
+              !string(updated.receipt) || !['accepted','claimed','succeeded','failed'].includes(updated.status))
+            throw failed('Cannot confirm this decision. Refresh to check its receipt.')
+          return updated
+        })
+      }
       case 'decide': {
         const request = items(shown?.requests).find(r => r.id === id && r.digest === digest)
         if (!named(id,'R-') || !string(digest) || !request || typeof approve !== 'boolean' ||

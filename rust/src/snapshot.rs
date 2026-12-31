@@ -45,13 +45,13 @@ pub fn board_view(overview: bool) -> Result<Value> {
     let moment = util::now();
     let config = config::load_engineer()?;
     let engineer = config.engineer;
-    let everything = tasks::all_tasks()?;
+    let everything = crate::priority::inventory(moment)?;
 
     let mut open: Vec<&Task> = everything
         .iter()
         .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
         .collect();
-    if overview {
+    if overview && crate::priority::legacy_mode() {
         let ladder = config::default_priority_ladder();
         open.sort_by_cached_key(|task| tasks::sort_key_in(task, Some(moment), &ladder));
     } else {
@@ -63,7 +63,16 @@ pub fn board_view(overview: bool) -> Result<Value> {
         .filter(|task| matches!(task.state.as_str(), "done" | "cancelled" | "integrated") && task.closed.is_some())
         .collect();
     closed.sort_by(|a, b| b.closed.cmp(&a.closed));
-    closed.truncate(CLOSED_LIMIT);
+    // The desktop needs every delivery today even after a busy day. Keep
+    // the original history limit for the normal board and older entries.
+    let today = util::to_wall_clock(moment).date();
+    let mut seen = 0;
+    closed.retain(|task| {
+        seen += 1;
+        seen <= CLOSED_LIMIT || (overview && task.state != "cancelled"
+            && task.closed.as_deref().and_then(|s| util::parse_iso(s).ok())
+                .is_some_and(|at| util::to_wall_clock(at).date() == today))
+    });
 
     let mut waiting = Vec::new();
     let mut append = |task: &Task, ask: &asks::Ask| -> Result<()> {
@@ -150,7 +159,7 @@ pub fn board_view(overview: bool) -> Result<Value> {
         }
         row
     };
-    Ok(json!({
+    let mut board = json!({
         "schema": BOARD,
         "at": util::iso(moment),
         "engineer": {"id": engineer.id, "name": engineer.name, "role": engineer.role, "home": crate::paths::home()},
@@ -159,7 +168,15 @@ pub fn board_view(overview: bool) -> Result<Value> {
         "asks": waiting,
         "open": open.iter().map(entry).collect::<Vec<_>>(),
         "closed": closed.iter().map(entry).collect::<Vec<_>>(),
-    }))
+    });
+    let decisions = crate::business::board(&everything)?;
+    if !decisions.is_empty() {
+        let person = auth::vouched_for("desktop");
+        board["can_choose_business"] = json!(person != auth::UNVERIFIED
+            && (person == engineer.id || person == engineer.name));
+        board["business_decisions"] = Value::Array(decisions);
+    }
+    Ok(board)
 }
 
 /// The handoff as it was last written. `harness handoff` brings the file up to date first; this does
@@ -211,6 +228,13 @@ fn compact(task: &Task, text: &str) -> Value {
 pub fn questions(waiting: Vec<Value>) -> Vec<Value> {
     let entry = |(first, also): (Value, Vec<String>)| {
         let mut card = request(&first);
+        // Only retire requests the CLI itself can reconcile.
+        if first["rule"] == "shared-change.pull-request-merge" {
+            card["merge_target"] = match crate::github_sync::merge_target(&first) {
+                Some((repo, number, head)) => json!({"repo":repo, "number":number, "head":head}),
+                None => json!({}),
+            };
+        }
         if !also.is_empty() {
             card["also"] = json!(also);
         }
@@ -254,6 +278,8 @@ fn task_entry(task: &Task, all: &[Task], moment: Moment, overview: bool) -> Valu
         "goal": task.goal,
         "state": task.state,
         "priority": tasks::priority(task, Some(moment)),
+        "priority_decision": crate::priority::evaluate(task, moment),
+        "critical_at": task.critical_at,
         "severity": task.severity,
         "harm": task.harm,
         "why": tasks::why_text(task, Some(moment)),
@@ -373,4 +399,26 @@ fn entry(id: &str, text: &str, source: &str, status: &str, evidence: &str, own: 
         }
     }
     out
+}
+
+#[cfg(test)]
+mod business_board_tests {
+    use super::*;
+
+    #[test]
+    fn board_only_exposes_reconcilable_merge_targets() {
+        let card = |command: &str| {
+            let request = json!({
+                "scenario":"shared-change", "scope":"pull-request-merge:owner/app",
+                "rule":"shared-change.pull-request-merge", "id":"R-example",
+                "command":command, "fingerprint":auth::fingerprint(command)
+            });
+            questions(vec![request]).remove(0)
+        };
+        let wrapped = card("cd /tmp/demo && timeout 60 gh pr merge 41 --repo owner/app --merge 2>&1 | tail -3");
+        assert_eq!(wrapped["merge_target"], json!({"repo":"owner/app","number":41,"head":null}));
+        assert!(wrapped.get("fingerprint").is_none());
+        let compound = card("gh pr merge 41 -R owner/app --delete-branch");
+        assert_eq!(compound["merge_target"], json!({}));
+    }
 }

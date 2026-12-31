@@ -29,7 +29,7 @@ function install(source: boolean) {
 const replay = demo.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll("'", "'\\''")
 // Keep this source pin immutable. The private CLI takes precedence over the
 // global one, so its package version must match the plugin even on an upgrade.
-const workbenchRevision = 'd8a7ed77f883454c2443371f658412a1aeec4795'
+const workbenchRevision = 'a2030e2be4a3e73b678d37e770422cc7136e7d68'
 export const commands = {
   workbench: shell([
     'cd "$HOME"',
@@ -39,6 +39,7 @@ export const commands = {
       workbenchRevision + ' --version =' + revision.slice(1) + ' --bin harness harness',
     '"$prefix/bin/harness" desktop-team --help >/dev/null',
     '"$prefix/bin/harness" govern overview --help >/dev/null',
+    '"$prefix/bin/harness" decision choose --help >/dev/null',
     'echo "Workbench CLI installed. Refresh the Harness panel."',
   ].join('; ')),
   demo: path + "; printf '%b' '" + replay + "' | sh -s -- --try",

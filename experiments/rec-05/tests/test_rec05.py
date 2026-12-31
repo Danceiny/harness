@@ -32,6 +32,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1361,6 +1362,307 @@ class CommandLineTests(unittest.TestCase):
         usage = run([])
         self.assertEqual(usage.returncode, 0)
         self.assertIn("usage:", usage.stdout)
+
+
+# --- the replay baseline (#722) ------------------------------------------------------------------
+
+
+def experiment_tree(directory):
+    """Every file under `directory`: its path beside `directory`, its bytes."""
+    found = {}
+    for base, dirs, names in os.walk(directory):
+        dirs[:] = sorted(name for name in dirs if name != "__pycache__")
+        for name in sorted(names):
+            if name.endswith(".pyc"):
+                continue
+            path = os.path.join(base, name)
+            with open(path, "rb") as handle:
+                found[os.path.relpath(path, directory).replace(os.sep, "/")] = handle.read()
+    return found
+
+
+def manifest_document(directory):
+    with open(os.path.join(directory, replay.MANIFEST_REL), "r", encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+class ReplayBaselineTests(unittest.TestCase):
+    """The guard on the REC-05 replay baseline: a normal replay compares paths and contents and
+    fails on any deliberate rewrite, addition or deletion; only `--update <sample>` writes, and
+    only the named sample's result."""
+
+    def copy(self):
+        """A private copy of the experiment, so a test can tamper with the baseline."""
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        base = os.path.join(scratch.name, "rec-05")
+        shutil.copytree(ROOT, base, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        return base
+
+    def replay_run(self, base, args=(), script=None):
+        environment = {
+            "PATH": "/usr/bin:/bin",
+            "HOME": os.path.join(os.path.dirname(base), "user-home"),
+            "HARNESS_HOME": os.path.join(os.path.dirname(base), "home"),
+            "PYTHONHASHSEED": "7",
+        }
+        argv = [sys.executable, "-B", "-c", script, base] if script else \
+            [sys.executable, "-B", os.path.join(base, "replay.py")] + list(args)
+        return subprocess.run(argv, capture_output=True, text=True, cwd=base,
+                              env=environment, check=False)
+
+    def test_the_manifest_lists_every_baseline_file_by_its_sha256_and_nothing_else(self):
+        files = experiment_tree(ROOT)
+        baseline = {rel: data for rel, data in files.items()
+                    if rel == "policy.json" or rel.startswith(("fixtures/", "scenarios/", "results/"))
+                    and rel != replay.MANIFEST_REL}
+        manifest = manifest_document(ROOT)
+        self.assertEqual(manifest["schema"], "harness.rec05.baseline/v1")
+        self.assertEqual(set(manifest["files"]), set(baseline))
+        self.assertEqual(manifest["files"]["policy.json"],
+                         hashlib.sha256(files["policy.json"]).hexdigest())
+        self.assertEqual(len(manifest["files"]), 21)
+        self.assertNotIn(replay.MANIFEST_REL, manifest["files"])
+
+    def test_a_normal_replay_passes_and_writes_nothing(self):
+        base = self.copy()
+        before = experiment_tree(base)
+        done = self.replay_run(base)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(done.stdout.strip().splitlines()[-1].startswith("rec05-replay-ok "), done.stdout)
+        self.assertEqual(experiment_tree(base), before)
+
+    def test_a_rewritten_baseline_file_fails_and_names_the_path(self):
+        base = self.copy()
+        path = os.path.join(base, "fixtures", "counter-starvation.json")
+        text = open(path, "r", encoding="utf-8").read()
+        open(path, "w", encoding="utf-8").write(text.replace("a unit with no damage waits",
+                                                            "a unit with no damage waited"))
+        done = self.replay_run(base)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("rec05-replay-failed reason=baseline", done.stderr)
+        self.assertIn("changed: fixtures/counter-starvation.json", done.stderr)
+        self.assertNotIn("rec05-replay-ok", done.stdout)
+
+    def test_an_added_file_in_the_baseline_fails_and_names_it(self):
+        base = self.copy()
+        with open(os.path.join(base, "fixtures", "extra.json"), "w", encoding="utf-8") as handle:
+            handle.write("{}\n")
+        done = self.replay_run(base)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("reason=baseline", done.stderr)
+        self.assertIn("added: fixtures/extra.json", done.stderr)
+
+    def test_a_deleted_baseline_file_fails_and_names_it(self):
+        base = self.copy()
+        os.remove(os.path.join(base, "fixtures", "counter-gap.json"))
+        done = self.replay_run(base)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("reason=baseline", done.stderr)
+        self.assertIn("deleted: fixtures/counter-gap.json", done.stderr)
+
+    def test_a_renamed_baseline_file_fails_as_deleted_and_added(self):
+        base = self.copy()
+        os.rename(os.path.join(base, "scenarios", "burst.json"),
+                  os.path.join(base, "scenarios", "burst-renamed.json"))
+        done = self.replay_run(base)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("deleted: scenarios/burst.json", done.stderr)
+        self.assertIn("added: scenarios/burst-renamed.json", done.stderr)
+
+    def test_a_file_rewritten_during_a_normal_replay_fails(self):
+        # The Noodle fixture-immutability shape: the baseline is snapshotted before the replay and
+        # compared after, so a write that happens while the replay is running is caught too.
+        base = self.copy()
+        script = (
+            "import os, sys; sys.path.insert(0, sys.argv[1]); import replay\n"
+            "original = replay.run\n"
+            "def run():\n"
+            "    result = original()\n"
+            "    open(os.path.join(sys.argv[1], 'fixtures', 'counter-gap.json'), 'a').write(' ')\n"
+            "    return result\n"
+            "replay.run = run\n"
+            "raise SystemExit(replay.main([]))\n"
+        )
+        done = self.replay_run(base, script=script)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("reason=baseline", done.stderr)
+        self.assertIn("changed: fixtures/counter-gap.json", done.stderr)
+
+    def test_a_rewritten_recorded_result_fails_without_an_update(self):
+        base = self.copy()
+        path = os.path.join(base, "results", "replay.json")
+        text = open(path, "r", encoding="utf-8").read()
+        open(path, "w", encoding="utf-8").write(text.replace('"fixtures": 17', '"fixtures": 16'))
+        done = self.replay_run(base)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("reason=baseline", done.stderr)
+        self.assertIn("changed: results/replay.json", done.stderr)
+
+    def test_a_changed_code_run_with_a_stale_recorded_result_names_the_result(self):
+        base = self.copy()
+        path = os.path.join(base, "results", "replay.json")
+        text = open(path, "r", encoding="utf-8").read()
+        open(path, "w", encoding="utf-8").write(text.replace('"fixtures": 17', '"fixtures": 16'))
+        manifest = os.path.join(base, replay.MANIFEST_REL)
+        document = manifest_document(base)
+        document["files"]["results/replay.json"] = hashlib.sha256(
+            open(path, "rb").read()).hexdigest()
+        open(manifest, "w", encoding="utf-8").write(json.dumps(document, indent=2) + "\n")
+        done = self.replay_run(base)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("reason=stale", done.stderr)
+        self.assertIn("results/replay.json", done.stderr)
+
+    def test_the_old_write_flag_is_gone_so_no_flag_rewrites_everything(self):
+        base = self.copy()
+        before = experiment_tree(base)
+        done = self.replay_run(base, ["--write"])
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("unrecognized arguments: --write", done.stderr)
+        self.assertEqual(experiment_tree(base), before)
+
+    def test_an_update_with_no_selection_changes_nothing(self):
+        base = self.copy()
+        before = experiment_tree(base)
+        missing = self.replay_run(base, ["--update"])
+        self.assertEqual(missing.returncode, 2)
+        self.assertEqual(experiment_tree(base), before)
+        empty = self.replay_run(base, ["--update", ""])
+        self.assertNotEqual(empty.returncode, 0)
+        self.assertIn("unknown sample: ", empty.stderr)
+        self.assertEqual(experiment_tree(base), before)
+        clean = self.replay_run(base)
+        self.assertEqual(clean.returncode, 0, clean.stderr)
+        self.assertEqual(experiment_tree(base), before)
+
+    def test_an_update_names_exactly_one_sample(self):
+        base = self.copy()
+        before = experiment_tree(base)
+        done = self.replay_run(base, ["--update", "synthetic-basic", "--update", "counter-gap"])
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("one sample per --update run", done.stderr)
+        self.assertEqual(experiment_tree(base), before)
+
+    def test_an_unknown_sample_fails_and_changes_nothing(self):
+        base = self.copy()
+        before = experiment_tree(base)
+        for name in ("no-such-sample", "*"):
+            done = self.replay_run(base, ["--update", name])
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("unknown sample: %s" % name, done.stderr)
+            self.assertEqual(experiment_tree(base), before)
+
+    def test_update_only_touches_the_named_sample(self):
+        base = self.copy()
+        fixture = os.path.join(base, "fixtures", "synthetic-basic.json")
+        before_tree = experiment_tree(base)
+        before_manifest = manifest_document(base)
+        before_results = json.loads(before_tree["results/replay.json"].decode("utf-8"))
+        document = json.loads(before_tree["fixtures/synthetic-basic.json"].decode("utf-8"))
+        document["provenance"]["note"] = "reworded on purpose for the update test"
+        open(fixture, "w", encoding="utf-8").write(json.dumps(document, indent=2, ensure_ascii=False)
+                                                  + "\n")
+        edited_tree = experiment_tree(base)
+        stale = self.replay_run(base)
+        self.assertNotEqual(stale.returncode, 0)
+        self.assertIn("changed: fixtures/synthetic-basic.json", stale.stderr)
+        self.assertEqual(experiment_tree(base), edited_tree)
+        done = self.replay_run(base, ["--update", "synthetic-basic"])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertTrue(done.stdout.strip().splitlines()[-1].startswith(
+            "rec05-update-ok sample=synthetic-basic "), done.stdout)
+        after_tree = experiment_tree(base)
+        changed = sorted(rel for rel in set(before_tree) | set(after_tree)
+                         if before_tree.get(rel) != after_tree.get(rel))
+        self.assertEqual(changed, [
+            "fixtures/synthetic-basic.json", "results/baseline.json", "results/replay.json",
+        ])
+        self.assertEqual(after_tree["fixtures/synthetic-basic.json"],
+                         edited_tree["fixtures/synthetic-basic.json"])
+        after_results = json.loads(after_tree["results/replay.json"].decode("utf-8"))
+        for group in ("fixtures", "scenarios"):
+            before_entries = {entry["name"]: entry for entry in before_results[group]}
+            after_entries = {entry["name"]: entry for entry in after_results[group]}
+            self.assertEqual(set(before_entries), set(after_entries))
+            for name in before_entries:
+                if name == "synthetic-basic":
+                    self.assertEqual(after_entries[name]["provenance"]["note"],
+                                     "reworded on purpose for the update test")
+                else:
+                    self.assertEqual(after_entries[name], before_entries[name], name)
+        after_manifest = manifest_document(base)
+        moved = sorted(rel for rel in set(before_manifest["files"]) | set(after_manifest["files"])
+                       if before_manifest["files"].get(rel) != after_manifest["files"].get(rel))
+        self.assertEqual(moved, ["fixtures/synthetic-basic.json", "results/replay.json"])
+        ok = self.replay_run(base)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertTrue(ok.stdout.strip().splitlines()[-1].startswith("rec05-replay-ok "))
+
+    def test_update_refuses_when_another_file_changed(self):
+        base = self.copy()
+        first = os.path.join(base, "fixtures", "synthetic-basic.json")
+        second = os.path.join(base, "fixtures", "counter-gap.json")
+        for path, needle in ((first, "two tasks ask"), (second, "3")):
+            text = open(path, "r", encoding="utf-8").read()
+            open(path, "w", encoding="utf-8").write(text.replace(needle, needle + "!", 1))
+        before = experiment_tree(base)
+        done = self.replay_run(base, ["--update", "synthetic-basic"])
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("changed outside the selected sample synthetic-basic: fixtures/counter-gap.json",
+                      done.stderr)
+        self.assertEqual(experiment_tree(base), before)
+
+    def test_update_refuses_an_added_file_outside_the_selection(self):
+        base = self.copy()
+        with open(os.path.join(base, "fixtures", "notes.txt"), "w", encoding="utf-8") as handle:
+            handle.write("extra\n")
+        before = experiment_tree(base)
+        done = self.replay_run(base, ["--update", "synthetic-basic"])
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("added: fixtures/notes.txt", done.stderr)
+        self.assertEqual(experiment_tree(base), before)
+
+    def test_update_refuses_a_selected_sample_whose_expectation_fails(self):
+        base = self.copy()
+        path = os.path.join(base, "fixtures", "synthetic-basic.json")
+        document = json.loads(open(path, "r", encoding="utf-8").read())
+        document["expect"]["withheld"] = not document["expect"]["withheld"]
+        open(path, "w", encoding="utf-8").write(json.dumps(document, indent=2, ensure_ascii=False)
+                                                  + "\n")
+        before = experiment_tree(base)
+        done = self.replay_run(base, ["--update", "synthetic-basic"])
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("the selected sample synthetic-basic has expectation problems", done.stderr)
+        self.assertEqual(experiment_tree(base), before)
+
+    def test_update_refuses_when_another_samples_recorded_result_is_stale(self):
+        base = self.copy()
+        fixture = os.path.join(base, "fixtures", "synthetic-basic.json")
+        document = json.loads(open(fixture, "r", encoding="utf-8").read())
+        document["provenance"]["note"] = "reworded on purpose"
+        open(fixture, "w", encoding="utf-8").write(json.dumps(document, indent=2, ensure_ascii=False)
+                                                  + "\n")
+        results_path = os.path.join(base, "results", "replay.json")
+        results = json.loads(open(results_path, "r", encoding="utf-8").read())
+        gap = next(entry for entry in results["fixtures"] if entry["name"] == "counter-gap")
+        gap["provenance"]["note"] = "stale"
+        open(results_path, "w", encoding="utf-8").write(json.dumps(results, indent=2) + "\n")
+        before = experiment_tree(base)
+        done = self.replay_run(base, ["--update", "synthetic-basic"])
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("stale result for another sample: counter-gap", done.stderr)
+        self.assertEqual(experiment_tree(base), before)
+
+    def test_a_missing_manifest_fails_even_an_update(self):
+        base = self.copy()
+        os.remove(os.path.join(base, replay.MANIFEST_REL))
+        before = experiment_tree(base)
+        for args in ([], ["--update", "synthetic-basic"]):
+            done = self.replay_run(base, args)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("results/baseline.json is missing or unreadable", done.stderr)
+            self.assertEqual(experiment_tree(base), before)
 
 
 def flatten(suite):

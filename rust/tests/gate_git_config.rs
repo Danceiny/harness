@@ -109,6 +109,55 @@ fn a_test_that_clears_the_environment_hands_the_patience_on() {
 }
 
 #[test]
+fn mac_endpoint_security_limits_active_parts_and_preserves_shards() {
+    // Run the gate's own detection on every platform. Only the three host queries are fixtures.
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/rust-test.sh");
+    let plan = |os: &str, cores: &str, state: &str, overrides: &[(&str, &str)]| {
+        let out = Command::new("sh")
+            .arg("-c")
+            .arg(
+                r#"getconf() { echo "$CORES"; }
+uname() { echo "$OS"; }
+systemextensionsctl() {
+    echo "--- com.apple.system_extension.endpoint_security"
+    echo "agent [$STATE]"
+    echo "--- com.apple.system_extension.network_extension"
+    echo "other [activated enabled]"
+}
+set -- --parallelism
+. "$0""#,
+            )
+            .arg(&script)
+            .env("OS", os)
+            .env("CORES", cores)
+            .env("STATE", state)
+            .env_remove("HARNESS_TEST_JOBS")
+            .env_remove("HARNESS_RESOURCE_JOBS")
+            .env_remove("RUST_TEST_THREADS")
+            .env_remove("HARNESS_TEST_SHARDS")
+            .envs(overrides.iter().copied())
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+
+    let enabled = "activated enabled";
+    assert_eq!(plan("Darwin", "14", enabled, &[]), "8 2 56\n");
+    assert_eq!(plan("Darwin", "4", enabled, &[]), "4 2 16\n");
+    assert_eq!(plan("Darwin", "14", "disabled", &[]), "14 14 28\n");
+    assert_eq!(plan("Linux", "14", enabled, &[]), "14 14 28\n");
+    let overrides = [
+        ("HARNESS_RESOURCE_JOBS", "12"),
+        ("HARNESS_TEST_JOBS", "9"),
+        ("RUST_TEST_THREADS", "3"),
+        ("HARNESS_TEST_SHARDS", "6"),
+    ];
+    assert_eq!(plan("Darwin", "14", enabled, &overrides[..1]), "12 2 56\n");
+    assert_eq!(plan("Darwin", "14", enabled, &overrides), "9 3 6\n");
+}
+
+#[test]
 fn timings_only_reorder_current_parts_and_keep_ties_stable() {
     let dir = std::env::temp_dir().join(format!("gate-order-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
@@ -135,6 +184,57 @@ fn timings_only_reorder_current_parts_and_keep_ties_stable() {
         assert_eq!(out.stdout, expected.as_bytes());
     }
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_trial_that_rebuilds_the_cli_runs_after_its_readers() {
+    // A tiny integration gate with a warm history ranking sell05 first. With one worker,
+    // an ordinary queue would always run the nested Cargo build before the other parts.
+    let dir = std::env::temp_dir().join(format!("gate-trial-{}", std::process::id()));
+    for sub in ["scripts", "rust/tests", "target", "bin"] {
+        fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/rust-test.sh");
+    fs::copy(script, dir.join("scripts/rust-test.sh")).unwrap();
+    fs::write(dir.join("scripts/fmt-check.sh"), "").unwrap();
+    fs::write(dir.join("rust/tests/sell05.rs"), "").unwrap();
+    fs::write(
+        dir.join("target/rust-test-integration-1.times"),
+        "sell05 99\n",
+    )
+    .unwrap();
+    for (name, body) in [
+        ("cargo", "echo 'Executable unittests src/lib.rs (list-tests)'\necho 'Executable unittests src/main.rs (true)'\necho 'Executable tests/sell05.rs (trial)'"),
+        ("list-tests", "echo 'fixture: test'"),
+        ("trial", r#"test -f "$TMPDIR/../fmt.ok" && test -f "$TMPDIR/../rest.ok""#),
+    ] {
+        let path = dir.join("bin").join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let out = Command::new("sh")
+        .current_dir(&dir)
+        .args(["scripts/rust-test.sh", "--integration"])
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                dir.join("bin").display(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .env("HARNESS_TEST_SHARDS", "1")
+        .env("HARNESS_TEST_JOBS", "1")
+        .output()
+        .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout)
+            .matches("ok      sell05 (")
+            .count(),
+        1
+    );
 }
 
 /// An experiment that installs harness moves `HOME` as well as `HARNESS_HOME`, and the installer's

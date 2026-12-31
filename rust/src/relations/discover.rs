@@ -146,30 +146,27 @@ pub(crate) fn known() -> Vec<(String, String)> {
 }
 
 struct Scan {
-    subject: String,
     root: PathBuf,
     // A registry may have hundreds of roots. Only resolve an origin after a
     // path, a declared package or an explicit task link actually points to it.
     projects: BTreeMap<PathBuf, OnceCell<String>>,
     facts: Vec<Fact>,
     task: String,
-    head: String,
+    head: OnceCell<String>,
 }
 
 impl Scan {
     fn new(project: &Project, task: Option<&Task>) -> Self {
         let root = util::realpath(&project.root);
-        let subject = identity(project);
         let mut projects: BTreeMap<_, _> = roots()
             .into_iter()
             .take(128)
             .map(|(dir, _)| (util::realpath(&dir), OnceCell::new()))
             .collect();
-        projects.insert(root.clone(), OnceCell::from(subject.clone()));
+        projects.insert(root.clone(), OnceCell::new());
         Self {
-            head: util::git_head(&root),
+            head: OnceCell::new(),
             root,
-            subject,
             projects,
             task: task.map(|t| t.id.clone()).unwrap_or_default(),
             facts: Vec::new(),
@@ -182,11 +179,17 @@ impl Scan {
             .map(|cell| cell.get_or_init(|| identity(&Project::new(root))).clone())
     }
 
+    // A fresh checkout often has no relationships. Resolve its own origin and HEAD
+    // only when there is a package or a fact to name, just as for its neighbours.
+    fn subject(&self) -> String {
+        self.lookup(&self.root).expect("the scan includes its root")
+    }
+
     fn fact(&mut self, mut f: Fact) {
         if self.facts.len() >= FACT_LIMIT || f.object.is_empty() {
             return;
         }
-        f.subject = self.subject.clone();
+        f.subject = self.subject();
         if f.subject == f.object && f.component == f.target_component {
             return;
         }
@@ -195,7 +198,8 @@ impl Scan {
         }
         f.task.clone_from(&self.task);
         if f.version.is_empty() {
-            f.version.clone_from(&self.head);
+            f.version
+                .clone_from(self.head.get_or_init(|| util::git_head(&self.root)));
         }
         if !self.facts.contains(&f) {
             self.facts.push(f);
@@ -251,7 +255,7 @@ impl Scan {
                 None
             };
             if let Some(object) = object {
-                if object == self.subject {
+                if object == self.subject() {
                     continue;
                 }
                 self.fact(Fact {

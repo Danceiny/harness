@@ -144,7 +144,7 @@ fn a_debt_shows_when_it_is_due_and_is_not_put_off_in_silence() {
     place.at("2026-03-12T09:00:00Z");
     has(&place.run(&["brief"]), &["Left for later and due now: The retry is a fixed sleep"]);
     let board = place.run(&["board"]);
-    has(&board, &["overdue by 1d", "P0"]);
+    has(&board, &["overdue by 1d", "P2"]);
 
     has(&place.refused(&["task", "due", "20d", "-t", &id]), &["say why"]);
     has(&place.refused(&["task", "due", "none", "-t", &id]), &["keeps its date"]);

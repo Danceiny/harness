@@ -202,3 +202,70 @@ export function focusRows(group,topic) {
   }
   return [...subprojects.values()]
 }
+
+// Only a single, explicit merge operation can become obsolete when the
+// matching PR lands. Titles, free text and other commands confer no authority.
+export function mergeTarget(request) {
+  if (request.merge_target) return request.merge_target
+  // Older CLIs lack the verified target. Never infer obsolescence from text.
+  return request.scope?.startsWith('pull-request-merge:') || /\bgh\s+pr\s+merge\b/.test(request.command) ? {} : null
+}
+
+export const decisionDue = row => row.due || due(row) || due(row.associated || {})
+
+// The CLI already groups equivalent auth requests ("also"). Never combine
+// different grants based on human-readable labels, repository or task alone.
+export function management(data, {extra = [], stale = false, now = new Date(), merges = new Map()} = {}) {
+  const decisions = [], unverified = [], history = [], risks = []
+  const tasks = new Map(data.open.map(t => [t.id,t]))
+  const business = data.business_decisions || []
+  const seen = new Set()
+  function add(row, uncertain = false) {
+    if (seen.has(row.key)) return
+    seen.add(row.key)
+    if (stale || uncertain) unverified.push(row)
+    else decisions.push(row)
+  }
+  for (const entry of business) {
+    if (entry.status !== 'pending') {
+      history.push(entry)
+      continue
+    }
+    const task = tasks.get(entry.task)
+    add({...entry, kind:'business', key:'business:'+entry.id, associated:task},
+      !entry.revision || !entry.options?.length || !task)
+  }
+  for (const row of deskRows(data,{scope:'attention',extra})) {
+    if (row.kind === 'request') {
+      const target = mergeTarget(row)
+      const number = target?.number
+      if (number && !stale) {
+        const result = merges.get(row.id)
+        if (result?.number === number && result.repo && result.repo.toLowerCase() === target.repo?.toLowerCase() &&
+            (!target.head || target.head === result.head)) {
+          if (result.state === 'MERGED') continue
+          if (result.state === 'OPEN') row.pull = result
+        }
+      }
+      add(row,!row.digest || (row.task && !tasks.has(row.task)) || (target && !row.pull))
+    } else if (row.kind === 'ask') {
+      if (row.status !== 'draft') add(row,!tasks.has(row.task))
+    } else if (row.kind === 'shared') {
+      if (row.transfer) add(row)
+      if (row.claim?.status === 'expired' && !row.claim.owner) add(row,true)
+    } else if (row.next_action === 'human' && !business.some(d=>d.task===row.id && d.status==='pending')) {
+      add(row)
+    }
+  }
+  const today = now.toDateString()
+  for (const task of data.open) {
+    const late = Date.parse(due(task)) <= now.getTime()
+    if (task.escalation?.why || task.harm === 'now' || late ||
+        (task.blocked && commitment(task))) risks.push(task)
+  }
+  const delivered = data.closed.filter(t => ['done','integrated'].includes(t.state) &&
+    new Date(t.closed).toDateString() === today)
+  const byDue = row => Date.parse(decisionDue(row)) || Infinity
+  decisions.sort((a,b)=>byDue(a)-byDue(b))
+  return { decisions, unverified, history, risks, delivered }
+}

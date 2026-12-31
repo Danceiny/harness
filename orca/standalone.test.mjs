@@ -92,7 +92,7 @@ async function run() {
     // Same disposable test account as rust/tests/desktop_team.rs. No approval is submitted.
     const engineer=join(process.env.HARNESS_HOME,'engineers/default')
     mkdirSync(engineer,{recursive:true})
-    writeFileSync(join(engineer,'engineer.toml'),'[auth]\nchannels = ["desktop"]\n',{flag:'wx'})
+    writeFileSync(join(engineer,'engineer.toml'),'[engineer]\nid="ada"\nname="Ada"\n[auth]\nchannels = ["desktop"]\nchannel_identity = {desktop="Ada"}\n',{flag:'wx'})
     stop=registerPanel(orca)
     assert.ok((await call('board')).board.channels.includes('desktop'))
     const title='核对 Orca 独立工作台'
@@ -167,5 +167,40 @@ async function run() {
     await govern('pause',{confirmed:true})
     assert.equal((await govern('overview')).paused,true)
     console.log('PASS panel governance, CLI review, stale selection, undo, promotion, preview and pause',id)
+
+    // Exercise the packaged worker with a disposable CLI and channel.
+    const env={HOME,HARNESS_HOME,HARNESS_UPDATE,PATH,HARNESS_SESSION:'worker'}
+    const decision = (...args)=>JSON.parse(execFileSync(cli,['decision',...args],
+      {cwd,env,encoding:'utf8'}))
+    execFileSync(cli,['task','focus',added.id],{cwd,env})
+    const offer=decision('propose','--task',added.id,'--question','选择上线窗口',
+      '--option','推迟至明早','--option','取消','--evidence','验证需要四十分钟')
+    const before=(await call('board')).board
+    assert.equal(before.business_decisions[0].id,offer.id)
+    const selection={id:offer.id,revision:offer.revision,choice:'推迟至明早'}
+    const accepted=await call('choose_decision',selection)
+    assert.equal(accepted.status,'accepted')
+    await assert.rejects(call('choose_decision',selection))
+    const claimed=decision('claim','--id',offer.id,'--receipt',accepted.receipt)
+    assert.equal(claimed.status,'claimed')
+    const after=(await call('board')).board
+    assert.equal(after.business_decisions[0].receipt,accepted.receipt)
+    assert.equal(after.business_decisions[0].status,'claimed')
+    assert.deepEqual(after.requests,before.requests)
+    // Simulate the target's schedule and actually read it back using the CLI.
+    const schedule=join(cwd,'schedule.txt')
+    writeFileSync(schedule,accepted.choice)
+    const {spawnSync}=await import('node:child_process')
+    const proof=spawnSync(cli,['prove','--task',added.id,'--label',claimed.evidence_label,
+      '--','grep','-Fx',accepted.choice,schedule],{cwd,env,encoding:'utf8'})
+    assert.equal(proof.status,0,proof.stderr)
+    const evidence=(proof.stdout+proof.stderr).match(/E-\d{8}-[a-f0-9]+/)[0]
+    decision('result','--id',offer.id,'--receipt',accepted.receipt,'--status','succeeded',
+      '--result',accepted.choice,'--evidence',evidence)
+    const [record]=(await call('board')).board.business_decisions
+    assert.equal(record.status,'succeeded')
+    assert.equal(record.result_evidence,evidence)
+    assert.equal(record.result,selection.choice)
+    console.log('PASS packaged panel choice, session claim and isolated schedule readback')
   } finally {stop()}
 }

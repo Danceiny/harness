@@ -45,23 +45,29 @@ fn durable(path: &Path, data: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Only the current scheduled generation may see a request. Repeat requests
-/// for the same generation are idempotent.
+#[cfg(test)]
 pub(crate) fn request_yield(id: &str) -> Result<()> {
+    request_worker_yield(id, Some(std::process::id())).map(|_| ())
+}
+
+/// Check ownership and write the request under the same transition lock. A
+/// finished or replaced worker must not make the scheduler wait for a yield.
+pub(crate) fn request_worker_yield(id: &str, pid: Option<u32>) -> Result<bool> {
+    let Some(pid) = pid else { return Ok(false) };
     let dir = directory(id);
     let _lock = util::locked(&dir.join("transition"), util::LOCK_TIMEOUT)?;
     let record = checkpoint(id)?;
-    if record["state"] != "running" || record["task"] != id {
-        return Ok(());
+    if record["state"] != "running" || record["task"] != id || record["pid"] != pid {
+        return Ok(false);
     }
-    let Some(run) = record["run"].as_str() else {
+    let Some(run) = record["run"].as_str().filter(|s| !s.is_empty()) else {
         bail!("missing drive generation");
     };
     let path = dir.join("request");
     if !matches_token(&path, run) {
         util::atomic_write(&path, run, 0o600)?;
     }
-    Ok(())
+    Ok(true)
 }
 
 fn matches_token(path: &Path, run: &str) -> bool {
@@ -315,4 +321,29 @@ pub(crate) fn stopped_lane(root: &Path, task: &str, pid: u32) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn yield_requires_the_reserved_worker_to_still_be_running() {
+        let _home = crate::testutil::Home::new("yield-owner-");
+        let id = "T-drive";
+        let dir = directory(id);
+        fs::create_dir_all(&dir).unwrap();
+        let cp = dir.join("checkpoint.json");
+        let request = dir.join("request");
+        let mut record = json!({"state":"running", "task":id, "pid":1234, "run":"pass2"});
+        durable(&cp, &record).unwrap();
+        assert!(!request_worker_yield(id, None).unwrap());
+        assert!(!request_worker_yield(id, Some(3456)).unwrap());
+        assert!(!request.exists());
+        assert!(request_worker_yield(id, Some(1234)).unwrap());
+        assert!(matches_token(&request, "pass2"));
+        record["state"] = json!("finished");
+        durable(&cp, &record).unwrap();
+        assert!(!request_worker_yield(id, Some(1234)).unwrap());
+    }
 }

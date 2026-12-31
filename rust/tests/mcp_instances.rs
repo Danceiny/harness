@@ -942,7 +942,13 @@ fn a_process_lease_also_marks_harness_management_and_is_released_when_due() {
 
     // Expire the lease on a pinned clock: the grace is recorded at the first observation, and a
     // second --apply at a later clock releases the lease and reclaims the process.
-    let first = "2026-12-31T00:00:00Z";
+    let expiry =
+        chrono::DateTime::parse_from_rfc3339(row["leases"][0]["expires"].as_str().unwrap())
+            .unwrap()
+            .to_utc();
+    let first = (expiry + chrono::Duration::seconds(5))
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
     let mut command = world.command(
         HARNESS,
         &[
@@ -956,13 +962,15 @@ fn a_process_lease_also_marks_harness_management_and_is_released_when_due() {
             "--json",
         ],
     );
-    command.env("HARNESS_NOW", first);
+    command.env("HARNESS_NOW", &first);
     let out = command.output().unwrap();
     let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(doc["reclaimed"].as_array().unwrap().len(), 0, "{doc}");
     assert_eq!(doc["pending"][0]["since"], first, "{doc}");
 
-    let second = "2026-12-31T00:01:00Z";
+    let second = (expiry + chrono::Duration::seconds(65))
+        .format("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
     let mut command = world.command(
         HARNESS,
         &[
@@ -976,7 +984,7 @@ fn a_process_lease_also_marks_harness_management_and_is_released_when_due() {
             "--json",
         ],
     );
-    command.env("HARNESS_NOW", second);
+    command.env("HARNESS_NOW", &second);
     let out = command.output().unwrap();
     let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
     let reclaimed = &doc["reclaimed"][0];

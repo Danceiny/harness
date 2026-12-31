@@ -5,6 +5,12 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **Rust 树已按 rustfmt 默认格式整理，`scripts/fmt-debt.txt` 为空。** <!-- cli fix fmt-debt-paid -->
+  清单上的每个文件都单独格式化过。`make verify` 的 `fmt` part 对任何未格式化文件变红；这份清单只许变短，上面已经没有文件。分发表扫描现在也能读 rustfmt 折到下一行的分支。
+- **`harness gc` 现在能归还 git 原先拒绝删除的已登记工作树（Fixes [#763](https://github.com/Danceiny/harness/issues/763)）。** <!-- cli fix gc-worktree-exceptions -->
+  干净且含子模块的树，在确认子模块自己没有工作之后才会删除；git 不加 `--force` 会拒绝这种树，`--force` 只在这时用一次，不会用来解开写了原因的锁。没有原因的残留锁，以及树已成形后仍留着的 `initializing` 锁，会先解开。删除问的是这棵工作树自己所属的仓库，所以记下的根目录已经不在、或记成了父仓时，不会再因为 `No such file or directory` 或 `is not a working tree` 而留下。
+- **MCP 实例扫描等待 `lsof` 的时间和等待 `ps` 一样长。** <!-- cli fix mcp-lsof-patience -->
+  繁忙的 Mac 上 `lsof` 常常超过五秒。扫描于是把每条 stdio 对端都当成未检查，客户端已经离开的服务会停在 `unknown`，而不是 `orphan`。
 - **含子模块或带无原因 git 锁的已租工作树，`harness gc` 现在也会归还。** <!-- cli fix gc-submodule-locked-worktrees -->
   `git worktree remove` 会拒绝任何含已初始化子模块的工作树（干净的也一样），带锁的工作树同样会被拒绝，`gc` 把它们报成 KEPT，几乎腾不出空间。现在 harness 先按自己不变的标准证明不会丢东西——父仓库和每个已初始化子模块各自读取（无未提交改动、HEAD 被分支持有、没有 HEAD 和远程都不持有的本地分支或标签）——再以 `--force` 重试删除，强制建立在 harness 自己的证明上，而不是 git 的默认。子模块有未提交改动时工作树保留，并写明是哪个子模块、几处改动（`it has uncommitted changes in submodule mod (1 path)`），绝不强行删除。带原因的 git 锁会保留工作树，归还结果写明原因和 `git worktree unlock <path>` 解锁方式；没有记录原因的裸锁则在干净且已租的工作树上先释放再删除，并在归还结果里说明。没有租约的工作树仍然只点名，现在会显示锁及原因（Refs [#763](https://github.com/Danceiny/harness/issues/763)）。
 - 手工登记任务根工作树且未指定清理命令时，若工作树干净且远端跟踪分支或标签包含 HEAD，归还租约会保留目录供任务最后检查，含子模块也适用（#778）。
@@ -36,12 +42,6 @@
   （→ [团队网络](docs/team-network.zh-CN.md)）。
 - **REC-05 回放基线按路径和内容守护，只有显式的单样例更新才写入（Refs [#722](https://github.com/Danceiny/harness/issues/722)）。** <!-- test replay-baseline-guard -->
   `experiments/rec-05/results/baseline.json` 列出 `policy.json` 以及 `fixtures/`、`scenarios/`、`results/` 下的每个文件及其 SHA-256。常规回放在运行前后比对路径与内容，任何被改写、添加、删除或改名的文件——包括回放运行期间发生的写入——都会失败并点名该路径；会重写整份录制结果的 `--write` 已移除。`python3 -B replay.py --update SAMPLE` 恰好命名一个夹具或场景，只重写该样例在 `results/replay.json` 里的条目和它改动到的摘要；未知样例、所选之外有文件改动、所选样例的期望不成立、其他样例的录制已过期，或两个 `--update` 参数，都会被拒绝且什么也不写。新增 19 个测试（共 82 个）守住干净通过、故意改写、添加、删除与改名、旧参数，以及更新只动命名样例；golden 语料已在 `rust/tests/support/baseline.rs` 执行同样的规则（`HARNESS_GOLDEN_ACCEPT=<case id>`）。
-- **Rust 树已按 rustfmt 默认格式整理，`scripts/fmt-debt.txt` 为空。** <!-- cli fix fmt-debt-paid -->
-  清单上的每个文件都单独格式化过。`make verify` 的 `fmt` part 对任何未格式化文件变红；这份清单只许变短，上面已经没有文件。分发表扫描现在也能读 rustfmt 折到下一行的分支。
-- **`harness gc` 现在能归还 git 原先拒绝删除的已登记工作树（Fixes [#763](https://github.com/Danceiny/harness/issues/763)）。** <!-- cli fix gc-worktree-exceptions -->
-  干净且含子模块的树，在确认子模块自己没有工作之后才会删除；git 不加 `--force` 会拒绝这种树，`--force` 只在这时用一次，不会用来解开写了原因的锁。没有原因的残留锁，以及树已成形后仍留着的 `initializing` 锁，会先解开。删除问的是这棵工作树自己所属的仓库，所以记下的根目录已经不在、或记成了父仓时，不会再因为 `No such file or directory` 或 `is not a working tree` 而留下。
-- **MCP 实例扫描等待 `lsof` 的时间和等待 `ps` 一样长。** <!-- cli fix mcp-lsof-patience -->
-  繁忙的 Mac 上 `lsof` 常常超过五秒。扫描于是把每条 stdio 对端都当成未检查，客户端已经离开的服务会停在 `unknown`，而不是 `orphan`。
 - 回放项目与主机预算、服务租约和临时存储实际释放量 ([#538](https://github.com/Danceiny/harness/issues/538)). <!-- test workspace-budget-replay -->
 - **可向获授权的同事请示，解决后自动续办原任务（[#762](https://github.com/Danceiny/harness/issues/762)）。** 按成员和项目开启自动接手。CLI 监听服务核对已解决答复，在隔离工作树验证后继续原任务。 <!-- cli feature team-assist-resume -->
 - **暂停的任务不再把它的会话退回去做已被叫停的待办清单（修复 [#494](https://github.com/Danceiny/harness/issues/494)）。** <!-- cli fix paused-task-todo-exemption -->

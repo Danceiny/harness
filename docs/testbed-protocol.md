@@ -247,7 +247,7 @@ a recovery fingerprint cannot run through a provider without this capability.
    provider must recheck its target and limits at the write boundary, deduplicate the reference
    in the system of record and return one real effect with that ID. A lost reply never authorizes
    another act. Local serialization only covers one task in one engineer home.
-3. On `harness brief`, Harness checks open tasks in this checkout. Recovery requests use the
+3. At session start (in a separate process) and on `harness brief`, Harness checks open tasks in this checkout. Recovery requests use the
    reference as token. Identify must verify the original binding independently of whether a
    new action would be eligible. Observe returns `observe.status`. Only `active` permits an
    authorized, idempotent compensation. Only `cleared` with `satisfied: true` closes the effect.

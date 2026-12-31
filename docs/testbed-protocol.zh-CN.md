@@ -219,7 +219,7 @@ Harness 忽略不认识的字段。
 2. Harness 先记录待处理副作用，再以业务引用为请求 ID 调用 act。桥接器在写入前复核目标和限额，
    在业务系统按引用去重，返回唯一且同 ID 的 real 副作用。回包丢失不得重发 act。本地锁只覆盖
    同一工程师目录下的同一任务。
-3. 执行 `harness brief` 时检查当前工作树的未结任务。恢复请求以原引用为 token。此时 identify
+3. 会话启动时由独立进程运行简报，或手动执行 `harness brief` 时检查当前工作树的未结任务。恢复请求以原引用为 token。此时 identify
    核对原目标绑定，不受新操作是否仍能准入的影响。observe 通过 `observe.status` 报告状态。
    仅 active 可在授权后幂等补偿，只有 cleared 且 `satisfied: true` 才能销账。
    无结果、歧义或冲突均保留待处理记录，下次启动简报时复查。

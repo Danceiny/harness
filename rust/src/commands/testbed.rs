@@ -282,7 +282,7 @@ fn cmd_unclaim(args: &Args) -> Result<i32> {
     Ok(EXIT_ERROR)
 }
 
-pub(crate) fn resume(root: &std::path::Path, focus: &str) -> Result<()> {
+fn candidates(root: &std::path::Path, focus: &str) -> Result<std::collections::BTreeSet<String>> {
     let index = util::read_json_or(
         &crate::paths::tasks_dir().join("index.json"),
         serde_json::json!({}),
@@ -296,6 +296,51 @@ pub(crate) fn resume(root: &std::path::Path, focus: &str) -> Result<()> {
             ids.insert(id.clone());
         }
     }
+    Ok(ids)
+}
+
+// Provider timeouts must never consume the session-start hook's deadline.
+// The child rechecks task ownership, target, authorization and the operation lock.
+pub(crate) fn wake_recovery(root: &std::path::Path) -> Result<()> {
+    use std::os::unix::process::CommandExt;
+    use std::process::{Command, Stdio};
+    let focus = tasks::get_focus_in(root);
+    for id in candidates(root, &focus)? {
+        if id.is_empty() || id.contains('/') {
+            continue;
+        }
+        let dir = tasks::task_dir(&id);
+        if !dir.join(crate::testbed::ledger::FILE).is_file() {
+            continue;
+        }
+        let Ok(l) = Ledger::load(&dir) else { continue };
+        if !l.open_effects().iter().any(|e| {
+            l.recovery
+                .iter()
+                .any(|r| r.provider == e.provider && r.id == e.effect.id)
+        }) {
+            continue;
+        }
+        let exe = std::env::current_exe()?;
+        if exe.file_name().and_then(|n| n.to_str()) != Some("harness") {
+            return Ok(());
+        }
+        Command::new(exe)
+            .arg("brief")
+            .current_dir(root)
+            .env("HARNESS_UPDATE", "off")
+            .process_group(0)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        break;
+    }
+    Ok(())
+}
+
+pub(crate) fn resume(root: &std::path::Path, focus: &str) -> Result<()> {
+    let ids = candidates(root, focus)?;
     for id in ids {
         if id.is_empty()
             || id.contains('/')
@@ -419,7 +464,7 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
         .any(|r| r.provider == manifest.name && r.id == id)
     {
         crate::testbed::recovery::recover(&dir, &manifest, &task.id, &id, &mut ledger, || {
-            Ok(authorized(&manifest, Op::Compensate, &id)?.is_none())
+            Ok(authorized_for(&manifest, Op::Compensate, &id, &task.id)?.is_none())
         })?;
         say(&format!("verified cleared: {id}"));
         return Ok(EXIT_OK);

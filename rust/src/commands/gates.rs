@@ -4852,6 +4852,9 @@ fn say_unleased(found: &[Unleased]) {
 }
 
 pub fn cmd_gc(args: &Args) -> Result<i32> {
+    if crate::task_gc::review(args)? {
+        return Ok(EXIT_OK);
+    }
     if args.flag("auto") {
         if args.flag("dry_run") || args.flag("release_all") || !args.opt("task").is_empty() {
             bail!("--auto decides by itself what is due: it takes no other option");

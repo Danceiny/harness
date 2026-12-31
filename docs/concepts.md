@@ -1173,6 +1173,8 @@ What ties a process to its session is the environment, which so far only Claude 
 runs. In other tools nothing is found, and `harness lease add` remains the way. macOS hides the environment of the
 programs it ships. All of this was run on Linux with a stand-in for the agent tool, not yet in a live session.
 
+For tasks whose project directory is unavailable, see [task archive review](task-gc.md).
+
 **What it gave back.** `harness gc` adds up what went: `Reclaimed 1.1 GB of disk, 2.8 GB of memory and 7.2 cores.`
 Before a registered process is stopped, harness measures it and everything below it, and counts those that are gone
 afterwards. Only what was measured is named. `at least` in front means there was more that nobody could measure: a

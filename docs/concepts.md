@@ -572,7 +572,9 @@ tasks out of the reply. A host that sends neither a prompt nor an answer keeps t
 claim of an outcome. An item may stay only when its line cites a blocked task (`harness task block --reason
 "…" --need "…" --why-human "…" --ask <id>`, after `harness ask add` and `harness ask send`) or a pending
 request. The same wording of a claim is refused once for missing evidence; the later ones
-are counted for the record.
+are counted for the record. When the human pauses the task (with `harness task pause`, or by triaging
+their message `--kind stop`), the session that was working on it is not challenged: the pause records
+that session on the task, so its next replies pass while another session's list is still challenged.
 
 When the current message is tied to an active task in another worktree of this repository,
 use that task ID for the follow-up check in the reporting checkout. The first refusal remembers

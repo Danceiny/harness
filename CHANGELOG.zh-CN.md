@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **暂停的任务不再把它的会话退回去做已被叫停的待办清单（修复 [#494](https://github.com/Danceiny/harness/issues/494)）。** <!-- cli fix paused-task-todo-exemption -->
+  `harness task pause`（或归类为 `--kind stop` 的收件箱消息）会清掉焦点和任务的会话认领，停止闸门于是看不到任务，对以 `TODO` 清单结尾的回复照样拒停。被人搁置的暂停现在把「从哪个会话手里拿走」记进 `paused_session`（运行暂停命令的会话；人从没有会话的终端暂停时，则是原本认领该任务的会话），无认领任务被人从终端暂停时由本轮开始于该任务的会话认领。待办与交接挑战把该暂停任务当作暂停处理，放行这个会话；别的会话停止仍被挑战，暂停任务不会被当作手头任务或队列候选，没有搁置的暂停（焦点移走）也不豁免任何检查。
 - **首次运行 `harness init --id` 减少了不必要的 Git 启动。** <!-- cli fix init-git-starts -->
   在没有历史会话、包清单和项目关联线索的普通仓库中，初始化无需启动 Git 进程。无法确认工作区身份时仍会拒绝写入。启用 Endpoint Security 扩展的 Mac 默认最多并行运行 8 组测试，减少进程启动排队。显式并发设置仍然优先。
 - **`dod check --no-run` 不再为未初始化的子模块重扫父仓库（Refs [#746](https://github.com/Danceiny/harness/issues/746)）。** <!-- cli fix dod-check-submodule-slow -->

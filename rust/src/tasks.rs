@@ -169,6 +169,13 @@ pub struct Task {
     /// session). Kept out of the record when empty so existing records stay unchanged.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub session: String,
+    /// The session the stop gate lets go when a hold paused this task: the session that paused it
+    /// (or the one that held it before a person paused it from a terminal with no session of its
+    /// own). A held pause clears focus and the session claim, so without this the gate would treat
+    /// that session's next stop as having no task. Kept out of the record when empty so existing
+    /// records stay unchanged.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub paused_session: String,
     /// A root cause the engineer found above `layer` (P5–P10), with why and, when handed on, the
     /// ask that carries it to that layer. Absent unless someone escalated.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -446,6 +453,7 @@ impl Default for Task {
             from_session: None,
             layer: String::new(),
             session: String::new(),
+            paused_session: String::new(),
             checks_review: None,
             change_review: None,
             carries: Vec::new(),
@@ -3062,6 +3070,7 @@ fn spawn_lineage(
         } else {
             String::new()
         },
+        paused_session: String::new(),
         escalation: None,
         checks_review: None,
         change_review: None,
@@ -3479,6 +3488,7 @@ fn create_inner(
         } else {
             String::new()
         },
+        paused_session: String::new(),
         escalation: None,
         checks_review: None,
         change_review: None,
@@ -4743,6 +4753,24 @@ pub fn set_state(
     } else if state == "active" || state == "queued" || state == "paused" {
         // Taken up again: the old cancellation reason no longer describes the record.
         task.cancel_reason.clear();
+    }
+    // A held pause belongs to the session it takes the task away from: the session running this
+    // command (`HARNESS_SESSION`, or the Codex thread), or — when a person pauses from a terminal
+    // with no session of its own — the session that had claimed the task. The stop gate reads this
+    // so that session is let go, while other sessions never see the task as theirs. A pause that
+    // is not a hold (focus moved, handed on, nothing said) records nothing, and pausing a task
+    // that already carries a hold keeps the session it was first taken from.
+    if state == "paused" && task.hold.is_some() {
+        if task.paused_session.is_empty() {
+            let pauser = task_session();
+            task.paused_session = if !pauser.is_empty() {
+                pauser
+            } else {
+                task.session.clone()
+            };
+        }
+    } else {
+        task.paused_session.clear();
     }
     if state == "done" || state == "cancelled" || state == "paused" {
         task.session.clear();
@@ -14314,6 +14342,29 @@ verify = "test -s a && test -s b"
         // Pausing clears the session claim.
         set_state(&mut task, "paused", "stepping away", None).unwrap();
         assert_eq!(load(&task.id).unwrap().session, "");
+        assert_eq!(load(&task.id).unwrap().paused_session, "");
+
+        // A pause with somebody's word (a hold) takes the task away from the session: the session
+        // running the pause is recorded, or — with no session at the terminal — the claim it clears.
+        home.set_more("HARNESS_SESSION", "S-gamma");
+        focus_in(&root, &mut task, "").unwrap();
+        let mut hold = Map::new();
+        hold.insert("by".to_string(), Value::String("human".to_string()));
+        set_state(&mut task, "paused", "not this week", Some(hold.clone())).unwrap();
+        assert_eq!(load(&task.id).unwrap().session, "");
+        assert_eq!(load(&task.id).unwrap().paused_session, "S-gamma");
+        // Taking it up again clears the record.
+        focus_in(&root, &mut task, "").unwrap();
+        assert_eq!(load(&task.id).unwrap().paused_session, "");
+        // Pausing from a terminal with no HARNESS_SESSION falls back to the claim it clears.
+        home.set_more("HARNESS_SESSION", "");
+        set_state(&mut task, "paused", "not this week", Some(hold)).unwrap();
+        assert_eq!(load(&task.id).unwrap().session, "");
+        assert_eq!(load(&task.id).unwrap().paused_session, "S-gamma");
+        // A pause that is not a hold records nothing, even though it clears the claim.
+        focus_in(&root, &mut task, "").unwrap();
+        set_state(&mut task, "paused", "focus moved", None).unwrap();
+        assert_eq!(load(&task.id).unwrap().paused_session, "");
     }
 
     #[test]

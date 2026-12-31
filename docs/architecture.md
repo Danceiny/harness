@@ -464,6 +464,12 @@ task. One record covers one item. A queued task that could start now covers none
 only when the list was challenged and how long it was; a later reply without the list has to cite a
 passing run made since or follow a task closed since. A human's stop, a question with no task, a paused
 task, a detached session and a host's plan mode are left alone. The stall limit still ends the loop.
+A held pause (`harness task pause`, or an inbox message triaged `--kind stop`) clears the checkout's focus
+and the task's session claim, so the task records the session it was taken from in `paused_session`: the
+session that ran the pause, or — when a person pauses at a terminal with no session of its own — the
+session that held the task. The Stop gate reads it only where a paused task answers the todo or
+handoff challenge, so that session is let go; another session's Stop is held as before, and the task is
+never offered as in hand or as a queue candidate.
 
 ### Fail open
 

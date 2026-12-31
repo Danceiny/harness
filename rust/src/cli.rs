@@ -2341,6 +2341,7 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "team assist", "Manage automatic assistance for a member in this checkout, or see receiving jobs.", false, vec![opt("member", "team member to allow or revoke")], vec![text("action", "grant, revoke or status").with_choices(&["grant", "revoke", "status"])]);
         entry(&mut all, "team wake", "Manage the local listener's reply checks. Only a person can change these settings.", false, vec![opt("check", "local verification command for assisted updates in this checkout"), opt("daily_limit", "maximum checks per day, 1 to 50"), task_opt()], vec![text("action", "on, off, pause, resume or status").with_choices(&["on", "off", "pause", "resume", "status"])]);
         entry(&mut all, "team follow", "Sync from the exchange repository when a member pushed something new; the human's to run.", false, vec![], vec![text("switch", "on or off").with_choices(&["on", "off"])]);
+        entry(&mut all, "team exchange", "Name the git repository the team shares, or show it; the owner's to set, the human's to run.", false, vec![], vec![text_opt("repository", "what `git clone` takes")]);
         entry(&mut all, "team transfers", "Tasks handed on over the team network.", false, vec![], vec![]);
         entry(&mut all, "team accept", "Take on a task a member offered; the human's to run.", false, vec![opt("root", "the local checkout the task works on").with_value_name("PATH")], vec![text("id", "")]);
         entry(&mut all, "team refuse", "Refuse a task a member offered; the human's to run.", false, vec![], vec![text("id", "")]);
@@ -4325,7 +4326,7 @@ Remember
   skill        the agent tools' skills, across machines: list · show · accept · share · shared · withdraw
   exchange     pass knowledge on to other machines: join · sync · list · leave
   peer         your own machines on the local network: pair · join · serve · sync · list · remove
-  team         a small team's network: server · join · invite · status · progress · announce · say
+  team         a small team's network: server · join · invite · exchange · status · progress · announce · say
   takeover     take on a system or directory: how it runs, whom to ask, what nobody wrote down
   growth       for you alone: a draft of what you did, and what the record does not show
   estimate     for you alone: how the dates you gave compare with what happened

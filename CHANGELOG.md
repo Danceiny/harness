@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The team owner can name the git repository members share.** <!-- cli feature team-exchange -->
+  `harness team exchange <repository>` writes the address on the signed roster. Members join it as their team name when
+  they join the team, when the roster arrives, or when `harness team join` repairs the setup, with following of a push
+  turned on. A member already joined to another repository stays there. A git permission failure leaves the team network
+  up and says what git refused. `harness team leave` leaves that repository when this machine joined it for the team
+  (→ [a team's network](docs/team-network.md)).
 - **The REC-05 replay baseline is guarded by path and content, and only an explicit single-sample update writes it (Refs [#722](https://github.com/Danceiny/harness/issues/722)).** <!-- test replay-baseline-guard -->
   `experiments/rec-05/results/baseline.json` lists `policy.json` and every file under `fixtures/`, `scenarios/` and `results/` with its SHA-256. A normal replay compares the paths and contents before and after the run and fails, naming the path, on any file rewritten, added, deleted or renamed — including a write made while the replay runs; `--write`, which rewrote the whole recorded result, is gone. `python3 -B replay.py --update SAMPLE` names exactly one fixture or scenario and rewrites only that sample's entry in `results/replay.json` and the digests it moved; an unknown sample, a changed file outside the selection, a selected sample whose expectation fails, a stale result of another sample, or two `--update` flags are refused and nothing is written. 19 new tests (82 in all) hold the clean pass, deliberate rewrite, addition, deletion and rename, the old flag, and the update touching only the named sample; the golden corpus already holds the same rule in `rust/tests/support/baseline.rs` (`HARNESS_GOLDEN_ACCEPT=<case id>`).
 - Replay project and host budgets, service leases and measured scratch storage reclamation ([#538](https://github.com/Danceiny/harness/issues/538)). <!-- test workspace-budget-replay -->

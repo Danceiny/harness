@@ -235,6 +235,7 @@ pub fn prepare_on(home: &Path, invitation: &Invitation, chosen: u16) -> Result<S
             expires: now() + ROSTER_DAYS * DAY,
             owner: state.name.clone(),
             members: vec![state.me()],
+            exchange: String::new(),
         };
         save(&roster_path(home), &roster.signed(&state.keys)?)?;
     }
@@ -321,6 +322,26 @@ pub fn spread(home: &Path) -> Result<()> {
         }
     }
     server.map(|_| ())
+}
+
+/// The owner names the git repository members share. Everyone else takes it from the roster.
+pub fn set_exchange(home: &Path, repository: &str) -> Result<()> {
+    let (state, roster) = owned(home)?;
+    let repository = crate::exchange::named_repository(repository)?;
+    if roster.exchange == repository {
+        return Ok(());
+    }
+    change_roster(home, &state, |roster| {
+        roster.exchange = repository;
+        Ok(())
+    })?;
+    spread(home)
+}
+
+/// The repository the roster names, or empty.
+pub fn exchange_of(home: &Path) -> Result<String> {
+    let state = State::load(home)?;
+    Ok(roster(home, &state)?.exchange)
 }
 
 pub fn invite(home: &Path, name: &str, org: &str) -> Result<Invitation> {
@@ -935,6 +956,11 @@ pub fn round(home: &Path) -> Result<Vec<String>> {
         }
     }
     live_roster(home, &state)?;
+    match super::features::adopt_exchange(home) {
+        Ok(Some(text)) => said.push(text),
+        Ok(None) => {}
+        Err(error) => said.push(line(&error.message, 200)),
+    }
     super::features::tend(home)?;
     if let Err(error) = relations::tend(home) {
         said.push(line(&error.message, 200));

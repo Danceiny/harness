@@ -255,6 +255,7 @@ mod tests {
             owner: owner.name.clone(),
             members: vec![owner.me(), ada.me()],
             expires: now() + DAY,
+            exchange: String::new(),
         };
         publish(home, &owner, &mut roster);
         (owner, roster)

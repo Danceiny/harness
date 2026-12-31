@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **团队负责人可以指定成员共用的 git 仓库。** <!-- cli feature team-exchange -->
+  `harness team exchange <repository>` 把地址写进签名名单。成员在加入团队、收到名单，或不带邀请码的 `harness team join`
+  修复配置时，以自己的团队名加入，并打开推送后的自动同步。已经加入另一个仓库的成员留在原处。git 权限失败时团队网络保持可用，
+  并说明 git 拒绝了什么。`harness team leave` 会在本机因团队而加入该仓库时一并离开
+  （→ [团队网络](docs/team-network.zh-CN.md)）。
 - **REC-05 回放基线按路径和内容守护，只有显式的单样例更新才写入（Refs [#722](https://github.com/Danceiny/harness/issues/722)）。** <!-- test replay-baseline-guard -->
   `experiments/rec-05/results/baseline.json` 列出 `policy.json` 以及 `fixtures/`、`scenarios/`、`results/` 下的每个文件及其 SHA-256。常规回放在运行前后比对路径与内容，任何被改写、添加、删除或改名的文件——包括回放运行期间发生的写入——都会失败并点名该路径；会重写整份录制结果的 `--write` 已移除。`python3 -B replay.py --update SAMPLE` 恰好命名一个夹具或场景，只重写该样例在 `results/replay.json` 里的条目和它改动到的摘要；未知样例、所选之外有文件改动、所选样例的期望不成立、其他样例的录制已过期，或两个 `--update` 参数，都会被拒绝且什么也不写。新增 19 个测试（共 82 个）守住干净通过、故意改写、添加、删除与改名、旧参数，以及更新只动命名样例；golden 语料已在 `rust/tests/support/baseline.rs` 执行同样的规则（`HARNESS_GOLDEN_ACCEPT=<case id>`）。
 - 回放项目与主机预算、服务租约和临时存储实际释放量 ([#538](https://github.com/Danceiny/harness/issues/538)). <!-- test workspace-budget-replay -->

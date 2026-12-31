@@ -322,6 +322,7 @@ mod tests {
             version: 1,
             members: vec![a.me(), b.me()],
             expires: team::now() + team::DAY,
+            exchange: String::new(),
         };
         for (path, state) in [(&a_home, &a), (&b_home, &b)] {
             team::save(&State::path(path), state).unwrap();

@@ -531,6 +531,7 @@ mod tests {
             version: 1,
             expires: now() + DAY,
             members: vec![state.me(), from.clone()],
+            exchange: String::new(),
         };
         take_roster(&home, &state, &roster.signed(&state.keys).unwrap()).unwrap();
         assist::configure(&home, &p, &from.name, true).unwrap();

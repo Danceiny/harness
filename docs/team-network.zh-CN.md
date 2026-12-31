@@ -39,6 +39,11 @@ harness team join <invitation>
 机器监听。`harness team listen off` 停掉监听进程，之后用 `harness team sync` 收发。配置时加 `--foreground`
 则不注册服务。
 
+负责人用 `harness team exchange <repository>` 指定团队共用的 git 仓库。地址写进签名名单。成员在加入团队、收到名单，
+或用不带邀请码的 `harness team join` 修复配置时，以自己的团队名加入该仓库。团队刚替成员加入时，会打开推送通知后的
+自动同步。已经加入另一个仓库的成员留在原处，直到他们离开。git 权限失败时团队网络保持可用，并说明 git 拒绝了什么。
+`harness team leave` 会在本机因团队而加入该仓库时一并离开。
+
 ## 协作
 
 | 要做的事 | 命令 |
@@ -51,6 +56,7 @@ harness team join <invitation>
 | 查看团队进展 | `harness team progress` |
 | 发公告 | `harness team announce "Release freeze" --text "Until Friday" --for 2d` |
 | 查看或撤回公告 | `harness team announcements`、`harness team retract <id>` |
+| 指定团队共用的 git 仓库 | `harness team exchange git@example.com:team/knowledge.git` |
 | 成员推送后自动同步交换仓库 | `harness team follow on` |
 | 发消息 | `harness team say @bob "lunch?"`、`harness team say channel "hello"` |
 | 读消息 | `harness team messages @bob`、`harness team messages channel` |

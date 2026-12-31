@@ -135,7 +135,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
   async function write(action,data) {
     if (!team?.enabled && !board()?.channels?.includes('desktop')) await invoke('setup_approvals')
     const result = await call(action,{...data,confirmed:true})
-    if (result.issues?.length) say(result.issues.join(' · '))
+    if (result.issues?.length) say(result.issues.join(' · '), 'error')
     // Personal writes do not change the team. Never keep a capture
     // dialog waiting on a remote claim list.
     if (action!=='capture' && action!=='checkpoint') reload(true)
@@ -176,7 +176,7 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
         show(tr('Compact · 接续简报','Compact · Resume brief'),
           tr('包含本机路径、授权和验收信息。仅供本人接续，复制前请核对。','Includes local paths, authorization and checks. Review before copying for personal use.'),
           resumeText(t,{...doc,path:r.path},r.brief,tr))
-      } catch(e) { say(wrong(e)) }
+      } catch(e) { say(wrong(e), 'error') }
     }
     const next=t.blocked?.need || !canRunNext(t) ? '' : c.next
     const context=[c.decisions,c.checkpoint || c.current,c.plan].filter(Boolean)

@@ -42,7 +42,7 @@ export function managerDesk({el,button,tr,clock,board,state,panel,draw,say,wrong
     let result
     try {
       result = await invoke('check_merge',{requestId:request.id,digest:request.digest})
-    } catch (error) { say(wrong(error)) }
+    } catch (error) { say(wrong(error), 'error') }
     checking = false
     if (snapshot === board() && !state.problem && !panel.expired) {
       if (checked !== snapshot) merges.clear()
@@ -69,9 +69,9 @@ export function managerDesk({el,button,tr,clock,board,state,panel,draw,say,wrong
     draw()
     try {
       await invoke('choose_decision',{id:entry.id,revision:entry.revision,choice})
-      say(tr('选择已记录。执行回执可在决策历史中查看。','Choice recorded. See decision history for execution receipts.'))
+      say(tr('选择已记录。执行回执可在决策历史中查看。','Choice recorded. See decision history for execution receipts.'), 'success')
     } catch (error) {
-      say(wrong(error)+' '+tr('请核对最新方案和历史回执。','Review the current options and receipt history.'))
+      say(wrong(error)+' '+tr('请核对最新方案和历史回执。','Review the current options and receipt history.'), 'error')
     } finally {
       try { await refresh('write') }
       finally { state.deciding = ''; draw() }

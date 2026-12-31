@@ -7,6 +7,8 @@
 ## [Unreleased]
 - **队友加入共用的 git 仓库后会通知其他人。** <!-- cli fix exchange-join-notice -->
   打开推送跟随后，成员第一次出现就会同步，不必先手动同步也能把内容发给 `@名字`。
+- **`harness exchange join` 接受这台机器已有的工程师 id。** <!-- cli fix exchange-join-long-id -->
+  默认 id 长过交换用的名字时会缩短并保持可区分，加入时改为征求本人同意，而不再拒绝这个名字。
 - **计划现在带有格式版本；旧计划和旧任务无需迁移即可读取，未知格式会点名拒绝而不是误读（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-format-migration -->
   `PLAN.md` 的进度尾注和任务的 `plan` 索引都记录格式 v1。0.2.18–0.2.20 写的计划（尾注无版本、索引无 `format`）按 v0 读取并在下一次保存时升级，同时保留 `.PLAN.previous`。v2 或不认识的标记会被点名拒绝且不覆盖文件；写断的尾注仍是可用 `--recover` 修复的 `conflict`。正式计划出现前的旧任务照常加载，只有显式保存才登记。旧复核回执不复用（判 `invalid`），没有当前格式标记的旧 `revise` 也不算当前结论。任务包按 v0 导入并改写为 v1。
 - **纠正和接手现在在 Codex 与 Claude Code 之间双向回放（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-cross-host-replay -->

@@ -163,6 +163,20 @@ pub fn curl_call(
     body: Option<&[u8]>,
     timeout: Duration,
 ) -> Result<(u16, Vec<u8>), CurlError> {
+    curl_call_with_watchdog(url, method, path, headers, body, timeout, timeout)
+}
+
+/// Separate the transfer limit passed to curl from the parent process watchdog.
+/// A shell stand-in cannot report a transfer until the OS has loaded its interpreter.
+pub fn curl_call_with_watchdog(
+    url: &str,
+    method: &str,
+    path: &str,
+    headers: &[(String, String)],
+    body: Option<&[u8]>,
+    timeout: Duration,
+    watchdog: Duration,
+) -> Result<(u16, Vec<u8>), CurlError> {
     let curl = which_curl().ok_or_else(|| {
         CurlError("https:// needs `curl` on PATH (no Rust TLS client is bundled)".into())
     })?;
@@ -213,7 +227,7 @@ pub fn curl_call(
         .spawn()
         .map_err(|error| CurlError(error.to_string()))?;
     let stdout = child.stdout.take();
-    let deadline = Instant::now() + timeout;
+    let deadline = Instant::now() + watchdog;
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,

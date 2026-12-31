@@ -199,6 +199,21 @@ fn request(method: &str, path: &str, body: Option<&Value>, timeout: Option<f64>)
     let timeout = Duration::from_secs_f64(timeout.unwrap_or(conf.timeout).max(0.001));
     let outcome = (|| -> std::result::Result<(u16, Vec<u8>), String> {
         if conf.url.starts_with("https://") {
+            // Fixture scripts on scanned filesystems can spend more than the
+            // entire 500 ms transfer budget before /bin/sh executes line one.
+            #[cfg(test)]
+            if std::env::var_os("HARNESS_TEST_CURL_STAND_IN").is_some() {
+                return harness_bridge::ov_http::curl_call_with_watchdog(
+                    &conf.url,
+                    method,
+                    path,
+                    &headers,
+                    payload.as_deref(),
+                    timeout,
+                    Duration::from_secs(30),
+                )
+                .map_err(|error| error.0);
+            }
             return harness_bridge::ov_http::curl_call(
                 &conf.url,
                 method,
@@ -1419,6 +1434,7 @@ mod tests {
     #[test]
     fn https_urls_are_routed_through_curl_on_path() {
         let mut home = Home::new("ov-https-");
+        home.set_more("HARNESS_TEST_CURL_STAND_IN", "1");
         home.set_more("OPENVIKING_API_KEY", API_KEY);
         home.set_more("OPENVIKING_CLI_CONFIG_FILE", "");
         home.set_more("HARNESS_PROJECT", "");

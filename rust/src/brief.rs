@@ -3959,6 +3959,7 @@ mod tests {
             std::env::var("PATH").unwrap_or_default()
         );
         world.home.set_more("PATH", &path);
+        world.home.set_more("HARNESS_TEST_CURL_STAND_IN", "1");
         configure_server(&mut world, "https://ov.example.test", "", "");
         let project = world.project();
         world.make_task("Add retry to the payment client", "");
@@ -3972,6 +3973,6 @@ mod tests {
             logged.contains("https://ov.example.test/api/v1/search/find"),
             "{logged}"
         );
-        assert!(logged.contains("--max-time"), "{logged}");
+        assert!(logged.contains("--max-time\n0.500\n"), "{logged}");
     }
 }

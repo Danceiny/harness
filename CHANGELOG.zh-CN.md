@@ -5,6 +5,12 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **计划现在带有格式版本；旧计划和旧任务无需迁移即可读取，未知格式会点名拒绝而不是误读（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-format-migration -->
+  `PLAN.md` 的进度尾注和任务的 `plan` 索引都记录格式 v1。0.2.18–0.2.20 写的计划（尾注无版本、索引无 `format`）按 v0 读取并在下一次保存时升级，同时保留 `.PLAN.previous`。v2 或不认识的标记会被点名拒绝且不覆盖文件；写断的尾注仍是可用 `--recover` 修复的 `conflict`。正式计划出现前的旧任务照常加载，只有显式保存才登记。旧复核回执不复用（判 `invalid`），没有当前格式标记的旧 `revise` 也不算当前结论。任务包按 v0 导入并改写为 v1。
+- **纠正和接手现在在 Codex 与 Claude Code 之间双向回放（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-cross-host-replay -->
+  两个宿主各自用新会话面对同一工程师主目录和检出：一个宿主保存或复核的计划、按任务归类的人类 `change`/`decision` 纠正、checkpoint、写断的 `.PLAN`、缺失的复核证据记录或缺失的起草证据，另一宿主的钩子都能看到并在修复、重新复核前拒绝。归类后的纠正缺少脱敏 `--note` 时，复核一律拒绝。
+- **规划实验缺少真实留出集观察时报证据不足且不 rollout（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-heldout-no-rollout -->
+  `experiments/plan-quality/evaluate.py` 只把声明 `provenance: "live"` 的索引算作证据；fixture、synthetic、未声明来源的索引、缺行或缺少有效的 Grok Build 参照都会让宿主报 `insufficient` 并列出原因，校准恒报 `calibration`，`expand` 需要两个宿主都通过真实运行。README 增加留出集检查清单和明确结论：无留出集运行，不依据 fixture 做 rollout。
 - **首次运行 `harness init --id` 减少了不必要的 Git 启动。** <!-- cli fix init-git-starts -->
   在没有历史会话、包清单和项目关联线索的普通仓库中，初始化无需启动 Git 进程。无法确认工作区身份时仍会拒绝写入。启用 Endpoint Security 扩展的 Mac 默认最多并行运行 8 组测试，减少进程启动排队。显式并发设置仍然优先。
 - **`dod check --no-run` 不再为未初始化的子模块重扫父仓库（Refs [#746](https://github.com/Danceiny/harness/issues/746)）。** <!-- cli fix dod-check-submodule-slow -->

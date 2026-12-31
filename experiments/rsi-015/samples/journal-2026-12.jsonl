@@ -1,5 +1,0 @@
-{"ts": "2026-12-22T09:01:00Z", "kind": "stop.block", "engineer": "rsi-015-demo", "project": "harness", "session": "s1", "task": "T-20261222-a", "open": ["claims:alpha"], "why": "isolated demo fixture"}
-{"ts": "2026-12-22T09:02:00Z", "kind": "stop.block", "engineer": "rsi-015-demo", "project": "harness", "session": "s2", "task": "T-20261222-a", "open": ["claims:alpha"], "why": "isolated demo fixture"}
-{"ts": "2026-12-22T09:03:00Z", "kind": "stop.block", "engineer": "rsi-015-demo", "project": "harness", "session": "s1", "task": "T-20261222-a", "open": ["claims:alpha"], "why": "isolated demo fixture"}
-{"ts": "2026-12-22T09:04:00Z", "kind": "stop.block", "engineer": "rsi-015-demo", "project": "harness", "session": "s1", "task": "T-20261222-a", "open": ["claims:gamma"], "why": "isolated demo fixture"}
-{"ts": "2026-12-22T09:05:00Z", "kind": "stop.block", "engineer": "rsi-015-demo", "project": "harness", "session": "s1", "task": "T-20261222-a", "open": ["claims:gamma"], "why": "isolated demo fixture"}

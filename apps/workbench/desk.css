@@ -43,7 +43,7 @@
 .identity small { display:flex; align-items:center; gap:5px; color:var(--dim); font-size:11px; font-weight:400; }
 .identity small::before { content:""; background:#35ab81; border-radius:50%; width:6px; height:6px; }
 .identity small.bad::before { background:var(--bad); }
-.desktop #view { display:grid; grid-template-columns:clamp(308px,31vw,445px) minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr); padding:0; margin:0; max-width:none; height:100vh; background:var(--paper); position:relative; overflow:hidden; }
+.desktop #view { display:grid; grid-template-columns:clamp(308px,31vw,445px) minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr); padding:0; margin:0; max-width:none; min-height:0; background:var(--paper); position:relative; overflow:hidden; }
 .desktop #view > :is(.queue,.inspector,.landing,.pair-page) { grid-row:3; min-width:0; }
 .desktop #view > aside,.desktop #view > .stale { grid-column:1/-1; grid-row:1; max-height:24vh; overflow:auto; margin:0; border:none; border-radius:0; background:var(--heat); padding:10px 20px; }
 .desktop #view > aside nav { margin:0 0 5px; }
@@ -183,7 +183,19 @@
 .stack-art b { transform:rotate(-3deg); display:grid; place-items:center; color:var(--accent); }
 .pair-page { padding:28px 8%; }
 .pair-page h1 { margin-top:20px; }
-.desktop #said { left:50%; right:auto; transform:translateX(-50%); bottom:22px; border-radius:9px; box-shadow:0 5px 16px #17242820; z-index:5; }
+/* Keep the sidebar full height and reserve the same space even while idle. */
+.desktop { grid-template-rows:44px minmax(0,1fr); }
+.desktop #bar { grid-row:1/-1; }
+.desktop #feedback, .desktop #view { grid-column:-2/-1; }
+.desktop #view { grid-row:2; }
+.desktop #feedback { display:flex; align-items:center; gap:8px; padding:0 12px; background:var(--paper); border-bottom:1px solid var(--line); }
+.desktop #said { position:static; flex:1; min-width:0; max-height:40px; overflow:auto; overflow-wrap:anywhere; padding:0; font-size:14px; line-height:20px; background:none; color:var(--text); }
+.desktop #said[data-kind=error] { color:var(--bad); }
+.desktop #said[data-kind=success] { color:var(--accent); }
+.desktop #remaining { font-size:12px; color:var(--dim); }
+.desktop #dismiss-feedback { flex:none; width:32px; height:32px; font-size:20px; }
+#feedback button[hidden], .desktop.switched #feedback { display:none; }
+.desktop.switched #view { grid-row:1/-1; grid-column:1/-1; }
 @media (max-width:995px) {
   .desktop { grid-template-columns:minmax(0,1fr); }
   .desktop #bar { display:none; }

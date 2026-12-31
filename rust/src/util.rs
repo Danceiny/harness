@@ -560,6 +560,14 @@ fn note_write(path: &Path) {
 
 /// Write ``text`` so that ``path`` is either the old content or the new one, whatever happens in between.
 pub fn atomic_write(path: &Path, text: &str, mode: u32) -> Result<()> {
+    atomic_replace(path, text, mode)?;
+    note_write(path);
+    Ok(())
+}
+
+/// For machine diagnostics outside engineer homes. Does not resolve an engineer
+/// or mark a business write when a hook merely contributes statistics.
+pub(crate) fn atomic_replace(path: &Path, text: &str, mode: u32) -> Result<()> {
     let parent = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
         _ => PathBuf::from("."),
@@ -592,7 +600,6 @@ pub fn atomic_write(path: &Path, text: &str, mode: u32) -> Result<()> {
         let _ = fs::remove_file(&temp);
         return Err(HarnessError::new(format!("{}: {}", path.display(), error)));
     }
-    note_write(path);
     Ok(())
 }
 

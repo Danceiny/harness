@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **命令族和金字塔追问新增可选汇总统计。** <!-- cli feature aggregate-telemetry -->
+  个人安装默认关闭。可查看[本地统计](docs/telemetry.zh-CN.md)或接入企业内部服务。官方采集保持关闭。
 - **截止时间测试只在串行锁拿着真实 `PATH` 时才拉起子进程。** <!-- cli fix deadline-test-path -->
   另一个单元测试可能把 `PATH` 换成没有 `sh` 的目录，门禁就会因为子进程没能启动而失败。
 - **队友加入共用的 git 仓库后会通知其他人。** <!-- cli fix exchange-join-notice -->

@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **Optional aggregate diagnostics for command families and follow-up delivery.** <!-- cli feature aggregate-telemetry -->
+  Personal installs start off. Inspect [local statistics](docs/telemetry.md) or use a managed internal collector. Official collection remains disabled.
 - **The deadline tests start a child only while the serial lock holds a real `PATH`.** <!-- cli fix deadline-test-path -->
   Another unit test can replace `PATH` with a directory that has no `sh`, and the gate then failed because the child never started.
 - **A teammate who joins the shared git repository tells the others.** <!-- cli fix exchange-join-notice -->

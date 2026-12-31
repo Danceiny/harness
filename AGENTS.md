@@ -4,9 +4,10 @@
 
 This repository is the harness itself. If you are an agent changing it:
 
-- `make verify` is the gate: `scripts/rust-test.sh`, every Rust test in as many processes as there are cores (two for
-  each on a Mac whose security software looks at every file): the unit tests, the golden corpus replayed through the
-  real binary, and the documentation held to the binary's command line. Every part runs, whatever another part says.
+- `make verify` runs every Rust test through `scripts/rust-test.sh`. By default it runs one test group per
+  core, capped at eight groups on Macs with active Endpoint Security extensions. This includes unit tests,
+  the golden corpus replayed through the real binary and documentation checked against the binary's
+  command line. Every part runs, whatever another part says.
   It needs a Rust toolchain (1.85 or later), `git` and `ps`, nothing else. `tests/installer.sh` runs the installer
   for real, in a home of its own (`--fast` skips the source builds).
 - The product is one Rust binary (`rust/`), with the text it ships compiled in (`rust/data/`). The

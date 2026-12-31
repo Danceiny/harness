@@ -588,11 +588,27 @@ pub fn resolution() -> Resolution {
 /// An error when it cannot be told which checkout or which project a command is about. Every command asks this
 /// before it does anything: under a wrong name it would read and change what belongs to another one.
 pub fn settled() -> Result<()> {
+    settled_for(false)
+}
+
+pub(crate) fn settled_for(first_id: bool) -> Result<()> {
     let here = || std::env::current_dir().map_or(Ok(()), |here| paths::settled(&here));
     let about = || match (paths::find_project(None), chosen_root()) {
         (found, Some(chosen)) => {
             paths::settled(&chosen)?;
             found.map_or(Ok(()), |project| project.settled())
+        }
+        // A first `init --id` already names the new contract. It needs the checkout, but
+        // no previous project's state. An existing contract or an uncertain path still
+        // needs the usual identity check, as does any explicitly selected project above.
+        (Some(found), None)
+            if first_id
+                && found
+                    .config_path()
+                    .symlink_metadata()
+                    .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            paths::settled(&found.root)
         }
         (Some(found), None) => found.settled(),
         (None, None) => match current_status() {

@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 - **可向获授权的同事请示，解决后自动续办原任务（[#762](https://github.com/Danceiny/harness/issues/762)）。** 按成员和项目开启自动接手。CLI 监听服务核对已解决答复，在隔离工作树验证后继续原任务。 <!-- cli feature team-assist-resume -->
+- **首次运行 `harness init --id` 减少了不必要的 Git 启动。** <!-- cli fix init-git-starts -->
+  在没有历史会话、包清单和项目关联线索的普通仓库中，初始化无需启动 Git 进程。无法确认工作区身份时仍会拒绝写入。启用 Endpoint Security 扩展的 Mac 默认最多并行运行 8 组测试，减少进程启动排队。显式并发设置仍然优先。
 - **`dod check --no-run` 不再为未初始化的子模块重扫父仓库（Refs [#746](https://github.com/Danceiny/harness/issues/746)）。** <!-- cli fix dod-check-submodule-slow -->
   状态字符为 `-` 的未初始化子模块（其目录里没有自己的仓库）不再在该目录里被问 `git status` 和内容 id——在那里跑 git 会解析到父仓库并扫描整棵树，每个未初始化子模块各扫一遍；改为只把路径、固定的提交和一个 `uninitialised` 记号折进缓存键，已初始化的脏子模块仍会改变键并强制未命中。旧 `task.json` 里指向已不再是独立仓库的 baseline 路径按未改动报告，不再经由父仓库测量；harness 启动的每次 git 都带 `-c submodule.recurse=false`，所以用户的 `submodule.recurse=true` 既不改变结果也不放大开销。子模块清单每次判定只读一次。在一个 19 个子模块全部未初始化的受控副本上，对一个每个子模块各有一条旧 baseline 的任务运行一次 `dod check --no-run`，从 272 次 harness 启动的 git（16 个未初始化子模块目录各 16 次）降到 18 次，全部在根仓库。
 - **Mac 桌面应用支持退出时安装签名更新，也可以从菜单栏立即更新并重启。** Orca 插件可从 Harness Tools 单独更新，或在 Orca 重启后补装。

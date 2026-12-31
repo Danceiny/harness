@@ -397,7 +397,11 @@ pub(crate) fn inventory() -> (Vec<Session>, usize) {
 
 /// The same, of these projects only. What the record of another repository says of one of them counts as well.
 pub fn of(projects: &BTreeSet<String>) -> Vec<Session> {
-    let (theirs, mut others): (Vec<_>, Vec<_>) = recorded(None)
+    of_records(projects, recorded(None))
+}
+
+fn of_records(projects: &BTreeSet<String>, files: Vec<(String, PathBuf)>) -> Vec<Session> {
+    let (theirs, mut others): (Vec<_>, Vec<_>) = files
         .into_iter()
         .partition(|(project, _)| projects.contains(project));
     let names: HashSet<String> = theirs.iter().map(|(_, path)| name_of(path)).collect();
@@ -470,7 +474,12 @@ pub fn adopted_as(name: &str) -> String {
 
 /// How many past sessions of a project a person opened.
 pub fn opened_by_people(project: &Project) -> usize {
-    of(&names_of(project))
+    // Resolving pre-adoption names starts git. An empty history cannot have aliases to match.
+    let files = recorded(None);
+    if files.is_empty() {
+        return 0;
+    }
+    of_records(&names_of(project), files)
         .iter()
         .filter(|session| !session.automated())
         .count()

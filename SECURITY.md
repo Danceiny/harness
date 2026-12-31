@@ -66,7 +66,7 @@ For real isolation, combine harness with:
   EasyTier's releases, held to a SHA-256 compiled into harness, and runs it as a service. Only members on the owner's
   signed roster are admitted. What waits on the server is sealed to its receiver; the server sees who sent to whom.
   A member's asks and announcements are read by your agents. → [team network](docs/team-network.md)
-- No telemetry.
+- [Aggregate diagnostics](docs/telemetry.md) default to off. Managed installations may require internal reporting. Official collection is disabled in this build.
 - Secrets: harness never prints the contents of agent-tool settings files; the OpenViking key is read from
   an environment variable or OpenViking's own configuration file, and harness neither stores nor logs it.
   Evidence records hold the full output of the commands

@@ -5,12 +5,28 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **含子模块或带无原因 git 锁的已租工作树，`harness gc` 现在也会归还。** <!-- cli fix gc-submodule-locked-worktrees -->
+  `git worktree remove` 会拒绝任何含已初始化子模块的工作树（干净的也一样），带锁的工作树同样会被拒绝，`gc` 把它们报成 KEPT，几乎腾不出空间。现在 harness 先按自己不变的标准证明不会丢东西——父仓库和每个已初始化子模块各自读取（无未提交改动、HEAD 被分支持有、没有 HEAD 和远程都不持有的本地分支或标签）——再以 `--force` 重试删除，强制建立在 harness 自己的证明上，而不是 git 的默认。子模块有未提交改动时工作树保留，并写明是哪个子模块、几处改动（`it has uncommitted changes in submodule mod (1 path)`），绝不强行删除。带原因的 git 锁会保留工作树，归还结果写明原因和 `git worktree unlock <path>` 解锁方式；没有记录原因的裸锁则在干净且已租的工作树上先释放再删除，并在归还结果里说明。没有租约的工作树仍然只点名，现在会显示锁及原因（Refs [#763](https://github.com/Danceiny/harness/issues/763)）。
+- 手工登记任务根工作树且未指定清理命令时，若工作树干净且远端跟踪分支或标签包含 HEAD，归还租约会保留目录供任务最后检查，含子模块也适用（#778）。
+- **`harness verify` 会说明跑了哪些分项及原因，并写明纯文档变更的验证路径（Refs [#668](https://github.com/Danceiny/harness/issues/668)）。** <!-- cli fix docs-only-verify -->
+  声明了 `[[gates.part]]` 的项目，每次 `harness verify` 输出都会带上选择理由：运行了哪些部分及各自读取的变化文件、哪些部分沿用了之前的通过记录；或者说明为什么改跑整条门禁（当前检出尚无通过记录、新工作树、某个部分都不读取的路径、混合部分、按仍然生效的条款处理待确认契约变更，或显式 `--whole`）。存在待确认的契约变更时绝不按部分跳过检查，整条门禁会一直运行到人接受为止。`harness verify --part ID` 标为开发检查，永远不能抵扣 `harness done`。新建任务和会话简报会带纯文档提示（直接运行 `harness verify`，不要预编译所有目标，`make docs-check` 是开发检查）；AGENTS.md、CONTRIBUTING.md、docs/concepts.md 和 docs/cli.md 的中英文版都写明了这条路径。
+- **`harness schedule` 为同一工程师的多个项目列出按任务编号去重的统一清单：每个等待任务写明原因，损坏记录单独报错（Refs [#706](https://github.com/Danceiny/harness/issues/706)）。** <!-- cli feature unified-task-list -->
+  预览对当前工程师跨项目的全部任务按编号去重：`ready` 列出可以开始的任务，`waiting` 列出其余任务并写明 `reasons`（人工保留、`paused`、受阻及所需事项和请示、未满足的依赖、项目根目录缺失或为空）。暂停的任务绝不会进入 `ready`。读取失败、状态未知或记录编号与目录不符的记录逐条报在 `gaps` 里，不作为任务列出；`harness govern scan` 与 `harness govern overview` 报出相同的缺口。只读取当前工程师自己的目录，同一台机器上其他工程师的任务不会出现。`cargo test --test unified_task_list` 用真实二进制在临时 home 里验证。
+- **命令族和金字塔追问新增可选汇总统计。** <!-- cli feature aggregate-telemetry -->
+  个人安装默认关闭。可查看[本地统计](docs/telemetry.zh-CN.md)或接入企业内部服务。官方采集保持关闭。
+- **截止时间测试只在串行锁拿着真实 `PATH` 时才拉起子进程。** <!-- cli fix deadline-test-path -->
+  另一个单元测试可能把 `PATH` 换成没有 `sh` 的目录，门禁就会因为子进程没能启动而失败。
+- **队友加入共用的 git 仓库后会通知其他人。** <!-- cli fix exchange-join-notice -->
+  打开推送跟随后，成员第一次出现就会同步，不必先手动同步也能把内容发给 `@名字`。
+- **`harness exchange join` 接受这台机器已有的工程师 id。** <!-- cli fix exchange-join-long-id -->
+  默认 id 长过交换用的名字时会缩短并保持可区分，加入时改为征求本人同意，而不再拒绝这个名字。
 - **计划现在带有格式版本；旧计划和旧任务无需迁移即可读取，未知格式会点名拒绝而不是误读（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-format-migration -->
   `PLAN.md` 的进度尾注和任务的 `plan` 索引都记录格式 v1。0.2.18–0.2.20 写的计划（尾注无版本、索引无 `format`）按 v0 读取并在下一次保存时升级，同时保留 `.PLAN.previous`。v2 或不认识的标记会被点名拒绝且不覆盖文件；写断的尾注仍是可用 `--recover` 修复的 `conflict`。正式计划出现前的旧任务照常加载，只有显式保存才登记。旧复核回执不复用（判 `invalid`），没有当前格式标记的旧 `revise` 也不算当前结论。任务包按 v0 导入并改写为 v1。
 - **纠正和接手现在在 Codex 与 Claude Code 之间双向回放（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-cross-host-replay -->
   两个宿主各自用新会话面对同一工程师主目录和检出：一个宿主保存或复核的计划、按任务归类的人类 `change`/`decision` 纠正、checkpoint、写断的 `.PLAN`、缺失的复核证据记录或缺失的起草证据，另一宿主的钩子都能看到并在修复、重新复核前拒绝。归类后的纠正缺少脱敏 `--note` 时，复核一律拒绝。
 - **规划实验缺少真实留出集观察时报证据不足且不 rollout（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-heldout-no-rollout -->
   `experiments/plan-quality/evaluate.py` 只把声明 `provenance: "live"` 的索引算作证据；fixture、synthetic、未声明来源的索引、缺行或缺少有效的 Grok Build 参照都会让宿主报 `insufficient` 并列出原因，校准恒报 `calibration`，`expand` 需要两个宿主都通过真实运行。README 增加留出集检查清单和明确结论：无留出集运行，不依据 fixture 做 rollout。
+- 离线工作区回放计入准备成本、复核目标依赖，并在断连后保留未知状态 ([#539](https://github.com/Danceiny/harness/issues/539)). <!-- test workspace-route-cost -->
 - **团队负责人可以指定成员共用的 git 仓库。** <!-- cli feature team-exchange -->
   `harness team exchange <repository>` 把地址写进签名名单。成员在加入团队、收到名单，或不带邀请码的 `harness team join`
   修复配置时，以自己的团队名加入，并打开推送后的自动同步。已经加入另一个仓库的成员留在原处。git 权限失败时团队网络保持可用，

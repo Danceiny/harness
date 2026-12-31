@@ -1721,41 +1721,63 @@ fn the_address_scan_reads_a_file_dense_in_word_characters_to_its_end() {
     );
 }
 
+/// What is wrong with the links in one Markdown file: a target that does not exist, or an anchor
+/// that names no heading. External URLs and targets holding `<` placeholders are skipped.
+fn broken_links(path: &Path, text: &str) -> Vec<String> {
+    let link = pattern(r"\[[^\]\n]+\]\(([^)\s]+)\)");
+    let mut problems = Vec::new();
+    let without_blocks = pattern(r"(?s)```.*?```").replace_all(text, "").into_owned();
+    for found in link.captures_iter(without_blocks.as_str()).flatten() {
+        let target = &found[1];
+        let (file, anchor) = target.split_once('#').unwrap_or((target, ""));
+        let elsewhere = pattern(r"^[a-z][a-z0-9+.-]*:");
+        if elsewhere.is_match(file).unwrap_or(false) || target.contains('<') {
+            continue;
+        }
+        let document = if file.is_empty() {
+            path.to_path_buf()
+        } else {
+            path.parent().unwrap_or(path).join(file)
+        };
+        if !document.exists() {
+            problems.push(format!("{} → {target}", relative(path)));
+        } else if !anchor.is_empty() && document.to_string_lossy().ends_with(".md") {
+            let anchors = anchors_of(&read(&document));
+            if !anchors.contains(anchor) {
+                problems.push(format!("{} → {target} (no such heading)", relative(path)));
+            }
+        }
+    }
+    problems
+}
+
 #[test]
 fn links_between_documents_resolve() {
-    let link = pattern(r"\[[^\]\n]+\]\(([^)\s]+)\)");
     let mut problems = Vec::new();
     for path in shipped_files() {
         if !path.to_string_lossy().ends_with(".md") {
             continue;
         }
-        let text = read(&path);
-        let without_blocks = pattern(r"(?s)```.*?```")
-            .replace_all(&text, "")
-            .into_owned();
-        for found in link.captures_iter(without_blocks.as_str()).flatten() {
-            let target = &found[1];
-            let (file, anchor) = target.split_once('#').unwrap_or((target, ""));
-            let elsewhere = pattern(r"^[a-z][a-z0-9+.-]*:");
-            if elsewhere.is_match(file).unwrap_or(false) || target.contains('<') {
-                continue;
-            }
-            let document = if file.is_empty() {
-                path.clone()
-            } else {
-                path.parent().unwrap_or(&path).join(file)
-            };
-            if !document.exists() {
-                problems.push(format!("{} → {target}", relative(&path)));
-            } else if !anchor.is_empty() && document.to_string_lossy().ends_with(".md") {
-                let anchors = anchors_of(&read(&document));
-                if !anchors.contains(anchor) {
-                    problems.push(format!("{} → {target} (no such heading)", relative(&path)));
-                }
-            }
-        }
+        problems.extend(broken_links(&path, &read(&path)));
     }
     assert!(problems.is_empty(), "\n{}", problems.join("\n"));
+}
+
+#[test]
+fn the_link_checker_catches_a_broken_target_and_a_missing_heading() {
+    let dir = root().join("docs");
+    let path = dir.join("concepts.md");
+    assert!(broken_links(&path, "[ok](cli.md)").is_empty());
+    let broken = broken_links(
+        &path,
+        "[gone](no-such-page.md) and [anchor](cli.md#no-such-heading)",
+    );
+    assert_eq!(broken.len(), 2, "{broken:?}");
+    assert!(broken[0].ends_with("→ no-such-page.md"), "{broken:?}");
+    assert!(broken[1].contains("(no such heading)"), "{broken:?}");
+    // A link inside a code fence is not a link.
+    assert!(broken_links(&path, "```\n[gone](no-such-page.md)\n```").is_empty());
+    let _ = path;
 }
 
 #[test]

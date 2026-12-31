@@ -212,6 +212,10 @@ fn what_one_machine_knows_reaches_another_and_can_be_taken_back() {
     let world = World::new("exchange");
     let (ada, bob) = (world.machine("ada"), world.machine("bob"));
     assert!(ada.told(&["memory", "share", "x", "--to", "@bob"], "").1 != Some(0));
+    let engineer = ada.0.join("home/engineers/default/engineer.toml");
+    let config = std::fs::read_to_string(&engineer).unwrap();
+    let config = config.replacen("id = \"", "id = \"ada-a-very-long-github-macos-runner-", 1);
+    std::fs::write(&engineer, config).unwrap();
     let (said, code) = ada.told(&["exchange", "join", &world.between()], "");
     assert!(
         code == Some(4) && said.contains("whoever can push to it can put text in front of"),

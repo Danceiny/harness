@@ -152,6 +152,8 @@ reads = ["**", "!web/**"]
 一个检出里第一次 `harness verify` 运行 `make verify`，通过后每个部分都算通过。此后，只有当某部分读取的文件与它上次通过时不同，它才会再次运行。`harness verify`、`harness dod check` 和 `harness done` 都这样判断。比较的是内容，不是与某个分支的差异。
 
 - 有变化的文件不属于任何部分时，运行整条命令；改动涉及所有部分时也一样。
+- `harness verify` 的输出会写明运行了哪些部分、各自读取到的变化文件，以及哪些部分沿用了之前的通过记录。改为运行整条命令时，它会说明原因：当前检出中还没有任何部分通过过（新工作树没有通过记录）、树或声明输入读不出来、改动涉及所有部分或被某个部分都不读取的路径、某个部分本身运行的就是整条命令、存在人尚未接受的契约变更（按仍然生效的条款运行整条门禁，绝不在待确认契约下只跑某个部分），或显式要求了 `--whole`。没有声明任何部分的项目保持原来的输出不变。
+- `harness verify --part ID` 显示为开发检查 `check`，开发检查永远不会成为 `harness verify`、`harness dod check` 或 `harness done` 的验证凭据。
 - `reads` 必须写全会影响该部分结果的文件，包括共用代码和测试数据。harness 无法替你检查这一点。建议从 `**` 开始，再用 `!` 排除确定无关的文件。
 - git 忽略的文件和仓库之外的工具不在比较范围内（在挂载的 [LayerFS Workspace](integrations.zh-CN.md#layerfs--工作区身份) 里，被忽略的文件会被比较）。`harness verify --whole` 运行全部；如果失败，会丢弃为这棵代码树记住的结果。CI 里请保留整条命令。
 - 新增或修改部分会让门禁少跑一些检查，所以和其他削弱一样，要先问人。
@@ -658,6 +660,10 @@ harness gc --task T-20260301-load-test      # stop and remove what that task hol
 harness gc                                  # everything expired or orphaned, plus evidence past retention
 ```
 
+**归还任务自己的工作树。** 如果手工登记了未结束任务的根工作树，且未指定清理命令，结束任务前可运行 `harness lease release <id>`。
+工作树干净且有远端跟踪分支或标签包含 HEAD 时，只解除租约，保留目录供任务最后检查，含子模块也一样。之后再单独退役该工作树。
+额外工作树仍由 Git 正常删除，Git 拒绝删除时保留租约。
+
 **hook 只登记能证明归属的东西。** 每条命令返回后，以及每个回合结束时，harness 会把会话留下的东西登记到手头任务名下，并在命令返回后告诉 Agent：
 
 - 进程：环境里带有本会话的 `HARNESS_SESSION`，并且仍在 Agent 之下运行，或由它的 shell 留下。自行转为守护进程的（构建服务、`tmux`）可能还在为别人服务，`harness lease list` 把它列为未知（`unknown`），harness 不去动它；
@@ -680,7 +686,7 @@ harness gc                                  # everything expired or orphaned, pl
 
 `leases` 项在任务仍持有你登记的东西时让任务保持打开，所以清理是完成的一部分，而不是人情。
 
-**没有租约覆盖的东西。** `harness gc` 还会读自己所站检出的工作树清单，点名每一个在所有租约之外的工作树——它占了多少，以及目录已经不在时说明 `git worktree prune` 能清掉那条记录。只点名，到此为止：harness 没有登记过的工作树，可能是另一个会话的检出，也可能就是你正待着的那个。其它没有人登记的东西——进程、容器、临时目录——它仍然看不见，并且照直这么说。
+**没有租约覆盖的东西。** `harness gc` 还会读自己所站检出的工作树清单，点名每一个在所有租约之外的工作树——它占了多少，有没有被锁以及锁的原因（带原因的锁显示为 `locked: <reason>`，无原因的裸锁显示为 `locked, with no reason recorded`），以及目录已经不在时说明 `git worktree prune` 能清掉那条记录。只点名，到此为止：harness 没有登记过的工作树，可能是另一个会话的检出，也可能就是你正待着的那个，锁也是别人的决定。要让它被 `gc` 归还，先解锁（`git worktree unlock <path>`），再用 `harness lease add worktree <path>` 登记租约。其它没有人登记的东西——进程、容器、临时目录——它仍然看不见，并且照直这么说。
 
 租约属于任务、检出（`root`），以及用 `--env` 记录的环境。`dev` 里占 `:8080` 的开发服务器和 `staging` 里的
 `:8080` 是两条租约，不是一条；浏览器 profile 目录的路径里带着任务与环境，因此 Cookie 不会在两者之间共享：

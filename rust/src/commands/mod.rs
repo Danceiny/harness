@@ -41,7 +41,7 @@ use crate::bail;
 /// files were ported in; a path is served by one file only.
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     // Machine-wide, even with a broken project. Never recreate a gate pointer on exit.
-    if name == "uninstall" {
+    if name == "uninstall" || name.starts_with("telemetry ") {
         return work::dispatch(name, args);
     }
     // What a command reads and writes, it finds by the name of the checkout.

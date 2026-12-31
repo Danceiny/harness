@@ -1015,6 +1015,10 @@ fn the_owner_sets_the_exchange_and_members_join_it() {
         bob.run(&["exchange", "list"]).contains(&between)
             && ada.run(&["exchange", "list"]).contains(&between)
     });
+    until("each member sees the other", || {
+        ada.run(&["exchange", "list"]).contains("  @bob:")
+            && bob.run(&["exchange", "list"]).contains("  @ada:")
+    });
     assert!(bob.run(&["exchange", "list"]).contains("@bob"));
     // Bob records his own membership before publishing it. Sharing resolves
     // recipients from Ada's checkout, which can still predate that first push.

@@ -997,6 +997,9 @@ fn worktree_stays(path: &Path) -> Option<String> {
     if let Some(why) = lock_stays(path) {
         return Some(why);
     }
+    if let Some(why) = submodule_detail(path) {
+        return Some(why);
+    }
     if let Some(why) = dirt_stays(path) {
         return Some(why);
     }
@@ -1016,7 +1019,7 @@ fn lock_stays(path: &Path) -> Option<String> {
         Some(Some(reason)) if reason == "initializing" => {
             Some("it is locked: initializing".to_string())
         }
-        Some(Some(reason)) => Some(format!("it is locked: {reason}")),
+        Some(Some(reason)) => Some(format!("it is locked: {reason} — release the lock with `git worktree unlock {}`, then release the lease again",path.display())),
     }
 }
 
@@ -1103,6 +1106,108 @@ fn dirt_stays(path: &Path) -> Option<String> {
 /// Gitlinks the parent `status` does not fully see: an uninitialised directory can hide files,
 /// and a linked worktree keeps each submodule's git directory under its own admin dir, so a
 /// branch that is not the pinned commit would vanish with the tree even when the parent looks clean.
+fn submodule_detail(path: &Path) -> Option<String> {
+    if !path.join(".gitmodules").is_file() {
+        return None;
+    }
+    let (code, listed, _) = util::git(path, &["submodule", "status", "--recursive"]);
+    if code != 0 {
+        return Some(
+            "its submodules cannot be listed to show they are free of uncommitted changes"
+                .to_string(),
+        );
+    }
+    for line in listed.lines() {
+        let line = line.trim_end();
+        let mut chars = line.chars();
+        let state = chars.next().unwrap_or(' ');
+        let rest = chars.as_str().trim_start();
+        let Some((_, rest)) = rest.split_once(' ') else {
+            continue;
+        };
+        let rel = rest.split(" (").next().unwrap_or(rest).trim();
+        if rel.is_empty() || state == '-' {
+            continue;
+        }
+        let sub = path.join(rel);
+        let (looked, changes, _) = util::git(
+            &sub,
+            &[
+                "-c",
+                "status.showUntrackedFiles=normal",
+                "--no-optional-locks",
+                "status",
+                "--porcelain",
+                UNTRACKED,
+                "--ignore-submodules=none",
+            ],
+        );
+        if looked != 0 {
+            return Some(format!(
+                "submodule {rel} cannot be shown to be free of uncommitted changes"
+            ));
+        }
+        if !changes.trim().is_empty() {
+            let count = changes
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .count();
+            return Some(format!(
+                "it has uncommitted changes in submodule {rel} ({count} {})",
+                if count == 1 { "path" } else { "paths" }
+            ));
+        }
+        // A submodule checked out at its pinned commit is on a detached HEAD that its own branch holds, so
+        // only a commit with no ref at all is work of its own — read as `worktree_stays` reads it.
+        let (detached, _, _) = util::git(&sub, &["symbolic-ref", "-q", "HEAD"]);
+        if detached != 0 {
+            let (code, refs, _) = util::git(
+                &sub,
+                &[
+                    "for-each-ref",
+                    "--contains",
+                    "HEAD",
+                    "--count=1",
+                    "--format=%(refname)",
+                ],
+            );
+            if code != 0 || refs.trim().is_empty() {
+                return Some(format!(
+                    "submodule {rel} is on a commit no branch or tag holds"
+                ));
+            }
+        }
+        // A submodule initialised in a linked worktree keeps its own git directory under the worktree's,
+        // which goes with the worktree: a local branch or tag there holding a commit neither HEAD nor a
+        // remote-tracking branch has would go with it. A branch merely ahead of the pinned HEAD (what the
+        // remote has moved to since) is held by its remote and does not count.
+        let (code, unique, _) = util::git(
+            &sub,
+            &[
+                "rev-list",
+                "--count",
+                "--branches",
+                "--tags",
+                "--not",
+                "HEAD",
+                "--remotes",
+            ],
+        );
+        if code != 0 {
+            return Some(format!(
+                "the branches of submodule {rel} cannot be shown to be merged"
+            ));
+        }
+        if unique.trim() != "0" {
+            return Some(format!(
+                "submodule {rel} has a local branch or tag with history that would be lost ({unique_trim} commit(s) outside HEAD and remotes)",
+                unique_trim = unique.trim()
+            ));
+        }
+    }
+    None
+}
+
 fn submodule_stays(path: &Path) -> Option<String> {
     let Some(links) = gitlinks(path) else {
         return Some("it cannot be shown to be free of uncommitted changes".to_string());
@@ -1273,14 +1378,56 @@ pub(crate) fn remove_worktree(root: &Path, tree: &str) -> (i32, String, String) 
     util::git_timed(cwd, &force, Duration::from_secs(300), &[])
 }
 
+/// An open task needs its checkout for the final checks. Only its own manual lease
+/// can be returned in place. A local branch alone is no evidence of publication.
+enum WorktreeRelease {
+    Remove,
+    KeepRoot,
+}
+
+fn worktree_release(lease: &Lease, path: &Path) -> std::result::Result<WorktreeRelease, String> {
+    if let Some(why) = worktree_stays(path) {
+        return Err(why);
+    }
+    if lease.auto || lease.task.is_empty() || task_closed(lease) {
+        return Ok(WorktreeRelease::Remove);
+    }
+    let task = crate::tasks::load(&lease.task)
+        .map_err(|err| format!("cannot check the task root: {err}"))?;
+    if task.root.is_empty() || util::realpath(Path::new(&task.root)) != util::realpath(path) {
+        return Ok(WorktreeRelease::Remove);
+    }
+    let (code, refs, _) = util::git(
+        path,
+        &[
+            "for-each-ref",
+            "--contains",
+            "HEAD",
+            "--count=1",
+            "--format=%(refname)",
+            "refs/remotes",
+            "refs/tags",
+        ],
+    );
+    if code != 0 || refs.trim().is_empty() {
+        return Err("no remote-tracking branch or tag shown to contain HEAD".to_string());
+    }
+    Ok(WorktreeRelease::KeepRoot)
+}
+
 fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let path = Path::new(&lease.reference);
     if !path.exists() {
         return (true, ALREADY_GONE.to_string());
     }
-    if let Some(why) = worktree_stays(path) {
-        return (false, why);
+    match worktree_release(lease, path) {
+        Err(why) => return (false, why),
+        Ok(WorktreeRelease::KeepRoot) => {
+            return (true, "lease released, task root kept".to_string())
+        }
+        Ok(WorktreeRelease::Remove) => {}
     }
+    let unlocked = matches!(worktree_lock(path), Some(None));
     // Read before the removal, because afterwards there is nothing left to ask.
     let ignored = ignored_entries(path);
     *freed = util::dir_size(path);
@@ -1293,7 +1440,12 @@ fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let ok = code == 0;
     let message = if ok {
         format!(
-            "worktree removed ({}{})",
+            "worktree removed ({}{}{})",
+            if unlocked {
+                "a git lock that named no reason was released, "
+            } else {
+                ""
+            },
             util::human_size(*freed),
             match ignored {
                 0 => String::new(),
@@ -1369,7 +1521,7 @@ pub fn refusals(due: &[Due]) -> Vec<Option<String>> {
                     .or_else(|| denied(pid).then(|| format!("not allowed to signal pid {pid}")))
             }
             "path" => path_stays(lease, path),
-            "worktree" => worktree_stays(path),
+            "worktree" => worktree_release(lease, path).err(),
             "container" => None,
             _ => Some(NOTHING_TO_RUN.to_string()),
         }
@@ -2469,6 +2621,538 @@ mod tests {
     }
 
     #[test]
+    fn manual_task_root_with_gitlink_is_released_in_place() {
+        manual_task_root(true);
+    }
+
+    #[test]
+    fn manual_task_root_without_gitlink_keeps_local_work_too() {
+        manual_task_root(false);
+    }
+
+    fn manual_task_root(gitlink: bool) {
+        let (home, repo, project) = sandbox("leases-root-");
+        let tree = home.dir.path().join("root");
+        let shown = tree.to_str().unwrap();
+        testutil::git(
+            &repo,
+            &["git", "worktree", "add", "-q", "-b", "topic", shown],
+        );
+        if gitlink {
+            testutil::git(
+                &tree,
+                &["git", "clone", "-q", repo.to_str().unwrap(), "sdk"],
+            );
+            std::fs::write(
+                tree.join(".gitmodules"),
+                "[submodule \"sdk\"]\npath = sdk\nurl = ../sdk\n",
+            )
+            .unwrap();
+            testutil::git(&tree, &["git", "add", ".gitmodules"]);
+            let (_, head, _) = util::git(&tree, &["rev-parse", "HEAD"]);
+            testutil::git(
+                &tree,
+                &[
+                    "git",
+                    "update-index",
+                    "--add",
+                    "--cacheinfo",
+                    "160000",
+                    head.trim(),
+                    "sdk",
+                ],
+            );
+        }
+        testutil::git(
+            &tree,
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "--allow-empty",
+                "-qm",
+                "local",
+            ],
+        );
+        if gitlink {
+            assert!(tree.join("sdk/.git").is_dir());
+            assert!(util::git(&tree, &["ls-tree", "HEAD", "sdk"])
+                .1
+                .starts_with("160000 "));
+        }
+        let id = "T-root";
+        make_task(&repo, id, "active");
+        util::write_json(
+            &crate::tasks::task_dir(id).join("task.json"),
+            &serde_json::json!({ "id": id, "state": "active", "root": shown }),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+        let lease = add(Some(&project), "worktree", shown, "", id, "", "").unwrap();
+        let draft = tree.join("draft");
+        std::fs::write(&draft, "keep").unwrap();
+        assert!(!release(&lease.id, None).unwrap().0);
+        assert_eq!(std::fs::read_to_string(&draft).unwrap(), "keep");
+        std::fs::remove_file(draft).unwrap();
+        if !gitlink {
+            let (ok, why, _) = release(&lease.id, None).unwrap();
+            assert!(!ok && tree.is_dir() && why.contains("remote"), "{why}");
+        }
+        assert_eq!(held_for(&project, id).unwrap().len(), 1);
+        testutil::git(
+            &tree,
+            &["git", "update-ref", "refs/remotes/origin/topic", "HEAD"],
+        );
+        let (ok, message, freed) = release(&lease.id, None).unwrap();
+        assert!(ok && tree.join(".git").exists(), "{message}");
+        assert_eq!(freed, Some(0));
+        assert!(held_for(&project, id).unwrap().is_empty());
+    }
+
+    /// A superproject whose repository `repo` has one submodule `sub` (a repository of its own beside it)
+    /// initialised in the worktree `at`. Returns the lease registered on that worktree.
+    fn leased_with_submodule(home: &Home, repo: &Path, project: &Project) -> (Lease, PathBuf) {
+        let sub = home.dir.path().join("sub");
+        testutil::repository(&sub);
+        std::fs::write(sub.join("f.txt"), "sub\n").unwrap();
+        testutil::git(&sub, &["git", "add", "f.txt"]);
+        testutil::git(
+            &sub,
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "file",
+            ],
+        );
+        testutil::git(
+            &repo,
+            &[
+                "git",
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "add",
+                "-q",
+                sub.to_str().unwrap(),
+                "mod",
+            ],
+        );
+        testutil::git(
+            &repo,
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "submodule",
+            ],
+        );
+        let tree = home.dir.path().join("with-sub");
+        let shown = tree.to_str().unwrap();
+        testutil::git(
+            &repo,
+            &["git", "worktree", "add", "-q", "-b", "with-sub", shown],
+        );
+        testutil::git(
+            &tree,
+            &[
+                "git",
+                "-c",
+                "protocol.file.allow=always",
+                "submodule",
+                "update",
+                "--init",
+                "-q",
+            ],
+        );
+        let lease = add(Some(project), "worktree", shown, "", "", "", "").unwrap();
+        (lease, tree)
+    }
+
+    fn listed_worktrees(repo: &Path) -> String {
+        util::git(repo, &["worktree", "list", "--porcelain"]).1
+    }
+
+    /// The superproject's `.git` admin directory for the worktree, gone with it, and its submodule gone.
+    fn assert_worktree_gone(repo: &Path, tree: &Path, project: &Project) {
+        assert!(!tree.exists(), "the worktree directory is still there");
+        assert!(
+            !listed_worktrees(repo).contains(tree.to_str().unwrap()),
+            "git still lists the worktree:\n{}",
+            listed_worktrees(repo)
+        );
+        assert!(
+            listed(project).is_empty(),
+            "the lease outlived the worktree"
+        );
+    }
+
+    #[test]
+    fn a_leased_clean_worktree_with_an_initialised_submodule_is_given_back() {
+        let (home, repo, project) = sandbox("leases-submodule-clean-");
+        let (lease, tree) = leased_with_submodule(&home, &repo, &project);
+        assert!(
+            tree.join("mod").join(".git").exists(),
+            "the submodule is initialised"
+        );
+        assert!(tree.join("mod").join("f.txt").is_file());
+        let (ok, message, freed) = release(&lease.id, None).unwrap();
+        assert!(ok, "{message}");
+        assert!(message.contains("worktree removed"), "{message}");
+        assert!(freed > Some(0), "what was removed is counted");
+        assert_worktree_gone(&repo, &tree, &project);
+        // Git's own book of the worktree, submodule admin directory included, is gone.
+        assert!(
+            !util::git(&repo, &["worktree", "list", "--porcelain"])
+                .1
+                .contains("modules"),
+            "a submodule admin entry remained"
+        );
+        // And the superproject itself is still whole.
+        let (code, _out, err) = util::git(&repo, &["status", "--porcelain"]);
+        assert_eq!(code, 0, "the superproject is broken: {err}");
+    }
+
+    /// The pair: a dirty initialised submodule holds the worktree, naming the submodule and the count, and
+    /// its contents stay; committing the same edit lets the worktree go. A dirty submodule is exactly what
+    /// `--force` on `git worktree remove` would take with it, so this is the promise's other half.
+    #[test]
+    fn a_worktree_with_a_dirty_submodule_is_kept_and_one_whose_submodule_work_is_committed_goes() {
+        let (home, repo, project) = sandbox("leases-submodule-dirty-");
+        let (lease, tree) = leased_with_submodule(&home, &repo, &project);
+        let f = tree.join("mod").join("f.txt");
+        // A modified tracked file and an untracked one inside the submodule.
+        std::fs::write(&f, "edited inside the submodule\n").unwrap();
+        std::fs::write(tree.join("mod").join("new.txt"), "untracked\n").unwrap();
+        let why = refusals(&due(Some(&project), "", true).unwrap()).remove(0);
+        assert!(
+            why.as_deref()
+                .is_some_and(|why| why.contains("submodule mod") && why.contains("2 paths")),
+            "the dry run did not name the dirty submodule: {why:?}"
+        );
+        let (ok, message, freed) = release(&lease.id, None).unwrap();
+        assert!(!ok, "{message}");
+        assert!(
+            message.contains("uncommitted changes in submodule mod") && message.contains("2 paths"),
+            "{message}"
+        );
+        assert!(
+            tree.is_dir() && f.is_file(),
+            "the worktree or its submodule's work went"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&f).unwrap(),
+            "edited inside the submodule\n"
+        );
+        assert!(tree.join("mod").join("new.txt").is_file());
+        assert_eq!(
+            freed,
+            Some(0),
+            "nothing was freed, so nothing may be counted"
+        );
+        assert_eq!(
+            listed(&project),
+            vec![lease.id.clone()],
+            "the lease was not kept"
+        );
+        // The untracked path alone holds it too.
+        std::fs::remove_file(tree.join("mod").join("new.txt")).unwrap();
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(!ok && message.contains("1 path"), "{message}");
+        // Commit the edit into the submodule and the superproject that records it: the very same worktree goes.
+        testutil::git(&tree.join("mod"), &["git", "checkout", "-q", "-B", "main"]);
+        testutil::git(&tree.join("mod"), &["git", "add", "-A"]);
+        testutil::git(
+            &tree.join("mod"),
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "keep it",
+            ],
+        );
+        testutil::git(&tree, &["git", "add", "mod"]);
+        testutil::git(
+            &tree,
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "pin it",
+            ],
+        );
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(ok, "{message}");
+        assert_worktree_gone(&repo, &tree, &project);
+    }
+
+    /// A submodule commit not recorded by the superproject (detached HEAD, no branch) and a submodule
+    /// branch left ahead of the pinned checkout are both work that would go with the worktree's own
+    /// submodule admin directory: each holds it, named clearly.
+    #[test]
+    fn submodule_work_not_held_by_a_branch_holds_the_worktree() {
+        let (home, repo, project) = sandbox("leases-submodule-commit-");
+        let (lease, tree) = leased_with_submodule(&home, &repo, &project);
+        let sub = tree.join("mod");
+        testutil::git(
+            &sub,
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "detached only",
+            ],
+        );
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(!ok && tree.is_dir(), "{message}");
+        assert!(
+            message.contains("submodule mod")
+                && (message.contains("no branch or tag holds") || message.contains("uncommitted")),
+            "{message}"
+        );
+        // Back to the pinned commit, then a branch ahead of it that HEAD does not hold.
+        testutil::git(&sub, &["git", "reset", "-q", "--hard", "HEAD~1"]);
+        testutil::git(&sub, &["git", "checkout", "-q", "main"]);
+        testutil::git(&sub, &["git", "checkout", "-q", "-b", "ahead"]);
+        testutil::git(
+            &sub,
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "ahead",
+            ],
+        );
+        testutil::git(&sub, &["git", "checkout", "-q", "main"]);
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(!ok && tree.is_dir(), "{message}");
+        assert!(
+            message.contains("submodule mod") && message.contains("local branch or tag"),
+            "{message}"
+        );
+        testutil::git(&sub, &["git", "branch", "-D", "-q", "ahead"]);
+        let (ok, reason, _) = release(&lease.id, None).unwrap();
+        assert!(
+            !ok && reason.contains("history that would be lost"),
+            "{reason}"
+        );
+        testutil::git(&sub, &["git", "reflog", "expire", "--expire=now", "--all"]);
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(ok, "{message}");
+        assert_worktree_gone(&repo, &tree, &project);
+    }
+
+    /// A local branch with a commit the submodule's HEAD and remotes do not hold lives in the worktree's
+    /// own submodule admin directory and would go with it; it holds the worktree back.
+    #[test]
+    fn a_submodule_branch_with_work_of_its_own_holds_the_worktree() {
+        let (home, repo, project) = sandbox("leases-submodule-branch-");
+        let (lease, tree) = leased_with_submodule(&home, &repo, &project);
+        let sub = tree.join("mod");
+        // A commit on a new branch in the submodule, with its checkout back at the pinned commit: the
+        // superproject's own status is clean, and only the branch carries the commit.
+        testutil::git(&sub, &["git", "checkout", "-q", "-b", "work-only-here"]);
+        testutil::git(
+            &sub,
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "only here",
+            ],
+        );
+        testutil::git(&sub, &["git", "checkout", "-q", "main"]);
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(!ok && tree.is_dir(), "{message}");
+        assert!(
+            message.contains("submodule mod") && message.contains("local branch or tag"),
+            "{message}"
+        );
+        // Dropping a branch still leaves recoverable history in the reflog.
+        testutil::git(&sub, &["git", "branch", "-D", "-q", "work-only-here"]);
+        let (ok, reason, _) = release(&lease.id, None).unwrap();
+        assert!(
+            !ok && reason.contains("history that would be lost"),
+            "{reason}"
+        );
+        testutil::git(&sub, &["git", "reflog", "expire", "--expire=now", "--all"]);
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(ok, "{message}");
+        assert_worktree_gone(&repo, &tree, &project);
+    }
+
+    /// "有 git 锁的，也需要释放（看情况）": a lease on a worktree that carries a bare git lock (no reason
+    /// recorded — an unexplained leftover) and is clean is unlocked and removed, saying so. A lock that
+    /// records a reason was placed on purpose and is kept, naming the reason and how to release it.
+    #[test]
+    fn a_locked_worktree_is_released_when_its_lock_names_no_reason_and_kept_when_it_does() {
+        let (home, repo, project) = sandbox("leases-locked-");
+        let worktree = |name: &str| {
+            let path = home.dir.path().join(name).to_string_lossy().into_owned();
+            testutil::git(&repo, &["git", "worktree", "add", "-q", "-b", name, &path]);
+            path
+        };
+        // A bare lock: released and removed.
+        let bare = worktree("bare-lock");
+        testutil::git(&repo, &["git", "worktree", "lock", &bare]);
+        assert_eq!(
+            worktree_lock(Path::new(&bare)),
+            Some(None),
+            "git read back no lock"
+        );
+        let lease = add(Some(&project), "worktree", &bare, "", "", "", "").unwrap();
+        assert_eq!(
+            refusals(&due(Some(&project), "", true).unwrap()).remove(0),
+            None
+        );
+        let (ok, message, freed) = release(&lease.id, None).unwrap();
+        assert!(ok, "{message}");
+        assert!(
+            message.contains("worktree removed")
+                && message.contains("a git lock that named no reason was released"),
+            "{message}"
+        );
+        assert!(freed > Some(0));
+        assert_worktree_gone(&repo, Path::new(&bare), &project);
+
+        // A lock with a reason: kept, the reason and how to release it named.
+        let explained = worktree("explained-lock");
+        testutil::git(
+            &repo,
+            &[
+                "git",
+                "worktree",
+                "lock",
+                "--reason",
+                "keep for review",
+                &explained,
+            ],
+        );
+        let lease = add(Some(&project), "worktree", &explained, "", "", "", "").unwrap();
+        let why = refusals(&due(Some(&project), "", true).unwrap()).remove(0);
+        let expected = format!(
+            "it is locked: keep for review — release the lock with `git worktree unlock {explained}`, then release the lease again"
+        );
+        assert_eq!(why.as_deref(), Some(expected.as_str()));
+        let (ok, message, freed) = release(&lease.id, None).unwrap();
+        assert!(!ok && Path::new(&explained).is_dir(), "{message}");
+        assert_eq!(message, expected);
+        assert_eq!(freed, Some(0));
+        assert_eq!(
+            listed(&project),
+            vec![lease.id.clone()],
+            "a kept lease stays on the books"
+        );
+        assert!(
+            worktree_lock(Path::new(&explained)).is_some(),
+            "the foreign lock is still in place"
+        );
+        // Release the lock by hand, then the lease goes and the worktree with it.
+        testutil::git(&repo, &["git", "worktree", "unlock", &explained]);
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(ok, "{message}");
+        assert_worktree_gone(&repo, Path::new(&explained), &project);
+    }
+
+    /// Both at once: a bare-locked worktree that also contains an initialised submodule goes through the
+    /// unlock, the submodule refusal and the forced retry in that order. A dirty submodule still holds it
+    /// even with a bare lock (and the lock is not touched, since the refusal comes first).
+    #[test]
+    fn a_bare_locked_worktree_with_a_submodule_is_released_and_a_dirty_one_is_kept_with_its_lock() {
+        let (home, repo, project) = sandbox("leases-locked-sub-");
+        let (lease, tree) = leased_with_submodule(&home, &repo, &project);
+        let shown = tree.to_str().unwrap();
+        testutil::git(&repo, &["git", "worktree", "lock", shown]);
+        // Make the submodule dirty: the lock must stay, the worktree too, and the reason names the submodule.
+        std::fs::write(tree.join("mod").join("f.txt"), "dirty\n").unwrap();
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(!ok && message.contains("submodule mod"), "{message}");
+        assert!(
+            worktree_lock(&tree).is_some(),
+            "the lock was touched on a worktree held by a dirty submodule"
+        );
+        testutil::git(&tree.join("mod"), &["git", "checkout", "-q", "-B", "main"]);
+        testutil::git(&tree.join("mod"), &["git", "add", "-A"]);
+        testutil::git(
+            &tree.join("mod"),
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "clean",
+            ],
+        );
+        testutil::git(&tree, &["git", "add", "mod"]);
+        testutil::git(
+            &tree,
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "pin it",
+            ],
+        );
+        let (ok, message, _) = release(&lease.id, None).unwrap();
+        assert!(ok, "{message}");
+        assert!(
+            message.contains("a git lock that named no reason was released"),
+            "{message}"
+        );
+        assert_worktree_gone(&repo, &tree, &project);
+    }
+
+    #[test]
     fn a_worktree_on_a_commit_nothing_else_holds_is_kept() {
         let (home, repo, project) = sandbox("leases-detached-");
         let tree = home.dir.path().join("detached");
@@ -2875,10 +3559,13 @@ mod tests {
         );
         let lease = add(Some(&project), "worktree", shown, "", "", "", "").unwrap();
         let why = refusals(&due(Some(&project), "", true).unwrap()).remove(0);
-        assert_eq!(why.as_deref(), Some("it is locked: keep for PR"));
+        assert!(why
+            .as_deref()
+            .unwrap()
+            .starts_with("it is locked: keep for PR —"));
         let (ok, message, _) = release(&lease.id, None).unwrap();
         assert!(!ok && tree.is_dir(), "{message}");
-        assert_eq!(message, "it is locked: keep for PR");
+        assert_eq!(Some(message), why);
     }
 
     #[test]

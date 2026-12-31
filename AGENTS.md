@@ -10,6 +10,12 @@ This repository is the harness itself. If you are an agent changing it:
   command line. Every part runs, whatever another part says.
   It needs a Rust toolchain (1.85 or later), `git` and `ps`, nothing else. `tests/installer.sh` runs the installer
   for real, in a home of its own (`--fast` skips the source builds).
+- A docs-only change (Markdown and `docs/`) is verified with `harness verify`, which runs only the declared
+  `docs` part (`make docs-check`) once a pass stands for this checkout; it says which part ran and why. The first
+  run in a fresh worktree is the whole gate, and mixed Rust changes, unknown paths, a pending contract change or
+  `--whole` always run `make verify`. Do not pre-compile every test target first. `harness verify --part docs`
+  and `make docs-check` are development checks only: they never count toward `harness done`. See
+  [CONTRIBUTING.md](CONTRIBUTING.md#verifying-a-docs-only-change).
 - The product is one Rust binary (`rust/`), with the text it ships compiled in (`rust/data/`). The
   Python it was ported from is kept under `legacy/` as a reference, to compare the two: nothing builds,
   tests or installs it, and it is not the spec.

@@ -41,7 +41,7 @@ harness 只针对一种威胁设计：**一个有能力、出于好意、却没�
 - 其他请求都是你要求的：你的 `[notify]` 命令、OpenViking 服务器、LoopX CLI、推送到你自己远端的 `git push`，以及 `harness self update`。
 - `harness peer` 只在你运行它时，与局域网内你配对过的机器通信。`peer serve` 和 `peer pair` 会打开 47391 端口（TCP，发现用 UDP），由你在自己的终端启动。记忆和教训会全部传给配对机器，它发来的内容会被你的 agent 读到：谁控制了配对机器，谁就能把文字放到它们面前。→ [你自己的几台机器](docs/concepts.zh-CN.md#你自己的几台机器)
 - `harness team` 只在你于自己的终端里配置或加入团队之后运行。它从 EasyTier 的发布页下载 EasyTier 2.7.2，按编译进 harness 的 SHA-256 校验，并作为服务运行。只有负责人签名名单上的成员能接入。服务器上暂存的内容用接收方的密钥加密，服务器能看到谁发给了谁。成员发来的请示和公告会被你的 agent 读到。→ [团队网络](docs/team-network.zh-CN.md)
-- 没有遥测。
+- [汇总统计](docs/telemetry.zh-CN.md)默认关闭。受管环境可要求内部上报。当前构建未启用官方采集。
 - 机密：harness 从不打印 Agent 工具设置文件的内容；OpenViking 的 key 从环境变量或 OpenViking 自己的配置文件读取，harness 既不保存也不记录它。证据记录会保存你通过 `harness verify` 和 `harness prove` 运行的命令的完整输出——如果命令打印了机密，机密就在证据库里。证据库位于工程师主目录，权限 700，永不提交。
 - `harness session import` 读取本机各个 Agent 工具留下的会话，把原文链接到工程师主目录，保留时间和证据一样长。原文里有会话中说过的一切，机密也在内。导入不会把内容发往任何地方，`harness session forget` 可以删掉（→ [过去的会话](docs/sessions.zh-CN.md)）。
 - `harness session distill` 把过去会话的摘录发给模型，经由你自己的 Claude Code 或 Codex，并且只在你同意之后。看起来像机密的内容会先按形状去掉；看不出特征的仍会发出去。`--dry-run` 什么都不发（→ [发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。

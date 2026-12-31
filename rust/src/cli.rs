@@ -651,6 +651,15 @@ fn specs() -> &'static Vec<CmdSpec> {
             opt("keep_days", "Set local retention for this checkout in days (0 keeps until withdrawal).").with_long("keep-days"),
             flag("tick", "Retry delivery and refresh eligible advice."),
         ], vec![]);
+        entry(&mut all, "telemetry", "Manage optional aggregate diagnostics.", true, vec![], vec![]);
+        entry(&mut all, "telemetry status", "Show current policy and mode.", false, vec![], vec![]);
+        entry(&mut all, "telemetry preview", "Inspect local counters and the pending batch.", false, vec![], vec![]);
+        entry(&mut all, "telemetry local", "Keep local statistics only.", false, vec![], vec![]);
+        entry(&mut all, "telemetry enable", "Choose an approved destination interactively.", false, vec![], vec![]);
+        entry(&mut all, "telemetry disable", "Stop sending, keep local statistics.", false, vec![], vec![]);
+        entry(&mut all, "telemetry off", "Stop all voluntary statistics.", false, vec![], vec![]);
+        entry(&mut all, "telemetry purge", "Erase local telemetry and turn voluntary statistics off.", false, vec![], vec![]);
+        entry(&mut all, "telemetry flush", "Send due reports only, subject to current policy.", false, vec![], vec![]);
         entry(&mut all, "followup", "Answer from versioned evidence and deliver updates.", true, vec![], vec![]);
         entry(&mut all, "followup request", "Read one JSON request from stdin.", false, vec![], vec![]);
         entry(&mut all, "followup serve", "Handle one authenticated team request.", false, vec![], vec![]);
@@ -4276,6 +4285,7 @@ Work
   brief        where things stand: task, clock, open items, what waits for the human
   distill      archive approved originals and validate advisory skills · --tick retries delivery
   followup     expand a previous answer or verify a new observation: request · stream · tick · serve
+  telemetry    optional statistics: status · preview · local · enable · disable · off · purge · flush
   task         new · fork · inquire · relate · watch · suggest-context · writeback · move · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   plan         one reviewed Markdown plan per task: show · save · review · check
@@ -4423,7 +4433,10 @@ pub fn main_outcome(argv: &[String]) -> Outcome {
 
 fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
     if is_hook_path(&argv) {
-        return Outcome::code(hook_entry(&argv[1..]));
+        let start = std::time::Instant::now();
+        let code = hook_entry(&argv[1..]);
+        crate::telemetry::completed("hook", code, start.elapsed());
+        return Outcome::code(code);
     }
     if argv.is_empty() || matches!(argv[0].as_str(), "help" | "-h" | "--help") {
         if argv.len() > 1 && argv[0] == "help" {
@@ -4470,8 +4483,14 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
                     ..Outcome::default()
                 };
             }
+            crate::telemetry::invite(&args.path);
+            let start = std::time::Instant::now();
             if let Some(result) = crate::commands::dispatch(&args.path, &args) {
-                return finish(result);
+                let outcome = finish(result);
+                if !args.path.starts_with("telemetry ") {
+                    crate::telemetry::completed(&args.path, outcome.code, start.elapsed());
+                }
+                return outcome;
             }
             // A path no file serves: transitional, while a command is still being ported.
             Outcome {

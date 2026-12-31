@@ -124,7 +124,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 
 | 命令 | 做什么 |
 |---|---|
-| `harness verify` | 运行项目验证门禁，记录为证据。声明了 `[[gates.part]]` 时只运行所读文件有变化的部分；`--whole` 全部运行。开发时用 `--part ID` 单独检查一个已声明的部分，这项结果不能抵扣门禁。`[[gates.input]]` 和脏子模块扩展缓存键；同一键的第二个进程加入运行；`live = true` 的部分总是运行。`--workspace <sandbox>:<name>` 在挂载处验证一个 [LayerFS Commit](integrations.zh-CN.md#验证一个-commit本机或-sandbox)；`--publishable` 还检查验证过的内容能否进入 main（[LayerFS Commit](integrations.zh-CN.md#发布前检查) 或 [git 推送](authorization.zh-CN.md#推送到受保护分支)），并给出命令。门禁占用一个位置槽位。本次运行期间写入、匹配 `project.toml` 中 `[evidence] artifacts` 的文件会随记录保留 |
+| `harness verify` | 运行项目验证门禁，记录为证据。声明了 `[[gates.part]]` 时只运行所读文件有变化的部分；`--whole` 全部运行。输出会写明运行了哪些部分、哪些沿用之前的通过记录及原因；改为运行整条门禁时会点名原因（当前检出尚无通过记录、未知路径、待确认的契约变更、混合部分、显式 `--whole`）。开发时用 `--part ID` 单独检查一个已声明的部分，显示为 `check`，结果不能抵扣门禁。`[[gates.input]]` 和脏子模块扩展缓存键；同一键的第二个进程加入运行；`live = true` 的部分总是运行。人尚未接受的契约变更按仍然生效的条款运行整条门禁。`--workspace <sandbox>:<name>` 在挂载处验证一个 [LayerFS Commit](integrations.zh-CN.md#验证一个-commit本机或-sandbox)；`--publishable` 还检查验证过的内容能否进入 main（[LayerFS Commit](integrations.zh-CN.md#发布前检查) 或 [git 推送](authorization.zh-CN.md#推送到受保护分支)），并给出命令。门禁占用一个位置槽位。本次运行期间写入、匹配 `project.toml` 中 `[evidence] artifacts` 的文件会随记录保留 |
 | `harness queue status` | 显示本位置的门禁槽位：持有者、等待者、pid 和进程组 |
 | `harness queue run` | 在位置门禁槽位里运行重命令：`harness queue run -- <command>` |
 | `harness prove` | 运行任意命令并保留输出作为证据：`harness prove -- <command>` |
@@ -214,6 +214,7 @@ harness [-C <dir>] [--project <id>] <command> [<args>]
 | `harness route` | 哪个模型层级做什么 |
 | `harness delegate` | 把一件有边界的工作作为工单交给某个层级 |
 | `harness drive` | 把无头 Agent 约束在任务上，直到完成、阻塞或预算耗尽 |
+| `harness schedule` | 同一工程师跨项目的去重任务清单：`ready`、带等待原因的 `waiting`、损坏记录进 `gaps`，暂停任务绝不列为就绪。`--passes`/`--slots` 追加容量与选中项，`--once`/`--watch`/`--stop` 控制派工 → [全局调度](global-scheduler.zh-CN.md#跨项目统一任务清单) |
 | `harness lane start` | 在后台做任务，每个任务一个工作树；超出上限的排队。`--worktree <path>` 使用已有的工作树 → [通道](concepts.zh-CN.md#通道同时在后台做几个任务) |
 | `harness lane list` | 按任务记录和检查结果列出每条通道的状态；默认是手上项目（`--project <id>`，或在仓库外时的当前项目），`--all` 列出所有检出；`--json` |
 | `harness lane wait` | 有通道需要汇报时返回 |

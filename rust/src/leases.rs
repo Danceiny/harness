@@ -972,13 +972,43 @@ pub(crate) fn remove_worktree(root: &Path, tree: &str) -> (i32, String, String) 
     util::git_timed(root, &remove, Duration::from_secs(300), &[])
 }
 
+/// An open task needs its checkout for the final checks. Only its own manual lease
+/// can be returned in place. A local branch alone is no evidence of publication.
+enum WorktreeRelease {
+    Remove,
+    KeepRoot,
+}
+
+fn worktree_release(lease: &Lease, path: &Path) -> std::result::Result<WorktreeRelease, String> {
+    if let Some(why) = worktree_stays(path) {
+        return Err(why);
+    }
+    if lease.auto || lease.task.is_empty() || task_closed(lease) {
+        return Ok(WorktreeRelease::Remove);
+    }
+    let task = crate::tasks::load(&lease.task).map_err(|err| format!("cannot check the task root: {err}"))?;
+    if task.root.is_empty() || util::realpath(Path::new(&task.root)) != util::realpath(path) {
+        return Ok(WorktreeRelease::Remove);
+    }
+    let (code, refs, _) = util::git(
+        path,
+        &["for-each-ref", "--contains", "HEAD", "--count=1", "--format=%(refname)", "refs/remotes", "refs/tags"],
+    );
+    if code != 0 || refs.trim().is_empty() {
+        return Err("no remote-tracking branch or tag shown to contain HEAD".to_string());
+    }
+    Ok(WorktreeRelease::KeepRoot)
+}
+
 fn release_worktree(lease: &Lease, freed: &mut u64) -> (bool, String) {
     let path = Path::new(&lease.reference);
     if !path.exists() {
         return (true, ALREADY_GONE.to_string());
     }
-    if let Some(why) = worktree_stays(path) {
-        return (false, why);
+    match worktree_release(lease, path) {
+        Err(why) => return (false, why),
+        Ok(WorktreeRelease::KeepRoot) => return (true, "lease released, task root kept".to_string()),
+        Ok(WorktreeRelease::Remove) => {}
     }
     // Read before the removal, because afterwards there is nothing left to ask.
     let ignored = ignored_entries(path);
@@ -1061,7 +1091,7 @@ pub fn refusals(due: &[Due]) -> Vec<Option<String>> {
                 spared(pid, above).or_else(|| denied(pid).then(|| format!("not allowed to signal pid {pid}")))
             }
             "path" => path_stays(lease, path),
-            "worktree" => worktree_stays(path),
+            "worktree" => worktree_release(lease, path).err(),
             "container" => None,
             _ => Some(NOTHING_TO_RUN.to_string()),
         }
@@ -2059,6 +2089,62 @@ mod tests {
         let lease = add(Some(&project), "process", &pids[0].to_string(), "", "", "", "").unwrap();
         assert!(release(&lease.id, None).unwrap().0);
         assert!(!running(pids[0]) && !running(pids[1]));
+    }
+
+    #[test]
+    fn manual_task_root_with_gitlink_is_released_in_place() {
+        manual_task_root(true);
+    }
+
+    #[test]
+    fn manual_task_root_without_gitlink_keeps_local_work_too() {
+        manual_task_root(false);
+    }
+
+    fn manual_task_root(gitlink: bool) {
+        let (home, repo, project) = sandbox("leases-root-");
+        let tree = home.dir.path().join("root");
+        let shown = tree.to_str().unwrap();
+        testutil::git(&repo, &["git", "worktree", "add", "-q", "-b", "topic", shown]);
+        if gitlink {
+            testutil::git(&tree, &["git", "clone", "-q", repo.to_str().unwrap(), "sdk"]);
+            std::fs::write(tree.join(".gitmodules"), "[submodule \"sdk\"]\npath = sdk\nurl = ../sdk\n").unwrap();
+            testutil::git(&tree, &["git", "add", ".gitmodules"]);
+            let (_, head, _) = util::git(&tree, &["rev-parse", "HEAD"]);
+            testutil::git(&tree, &["git", "update-index", "--add", "--cacheinfo", "160000", head.trim(), "sdk"]);
+        }
+        testutil::git(
+            &tree,
+            &["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "local"],
+        );
+        if gitlink {
+            assert!(tree.join("sdk/.git").is_dir());
+            assert!(util::git(&tree, &["ls-tree", "HEAD", "sdk"]).1.starts_with("160000 "));
+        }
+        let id = "T-root";
+        make_task(&repo, id, "active");
+        util::write_json(
+            &crate::tasks::task_dir(id).join("task.json"),
+            &serde_json::json!({ "id": id, "state": "active", "root": shown }),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+        let lease = add(Some(&project), "worktree", shown, "", id, "", "").unwrap();
+        let draft = tree.join("draft");
+        std::fs::write(&draft, "keep").unwrap();
+        assert!(!release(&lease.id, None).unwrap().0);
+        assert_eq!(std::fs::read_to_string(&draft).unwrap(), "keep");
+        std::fs::remove_file(draft).unwrap();
+        if !gitlink {
+            let (ok, why, _) = release(&lease.id, None).unwrap();
+            assert!(!ok && tree.is_dir() && why.contains("remote"), "{why}");
+        }
+        assert_eq!(held_for(&project, id).unwrap().len(), 1);
+        testutil::git(&tree, &["git", "update-ref", "refs/remotes/origin/topic", "HEAD"]);
+        let (ok, message, freed) = release(&lease.id, None).unwrap();
+        assert!(ok && tree.join(".git").exists(), "{message}");
+        assert_eq!(freed, Some(0));
+        assert!(held_for(&project, id).unwrap().is_empty());
     }
 
     #[test]

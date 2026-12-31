@@ -618,18 +618,11 @@ pub fn queue_until(home: &Path, to: &str, kind: &str, body: Value, until: i64) -
         })?;
     }
     let signed = envelope.signed(&state.keys)?;
-    if matches!(kind, "summary" | "unpublish") {
-        for old in outgoing(home) {
-            if old.to == member.name && matches!(old.kind.as_str(), "summary" | "unpublish") {
-                let _ = std::fs::remove_file(out_path(home, &old.id));
-            }
-        }
-    }
     save(
         &out_path(home, &envelope.id),
         &Outgoing {
             id: envelope.id.clone(),
-            to: member.name,
+            to: member.name.clone(),
             recipient: member.sign,
             kind: kind.to_string(),
             at: envelope.at,
@@ -642,6 +635,16 @@ pub fn queue_until(home: &Path, to: &str, kind: &str, body: Value, until: i64) -
             ..Outgoing::default()
         },
     )?;
+    if matches!(kind, "summary" | "unpublish") {
+        for old in outgoing(home) {
+            if old.id != envelope.id
+                && old.to == member.name
+                && matches!(old.kind.as_str(), "summary" | "unpublish")
+            {
+                let _ = std::fs::remove_file(out_path(home, &old.id));
+            }
+        }
+    }
     Ok(envelope.id)
 }
 

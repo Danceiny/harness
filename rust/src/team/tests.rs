@@ -3,7 +3,7 @@ use serde_json::json;
 use super::seal::{Keys, Signed};
 use super::*;
 
-fn member(name: &str, keys: &Keys) -> Member {
+pub(super) fn member(name: &str, keys: &Keys) -> Member {
     Member {
         name: name.into(),
         link: keys.link_public.clone(),
@@ -13,7 +13,7 @@ fn member(name: &str, keys: &Keys) -> Member {
     }
 }
 
-fn scratch(name: &str) -> PathBuf {
+pub(super) fn scratch(name: &str) -> PathBuf {
     let at = std::env::temp_dir().join(format!("harness-teamunit-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&at);
     std::fs::create_dir_all(&at).unwrap();
@@ -229,7 +229,7 @@ fn claim_deadline_is_a_reminder_and_a_park_invalidates_old_acceptances() {
     assert!(call(&bob, "claim_verify", &claimed, 1000).is_err());
 }
 
-fn summary_of(name: &str) -> serde_json::Value {
+pub(super) fn summary_of(name: &str) -> serde_json::Value {
     json!({
         "schema": crate::summary::SCHEMA,
         "kind": crate::summary::KIND_ENGINEER,
@@ -268,10 +268,10 @@ fn a_summary_prepared_before_a_withdrawal_does_not_replace_it() {
         exchange: String::new(),
     };
     take_roster(&home, &state, &roster.signed(&ada).unwrap()).unwrap();
-    features::republish(&home, Some(summary_of("bob")), 1).unwrap();
+    features::republish(&home, Some(summary_of("bob"))).unwrap();
     assert_eq!(node::outgoing(&home)[0].kind, "summary");
     features::publish(&home, false).unwrap();
-    features::republish(&home, Some(summary_of("bob")), 1).unwrap();
+    features::republish(&home, Some(summary_of("bob"))).unwrap();
     let waiting: Vec<String> = node::outgoing(&home).into_iter().map(|o| o.kind).collect();
     assert_eq!(waiting, ["unpublish"]);
     let _ = std::fs::remove_dir_all(home);

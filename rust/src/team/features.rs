@@ -16,6 +16,8 @@ use crate::util::{self, Result};
 pub mod assist;
 #[path = "receiver.rs"]
 pub mod receiver;
+#[path = "sharing.rs"]
+pub mod sharing;
 #[path = "wakeup.rs"]
 pub mod wakeup;
 
@@ -486,15 +488,16 @@ fn publishing(home: &Path) -> Result<crate::util::LockGuard> {
 
 pub fn publish(home: &Path, on: bool) -> Result<()> {
     let guard = publishing(home)?;
+    let state = State::load(home)?;
+    if on {
+        sharing::send(home, &state, my_summary(&state)?, !state.settings.publish)?;
+    }
     State::edit(home, |state| {
         state.settings.publish = on;
         Ok(())
     })?;
-    let state = State::load(home)?;
-    if on {
-        everyone(home, "summary", &my_summary(&state)?, 0)?;
-        save(&file(home, "published.json"), &now())?;
-    } else {
+    if !on {
+        sharing::cancel(home)?;
         everyone(home, "unpublish", &json!({}), 0)?;
         drop(guard);
         let _ = node::online(home, || node::hub(&state, "unpublish", Value::Null));
@@ -1109,29 +1112,29 @@ pub fn forget(home: &Path, name: &str) {
     let _ = std::fs::remove_file(summary_path(home, name));
 }
 
-/// Queue the summary prepared for [`tend`], if publishing is still on.
-pub(crate) fn republish(home: &Path, summary: Option<Value>, members: usize) -> Result<()> {
+/// Recheck the switch under the same lock as withdrawal.
+pub(crate) fn republish(home: &Path, summary: Option<Value>) -> Result<()> {
     let _guard = publishing(home)?;
-    if !State::load(home)?.settings.publish {
+    let state = State::load(home)?;
+    if !state.settings.publish {
         return Ok(());
     }
-    save(&file(home, "published-to.json"), &members)?;
-    if let Some(summary) = summary {
-        let _ = everyone(home, "summary", &summary, 0);
+    if summary.is_none() && !sharing::due(home, others(home)?.len())? {
+        return Ok(());
     }
-    save(&file(home, "published.json"), &now())
+    let body = match summary {
+        Some(v) => v,
+        None => my_summary(&state)?,
+    };
+    sharing::send(home, &state, body, false)
 }
 
 /// What is due before sending.
 pub fn tend(home: &Path) -> Result<()> {
     let state = State::load(home)?;
     if state.settings.publish {
-        let last: i64 = load(&file(home, "published.json")).unwrap_or_default();
-        let told: usize = load(&file(home, "published-to.json")).unwrap_or_default();
-        let members = others(home)?.len();
-        if last < now() - SUMMARY_EVERY || members > told {
-            republish(home, my_summary(&state).ok(), members)?;
-        }
+        // Publication trouble must not strand messages already in the outbox.
+        let _ = republish(home, None);
     }
     for t in transfers(home) {
         if t.stage == "importing" {

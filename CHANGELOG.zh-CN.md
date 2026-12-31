@@ -17,6 +17,8 @@
   干净且含子模块的树，在确认子模块自己没有工作之后才会删除；git 不加 `--force` 会拒绝这种树，`--force` 只在这时用一次，不会用来解开写了原因的锁。没有原因的残留锁，以及树已成形后仍留着的 `initializing` 锁，会先解开。删除问的是这棵工作树自己所属的仓库，所以记下的根目录已经不在、或记成了父仓时，不会再因为 `No such file or directory` 或 `is not a working tree` 而留下。
 - **MCP 实例扫描等待 `lsof` 的时间和等待 `ps` 一样长。** <!-- cli fix mcp-lsof-patience -->
   繁忙的 Mac 上 `lsof` 常常超过五秒。扫描于是把每条 stdio 对端都当成未检查，客户端已经离开的服务会停在 `unknown`，而不是 `orphan`。
+- **Orca 插件的 `--try` 演示现在安装的是插件自身发布的版本。** <!-- cli fix orca-demo-pin -->
+  `orca/handoff.sh` 仍钉在 v0.2.3 及其安装程序校验值上，而 `orca/src/version.ts`、`orca/src/commands.ts` 里的安装程序校验值，以及面板安装的发行版都已到 v0.2.22；`orca/README.zh-CN.md` 和面板的确认文案也还写着 v0.2.3。现在演示下载 v0.2.22 并核对 `commands.ts` 信任的校验值，工作进程副本用 `node orca/embed-demo.mjs` 重新生成，`node orca/demo-smoke.mjs` 会拒绝钉在其他版本或其他校验值上的演示（两者都从各自的来源读取）。它的证据断言也接受 v0.2.22 输出的 `(E-…) FAIL(1)` 行。
 
 ## [0.2.22] - 2026-12-31
 - 企业接收端可要求独立的只写凭据。 <!-- cli feature managed-ingestion-key -->

@@ -56,7 +56,7 @@ Open **Harness Tools → Run the double-charge demo** and confirm the temporary 
 sh orca/handoff.sh --try
 ```
 
-The [script](handoff.sh) uses your existing CLI. If missing, `--try` permits a temporary v0.2.3 download with installer and archive checksum checks. Omit the flag to stay offline. The replay runs in a disposable checkout with its own home. No agent configuration changes, model calls or payment API.
+The [script](handoff.sh) uses your existing CLI. If missing, `--try` permits a temporary v0.2.22 download with installer and archive checksum checks. Omit the flag to stay offline. The replay runs in a disposable checkout with its own home. No agent configuration changes, model calls or payment API.
 
 | Check | Before | After the handoff | Expected |
 | --- | ---: | ---: | ---: |

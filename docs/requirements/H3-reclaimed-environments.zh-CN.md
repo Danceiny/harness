@@ -97,11 +97,12 @@
 
 ### 产品在哪里创建工作树，又在什么时候给它上租约
 
-2026-12-28 从 `rust/src` 数出来，不含测试模块。harness 自己创建的临时工作树都有租约;其中两处是在工作树已经存在之后
+从 `rust/src` 数出来，不含测试模块。harness 自己创建的临时工作树都有租约;其中两处是在工作树已经存在之后
 才上租约，所以这中间崩溃一次，就会留下一棵哪本账上都没有的树。
 
 | 位置 | 创建什么 | 租约 |
 |---|---|---|
+| [team/update.rs](../../rust/src/team/update.rs) | 用于验证同事修复的 detached 临时工作树 | 在 add **之前**拿，移除临时工作树后归还 |
 | [correct.rs](../../rust/src/correct.rs) | 一次更正用的临时树 | 在 add **之前**拿，add 失败则归还 |
 | [rsi.rs](../../rust/src/rsi.rs)（`rsi rollback`） | 一棵 detached 临时树 | 在 add **之前**拿 |
 | [rsi_seeds.rs](../../rust/src/rsi_seeds.rs)（`export_tree`） | 一棵 detached 临时树 | 在 add **之前**拿，add 失败则归还 |

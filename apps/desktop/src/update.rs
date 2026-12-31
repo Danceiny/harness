@@ -1,4 +1,4 @@
-//! Only a fully authenticated download crosses from the worker to the Quit handler.
+//! Only a verified download crosses from the worker to the Quit handler.
 use std::fs;
 use std::io::Read;
 use std::os::unix::fs::DirBuilderExt;
@@ -75,7 +75,33 @@ fn fetch(url: &str, limit: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+enum Verification {
+    Release([u8; 32]),
+    Signed(&'static str),
+}
+
+impl Verification {
+    fn checksum(bytes: &[u8]) -> Result<Self, String> {
+        let invalid = "Invalid Desktop checksum file";
+        let line = std::str::from_utf8(bytes).map_err(|_| invalid)?;
+        let hex = line
+            .strip_suffix('\n')
+            .unwrap_or(line)
+            .strip_suffix(&format!("  Harness-{ARCH}.dmg"))
+            .ok_or(invalid)?;
+        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(invalid.into());
+        }
+        let mut expected = [0; 32];
+        for (i, byte) in expected.iter_mut().enumerate() {
+            *byte = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).map_err(|_| invalid)?;
+        }
+        Ok(Self::Release(expected))
+    }
+}
+
 struct Package {
+    verification: Verification,
     dir: PathBuf,
     version: String,
 }
@@ -87,7 +113,16 @@ impl Drop for Package {
 }
 
 impl Package {
-    fn stage(version: String, archive: &[u8], signature: &[u8], key: &str) -> Result<Self, String> {
+    fn stage(
+        version: String,
+        archive: &[u8],
+        proof: &[u8],
+        key: Option<&'static str>,
+    ) -> Result<Self, String> {
+        let verification = match key {
+            Some(key) => Verification::Signed(key),
+            None => Verification::checksum(proof)?,
+        };
         let dir = std::env::temp_dir().join(format!(
             "harness-update-{}-{}",
             std::process::id(),
@@ -100,14 +135,47 @@ impl Package {
             .mode(0o700)
             .create(&dir)
             .map_err(|e| e.to_string())?;
-        let package = Self { dir, version };
-        fs::write(package.dir.join("update.zip"), archive).map_err(|e| e.to_string())?;
-        fs::write(package.dir.join("update.sig"), signature).map_err(|e| e.to_string())?;
-        package.verify(key)?;
+        let package = Self {
+            dir,
+            version,
+            verification,
+        };
+        fs::write(package.archive(), archive).map_err(|e| e.to_string())?;
+        if key.is_some() {
+            fs::write(package.dir.join("update.sig"), proof).map_err(|e| e.to_string())?;
+        }
+        package.verify()?;
         Ok(package)
     }
 
-    fn verify(&self, key: &str) -> Result<(), String> {
+    fn archive(&self) -> PathBuf {
+        self.dir.join(match self.verification {
+            Verification::Signed(_) => "update.zip",
+            Verification::Release(_) => "update.dmg",
+        })
+    }
+
+    fn verify(&self) -> Result<(), String> {
+        let key = match self.verification {
+            Verification::Release(expected) => {
+                use aws_lc_rs::digest::{Context, SHA256};
+                let mut ctx = Context::new(&SHA256);
+                let mut file = fs::File::open(self.archive()).map_err(|e| e.to_string())?;
+                let mut buf = [0; 65536];
+                loop {
+                    let n = file.read(&mut buf).map_err(|e| e.to_string())?;
+                    if n == 0 {
+                        break;
+                    }
+                    ctx.update(&buf[..n]);
+                }
+                if ctx.finish().as_ref() != expected {
+                    return Err("Desktop checksum mismatch".into());
+                }
+                return Ok(());
+            }
+            Verification::Signed(key) => key,
+        };
         fs::write(self.dir.join("public.pem"), key).map_err(|e| e.to_string())?;
         let result = Command::new("/usr/bin/openssl")
             .current_dir(&self.dir)
@@ -128,14 +196,14 @@ impl Package {
         Ok(())
     }
 
-    fn install(&self, key: &str, app: &Path, restart: bool) -> Result<(), String> {
-        self.verify(key)?;
-        crate::install_update::install(app, &self.dir.join("update.zip"), &self.version, restart)
+    fn install(&self, app: &Path, restart: bool) -> Result<(), String> {
+        self.verify()?;
+        crate::install_update::install(app, &self.archive(), &self.version, restart)
     }
 }
 
 fn check(
-    key: &str,
+    key: Option<&'static str>,
     get: impl Fn(&str, u64) -> Result<Vec<u8>, String>,
 ) -> Result<Option<Package>, String> {
     // Desktop and CLI releases share this feed. Don't report "current"
@@ -164,10 +232,17 @@ fn check(
         }
         page += 1;
     };
-    let url = format!("https://github.com/Danceiny/harness/releases/download/desktop-v{version}/Harness-{ARCH}.app.zip");
-    let signature = get(&format!("{url}.sig"), 8192)?;
+    // An explicitly configured signing key always requires a signed ZIP.
+    let key = key.filter(|k| !k.is_empty());
+    let (extension, proof) = if key.is_some() {
+        ("app.zip", "sig")
+    } else {
+        ("dmg", "sha256")
+    };
+    let url = format!("https://github.com/Danceiny/harness/releases/download/desktop-v{version}/Harness-{ARCH}.{extension}");
+    let proof = get(&format!("{url}.{proof}"), 8192)?;
     let archive = get(&url, 256 << 20)?;
-    Package::stage(version, &archive, &signature, key).map(Some)
+    Package::stage(version, &archive, &proof, key).map(Some)
 }
 
 #[derive(Default)]
@@ -207,35 +282,33 @@ pub struct Updates {
 
 impl Updates {
     pub fn new(app: &AppHandle) -> tauri::Result<Self> {
-        let enabled = PUBLIC_KEY.is_some_and(|s| !s.trim().is_empty());
-        let label = if enabled {
-            "Check for Updates…"
-        } else {
-            "Updates unavailable in this build"
-        };
         let preference = Preference(app.path().app_config_dir()?.join("disable-desktop-updates"));
         Ok(Self {
             automatic: CheckMenuItem::with_id(
                 app,
                 "desktop-auto",
                 "Automatically Update on Quit",
-                enabled,
-                enabled && preference.automatic(),
+                true,
+                preference.automatic(),
                 None::<&str>,
             )?,
             preference,
             phase: Mutex::default(),
-            item: MenuItem::with_id(app, "desktop-update", label, enabled, None::<&str>)?,
+            item: MenuItem::with_id(
+                app,
+                "desktop-update",
+                "Check for Updates…",
+                true,
+                None::<&str>,
+            )?,
         })
     }
 
     pub fn start(app: AppHandle) {
-        if PUBLIC_KEY.is_some_and(|s| !s.trim().is_empty()) {
-            std::thread::spawn(move || loop {
-                app.state::<Self>().request(&app, false);
-                std::thread::sleep(Duration::from_secs(6 * 3600));
-            });
-        }
+        std::thread::spawn(move || loop {
+            app.state::<Self>().request(&app, false);
+            std::thread::sleep(Duration::from_secs(6 * 3600));
+        });
     }
 
     pub fn toggle(&self, app: &AppHandle) {
@@ -269,7 +342,6 @@ impl Updates {
     }
 
     pub fn request(&self, app: &AppHandle, manual: bool) {
-        let Some(key) = PUBLIC_KEY else { return };
         if !manual && !self.preference.automatic() {
             return;
         }
@@ -290,7 +362,7 @@ impl Updates {
                 let _ = self.item.set_enabled(false);
                 let app = app.clone();
                 std::thread::spawn(move || {
-                    let result = check(key, fetch);
+                    let result = check(PUBLIC_KEY, fetch);
                     let updates = app.state::<Self>();
                     let mut phase = updates.phase.lock().unwrap();
                     if !matches!(*phase, Phase::Checking) {
@@ -330,8 +402,7 @@ impl Updates {
             return;
         }
         if let Phase::Ready(package) | Phase::Restart(package) = previous {
-            let result =
-                application().and_then(|app| package.install(PUBLIC_KEY.unwrap(), &app, restart));
+            let result = application().and_then(|app| package.install(&app, restart));
             if let Err(error) = result {
                 eprintln!("Desktop installation: {error}");
                 let _ = Command::new("/usr/bin/osascript")
@@ -384,7 +455,7 @@ mod tests {
     #[test]
     fn a_full_page_of_cli_releases_does_not_hide_desktop() {
         let cli = serde_json::json!({"tag_name":"v5.0.0","draft":false,"prerelease":false});
-        let result = check("", |url, _| {
+        let result = check(None, |url, _| {
             if url.ends_with("&page=1") {
                 return Ok(serde_json::to_vec(&vec![cli.clone(); 100]).unwrap());
             }
@@ -394,19 +465,46 @@ mod tests {
                         .to_vec(),
                 );
             }
-            assert!(url.ends_with(".zip.sig"));
+            assert!(url.ends_with(".dmg.sha256"));
             Err("found the update".into())
         });
         assert_eq!(result.err().as_deref(), Some("found the update"));
     }
 
     #[test]
+    fn default_channel_pins_the_release_checksum_until_install() {
+        let checksum = format!("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  Harness-{ARCH}.dmg\n");
+        for key in [None, Some("")] {
+            let package = check(key, |url, _| {
+                if url.starts_with("https://api.github.com/") {
+                    return Ok(br#"[{"tag_name":"desktop-v99.0.0","draft":false,"prerelease":false}]"#.to_vec());
+                }
+                let url = url.strip_prefix(&format!("https://github.com/Danceiny/harness/releases/download/desktop-v99.0.0/Harness-{ARCH}")).unwrap();
+                match url {
+                    ".dmg.sha256" => Ok(checksum.as_bytes().to_vec()),
+                    ".dmg" => Ok(b"abc".to_vec()),
+                    _ => panic!("unexpected asset {url}"),
+                }
+            }).unwrap().unwrap();
+            fs::write(package.archive(), b"changed").unwrap();
+            assert!(package.verify().is_err());
+        }
+        for bad in [
+            checksum.repeat(2),
+            checksum.replace(ARCH, "other"),
+            checksum.replace("ba78", "zzzz"),
+        ] {
+            assert!(Verification::checksum(bad.as_bytes()).is_err());
+        }
+    }
+
+    #[test]
     fn failed_or_incomplete_checks_do_not_offer_an_update() {
-        assert!(check("", |_, _| Err("offline".into())).is_err());
-        assert!(check("", |_, _| Ok(b"{}".to_vec())).is_err());
-        assert!(check("", |_, _| Ok(b"[]".to_vec())).unwrap().is_none());
+        assert!(check(None, |_, _| Err("offline".into())).is_err());
+        assert!(check(None, |_, _| Ok(b"{}".to_vec())).is_err());
+        assert!(check(None, |_, _| Ok(b"[]".to_vec())).unwrap().is_none());
         let feed = br#"[{"tag_name":"desktop-v99.0.0","draft":false,"prerelease":false}]"#;
-        let result = check("invalid", |url, _| {
+        let result = check(Some("invalid"), |url, _| {
             if url.starts_with("https://api.github.com/") {
                 Ok(feed.to_vec())
             } else {

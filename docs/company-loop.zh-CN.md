@@ -1,0 +1,113 @@
+# 从工程团队到公司
+
+[English](company-loop.md) · [回到首页](../README.zh-CN.md)
+
+从[首页的承诺](../README.zh-CN.md#我们要走到哪)出发，看看工程、销售和独立验证如何协作。[现有能力与路线图](#今天能跑起来什么与正在建什么)列出了各自的进展。
+
+## 公司的运转闭环
+
+承诺里的四个动词，直接对应整套架构的四个模块：
+
+- **做出来（Build it）** → **Builder**：把产品判断变成可交付、可核验的软件。
+- **找到客户（Find customers）** → **Educator & Marketer**：研究市场、验证定位，把东西送到真正有痛点的人面前。
+- **卖出去（Sell it）** → **Seller**：完成价值交换，并把真实的转化信号带回下一轮研发决策。
+- **持续改进（Improve it）** → **RSI（递归自我改进）**：把每次纠正、漏检和市场反馈沉淀为可复用的检查项、手册和组织规则，同时作用于 Builder 和 Seller。
+
+```text
+  创始人：目标、预算、决策边界
+      │
+      ▼
+  组织层：岗位、分工、权限、交接（按公司现实约束组装）
+      │
+      ├──► Seller（同时在 Builder 的上游和下游）──── 客户问题与证据 ────┐
+      │      Educator · Positioning · Customer Intelligence            │
+      │      Storytelling · Distribution · Conversion                  ▼
+      │                                                             Builder
+      │                                                                │
+      │                                           人类意图 → 验收契约（Acceptance Contract）
+      │                                                                │
+      │                                                   独立验证层（Independent Verification）
+      │                                                                │
+      │                                                     证据 → 验收通过 / 交由人决策
+      │                                                                │
+      │◄──────────────── 试用、付费、续约或流失 ◄──────────── 产品与交付承诺
+      │
+      └──► RSI ◄─── 交付教训、验证器漏检与误报、转化归因数据
+             │
+             └───► 经复验的检查项、手册与组织规则（人批准后生效）
+```
+
+### 验证（Verify）是独立的基础设施
+
+不能让干活的人给自己签验收单。验证必须独立于 Builder 之外运转：
+
+```text
+Human Intent → Acceptance Contract → Builder → Independent Verification → Evidence → Accept / Human Decision
+```
+
+验证按成本分层，把人的注意力留在最后一道关口：
+
+1. **确定性检查** —— 编译、单元测试、静态检查、契约门禁。
+2. **行为验证** —— 端到端运行、真实二进制回放、环境实测。
+3. **独立 Agent 交叉审查** —— 用另一套上下文专门找反例、回归和未覆盖的假设。
+4. **统计与抽样** —— 面向无法穷举场景的持续抽查。
+5. **人类判断** —— 不可撤销的操作、产品品味，以及验收契约本身需要修改的时刻。
+
+**谁来验证 Verifier？** 验证器有两种坏法：**漏检**（检查过了，但人或客户发现了问题）和**误报**（没出问题，却无故打断了人）。每一次人工纠正和每一次无效打扰，都不应该止步于那一次对话，而是作为样本回流到 RSI，变成下一轮更准的自动检查（`harness lesson promote`、`harness evolve`、`harness rsi`）。
+
+### Seller 同时在 Builder 的上游和下游
+
+一家数字化公司归根结底只有两大基本职能：**Builder** 和 **Seller**；**RSI** 同时作用于两者，并把积累沉淀进组织与制度基础设施。
+
+Seller 不是“研发写完代码再去发几条宣发帖”。它在 Builder 的**上游**决定「什么价值值得造」，在**下游**完成价值交换并回收真实信号——是一套覆盖 **Educator（市场教育）/ Positioning（定位）/ Customer Intelligence（客户洞察）/ Storytelling（叙事）/ Distribution（分发）/ Conversion（转化）** 的研究系统。
+
+市场教育分三层深度：
+
+1. **已有痛点** —— 编程 Agent 干到一半就停、嘴上说完成了其实没测过、换个会话就全忘了。
+2. **重新定义需求** —— 同时开多个 Agent 以后，缺的不是更快的补全，而是岗位编制、权限边界和交接制度。
+3. **创造新认知** —— 花掉一年、一百万美元的 Token 之后，公司到底沉淀下了什么组织资产？如果明天把所有模型和工具全换掉，团队还能带走什么？
+
+用户没有转化，背后有六种完全不同的根因，对应截然不同的研发和市场动作：
+
+- **没看见** → 分发渠道问题。
+- **没读懂** → 定位与表达问题。
+- **不相信** → 缺少可核查的证据和真实演示。
+- **安装麻烦** → 上手路径和打包问题。
+- **装了没获得价值** → 核心产品问题，交给 Builder 改。
+- **需求本身不够强** → 目标客户或问题定义不对。
+
+把这六件事混为一谈，团队就会拿写代码去解决表达问题，或者拿投流去硬推一个不好用的产品。我们把 harness 自己当作第一家试验企业：今天在 harness 身上建起来的 Seller 研究和转化闭环，明天就是交付给每一家创业公司的产品能力。对 harness 来说，Marketing 投入本身就是产品研发投资。
+
+### 按现实约束搭组织，而不是套模板
+
+同一个目标，在三人初创公司和拥有多个事业部的企业里，对应的组织形态完全不同。初创公司创始人可能每天亲自见客户，最缺稳定的工程交付；大公司研发和销售都在，难的是界定谁能承诺交付日期、谁有权改动其他团队依赖的公共服务。
+
+组织层要做的，是从目标和现实约束出发，定清楚缺什么岗位、预算怎么分、拿到什么证据继续或叫停、每项决定归谁拍板。整套协作遵循 **Context, not Control（给足上下文，而非微操指令）**：Leader 负责给清目标、业务背景、高标准与不可逆边界；席位在边界内务实敢为、自主推进。换人或者换模型时，接手者拿到的不是一堆零散聊天记录，而是完整的承诺、历史决策依据、未完成的工作和清晰的权限边界（见 [docs/org.zh-CN.md](org.zh-CN.md)、[docs/principles.zh-CN.md](principles.zh-CN.md)）。
+
+三条协作硬边界防止授权失控：
+
+- **人随时能改方向。** 优先级一变，看清哪些承诺受影响、谁调整了计划、哪些事不受影响继续推进。
+- **同事直接协作。** 缺另一个团队掌握的事实就直接问，不让创始人当十个会话之间的传话筒。
+- **超出权限趁还有选择时坦诚升级。** 坏消息早暴露，找有权拍板的人时带齐事实、选项、代价和建议（`harness task block --recommend`），同时把不阻塞的工作继续做下去。
+
+## 今天能跑起来什么与正在建什么
+
+工程研发是这套设计第一个真正跑起来的落地现场。我们把「0.2 今天装上就能用」和「还在研发验证的方向」严格分开。
+
+**0.2 今天装上就能跑的内核（工程席位）：**
+
+- **完成标准（DoD）与证据链。** 每个任务自带通用检查项（写明验收、消息归类、交接文档最新、验证通过、已提交、已推送、无遗留进程与临时资源）加上项目项和任务项。每一项只能由命令退出码、带证据编号的声明或写明理由的豁免来判定（`harness verify`、`harness prove`、`harness dod check`）。代码未改动时复用已通过的结果；证据至少保留 100 天。→ [docs/concepts.zh-CN.md](concepts.zh-CN.md)
+- **基于可逆性的授权闸门。** 只问一个问题：*这一步能撤销吗？* 能撤销的静默放行；不能撤销的，以及会改动他人正在使用的东西的，归入八类场景（`money`、`external-message`、`data-loss`、`exposure`、`publish`、`access`、`shared-change`、`owner-decision`）并等待人类批准。Agent 进程树无法替人批准。同一项目、同一范围的操作连续批准三次，转为可随时撤回的长期授权；付款、数据丢失、暴露、发布和权限变更每次都问。→ [docs/authorization.zh-CN.md](authorization.zh-CN.md)
+- **时钟与可迁移交接。** 按截止时间自动切入时间模式（`blitz`、`sprint`、`standard`、`deep`），约束并行度、验证深度和等待授权的耐心。`harness checkpoint` 把状态、决定和下一步写进 `HANDOFF.md`，换会话、换模型、换工具、换机器都不用从头交代。
+- **模型分层与前台。** 配置里把角色映射到模型层级；`harness delegate` 把有边界的工单交给快模型，返回结果记为待核实的证据，而不是既成证明。没有 stop hook 的工具用 `harness drive` 从外部兜住循环。人类消息全量入档归类，Agent 不能自行暂停或取消任务。
+- **多仓库、子任务与 P5–P10 责任分层。** 单个任务可跨多仓库，可派生[子任务](task-lineage.md)并把结论回写父任务，支持标注 P5–P10 责任层（`--layer`，见 [docs/org-layers.zh-CN.md](org-layers.zh-CN.md)）和跨负责人目录门禁（owner map）。同一台机器上的多位工程师共享只读团队看板（`harness board --team`），支持跨席位提问（`harness ask send --channel engineer`）、按 ID 查阅同事证据、以及移交任务（`harness task transfer`）。任务记录只保存在 engineer home（不提交进仓库）；`harness task export` / `harness task import` 以带 SHA-256 校验的可移植 bundle 在机器或工程师之间迁移任务、handoff 及其引用的证据。
+- **经济学评分与 RSI 接缝。** `harness economics score` 按单个任务或责任层（`--layer`）计算四项指标；重复犯的错可通过 `harness lesson promote` 升级为强制检查；`harness evolve` 与 `harness rsi` 用证据、ΔScore 和独立工作树回滚验证把关候选改进（见 [docs/rsi-adapter.zh-CN.md](rsi-adapter.zh-CN.md)）。
+- **按需加载的方法论。** 一页纸工程手册，通过 `harness playbook` 按需读取，不塞爆常驻上下文。→ [docs/methodology.zh-CN.md](methodology.zh-CN.md)
+
+**正在推进和验证（路线图，今天还不是已上线命令）：**
+
+- [收到要求时优先落实项目规范（ORG-X0）](design-brief.zh-CN.md#org-x0-收到要求时优先落实项目规范)（[#163](https://github.com/Danceiny/harness/issues/163)，P1，[最初路线图 #164](https://github.com/Danceiny/harness/pull/164)）。写个人记忆前先判断谁要遵守。首次收到团队要求就引用或更新仓库规范或测试，无需用户再次提醒。
+- 根据企业现实约束自动生成可修订的组织编排方案（[#28](https://github.com/Danceiny/harness/issues/28)）。
+- 独立验证高层：跨 Agent 交叉反例审查，以及把验证器漏检与误报自动回流进 RSI 的闭环。
+- Seller 体系——客户洞察、六类转化归因与市场反馈直接驱动研发排期（[#38](https://github.com/Danceiny/harness/issues/38)）——以及同时覆盖 Builder 与 Seller 的 RSI（[#14](https://github.com/Danceiny/harness/issues/14)）。
+- 当工程之外的知识工作岗位具备可核验的 Done 时，复用到同一个内核上。

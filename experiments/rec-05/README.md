@@ -3,7 +3,8 @@
 **结论：宿主传入有序事件流，本实验只读地算出「现在该启动哪些单元、按什么顺序、为什么」，并给出一个可以验证的不饥饿界——一个单元就绪等待满 `promote_after` 后被提升，此后任何比它晚就绪的单元都不会排在它前面。**
 跨任务的相同请求合并成一个单元、只占一个槽位；「实际损害」取自事件流里观察到的 `harm`，不取请求上的 P0/P1 标签，并沿「谁卡住了谁」传给挡住它的单元；
 就绪单元先排已提升的、再按损害从大到小，同时运行的单元不超过 `max_concurrent`；每个单元都带等待年龄、损害来源和排序理由。
-63 个测试、17 个夹具（2 个合成、15 个失败反例）、2 个闭环场景全部通过；对实现做的 36 种故意破坏逐一被测试拦下。
+82 个测试、17 个夹具（2 个合成、15 个失败反例）、2 个闭环场景全部通过；对实现做的 36 种故意破坏逐一被测试拦下。
+回放基线（`fixtures/`、`scenarios/`、`results/` 与 `policy.json`）按路径和内容在运行前后比对，故意改写、增删或改名任何一个文件都会失败；只有显式 `--update <样例名>` 写入，且只动命中的那个样例。
 
 本实验**不派发任何东西**：不启动进程、不发通知、不建任务、不写证据、不调用 `harness`、不改 Rust 产品代码、不读墙上时钟、不触碰真实 `~/.harness`。
 它只读事件流、输出计划；启动单元是宿主的事。
@@ -134,13 +135,15 @@
 - 命令行只写标准输出：在临时目录里放一个假的 `harness` 和一个 scratch `HARNESS_HOME`，运行前后目录树逐文件一致，假 `harness` 没被调用。
 - 不读墙上时钟：等待年龄按 `--now` 或最后一条被接受事件的时间算；测试把 `datetime` 换成 `now()` 会报错的类再跑一遍。
 - 同一输入两次运行逐字节相同（另进程、换 `PYTHONHASHSEED` 复算）。
+- 回放基线按路径和内容守护（E1，[#722](https://github.com/Danceiny/harness/issues/722)）：`results/baseline.json` 记下 `policy.json` 与 `fixtures/`、`scenarios/`、`results/` 下每个文件的 SHA-256（不含本文件）。常规回放在运行前后各读一次路径与内容，并在运行后再对一次清单；改写、添加、删除、改名（显示为 `deleted:` 加 `added:`）或运行期间被写入的任何一个基线文件都会失败并点名路径，退出码 1。旧的全量 `--write` 已移除，只有在显式给出 `--update <样例名>` 时 `replay.py` 才写，且只写该样例在 `results/replay.json` 的条目与它改动到的清单摘要；未知样例、多个 `--update`、所选之外有任何基线文件变化、所选样例期望不成立、其他样例录制已过期，或清单缺失，都会被拒绝且不写任何文件。`rust/tests/support/baseline.rs` 的 golden 语料守护（`HARNESS_GOLDEN_ACCEPT=<case id>`）是同一规则在另一回放上的已有实现。
 
 ## 复现
 
 ```sh
 sh experiments/rec-05/replay.sh                       # 测试 + 17 个夹具 + 2 个场景，末行可断言
-python3 -B experiments/rec-05/tests/test_rec05.py     # 63 个测试，逐个打印 ok - <名字>
-python3 -B experiments/rec-05/replay.py               # 夹具与场景对着各自写好的期望；与 results/replay.json 不一致即失败
+python3 -B experiments/rec-05/tests/test_rec05.py     # 82 个测试，逐个打印 ok - <名字>
+python3 -B experiments/rec-05/replay.py               # 夹具与场景对着各自写好的期望；比对基线路径与内容；与 results/replay.json 不一致即失败
+python3 -B experiments/rec-05/replay.py --update <样例名>  # 只重录一个命名样例的结果（如 counter-gap），其余基线文件动了就拒绝
 python3 -B experiments/rec-05/schedule.py replay experiments/rec-05/fixtures/counter-starvation.json --text   # 人读的一页
 python3 -B experiments/rec-05/follow.py experiments/rec-05/scenarios/flood.json                                # 参考宿主的时间线
 python3 -B experiments/rec-05/tests/mutants.py        # 36 种改坏的实现逐一跑红（约 3 分半，不进 make verify）
@@ -150,7 +153,7 @@ cd rust && cargo test --test rec_05                   # 接入 make verify
 末行：
 
 ```text
-rec05-replay-ok fixtures=17/17 steps=26 scenarios=2/2 events=121 accepted=108 rejected=13 units=40 merged=4 tests=63/63
+rec05-replay-ok fixtures=17/17 steps=26 scenarios=2/2 events=121 accepted=108 rejected=13 units=40 merged=4 tests=82/82
 ```
 
 记录证据用 `harness prove --label rec-05 -- sh experiments/rec-05/replay.sh`（在临时 `HARNESS_HOME` 下）。
@@ -191,10 +194,11 @@ rec05-replay-ok fixtures=17/17 steps=26 scenarios=2/2 events=121 accepted=108 re
 | [`policy.json`](policy.json) | 冻结的策略：默认值、损害刻度、排序、饥饿界、缺口规则、集成边界、不保证什么 |
 | [`schedule.py`](schedule.py) | 纯折叠 `decide(events, now=None, policy=None)`、`todo()`（给宿主的轻量待办）、命令行 `replay`（只读） |
 | [`follow.py`](follow.py) | 参考宿主：严格照计划启动、到点报 `done`；`overtaking()` 逐对检查不饥饿界 |
-| [`replay.py`](replay.py) / [`replay.sh`](replay.sh) | 夹具与场景回放：逐字段核对 `expect`，与 `results/replay.json` 比对；一条命令，末行可断言 |
-| [`tests/test_rec05.py`](tests/test_rec05.py) | 63 个测试 |
+| [`replay.py`](replay.py) / [`replay.sh`](replay.sh) | 夹具与场景回放：逐字段核对 `expect`，与 `results/replay.json` 比对；按 `results/baseline.json` 守护基线的路径与内容；`--update <样例>` 只重录命名样例；一条命令，末行可断言 |
+| [`tests/test_rec05.py`](tests/test_rec05.py) | 82 个测试 |
 | [`tests/mutants.py`](tests/mutants.py) | 36 种故意破坏，逐一应被测试抓住 |
 | [`fixtures/`](fixtures/) | 17 个夹具：2 个合成、15 个失败反例 |
 | [`scenarios/`](scenarios/) | 2 个闭环场景 |
 | [`results/replay.json`](results/replay.json) | 17 个夹具、2 个场景的完整结果（可与下次运行逐字节比对） |
+| [`results/baseline.json`](results/baseline.json) | 回放基线清单：`policy.json` 与 `fixtures/`、`scenarios/`、`results/` 下每个文件的 SHA-256（不含本文件） |
 | [`../../rust/tests/rec_05.rs`](../../rust/tests/rec_05.rs) | 接入 `make verify` |

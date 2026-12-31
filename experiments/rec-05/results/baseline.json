@@ -1,0 +1,26 @@
+{
+  "schema": "harness.rec05.baseline/v1",
+  "files": {
+    "fixtures/counter-concurrency.json": "8b7edeab45714be60de79e4c27fc621778ff84cc9975859bc97e3ceaaebf9be1",
+    "fixtures/counter-deadlock.json": "b2eafcf0d2a4741dd3885815e17954ae9b14720cd37fc8e7499995b3bc9643ac",
+    "fixtures/counter-duplicate.json": "75b2204d459d8cd8661ce7180f6fdd2f9b65c70afd7e1056e994841dc458b207",
+    "fixtures/counter-explain.json": "50d8004c74395e3fb73e44328b752db880993c3733a4a24aaf4b92a9b921d149",
+    "fixtures/counter-failed-attempt.json": "8ec9158456b1b678d43d27aabaf5838fc7508fa1aa6409d1c7a213a63b3e1e67",
+    "fixtures/counter-gap.json": "d784a2d3ced30710c5d612a087b67ff38b1e3c48d9cd21a98ff8dfc0a66b1d70",
+    "fixtures/counter-label.json": "59d288a16870318e62a998e5c021064aacc14a0c1fc97dfd7bb6441e284c1680",
+    "fixtures/counter-merge-prerequisites.json": "00f0d17cf1154222d7fd4a6a79b6cb12b89d81bbcd3597dbd8845164cb736d5c",
+    "fixtures/counter-merge-revision.json": "8fd012f16cb501a604dfe6e476505d0859ab75db2eb7907b074e8feaad8d4185",
+    "fixtures/counter-merge-same-task.json": "cdb6dd2624916ce8d99c5a8e6c19663985d201e773f1ca86cc33f7b5b7918559",
+    "fixtures/counter-merge-withdraw.json": "49372ec539554c9679de455b0ee48d0983d4bfd11890cb1327ca1e6c8648784c",
+    "fixtures/counter-missing-event.json": "4e462dd0c4befcc1bc25fefa5a4caac0bfaaad745f9e5889d39754004dfc1566",
+    "fixtures/counter-out-of-order.json": "2a9a9b535422f84adbbe4a1b11a3bb417380753fad29c582ab3831fc82ee66ba",
+    "fixtures/counter-stale-slot.json": "1ef43d6e394bd6c3a50a5a2e2861e456f532a1a6c5065875ae9fd0b117cb30be",
+    "fixtures/counter-starvation.json": "beaff64f107966059b6ced3b99212fc690e08a1695029e88fd2b91fbb99d7990",
+    "fixtures/synthetic-basic.json": "9e565ab3f0521a005fbaf073722df60d6defcb6451277942cab9bfd8ad12d5aa",
+    "fixtures/synthetic-blocked-behind.json": "08c2fff8f27369b438dde08efbf2453bf2c1c6923bc6c3a0f86a51b518a2b2c9",
+    "policy.json": "5d505d310d1b3eeed04b6308d932406fdb8bbe5918668a90f776b8564c2b0116",
+    "results/replay.json": "53d41e8c69a4ffbda7e9a6b99dfa2df761a33be6f4192cdf889c4f137f88ab7b",
+    "scenarios/burst.json": "4ac72c46206e4b0665e0ae50efa8bf5d05038828b517d74bb9ce95434d3e476e",
+    "scenarios/flood.json": "0cda599b3d15eed4718e2dd263ae70d6f3db3436c41823e6bbe0b0e1bb66b7e2"
+  }
+}

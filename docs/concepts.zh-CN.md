@@ -152,6 +152,8 @@ reads = ["**", "!web/**"]
 一个检出里第一次 `harness verify` 运行 `make verify`，通过后每个部分都算通过。此后，只有当某部分读取的文件与它上次通过时不同，它才会再次运行。`harness verify`、`harness dod check` 和 `harness done` 都这样判断。比较的是内容，不是与某个分支的差异。
 
 - 有变化的文件不属于任何部分时，运行整条命令；改动涉及所有部分时也一样。
+- `harness verify` 的输出会写明运行了哪些部分、各自读取到的变化文件，以及哪些部分沿用了之前的通过记录。改为运行整条命令时，它会说明原因：当前检出中还没有任何部分通过过（新工作树没有通过记录）、树或声明输入读不出来、改动涉及所有部分或被某个部分都不读取的路径、某个部分本身运行的就是整条命令、存在人尚未接受的契约变更（按仍然生效的条款运行整条门禁，绝不在待确认契约下只跑某个部分），或显式要求了 `--whole`。没有声明任何部分的项目保持原来的输出不变。
+- `harness verify --part ID` 显示为开发检查 `check`，开发检查永远不会成为 `harness verify`、`harness dod check` 或 `harness done` 的验证凭据。
 - `reads` 必须写全会影响该部分结果的文件，包括共用代码和测试数据。harness 无法替你检查这一点。建议从 `**` 开始，再用 `!` 排除确定无关的文件。
 - git 忽略的文件和仓库之外的工具不在比较范围内（在挂载的 [LayerFS Workspace](integrations.zh-CN.md#layerfs--工作区身份) 里，被忽略的文件会被比较）。`harness verify --whole` 运行全部；如果失败，会丢弃为这棵代码树记住的结果。CI 里请保留整条命令。
 - 新增或修改部分会让门禁少跑一些检查，所以和其他削弱一样，要先问人。
@@ -191,13 +193,15 @@ harness task new "Add retry to the payment client" --due 3h \
     --check "Retry tests pass :: make test-retry"
 ```
 
-**优先级**是紧急/重要象限，不是谁编造的数字：紧急且重要是 P0，仅重要是 P1，仅紧急是 P2，都不是是 P3。24 小时内的截止时间会让任务变成紧急，除非你说 `--not-urgent`。`harness board` 按此顺序列出所有未关闭任务。
+**优先级**默认是 P2。上例的 `--due 3h` 告诉时钟有多少可用时间，普通任务临期或逾期都不会因此变成 P0。明确暂缓的 P3 工作可用 `--not-important`。用 `--why-important` 写明 P1 任务的交付承诺或业务影响。前置任务可以继承它所阻塞工作的优先级。
+
+**P0 要求立即介入。** 用 `--harm now --why-urgent "订单正持续失败"` 记录损害。恢复后运行 `harness task edit --harm none` 并重评剩余工作。对于错过就无法挽回的窗口，用 `--critical-at` 指定最晚开始时间（绝对 ISO 时间戳），用 `--due` 指定窗口结束时间，用 `--why-urgent` 说明后果。仅由窗口产生的 P0 从最晚开始时间起生效，到截止时失效。用 `harness board` 查看[优先级和理由](requirements/M1-priority.zh-CN.md)。
 
 **说明理由。** `harness task new` 和 `harness task edit` 的 `--why-urgent`、`--why-important` 记录为什么紧急、为什么重要。看板会显示理由，也会指出哪一项没有理由。`--goal` 写为谁做、改变什么，它也算理由。什么理由都没有时，会话简报和派出去的工单会直接写明「除了标题，没有别的」，并说清怎么办：人还说过什么，就按原话补上（`harness task edit --goal "<for whom, what changes>"`），没有就写明假设、继续做、去问。子任务自己没写时，用父任务的；目标只是把标题重复一遍的，不算理由。标了 `--not-important` 的任务不催。`--harm now` 表示损害正在发生（必须用 `--why-urgent` 写出事实），`--harm possible` 表示只是可能发生。`--why-urgent` 或 `--why-important` 的理由保留 200 字符，从末尾截断；超长被截时，命令在写下的当时就说明：点名是哪个标志、原长多少、harness 从末尾丢了多少字符。记录里仍存截断后的文本，未超限（正好 200 字符也算）不提示。
 
-**谁排在前面。** 首先是正在发生的损害：`--harm now`，或阶梯最高级。其次是人说过的顺序：`harness task order <id> <id>`（Agent 要用 `--from M-n` 写明是哪条消息）让这些任务在它们占据的位置上按此排列，直到换成新的顺序或用 `--clear` 取消。其余按 severity、优先级和截止时间排，都相同时，人最近提到的任务在前。新消息、截止时间或损害让某个任务前移时，下一次提示会说明是哪个、为什么。如果某个任务变得更紧迫，但人定的顺序把它留在后面，也会说明。
+**谁排在前面。** 需要立即介入的工作排在前面。`harness task order <id> <id>` 让点名的任务在各自占据的位置上按人工指定的相对顺序排列。Agent 用 `--from M-n` 说明依据，可以重新指定或用 `--clear` 撤回。事实变化时，重新评估影响、延迟代价和依赖。等待时间只影响同级顺序。受阻任务保留优先级，调度器只派发满足执行条件的任务。
 
-**优先级阶梯与 `severity`。** 象限回答「什么时候」，`severity` 回答「哪种伤害已经在发生」。每个项目都在 `.harness/project.toml` 里有一条优先级阶梯（`[priority] ladder`），默认是 `incident > exposure > gate > hygiene`：已经发生的生产故障排在暴露风险、流程门禁与一般卫生之前。任务用 `--severity <class>` 声明自己的等级（`harness task edit` 修改），并且除阶梯最低级（默认 `hygiene`）之外，必须用 `--severity-evidence "<错误信息、数据差异、客户影响或失败检查>"` 说出把它放进该等级的事实——没有事实的等级会被拒绝，不在阶梯上的等级也会被拒绝。等级会显示在 `harness task show`、会话简报（同时打印阶梯）和交接中，写入关闭记录（`harness record` 按 severity 统计关闭任务），`harness board` 先按等级排序——`incident` P1 排在 `hygiene` P0 之前；未声明等级的任务与最低级同列。
+**优先级阶梯与 `severity`。** 每个项目的 `.harness/project.toml` 可用 `[priority] ladder` 划分影响，默认为 `incident > exposure > gate > hygiene`。单靠类别无法判断是否必须立即介入。任务用 `--severity <class>` 声明自己的等级（`harness task edit` 修改），并且除阶梯最低级（默认 `hygiene`）之外，必须用 `--severity-evidence "<错误信息、数据差异、客户影响或失败检查>"` 说出把它放进该等级的事实——没有事实的等级会被拒绝，不在阶梯上的等级也会被拒绝。等级会显示在 `harness task show`、会话简报（同时打印阶梯）和交接中，写入关闭记录（`harness record` 按 severity 统计关闭任务）。
 
 **当较低级门禁挡住较高级任务时**，阶梯就是默认裁决：较高级可以越过较低级，但若较低级门禁本身正是为了防止较高级的伤害（例如密钥扫描门禁阻止明文凭据、资金路径场景检查），那就不算冲突——先寻找同时满足两者的路径。只有在不存在这样的路径时：按较高级处理，并记录一条例外，写明事实、门禁、尝试过的路径、补偿控制、到期时间和后续任务。高于阶梯最低级的任务调用 `harness task block` 时，必须给出 `--tried "<在自己权限内已经尝试过的路径>"`（可重复）和 `--why-human "<为什么这些路径都无法解决——只有人能提供什么>"`：缺少任一标志时命令拒绝阻塞并点名缺少的标志，停止闸门也会在两者尚未记录、且阻塞未指明已发请示（`--ask <id>`）之前拒绝让 Agent 停下。例外本身就是有期限的豁免：`harness dod waive D2 --why "<why>" [--until <when>] [--compensate "<control>"] [--because <class>]` 记录到期时间（与 `--due` 相同的时长、时钟时间和 ISO 日期；过去的时间会被拒绝）、补偿控制和阶梯等级（`--because` 必须是阶梯上的等级）。带 `--until` 的豁免在时刻过去后自行重新打开：该项变成失败判定，详情写明 `waiver expired <when>` 以及补偿控制和原始原因，因此 `harness dod check` 以非零退出、`harness done` 不能关闭、停止闸门会拒绝；首次看到到期时（在 `harness dod check`、`harness done` 或停止闸门中）会创建一个排队中的后续任务 `Re-check waiver <item> on <task>`，绝不重复创建。不带 `--until` 的普通豁免与以前一样永久有效，不记录任何新字段。`harness task show`、会话简报、交接和 `harness board` 显示尝试过的路径与 why-human（为空时输出不变）；`harness task show`、`harness dod list`、会话简报、交接和关闭记录（`harness record` 按 `--because` 等级统计豁免项）将有期限的豁免显示为 `waived until <when> (because <class>; compensate: <control>)`，到期后显示 `waiver expired <when>`（普通豁免输出不变）。会话简报会打印阶梯和这条规则。（→ [授权](authorization.zh-CN.md#优先级冲突当门禁挡住更高级任务时)）
 
@@ -298,7 +302,7 @@ harness task import payment-retry.task.json            # here; --to <engineer> f
 
 **推进队列的请求只对本轮有效。** 开启 `[stop] advance_queue` 且手头没有任务时，单独发出“继续推进队列”，停止检查会拦一次并点名下一项可执行的任务。仅询问队列情况、引用该指令或只要求交付一项工作时，无关任务不会打断答复。既不发送提问也不附带答复的宿主保留原有的一次提醒。
 
-**列出的未完成事项要去做。** 最终消息列出尚未完成的事项（「TODO」「遗留」「待办」「remaining」「pending」「follow-up」）时会被拒绝，直到做完。没有标签的列表项只在同时有结果断言时计入。事项只有在同一行引用阻塞任务（先 `harness ask add` 和 `harness ask send`，再 `harness task block --reason "…" --need "…" --why-human "…" --ask <id>`）或待批的授权请求时才能留下。同一措辞的断言缺少证据只拒绝一次；之后的只计数留档。
+**列出的未完成事项要去做。** 最终消息列出尚未完成的事项（「TODO」「遗留」「待办」「remaining」「pending」「follow-up」）时会被拒绝，直到做完。没有标签的列表项只在同时有结果断言时计入。事项只有在同一行引用阻塞任务（先 `harness ask add` 和 `harness ask send`，再 `harness task block --reason "…" --need "…" --why-human "…" --ask <id>`）或待批的授权请求时才能留下。同一措辞的断言缺少证据只拒绝一次；之后的只计数留档。人暂停任务后（`harness task pause`，或把消息归类为 `--kind stop`），原先在做这个任务的会话不再被挑战：暂停把该会话记在任务上，它的后续回复放行，别的会话列出清单仍会被要求去做。
 
 本轮消息已关联同仓库另一工作区的活跃任务时，首次拦截会记住该关联。请在答复目录用原任务编号重新核对。用运行记录回应清单时，记录须在拦截后产生，属于原任务且对应答复版本。任务的焦点、关单要求和不同提交间的证据边界保持不变。
 
@@ -579,7 +583,8 @@ harness playbook withdraw money
 
 #### 传到另一台机器
 
-不同机器上的工程师共用一个 git 仓库，要私有，并且只做这一件事。每人加入一次：
+不同机器上的工程师共用一个 git 仓库，要私有，并且只做这一件事。在团队里，负责人用 `harness team exchange <repository>`
+指定它，每位成员以自己的团队名加入。名单上还没有这个仓库时，每人加入一次：
 
 ```sh
 harness exchange join git@example.com:team/knowledge.git --as ada --from M-12
@@ -594,7 +599,7 @@ harness exchange leave
 - **同一台机器上的同步轮流进行。** 第二个会说明自己在等第一个。传出或收回一条内容不用等它们。
 - **传出去的就是同意时的那一份。** 之后你改了自己的，对方不会变，要再传一次。
 - **它会离开这台机器。** 能读这个仓库的人都能读到；`withdraw` 之后，仓库的历史里仍然有。回到你这边的只有数字：教训又记了几次、关闭了几个任务、页面打开了几次。
-- **能向这个仓库推送的人，就能把文字放到你的 Agent 面前。** 所以加入要由人决定。收进来的都标明是别人的，不会替换你自己的内容。harness 不核对某个目录是谁推送的。
+- **能向这个仓库推送的人，就能把文字放到你的 Agent 面前。** 加入要由人决定；团队负责人把仓库写进名单时，即视为这项决定。收进来的都标明是别人的，不会替换你自己的内容。harness 不核对某个目录是谁推送的。
 - **你移除或改写过的，保持原样**：同步不会把它放回来。
 
 **skill**（Agent 工具里的 `~/.claude/skills/<name>` 等）也这样传，而且只能这样传：同一用户在一台机器上的工程师，本来就共用工具里的 skill。
@@ -654,6 +659,10 @@ harness lease add path /tmp/load-test-data --ttl 2h
 harness gc --task T-20260301-load-test      # stop and remove what that task holds
 harness gc                                  # everything expired or orphaned, plus evidence past retention
 ```
+
+**归还任务自己的工作树。** 如果手工登记了未结束任务的根工作树，且未指定清理命令，结束任务前可运行 `harness lease release <id>`。
+工作树干净且有远端跟踪分支或标签包含 HEAD 时，只解除租约，保留目录供任务最后检查，含子模块也一样。之后再单独退役该工作树。
+额外工作树仍由 Git 正常删除，Git 拒绝删除时保留租约。
 
 **hook 只登记能证明归属的东西。** 每条命令返回后，以及每个回合结束时，harness 会把会话留下的东西登记到手头任务名下，并在命令返回后告诉 Agent：
 

@@ -628,6 +628,8 @@ pub fn session_brief_for_mode(
     let mode = resolve_brief_mode(chosen, &engine.brief.mode)?;
     let _ = tasks::recheck_closed_waivers();
     let moment = util::now();
+    let inventory = crate::priority::inventory(moment)?;
+    let task = task.map(|focus| inventory.iter().find(|t| t.id == focus.id).unwrap_or(focus));
     // The next check that reaches the agent is where an overdue deadline is reminded once (A10):
     // the reminder rides the brief, and the brief records that it was given.
     let mut reminders: Vec<String> = match task
@@ -724,7 +726,9 @@ fn render_default_brief(
         if !task.severity.is_empty() {
             body.push(format!("  Severity: {}", tasks::severity_text(task)));
         }
-        if !task.why_urgent.is_empty() || !task.why_important.is_empty() || !task.harm.is_empty() {
+        let contextual = !crate::priority::legacy_mode() && (task.priority_support.is_some()
+            || !task.critical_at.is_empty() || task.urgent == Some(true));
+        if contextual || !task.why_urgent.is_empty() || !task.why_important.is_empty() || !task.harm.is_empty() {
             body.push(format!("  Why: {}", tasks::why_text(task, Some(moment))));
         }
         if tasks::own_reason(task).is_empty() {
@@ -915,6 +919,13 @@ fn render_default_brief(
     }
     tail.extend(crate::readers::brief_line(task.as_ref(), &config::load_engineer()?.report));
     tail.extend(crate::debt::brief_line(project));
+    // A project whose gate runs in parts and has one that reads docs says how a docs-only change
+    // is verified, and that `--part` is a development check rather than what closes a task.
+    if let Ok(gate) = crate::tasks::gate_for(&project.root) {
+        if let Some(hint) = crate::verify_plan::docs_hint(project, &gate) {
+            tail.push(hint);
+        }
+    }
     let upkeep = crate::upkeep::brief_line(project);
     tail.extend(upkeep.as_ref().map(|line| line.text.clone()));
     let bet = crate::bets::brief_line(project);
@@ -1664,8 +1675,10 @@ pub fn prompt_line_for(
 pub fn board(project: &Project) -> Result<String> {
     let moment = util::now();
     let _ = tasks::recheck_closed_waivers();
-    let everything = tasks::all_tasks()?;
-    let in_hand = task_in_hand_in(&project.root);
+    let everything = crate::priority::inventory(moment)?;
+    let in_hand = task_in_hand_in(&project.root).map(|focused| {
+        everything.iter().find(|t| t.id == focused.id).cloned().unwrap_or(focused)
+    });
     let mut lines = vec![
         format!("Engineer: {}", identity_line()?),
         format!("Now: {}", util::local_stamp(moment)),
@@ -1687,6 +1700,7 @@ pub fn board(project: &Project) -> Result<String> {
             clock::line(Some(times_of(in_hand)), Some(moment))?,
             dod_line(in_hand)
         ));
+        lines.push(format!("    {}", tasks::why_text(in_hand, Some(moment))));
         let step = next_step(in_hand);
         if !step.is_empty() {
             lines.push(format!("    next: {}", step));
@@ -2231,7 +2245,7 @@ mod tests {
             brief
         );
         assert!(
-            brief.contains(&format!("Task in hand: {} ({}) [active P0 · exposure]", task.title, task.id)),
+            brief.contains(&format!("Task in hand: {} ({}) [active P2 · exposure]", task.title, task.id)),
             "{}",
             brief
         );
@@ -2259,7 +2273,7 @@ mod tests {
         tasks::save(&mut other).unwrap();
         let brief = session_brief(&project, "").unwrap();
         assert!(
-            brief.contains(&format!("Tidy docs ({}) [queued P1 · hygiene]", other.id)),
+            brief.contains(&format!("Tidy docs ({}) [queued P2 · hygiene]", other.id)),
             "{}",
             brief
         );
@@ -2325,7 +2339,7 @@ mod tests {
         let world = world();
         let project = world.project();
         let repo = world.dir.path().join("repo");
-        // A hygiene P0 (urgent, queued) and an incident P1 (not urgent, queued): the incident sorts first.
+        // A hygiene P2 (urgent, queued) and an incident P0 (not urgent, queued): the incident sorts first.
         let lift = tasks::create(
             &repo,
             None,
@@ -2363,10 +2377,10 @@ mod tests {
         tasks::save(&mut incident).unwrap();
         let view = board(&project).unwrap();
         let incident_at = view
-            .find(&format!("Prod down ({}) [queued P1 · incident]", incident.id))
+            .find(&format!("Prod down ({}) [queued P0 · incident]", incident.id))
             .unwrap_or_else(|| panic!("{}", view));
         let hygiene_at = view
-            .find(&format!("Tidy docs ({}) [queued P0 · hygiene]", lift.id))
+            .find(&format!("Tidy docs ({}) [queued P2 · hygiene]", lift.id))
             .unwrap_or_else(|| panic!("{}", view));
         assert!(incident_at < hygiene_at, "{}", view);
         // A board where no task states a severity carries no severity marker at all.
@@ -2382,14 +2396,14 @@ mod tests {
             plain
         );
         assert!(
-            plain.contains(&format!("Prod down ({}) [queued P1]", incident.id)),
+            plain.contains(&format!("Prod down ({}) [queued P2]", incident.id)),
             "{}",
             plain
         );
-        // With no severity stated the quadrant decides again: the P0 task is first.
-        let plain_at = plain.find(&format!("({}) [queued P0]", lift.id)).unwrap();
-        let incident_plain_at = plain.find(&format!("({}) [queued P1]", incident.id)).unwrap();
-        assert!(plain_at < incident_plain_at, "{}", plain);
+        // Both are ordinary tasks. The bare urgent flag cannot jump the queue.
+        let plain_at = plain.find(&format!("({}) [queued P2]", lift.id)).unwrap();
+        let incident_plain_at = plain.find(&format!("({}) [queued P2]", incident.id)).unwrap();
+        assert!(incident_plain_at < plain_at, "{}", plain);
     }
 
     #[test]

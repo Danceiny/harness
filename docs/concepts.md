@@ -203,6 +203,16 @@ runs again only when a file it reads differs from the tree it last passed on. `h
 `harness dod check` and `harness done` all decide this way. The comparison is by content, not against a branch.
 
 - A changed file that no part reads runs the whole command. So does a change that touches every part.
+- The output of `harness verify` names which parts ran, with the changed files each reads, and which parts
+  stood on an earlier pass. When it runs the whole command instead, it says why: no part has passed in
+  this checkout yet (a fresh worktree starts with no receipts), the tree or declared inputs could not be
+  read, the change touches every part or a path no part reads, a part runs the whole command itself, a
+  contract change the human has not accepted yet (the whole gate runs under the terms in force, never a
+  part under a pending one), or `--whole` was asked for. A project that declares no parts keeps the output
+  it had before.
+- `harness verify --part ID` prints as a development `check`, and a development pass never counts as a
+  verification receipt for `harness verify`, `harness dod check` or `harness done`. `harness init` and
+  `make docs-check`-style entries stay valid only for what they are: a fast local check.
 - `reads` must name everything that can change the part's answer, shared code and fixtures too. harness cannot
   check that. Start from `**` and leave out with `!` what you know does not matter.
 - Files git ignores, and tools outside the repository, are not seen (a mounted
@@ -260,9 +270,16 @@ harness task new "Add retry to the payment client" --due 3h \
     --check "Retry tests pass :: make test-retry"
 ```
 
-**Priority** is the urgent/important quadrant, not a number someone made up: urgent and important is P0,
-important only is P1, urgent only is P2, neither is P3. A deadline within 24 hours makes a task urgent unless
-you say `--not-urgent`. `harness board` lists everything open in that order.
+**Priority** starts at P2 for ordinary work. An estimate such as `--due 3h` in the example above tells the
+clock how much time is available. Neither approaching that deadline nor missing it makes a task P0.
+Use `--not-important` for P3 work that can wait. Reserve `--why-important` for a P1 commitment or business
+impact. A prerequisite can inherit the priority of work it blocks.
+
+**P0 requires action now.** Record ongoing damage with `--harm now --why-urgent "orders are failing"`.
+After recovery, run `harness task edit --harm none` and reassess the follow-up. For an irreversible window,
+supply the latest safe start (`--critical-at`, an absolute ISO timestamp), closing time (`--due`) and
+consequence of missing it (`--why-urgent`). The window alone qualifies only from that start until closing.
+Use `harness board` to check the [priority and its reasons](requirements/M1-priority.md).
 
 **Say why.** `--why-urgent` and `--why-important` record the reason, on `harness task new` and `harness task edit`; the
 board shows it, and names what was claimed without one. `--goal` says for whom the work is and what changes for them,
@@ -276,23 +293,20 @@ command says so at the moment it is written, naming the flag, the original lengt
 dropped. The record still stores the cut string, and a reason within the limit (exactly 200 included) prints no
 notice.
 
-**What goes first.** Harm under way: `--harm now`, or the ladder's highest class. Then the order the human stated:
-`harness task order <id> <id>` (an agent names the message, `--from M-n`) puts those tasks in that order, in the places
-they hold on the board, until it is replaced or taken back with `--clear`. The rest goes by severity, priority and
-deadline, and between equals the task the human spoke about last. When a message, a deadline or stated harm
-moves a task up, the next prompt says which and why. When the human's order holds back a task that became more
-pressing, it says that too.
+**What goes first.** Immediate interventions come first. `harness task order <id> <id>` keeps the human's
+relative order among named tasks in their places on the board. An agent supplies `--from M-n`.
+Replace the order or use `--clear` to withdraw it. Reassess impact, cost of delay and dependencies as
+facts change. Waiting can affect the order within a level. A blocked task keeps its priority, but only
+eligible tasks can be dispatched.
 
-**Priority ladder and `severity`.** The quadrant says when; a `severity` says what kind of harm is already
-happening. Every project has a precedence ladder in `.harness/project.toml` (`[priority] ladder`); the default
-is `incident > exposure > gate > hygiene`: an already-happened production failure outranks an exposure risk, a
-process gate and plain hygiene. A task states its class with `--severity <class>` (`harness task edit` changes
+**Priority ladder and `severity`.** A project's `[priority] ladder` in `.harness/project.toml` classifies
+impact. The default is `incident > exposure > gate > hygiene`. Class alone cannot establish the need for
+an immediate intervention. A task states its class with `--severity <class>` (`harness task edit` changes
 it) and, for every class above the ladder's lowest (`hygiene` by default), must name the fact that puts it
 there with `--severity-evidence "<an error message, a data difference, a customer impact, a failing check>"` —
 a class without a fact is refused, and so is a class the ladder does not list. The class is shown in
 `harness task show`, the session brief (which also prints the ladder) and the handoff, recorded on the
-closure line (`harness record` counts closed tasks by severity), and `harness board` sorts by class first —
-an `incident` P1 comes before a `hygiene` P0; a task with no severity stated sits with the lowest class.
+closure line (`harness record` counts closed tasks by severity).
 
 **When a lower gate blocks a higher class**, the ladder is the default that decides: a higher class may
 override a lower one, but a lower-class gate that exists to prevent the higher-class harm itself (a
@@ -572,7 +586,9 @@ tasks out of the reply. A host that sends neither a prompt nor an answer keeps t
 claim of an outcome. An item may stay only when its line cites a blocked task (`harness task block --reason
 "…" --need "…" --why-human "…" --ask <id>`, after `harness ask add` and `harness ask send`) or a pending
 request. The same wording of a claim is refused once for missing evidence; the later ones
-are counted for the record.
+are counted for the record. When the human pauses the task (with `harness task pause`, or by triaging
+their message `--kind stop`), the session that was working on it is not challenged: the pause records
+that session on the task, so its next replies pass while another session's list is still challenged.
 
 When the current message is tied to an active task in another worktree of this repository,
 use that task ID for the follow-up check in the reporting checkout. The first refusal remembers
@@ -1008,7 +1024,9 @@ details in the text, so read it before you say yes.
 
 #### On another machine
 
-Engineers on different machines share a git repository, a private one for this alone. Each joins it once:
+Engineers on different machines share a git repository, a private one for this alone. In a team the owner
+sets it with `harness team exchange <repository>`, and each member joins as their team name. A machine
+without that roster entry joins it once:
 
 ```sh
 harness exchange join git@example.com:team/knowledge.git --as ada --from M-12
@@ -1026,8 +1044,9 @@ harness exchange leave
 - **What was said yes to is what goes.** Changing your copy changes nothing there until you share it again.
 - **It leaves the machine.** Everybody who can read the repository can read it, and the repository's history keeps it
   after `withdraw`. What goes back to you is numbers: how often a lesson was noted again, tasks closed, pages opened.
-- **Whoever can push to the repository can put text in front of your agents.** Joining it is the human's to say. What
-  comes in is kept as somebody else's and never replaces what is yours. harness does not check who pushed a directory.
+- **Whoever can push to the repository can put text in front of your agents.** Joining it is the human's to say, or the
+  team owner's when they name it on the roster. What comes in is kept as somebody else's and never replaces what is yours.
+  harness does not check who pushed a directory.
 - **What you remove or rewrite stays that way**: a sync does not put it back.
 
 **A skill** of your agent tools (`~/.claude/skills/<name>` and the like) goes this way too, and only this way: engineers of
@@ -1102,6 +1121,12 @@ harness lease add path /tmp/load-test-data --ttl 2h
 harness gc --task T-20260301-load-test      # stop and remove what that task holds
 harness gc                                  # everything expired or orphaned, plus evidence past retention
 ```
+
+**Releasing the checkout you work in.** If you registered an open task's own worktree by hand without a
+cleanup command, use `harness lease release <id>` before finishing the task. When the tree is clean and a
+remote-tracking branch or tag contains HEAD, only the lease is removed. The checkout stays for the task's
+final checks, even with submodules. Retire it separately. Extra worktrees still go through Git's normal removal
+and stay leased if Git refuses.
 
 **Hooks register what they can prove.** After each command, and when a turn ends, harness registers what the
 session left running, for the task in hand, and tells the agent after the command that did it:

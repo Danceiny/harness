@@ -647,8 +647,8 @@ pub(crate) fn accept(reference: &str, roots: &[PathBuf], by: &str) -> Result<Vec
 
 // --- joining and syncing ------------------------------------------------------------------------------
 
-/// Join the repository through which engineers on other machines are reached. `by` is the human's word.
-pub fn join(repository: &str, name: &str, by: &str) -> Result<Vec<String>> {
+/// The address as this machine will store it: a local path is made absolute.
+pub fn named_repository(repository: &str) -> Result<String> {
     let repository = repository.trim();
     if repository.is_empty() || repository.starts_with('-') || repository.chars().any(|c| c.is_control()) {
         bail!("name the git repository: an address `git clone` takes");
@@ -656,12 +656,38 @@ pub fn join(repository: &str, name: &str, by: &str) -> Result<Vec<String>> {
     if repository.split_once("://").is_some_and(|(_, rest)| rest.split('/').next().is_some_and(|host| host.split_once('@').is_some_and(|(user, _)| user.contains(':') || repository.starts_with("http")))) {
         bail!("a password or token in the address would be written down: let git's own credential store or SSH hold it");
     }
+    // A path is meant from here; git is run from the checkout.
+    let local = paths::expand_user(repository);
+    Ok(if !repository.contains("://") && local.exists() { util::realpath(&local).display().to_string() } else { repository.to_string() })
+}
+
+/// Where this engineer is joined, or empty.
+pub fn repository() -> Result<String> {
+    Ok(state()?.repository)
+}
+
+// Engineer ids include the host and can be longer than an exchange name.
+// Keep long ids with the same prefix distinct without changing an explicit --as.
+fn default_name(engineer: &str) -> String {
+    let limit = crate::machine::LONGEST_NAME;
+    let name = util::slugify(engineer, 60);
+    if name.len() <= limit {
+        return name;
+    }
+    let suffix = util::digest(engineer, 12);
+    format!("{}-{suffix}", util::slugify(engineer, limit - suffix.len() - 1))
+}
+
+/// Join the repository through which engineers on other machines are reached. `by` is the human's word,
+/// or `team` when the team's owner set the repository.
+pub fn join(repository: &str, name: &str, by: &str) -> Result<Vec<String>> {
+    let repository = named_repository(repository)?;
     let id = match (state()?.id, name) {
         (known, _) if !known.is_empty() => known,
-        (_, "") => util::slugify(&tasks::me()?, 60),
+        (_, "") => default_name(&tasks::me()?),
         (_, name) => name.trim_start_matches('@').to_string(),
     };
-    if id.is_empty() || id == "all" || id != util::slugify(&id, 60) {
+    if id == "all" || crate::machine::check_name(&id).is_err() {
         bail!("say what others there call this engineer: `--as <name>`, in lower-case letters, digits and dashes");
     }
     if by.is_empty() {
@@ -671,9 +697,6 @@ pub fn join(repository: &str, name: &str, by: &str) -> Result<Vec<String>> {
              It should be private, and for this alone."
         )));
     }
-    // A path is meant from here; git is run from the checkout.
-    let local = paths::expand_user(repository);
-    let repository = if !repository.contains("://") && local.exists() { util::realpath(&local).display().to_string() } else { repository.to_string() };
     {
         let checkout = alone(checkout(), PATIENCE)?;
         // Whoever changes the repository, the id or the key has the checkout, so what this says of them stays true.
@@ -762,11 +785,18 @@ pub fn sync() -> Result<Vec<String>> {
     };
     said.extend(taken?);
     let given = checkout.at.join(&me).join("given.json");
+    // The first publish is this engineer arriving. Followers have to hear that, or `@name`
+    // stays unknown until somebody syncs by hand. Later syncs rewrite the holding time, and
+    // noticing those would make every follower sync, publish, and notice again.
+    let appeared = !given.is_file();
     let before: Giving = load(&given).unwrap_or_default();
     let pushed = publish(&checkout, &repository, &me, false)?;
     if pushed && crate::team::State::joined(&paths::home()) {
         let after: Giving = load(&given).unwrap_or_default();
         let mut to: BTreeSet<String> = BTreeSet::new();
+        if appeared {
+            to.insert("all".to_string());
+        }
         for given in after.given.iter().filter(|given| !before.given.contains(given)) {
             to.extend(given.to.iter().cloned());
         }
@@ -914,6 +944,18 @@ pub fn merge(into: &mut BTreeMap<String, Vec<String>>, rows: Vec<(String, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_host_names_fit_the_exchange_without_losing_their_distinction() {
+        let prefix = "a".repeat(crate::machine::LONGEST_NAME);
+        assert_eq!(default_name(&prefix), prefix);
+        let first = default_name(&format!("{prefix}-one"));
+        let second = default_name(&format!("{prefix}-two"));
+        assert_ne!(first, second);
+        for name in [first, second] {
+            assert_eq!(crate::machine::check_name(&name).unwrap(), name);
+        }
+    }
 
     #[test]
     fn a_checkout_nobody_gives_back_is_an_error_that_names_its_lock() {

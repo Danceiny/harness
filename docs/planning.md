@@ -49,6 +49,26 @@ harness plan check --task "$task" --json
 | Save conflict | Exit 2 preserves the proposal separately. Compare it with the latest body and submit a reconciled revision. Use `--recover` only for a file/index mismatch after comparing `.PLAN.previous`, the observed file and the proposal. |
 | Read or adapter error | Inspect the error and recorded run. Keep the draft. An adapter exit of 75 or a 120-second timeout gets one retry. |
 
+### Formats and migration
+
+`PLAN.md` and the task's `plan` index carry a format. This binary reads **v1** and writes v1 on every save. Plans written by harness 0.2.18–0.2.20 have an untagged progress footer and no `format` key in the index; they are read as v0 with the same layout, shown and repaired normally, and upgraded to v1 on the next save. `.PLAN.previous` is copied across that upgrade for comparison.
+
+A plan with an unknown footer tag or index `format` (for example v2 from a newer harness) is **refused by name** and nothing is overwritten; a footer that names a format this harness does not read is never guessed. A torn footer (interrupted write) is the existing `conflict` case: the observed bytes are kept and repaired with `--recover`.
+
+Existing tasks opened before formal plans existed need no migration: they keep loading with no `plan` index and no `plan_cases`, report `absent`, and are opted in only by an explicit `plan save`. The same holds after `harness task export`/`task import`: a bundle from 0.2.18–0.2.20 imports as v0 and is written as v1. Review receipts saved before the format was versioned are **not** reused: a plan with such a receipt reports `invalid` until reviewed again, and a saved `revise` without the current format is not treated as current. The adapter protocol, request and receipt fields are unchanged.
+
+## Correction, handoff and replay across hosts
+
+Each host uses a fresh session against the same engineer home and checkout. A registration, a save made by one host, a decision recorded from the human's message, and a checkpoint are observed by the next host without any private handoff channel:
+
+- A plan registered by one host makes the other host's pre-tool hook refuse recognized implementation until `plan check` finds it `reviewed`; the refusal is the same in both directions.
+- A human correction triaged as `change` or `decision` enters the requirements fingerprint. Until it has a non-sensitive `--note`, review is refused; saving a plan against the changed fingerprint leaves the other host seeing `stale` and its hook refusing, until the plan is updated with the new decision and reviewed again.
+- `.PLAN.previous` keeps the body it replaced; a torn `.PLAN`, a missing review evidence record, or missing author evidence is refused for both hosts and repaired through the documented commands, never silently approved.
+
+## Held-out evaluation and rollout
+
+The paired evaluator in [experiments/plan-quality](../experiments/plan-quality/README.md) reports `insufficient` (never a pass) when a held-out run lacks live readers, a valid live Grok Build reference, or traces that declare `provenance: "live"`. The 12 public cases are calibration only. **No rollout is based on fixtures**; a rollout requires both hosts passing a live held-out trial.
+
 ## Test what a reader actually understood
 
 For important exceptions, freeze contrasting questions from the requirements before drafting. Add one or more cases on save.

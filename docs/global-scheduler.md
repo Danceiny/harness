@@ -6,11 +6,22 @@ Run `harness schedule --passes 12 --slots 2` to preview the current engineer's p
 
 Use `harness schedule --once --passes 12 --slots 2` for one batch. Use `harness schedule --watch --passes 12 --slots 2 --interval 15` for a foreground loop. Neither installs a service. From another terminal, `harness schedule --stop` stops admission and leaves existing drives to finish. Starting another explicit run clears the stop indicator. Ordinary commands work independently.
 
+## One list across projects
+
+`harness schedule` without `--watch`, `--once` or `--stop` is the current engineer's task list: every open task across projects, one row per task id. `ready` lists what can start now; `waiting` lists the rest, each row with its `reasons`:
+
+- a paused task never appears in `ready`; a human hold says `human hold from M-9` (or `hold by …`), a plain pause says `paused`;
+- a blocked task names what stops it: `blocked: vendor console needs a login — needs the vendor login (ask A-7)`;
+- an unmet dependency names the id and state waited for: `needs T-… (queued)` or `missing`;
+- a task with no project root, or whose project root is gone, says `workspace unavailable: no project root` or `workspace unavailable: project root missing (…)`.
+
+Records that cannot be trusted are reported once each under `gaps` and never listed as tasks: unreadable JSON, a missing `task.json`, a record whose id disagrees with its directory, an unknown state, or a task directory that is not a plain directory. `harness govern scan` and `harness govern overview` report the same `gaps` lines for the same engineer. The scan reads only the current engineer's home (`<engineer home>/tasks/`): another engineer's tasks on the same machine are never read or listed, and no gap line carries a machine path.
+
 ## Admission and recovery
 
 The pass ceiling is daily per engineer in UTC. A pass is a runner invocation, which can involve multiple model calls. The model ledger provides additional headroom checks when a round is bound. Provider billing and limits still apply. Each dispatch reserves up to three passes. Reservations live under the engineer's schedule directory. A new process must reconcile existing reservations before using the same slots.
 
-Ready time is estimated from the most recent task update and dependency completion times. Waiting four hours promotes a ready task. Ongoing harm propagates to prerequisites. The scheduler skips occupied workspaces, manual pauses, pending questions and unmet dependencies. It never approves actions. Do not enable execution for a roster containing projects you would not entrust to your configured runner.
+Ready time is estimated from the most recent task update and dependency completion times. Waiting time has a capped effect within a level. Even after four hours it cannot move ordinary work ahead of a ready P0. A prerequisite can inherit the priority of an urgent intervention or a commitment it blocks. The scheduler skips occupied workspaces, manual pauses, pending questions and unmet dependencies. It never approves actions. Do not enable execution for a roster containing projects you would not entrust to your configured runner.
 
 ## Cooperative interruption
 
@@ -21,3 +32,5 @@ A yielded task returns to the queue with the remaining pass and time limits. Res
 ## Reproduction
 
 Build from rust/ and run `sh tests/global-scheduler.sh` from the repository root. The test uses a disposable engineer, two repositories and a scripted runner. It exercises both checkpoint levels without contacting a model provider.
+
+`cargo test --test unified_task_list` runs the task-list fixture through the real binary in a scratch home: two projects of one engineer, each wait with its reason, corrupt records as gaps, and a second engineer's home left unread.

@@ -17,6 +17,9 @@ use std::path::{Path, PathBuf};
 pub(crate) const FILE: &str = "PLAN.md";
 pub(crate) const MODE: u32 = 0o400;
 pub(crate) const MAX_BYTES: usize = 64 * 1024;
+/// Format of `PLAN.md` footers and the `plan` task index this binary writes.
+/// Footers without a version token (0.2.18–0.2.20) have the same layout: v0.
+pub(crate) const FORMAT: u64 = 1;
 const FOOTER: &str = "\n\n<!-- harness:progress ";
 const SNAPSHOT: &str = ".PLAN.previous";
 const INDEX: &str = "plan";
@@ -62,11 +65,36 @@ fn file_text(path: &Path) -> Result<Option<String>> {
     Ok(Some(raw))
 }
 
+/// A tagged footer names its format. Untagged footers (0.2.18–0.2.20) are the
+/// same layout, read as v0 and upgraded on the next write; any other tag is
+/// refused rather than guessed.
+fn footer_checksum(tag: &str) -> Result<&str> {
+    if let Some((version, checksum)) = tag.split_once(' ') {
+        let number = version
+            .strip_prefix('v')
+            .and_then(|digits| digits.parse::<u64>().ok())
+            .ok_or_else(|| {
+                HarnessError::new(format!(
+                    "malformed PLAN.md plan format {version:?}; this harness reads v{FORMAT}"
+                ))
+            })?;
+        if number != FORMAT {
+            bail!(
+                "PLAN.md uses plan format v{number}; this harness reads v{FORMAT}. \
+                 Keep the file and use a matching harness; nothing was overwritten."
+            );
+        }
+        return Ok(checksum);
+    }
+    Ok(tag)
+}
+
 fn split(raw: &str) -> Result<&str> {
     let body = if let Some((body, meta)) = raw.split_once(FOOTER) {
-        let (checksum, progress) = meta
+        let (tag, progress) = meta
             .split_once(" -->\n")
             .ok_or_else(|| HarnessError::new("malformed plan progress"))?;
+        let checksum = footer_checksum(tag)?;
         if util::digest(progress, 64) != checksum {
             bail!("plan progress edited externally; preserve it and restore the generated section");
         }
@@ -102,7 +130,7 @@ fn progress(task: &Task) -> String {
 pub(crate) fn render(task: &Task, body: &str) -> String {
     let section = progress(task);
     format!(
-        "{body}{FOOTER}{} -->\n{section}",
+        "{body}{FOOTER}v{FORMAT} {} -->\n{section}",
         util::digest(&section, 64)
     )
 }
@@ -196,6 +224,8 @@ fn requirements(task: &Task) -> String {
 struct View {
     task: Task,
     body: Option<String>,
+    raw: Option<String>,
+    detail: Option<String>,
     rev: String,
     requirements: String,
     fingerprint: String,
@@ -205,10 +235,33 @@ struct View {
 impl View {
     fn read(task: Task) -> Result<Self> {
         let plan = index(&task);
-        let body = read_body(&directory(&task)?)?;
+        if let Some(format) = plan.get("format") {
+            if format.as_u64() != Some(FORMAT) {
+                bail!("plan index uses format {format}; this harness reads format {FORMAT}");
+            }
+        }
+        let dir = directory(&task)?;
+        let raw = file_text(&dir.join(FILE))?;
+        // A newer PLAN.md format is refused with its own message. A torn or
+        // malformed write is kept as a conflict so the observed bytes can be
+        // compared and reconciled with `--recover`.
+        let (body, detail) = match raw.as_deref() {
+            None => (None, None),
+            Some(text) => match split(text) {
+                Ok(body) => (Some(body.to_owned()), None),
+                // Only a torn progress footer is a recoverable conflict; an
+                // edited checksum, body or unknown format stays a hard error.
+                Err(error) if error.message == "malformed plan progress" => {
+                    (None, Some(error.message))
+                }
+                Err(error) => return Err(error),
+            },
+        };
         let rev = body
             .as_deref()
-            .map_or_else(|| "new".to_owned(), |b| util::digest(b, 64));
+            .map(|b| util::digest(b, 64))
+            .or_else(|| raw.as_deref().map(|r| util::digest(r, 64)))
+            .unwrap_or_else(|| "new".to_owned());
         let requirements = requirements(&task);
         let fingerprint = util::digest(&requirements, 64);
         let state = if !registered(&task) && body.is_none() {
@@ -217,7 +270,8 @@ impl View {
             "conflict"
         } else if plan["requirements"] != fingerprint {
             "stale"
-        } else if plan["review"]["verdict"] == "revise" {
+        } else if plan["review"]["verdict"] == "revise" && plan["review"]["format"] == json!(FORMAT)
+        {
             "revise"
         } else if !plan["review"].is_null() {
             if review::valid(
@@ -239,21 +293,26 @@ impl View {
         Ok(Self {
             task,
             body,
+            raw,
+            detail,
             rev,
             requirements,
             fingerprint,
             state,
         })
     }
-    fn message(&self) -> &'static str {
+    fn message(&self) -> String {
         match self.state {
-            "absent"=>"No formal plan registered.",
-            "reviewed"=>"Review matches. Check acceptance evidence before closing.",
-            "conflict"=>"File and task disagree. Compare .PLAN.previous and resubmit with --recover and the observed --base.",
-            "stale"=>"Requirements changed. Update decisions, diagrams and checks, then save and review again.",
-            "invalid"=>"Review evidence unavailable or changed. Re-establish authorship and review.",
-            "revise"=>"Resolve the review findings and save a new draft.",
-            _=>"Draft only. Run independent review before implementation.",
+            "absent"=>"No formal plan registered.".into(),
+            "reviewed"=>"Review matches. Check acceptance evidence before closing.".into(),
+            "conflict"=>match &self.detail {
+                Some(detail) => format!("{detail}. The observed bytes are preserved; compare .PLAN.previous and resubmit with --recover and the observed --base."),
+                None => "File and task disagree. Compare .PLAN.previous and resubmit with --recover and the observed --base.".into(),
+            },
+            "stale"=>"Requirements changed. Update decisions, diagrams and checks, then save and review again.".into(),
+            "invalid"=>"Review evidence unavailable or changed. Re-establish authorship and review.".into(),
+            "revise"=>"Resolve the review findings and save a new draft.".into(),
+            _=>"Draft only. Run independent review before implementation.".into(),
         }
     }
     fn report(&self, json_output: bool, include_body: bool) -> Result<()> {
@@ -269,6 +328,9 @@ impl View {
         let mut out = json!({"task_id":self.task.id,"state":self.state,"path":path,"rev":self.rev,
             "requirements":self.fingerprint,"reason":plan["reason"],"next":self.message(),
             "open":next,"review":plan["review"],"author_evidence":plan["author_evidence"]});
+        if let Some(detail) = &self.detail {
+            out["detail"] = json!(detail);
+        }
         if include_body {
             out["cases"] = json!(self.task.rest.get("plan_cases"));
             out["markdown"] = json!(self.body);
@@ -321,7 +383,10 @@ pub(crate) fn refresh_progress(task: &Task) -> Result<()> {
     let Some(raw) = file_text(&path)? else {
         return Ok(());
     };
-    let body = split(&raw)?;
+    // A torn or unrecognized file is left untouched so repair stays possible.
+    let Ok(body) = split(&raw) else {
+        return Ok(());
+    };
     if index(&current)["rev"] != util::digest(body, 64) {
         return Ok(());
     }
@@ -371,7 +436,11 @@ fn reopen(task: &mut Task) {
 fn conflict(view: &View, body: &str) -> Result<i32> {
     let path = directory(&view.task)?.join(format!(".PLAN.conflict-{}", util::digest(body, 64)));
     util::atomic_write(&path, body, MODE)?;
-    let current = view.body.as_deref().unwrap_or_default();
+    let current = view
+        .body
+        .as_deref()
+        .or(view.raw.as_deref())
+        .unwrap_or_default();
     let line = current
         .split('\n')
         .zip(body.split('\n'))
@@ -436,7 +505,7 @@ fn save_checked(task: Task, args: &Args, body: &str, before_replace: impl FnOnce
         say(&json!({"state":view.state,"rev":rev}).to_string());
         return Ok(0);
     }
-    if let Some(original) = &view.body {
+    if let Some(original) = view.body.as_deref().or(view.raw.as_deref()) {
         util::atomic_write(&dir.join(SNAPSHOT), original, MODE)?;
     }
     if changed && registered(&task) {
@@ -445,12 +514,13 @@ fn save_checked(task: Task, args: &Args, body: &str, before_replace: impl FnOnce
     let session = std::env::var("HARNESS_SESSION").unwrap_or_default();
     task.rest.insert(
         INDEX.into(),
-        json!({"task_id":task.id,"rev":rev,"requirements":fingerprint,"generation":generation,
-            "author_evidence":args.opt("author_evidence"),"session":session,"reason":reason}),
+        json!({"format":FORMAT,"task_id":task.id,"rev":rev,"requirements":fingerprint,
+            "generation":generation,"author_evidence":args.opt("author_evidence"),
+            "session":session,"reason":reason}),
     );
     tasks::note(&mut task, &format!("plan.save {rev}"));
     let path = dir.join(FILE);
-    if read_body(&dir)? != view.body {
+    if file_text(&path)? != view.raw {
         bail!("plan changed outside the writer; reload it");
     }
     before_replace();
@@ -753,6 +823,156 @@ mod tests {
         task.goal = "Changed decision".into();
         tasks::save(&mut task).unwrap();
         assert_eq!(View::read(task).unwrap().state, "stale");
+    }
+
+    /// A task record saved before the plan fields existed (0.2.17) still loads,
+    /// reports no plan, and accepts its first plan through the current writer.
+    #[test]
+    fn a_task_record_from_before_plans_existed_loads_and_registers_once_saved() {
+        let (_home, task) = setup();
+        let dir = tasks::task_dir(&task.id);
+        let path = dir.join(tasks::TASK_FILE);
+        let mut old = util::read_json(&path).unwrap().unwrap();
+        // What 0.2.17 wrote: no `plan` index, no `plan_cases`, no `plan` keys at all.
+        old.as_object_mut()
+            .unwrap()
+            .retain(|key, _| !key.starts_with("plan") && key != "loaded");
+        util::write_json(&path, &old, util::DEFAULT_MODE).unwrap();
+        let loaded = tasks::load(&task.id).unwrap();
+        assert!(!registered(&loaded));
+        assert_eq!(View::read(loaded.clone()).unwrap().state, "absent");
+        assert!(problem(&loaded).is_none());
+        assert_eq!(cases(&loaded).unwrap(), vec![]);
+        // An existing task works untouched; only an explicit save opts it in.
+        let mut task = loaded;
+        tasks::save(&mut task).unwrap();
+        assert!(!registered(&task));
+        assert_eq!(
+            save(
+                task.clone(),
+                &edit("new"),
+                "# First plan\nOne wait per item.\n"
+            )
+            .unwrap(),
+            0
+        );
+        let after = View::read(tasks::load(&task.id).unwrap()).unwrap();
+        assert_eq!(after.state, "draft");
+        assert_eq!(index(&after.task)["format"], json!(FORMAT));
+        assert!(fs::read_to_string(dir.join(FILE))
+            .unwrap()
+            .contains("<!-- harness:progress v1 "));
+    }
+
+    /// A plan written by 0.2.18–0.2.20 has an untagged footer and an index with
+    /// no format field. It reads as v0, is migrated on the next write, and its
+    /// saved review receipt is never silently reused.
+    #[test]
+    fn a_legacy_plan_reads_but_its_review_does_not_survive_the_format_upgrade() {
+        let (_home, task) = setup();
+        let dir = directory(&task).unwrap();
+        let path = dir.join(FILE);
+        let body = "# Legacy plan\nOnly one item may use the task wait.\n";
+        let rev = util::digest(body, 64);
+        let section = progress(&task);
+        let raw = format!(
+            "{body}{FOOTER}{} -->\n{section}",
+            util::digest(&section, 64)
+        );
+        assert!(!raw.contains("v1 "));
+        util::atomic_write(&path, &raw, MODE).unwrap();
+        let mut stored = tasks::load(&task.id).unwrap();
+        let mut plan = json!({
+            "task_id": task.id, "rev": rev, "requirements": util::digest(&requirements(&stored), 64),
+            "generation": 1, "author_evidence": "", "session": "", "reason": "legacy",
+            "review": {"verdict": "pass", "checked": [{"scenario": "one item", "basis": "single wait"}], "findings": []}
+        });
+        stored.rest.insert(INDEX.into(), plan.clone());
+        tasks::save(&mut stored).unwrap();
+        // The untagged footer is read as the same v0 layout, and the body survives.
+        assert_eq!(read_body(&dir).unwrap().as_deref(), Some(body));
+        let view = View::read(tasks::load(&task.id).unwrap()).unwrap();
+        assert_eq!(view.rev, rev);
+        // A receipt saved before format existed is not accepted as current evidence.
+        assert_eq!(view.state, "invalid");
+        // An old `revise` without a format is not treated as a current revise either.
+        plan["review"] = json!({"verdict": "revise", "findings": [{"location": "x"}]});
+        stored.rest.insert(INDEX.into(), plan);
+        util::write_json(
+            &tasks::task_dir(&task.id).join(tasks::TASK_FILE),
+            &serde_json::to_value(&stored).unwrap(),
+            util::DEFAULT_MODE,
+        )
+        .unwrap();
+        assert_eq!(
+            View::read(tasks::load(&task.id).unwrap()).unwrap().state,
+            "invalid"
+        );
+        // Saving the same body upgrades the footer to v1 without changing the revision.
+        let mut args = edit(&rev);
+        args.set("author_evidence", json!("E-20261230-000001"));
+        assert_eq!(save(task.clone(), &args, body).unwrap(), 0);
+        let upgraded = fs::read_to_string(&path).unwrap();
+        assert!(upgraded.contains("<!-- harness:progress v1 "));
+        assert_eq!(read_body(&dir).unwrap().as_deref(), Some(body));
+        assert_eq!(index(&tasks::load(&task.id).unwrap())["rev"], rev);
+        // The previous body is kept beside the new one for comparison.
+        assert_eq!(fs::read_to_string(dir.join(SNAPSHOT)).unwrap(), body);
+    }
+
+    /// A footer or index written by a newer (or explicitly different) format is
+    /// refused by name instead of being misread or overwritten.
+    #[test]
+    fn an_unknown_plan_format_is_refused_and_the_file_kept() {
+        let (_home, task) = setup();
+        save(task.clone(), &edit("new"), "# Plan\nBody.\n").unwrap();
+        let dir = directory(&task).unwrap();
+        let path = dir.join(FILE);
+        let original = fs::read_to_string(&path).unwrap();
+        for (from, to) in [
+            ("harness:progress v1 ", "harness:progress v2 "),
+            ("harness:progress v1 ", "harness:progress v0 "),
+            ("harness:progress v1 ", "harness:progress draft "),
+        ] {
+            let tampered = original.replacen(from, to, 1);
+            util::atomic_write(&path, &tampered, MODE).unwrap();
+            let error = View::read(tasks::load(&task.id).unwrap())
+                .err()
+                .expect("format refusal");
+            assert!(error.message.contains("format"), "{to}: {}", error.message);
+            assert!(error.message.contains("v1"), "{to}: {}", error.message);
+            // A save or show refuses before touching the bytes.
+            let err = save(
+                task.clone(),
+                &edit(&util::digest("# Plan\nBody.\n", 64)),
+                "# Other\n",
+            )
+            .unwrap_err();
+            assert!(err.message.contains("format"), "{err}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), tampered);
+            // Display does not leak the body as if it were current.
+            assert!(problem(&tasks::load(&task.id).unwrap())
+                .unwrap()
+                .contains("format"));
+        }
+        util::atomic_write(&path, &original, MODE).unwrap();
+        // An index format this binary does not read is refused too.
+        let mut stored = tasks::load(&task.id).unwrap();
+        stored.rest.get_mut(INDEX).unwrap()["format"] = json!(2);
+        tasks::save(&mut stored).unwrap();
+        let error = View::read(tasks::load(&task.id).unwrap())
+            .err()
+            .expect("index format refusal");
+        assert!(error.message.contains("format 2"), "{}", error.message);
+        assert!(save(
+            task.clone(),
+            &edit(&util::digest("# Plan\nBody.\n", 64)),
+            "# Other\n"
+        )
+        .unwrap_err()
+        .message
+        .contains("format 2"));
+        assert_eq!(read_body(&dir).unwrap().as_deref(), Some("# Plan\nBody.\n"));
     }
 
     #[test]

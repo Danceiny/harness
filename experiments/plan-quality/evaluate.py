@@ -146,7 +146,10 @@ def check_trace(plan, row, file):
             fields.append("review")
     for key in fields:
         require(nonempty(trace[key]), f"missing trace {key}")
-    return sha256(raw).hexdigest()
+    # Provenance is declared, not authenticated (a string cannot prove a live
+    # run). Only traces that declare `live` count as evidence; a fixture, a
+    # synthetic trace or a missing declaration never produces a pass.
+    return sha256(raw).hexdigest(), trace.get("provenance") == "live"
 
 
 def score(plan, rows, directory):
@@ -166,21 +169,24 @@ def score(plan, rows, directory):
                     and attempts[-1]["status"] != "ok", "unregistered retry")
         path = Path(row["evidence"])
         require(path.name == str(path) and not path.is_absolute(), "invalid evidence path")
-        artifacts[str(path)] = check_trace(plan, row, directory / path)
-        row = dict(row, values=sample(plan, tasks[task], row, seen[task]))
+        digest, live = check_trace(plan, row, directory / path)
+        artifacts[str(path)] = digest
+        row = dict(row, values=sample(plan, tasks[task], row, seen[task]), live=live)
         attempts.append(row)
 
     result = {"pin": frozen["pin"], "phase": plan["phase"], "traces": artifacts, "arms": {}}
     per_task, vetoes = {}, set()
     for arm in ARMS:
         values = defaultdict(list)
-        times, costs, missing = [], [], []
+        times, costs, missing, nonlive = [], [], [], []
         for key, attempts in slots.items():
             task, repeat, name = key
             if arm != name:
                 continue
             if not attempts or (arm == "grok" and attempts[-1]["status"] != "ok"):
                 missing.append([task, repeat])
+            if attempts and not attempts[-1]["live"]:
+                nonlive.append([task, repeat])
             costs.extend(a["values"][2] for a in attempts)
             if attempts:
                 metrics, correct, _, veto = attempts[-1]["values"]
@@ -188,7 +194,8 @@ def score(plan, rows, directory):
                 times.extend(correct)
                 if veto:
                     vetoes.add(arm)
-        summary = {"missing": missing, "veto": arm in vetoes, "attempts": len(costs),
+        summary = {"missing": missing, "nonlive": nonlive, "veto": arm in vetoes,
+                   "attempts": len(costs),
                    "overhead": dict(zip(COSTS, map(sum, zip(*costs))))}
         if not missing:
             per_task[arm] = {t: average(v) for t, v in values.items()}
@@ -198,27 +205,50 @@ def score(plan, rows, directory):
 
     for host in HOSTS:
         arm = host + ".full"
-        out = result[host] = {"verdict": "insufficient"}
+        out = result[host] = {"verdict": "insufficient", "reasons": []}
         if plan["phase"] == "calibration":
             out["verdict"] = "calibration"
-        elif arm in vetoes:
+            continue
+        # Missing rows, a missing reference or fixture/unprovenanced traces are
+        # insufficient evidence for this host and never a pass.
+        reference = result["arms"]["grok"]
+        candidate = result["arms"][arm]
+        if "grok" not in per_task or reference["nonlive"]:
+            out["reasons"].append("missing valid live Grok Build reference")
+        if arm not in per_task or candidate["nonlive"]:
+            out["reasons"].append("missing live candidate observations")
+        if out["reasons"]:
+            continue
+        if arm in vetoes:
             out["verdict"] = "fail"
-        elif arm in per_task and "grok" in per_task and len(tasks) >= plan["minimum_tasks"]:
+            out["reasons"].append("critical candidate error")
+        elif len(tasks) >= plan["minimum_tasks"]:
             pairs = defaultdict(list)
             for task, case in tasks.items():
                 delta = [a - b for a, b in zip(per_task[arm][task], per_task["grok"][task])]
                 delta[-1] *= -1  # Shorter is better.
                 pairs[case["stratum"]].append(delta)
             if min(map(len, pairs.values())) < 2:
+                out["reasons"].append("fewer than two tasks per stratum")
                 continue
             change = out["change"] = compare(pairs, plan["seed"])
             limits = [m["ci95"] for m in change.values()]
             if any(upper < 0 for lower, upper in limits):
                 out["verdict"] = "fail"
+                out["reasons"].append("negative upper bound")
             elif all(lower >= 0 for lower, upper in limits):
                 tie = all(not any(d) for group in pairs.values() for d in group)
                 out["verdict"] = "fixed_set_tie" if tie else "pass"
-    result["expand"] = all(result[h]["verdict"] == "pass" for h in HOSTS)
+                if tie:
+                    out["reasons"].append("exact tie on this fixed set")
+            else:
+                out["reasons"].append("interval crosses zero")
+        else:
+            out["reasons"].append("fewer tasks than minimum_tasks")
+    result["live"] = plan["phase"] == "heldout" and all(
+        not summary["missing"] and not summary["nonlive"] for summary in result["arms"].values()
+    )
+    result["expand"] = result["live"] and all(result[h]["verdict"] == "pass" for h in HOSTS)
     return result
 
 

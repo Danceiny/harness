@@ -1,0 +1,5 @@
+*.sqlite*
+.dev.vars*
+.env*
+.wrangler/
+wrangler.local.toml

@@ -45,13 +45,13 @@ pub fn board_view(overview: bool) -> Result<Value> {
     let moment = util::now();
     let config = config::load_engineer()?;
     let engineer = config.engineer;
-    let everything = tasks::all_tasks()?;
+    let everything = crate::priority::inventory(moment)?;
 
     let mut open: Vec<&Task> = everything
         .iter()
         .filter(|task| tasks::OPEN_STATES.contains(&task.state.as_str()))
         .collect();
-    if overview {
+    if overview && crate::priority::legacy_mode() {
         let ladder = config::default_priority_ladder();
         open.sort_by_cached_key(|task| tasks::sort_key_in(task, Some(moment), &ladder));
     } else {
@@ -278,6 +278,8 @@ fn task_entry(task: &Task, all: &[Task], moment: Moment, overview: bool) -> Valu
         "goal": task.goal,
         "state": task.state,
         "priority": tasks::priority(task, Some(moment)),
+        "priority_decision": crate::priority::evaluate(task, moment),
+        "critical_at": task.critical_at,
         "severity": task.severity,
         "harm": task.harm,
         "why": tasks::why_text(task, Some(moment)),

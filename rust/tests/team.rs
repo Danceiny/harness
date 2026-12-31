@@ -1016,6 +1016,20 @@ fn the_owner_sets_the_exchange_and_members_join_it() {
             && ada.run(&["exchange", "list"]).contains(&between)
     });
     assert!(bob.run(&["exchange", "list"]).contains("@bob"));
+    // Bob records his own membership before publishing it. Sharing resolves
+    // recipients from Ada's checkout, which can still predate that first push.
+    until_seen(
+        "ada sees bob in the exchange",
+        || {
+            ada.run(&["exchange", "sync"]);
+            ada.run(&["exchange", "list"])
+        },
+        |listed| {
+            listed
+                .lines()
+                .any(|line| line.trim_start().starts_with("@bob:"))
+        },
+    );
     let invite = invitation(&ada.does(&["team", "invite", "cy"]));
     let mut cy = world.machine("cy");
     cy.does(&["team", "join", &invite, "--foreground"]);

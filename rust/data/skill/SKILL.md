@@ -15,7 +15,7 @@ Use `harness playbook planning` for complex choices or handoffs. Open `harness p
 
 | Moment | Do | Command |
 |---|---|---|
-| Work arrives | Make it a task: why, and what done means | `harness task new "<title>" --goal "<why>" --due 4h --dod "<acceptance>" --check "<text> :: <command>"` |
+| Work arrives | Default P2. Record impact and acceptance | `harness task new "<title>" --goal "<why>" --dod "<acceptance>" --check "<text> :: <command>"` |
 | Before starting | Read the handoff; load the method that fits | `harness handoff` · `harness playbook <name>` |
 | Someone else decides | Ask, say what you do meanwhile, go on | `harness ask add "<question>" --who <decider> --default "<choice>"` |
 | Users are harmed now | Stop it first, find the cause later | `harness incident "<what>" --fact "<proof>"` |

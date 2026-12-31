@@ -1571,7 +1571,7 @@ mod tests {
         let world = World::new();
         let block = split_block(&fs::read_to_string(world.path()).unwrap()).1;
         assert!(block.contains(&format!("| Task | {} (`{}`) |", world.task.title, world.task.id)));
-        assert!(block.contains("| State | active · P1 |"));
+        assert!(block.contains("| State | active · P2 |"));
         assert!(block.contains("**Goal** — Payments survive a flaky gateway"));
         assert!(block.contains("**Definition of Done**"));
         // A task with no severity carries no Severity row at all.

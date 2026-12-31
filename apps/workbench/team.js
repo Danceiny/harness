@@ -351,6 +351,8 @@ export function teamDesk({el,button,tr,invoke,board,draw,say,wrong,refresh,openT
         team.pending.map(p=>note('@',p.name,' · ',tr('等待加入，邀请到期','Invited until'),' ',date(p.expires)))),
       card(title(tr('共享范围','Sharing')),
         note(tr('仅发布进展摘要。停止后不再发送新摘要，其他人已收到的内容可能仍在本机。','Share progress summaries. Stopping prevents new updates. Earlier copies may remain on other devices.')),
+        team.publish && team.sharing?.pending>0 && note(tr('等待自动重试','Pending automatic retry'),' · ',String(team.sharing.pending),' / ',String(team.sharing.total)),
+        (team.progress.sources||[]).filter(s=>s.compact).map(s=>note('@',s.engineer.id,' · ',tr('摘要已精简，省略任务','Shortened summary, omitted tasks'),' ',String(s.compact.tasks),' · ',tr('省略待决事项','Omitted decisions'),' ',String(s.compact.decisions))),
         act('publish',team.publish?tr('停止共享','Stop sharing'):tr('共享进展摘要','Share progress'),team.team,[],{enabled:!team.publish})),
       w && card(title(tr('Agent 自动唤醒','Agent wake-up')),
         note(w.enabled?tr('核实答复到达后，可在授权范围内继续。','Continue within permissions on a verified reply.'):tr('当前关闭。启用后，仅新收到的核实答复可触发检查。','Off. Only new replies can trigger checks once enabled.')),

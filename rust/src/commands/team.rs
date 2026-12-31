@@ -459,6 +459,14 @@ fn cmd_team_publish(args: &Args) -> Result<i32> {
     let on = switch(args)?;
     features::publish(&paths::home(), on)?;
     nudge();
+    let sharing = features::sharing::status(&paths::home())?;
+    if on && sharing["pending"] != 0 {
+        say(&format!(
+            "Progress sharing: {} of {} members pending automatic retry.",
+            sharing["pending"], sharing["total"]
+        ));
+        return Ok(EXIT_OK);
+    }
     say(if on {
         "Your progress summary goes to the team."
     } else {

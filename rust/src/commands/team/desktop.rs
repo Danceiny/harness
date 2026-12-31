@@ -187,6 +187,7 @@ fn snapshot(home: &Path) -> Result<Value> {
     out["waiting"] = json!(waiting);
     out["owner"] = json!(state.is_owner());
     out["publish"] = json!(state.settings.publish);
+    out["sharing"] = features::sharing::status(home)?;
     out["team"] = json!(state.team);
     out["name"] = json!(state.name);
     out["server"] = json!(server);
@@ -248,6 +249,7 @@ fn snapshot(home: &Path) -> Result<Value> {
                     .map(|p| {
                         let mut s = source(p);
                         s["engineer"] = by(p);
+                        s["compact"] = p["compact"].clone();
                         s
                     })
                     .collect(),

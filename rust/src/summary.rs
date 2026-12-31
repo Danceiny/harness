@@ -437,6 +437,7 @@ pub fn redact(text: &str) -> String {
 
 /// One summary read back from a file, before merging.
 struct Source {
+    compact: Value,
     file: String,
     engineer_id: String,
     engineer_name: String,
@@ -498,6 +499,7 @@ fn parse_file(path: &Path) -> Result<Source> {
         .cloned()
         .unwrap_or_default();
     Ok(Source {
+        compact: value["compact"].clone(),
         file: name,
         engineer_id: field("id"),
         engineer_name: field("name"),
@@ -601,6 +603,9 @@ pub fn merge(files: &[String], moment: Option<Moment>, stale_after: TimeDelta) -
             "latest": latest,
             "superseded": superseded_by_fresh,
         }));
+        if !source.compact.is_null() {
+            source_rows.last_mut().unwrap()["compact"] = source.compact.clone();
+        }
         if superseded_by_fresh {
             continue;
         }
@@ -890,6 +895,19 @@ pub fn render_merge(value: &Value, moment: Moment) -> String {
                 "latest"
             }
         ));
+        if let Some(info) = source.get("compact") {
+            lines.push(format!(
+                "    Shortened summary: {} tasks and {} decisions omitted.",
+                info["tasks"], info["decisions"]
+            ));
+        }
+    }
+    if items.is_empty()
+        && unattached.is_empty()
+        && sources.iter().any(|s| s.get("compact").is_some())
+    {
+        lines.push("No items included in these summaries.".to_string());
+        return lines.join("\n");
     }
     if items.is_empty() && unattached.is_empty() {
         lines.push("Nothing open and nothing waiting on a decision.".to_string());

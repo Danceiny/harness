@@ -288,6 +288,14 @@ fn confirm(a: &Value, interactive: bool) -> Result<()> {
     Ok(())
 }
 
+fn candidates(pool: &BTreeMap<String, Task>) -> Value {
+    Value::Array(
+        pool.values()
+            .map(|t| json!({"id":t.id,"title":t.title,"goal":t.goal,"summary":t.summary}))
+            .collect(),
+    )
+}
+
 /// Return true when this invocation only requested task review.
 pub fn review(args: &Args) -> Result<bool> {
     let runtime = args.opt("runtime");
@@ -335,11 +343,7 @@ pub fn review(args: &Args) -> Result<bool> {
     if !interactive {
         say("Task archive preview only. Confirm in a human terminal with harness gc --tasks.")
     }
-    let candidates = Value::Array(
-        pool.values()
-            .map(|t| json!({"id":t.id,"title":t.title,"goal":t.goal,"summary":t.summary}))
-            .collect(),
-    );
+    let candidates = candidates(&pool);
     let model = if runtime.is_empty() {
         if interactive {
             None
@@ -466,5 +470,57 @@ mod tests {
         assert_eq!(g.len(), 2);
         assert_eq!(g[0].0, ["T-a", "T-b", "T-c"]);
         assert_eq!(g[0].1, ["same outcome"]);
+    }
+    // A paid provider is never contacted by the normal test suite. The live
+    // smoke test uses only these synthetic records, never a real task home.
+    #[test]
+    #[ignore = "explicit live run only: uses the selected CLI's account and quota"]
+    fn live_runtime_to_archive() {
+        let tool = std::env::var("GC_LIVE_RUNTIME").expect("choose claude or codex");
+        assert!(matches!(tool.as_str(), "claude" | "codex"));
+        let _home = Home::new("gc-live-");
+        for (id, title) in [
+            (
+                "T-101",
+                "Fix duplicate receipts when invoice payment retries",
+            ),
+            (
+                "T-102",
+                "Prevent duplicate receipts on invoice payment retry",
+            ),
+            ("T-103", "Translate weather dashboard to Spanish"),
+        ] {
+            let mut raw = fixture(id, "queued").loaded.unwrap();
+            raw["title"] = json!(title);
+            raw["goal"] = json!(title);
+            util::write_json(&record(id), &raw, util::DEFAULT_MODE).unwrap();
+        }
+        let pool = tasks::all_tasks()
+            .unwrap()
+            .into_iter()
+            .filter(|t| missing(t).is_some())
+            .map(|t| (t.id.clone(), t))
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(pool.len(), 3);
+        let (mode, ids, summaries) = gc_runtime::suggest(Some(&tool), &candidates(&pool));
+        assert_eq!(
+            mode, tool,
+            "rule fallback cannot establish live integration"
+        );
+        let proposed = groups(&pool, ids, summaries);
+        assert_eq!(proposed.len(), 2);
+        assert_eq!(proposed[0].0, ["T-101", "T-102"]);
+        assert!(!proposed[0].1.is_empty());
+        let a = plan(&[&pool["T-101"], &pool["T-102"]], &proposed[0].1).unwrap();
+        confirm(&a, false).unwrap();
+        assert_eq!(tasks::all_tasks().unwrap().len(), 3);
+        apply(&a).unwrap();
+        for id in ["T-101", "T-102"] {
+            assert_eq!(lookup(id).unwrap(), a);
+            assert_eq!(tasks::resolve(id).unwrap().state, "queued");
+        }
+        let board = crate::snapshot::board_view(true).unwrap();
+        assert_eq!(board["open"].as_array().unwrap().len(), 1);
+        assert_eq!(tasks::all_tasks().unwrap()[0].id, "T-103");
     }
 }

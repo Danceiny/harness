@@ -89,7 +89,11 @@ fn choose(request: &str) -> Option<(&'static str, Command)> {
                 "--strict-mcp-config",
                 "--disable-slash-commands",
                 "--no-session-persistence",
-                "--restricted",
+                // Keep CLI-managed login and provider selection. Do not load
+                // project settings, plugins, hooks or tools from the checkout.
+                "--safe-mode",
+                "--setting-sources",
+                "user",
                 "--output-format",
                 "text",
             ]);
@@ -312,9 +316,18 @@ mod tests {
         assert!(actual.contains("retry again") && !actual.contains("private payload"));
         home.set_more(PROPOSAL, GOOD);
         assert_eq!(suggest(Some("claude"), &data()).0, "claude");
-        assert!(fs::read_to_string(capture)
-            .unwrap()
-            .contains("--strict-mcp-config"));
+        let actual = fs::read_to_string(capture).unwrap();
+        let argv = actual.lines().next().unwrap();
+        for flag in [
+            "--safe-mode",
+            "--setting-sources user",
+            "--strict-mcp-config",
+            "--tools  ",
+            "--no-session-persistence",
+        ] {
+            assert!(argv.contains(flag), "{argv}");
+        }
+        assert!(!argv.contains("--restricted"));
     }
 
     #[test]

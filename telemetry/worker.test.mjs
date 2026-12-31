@@ -200,3 +200,24 @@ test('dashboard keeps command and local lookup P95 separate', async t => {
     assert.match(html,/&gt;10 s/);
     assert.doesNotMatch(html,/\/v1\/aggregates|Bearer/);
 });
+
+test('private trial requires an active 30-day window and a separate write key', async t => {
+    const DB = open(':memory:');
+    t.after(() => DB.close());
+    const key = '1'.repeat(64);
+    const current = Math.floor(Date.now() / 1000);
+    const env = { DB, ADMIN_TOKEN: token, INGEST_KEY: key, COLLECT: 'on',
+        PUBLIC_MONTHS: 'on', TRIAL: 'on', TRIAL_START: current };
+    const post = auth => worker.fetch(new Request('https://example.invalid' + path, {
+        method:'POST', body:JSON.stringify(sample),
+        headers:{'Content-Type':'application/json', Authorization:'Bearer ' + auth}
+    }),env);
+    assert.equal((await post(token)).status,403);
+    assert.equal((await post(key)).status,200);
+    for (const v of [0,current+3600,current-30*86400,'bad']) {
+        env.TRIAL_START=v;
+        assert.equal((await post(key)).status,403);
+    }
+    for (const route of ['/','/admin/drafts','/admin/approve'])
+        assert.equal((await worker.fetch(new Request('https://example.invalid'+route),env)).status,404);
+});

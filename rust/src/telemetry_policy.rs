@@ -11,6 +11,10 @@ use std::{
 };
 
 pub(crate) struct Policy {
+    pub expires_at: Option<u64>,
+    pub initial_rate: u64,
+    pub aggregate_only: bool,
+    pub ingest_key: Option<String>,
     pub deny: bool,
     pub endpoint: Option<String>,
     pub mandatory: bool,
@@ -22,6 +26,10 @@ impl Policy {
     fn blocked() -> Self {
         Self {
             deny: true,
+            expires_at: None,
+            initial_rate: 1000,
+            aggregate_only: false,
+            ingest_key: None,
             endpoint: None,
             mandatory: false,
             scope: "denied".into(),
@@ -31,6 +39,10 @@ impl Policy {
     fn personal() -> Self {
         Self {
             deny: false,
+            expires_at: None,
+            initial_rate: 1000,
+            aggregate_only: false,
+            ingest_key: None,
             endpoint: None,
             mandatory: false,
             scope: "personal".into(),
@@ -50,6 +62,10 @@ struct Config {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Rule {
+    initial_rate: Option<u64>,
+    #[serde(default)]
+    aggregate_only: bool,
+    ingest_key: Option<String>,
     root: Option<PathBuf>,
     mode: Mode,
     endpoint: Option<String>,
@@ -94,6 +110,14 @@ fn valid_endpoint(url: &str) -> bool {
 
 impl Rule {
     fn valid(&self) -> bool {
+        if self.initial_rate.is_some_and(|n| !(1..=10000).contains(&n))
+            || self
+                .ingest_key
+                .as_ref()
+                .is_some_and(|k| k.len() != 64 || !k.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return false;
+        }
         match (&self.mode, self.endpoint.as_deref()) {
             (Mode::Deny, None) => true,
             (Mode::Voluntary | Mode::Mandatory, Some(url)) => valid_endpoint(url),
@@ -150,6 +174,10 @@ fn select(bytes: &[u8], cwd: &Path, now: u64) -> Option<Policy> {
     Some(Policy {
         deny: false,
         mandatory: rule.mode == Mode::Mandatory,
+        expires_at: Some(config.expires_at),
+        initial_rate: rule.initial_rate.unwrap_or(1000),
+        aggregate_only: rule.aggregate_only,
+        ingest_key: rule.ingest_key.clone(),
         endpoint: Some(endpoint),
         scope: format!("{:x}", hash.finalize()),
     })
@@ -238,6 +266,18 @@ mod tests {
         select(config.to_string().as_bytes(), Path::new(cwd), 1000).unwrap_or_else(Policy::blocked)
     }
 
+    #[test]
+    fn managed_trial_is_scoped() {
+        let mut c = rules();
+        c["device"]["initial_rate"] = json!(10000);
+        c["device"]["aggregate_only"] = json!(true);
+        c["device"]["ingest_key"] = json!("f".repeat(64));
+        let p = apply(&c, "/other");
+        assert!(p.aggregate_only && p.initial_rate == 10000 && p.expires_at == Some(2000));
+        assert!(apply(&c, "/repo").ingest_key.is_none());
+        c["device"]["ingest_key"] = json!("bad");
+        assert!(apply(&c, "/other").deny);
+    }
     #[test]
     fn workspace_overrides_route_but_not_device_ban() {
         let mut config = rules();

@@ -217,36 +217,53 @@ export async function maintain(db, day) {
         .run();
 }
 
+export function percentile(metrics, prefix, buckets) {
+    const counts = buckets.map(([name]) => metrics[prefix + name] || 0);
+    const total = counts.reduce((sum, value) => sum + value, 0);
+    if (!total) return '—';
+    let cumulative = 0;
+    return buckets[counts.findIndex(value => (cumulative += value) >= total * .95)][1];
+}
+const durations = [['le_100','≤100 ms'],['le_500','≤500 ms'],['le_1000','≤1 s'],['le_2000','≤2 s'],['le_3000','≤3 s'],['le_5000','≤5 s'],['le_10000','≤10 s'],['gt_10000','>10 s']];
+const lookups = [['le_10ms','≤10 ms'],['le_100ms','≤100 ms'],['le_1s','≤1 s'],['le_2s','≤2 s'],['le_3s','≤3 s'],['le_5s','≤5 s'],['gt_5s','>5 s']];
+
 const html = (title, rows) => {
     const escape = (s) =>
         String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-    const columns = Object.keys(rows[0] || {});
-    const cells = (row, tag) =>
-        '<tr>' + row.map((v) => '<' + tag + '>' + escape(v) + '</' + tag + '>').join('') + '</tr>';
+    const fields = Object.keys(rows[0] || {}).filter(k => k !== 'counters');
+    const card = row => {
+        const pct = row.sampled_success_pct;
+        const stat = (label, value) => '<div><dt>' + escape(label.replaceAll('_',' ')) +
+            '</dt><dd>' + escape(value) + '</dd></div>';
+        const heading = '<h2>' + escape(row.feature) + '</h2><time>' + escape(row.month || row.period) + '</time>';
+        const content = pct !== undefined
+            ? '<strong>' + escape(pct) + '%</strong> observed command success' +
+              '<div class="bar"><i style="width:' + Number(pct) + '%"></i></div>'
+            : '<dl>' + fields.filter(k => k !== 'feature' && k !== 'period').map(k => stat(k,row[k])).join('') +
+              '</dl><details><summary>Observed counters &amp; weighted estimates</summary><pre>' +
+              escape(JSON.stringify(JSON.parse(row.counters),null,2)) + '</pre></details>';
+        return '<article><header>' + heading + '</header>' + content + '</article>';
+    };
     return new Response(
         `<!doctype html><html lang="en"><meta charset=utf-8>
   <meta name="viewport" content="width=device-width,initial-scale=1"><title>Harness · ${title}</title>
-  <style>body{font:16px/1.5 system-ui;margin:5vw;color:#173e3b}table{width:100%;border-collapse:collapse}
-  th,td{text-align:left;border-bottom:1px solid #cfdcd8;padding:.7em;vertical-align:top}td{overflow-wrap:anywhere}
-  th{background:#edf8f2}small{letter-spacing:.12em}p{max-width:65ch}</style>
-  <small>HARNESS / TELEMETRY</small><h1>${title}</h1>
-  <p>Voluntary samples, UTC. Counts represent observations, not users. Missing or withheld data is not zero.
-  Public success percentages use observed attempts only. Sampling and reporting gaps can bias results.</p>
-  ${
-      rows.length
-          ? '<table>' +
-            cells(columns, 'th') +
-            rows
-                .map((r) =>
-                    cells(
-                        columns.map((k) => r[k]),
-                        'td',
-                    ),
-                )
-                .join('') +
-            '</table>'
-          : '<p>No reportable data yet.</p>'
-  }</html>`,
+  <style>
+  body{font:16px/1.5 system-ui;background:#f4f6f5;color:#183430;margin:5vh auto;max-width:1140px;padding:0 5vw}
+  h1{font-size:clamp(28px,4vw,46px);letter-spacing:-.04em;line-height:1.15;margin:.4em 0}
+  small,dt{letter-spacing:.08em;font-size:12px;text-transform:uppercase;color:#40655d}
+  main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));gap:18px;margin-top:32px}
+  article{background:white;border:1px solid #dae4e1;border-radius:16px;padding:24px;min-width:0}
+  header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e8edec;padding-bottom:12px;margin-bottom:18px}
+  h2{margin:0}time,summary{font-size:14px;color:#456760}summary{cursor:pointer}
+  dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:15px}
+  dd{margin:0;font-size:20px;font-weight:600;overflow-wrap:anywhere}pre{overflow:auto}
+  p{max-width:76ch;color:#49645f}strong{font-size:38px;margin-right:.3em}
+  .bar{height:10px;background:#edf3f1;border-radius:6px;overflow:hidden;margin-top:10px}
+  i{display:block;background:#168567;height:100%}</style>
+  <small>Harness / Telemetry · UTC</small><h1>${title}</h1>
+  <p>Reports count contributions, not unique people. Missing data is not zero.
+  Rates and P95 bounds describe observed samples. Sampling and gaps can bias results.</p>
+  <main>${rows.length ? rows.map(card).join('') : '<p>No reportable data yet.</p>'}</main></html>`,
         {
             headers: {
                 'content-type': 'text/html; charset=utf-8',
@@ -313,6 +330,8 @@ async function route(req, env, day, now) {
                 return {
                     ...columns,
                     success: ratio(m.success || 0, m.attempts),
+                    command_p95: percentile(m, 'latency_', durations),
+                    lookup_p95: percentile(m, 'lookup_', lookups),
                     cache_hit: ratio(hits, hits + misses),
                     reuse_7d: retention(7),
                     reuse_30d: retention(30),

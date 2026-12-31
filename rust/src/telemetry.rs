@@ -27,6 +27,7 @@ struct State {
     retention: BTreeMap<String, (i64, i64, bool, bool)>,
     pending: Vec<Value>,
     retry: i64,
+    scheduled_until: i64,
     rate: u64,
     detail_rate: u64,
     expires: i64,
@@ -49,7 +50,9 @@ fn load(file: &Path) -> util::Result<State> {
     }
 }
 fn save(file: &Path, s: &State) -> util::Result<()> {
-    util::atomic_write(file, &json!(s).to_string(), 0o600)
+    let text =
+        serde_json::to_string(s).map_err(|_| HarnessError::new("cannot encode telemetry"))?;
+    util::atomic_replace(file, &text, 0o600)
 }
 fn endpoint(p: &Policy) -> Option<&str> {
     if p.deny {
@@ -99,6 +102,9 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
         return flush(&p);
     }
     let _lock = util::locked(&file, Duration::from_secs(6))?;
+    if cmd == "telemetry invite" && file.exists() {
+        return Ok(0);
+    }
     let mut s = if cmd == "telemetry purge" {
         State::default()
     } else {
@@ -148,9 +154,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
             if !terminal() {
                 return Err(HarnessError::new("requires an interactive human terminal"));
             }
-            if cmd.ends_with("invite") && file.exists() {
-                return Ok(0);
-            }
+
             let target = endpoint(&p);
             eprintln!("Optional statistics: feature counts, timing buckets, repeat usage, coarse version, OS or host. No text, accounts or persistent IDs. Off by default. Local keeps statistics on this machine.");
             if let Some(url) = target {
@@ -160,6 +164,11 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
             }
             eprint!("Type local for local only, Enter to decline: ");
             io::stderr().flush()?;
+            // Decline durably even when a terminal closes during the first invitation.
+            if cmd.ends_with("invite") {
+                s.mode = "off".into();
+                save(&file, &s)?;
+            }
             let mut input = String::new();
             io::stdin().read_line(&mut input)?;
             match input.trim() {
@@ -235,6 +244,7 @@ impl State {
         }
         self.day = 0;
         self.retry = 0;
+        self.scheduled_until = 0;
         self.expires = 0;
     }
     fn rotate(&mut self, day: i64, send: bool) -> util::Result<()> {
@@ -393,9 +403,9 @@ pub(crate) fn capture(f: &str, metrics: &[(&str, u64)]) -> util::Result<()> {
             s.count(f, m, n, send)
         }
     }
-    let due = send && !s.pending.is_empty() && s.retry <= t;
+    let due = send && !s.pending.is_empty() && s.retry <= t && s.scheduled_until <= t;
     if due {
-        s.retry = t + 600
+        s.scheduled_until = t + 600
     }
     save(&file, &s)?;
     drop(lock);
@@ -423,16 +433,18 @@ fn flush(p: &Policy) -> util::Result<i32> {
     }
     let t = now();
     s.rotate(t / 86400, true)?;
-    if s.retry > t + 600 {
+    if s.retry > t {
         return Ok(0);
     }
     let Some(b) = s.pending.first().cloned() else {
         save(&file, &s)?;
         return Ok(0);
     };
+    // Persist rotation and the batch key before manual as well as automatic delivery.
+    save(&file, &s)?;
     let body = b["body"].to_string();
     if !crate::telemetry_wire::valid_batch(&b["body"]) || body.len() > 65536 {
-        return Err(HarnessError::new("telemetry batch too large"));
+        return Err(HarnessError::new("invalid or oversized telemetry batch"));
     }
     if resolve().scope != p.scope {
         return Ok(0);
@@ -479,6 +491,7 @@ fn flush(p: &Policy) -> util::Result<i32> {
             s.expires = t / 86400 + 7;
             s.pending.remove(0);
             s.retry = 0;
+            s.scheduled_until = 0;
             save(&file, &s)?;
             return Ok(0);
         }

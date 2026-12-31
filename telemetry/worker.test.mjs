@@ -189,3 +189,14 @@ test('reduce diagnostic rate before core rate, keep observation and estimate dis
     assert.ok(second.rate > 0 && second.rate < 5000);
     assert.equal(second.detail_rate, 0);
 });
+
+test('dashboard keeps command and local lookup P95 separate', async t => {
+    const { call } = setup(t);
+    const rows = [['lookup_le_10ms',19], ['lookup_gt_5s',1], ['latency_gt_10000',20]]
+        .map(([metric,count]) => ({...row,metric,count}));
+    assert.equal((await call(path, {...sample,rows})).status,200);
+    const html = await (await call('/admin/report',undefined,true)).text();
+    assert.match(html,/≤10 ms/);
+    assert.match(html,/&gt;10 s/);
+    assert.doesNotMatch(html,/\/v1\/aggregates|Bearer/);
+});

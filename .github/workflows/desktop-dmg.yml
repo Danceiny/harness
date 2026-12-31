@@ -13,14 +13,9 @@ permissions:
   contents: read
 jobs:
   package:
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
-    # As in release.yml, avoid the long queue for native Arm runners.
-    runs-on: macos-15-intel
+    runs-on: macos-15
     env:
-      CARGO_BUILD_TARGET: ${{ matrix.target }}
+      CARGO_BUILD_TARGET: aarch64-apple-darwin
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +39,6 @@ jobs:
         run: apps/desktop/package-macos.sh --sign-update
       - uses: actions/upload-artifact@v4
         with:
-          name: Harness-${{ matrix.target }}
+          name: Harness-aarch64-apple-darwin
           path: apps/desktop/dist/*
           if-no-files-found: error

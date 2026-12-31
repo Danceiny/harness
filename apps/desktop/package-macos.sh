@@ -56,8 +56,7 @@ verify_app() {
 }
 case "${CARGO_BUILD_TARGET:-}" in
   aarch64-apple-darwin) arch=arm64 ;;
-  x86_64-apple-darwin) arch=x86_64 ;;
-  '') arch=$(uname -m) ;;
+  '') arch=$(uname -m); [[ $arch == arm64 ]] || { echo 'Packaging requires Apple Silicon' >&2; exit 1; } ;;
   *) exit 1 ;;
 esac
 name="Harness-$arch.dmg"

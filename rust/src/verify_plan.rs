@@ -86,20 +86,21 @@ pub fn whole_reason(
     first_pass: bool,
     inputs_unknown: bool,
 ) -> String {
-    if inputs_unknown || parts.is_empty() && files.is_none() {
+    if inputs_unknown {
         return "the tree or its declared inputs could not be read for the parts".to_string();
     }
     if parts.is_empty() {
         return format!("no accepted part is left for `{command}`");
     }
-    if first_pass {
-        return "no part has passed in this checkout yet (a fresh worktree starts with no receipts)".to_string();
-    }
     let Some(files) = files else {
         return "git cannot say which files changed".to_string();
     };
     if files.is_empty() {
-        return "nothing changed and no whole pass is remembered for this tree".to_string();
+        return if first_pass {
+            "no part has passed in this checkout yet (a fresh worktree starts with no receipts)".to_string()
+        } else {
+            "nothing changed and no whole pass is remembered for this tree".to_string()
+        };
     }
     let (per, unread) = reach(parts, files);
     if !unread.is_empty() {
@@ -117,6 +118,9 @@ pub fn whole_reason(
     if parts.iter().zip(&per).all(|(_, read)| !read.is_empty()) {
         let names: Vec<&str> = parts.iter().map(|part| part.id.trim()).collect();
         return format!("the change touches every part ({})", names.join(", "));
+    }
+    if first_pass {
+        return "no part has passed in this checkout yet (a fresh worktree starts with no receipts)".to_string();
     }
     format!("no part is left to run alone for {}", listed(files))
 }
@@ -168,6 +172,30 @@ pub fn part_reason(parts: &[GatePart], files: Option<&[String]>, ran: &[String],
     } else {
         pieces.join("; ")
     }
+}
+
+/// One line for a new task's output when the project's gate runs in declared parts and one part
+/// reads documentation: which check a docs-only change needs, why the first run in a fresh checkout
+/// is still the whole gate, and that `--part` is a development check rather than what closes a task.
+pub fn docs_hint(project: &Project, gate: &str) -> Option<String> {
+    if gate.trim().is_empty() {
+        return None;
+    }
+    let parts = parts(project, gate);
+    let docs = parts.iter().find(|part| {
+        !part.live
+            && part.run.trim() != gate.trim()
+            && ["docs/a.md", "README.md", "CHANGELOG.md", "docs/README.md"]
+                .iter()
+                .all(|file| part.covers(file))
+    })?;
+    let id = docs.id.trim();
+    Some(format!(
+        "Docs-only change: run `harness verify`; it runs only part {id} (`{}`) once a gate or that part has \
+         passed for this tree, and the first run in a fresh worktree is the whole gate. `harness verify --part {id}` \
+         is a development check only and never counts toward `harness done`. Do not pre-compile test targets first.",
+        docs.run.trim()
+    ))
 }
 
 pub fn portable(

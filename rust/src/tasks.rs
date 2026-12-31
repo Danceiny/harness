@@ -5796,7 +5796,10 @@ impl<'a> Evaluation<'a> {
         // A live part always runs and is never remembered, so a gate with one has no whole receipt.
         let any_live = parts.iter().any(|part| part.live);
         self.distrust(project, &whole);
-        let known = !any_live && self.receipt(&whole).is_some();
+        // A pending contract change runs the whole gate afresh: a receipt taken under the terms
+        // in force is not a reason to keep the terms whose replacement is still unanswered.
+        let disputed = if declared { contract::dispute(project) } else { Vec::new() };
+        let known = !any_live && disputed.is_empty() && self.receipt(&whole).is_some();
         if !self.run || (known && !self.whole) {
             let mut outcome =
                 self.command(project, item_id, text, source, command, timeout_minutes, any_live, self.whole)?;
@@ -5815,7 +5818,6 @@ impl<'a> Evaluation<'a> {
         let first_pass = !parts.is_empty() && keys.iter().all(|key| self.receipt(key).is_none());
         // A contract change the human has not accepted yet runs the whole gate: no part is skipped
         // under terms nobody agreed to.
-        let disputed = contract::dispute(project);
         let whole_run = self.whole || !disputed.is_empty();
         let changed = if declared { self.changed() } else { None };
         // Never persist borrowed verdicts. Check membership again on every read.
@@ -8178,11 +8180,15 @@ fn say_selection(detail: &mut String, why: &str) {
     if why.is_empty() || detail.contains(why) {
         return;
     }
-    if !detail.is_empty() {
+    let note = format!("because {why}");
+    if let Some((first, rest)) = detail.split_once('\n') {
+        *detail = format!("{first}; {note}\n{rest}");
+    } else if detail.is_empty() {
+        detail.push_str(&note);
+    } else {
         detail.push_str("; ");
+        detail.push_str(&note);
     }
-    detail.push_str("because ");
-    detail.push_str(why);
 }
 
 /// A focused development run. Read the accepted partition of the entire tree so
@@ -8228,7 +8234,10 @@ pub(crate) fn check_part(root: &Path, task: Option<&Task>, id: &str) -> Result<I
         &project, &format!("development:{id}"), "Development check", "generic", &part.run,
         Some(minutes), part.live, false, selected,
     )?;
-    outcome.detail = format!("part {id} only (development): {}", outcome.detail);
+    outcome.detail = format!(
+        "part {id} only (development check, not a verification receipt; `harness verify` is what counts for done): {}",
+        outcome.detail
+    );
     ev.finish(root)?;
     Ok(outcome)
 }

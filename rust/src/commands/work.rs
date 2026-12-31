@@ -1020,6 +1020,12 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         "  handoff: {}",
         project.relative(&handoff::path_for(&task))
     ));
+    if let Some(hint) = tasks::gate_for(&project.root)
+        .ok()
+        .and_then(|gate| crate::verify_plan::docs_hint(&project, &gate))
+    {
+        say(&format!("  {hint}"));
+    }
     if task.dod.is_empty() {
         say(&format!(
             "  acceptance: none yet — `harness dod add{which} \"<what must be true>\" [--check \"<command>\"]`"

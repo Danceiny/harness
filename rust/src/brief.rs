@@ -915,6 +915,13 @@ fn render_default_brief(
     }
     tail.extend(crate::readers::brief_line(task.as_ref(), &config::load_engineer()?.report));
     tail.extend(crate::debt::brief_line(project));
+    // A project whose gate runs in parts and has one that reads docs says how a docs-only change
+    // is verified, and that `--part` is a development check rather than what closes a task.
+    if let Ok(gate) = crate::tasks::gate_for(&project.root) {
+        if let Some(hint) = crate::verify_plan::docs_hint(project, &gate) {
+            tail.push(hint);
+        }
+    }
     let upkeep = crate::upkeep::brief_line(project);
     tail.extend(upkeep.as_ref().map(|line| line.text.clone()));
     let bet = crate::bets::brief_line(project);

@@ -5,6 +5,9 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- 成员可在终端自愿加入组织统计，无需设备管理。 <!-- cli feature organization-consent -->
+- 不同 GitHub 组织分别保存授权、队列和计数。 <!-- cli feature organization-isolation -->
+- 每批团队数据发送前复核成员资格和已确认的接收地址。 <!-- cli feature organization-revalidation -->
 - **被杀掉的 Rust 测试不会再把临时目录一直留到下次没人管。** <!-- cli fix rust-test-orphan-dirs -->
   `scripts/rust-test.sh` 在临时目录里记下这次运行的 pid、启动时间和检出路径。下一次运行只删除所有者已经不在、并且没有进程再点名的目录。没有这份记录的目录不动。`kill -9` 仍然跳过退出陷阱；留下的目录由下一次运行收回，不再一直留到有人手动删除。
 - **门禁随它的那次运行一起停下。** <!-- cli fix gate-stops-with-its-run -->

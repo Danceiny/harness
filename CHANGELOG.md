@@ -7,6 +7,9 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Join optional organization statistics from a terminal without a managed device. <!-- cli feature organization-consent -->
+- Keep consent, queues and counters separate for different GitHub organizations. <!-- cli feature organization-isolation -->
+- Check active membership and the approved destination again before sending each team batch. <!-- cli feature organization-revalidation -->
 - **A killed Rust test run no longer leaves its temporary directory behind for the next run to miss.** <!-- cli fix rust-test-orphan-dirs -->
   `scripts/rust-test.sh` records the run's pid, start time and checkout in its temporary directory. The next run removes a directory only when that owner is gone and no process still names it. A directory without that record is left alone. `kill -9` still skips the exit trap; the leftover is collected on the following run instead of staying until someone deletes it by hand.
 - **A gate stops with its run.** <!-- cli fix gate-stops-with-its-run -->

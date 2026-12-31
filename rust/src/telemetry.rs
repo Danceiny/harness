@@ -1,6 +1,7 @@
 //! Opt-in diagnostics. No argv, model output, workspace paths or free-form labels.
 use crate::{
-    telemetry_policy::{resolve, Policy},
+    telemetry_org,
+    telemetry_policy::{resolve as managed, Policy},
     util::{self, HarnessError},
 };
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,7 @@ const OFFICIAL: Option<&str> = None; // Pin a verified deployment in a reviewed 
 #[serde(default)]
 struct State {
     mode: String,
+    organization_url: Option<String>,
     generation: String,
     day: i64,
     totals: Counts,
@@ -37,6 +39,41 @@ struct State {
 }
 fn now() -> i64 {
     chrono::Utc::now().timestamp()
+}
+// Only verified organization opt-ins ever acquire a route. No GitHub key is persisted.
+fn resolve_for(interactive: bool) -> Policy {
+    let mut p = managed();
+    if p.scope != "personal" || p.deny || p.mandatory {
+        return p;
+    }
+    let folder = crate::machine::machine_home().join("telemetry");
+    if !interactive && !folder.join("organizations").is_dir() {
+        return p;
+    }
+    if let Some(org) = telemetry_org::discover() {
+        let scope = format!("github-{org}");
+        if interactive || folder.join(format!("{scope}.json")).exists() {
+            p.scope = scope;
+            p.aggregate_only = true;
+            p.initial_rate = 10000;
+        }
+    }
+    p
+}
+fn resolve() -> Policy {
+    resolve_for(false)
+}
+fn organization(p: &Policy) -> Option<&str> {
+    p.scope.strip_prefix("github-")
+}
+fn destination<'a>(p: &'a Policy, s: &'a State) -> Option<&'a str> {
+    if p.deny {
+        None
+    } else if organization(p).is_some() {
+        s.organization_url.as_deref()
+    } else {
+        endpoint(p)
+    }
 }
 fn path(p: &Policy) -> PathBuf {
     crate::machine::machine_home()
@@ -64,7 +101,7 @@ fn endpoint(p: &Policy) -> Option<&str> {
     }
 }
 fn active(p: &Policy, s: &State) -> bool {
-    !p.deny && (p.mandatory || s.mode == "send") && endpoint(p).is_some()
+    !p.deny && (p.mandatory || s.mode == "send") && destination(p, s).is_some()
 }
 fn terminal() -> bool {
     io::stdin().is_terminal()
@@ -91,15 +128,21 @@ pub fn invite(cmd: &str) {
     {
         return;
     }
-    let p = resolve();
+    let p = resolve_for(true);
     if p.deny || p.mandatory || path(&p).exists() {
         return;
     }
     let _ = manage("telemetry invite");
 }
 pub fn manage(cmd: &str) -> util::Result<i32> {
-    let p = resolve();
+    let p = resolve_for(matches!(cmd, "telemetry invite" | "telemetry enable"));
     let file = path(&p);
+    if organization(&p).is_some() && matches!(cmd, "telemetry invite" | "telemetry enable") {
+        if !terminal() {
+            return Err(HarnessError::new("requires an interactive human terminal"));
+        }
+        fs::create_dir_all(file.parent().unwrap().join("organizations"))?;
+    }
     if cmd == "telemetry flush" {
         return flush(&p);
     }
@@ -123,7 +166,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
     };
     match cmd {
         "telemetry status" | "telemetry preview" => {
-            let mut data = json!({"mode":mode,"destination":endpoint(&p),"sending":active(&p,&s),"pending":s.pending.len(),"policy_expires_at":p.expires_at,"last_ack_at":s.last_ack,"retry_at":s.retry,"aggregate_only":p.aggregate_only,"sample_basis_points":if s.expires < now()/86400 {p.initial_rate} else {s.rate}});
+            let mut data = json!({"mode":mode,"organization":organization(&p),"destination":destination(&p,&s),"sending":active(&p,&s),"pending":s.pending.len(),"policy_expires_at":p.expires_at,"last_ack_at":s.last_ack,"retry_at":s.retry,"aggregate_only":p.aggregate_only,"sample_basis_points":if s.expires < now()/86400 {p.initial_rate} else {s.rate}});
             if cmd.ends_with("preview") {
                 data["local"] = json!(s.totals);
                 data["queued"] = json!(s.pending);
@@ -144,6 +187,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
             } else {
                 s.mode = "off".into()
             }
+            s.organization_url = None;
             s.reset_upload(false)
         }
         "telemetry off" | "telemetry purge" => {
@@ -157,9 +201,12 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                 return Err(HarnessError::new("requires an interactive human terminal"));
             }
 
+            let org = organization(&p);
             let target = endpoint(&p);
             eprintln!("Optional statistics: feature counts, timing buckets, repeat usage, coarse version, OS or host. No text, accounts or persistent IDs. Off by default. Local keeps statistics on this machine.");
-            if let Some(url) = target {
+            if let Some(name) = org {
+                eprintln!("GitHub workspace {name}. Type team to check membership and view the private destination using GitHub CLI. No statistics sent yet.");
+            } else if let Some(url) = target {
                 eprintln!("Send daily summaries to {url}. Network providers may see IPs. Merged totals cannot be individually withdrawn. Daily 90 days, monthly 24 months. Stop sending with 'telemetry disable'. Type send to agree.");
             } else {
                 eprintln!("Remote collection is unavailable.")
@@ -174,6 +221,24 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
             let mut input = String::new();
             io::stdin().read_line(&mut input)?;
             match input.trim() {
+                "team" if org.is_some() => {
+                    crate::commands::human("join organization telemetry")?;
+                    let name = org.unwrap();
+                    let profile = telemetry_org::fetch(name).map_err(HarnessError::new)?;
+                    check_profile(name, &profile, None)?;
+                    eprint!("Share daily aggregate counts and latency buckets for {name} with {} until disabled? No breakdowns. Network providers see IPs. Merged totals cannot be withdrawn. Stop with 'harness telemetry disable'. Type send: ",profile.endpoint);
+                    io::stderr().flush()?;
+                    input.clear();
+                    io::stdin().read_line(&mut input)?;
+                    if input.trim() != "send" {
+                        return Ok(1);
+                    }
+                    if resolve_for(true).scope != p.scope {
+                        return Err(HarnessError::new("workspace policy changed"));
+                    }
+                    s.organization_url = Some(profile.endpoint);
+                    s.mode = "send".into()
+                }
                 "send" if target.is_some() => {
                     crate::commands::human("allow telemetry uploads")?;
                     s.mode = "send".into()
@@ -181,6 +246,9 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
                 "local" => s.mode = "local".into(),
                 _ if cmd.ends_with("invite") => s.mode = "off".into(),
                 _ => return Ok(1),
+            }
+            if s.mode != "send" {
+                s.organization_url = None;
             }
             s.reset_upload(true)
         }
@@ -529,13 +597,41 @@ fn ack(v: &Value) -> Option<(u64, u64)> {
     (v.as_object()?.len() == 2 && (1..=10000).contains(&r) && d <= 10000).then_some((r, d))
 }
 
+fn check_profile(
+    org: &str,
+    profile: &telemetry_org::Profile,
+    pinned: Option<&str>,
+) -> util::Result<()> {
+    if !profile.valid()
+        || profile.org != org
+        || !profile.aggregate_only
+        || profile.initial_rate != 10000
+        || pinned.is_some_and(|url| profile.endpoint != url)
+    {
+        return Err(HarnessError::new(
+            "organization route changed or unsupported; review telemetry enable",
+        ));
+    }
+    Ok(())
+}
 fn flush(p: &Policy) -> util::Result<i32> {
     let file = path(p);
-    let Some(url) = endpoint(p) else { return Ok(0) };
+
     if !file.exists() {
         return Ok(0);
     }
     let _sender = util::locked(&file.with_extension("send"), Duration::from_millis(5))?;
+    let verified = if let Some(org) = organization(p) {
+        let snapshot = load(&file)?;
+        if !active(p, &snapshot) || snapshot.retry > now() {
+            return Ok(0);
+        }
+        let profile = telemetry_org::fetch(org).map_err(HarnessError::new)?;
+        check_profile(org, &profile, snapshot.organization_url.as_deref())?;
+        Some(profile)
+    } else {
+        None
+    };
     let lock = util::locked(&file, Duration::from_millis(50))?;
     let mut s = load(&file)?;
     if !active(p, &s) {
@@ -561,7 +657,17 @@ fn flush(p: &Policy) -> util::Result<i32> {
         return Ok(0);
     }
     // Keep the managed write-only token out of argv, process environments and previews.
-    let config = curl_input(p.ingest_key.as_deref(), &body);
+    let Some(url) = destination(p, &s) else {
+        return Ok(0);
+    };
+    if verified.as_ref().is_some_and(|v| v.endpoint != url) {
+        return Ok(0);
+    }
+    let key = verified
+        .as_ref()
+        .map(|v| v.ingest_key.as_str())
+        .or(p.ingest_key.as_deref());
+    let config = curl_input(key, &body);
     let mut child = Command::new("/usr/bin/curl")
         .env_clear()
         .args([

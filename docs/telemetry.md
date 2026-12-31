@@ -23,3 +23,13 @@ The network recipient may see IP addresses. Aggregation alone does not guarantee
 ## Streaming lookups
 
 The stream checks consent at startup. Restart it after changing telemetry settings to resume counting. Lookups enqueue only fixed counters without waiting for disk. A background writer combines up to 128 samples or 25 ms of work, checks policy and consent again and drains on EOF. Preview may briefly lag. A full queue (512 samples), lock contention or abrupt termination can lose counts. A change of consent invalidates queued samples.
+
+## Organization telemetry
+
+In a GitHub organization checkout, run `harness telemetry enable` from your own terminal. Type `team` to check membership with GitHub CLI. Review the displayed destination and type `send` to join. The first interactive overview also offers this choice. Enter declines. No device administrator or Cloudflare client is required. Your login must have active membership and read access to the private configuration.
+
+In that checkout use `harness telemetry status` to check the organization, destination and last acknowledged batch. `harness telemetry disable` drops queued uploads for this organization and keeps local statistics. `harness telemetry off` also clears that scope's counters. Restart running streams after changes. Organization consent lasts until withdrawn. The first and rolling 30-day reports do not set an end date. Existing data retention still applies.
+
+Only a single plain github.com origin is recognized. The owner is a hint, not proof of membership. Ambiguous remotes and unsupported checkout layouts do not activate organization uploads. Other organizations need separate consent. Managed rules take precedence. A sender checks active membership and private repository access again before each upload. A changed endpoint requires renewed consent. GitHub can observe the configuration requests. No GitHub identity goes in the aggregate payload.
+
+To operate this for another organization, give members read access to a dedicated private repository named harness-organization. Publish a private release tagged harness-telemetry with an asset named telemetry.json. Set org to the lowercase organization login, endpoint to the private receiver HTTPS URL ending in /v1/aggregates, ingest_key to the 64 hexadecimal character write-only key, initial_rate to 10000 and aggregate_only to true. Never include an administrator credential. Members can read and copy the shared write key. Rotate it when membership changes. A submission does not prove who sent it. See [receiver configuration](../telemetry/README.md).

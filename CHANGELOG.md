@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- The offline workspace replay prices preparation, checks target dependencies and keeps disconnected attempts unknown ([#539](https://github.com/Danceiny/harness/issues/539)). <!-- test workspace-route-cost -->
 - **The team owner can name the git repository members share.** <!-- cli feature team-exchange -->
   `harness team exchange <repository>` writes the address on the signed roster. Members join it as their team name when
   they join the team, when the roster arrives, or when `harness team join` repairs the setup, with following of a push

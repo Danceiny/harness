@@ -4,10 +4,11 @@
 
 [简体中文](README.zh-CN.md)
 
-Start with the [README](../README.md): the first act of the company loop, why human attention is the bottleneck, how Builder, Seller, independent verification and RSI fit together, and how to install. Setup detail is in [Engineering setup](engineering-start.md) · [工程师接入指南](engineering-start.zh-CN.md). The staff model is [Org](org.md).
+Start with the [README](../README.md) for an example assignment. See [delegation](context.md) for decisions to keep and [engineering setup](engineering-start.md) for the agent or engineer connecting a project.
 
 | Page | Read it when |
 |---|---|
+| [From an engineering team to a company](company-loop.md) · [中文](company-loop.zh-CN.md) | How engineering, sales and independent checks inform each other, and which parts are still proposals |
 | [Concepts](concepts.md) · [中文](concepts.zh-CN.md) | You want to know what an engineer, a task, the Definition of Done, evidence, the clock, the handoff, the inbox, tiers, memory and leases are — and why each exists |
 | [Memory and sync plan](memory-sync-plan.md) · [中文](memory-sync-plan.zh-CN.md) | You want to know how knowledge is meant to accumulate by itself and reach your other machines. A plan, not built |
 | [Learning from user questions](question-distillation/README.md) · [中文](question-distillation/README.zh-CN.md) | You want to review the proposal for preserving the original wording of questions, tracing decisions and testing what the team can learn from them |

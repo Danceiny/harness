@@ -50,12 +50,31 @@ test('the independent workbench CLI requires its own local install confirmation'
   await view.unmount()
 })
 
+test('the panel starts with automatic updates off and nothing runs until a click', async () => {
+  const actions: string[] = []
+  const host = mockHost({requests:{
+    'harness.update': ({action}) => {
+      actions.push(action)
+      return {message:'Reopen Harness Tools.'}
+    }
+  }})
+  const view = await mount(panel,{host})
+  assert.deepEqual(actions,[])
+  assert.equal(view.find({text:/Enable updates on Orca restart/}),null)
+  assert.equal(view.find({text:/Stop updates on Orca restart/}),null)
+  assert.ok(view.find({text:'Check for updates'}))
+  assert.ok(view.find({text:'Update plugin'}))
+  assert.deepEqual(view.errors,[])
+  assert.deepEqual(view.refusals,[])
+  await view.unmount()
+})
+
 test('one click updates only the plugin, with no workspace or terminal', async () => {
   const actions: string[] = []
   const host = mockHost({requests:{
     'harness.update': ({action}) => {
       actions.push(action)
-      return {message:'Reopen Harness Tools.', automatic:true}
+      return {message:'Reopen Harness Tools.'}
     }
   }})
   const view = await mount(panel,{host})
@@ -63,6 +82,8 @@ test('one click updates only the plugin, with no workspace or terminal', async (
   await view.press({text:'Update plugin'})
   assert.deepEqual(actions,['check','update'])
   assert.ok(view.find({text:'Reopen Harness Tools.'}))
+  assert.equal(view.host.callsOf('workspace.readContext').length,0)
+  assert.equal(view.host.callsOf('terminal.create').length,0)
   assert.deepEqual(view.errors,[])
   assert.deepEqual(view.refusals,[])
   await view.unmount()

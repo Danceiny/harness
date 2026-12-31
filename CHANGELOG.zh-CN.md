@@ -5,12 +5,16 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
-- **按任务范围检查关单。** 任务开始前已有的暂存、未暂存和未跟踪文件保持原样时，不会触发无关验证、提交、推送或评审。覆盖原有内容会阻止关单。项目可约定本地补丁、本地提交、指定远程分支或 PR，并查看判定原因和实际执行耗时。 [#775](https://github.com/Danceiny/harness/pull/775) <!-- cli fix task-scoped-delivery -->
+- **可向获授权的同事请示，解决后自动续办原任务（[#762](https://github.com/Danceiny/harness/issues/762)）。** 按成员和项目开启自动接手。CLI 监听服务核对已解决答复，在隔离工作树验证后继续原任务。 <!-- cli feature team-assist-resume -->
 - **首次运行 `harness init --id` 减少了不必要的 Git 启动。** <!-- cli fix init-git-starts -->
   在没有历史会话、包清单和项目关联线索的普通仓库中，初始化无需启动 Git 进程。无法确认工作区身份时仍会拒绝写入。启用 Endpoint Security 扩展的 Mac 默认最多并行运行 8 组测试，减少进程启动排队。显式并发设置仍然优先。
+- 前端实验可在干净的 Git 工作树之间复用已核验的离线构建，并从每次命中追溯原始执行 ([#537](https://github.com/Danceiny/harness/issues/537)). <!-- test frontend-worktree-reuse -->
 - **`dod check --no-run` 不再为未初始化的子模块重扫父仓库（Refs [#746](https://github.com/Danceiny/harness/issues/746)）。** <!-- cli fix dod-check-submodule-slow -->
   状态字符为 `-` 的未初始化子模块（其目录里没有自己的仓库）不再在该目录里被问 `git status` 和内容 id——在那里跑 git 会解析到父仓库并扫描整棵树，每个未初始化子模块各扫一遍；改为只把路径、固定的提交和一个 `uninitialised` 记号折进缓存键，已初始化的脏子模块仍会改变键并强制未命中。旧 `task.json` 里指向已不再是独立仓库的 baseline 路径按未改动报告，不再经由父仓库测量；harness 启动的每次 git 都带 `-c submodule.recurse=false`，所以用户的 `submodule.recurse=true` 既不改变结果也不放大开销。子模块清单每次判定只读一次。在一个 19 个子模块全部未初始化的受控副本上，对一个每个子模块各有一条旧 baseline 的任务运行一次 `dod check --no-run`，从 272 次 harness 启动的 git（16 个未初始化子模块目录各 16 次）降到 18 次，全部在根仓库。
-- **Mac 桌面应用支持退出时安装签名更新，也可以从菜单栏立即更新并重启。** Orca 插件可从 Harness Tools 单独更新，或在 Orca 重启后补装。
+- **按任务范围检查关单。** 任务开始前已有的暂存、未暂存和未跟踪文件保持原样时，不会触发无关验证、提交、推送或评审。覆盖原有内容会阻止关单。项目可约定本地补丁、本地提交、指定远程分支或 PR，并查看判定原因和实际执行耗时。 [#775](https://github.com/Danceiny/harness/pull/775) <!-- cli fix task-scoped-delivery -->
+- **Harness 的 Orca 插件不再在后台自动更新（Refs [#766](https://github.com/Danceiny/harness/issues/766)）。** <!-- cli fix orca-plugin-auto-update -->
+  插件激活和 `workspace.changed` 事件不再检查更新或执行 `orca plugin update`，去掉了 `automatic` 默认值和清单里的 `workspace.changed` 事件声明。**Harness Tools** 里的 **Check for updates** 和 **Update plugin** 只在点击时运行；自动更新插件交给 Orca 的 **Settings → Plugins** 管理器，遵循其关闭选项和 12 小时观察期。
+- **Mac 桌面应用支持退出时安装签名更新，也可以从菜单栏立即更新并重启。**
 - PR 对比按场景展示行为变化。实测可将单位直接写进数值（如 120s 和 45s）。两张表都有时，行为表在前。
 - **ChatGPT 插件与 MCP 服务器现在显示与 CLI 一致的版本号。** 中英文安装指南都指向最新发布版。
 - **RSI 构建复用测试在同一隔离环境中执行预编译和复验（#439）。** 宿主的编译参数和个人配置不会再让测试误判为重复构建。

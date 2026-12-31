@@ -2335,6 +2335,8 @@ fn specs() -> &'static Vec<CmdSpec> {
         entry(&mut all, "team announce", "Tell the whole team something that holds for a while.", false, vec![opt("text", "the announcement's text"), opt("for", "how long it holds; default 1d").with_value_name("DURATION")], vec![text("title", "")]);
         entry(&mut all, "team announcements", "The announcements that hold now.", false, vec![], vec![]);
         entry(&mut all, "team retract", "Withdraw an announcement of yours.", false, vec![], vec![text("id", "")]);
+        entry(&mut all, "team assist", "Manage automatic assistance for a member in this checkout, or see receiving jobs.", false, vec![opt("member", "team member to allow or revoke")], vec![text("action", "grant, revoke or status").with_choices(&["grant", "revoke", "status"])]);
+        entry(&mut all, "team wake", "Manage the local listener's reply checks. Only a person can change these settings.", false, vec![opt("check", "local verification command for assisted updates in this checkout"), opt("daily_limit", "maximum checks per day, 1 to 50"), task_opt()], vec![text("action", "on, off, pause, resume or status").with_choices(&["on", "off", "pause", "resume", "status"])]);
         entry(&mut all, "team follow", "Sync from the exchange repository when a member pushed something new; the human's to run.", false, vec![], vec![text("switch", "on or off").with_choices(&["on", "off"])]);
         entry(&mut all, "team transfers", "Tasks handed on over the team network.", false, vec![], vec![]);
         entry(&mut all, "team accept", "Take on a task a member offered; the human's to run.", false, vec![opt("root", "the local checkout the task works on").with_value_name("PATH")], vec![text("id", "")]);
@@ -3121,6 +3123,7 @@ fn specs() -> &'static Vec<CmdSpec> {
                     "the engineer who takes it, when --channel engineer; @name in the team",
                 )
                 .with_value_name("ENGINEER"),
+                flag("assist", "request authorized project work from one teammate for this task"),
                 opt("note", ""),
                 task_opt(),
             ],
@@ -3131,7 +3134,7 @@ fn specs() -> &'static Vec<CmdSpec> {
             "ask reply",
             "Answer a peer ask in this engineer's mailbox; the reply goes back to the asker.",
             false,
-            vec![],
+            vec![flag("resolved", "confirm that the requested assistance succeeded"), opt("commit", "full repair commit on the project's remote default branch")],
             vec![text("id", ""), text("what", "what was done, or said")],
         );
         entry(

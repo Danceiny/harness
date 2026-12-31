@@ -24,9 +24,9 @@ Run `node orca/management-trial.mjs` from the checkout. Ask an independent parti
 
 ### Update the plugin
 
-In **Harness Tools**, check the installed version and choose **Check for updates** or **Update plugin**. Save drafts first. Orca can reload the panel during installation. Reopen Tools to check the version. The workbench CLI, global CLI and other plugins are untouched.
+The Harness plugin does not update itself in the background. It makes no network request or `orca` CLI call when it activates or when you switch workspaces. For automatic plugin updates, use Orca's built-in **Settings → Plugins → Update plugins automatically** control.
 
-Automatic updates are on by default. Orca can stop idle workers and gives them no reliable Quit event. Harness records the local runtime ID in plugin storage. After you exit and relaunch Orca, the first activation in the new runtime checks for an update. Closing a panel or restarting just the worker does not trigger it. Choose **Stop updates on Orca restart** to opt out.
+In **Harness Tools**, check the installed version and choose **Check for updates** or **Update plugin**. Those buttons run only when you click them. Save drafts first. Orca can reload the panel during installation. Reopen Tools to check the version. The workbench CLI, global CLI and other plugins are untouched.
 
 Community installs check the public Orca community status file on GitHub. For folder installs keep the source folder and refresh it with a newer release. Git installs use Orca's update rules for the selected tag, branch or commit pin. Orca does not offer a separate preview for Git. Access changes require your review in Orca settings. A failed check can be retried with **Update plugin**. Development folders do not update installed copies.
 

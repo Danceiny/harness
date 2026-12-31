@@ -5431,6 +5431,8 @@ struct Evaluation<'a> {
     altered: BTreeMap<String, Option<String>>,
     /// Remembered passes dropped because their record changed since, by cache key.
     dropped: BTreeMap<String, String>,
+    /// The project declares `[[gates.part]]` that no accepted contract in force yet uses.
+    declared_unaccepted: bool,
     /// Actual invocations only, excluding receipt hits and other producers.
     invocations: Vec<Value>,
 }
@@ -5558,6 +5560,7 @@ impl<'a> Evaluation<'a> {
             disproved: Vec::new(),
             altered: BTreeMap::new(),
             dropped: BTreeMap::new(),
+            declared_unaccepted: false,
             invocations: Vec::new(),
         })
     }
@@ -5844,17 +5847,39 @@ impl<'a> Evaluation<'a> {
     ) -> Result<ItemResult> {
         let whole = self.command_key(command);
         let parts = crate::verify_plan::parts(project, command);
+        // Whether the project says anything about parts at all: one that declares none keeps the
+        // exact output it had before, while one with declared or accepted parts is told which
+        // check ran and why.
+        let declares_parts = project.config().map(|config| !config.gates.part.is_empty()).unwrap_or(false);
+        let declared = !parts.is_empty() || declares_parts;
+        self.declared_unaccepted = declares_parts && parts.is_empty();
         // A live part always runs and is never remembered, so a gate with one has no whole receipt.
         let any_live = parts.iter().any(|part| part.live);
         self.distrust(project, &whole);
-        let known = !any_live && self.receipt(&whole).is_some();
+        // A pending contract change runs the whole gate afresh: a receipt taken under the terms
+        // in force is not a reason to keep the terms whose replacement is still unanswered.
+        let disputed = if declared { contract::dispute(project) } else { Vec::new() };
+        let known = !any_live && disputed.is_empty() && self.receipt(&whole).is_some();
         if !self.run || (known && !self.whole) {
-            return self.command(project, item_id, text, source, command, timeout_minutes, any_live, self.whole);
+            let mut outcome =
+                self.command(project, item_id, text, source, command, timeout_minutes, any_live, self.whole)?;
+            if self.run && known && declared {
+                say_selection(
+                    &mut outcome.detail,
+                    "the whole gate passed on this tree; its receipt covers every part",
+                );
+            }
+            return Ok(outcome);
         }
         let keys = self.part_keys(&project.root, command, &parts).unwrap_or_default();
         for key in &keys {
             self.distrust(project, key);
         }
+        let first_pass = !parts.is_empty() && keys.iter().all(|key| self.receipt(key).is_none());
+        // A contract change the human has not accepted yet runs the whole gate: no part is skipped
+        // under terms nobody agreed to.
+        let whole_run = self.whole || !disputed.is_empty();
+        let changed = if declared { self.changed() } else { None };
         // Never persist borrowed verdicts. Check membership again on every read.
         let portable: Vec<_> = parts.iter().zip(&keys).map(|(part, key)| {
             crate::verify_plan::portable(project, command, &parts, part, &self.sealed(key)?)
@@ -5872,19 +5897,23 @@ impl<'a> Evaluation<'a> {
         }
         let stale: Vec<usize> = (0..keys.len())
             .filter(|&index| {
-                self.whole || parts[index].live || (self.receipt(&keys[index]).is_none() && !borrowed.contains_key(&index))
+                whole_run || parts[index].live || (self.receipt(&keys[index]).is_none() && !borrowed.contains_key(&index))
             })
             .collect();
         if stale.len() == keys.len() || stale.iter().any(|&i| parts[i].run.trim() == command.trim()) {
             if any_live {
                 self.disprove(whole.clone());
-            } else if self.whole {
+            } else if whole_run {
                 if let Some(key) = self.sealed(&whole) {
                     self.cache.remove(&key);
                 }
             }
-            let outcome =
-                self.command(project, item_id, text, source, command, timeout_minutes, any_live, self.whole)?;
+            let mut outcome =
+                self.command(project, item_id, text, source, command, timeout_minutes, any_live, whole_run)?;
+            if declared {
+                let why = self.whole_reason(command, &parts, &keys, first_pass, changed.as_deref(), &disputed);
+                say_selection(&mut outcome.detail, &why);
+            }
             if outcome.status == "pass" {
                 if !any_live {
                     for key in &keys {
@@ -6090,11 +6119,51 @@ impl<'a> Evaluation<'a> {
             receipts.push(json!({"part":parts[index].id,"key":portable[index],"attestation":proof}));
         }
         detail.push_str(&self.why_again(&keys));
+        if declared {
+            let kept_owned: Vec<String> = kept_names.iter().map(|id| id.to_string()).collect();
+            let why = crate::verify_plan::part_reason(&parts, changed.as_deref(), &ran, &kept_owned);
+            say_selection(&mut detail, &why);
+        }
         let mut outcome = result(item_id, text, source, "pass", &detail, &evidence);
         if !receipts.is_empty() {
             outcome.rest.insert("shared_checks".into(), json!(receipts));
         }
         Ok(outcome)
+    }
+
+    /// Why the whole gate ran instead of only the parts a change touches.
+    #[allow(clippy::too_many_arguments)]
+    fn whole_reason(
+        &self,
+        command: &str,
+        parts: &[config::GatePart],
+        keys: &[String],
+        first_pass: bool,
+        changed: Option<&[String]>,
+        disputed: &[String],
+    ) -> String {
+        if self.whole {
+            return "the whole gate was asked for (`--whole`)".to_string();
+        }
+        if !disputed.is_empty() {
+            return format!(
+                "the contract change is not accepted yet ({})",
+                util::one_line(&disputed[0], 160)
+            );
+        }
+        if parts.is_empty() {
+            if self.declared_unaccepted {
+                return format!("no part in force covers `{command}`: the contract does not use the declared parts yet");
+            }
+            return "parts could not be read for this gate".to_string();
+        }
+        crate::verify_plan::whole_reason(
+            parts,
+            changed,
+            command,
+            first_pass,
+            keys.is_empty() || self.inputs.unknown,
+        )
     }
 
     /// Join a non-live check already running in flight for `root_key`: wait for the producer's
@@ -8257,6 +8326,23 @@ pub(crate) fn prove_with_output(
     Ok(meta)
 }
 
+/// Put the selection reason behind a verdict line, for a project that declares parts: one
+/// sentence after the outcome so the reader knows what was run or skipped and why.
+fn say_selection(detail: &mut String, why: &str) {
+    if why.is_empty() || detail.contains(why) {
+        return;
+    }
+    let note = format!("because {why}");
+    if let Some((first, rest)) = detail.split_once('\n') {
+        *detail = format!("{first}; {note}\n{rest}");
+    } else if detail.is_empty() {
+        detail.push_str(&note);
+    } else {
+        detail.push_str("; ");
+        detail.push_str(&note);
+    }
+}
+
 /// A focused development run. Read the accepted partition of the entire tree so
 /// that unclaimed files affect every key. Reuse a gate pass in this direction
 /// only: focused checks must never add up to a verification receipt.
@@ -8300,7 +8386,10 @@ pub(crate) fn check_part(root: &Path, task: Option<&Task>, id: &str) -> Result<I
         &project, &format!("development:{id}"), "Development check", "generic", &part.run,
         Some(minutes), part.live, false, selected,
     )?;
-    outcome.detail = format!("part {id} only (development): {}", outcome.detail);
+    outcome.detail = format!(
+        "part {id} only (development check, not a verification receipt; `harness verify` is what counts for done): {}",
+        outcome.detail
+    );
     ev.finish(root)?;
     Ok(outcome)
 }
@@ -13094,6 +13183,148 @@ verify = "test -s a && test -s b"
         assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
         std::fs::write(root.join("docs/a.md"), "d\n").unwrap();
         assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+    }
+
+    #[test]
+    fn a_docs_only_change_after_a_trusted_pass_runs_only_the_docs_part_and_says_why() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-docs-only-");
+        // Nothing remembered yet: a fresh home has no receipts, so the whole gate runs once.
+        let first = run_verify(&root, None, false).unwrap();
+        assert_eq!(first.status, "pass", "{}", first.detail);
+        assert!(first.detail.contains("no part has passed in this checkout yet"), "{}", first.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        // A whole pass with nothing changed is reported as such, and names no part as the reason.
+        let second = run_verify(&root, None, false).unwrap();
+        assert!(second.detail.starts_with("cached"), "{}", second.detail);
+        assert!(second.detail.contains("the whole gate passed on this tree"), "{}", second.detail);
+        // A docs-only change now runs only the docs part, and says which file and why the other stands.
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let docs = run_verify(&root, None, false).unwrap();
+        assert_eq!(docs.status, "pass", "{}", docs.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "docs");
+        assert!(docs.detail.contains("ran docs; unchanged since they passed: code"), "{}", docs.detail);
+        assert!(
+            docs.detail.contains("because part docs reads docs/a.md, which changed"),
+            "{}",
+            docs.detail
+        );
+        assert!(
+            docs.detail.contains("part code reads none of the changed files, so its pass stands"),
+            "{}",
+            docs.detail
+        );
+    }
+
+    #[test]
+    fn a_fresh_worktree_with_a_docs_change_says_no_part_has_passed_there_yet() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-fresh-worktree-");
+        // One whole pass in the home checkout: its receipts are that checkout's own.
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        let wt = linked_worktree(&root, "parts-wt");
+        std::fs::write(wt.join("docs/a.md"), "changed in the worktree\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let outcome = run_verify(&wt, None, false).unwrap();
+        assert_eq!(outcome.status, "pass", "{}", outcome.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            outcome.detail.contains("because no part has passed in this checkout yet (a fresh worktree starts with no receipts)"),
+            "{}",
+            outcome.detail
+        );
+        // The second pass in the worktree is a receipt of its own: the docs-only change stays scoped.
+        std::fs::write(wt.join("docs/a.md"), "changed again\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let scoped = run_verify(&wt, None, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "docs", "{}", scoped.detail);
+    }
+
+    #[test]
+    fn a_pending_contract_change_runs_the_whole_gate_and_names_the_reason() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-pending-");
+        // The human accepted the file as it stood (first sight records it).
+        let _ = contract::review(&Project::new(&root), "", "test").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        assert_eq!(verified(&root, &log, false), pair("pass", "docs"));
+        // Narrow the docs part's `reads`: a weakening the human has not accepted yet. No part is
+        // skipped under terms nobody agreed to, and the receipt of the accepted terms is not reused.
+        let file = root.join(".harness/project.toml");
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text.replace("reads = [\"docs/**\"]", "reads = [\"docs/a.md\"]")).unwrap();
+        commit(&root);
+        std::fs::write(root.join("docs/a.md"), "c\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let outcome = run_verify(&root, None, false).unwrap();
+        assert_eq!(outcome.status, "pass", "{}", outcome.detail);
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            outcome.detail.contains("because the contract change is not accepted yet"),
+            "{}",
+            outcome.detail
+        );
+        // Taking the change back restores the accepted terms: the next docs-only change is scoped.
+        std::fs::write(&file, &text).unwrap();
+        commit(&root);
+        std::fs::write(root.join("docs/a.md"), "d\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let back = run_verify(&root, None, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "docs", "{}", back.detail);
+    }
+
+    #[test]
+    fn mixed_unknown_and_explicit_whole_changes_still_run_the_whole_gate_and_say_why() {
+        let (_home, root, log) = sandbox_of_parts("tasks-parts-whole-reasons-");
+        assert_eq!(verified(&root, &log, false), pair("pass", "whole"));
+        // Mixed: docs and code both read a changed file.
+        std::fs::write(root.join("docs/a.md"), "b\n").unwrap();
+        std::fs::write(root.join("app.txt"), "changed\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let mixed = run_verify(&root, None, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            mixed.detail.contains("because the change touches every part (docs, code)"),
+            "{}",
+            mixed.detail
+        );
+        // A path no part reads: it could matter to any part.
+        std::fs::write(root.join("NOTES"), "changed\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let unknown = run_verify(&root, None, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            unknown.detail.contains("because no part reads NOTES (an unknown path reaches every part)"),
+            "{}",
+            unknown.detail
+        );
+        // Explicit --whole with a docs-only diff: the flag is the reason.
+        std::fs::write(root.join("docs/a.md"), "c\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let whole = run_verify(&root, None, true).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "whole");
+        assert!(
+            whole.detail.contains("because the whole gate was asked for (`--whole`)"),
+            "{}",
+            whole.detail
+        );
+        // A fresh edit after the whole pass scopes again to the part that reads it.
+        std::fs::write(root.join("docs/a.md"), "d\n").unwrap();
+        let _ = std::fs::remove_file(&log);
+        let scoped = run_verify(&root, None, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap().trim(), "docs", "{}", scoped.detail);
+    }
+
+    #[test]
+    fn part_checks_are_named_development_checks_not_verification_receipts() {
+        let (_home, root, _log) = sandbox_of_parts("tasks-parts-development-");
+        let outcome = check_part(&root, None, "docs").unwrap();
+        assert_eq!(outcome.status, "pass", "{}", outcome.detail);
+        assert!(outcome.id.starts_with("development:"), "{}", outcome.id);
+        assert!(
+            outcome.detail.contains("part docs only (development check, not a verification receipt; `harness verify` is what counts for done)"),
+            "{}",
+            outcome.detail
+        );
     }
 
     #[test]

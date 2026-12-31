@@ -5,6 +5,11 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- 手工登记任务根工作树且未指定清理命令时，若工作树干净且远端跟踪分支或标签包含 HEAD，归还租约会保留目录供任务最后检查，含子模块也适用（#778）。
+- **`harness verify` 会说明跑了哪些分项及原因，并写明纯文档变更的验证路径（Refs [#668](https://github.com/Danceiny/harness/issues/668)）。** <!-- cli fix docs-only-verify -->
+  声明了 `[[gates.part]]` 的项目，每次 `harness verify` 输出都会带上选择理由：运行了哪些部分及各自读取的变化文件、哪些部分沿用了之前的通过记录；或者说明为什么改跑整条门禁（当前检出尚无通过记录、新工作树、某个部分都不读取的路径、混合部分、按仍然生效的条款处理待确认契约变更，或显式 `--whole`）。存在待确认的契约变更时绝不按部分跳过检查，整条门禁会一直运行到人接受为止。`harness verify --part ID` 标为开发检查，永远不能抵扣 `harness done`。新建任务和会话简报会带纯文档提示（直接运行 `harness verify`，不要预编译所有目标，`make docs-check` 是开发检查）；AGENTS.md、CONTRIBUTING.md、docs/concepts.md 和 docs/cli.md 的中英文版都写明了这条路径。
+- **`harness schedule` 为同一工程师的多个项目列出按任务编号去重的统一清单：每个等待任务写明原因，损坏记录单独报错（Refs [#706](https://github.com/Danceiny/harness/issues/706)）。** <!-- cli feature unified-task-list -->
+  预览对当前工程师跨项目的全部任务按编号去重：`ready` 列出可以开始的任务，`waiting` 列出其余任务并写明 `reasons`（人工保留、`paused`、受阻及所需事项和请示、未满足的依赖、项目根目录缺失或为空）。暂停的任务绝不会进入 `ready`。读取失败、状态未知或记录编号与目录不符的记录逐条报在 `gaps` 里，不作为任务列出；`harness govern scan` 与 `harness govern overview` 报出相同的缺口。只读取当前工程师自己的目录，同一台机器上其他工程师的任务不会出现。`cargo test --test unified_task_list` 用真实二进制在临时 home 里验证。
 - 离线工作区回放计入准备成本、复核目标依赖，并在断连后保留未知状态 ([#539](https://github.com/Danceiny/harness/issues/539)). <!-- test workspace-route-cost -->
 
 ## [0.2.21] - 2026-12-31

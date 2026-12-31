@@ -6953,6 +6953,9 @@ impl<'a> Evaluation<'a> {
                 Err(error) => return Ok(fail(format!("{}; not run", error.message))),
             }
         };
+        if plan.discover && manifest.is_none() {
+            return Ok(fail("discover requires a provider; not run".to_owned()));
+        }
         if !plan.is_empty() && manifest.is_none() {
             return Ok(fail(
                 "claim, prepare and act go through a provider, and this item names none; not run"
@@ -7037,6 +7040,11 @@ impl<'a> Evaluation<'a> {
         };
         let mut ledger = crate::testbed::ledger::Ledger::load(&dir)?;
         if plan.discover {
+            if let Err(why) =
+                stage::reconcile_preparations(&project.root, &self.task.id, &mut ledger)
+            {
+                return Ok(fail(format!("{why}; not run")));
+            }
             if let Some(open) = ledger
                 .open_effects()
                 .into_iter()
@@ -7695,39 +7703,43 @@ impl<'a> Evaluation<'a> {
                 )));
             }
         };
-        let verdict =
-            if !env.is_empty() || !provider.is_empty() || !wanted.is_empty() || !plan.is_empty() {
-                let mut whole = env.clone();
-                for (key, value) in &wanted {
-                    whole
-                        .entry(key.clone())
-                        .or_insert_with(|| Value::String(value.clone()));
-                }
-                self.command_env(
-                    project,
-                    item_id,
-                    &text,
-                    &command,
-                    Some(minutes),
-                    &whole,
-                    &table("read"),
-                    &provider,
-                    live,
-                    &plan,
-                    &[],
-                )?
-            } else {
-                self.command(
-                    project,
-                    item_id,
-                    &text,
-                    "project",
-                    &command,
-                    Some(minutes),
-                    live,
-                    false,
-                )?
-            };
+        let verdict = if plan.discover
+            || !env.is_empty()
+            || !provider.is_empty()
+            || !wanted.is_empty()
+            || !plan.is_empty()
+        {
+            let mut whole = env.clone();
+            for (key, value) in &wanted {
+                whole
+                    .entry(key.clone())
+                    .or_insert_with(|| Value::String(value.clone()));
+            }
+            self.command_env(
+                project,
+                item_id,
+                &text,
+                &command,
+                Some(minutes),
+                &whole,
+                &table("read"),
+                &provider,
+                live,
+                &plan,
+                &[],
+            )?
+        } else {
+            self.command(
+                project,
+                item_id,
+                &text,
+                "project",
+                &command,
+                Some(minutes),
+                live,
+                false,
+            )?
+        };
         if signer.is_empty() {
             return Ok(Some(verdict));
         }

@@ -267,7 +267,7 @@ fn drive(p: &Project, t: &Task, ctx: &Context, run: &mut Value, resume: bool) ->
     if resume && calls.iter().any(|c| c.profile.get("act").is_some()) {
         bail!("reconcile the action ledger before replanning; resume cannot replay a write")
     }
-    let ledger = crate::testbed::ledger::Ledger::load(&tasks::task_dir(&t.id))?;
+    let ledger = crate::testbed::stage::checked_ledger(&p.root, &t.id)?;
     if !ledger.holds_task().is_empty() {
         bail!("unresolved testbed resources: inspect the ledger before running another workflow")
     }

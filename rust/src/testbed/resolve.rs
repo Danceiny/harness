@@ -129,7 +129,7 @@ pub fn resolve_items(project: &Project, task_id: &str, discovery_only: bool) -> 
                 });
                 continue;
             }
-            None if provider_name.is_empty() => continue,
+            None if provider_name.is_empty() && item["discover"] != true => continue,
             None => Spec::default(),
         };
         if item.get("discover").and_then(Value::as_bool) == Some(true) {
@@ -158,6 +158,9 @@ pub fn resolve_items(project: &Project, task_id: &str, discovery_only: bool) -> 
                 }
             }
             let choice = (|| -> crate::util::Result<_> {
+                if provider_name.is_empty() {
+                    crate::bail!("discover requires a provider")
+                }
                 let m = run::find_provider(&project.root, provider_name)?;
                 let reads = table(item, "read");
                 let sources = run::Sources {

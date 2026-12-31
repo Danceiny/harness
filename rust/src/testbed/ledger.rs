@@ -31,6 +31,10 @@ pub struct Held {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Open {
+    /// The prepare request, never a compensation token. While awaiting a
+    /// receipt its effect.id stays empty and only a read can resolve it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preparation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restore: Option<(String, String)>,
     pub provider: String,
@@ -40,6 +44,12 @@ pub struct Open {
     pub at: String,
     /// Empty while open; the evidence or note of its compensation once done.
     pub compensated: String,
+}
+
+impl Open {
+    pub fn awaiting_receipt(&self) -> bool {
+        self.preparation.is_some() && self.effect.id.is_empty() && self.compensated.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -74,6 +84,24 @@ impl Ledger {
         let _guard = util::locked(&task_dir.join("testbed-write"), util::LOCK_TIMEOUT)?;
         let mut next = self.clone();
         let previous = Self::load(task_dir)?;
+        // A stale writer can neither lose a pending preparation nor replace its
+        // receipt with a pre-call snapshot. Tokens can be reused across runs.
+        for old in previous.effects.iter().filter(|e| e.preparation.is_some()) {
+            match next
+                .effects
+                .iter_mut()
+                .find(|e| e.preparation == old.preparation)
+            {
+                None => next.effects.push(old.clone()),
+                Some(e)
+                    if !old.compensated.is_empty()
+                        || (!old.effect.id.is_empty() && e.effect.id.is_empty()) =>
+                {
+                    *e = old.clone()
+                }
+                _ => {}
+            }
+        }
         // A stale claim or stage writer must never erase an in-flight action or reopen it.
         for intent in previous.recovery {
             let matches = |e: &Open| e.provider == intent.provider && e.effect.id == intent.id;
@@ -109,23 +137,27 @@ impl Ledger {
         keys
     }
 
-    /// Effects not yet compensated.
+    /// Effects with an actual provider token, eligible for compensation.
     pub fn open_effects(&self) -> Vec<&Open> {
         self.effects
             .iter()
-            .filter(|open| open.compensated.is_empty())
+            .filter(|open| open.compensated.is_empty() && !open.awaiting_receipt())
             .collect()
     }
 
     /// Why the task may not close: one line per open effect and per claim still held. Empty when
     /// nothing holds it.
     pub fn holds_task(&self) -> Vec<String> {
-        let effects = self.open_effects().into_iter().map(|open| {
-            format!(
-                "{}: {} ({}) is not undone",
-                open.provider, open.effect.what, open.effect.kind
-            )
-        });
+        let effects = self
+            .effects
+            .iter()
+            .filter(|e| e.compensated.is_empty())
+            .map(|open| {
+                format!(
+                    "{}: {} ({}) is not undone",
+                    open.provider, open.effect.what, open.effect.kind
+                )
+            });
         let claims = self.claims.iter().map(|held| {
             format!(
                 "{}: {} is still claimed (expires {})",
@@ -145,6 +177,7 @@ impl Ledger {
             return;
         }
         self.effects.push(Open {
+            preparation: None,
             restore: None,
             provider: provider.to_string(),
             instance: instance.to_string(),
@@ -208,6 +241,34 @@ mod tests {
             },
             keys: keys.iter().map(|k| k.to_string()).collect(),
         }
+    }
+
+    #[test]
+    fn stale_writers_cannot_erase_or_reopen_a_discovered_preparation() {
+        let dir = TempDir::new("harness-prepare-").unwrap();
+        let mut ledger = Ledger::default();
+        ledger.effects.push(Open {
+            provider: "pool".into(),
+            instance: "b".into(),
+            preparation: Some("request".into()),
+            restore: Some(("config.mode".into(), util::digest("disabled", 64))),
+            ..Default::default()
+        });
+        ledger.save(dir.path()).unwrap();
+        let pending = ledger.clone();
+        Ledger::default().save(dir.path()).unwrap();
+        assert_eq!(Ledger::load(dir.path()).unwrap(), pending);
+        assert!(ledger.open_effects().is_empty());
+        assert_eq!(ledger.holds_task().len(), 1);
+        ledger.effects[0].effect = effect("receipt", "enable mode", "undo");
+        ledger.save(dir.path()).unwrap();
+        pending.save(dir.path()).unwrap();
+        assert_eq!(Ledger::load(dir.path()).unwrap(), ledger);
+        let stale = ledger.clone();
+        assert!(ledger.compensate("pool", "receipt", "verified"));
+        ledger.save(dir.path()).unwrap();
+        stale.save(dir.path()).unwrap();
+        assert_eq!(Ledger::load(dir.path()).unwrap(), ledger);
     }
 
     #[test]

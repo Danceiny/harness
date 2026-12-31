@@ -492,3 +492,21 @@ fn required_workflow_holds_the_task_until_verified_and_interrupted_reads_can_res
     );
     assert_eq!(verdict(), "pass");
 }
+
+#[test]
+fn a_discovery_check_without_a_provider_never_falls_back_to_a_plain_command() {
+    let f = Fixture::new();
+    let root = f.dir.path();
+    fs::write(
+        root.join("repo/.harness/project.toml"),
+        "[project]\nid='stations'\n[[dod.item]]\nid='blind'\ntext='observe a station'\ndiscover=true\nrun='touch ../ran'\n",
+    ).unwrap();
+    for verb in ["check", "resolve"] {
+        let out = f.invoke(CLI, &["testbed", verb, "--task", &f.task], None, false);
+        assert!(
+            String::from_utf8_lossy(&out.stdout).contains("discover requires a provider"),
+            "{out:?}"
+        );
+        assert!(!root.join("ran").exists());
+    }
+}

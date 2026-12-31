@@ -243,6 +243,7 @@ a recovery fingerprint cannot run through a provider without this capability.
    expected opaque target fingerprint. Both are non-secret strings of at most 128 bytes.
    Before the write, identify receives an empty token. Return the exact fingerprint in
    `observe.recovery` only when a later lookup by that reference is reliable.
+   Identify must echo a selected instance. A declared value, a different provider or instance, or an unresolved human prerequisite cannot authorize a write or confirm cleanup.
 2. Harness saves the open effect before calling act. The request ID is the reference. The
    provider must recheck its target and limits at the write boundary, deduplicate the reference
    in the system of record and return one real effect with that ID. A lost reply never authorizes
@@ -280,3 +281,4 @@ request's `if_version` before writing and return exactly one undo effect per
 key. After compensation Harness identifies the same instance again and
 compares the value against the original digest. An unresolved restoration
 blocks another discovery check until the original effect is reconciled.
+Before each preparation the ledger records the instance, field and digest of its original value. If the reply lacks a trustworthy undo token, later checks read the same field on that instance. Restore its original value before retrying. A request ID is never an undo token.

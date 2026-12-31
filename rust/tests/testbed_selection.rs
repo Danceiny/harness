@@ -60,6 +60,7 @@ case "$request" in
     if test -f bad_echo || { test -f drift && test -f ran; }; then echo_id=other; fi
     printf '{"ok":true,"instances":["%s"],"facts":{"route.region":{"value":"%s","version":"1"},"config.mode":{"value":"%s","version":"%s"}}}\n' "$echo_id" "$region" "$mode" "$version" ;;
   *'"op":"prepare"'*)
+    if test -f missing_effect; then cat home/engineers/default/tasks/*/testbed.json > before-prepare; fi
     touch "$id.prepared"
     if test -f missing_effect; then echo '{"ok":true,"effects":[]}'; exit; fi
     echo '{"ok":true,"effects":[{"kind":"undo","id":"change","what":"enable mode"}]}' ;;
@@ -301,7 +302,34 @@ fn preparation_without_an_undo_effect_cannot_start_the_command() {
     fs::write(pool.dir.path().join("missing_effect"), "").unwrap();
     pool.run(CLI, &["testbed", "check", "--task", &pool.task], false);
     assert_eq!(pool.writes()[0]["op"], "prepare");
-    assert!(!pool.dir.path().join("ran").exists());
+    let root = pool.dir.path();
+    let before: Value =
+        serde_json::from_slice(&fs::read(root.join("before-prepare")).unwrap()).unwrap();
+    let pending = &before["effects"][0];
+    assert_eq!(pending["preparation"], pool.writes()[0]["id"]);
+    assert_eq!(pending["instance"], "b");
+    assert_eq!(pending["restore"][0], "config.mode");
+    assert_eq!(pending["restore"][1], harness::util::digest("disabled", 64));
+    assert!(root.join("b.prepared").exists());
+    fs::remove_file(root.join("missing_effect")).unwrap();
+    let check = &["testbed", "check", "--task", &pool.task];
+    let blocked = pool.run(CLI, check, false);
+    assert!(blocked.contains("missing undo receipt"), "{blocked}");
+    let ledger = pool.run(CLI, &["testbed", "ledger", "--task", &pool.task], true);
+    assert!(ledger.contains("cannot close"), "{ledger}");
+    // Even an observation of the old value cannot clear a different target.
+    fs::remove_file(root.join("b.prepared")).unwrap();
+    fs::write(root.join("bad_echo"), "").unwrap();
+    pool.run(CLI, check, false);
+    assert_eq!(pool.writes().len(), 1);
+    assert!(!root.join("ran").exists());
+    fs::remove_file(root.join("bad_echo")).unwrap();
+    pool.run(CLI, check, true);
+    pool.assert_ran_on_b();
+    assert_eq!(pool.writes().len(), 3);
+    assert_eq!(pool.writes()[2]["token"], "change");
+    let ledger = pool.run(CLI, &["testbed", "ledger", "--task", &pool.task], true);
+    assert!(!ledger.contains("cannot close"), "{ledger}");
 }
 
 #[test]

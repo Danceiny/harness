@@ -2,7 +2,7 @@
 //! Never retry act. Read the provider first, including after a lost compensation reply.
 use super::{
     ledger::Ledger,
-    protocol::{Effect, Op, Request},
+    protocol::{Effect, Op, Request, Response},
     provider::{self, Manifest},
 };
 use crate::{
@@ -45,6 +45,23 @@ impl Intent {
             ..Default::default()
         }
     }
+    fn accepts(&self, response: &Response) -> bool {
+        response.ok
+            && response.needs_human.is_none()
+            && (self.instance.is_empty()
+                || response.instances.is_empty()
+                || response.instances == [self.instance.as_str()])
+    }
+
+    fn observed<'a>(&self, response: &'a Response, key: &str) -> Option<&'a str> {
+        // As for identify_at, omitted provenance means the responding provider.
+        let fact = response.facts.get(key)?;
+        (self.accepts(response)
+            && (fact.provider.is_empty() || fact.provider == self.provider)
+            && fact.provider != "declared")
+            .then_some(fact.value.as_str())
+    }
+
     fn check(&self, m: &Manifest, task: &str, recovering: bool) -> Result<()> {
         if !m.recovery || self.binding != binding(m) || self.provider != m.name {
             bail!("recovery provider changed")
@@ -55,7 +72,9 @@ impl Intent {
             request.token.clear();
         }
         let response = provider::call(m, Op::Identify, request)?;
-        if !response.ok || response.facts.get(key).map(|f| &f.value) != Some(&self.fingerprint) {
+        if (!self.instance.is_empty() && response.instances.is_empty())
+            || self.observed(&response, key) != Some(self.fingerprint.as_str())
+        {
             bail!("recovery capability missing or target changed")
         }
         Ok(())
@@ -63,13 +82,10 @@ impl Intent {
     fn status(&self, m: &Manifest, task: &str) -> Result<String> {
         let key = "observe.status";
         let response = provider::call(m, Op::Observe, self.request(task, key))?;
-        if response.ok {
-            if let Some(f) = response.facts.get(key) {
-                if f.value == "active" || (f.value == "cleared" && response.satisfied == Some(true))
-                {
-                    return Ok(f.value.clone());
-                }
-            }
+        match self.observed(&response, key) {
+            Some("active") => return Ok("active".into()),
+            Some("cleared") if response.satisfied == Some(true) => return Ok("cleared".into()),
+            _ => {}
         }
         bail!(
             "{} remains unresolved; check with the provider before any new action",
@@ -122,7 +138,7 @@ pub fn begin(
         kind: "real".into(),
     };
     ledger.add_effect(&m.name, instance, effect.clone(), &util::iso(util::now()));
-    ledger.recovery.push(intent);
+    ledger.recovery.push(intent.clone());
     ledger.save(dir)?;
     std::fs::File::open(dir.join(super::ledger::FILE))?.sync_all()?;
     std::fs::File::open(dir)?.sync_all()?;
@@ -144,7 +160,7 @@ pub fn begin(
         ledger.save(dir)?;
         bail!("unexpected effects for {id}; inspect the ledger")
     }
-    if !response.ok {
+    if !intent.accepts(&response) {
         bail!("operation {id} unresolved; observe before continuing")
     }
     if response.effects.len() != 1 || response.effects[0].kind != "real" {
@@ -183,7 +199,7 @@ pub fn recover(
             bail!("compensation requires authorization")
         }
         let response = provider::call(m, Op::Compensate, intent.request(task, ""))?;
-        if !response.ok || intent.status(m, task)? != "cleared" {
+        if !intent.accepts(&response) || intent.status(m, task)? != "cleared" {
             bail!("compensation not confirmed for {id}")
         }
     }
@@ -229,6 +245,66 @@ esac
         }
     }
 
+    #[test]
+    fn recovery_demands_observed_facts_on_the_selected_target_without_outstanding_needs() {
+        let home = Home::new("recovery-observations");
+        let d = home.dir.path();
+        let m = fixture(d);
+        let mut ledger = Ledger::default();
+        let p = json!({"operation":"op-1","recovery":"target"});
+        let bridge = d.join("bridge");
+        let original = fs::read_to_string(&bridge).unwrap().replace(
+            r#""ok":true,"facts""#,
+            r#""ok":true,"instances":["lane"],"facts""#,
+        );
+        for script in [
+            original.replace(r#""instances":["lane"]"#, r#""instances":["other"]"#),
+            original.replace(
+                r#""instances":["lane"]"#,
+                r#""needs_human":{"owner":"ops","what":"grant"},"instances":["lane"]"#,
+            ),
+            original.replace(
+                r#""value":"target""#,
+                r#""value":"target","provider":"declared""#,
+            ),
+            original.replace(r#""instances":["lane"],"#, ""),
+        ] {
+            fs::write(&bridge, script).unwrap();
+            assert!(begin(d, &m, "task", "lane", &p, &mut ledger).is_err());
+            assert!(!d.join("calls").exists());
+            assert!(Ledger::load(d).unwrap().holds_task().is_empty());
+        }
+        fs::write(&bridge, &original).unwrap();
+        assert!(begin(d, &m, "task", "lane", &p, &mut ledger).is_err());
+        for state in ["active", "cleared"] {
+            fs::write(d.join("status"), state).unwrap();
+            for invalid in [
+                original.replace(
+                    r#""satisfied":true"#,
+                    r#""satisfied":true,"instances":["other"]"#,
+                ),
+                original.replace(
+                    r#""satisfied":true"#,
+                    r#""satisfied":true,"needs_human":{"owner":"ops","what":"check"}"#,
+                ),
+                original.replace(
+                    r#""observe.status":{"value""#,
+                    r#""observe.status":{"provider":"declared","value""#,
+                ),
+            ] {
+                fs::write(&bridge, invalid).unwrap();
+                assert!(recover(d, &m, "task", "op-1", &mut ledger, || panic!(
+                    "unverified write"
+                ))
+                .is_err());
+                assert_eq!(Ledger::load(d).unwrap().holds_task().len(), 1);
+            }
+        }
+        fs::write(&bridge, &original).unwrap();
+        recover(d, &m, "task", "op-1", &mut ledger, || panic!("cleared")).unwrap();
+        assert!(Ledger::load(d).unwrap().holds_task().is_empty());
+        assert_eq!(fs::read_to_string(d.join("calls")).unwrap(), "act\n");
+    }
     #[test]
     fn dropped_replies_survive_restart_and_stale_writers() {
         let home = Home::new("recover");

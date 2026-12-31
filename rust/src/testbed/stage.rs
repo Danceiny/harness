@@ -233,39 +233,65 @@ pub fn prepare(
 ) -> std::result::Result<Vec<Effect>, String> {
     let mut made = Vec::new();
     for (key, value) in pairs {
-        let request = Request {
-            task: task.to_string(),
-            instance: instance.to_string(),
-            if_version: original
-                .and_then(|fp| fp.get(key))
-                .map(|f| (key.clone(), f.version.clone()))
-                .into_iter()
-                .collect(),
-            params: json!({ "key": key, "value": value }),
-            ..Default::default()
-        };
-        match ask(manifest, Op::Prepare, request).and_then(|response| {
-            if original.is_some() && (response.effects.len()!=1 || response.effects[0].id.trim().is_empty() || response.effects[0].kind!="undo") {
-                return Err(format!("unverified write on {instance}: expected one undo token; inspect {key} before retrying"));
-            }
-            Ok(response)
-        }) {
-            Ok(response) => {
+        let prepared = (|| {
+            let mut request = Request {
+                task: task.to_string(),
+                instance: instance.to_string(),
+                params: json!({ "key": key, "value": value }),
+                ..Default::default()
+            };
+            let Some(original) = original else {
+                let response = ask(manifest, Op::Prepare, request)?;
                 for effect in response.effects {
-                    if let Some(fact) = original.and_then(|fp|fp.get(key)) {
-                        if ledger.open_effects().iter().any(|o|o.provider==manifest.name && o.effect.id==effect.id) {
-                            compensate(manifest,task,&made,ledger);
-                            return Err(format!("duplicate open undo token on {instance}: inspect {key}"));
-                        }
-                        ledger.effects.push(super::ledger::Open {
-                            restore:Some((key.clone(),crate::util::digest(&fact.value,64))), provider:manifest.name.clone(), instance:instance.into(), effect:effect.clone(), at:at.into(), ..Default::default()
-                        });
-                    } else {
-                        ledger.add_effect(&manifest.name, instance, effect.clone(), at);
-                    }
+                    ledger.add_effect(&manifest.name, instance, effect.clone(), at);
                     made.push(effect);
                 }
+                return Ok(());
+            };
+            let fact = original
+                .get(key)
+                .ok_or_else(|| format!("missing original value for {key}"))?;
+            request.if_version.insert(key.clone(), fact.version.clone());
+            request.id = crate::util::random_hex(8).map_err(|e| e.to_string())?;
+            let dir = crate::tasks::task_dir(task);
+            // Persist the baseline before giving the provider a chance to write.
+            // A crash, timeout or malformed response must not make the new
+            // value look like a clean environment to the next run.
+            let index = ledger.effects.len();
+            ledger.effects.push(super::ledger::Open {
+                preparation: Some(request.id.clone()),
+                restore: Some((key.clone(), crate::util::digest(&fact.value, 64))),
+                provider: manifest.name.clone(),
+                instance: instance.into(),
+                effect: Effect {
+                    what: format!("verify original {key} on {instance} before retrying"),
+                    kind: "unconfirmed prepare".into(),
+                    id: String::new(),
+                },
+                at: at.into(),
+                ..Default::default()
+            });
+            ledger.save(&dir).map_err(|e| e.to_string())?;
+            let response = ask(manifest, Op::Prepare, request)?;
+            let [effect] = response.effects.as_slice() else {
+                return Err(format!("unverified write on {instance}: expected one undo token; inspect {key} before retrying"));
+            };
+            if response.needs_human.is_some()
+                || effect.id.trim().is_empty()
+                || effect.kind != "undo"
+                || ledger
+                    .open_effects()
+                    .iter()
+                    .any(|o| o.provider == manifest.name && o.effect.id == effect.id)
+            {
+                return Err(format!("untrusted undo token on {instance}: inspect {key}"));
             }
+            ledger.effects[index].effect = effect.clone();
+            made.push(effect.clone());
+            ledger.save(&dir).map_err(|e| e.to_string())
+        })();
+        match prepared {
+            Ok(()) => {}
             Err(why) => {
                 let mut message = format!("{key} not prepared: {why}");
                 let stuck = compensate(manifest, task, &made, ledger);
@@ -390,6 +416,14 @@ pub fn verify_restore(
     else {
         return Err("no open effect".into());
     };
+    check_original(manifest, task, open)
+}
+
+fn check_original(
+    manifest: &Manifest,
+    task: &str,
+    open: &super::ledger::Open,
+) -> std::result::Result<(), String> {
     if let Some((key, expected)) = &open.restore {
         let answer = ask(
             manifest,
@@ -404,13 +438,53 @@ pub fn verify_restore(
         if answer.instances != [open.instance.as_str()]
             || answer.needs_human.is_some()
             || !answer.facts.get(key).is_some_and(|f| {
-                f.provider != "declared" && crate::util::digest(&f.value, 64) == *expected
+                (f.provider.is_empty() || f.provider == manifest.name)
+                    && crate::util::digest(&f.value, 64) == *expected
             })
         {
             return Err(format!("{}: {key} restoration unverified", open.instance));
         }
     }
     Ok(())
+}
+
+/// Called under the task's recovery-stage lock. Never compensate a prepare
+/// request ID: only a real undo token can authorize provider-side cleanup.
+pub fn reconcile_preparations(
+    root: &std::path::Path,
+    task: &str,
+    ledger: &mut Ledger,
+) -> crate::util::Result<()> {
+    let mut changed = false;
+    for pending in ledger.effects.iter_mut().filter(|e| e.awaiting_receipt()) {
+        let provider = super::run::find_provider(root, &pending.provider)?;
+        if pending.restore.is_none() || pending.instance.is_empty() {
+            crate::bail!("{}: incomplete preparation record", pending.provider);
+        }
+        check_original(&provider, task, pending).map_err(|why| {
+            crate::util::HarnessError::new(format!(
+                "{}: {why}; missing undo receipt, restore the original value and retry",
+                pending.provider
+            ))
+        })?;
+        pending.compensated = format!(
+            "original value observed at {}",
+            crate::util::iso(crate::util::now())
+        );
+        changed = true;
+    }
+    if changed {
+        ledger.save(&crate::tasks::task_dir(task))?;
+    }
+    Ok(())
+}
+
+pub fn checked_ledger(root: &std::path::Path, task: &str) -> crate::util::Result<Ledger> {
+    let dir = crate::tasks::task_dir(task);
+    let _guard = crate::util::locked(&dir.join("recovery-stage"), crate::util::LOCK_TIMEOUT)?;
+    let mut ledger = Ledger::load(&dir)?;
+    reconcile_preparations(root, task, &mut ledger)?;
+    Ok(ledger)
 }
 
 #[cfg(test)]

@@ -177,7 +177,10 @@ harness auth deny R-20260301-a1b2c3 --note "use a new branch"
 
 or, for what is not a red line, the native prompt. The last word is the target, and only a red line needs it.
 
-- **In the chat**, the decision must be the whole message: `approve R-…`, `deny R-…`, optionally followed by
+- **In Codex**, first use the registered [native form](#inline-mcp-form). Cancellation leaves the
+  request pending. If the form is unavailable, use an enabled fallback. A generic poll is no receipt.
+- **In the chat**, one pair of backticks may wrap the entire single-line reply. Fences, nested
+  backticks and examples in surrounding prose do not count. As with plain text, the decision must be the whole message: `approve R-…`, `deny R-…`, optionally followed by
   `once` or `always` (`批准`, `同意`, `拒绝` and the like work too). "approve R-… and then deploy" is not an
   approval, and you are told so. Context your chat client adds does not make your message longer when the answer is
   the whole first or last line and the rest is whole blocks whose tag has a `_` or `-` in its name, such as

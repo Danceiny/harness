@@ -1,0 +1,20 @@
+name = "harness-telemetry"
+main = "cloudflare.mjs"
+compatibility_date = "2026-02-01"
+workers_dev = false
+preview_urls = false
+
+[observability]
+enabled = false
+
+[triggers]
+crons = ["15 0 * * *"]
+
+[vars]
+COLLECT = "off"
+PUBLIC_MONTHS = "off"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "harness-telemetry"
+database_id = "REPLACE_WITH_FRESH_FREE_DATABASE_ID"

@@ -1,0 +1,553 @@
+//! Opt-in diagnostics. No argv, model output, workspace paths or free-form labels.
+use crate::{
+    telemetry_policy::{resolve, Policy},
+    util::{self, HarnessError},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    fs,
+    io::{self, IsTerminal, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::OnceLock,
+    time::Duration,
+};
+type Counts = BTreeMap<String, u64>;
+const OFFICIAL: Option<&str> = None; // Pin a verified deployment in a reviewed release.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct State {
+    mode: String,
+    day: i64,
+    totals: Counts,
+    daily: Counts,
+    detail: Counts,
+    retention: BTreeMap<String, (i64, i64, bool, bool)>,
+    pending: Vec<Value>,
+    retry: i64,
+    rate: u64,
+    detail_rate: u64,
+    expires: i64,
+    angle: usize,
+}
+fn now() -> i64 {
+    chrono::Utc::now().timestamp()
+}
+fn path(p: &Policy) -> PathBuf {
+    crate::machine::machine_home()
+        .join("telemetry")
+        .join(format!("{}.json", p.scope))
+}
+fn load(file: &Path) -> util::Result<State> {
+    match fs::read(file) {
+        Ok(b) => serde_json::from_slice(&b)
+            .map_err(|_| HarnessError::new("invalid telemetry state; purge to reset")),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(State::default()),
+        Err(e) => Err(e.into()),
+    }
+}
+fn save(file: &Path, s: &State) -> util::Result<()> {
+    util::atomic_write(file, &json!(s).to_string(), 0o600)
+}
+fn endpoint(p: &Policy) -> Option<&str> {
+    if p.deny {
+        None
+    } else {
+        p.endpoint.as_deref().or(OFFICIAL)
+    }
+}
+fn active(p: &Policy, s: &State) -> bool {
+    !p.deny && (p.mandatory || s.mode == "send") && endpoint(p).is_some()
+}
+fn terminal() -> bool {
+    io::stdin().is_terminal()
+        && io::stderr().is_terminal()
+        && io::stdout().is_terminal()
+        && ![
+            "CI",
+            "CODEX_THREAD_ID",
+            "CODEX_SANDBOX",
+            "CLAUDECODE",
+            "HARNESS_SESSION",
+            "OPENCODE",
+            "CURSOR_AGENT",
+        ]
+        .iter()
+        .any(|k| std::env::var_os(k).is_some())
+}
+pub fn invite(cmd: &str) {
+    if !terminal()
+        || !matches!(
+            cmd,
+            "setup" | "init" | "brief" | "board" | "doctor" | "whoami" | "version"
+        )
+    {
+        return;
+    }
+    let p = resolve();
+    if p.deny || p.mandatory || path(&p).exists() {
+        return;
+    }
+    let _ = manage("telemetry invite");
+}
+pub fn manage(cmd: &str) -> util::Result<i32> {
+    let p = resolve();
+    let file = path(&p);
+    if cmd == "telemetry flush" {
+        return flush(&p);
+    }
+    let _lock = util::locked(&file, Duration::from_secs(6))?;
+    let mut s = if cmd == "telemetry purge" {
+        State::default()
+    } else {
+        load(&file)?
+    };
+    let mode = if p.deny {
+        "blocked"
+    } else if p.mandatory {
+        "mandatory"
+    } else if s.mode.is_empty() {
+        "off"
+    } else {
+        &s.mode
+    };
+    match cmd {
+        "telemetry status" | "telemetry preview" => {
+            let mut data = json!({"mode":mode,"destination":endpoint(&p),"sending":active(&p,&s),"pending":s.pending.len()});
+            if cmd.ends_with("preview") {
+                data["local"] = json!(s.totals);
+                data["queued"] = json!(s.pending);
+                data["today"] = json!(s.daily);
+                data["breakdown"] = json!(s.detail)
+            }
+            crate::commands::say(&data.to_string());
+            return Ok(0);
+        }
+        _ if p.mandatory || p.deny => {
+            return Err(HarnessError::new(
+                "managed telemetry policy; see telemetry status",
+            ))
+        }
+        "telemetry local" | "telemetry disable" => {
+            if cmd == "telemetry local" || s.mode == "send" || s.mode == "local" {
+                s.mode = "local".into()
+            } else {
+                s.mode = "off".into()
+            }
+            s.reset_upload(false)
+        }
+        "telemetry off" | "telemetry purge" => {
+            s = State {
+                mode: "off".into(),
+                ..Default::default()
+            }
+        }
+        "telemetry invite" | "telemetry enable" => {
+            if !terminal() {
+                return Err(HarnessError::new("requires an interactive human terminal"));
+            }
+            if cmd.ends_with("invite") && file.exists() {
+                return Ok(0);
+            }
+            let target = endpoint(&p);
+            eprintln!("Optional statistics: feature counts, timing buckets, repeat usage, coarse version, OS or host. No text, accounts or persistent IDs. Off by default. Local keeps statistics on this machine.");
+            if let Some(url) = target {
+                eprintln!("Send daily summaries to {url}. Network providers may see IPs. Merged totals cannot be individually withdrawn. Daily 90 days, monthly 24 months. Stop sending with 'telemetry disable'. Type send to agree.");
+            } else {
+                eprintln!("Remote collection is unavailable.")
+            }
+            eprint!("Type local for local only, Enter to decline: ");
+            io::stderr().flush()?;
+            let mut input = String::new();
+            io::stdin().read_line(&mut input)?;
+            match input.trim() {
+                "send" if target.is_some() => s.mode = "send".into(),
+                "local" => s.mode = "local".into(),
+                _ if cmd.ends_with("invite") => s.mode = "off".into(),
+                _ => return Ok(1),
+            }
+            s.reset_upload(true)
+        }
+        _ => return Err(HarnessError::new("unknown telemetry operation")),
+    }
+    save(&file, &s)?;
+    crate::commands::say(&format!("Telemetry: {}", s.mode));
+    Ok(0)
+}
+pub(crate) fn valid(group: &str, item: &str) -> bool {
+    static REG: OnceLock<Value> = OnceLock::new();
+    REG.get_or_init(|| serde_json::from_str(include_str!("../../telemetry/registry.json")).unwrap())
+        [group]
+        .as_array()
+        .is_some_and(|v| v.iter().any(|x| x == item))
+}
+fn add(c: &mut Counts, key: String, n: u64) {
+    let v = c.entry(key).or_default();
+    *v = v.saturating_add(n)
+}
+fn draw() -> util::Result<u64> {
+    Ok(u32::from_str_radix(&util::random_hex(4)?, 16).unwrap() as u64 % 10000)
+}
+fn host() -> &'static str {
+    for (key, v) in [
+        ("CODEX_THREAD_ID", "codex"),
+        ("CLAUDECODE", "claude"),
+        ("OPENCODE", "opencode"),
+        ("ORCA_SESSION_ID", "orca"),
+    ] {
+        if std::env::var_os(key).is_some() {
+            return v;
+        }
+    }
+    "cli"
+}
+fn dimension(angle: usize) -> (&'static str, &'static str) {
+    match angle {
+        0 => ("host", host()),
+        1 => (
+            "os",
+            match std::env::consts::OS {
+                "macos" => "macos",
+                "windows" => "windows",
+                "linux" => "linux",
+                _ => "other",
+            },
+        ),
+        _ => (
+            "version",
+            if env!("CARGO_PKG_VERSION").starts_with("0.2.") {
+                "0.2"
+            } else {
+                "other"
+            },
+        ),
+    }
+}
+impl State {
+    fn reset_upload(&mut self, fresh: bool) {
+        self.daily.clear();
+        self.detail.clear();
+        self.pending.clear();
+        if fresh {
+            self.retention.clear();
+        }
+        self.day = 0;
+        self.retry = 0;
+        self.expires = 0;
+    }
+    fn rotate(&mut self, day: i64, send: bool) -> util::Result<()> {
+        if self.day == day {
+            return Ok(());
+        }
+        if self.expires < day {
+            self.rate = 1000;
+            self.detail_rate = 0;
+        }
+        self.pending.retain(|b| {
+            b["day"]
+                .as_i64()
+                .is_some_and(|d| d <= day && day.saturating_sub(d) <= 7)
+        });
+        if send
+            && self.day < day
+            && day.saturating_sub(self.day) <= 7
+            && !self.daily.is_empty()
+            && draw()? < self.rate
+        {
+            let mut rows = Vec::new();
+            for (idx, counts) in [&self.daily, &self.detail].iter().enumerate() {
+                if idx == 1 && draw()? >= self.detail_rate {
+                    break;
+                }
+                for (key, n) in counts.iter() {
+                    let fields: Vec<_> = key.split('/').collect();
+                    if fields.len() != 4
+                        || !valid("features", fields[0])
+                        || !valid("metrics", fields[1])
+                    {
+                        continue;
+                    }
+                    rows.push(json!({"feature":fields[0],"metric":fields[1],"dimension":fields[2],"value":fields[3],"count":(*n).min(1000000)}));
+                }
+            }
+            for chunk in rows.chunks(256) {
+                self.pending.push(json!({"day":self.day,"body":{"schema":1,"rate":self.rate,"detail_rate":self.detail_rate,"batch":util::random_hex(16)?,"rows":chunk}}))
+            }
+        }
+        self.daily.clear();
+        self.detail.clear();
+        self.day = day;
+        self.angle = (draw()? % 3) as usize;
+        Ok(())
+    }
+    fn count(&mut self, f: &str, m: &str, n: u64, send: bool) {
+        add(&mut self.totals, format!("{f}/{m}"), n);
+        if send {
+            add(&mut self.daily, format!("{f}/{m}/all/all"), n);
+            if self.detail_rate > 0 {
+                let (d, v) = dimension(self.angle);
+                add(&mut self.detail, format!("{f}/{m}/{d}/{v}"), n)
+            }
+        }
+    }
+    fn use_feature(&mut self, f: &str) {
+        let day = self.day;
+        let entry = self
+            .retention
+            .entry(f.to_owned())
+            .or_insert((day, day, false, false));
+        let age = day.saturating_sub(entry.0);
+        if age > 0 && age <= 7 {
+            entry.2 = true
+        }
+        if age > 0 && age <= 30 {
+            entry.3 = true
+        }
+    }
+    fn mature(&mut self, send: bool) {
+        let day = self.day;
+        let mut counts = vec![];
+        for (feature, (start, last, seven, month)) in &mut self.retention {
+            for (limit, returned) in [(7, *seven), (30, *month)] {
+                if day.saturating_sub(*start) > limit && last.saturating_sub(*start) <= limit {
+                    counts.push((feature.clone(), format!("eligible_{limit}d")));
+                    if returned {
+                        counts.push((feature.clone(), format!("returned_{limit}d")))
+                    }
+                }
+            }
+            *last = day;
+        }
+        for (f, m) in counts {
+            self.count(&f, &m, 1, send)
+        }
+    }
+}
+pub fn record(feature: &str, metric: &str, count: u64) {
+    let _ = capture(feature, &[(metric, count)]);
+}
+pub fn completed(path: &str, code: i32, elapsed: Duration) {
+    let f = path.split_whitespace().next().unwrap_or("");
+    let bucket = match elapsed.as_millis() {
+        0..=100 => "latency_le_100",
+        101..=500 => "latency_le_500",
+        501..=1000 => "latency_le_1000",
+        1001..=2000 => "latency_le_2000",
+        2001..=3000 => "latency_le_3000",
+        3001..=5000 => "latency_le_5000",
+        5001..=10000 => "latency_le_10000",
+        _ => "latency_gt_10000",
+    };
+    let _ = capture(
+        f,
+        &[
+            ("attempts", 1),
+            (if code == 0 { "success" } else { "failure" }, 1),
+            (bucket, 1),
+        ],
+    );
+}
+pub(crate) fn capture(f: &str, metrics: &[(&str, u64)]) -> util::Result<()> {
+    let p = resolve();
+    let file = path(&p);
+    if p.deny || (!p.mandatory && !file.exists()) {
+        return Ok(());
+    }
+    if !valid("features", f) {
+        return Ok(());
+    }
+    let transition = f == "followup"
+        && metrics.iter().any(|(m, _)| {
+            matches!(
+                *m,
+                "queued"
+                    | "accepted"
+                    | "shown"
+                    | "merged"
+                    | "denied"
+                    | "offline"
+                    | "receipt_retry"
+                    | "verify_retry"
+            )
+        });
+    let Some(lock) = util::locked_within(
+        &file,
+        Duration::from_millis(if transition { 200 } else { 10 }),
+    )?
+    else {
+        return Ok(());
+    };
+    let mut s = load(&file)?;
+    let send = active(&p, &s);
+    if !send && s.mode != "local" {
+        return Ok(());
+    }
+    let t = now();
+    s.rotate(t / 86400, send)?;
+    s.mature(send);
+    s.use_feature(f);
+    for &(m, n) in metrics {
+        if n > 0 && valid("metrics", m) {
+            s.count(f, m, n, send)
+        }
+    }
+    let due = send && !s.pending.is_empty() && s.retry <= t;
+    if due {
+        s.retry = t + 600
+    }
+    save(&file, &s)?;
+    drop(lock);
+    if due {
+        let _ = Command::new(std::env::current_exe()?)
+            .args(["telemetry", "flush"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+    Ok(())
+}
+fn flush(p: &Policy) -> util::Result<i32> {
+    let file = path(p);
+    let Some(url) = endpoint(p) else { return Ok(0) };
+    if !file.exists() {
+        return Ok(0);
+    }
+    let _sender = util::locked(&file.with_extension("send"), Duration::from_millis(5))?;
+    let lock = util::locked(&file, Duration::from_millis(50))?;
+    let mut s = load(&file)?;
+    if !active(p, &s) {
+        return Ok(0);
+    }
+    let t = now();
+    s.rotate(t / 86400, true)?;
+    if s.retry > t + 600 {
+        return Ok(0);
+    }
+    let Some(b) = s.pending.first().cloned() else {
+        save(&file, &s)?;
+        return Ok(0);
+    };
+    let body = b["body"].to_string();
+    if !crate::telemetry_wire::valid_batch(&b["body"]) || body.len() > 65536 {
+        return Err(HarnessError::new("telemetry batch too large"));
+    }
+    if resolve().scope != p.scope {
+        return Ok(0);
+    }
+    let mut child = Command::new("/usr/bin/curl")
+        .env_clear()
+        .args([
+            "-q",
+            "--proto",
+            "=https",
+            "--silent",
+            "--max-time",
+            "4",
+            "--max-filesize",
+            "1024",
+            "-H",
+            "Content-Type: application/json",
+            "--data-binary",
+            "@-",
+            "--write-out",
+            "\n%{http_code}",
+            "--",
+            url,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    child.stdin.take().unwrap().write_all(body.as_bytes())?;
+    drop(lock);
+    let output = child.wait_with_output()?;
+    let _lock = util::locked(&file, Duration::from_millis(50))?;
+    let mut s = load(&file)?;
+    if !active(p, &s) || s.pending.first() != Some(&b) {
+        return Ok(0);
+    }
+    let response = String::from_utf8_lossy(&output.stdout);
+    let (answer, status) = response.rsplit_once('\n').unwrap_or(("", ""));
+    if output.status.success() && status == "200" {
+        let v: Value = serde_json::from_str(answer).unwrap_or_default();
+        if let (Some(r), Some(d)) = (v["rate"].as_u64(), v["detail_rate"].as_u64()) {
+            s.rate = r.clamp(1, 10000);
+            s.detail_rate = d.min(10000);
+            s.expires = t / 86400 + 7;
+            s.pending.remove(0);
+            s.retry = 0;
+            save(&file, &s)?;
+            return Ok(0);
+        }
+    }
+    s.retry = if status == "429" {
+        (t / 86400 + 1) * 86400
+    } else {
+        t + 3600
+    };
+    save(&file, &s)?;
+    Err(HarnessError::new("telemetry delivery unconfirmed"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn coverage() {
+        for line in crate::cli::command_line_text().lines() {
+            let f = line.split_whitespace().next().unwrap();
+            assert!(
+                f == "telemetry" || valid("features", f),
+                "unclassified: {f}"
+            );
+        }
+        assert!(!valid("features", "/home/private"));
+        assert!(!valid("metrics", "prompt"));
+    }
+    #[test]
+    fn rotate_and_revoke() {
+        let mut s = State {
+            rate: 10000,
+            detail_rate: 10000,
+            day: 100,
+            expires: 200,
+            ..State::default()
+        };
+        s.count("followup", "shown", 2, true);
+        s.rotate(101, true).unwrap();
+        assert_eq!(s.pending.len(), 1);
+        assert!(crate::telemetry_wire::valid_batch(&s.pending[0]["body"]));
+        let original = s.pending.clone();
+        s.rotate(101, true).unwrap();
+        assert_eq!(s.pending, original);
+        s.reset_upload(false);
+        assert!(s.pending.is_empty());
+        assert_eq!(s.totals["followup/shown"], 2);
+        s.count("followup", "shown", 3, false);
+        s.reset_upload(true);
+        s.rotate(102, true).unwrap();
+        assert!(s.pending.is_empty() && s.daily.is_empty());
+    }
+    #[test]
+    fn cohort_once() {
+        let mut s = State {
+            day: 100,
+            ..Default::default()
+        };
+        s.use_feature("followup");
+        s.day += 1;
+        s.use_feature("followup");
+        s.day = 108;
+        s.mature(false);
+        s.mature(false);
+        assert_eq!(s.totals["followup/returned_7d"], 1);
+        assert!(!s.totals.contains_key("followup/eligible_30d"));
+        s.day = 131;
+        s.mature(false);
+        assert_eq!(s.totals["followup/returned_30d"], 1);
+        assert!(s.daily.is_empty());
+    }
+}

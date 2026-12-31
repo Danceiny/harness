@@ -654,6 +654,15 @@ fn specs() -> &'static Vec<CmdSpec> {
             opt("keep_days", "Set local retention for this checkout in days (0 keeps until withdrawal).").with_long("keep-days"),
             flag("tick", "Retry delivery and refresh eligible advice."),
         ], vec![]);
+        entry(&mut all, "telemetry", "Manage optional aggregate diagnostics.", true, vec![], vec![]);
+        entry(&mut all, "telemetry status", "Show current policy and mode.", false, vec![], vec![]);
+        entry(&mut all, "telemetry preview", "Inspect local counters and the pending batch.", false, vec![], vec![]);
+        entry(&mut all, "telemetry local", "Keep local statistics only.", false, vec![], vec![]);
+        entry(&mut all, "telemetry enable", "Choose an approved destination interactively.", false, vec![], vec![]);
+        entry(&mut all, "telemetry disable", "Stop sending, keep local statistics.", false, vec![], vec![]);
+        entry(&mut all, "telemetry off", "Stop all voluntary statistics.", false, vec![], vec![]);
+        entry(&mut all, "telemetry purge", "Erase local telemetry and turn voluntary statistics off.", false, vec![], vec![]);
+        entry(&mut all, "telemetry flush", "Send due reports only, subject to current policy.", false, vec![], vec![]);
         entry(&mut all, "followup", "Answer from versioned evidence and deliver updates.", true, vec![], vec![]);
         entry(&mut all, "followup request", "Read one JSON request from stdin.", false, vec![], vec![]);
         entry(&mut all, "followup serve", "Handle one authenticated team request.", false, vec![], vec![]);
@@ -4407,7 +4416,10 @@ pub fn main_outcome(argv: &[String]) -> Outcome {
 
 fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
     if is_hook_path(&argv) {
-        return Outcome::code(hook_entry(&argv[1..]));
+        let start = std::time::Instant::now();
+        let code = hook_entry(&argv[1..]);
+        crate::telemetry::completed("hook", code, start.elapsed());
+        return Outcome::code(code);
     }
     if argv.is_empty() || matches!(argv[0].as_str(), "help" | "-h" | "--help") {
         if argv.len() > 1 && argv[0] == "help" {
@@ -4454,8 +4466,15 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
                     ..Outcome::default()
                 };
             }
+            if args.path.starts_with("telemetry ") {
+                return finish(crate::telemetry::manage(&args.path));
+            }
+            crate::telemetry::invite(&args.path);
+            let start = std::time::Instant::now();
             if let Some(result) = crate::commands::dispatch(&args.path, &args) {
-                return finish(result);
+                let outcome = finish(result);
+                crate::telemetry::completed(&args.path, outcome.code, start.elapsed());
+                return outcome;
             }
             // A path no file serves: transitional, while a command is still being ported.
             Outcome {

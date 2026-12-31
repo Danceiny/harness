@@ -3,6 +3,7 @@
 Set OPENCODE_BIN to the absolute executable path if it is not on PATH.
 Build the debug binary first. Pass --terminal to test the terminal on resume
 or --live to start verification after the original reply is already visible.
+Use --telemetry-local to check isolated counters without enabling uploads.
 Use Python 3.11+ for terminal checks. No model calls or real profiles.
 """
 import json
@@ -100,6 +101,8 @@ def test(home):
         return proc.stdout
     print("OpenCode", run(OC, "--version").strip())
     run(CLI, "init", "--id", "demo", "--name", "Demo")
+    if "--telemetry-local" in sys.argv:
+        run(CLI, "telemetry", "local")
     sessions = []
     for label in ("a", "b"):
         f, sid, answer = fixture(home, label)
@@ -171,6 +174,22 @@ def test(home):
         assert worker("enqueue")["duplicate"]
         assert message(0) == current and message(1) == original[1]
         print("A received exactly one supplement, B unchanged.", worker("inbox"))
+        if "--telemetry-local" in sys.argv:
+            # The server records "accepted". Only the terminal observer
+            # above can verify actual rendering. Allow the worker to finish.
+            deadline = time.monotonic() + 30
+            while True:
+                preview = json.loads(run(CLI, "telemetry", "preview"))
+                assert preview["mode"] == "local" and not preview["sending"]
+                assert not any(preview[k] for k in ("pending", "queued", "today", "breakdown"))
+                counters = preview["local"]
+                if counters.get("followup/accepted") or time.monotonic() >= deadline:
+                    break
+                time.sleep(.2)
+            print("local", counters)
+            assert counters.get("followup/queued") == counters.get("followup/accepted") == 1
+            assert not counters.get("followup/shown")
+            assert not any(token in json.dumps(preview) for token in (sid, answer, str(home), "fixture"))
         if "--terminal" in sys.argv:
             check_terminal(home, env, port, sid)
 

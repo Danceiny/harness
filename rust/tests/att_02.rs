@@ -146,3 +146,28 @@ fn the_att02_replay_runs_end_to_end() {
         "replay.sh must not rewrite the committed results"
     );
 }
+
+#[test]
+fn wrong_revision_reaches_the_receiving_organization() {
+    let Some(python) = python() else {
+        eprintln!("python3 unavailable, skipping roadmap replay");
+        return;
+    };
+    let dir = root().join("experiments/roadmap");
+    for args in [
+        &["-B", "-m", "unittest", "discover"][..],
+        &["-B", "replay.py"],
+    ] {
+        let result = Command::new(&python)
+            .args(args)
+            .current_dir(&dir)
+            .output()
+            .expect("run roadmap checks");
+        assert!(
+            result.status.success(),
+            "{args:?}: {}\n{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+    }
+}

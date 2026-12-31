@@ -450,6 +450,10 @@ fn accept_contract(project: Option<&Project>) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+fn cmd_telemetry(args: &Args) -> Result<i32> {
+    crate::telemetry::manage(&args.path)
+}
+
 fn cmd_uninstall(args: &Args) -> Result<i32> {
     crate::uninstall::run(args)
 }
@@ -3797,6 +3801,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "init" => cmd_init,
         "integrate" => cmd_integrate,
         "uninstall" => cmd_uninstall,
+        "telemetry status" | "telemetry preview" | "telemetry local" | "telemetry enable"
+        | "telemetry disable" | "telemetry off" | "telemetry purge" | "telemetry flush" => cmd_telemetry,
         "doctor" => cmd_doctor,
         "whoami" => cmd_whoami,
         "version" => cmd_version,

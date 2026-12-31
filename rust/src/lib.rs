@@ -168,3 +168,7 @@ mod verify_plan;
 mod verify_share;
 pub mod worker;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub mod telemetry;
+mod telemetry_policy;
+mod telemetry_wire;

@@ -33,7 +33,7 @@ pub const DEFAULT_NAME: &str = "default";
 pub const NO_ONE: &str = "_none";
 
 const HOME_DIRS: &[&str] = &["memory", "journal", "evidence", "inbox", "projects"];
-const LONGEST_NAME: usize = 32;
+pub(crate) const LONGEST_NAME: usize = 32;
 
 /// The machine home: `$HARNESS_HOME`, else `~/.harness`. Inside a hook event whose session
 /// pointed the hook at its own home ([`crate::gate_home`]), that home's machine home.

@@ -15,6 +15,7 @@ SIM_OUT="$(mktemp "${TMPDIR:-/tmp}/host106-sim.XXXXXX")"
 PROOF_OUT="$(mktemp "${TMPDIR:-/tmp}/host106-proof.XXXXXX")"
 trap 'rm -f "$TESTS_OUT" "$SIM_OUT" "$PROOF_OUT"' EXIT
 
+python3 -B "$HERE/test_workspace_route.py"
 python3 -B "$HERE/tests/test_host106.py" 2>&1 | tee "$TESTS_OUT" | grep -E "^(ok - |not ok - |skip - |host106 tests: )" || true
 TESTS_LINE="$(grep '^host106 tests: ' "$TESTS_OUT" | tail -1 || true)"
 if [ -z "$TESTS_LINE" ] || ! printf '%s' "$TESTS_LINE" | grep -qE 'host106 tests: ([0-9]+)/\1 passed'; then

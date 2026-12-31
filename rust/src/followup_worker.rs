@@ -103,7 +103,7 @@ fn enqueue_with_timeout(dir: &Path, req: &Value, timeout: Duration) -> Result<Va
         .ok_or("missing followup revision")?;
     let source = field(req, "source")?;
     let id = util::digest(&json!([dir, &route, revision]).to_string(), 48);
-    edit_with_timeout(dir, timeout, |jobs| {
+    let saved = edit_with_timeout(dir, timeout, |jobs| {
         if let Some(job) = jobs.iter().find(|j| j.id == id) {
             if job.source != source {
                 return Err("conflicting followup revision".into());
@@ -122,15 +122,19 @@ fn enqueue_with_timeout(dir: &Path, req: &Value, timeout: Duration) -> Result<Va
             claim: 0,
         });
         Ok(json!({"id":id,"duplicate":false,"state":State::Pending}))
-    })
+    })?;
+    if saved["duplicate"] == false {
+        crate::telemetry::record("followup", "queued", 1);
+    }
+    Ok(saved)
 }
 
 // Revisions represent source order, never completion order. Keep merged
 // rows for historical lookup and duplicate detection.
-fn merge(jobs: &mut [Job], index: usize) {
+fn merge(jobs: &mut [Job], index: usize) -> u64 {
     let current = &jobs[index];
     if current.major || current.state != State::Saved {
-        return;
+        return 0;
     }
     let route = current.route.clone();
     let newest = jobs
@@ -144,11 +148,13 @@ fn merge(jobs: &mut [Job], index: usize) {
         .max()
         .unwrap_or(current.revision);
     let mut changes = 0;
+    let mut merged = 0;
     for job in jobs
         .iter_mut()
         .filter(|j| j.route == route && !j.major && j.state == State::Saved && j.revision < newest)
     {
         changes += job.changes;
+        merged += 1;
         job.state = State::Merged;
     }
     if let Some(job) = jobs
@@ -156,6 +162,23 @@ fn merge(jobs: &mut [Job], index: usize) {
         .find(|j| j.route == route && j.revision == newest)
     {
         job.changes += changes;
+    }
+    merged
+}
+
+// Adapter statuses are untrusted. Only emit fixed labels derived from the
+// committed transition. Polling an accepted receipt is not a new acceptance.
+fn transition(before: State, after: State) -> Option<&'static str> {
+    match after {
+        State::Pending => Some("verify_retry"),
+        State::Saved if before == State::Pending => None,
+        State::Saved => Some("offline"),
+        State::Unconfirmed => Some("receipt_retry"),
+        State::Accepted if before == State::Accepted => Some("receipt_retry"),
+        State::Accepted => Some("accepted"),
+        State::Shown => Some("shown"),
+        State::Merged => Some("merged"),
+        State::Denied => Some("denied"),
     }
 }
 
@@ -193,12 +216,12 @@ fn run_one(dir: &Path, now: i64, adapter: impl FnOnce(&Value) -> Value) -> Resul
     let reply = adapter(&json!({"action":action,"id":job.id,"host":job.route.host,
        "session":job.route.session,"question":job.route.question,"source":job.source,
        "revision":job.revision,"major":job.major,"changes":job.changes}));
-    edit(dir, |jobs| {
+    let event = edit(dir, |jobs| {
         let Some(index) = jobs
             .iter()
             .position(|j| j.id == job.id && j.claim == job.claim && j.state == job.state)
         else {
-            return Ok(true);
+            return Ok(None);
         };
         let item = &mut jobs[index];
         item.due = now + 30;
@@ -215,9 +238,21 @@ fn run_one(dir: &Path, now: i64, adapter: impl FnOnce(&Value) -> Value) -> Resul
             ("deliver", "offline") | ("receipt", "absent") => item.state = State::Saved,
             _ => {}
         }
-        merge(jobs, index);
-        Ok(true)
-    })
+        let metric = transition(job.state, item.state);
+        let merged = merge(jobs, index);
+        Ok(Some((metric, merged)))
+    })?;
+    // No measurement on failed persistence or a superseded claim. Never
+    // hold the worker lock while writing telemetry.
+    if let Some((metric, merged)) = event {
+        if let Some(name) = metric {
+            crate::telemetry::record("followup", name, 1);
+        }
+        if merged != 0 {
+            crate::telemetry::record("followup", "merged", merged);
+        }
+    }
+    Ok(true)
 }
 
 // The prompt path writes a single immutable event. A slow receipt writer
@@ -331,3 +366,18 @@ pub fn handle(dir: &Path, req: &Value) -> Result<Value> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn repeated_receipt_poll_is_not_another_delivery() {
+    use State::*;
+    assert_eq!(transition(Pending, Pending), Some("verify_retry"));
+    assert_eq!(transition(Pending, Saved), None);
+    assert_eq!(transition(Unconfirmed, Saved), Some("offline"));
+    assert_eq!(transition(Unconfirmed, Accepted), Some("accepted"));
+    assert_eq!(transition(Accepted, Accepted), Some("receipt_retry"));
+    assert_eq!(transition(Accepted, Shown), Some("shown"));
+    assert_eq!(transition(Unconfirmed, Shown), Some("shown"));
+    assert_eq!(transition(Accepted, Merged), Some("merged"));
+    assert_eq!(transition(Pending, Denied), Some("denied"));
+}

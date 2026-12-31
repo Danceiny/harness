@@ -358,6 +358,15 @@ team transport
 team unoffer	
 team use	--port
 team wake	--check --daily-limit --task -t
+telemetry	
+telemetry disable	
+telemetry enable	
+telemetry flush	
+telemetry local	
+telemetry off	
+telemetry preview	
+telemetry purge	
+telemetry status	
 template	
 testbed	
 testbed act	--param --task -t

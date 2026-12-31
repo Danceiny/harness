@@ -370,3 +370,55 @@ fn a_queued_delegate_is_not_offered_to_a_second_session() {
     assert!(q.eligible(&t, &all));
     tasks::focus(&mut t, "").unwrap();
 }
+
+#[test]
+fn corrupt_records_are_reported_in_gaps_by_scan_and_overview() {
+    let _home = setup();
+    let good = task("T-good", "app");
+    // A record with the wrong id in its directory, one with an unknown state, and one whose
+    // JSON cannot be read.
+    let mismatch = task("T-mismatch", "app");
+    let mut wrong = mismatch.clone();
+    wrong.id = "T-elsewhere".into();
+    fs::write(
+        tasks::task_dir(&mismatch.id).join(tasks::TASK_FILE),
+        serde_json::to_vec(&wrong).unwrap(),
+    )
+    .unwrap();
+    let mut odd = task("T-odd", "app");
+    odd.state = "someday".into();
+    tasks::save(&mut odd).unwrap();
+    let broken = tasks::task_dir("T-broken");
+    fs::create_dir_all(&broken).unwrap();
+    fs::write(broken.join(tasks::TASK_FILE), "{").unwrap();
+
+    let scan = scheduler::scan(&json!({"all":true,"limit":10})).unwrap();
+    assert_eq!(scan["tasks"].as_array().unwrap().len(), 1, "{scan}");
+    let gaps: Vec<&str> = scan["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g.as_str().unwrap())
+        .collect();
+    assert_eq!(gaps.len(), 3, "{gaps:?}");
+    assert!(gaps.iter().any(|g| *g == "T-broken: unreadable task record: is not valid JSON (EOF while parsing an object at line 1 column 1)"), "{gaps:?}");
+    assert!(
+        gaps.contains(&"T-mismatch: task record id does not match its directory"),
+        "{gaps:?}"
+    );
+    assert!(
+        gaps.contains(&"T-odd: unknown task state: someday"),
+        "{gaps:?}"
+    );
+    let home = paths::home().display().to_string();
+    assert!(gaps.iter().all(|g| !g.contains(&home)), "{gaps:?}");
+
+    let info = overview().unwrap();
+    assert_eq!(info["stats"]["tasks"], 1, "{info}");
+    assert_eq!(info["gaps"], scan["gaps"]);
+    assert!(info["notices"]
+        .as_array()
+        .unwrap()
+        .contains(&json!(gaps[0])));
+    assert_eq!(tasks::load(&good.id).unwrap().id, "T-good");
+}

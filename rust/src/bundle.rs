@@ -530,6 +530,17 @@ fn portable_plan(task: &mut Value, id: &str, body: Option<&str>) -> Result<()> {
     };
     plan::validate_body(body)
         .map_err(|error| HarnessError::new(format!("task {id}: invalid PLAN.md: {error}")))?;
+    // A bundle from 0.2.18–0.2.20 has no format field: read it as v0 and write
+    // the current format once imported. A format this binary does not read is
+    // refused by name instead of being reinterpreted.
+    if let Some(format) = index.get("format") {
+        if format.as_u64() != Some(plan::FORMAT) {
+            bail!(
+                "task {id}: PLAN.md uses plan format {format}; this harness reads v{}",
+                plan::FORMAT
+            );
+        }
+    }
     let revision = sha256_hex(body.as_bytes());
     if index.get("reason").is_some_and(|value| !value.is_string())
         || index.get("task_id").and_then(Value::as_str) != Some(id)
@@ -546,6 +557,7 @@ fn portable_plan(task: &mut Value, id: &str, body: Option<&str>) -> Result<()> {
         bail!("task {id}: PLAN.md does not match its task, revision or requirements index");
     }
     index.retain(|key, _| matches!(key.as_str(), "task_id" | "rev" | "requirements" | "reason"));
+    index.insert("format".into(), json!(plan::FORMAT));
     Ok(())
 }
 
@@ -2018,6 +2030,7 @@ mod tests {
             ("rev", json!("not a digest")),
             ("requirements", json!(false)),
             ("reason", json!({"review": "not text"})),
+            ("format", json!(99)),
         ] {
             let mut bad = value.clone();
             bad["task"]["plan"][key] = replacement;

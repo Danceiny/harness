@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **门禁随它的那次运行一起停下。** <!-- cli fix gate-stops-with-its-run -->
+  `harness verify` 或 `harness prove` 超时后，经 `harness queue run` 启动的命令（本仓库的 `make verify` 就是）原先会在后台一直跑完：别的检出要么白等它的槽位，要么和它同时跑门禁。现在命令和它启动的一切都会停下，槽位随即放出。Ctrl-C、`kill` 和关闭终端也一样，对 `harness queue run` 本身同样有效。`kill -9` 做不到：命令会继续跑，并像以前一样占着槽位（[原因](docs/architecture.zh-CN.md#重门禁占用位置槽位)）。
 - Mac 预编译包仅支持 Apple Silicon。Intel Mac 用户可以通过 `--source` 从源码安装 CLI。Linux 继续提供两种架构的预编译包。 <!-- cli fix apple-silicon-only -->
 - **Rust 树已按 rustfmt 默认格式整理，`scripts/fmt-debt.txt` 为空。** <!-- cli fix fmt-debt-paid -->
   清单上的每个文件都单独格式化过。`make verify` 的 `fmt` part 对任何未格式化文件变红；这份清单只许变短，上面已经没有文件。分发表扫描现在也能读 rustfmt 折到下一行的分支。

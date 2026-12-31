@@ -5,6 +5,14 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
+## [0.2.23] - 2026-12-31
+- 离线查看本机保存的各组织设置。 <!-- cli feature organization-list -->
+- 删除项目目录后仍可一次停止所有自愿团队上报。 <!-- cli feature organization-disconnect -->
+- 加入前可验证私有团队配置，不发送统计。 <!-- cli feature organization-check -->
+- 成员可在终端自愿加入组织统计，无需设备管理。 <!-- cli feature organization-consent -->
+- 不同 GitHub 组织分别保存授权、队列和计数。 <!-- cli feature organization-isolation -->
+- 每批团队数据发送前复核成员资格和已确认的接收地址。 <!-- cli feature organization-revalidation -->
 - **被杀掉的 Rust 测试不会再把临时目录一直留到下次没人管。** <!-- cli fix rust-test-orphan-dirs -->
   `scripts/rust-test.sh` 在临时目录里记下这次运行的 pid、启动时间和检出路径。下一次运行只删除所有者已经不在、并且没有进程再点名的目录。没有这份记录的目录不动。`kill -9` 仍然跳过退出陷阱；留下的目录由下一次运行收回，不再一直留到有人手动删除。
 - **门禁随它的那次运行一起停下。** <!-- cli fix gate-stops-with-its-run -->
@@ -2040,7 +2048,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.22...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.23...HEAD
+[0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23
 [0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21
 [0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20

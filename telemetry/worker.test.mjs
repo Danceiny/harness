@@ -221,3 +221,94 @@ test('private trial requires an active 30-day window and a separate write key', 
     for (const route of ['/','/admin/drafts','/admin/approve'])
         assert.equal((await worker.fetch(new Request('https://example.invalid'+route),env)).status,404);
 });
+
+function organization(t) {
+    const { DB } = setup(t);
+    const env = {
+        DB, ORGANIZATION: 'on', COLLECT: 'on', AGGREGATE_ONLY: 'on',
+        ADMIN_TOKEN: 'a'.repeat(64), INGEST_KEY: 'b'.repeat(64),
+        ORG_START: String(Math.floor(Date.now()/1000) - 40 * 86400),
+        // A migrated org stays private and runs beyond the former trial.
+        TRIAL: 'on', TRIAL_START: '1', PUBLIC_MONTHS: 'on',
+    };
+    const call = (route, key, body) => worker.fetch(
+        new Request('https://example.invalid' + route, {
+            method: body ? 'POST' : 'GET',
+            body: body ? JSON.stringify(body) : undefined,
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
+        }),
+        env,
+    );
+    return { env, call };
+}
+
+test('organization mode stays private beyond day 30 and separates credentials', async t => {
+    const { env, call } = organization(t);
+    const { ADMIN_TOKEN: admin, INGEST_KEY: key } = env;
+    assert.equal((await call(path, admin, sample)).status, 403);
+    assert.equal((await call(path, '', sample)).status, 403);
+    for (const route of ['/admin/report','/admin/summary']) {
+        assert.equal((await call(route, key)).status, 403);
+        assert.equal((await call(route, admin)).status, 200);
+    }
+    for (const route of ['/','/admin/approve','/admin/drafts'])
+        assert.equal((await call(route, admin, route === '/admin/approve' ? {} : null)).status, 404);
+    const mixed = { ...sample, rows: [row, { ...row, dimension: 'os', value: 'macos' }] };
+    assert.equal((await call(path, key, mixed)).status, 400);
+    assert.equal(env.DB.prepare('SELECT count(*) n FROM receipts').first().n, 0);
+    const ack = await call(path, key, sample);
+    assert.equal(ack.status, 200);
+    assert.equal((await ack.json()).detail_rate, 0);
+    env.COLLECT = 'off';
+    assert.equal((await call(path, key, sample)).status, 503);
+    env.COLLECT = 'on';
+    for (const invalid of ['', 'short', 'z'.repeat(64), key, key.toUpperCase()]) {
+        env.ADMIN_TOKEN = invalid;
+        assert.equal((await call(path, key, sample)).status, 403);
+        assert.equal((await call('/admin/report', invalid)).status, 403);
+    }
+    env.ADMIN_TOKEN = admin;
+    env.INGEST_KEY = 'z'.repeat(64);
+    assert.equal((await call(path, env.INGEST_KEY, sample)).status, 403);
+});
+
+test('organization summary distinguishes missing, expired and observed UTC days', async t => {
+    const { env, call } = organization(t);
+    const summary = async () => (await call('/admin/summary', env.ADMIN_TOKEN)).json();
+    const first = (await summary()).first_30_days;
+    assert.equal(first.status, 'empty');
+    assert.equal(first.missing_days.length, 30);
+    assert.equal(first.closed, true);
+    const insert = (period, dimension, count) => env.DB.prepare(
+        'INSERT INTO totals VALUES(?,?,?,?,?,?)',
+    ).bind(period, 'followup', dimension, dimension === 'all' ? 'all' : 'cli', 2,
+        JSON.stringify({ attempts: count, estimate_attempts: 2 * count })).run();
+    insert(first.start, 'all', 6);
+    insert(first.end, 'all', 4);
+    insert(first.end, 'host', 33);
+    insert(first.end.slice(0,7), 'all', 999);
+    assert.equal((await call(path, env.INGEST_KEY, sample)).status, 200);
+    const data = await summary();
+    assert.equal(data.first_30_days.days_with_data, 2);
+    assert.equal(data.first_30_days.missing_days.length, 28);
+    assert.deepEqual(data.first_30_days.features, [
+        { feature: 'followup', reports: 4, days_with_data: 2, counts: { attempts: 10 } },
+    ]);
+    assert.equal(data.rolling_30_days.features[0].counts.attempts, 5);
+    assert.equal(data.rolling_30_days.closed, false);
+    assert.doesNotMatch(JSON.stringify(data), /estimate_|digest|batch|claim|Bearer/);
+    env.ORG_START = '1';
+    assert.equal((await summary()).first_30_days.status, 'expired');
+    env.ORG_START = String(Math.floor(Date.now()/1000) - 86400);
+    const recent = await summary();
+    assert.equal(recent.first_30_days.elapsed_days, 2);
+    assert.equal(recent.first_30_days.missing_days.length, 1);
+    assert.equal(recent.rolling_30_days.end, recent.as_of_utc);
+    env.ORG_START = String(Math.floor(Date.now()/1000) + 2 * 86400);
+    assert.equal((await summary()).first_30_days.status, 'scheduled');
+    for (const invalid of [env.ORG_START, 0, undefined, 'bad', '9'.repeat(20)]) {
+        env.ORG_START = invalid;
+        assert.equal((await call(path, env.INGEST_KEY, sample)).status, 403);
+    }
+    assert.equal((await call('/admin/summary', env.ADMIN_TOKEN)).status, 503);
+});

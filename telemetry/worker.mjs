@@ -86,9 +86,9 @@ reports=reports+1, metrics=(SELECT json_group_object(k,n) FROM (
   ) GROUP BY key
 ))`;
 
-export async function ingest(db, data, day, now) {
+export async function ingest(db, data, day, now, aggregateOnly = false) {
     const rows = groups(data);
-    if (!rows) return error(400);
+    if (!rows || (aggregateOnly && rows.some((r) => r.dimension !== 'all'))) return error(400);
     const digest = await sha(data.batch);
     const claim = crypto.randomUUID();
     // Reserve for receipt, receipt index, expiration and budget update.
@@ -120,12 +120,12 @@ export async function ingest(db, data, day, now) {
     const elapsed = Math.max(1 / 24, (now - Date.parse(day)) / 86400000);
     const pressure = Math.max(result.writes, result.requests) / (elapsed * 80000);
     // Guidance only. Request quota includes rejected requests and other routes.
-    const factor = pressure > 1 && !data.detail_rate ? 1 / pressure : pressure < 0.7 ? 1.2 : 1;
+    const factor = pressure > 1 && (aggregateOnly || !data.detail_rate) ? 1 / pressure : pressure < 0.7 ? 1.2 : 1;
     const rate = Math.min(
         10000,
         Math.max(1, factor > 1 ? Math.ceil(data.rate * factor) : Math.floor(data.rate * factor)),
     );
-    const detail_rate = pressure >= 0.85 ? 0 : pressure > 0.5 ? 2000 : 10000;
+    const detail_rate = aggregateOnly || pressure >= 0.85 ? 0 : pressure > 0.5 ? 2000 : 10000;
     return json({ rate, detail_rate });
 }
 
@@ -277,13 +277,73 @@ const html = (title, rows) => {
     );
 };
 
+// Sum registered observations only. Neither monthly rows nor diagnostic rows
+// are independent samples. The covering period range bounds reads to 30 days.
+async function summaryWindow(db, start, end, today) {
+    const days = [];
+    for (let day = start; day <= end && day <= today; day = before(day, -1)) days.push(day);
+    const dates = { start, end, elapsed_days: days.length, closed: end < today };
+    if (start < before(today, 89)) return { ...dates, status: 'expired' };
+    if (!days.length) return { ...dates, status: 'scheduled' };
+    const { results } = await db.prepare(`
+        WITH base AS (
+            SELECT period,feature,reports,metrics FROM totals
+            WHERE period BETWEEN ? AND ? AND length(period)=10
+              AND dimension='all' AND category='all'
+        ), coverage AS (
+            SELECT feature, sum(reports) reports, json_group_array(period) dates
+            FROM base GROUP BY feature
+        ), counts AS (
+            SELECT feature,j.key AS metric,sum(j.value) AS observations
+            FROM base,json_each(base.metrics) j
+            WHERE j.key IN (SELECT value FROM json_each(?))
+            GROUP BY feature,j.key
+        )
+        SELECT feature,reports,dates,json_group_object(metric,observations) AS counts
+        FROM counts JOIN coverage USING(feature) GROUP BY feature ORDER BY feature
+    `).bind(start, days.at(-1), JSON.stringify(registry.metrics)).all();
+    const covered = new Set();
+    const features = [];
+    for (const row of results) {
+        if (!registry.features.includes(row.feature)) continue;
+        const dates = JSON.parse(row.dates);
+        for (const day of dates) covered.add(day);
+        features.push({
+            feature: row.feature,
+            reports: row.reports,
+            days_with_data: dates.length,
+            counts: JSON.parse(row.counts),
+        });
+    }
+    return {
+        ...dates,
+        status: covered.size ? 'observed' : 'empty',
+        days_with_data: covered.size,
+        missing_days: days.filter((date) => !covered.has(date)),
+        features,
+    };
+}
+
+const secret = (value) => typeof value === 'string' && /^[0-9a-f]{64}$/i.test(value);
+function organizationStart(env) {
+    if (!/^[1-9][0-9]{0,10}$/.test(env.ORG_START)) return null;
+    return Number(env.ORG_START) * 1000;
+}
+
 async function route(req, env, day, now) {
     const u = new URL(req.url),
         path = u.pathname,
         db = env.DB;
     if (u.search) return error(400);
+    const organization = env.ORGANIZATION === 'on';
+    const trial = !organization && env.TRIAL === 'on';
+    const start = organizationStart(env);
+    if (organization && (!secret(env.INGEST_KEY) || !secret(env.ADMIN_TOKEN) ||
+        env.INGEST_KEY.toLowerCase() === env.ADMIN_TOKEN.toLowerCase())) return error(403);
     if (req.method === 'POST' && path === '/v1/aggregates') {
-        if (env.TRIAL === 'on') {
+        if (organization && (!start || now < start ||
+            req.headers.get('authorization') !== 'Bearer ' + env.INGEST_KEY)) return error(403);
+        if (trial) {
             const start = Number(env.TRIAL_START) * 1000;
             if (!Number.isSafeInteger(start) || start <= 0 || now < start || now >= start + 30 * 86400000)
                 return error(403);
@@ -293,10 +353,10 @@ async function route(req, env, day, now) {
                 return error(403);
         }
         if (env.COLLECT !== 'on') return error(503);
-        return ingest(db, await read(req), day, now);
+        return ingest(db, await read(req), day, now, env.AGGREGATE_ONLY === 'on');
     }
     const oldest = priorMonth(day, 24);
-    if (req.method === 'GET' && path === '/' && env.TRIAL !== 'on' && env.PUBLIC_MONTHS === 'on') {
+    if (req.method === 'GET' && path === '/' && !organization && !trial && env.PUBLIC_MONTHS === 'on') {
         const { results } = await db
             .prepare('SELECT body FROM snapshots WHERE approved=1 AND month>=? ORDER BY month DESC')
             .bind(oldest)
@@ -309,7 +369,8 @@ async function route(req, env, day, now) {
             }),
         );
     }
-    if (env.TRIAL === 'on' && path !== '/admin/report') return error(404);
+    if ((trial || organization) && path !== '/admin/report' &&
+        !(organization && path === '/admin/summary')) return error(404);
     if (!path.startsWith('/admin/')) return error(404);
     if (
         !env.ADMIN_TOKEN ||
@@ -317,6 +378,19 @@ async function route(req, env, day, now) {
         req.headers.get('authorization') !== 'Bearer ' + env.ADMIN_TOKEN
     )
         return error(403);
+    if (organization && req.method === 'GET' && path === '/admin/summary') {
+        if (!start) return error(503);
+        const first = stamp(new Date(start));
+        const rolling = before(day, 29);
+        const firstWindow = await summaryWindow(db, first, before(first, -29), day);
+        return json({
+            as_of_utc: day,
+            first_30_days: firstWindow,
+            rolling_30_days: rolling <= first
+                ? { ...firstWindow, end: day < first ? first : day }
+                : await summaryWindow(db, rolling, day, day),
+        });
+    }
     if (req.method === 'GET' && path === '/admin/report') {
         const { results } = await db
             .prepare(

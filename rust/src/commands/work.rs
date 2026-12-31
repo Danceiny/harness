@@ -4218,10 +4218,17 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "init" => cmd_init,
         "integrate" => cmd_integrate,
         "uninstall" => cmd_uninstall,
-        "telemetry status" | "telemetry preview" | "telemetry local" | "telemetry enable"
-        | "telemetry disable" | "telemetry off" | "telemetry purge" | "telemetry flush" => {
-            cmd_telemetry
-        }
+        "telemetry organizations"
+        | "telemetry disconnect"
+        | "telemetry check"
+        | "telemetry status"
+        | "telemetry preview"
+        | "telemetry local"
+        | "telemetry enable"
+        | "telemetry disable"
+        | "telemetry off"
+        | "telemetry purge"
+        | "telemetry flush" => cmd_telemetry,
         "doctor" => cmd_doctor,
         "whoami" => cmd_whoami,
         "version" => cmd_version,

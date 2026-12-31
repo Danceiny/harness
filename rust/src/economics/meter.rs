@@ -171,13 +171,18 @@ pub fn read_claude_lines(text: &str, since: Option<Moment>) -> Vec<Observed> {
 
 /// Fold streaming records with the same per-message deduplication as an in-memory
 /// transcript. Keep one line, not several copies of a multi-gigabyte session.
-pub(crate) fn read_claude_stream(mut reader: impl std::io::BufRead, since: Option<Moment>) -> std::io::Result<Vec<Observed>> {
+pub(crate) fn read_claude_stream(
+    mut reader: impl std::io::BufRead,
+    since: Option<Moment>,
+) -> std::io::Result<Vec<Observed>> {
     let mut order: Vec<String> = Vec::new();
     let mut calls: BTreeMap<String, Observed> = BTreeMap::new();
     let mut bytes = Vec::new();
     loop {
         bytes.clear();
-        if reader.read_until(b'\n', &mut bytes)? == 0 { break }
+        if reader.read_until(b'\n', &mut bytes)? == 0 {
+            break;
+        }
         let line = String::from_utf8_lossy(&bytes);
         let line = line.trim();
         if line.is_empty() || !line.contains("\"assistant\"") {
@@ -192,11 +197,16 @@ pub(crate) fn read_claude_stream(mut reader: impl std::io::BufRead, since: Optio
             continue;
         }
         let message = &value["message"];
-        let model = message.get("model").and_then(Value::as_str).unwrap_or("").to_string();
+        let model = message
+            .get("model")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if model == "<synthetic>" {
             continue;
         }
-        if let (Some(since), Some(stamp)) = (since, value.get("timestamp").and_then(Value::as_str)) {
+        if let (Some(since), Some(stamp)) = (since, value.get("timestamp").and_then(Value::as_str))
+        {
             if util::parse_iso(stamp).is_ok_and(|at| at < since) {
                 continue;
             }
@@ -211,21 +221,37 @@ pub(crate) fn read_claude_stream(mut reader: impl std::io::BufRead, since: Optio
             Some(true) => "task".to_string(),
             _ => String::new(),
         };
-        let usage = message.get("usage").and_then(Value::as_object).and_then(|u| {
-            let input = u.get("input_tokens").and_then(number);
-            let output = u.get("output_tokens").and_then(number);
-            if input.is_none() && output.is_none() {
-                return None;
-            }
-            Some(Usage {
-                input: input.unwrap_or(0),
-                output: output.unwrap_or(0),
-                cache_read: u.get("cache_read_input_tokens").and_then(number).unwrap_or(0),
-                cache_write: u.get("cache_creation_input_tokens").and_then(number).unwrap_or(0),
-            })
-        });
-        let tools = message["content"].as_array().into_iter().flatten().filter(|block| block["type"] == "tool_use");
-        let tools: Vec<String> = tools.filter_map(|block| block["name"].as_str()).map(str::to_string).collect();
+        let usage = message
+            .get("usage")
+            .and_then(Value::as_object)
+            .and_then(|u| {
+                let input = u.get("input_tokens").and_then(number);
+                let output = u.get("output_tokens").and_then(number);
+                if input.is_none() && output.is_none() {
+                    return None;
+                }
+                Some(Usage {
+                    input: input.unwrap_or(0),
+                    output: output.unwrap_or(0),
+                    cache_read: u
+                        .get("cache_read_input_tokens")
+                        .and_then(number)
+                        .unwrap_or(0),
+                    cache_write: u
+                        .get("cache_creation_input_tokens")
+                        .and_then(number)
+                        .unwrap_or(0),
+                })
+            });
+        let tools = message["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|block| block["type"] == "tool_use");
+        let tools: Vec<String> = tools
+            .filter_map(|block| block["name"].as_str())
+            .map(str::to_string)
+            .collect();
         match calls.get_mut(&id) {
             Some(call) => {
                 call.tools.extend(tools);
@@ -265,7 +291,10 @@ pub(crate) fn read_claude_stream(mut reader: impl std::io::BufRead, since: Optio
             }
         }
     }
-    Ok(order.into_iter().filter_map(|id| calls.remove(&id)).collect())
+    Ok(order
+        .into_iter()
+        .filter_map(|id| calls.remove(&id))
+        .collect())
 }
 
 /// Read Codex's `PostModelRequest` hook event: one model request that has already been made.
@@ -275,11 +304,20 @@ pub(crate) fn read_claude_stream(mut reader: impl std::io::BufRead, since: Optio
 /// `PostModelRequest`, or names the call by nothing at all — there would be no way to charge it once.
 /// An absent `token_usage` (a cancelled or failed request) is unknown usage, never zero.
 pub fn read_codex_post_model(payload: &Value) -> Option<Observed> {
-    let event = payload.get("hook_event_name").and_then(Value::as_str).unwrap_or("");
+    let event = payload
+        .get("hook_event_name")
+        .and_then(Value::as_str)
+        .unwrap_or("");
     if !event.eq_ignore_ascii_case("PostModelRequest") {
         return None;
     }
-    let text = |key: &str| payload.get(key).and_then(Value::as_str).unwrap_or("").trim();
+    let text = |key: &str| {
+        payload
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+    };
     let attempt = payload
         .get("attempt_number")
         .and_then(number)
@@ -293,27 +331,34 @@ pub fn read_codex_post_model(payload: &Value) -> Option<Observed> {
     };
     // `input_tokens` counts the cached input too; the ledger prices the two apart. An object that
     // reports neither side of the call is no figure at all, and reads as unknown rather than as zero.
-    let usage = payload.get("token_usage").and_then(Value::as_object).and_then(|u| {
-        if u.get("input_tokens").and_then(number).is_none()
-            && u.get("output_tokens").and_then(number).is_none()
-        {
-            return None;
-        }
-        let read = |key: &str| u.get(key).and_then(number).unwrap_or(0).max(0);
-        let cache_read = read("cached_input_tokens");
-        Some(Usage {
-            input: (read("input_tokens") - cache_read).max(0),
-            output: read("output_tokens"),
-            cache_read,
-            cache_write: read("cache_write_input_tokens"),
-        })
-    });
+    let usage = payload
+        .get("token_usage")
+        .and_then(Value::as_object)
+        .and_then(|u| {
+            if u.get("input_tokens").and_then(number).is_none()
+                && u.get("output_tokens").and_then(number).is_none()
+            {
+                return None;
+            }
+            let read = |key: &str| u.get(key).and_then(number).unwrap_or(0).max(0);
+            let cache_read = read("cached_input_tokens");
+            Some(Usage {
+                input: (read("input_tokens") - cache_read).max(0),
+                output: read("output_tokens"),
+                cache_read,
+                cache_write: read("cache_write_input_tokens"),
+            })
+        });
     let status = text("status");
     let mut notes: Vec<String> = Vec::new();
     if usage.is_none() {
         notes.push(format!(
             "Codex reported no usage for this model request (status {})",
-            if status.is_empty() { "unstated" } else { status }
+            if status.is_empty() {
+                "unstated"
+            } else {
+                status
+            }
         ));
     }
     match text("kind") {
@@ -349,7 +394,11 @@ pub fn ceiling_micro(pricing: &ledger::Pricing, tokens: i64) -> Option<i64> {
 }
 
 fn session_key(binding: &Binding) -> String {
-    let who = if binding.session.is_empty() { &binding.run } else { &binding.session };
+    let who = if binding.session.is_empty() {
+        &binding.run
+    } else {
+        &binding.session
+    };
     util::digest(who, 12)
 }
 
@@ -388,7 +437,10 @@ fn unread(binding: &Binding, transcripts: &[PathBuf]) -> Result<String> {
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
         // Only whole lines: a line still being written is read next time.
-        let whole = bytes.iter().rposition(|b| *b == b'\n').map_or(0, |at| at + 1);
+        let whole = bytes
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .map_or(0, |at| at + 1);
         if whole == 0 {
             continue;
         }
@@ -424,7 +476,13 @@ pub fn settle_transcript(
         files.extend(crate::usage::subagent_files(transcript));
         unread(binding, &files)?
     };
-    settle_observed(binding, &read_claude_lines(&text, since), &pricing, release, moment)
+    settle_observed(
+        binding,
+        &read_claude_lines(&text, since),
+        &pricing,
+        release,
+        moment,
+    )
 }
 
 /// Settle calls already read (the seam the fixtures use), then (with `release`) release the
@@ -510,7 +568,11 @@ fn release_turns(binding: &Binding, moment: Option<Moment>) -> Result<usize> {
 
 /// Before a turn: settle what the transcript already holds, release a stale turn hold, and reserve
 /// this turn's. `Some(reason)`: refuse the prompt.
-pub fn before_turn(binding: &Binding, transcript: &Path, moment: Option<Moment>) -> Result<Option<String>> {
+pub fn before_turn(
+    binding: &Binding,
+    transcript: &Path,
+    moment: Option<Moment>,
+) -> Result<Option<String>> {
     if binding.pool.is_empty() {
         return Ok(Some(format!(
             "harness: HARNESS_ROUND={} names no pool — set HARNESS_ROUND_POOL to one of the round's sessions \

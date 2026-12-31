@@ -67,7 +67,8 @@ fn write(change: impl FnOnce(&mut Book)) -> Result<()> {
     util::update_json(&file(), json!({}), util::DEFAULT_MODE, |value| {
         let mut book: Book = serde_json::from_value(value.clone()).unwrap_or_default();
         change(&mut book);
-        *value = serde_json::to_value(&book).map_err(|error| HarnessError::new(error.to_string()))?;
+        *value =
+            serde_json::to_value(&book).map_err(|error| HarnessError::new(error.to_string()))?;
         Ok(())
     })
 }
@@ -83,11 +84,20 @@ pub(crate) fn stated_ids() -> Vec<String> {
 
 /// Shared tie-breaks for the board and global dispatch. Past dates are
 /// reminders, never a way to jump the queue.
-pub(crate) fn ties(task: &Task, moment: DateTime<Utc>, heard: &HashMap<String, String>)
-    -> (DateTime<Utc>, Reverse<String>, String, String)
-{
-    let deadline = tasks::deadline_of(task).filter(|end| *end > moment).unwrap_or(DateTime::<Utc>::MAX_UTC);
-    (deadline, Reverse(heard.get(&task.id).cloned().unwrap_or_default()), task.created.clone(), task.id.clone())
+pub(crate) fn ties(
+    task: &Task,
+    moment: DateTime<Utc>,
+    heard: &HashMap<String, String>,
+) -> (DateTime<Utc>, Reverse<String>, String, String) {
+    let deadline = tasks::deadline_of(task)
+        .filter(|end| *end > moment)
+        .unwrap_or(DateTime::<Utc>::MAX_UTC);
+    (
+        deadline,
+        Reverse(heard.get(&task.id).cloned().unwrap_or_default()),
+        task.created.clone(),
+        task.id.clone(),
+    )
 }
 
 /// Sort a board: see the module's text.
@@ -107,7 +117,12 @@ fn sort_by<T: Borrow<Task>>(
         let (live, rank, priority, deadline, created, id) =
             tasks::sort_key_cached(task, Some(moment), &mut ladders);
         let tie = if crate::priority::legacy_mode() {
-            (deadline, Reverse(heard.get(&task.id).cloned().unwrap_or_default()), created, id)
+            (
+                deadline,
+                Reverse(heard.get(&task.id).cloned().unwrap_or_default()),
+                created,
+                id,
+            )
         } else {
             ties(task, moment, heard)
         };
@@ -131,7 +146,13 @@ pub(crate) fn apply_stated<T>(list: &mut Vec<T>, place: impl Fn(&T) -> Option<us
     wanted.sort_by_key(|&at| named[at]);
     let mut wanted = wanted.into_iter();
     let from: Vec<usize> = (0..list.len())
-        .map(|at| if named[at].is_some() { wanted.next().unwrap_or(at) } else { at })
+        .map(|at| {
+            if named[at].is_some() {
+                wanted.next().unwrap_or(at)
+            } else {
+                at
+            }
+        })
         .collect();
     let mut taken: Vec<Option<T>> = std::mem::take(list).into_iter().map(Some).collect();
     list.extend(from.into_iter().filter_map(|at| taken[at].take()));
@@ -163,8 +184,18 @@ pub fn state(ids: Vec<String>, by: &str) -> Result<Vec<Task>> {
             bail!("{id} is named twice");
         }
     }
-    let stated = Stated { ids, at: util::iso(moment), by: by.to_string() };
-    write(|book| book.stated = if stated.ids.is_empty() { Stated::default() } else { stated.clone() })?;
+    let stated = Stated {
+        ids,
+        at: util::iso(moment),
+        by: by.to_string(),
+    };
+    write(|book| {
+        book.stated = if stated.ids.is_empty() {
+            Stated::default()
+        } else {
+            stated.clone()
+        }
+    })?;
     journal::log(
         "task.order",
         None,
@@ -227,7 +258,9 @@ pub fn moved(in_hand: &str) -> Result<Vec<String>> {
         if why.is_empty() || task.id == in_hand {
             continue;
         }
-        let passed = before.seen[..was_at].iter().any(|ahead| now[at..].iter().any(|seen| seen.id == ahead.id));
+        let passed = before.seen[..was_at]
+            .iter()
+            .any(|ahead| now[at..].iter().any(|seen| seen.id == ahead.id));
         let place = format!("{} of {}", at + 1, open.len());
         if passed {
             lines.push(format!("{} moved up to {place}: {why}.", task.named()));
@@ -254,7 +287,11 @@ fn reason(task: &Task, was: &Seen, is: &Seen, moment: DateTime<Utc>) -> String {
         why.push(format!("severity {}", is.severity));
     }
     if is.priority < was.priority {
-        why.push(format!("{} since {}", is.priority, tasks::urgency_reason(task, Some(moment))));
+        why.push(format!(
+            "{} since {}",
+            is.priority,
+            tasks::urgency_reason(task, Some(moment))
+        ));
     } else if !is.deadline.is_empty() && (was.deadline.is_empty() || is.deadline < was.deadline) {
         why.push("its deadline is nearer".to_string());
     }
@@ -280,27 +317,56 @@ mod tests {
         let root = home.dir.path().join("repo");
         testutil::repository(&root);
         std::fs::create_dir_all(root.join(".harness")).unwrap();
-        std::fs::write(root.join(".harness/project.toml"), "[project]\nid = \"demo\"\n").unwrap();
+        std::fs::write(
+            root.join(".harness/project.toml"),
+            "[project]\nid = \"demo\"\n",
+        )
+        .unwrap();
         (home, root)
     }
 
     fn task(root: &Path, title: &str, due: &str) -> String {
-        tasks::create(root, None, title, "", due, None, true, &[], &[], &[], Some(false)).unwrap().id
+        tasks::create(
+            root,
+            None,
+            title,
+            "",
+            due,
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            Some(false),
+        )
+        .unwrap()
+        .id
     }
 
     fn set(id: &str, fields: &[(&str, &str)]) {
-        let fields: Vec<(&str, Value)> = fields.iter().map(|(key, value)| (*key, json!(value))).collect();
+        let fields: Vec<(&str, Value)> = fields
+            .iter()
+            .map(|(key, value)| (*key, json!(value)))
+            .collect();
         tasks::amend(&mut tasks::load(id).unwrap(), "test", &fields).unwrap();
     }
 
     fn titles() -> Vec<String> {
-        open_tasks(util::now()).unwrap().into_iter().map(|task| task.title).collect()
+        open_tasks(util::now())
+            .unwrap()
+            .into_iter()
+            .map(|task| task.title)
+            .collect()
     }
 
     #[test]
     fn the_humans_order_holds_until_harm_is_under_way() {
         let (_home, root) = world("order-human-");
-        let (a, b, c) = (task(&root, "A", "5d"), task(&root, "B", "6d"), task(&root, "C", "7d"));
+        let (a, b, c) = (
+            task(&root, "A", "5d"),
+            task(&root, "B", "6d"),
+            task(&root, "C", "7d"),
+        );
         assert_eq!(titles(), ["A", "B", "C"]);
         state(vec![c.clone(), a.clone()], "M-1").unwrap();
         // The two they named trade places; B stands where its priority puts it.
@@ -320,15 +386,27 @@ mod tests {
     #[test]
     fn a_message_a_deadline_and_harm_move_a_task_and_say_why() {
         let (mut home, root) = world("order-moved-");
-        let (_a, b, c) = (task(&root, "Alpha", ""), task(&root, "Bravo", ""), task(&root, "Charlie", ""));
-        assert!(moved("").unwrap().is_empty(), "the first look has nothing to compare with");
+        let (_a, b, c) = (
+            task(&root, "Alpha", ""),
+            task(&root, "Bravo", ""),
+            task(&root, "Charlie", ""),
+        );
+        assert!(
+            moved("").unwrap().is_empty(),
+            "the first look has nothing to compare with"
+        );
         let project = Project::new(&root);
-        let message = inbox::add(&project, "The export matters more now", "s", "claude").unwrap().unwrap();
+        let message = inbox::add(&project, "The export matters more now", "s", "claude")
+            .unwrap()
+            .unwrap();
         inbox::triage(&project, &message.id, "change", &c, "").unwrap();
         assert_eq!(titles(), ["Charlie", "Alpha", "Bravo"]);
         let told = moved("").unwrap();
         assert_eq!(told.len(), 1, "{told:?}");
-        assert!(told[0].contains("1 of 3: the human spoke about it"), "{told:?}");
+        assert!(
+            told[0].contains("1 of 3: the human spoke about it"),
+            "{told:?}"
+        );
         assert!(moved("").unwrap().is_empty(), "said once");
 
         set(&b, &[("deadline", "2026-03-03T09:00:00Z")]);
@@ -343,7 +421,10 @@ mod tests {
         assert!(told.is_empty(), "{told:?}");
 
         set(&b, &[("harm", "now"), ("why_urgent", "exports are empty")]);
-        assert!(moved(&b).unwrap().is_empty(), "the task in hand is being worked on already");
+        assert!(
+            moved(&b).unwrap().is_empty(),
+            "the task in hand is being worked on already"
+        );
         assert_eq!(titles()[0], "Bravo");
     }
 
@@ -356,7 +437,13 @@ mod tests {
         let mut one = tasks::load(&id).unwrap();
         tasks::amend(&mut one, "urgent", &[("urgent", json!(true))]).unwrap();
         assert!(why(&id).contains("review prior urgency"));
-        set(&id, &[("why_urgent", "the demo is at six"), ("why_important", "it wins the client")]);
+        set(
+            &id,
+            &[
+                ("why_urgent", "the demo is at six"),
+                ("why_important", "it wins the client"),
+            ],
+        );
         assert!(why(&id).contains("urgent: the demo is at six; important: it wins the client"));
         assert!(tasks::normalize_harm("now", &["", ""]).is_err());
         assert!(tasks::normalize_harm("later", &["x"]).is_err());
@@ -368,22 +455,42 @@ mod tests {
         let (_home, root) = world("order-blame-");
         let (a, b) = (task(&root, "Alpha", ""), task(&root, "Bravo", ""));
         let outage = task(&root, "Outage", "");
-        set(&outage, &[("harm", "now"), ("why_urgent", "checkout is down")]);
+        set(
+            &outage,
+            &[("harm", "now"), ("why_urgent", "checkout is down")],
+        );
         // Stated against the board's own order: Alpha is held one place behind where its key puts it.
         state(vec![b.clone(), a.clone()], "M-1").unwrap();
         assert_eq!(titles(), ["Outage", "Bravo", "Alpha"]);
-        set(&a, &[("deadline", "2026-03-01T23:00:00Z"), ("why_important", "committed delivery")]);
+        set(
+            &a,
+            &[
+                ("deadline", "2026-03-01T23:00:00Z"),
+                ("why_important", "committed delivery"),
+            ],
+        );
         let told = moved("").unwrap();
         assert!(
-            told.iter().any(|line| line.contains("Alpha") && line.contains("keeps it at 3 of 3")),
+            told.iter()
+                .any(|line| line.contains("Alpha") && line.contains("keeps it at 3 of 3")),
             "the order really does hold Alpha back: {told:?}"
         );
         // Stated along the board's own order: it holds nothing back, so it may not be blamed.
         state(vec![a.clone(), b.clone()], "M-2").unwrap();
         assert_eq!(titles(), ["Outage", "Alpha", "Bravo"]);
-        set(&b, &[("deadline", "2026-03-02T05:00:00Z"), ("why_important", "promised export")]);
+        set(
+            &b,
+            &[
+                ("deadline", "2026-03-02T05:00:00Z"),
+                ("why_important", "promised export"),
+            ],
+        );
         let told = moved("").unwrap();
-        assert_eq!(titles(), ["Outage", "Alpha", "Bravo"], "Bravo stands where its own key puts it");
+        assert_eq!(
+            titles(),
+            ["Outage", "Alpha", "Bravo"],
+            "Bravo stands where its own key puts it"
+        );
         assert!(
             !told.iter().any(|line| line.contains("keeps it at")),
             "the outage is what is ahead of Bravo, not anything the human said: {told:?}"
@@ -400,15 +507,28 @@ mod tests {
         let (mut home, root) = world("order-near-");
         let ship = task(&root, "Ship", "");
         let ahead = task(&root, "Ahead", "");
-        set(&ship, &[("deadline", "2026-03-02T11:00:00Z"), ("critical_at", "2026-03-01T12:00:00Z"), ("why_urgent", "launch slot will be lost")]); // 26 hours from 2026-03-01T09:00:00Z
-        // Another committed delivery leads until Ship reaches its irreversible window.
+        set(
+            &ship,
+            &[
+                ("deadline", "2026-03-02T11:00:00Z"),
+                ("critical_at", "2026-03-01T12:00:00Z"),
+                ("why_urgent", "launch slot will be lost"),
+            ],
+        ); // 26 hours from 2026-03-01T09:00:00Z
+           // Another committed delivery leads until Ship reaches its irreversible window.
         tasks::amend(
             &mut tasks::load(&ahead).unwrap(),
             "not urgent",
-            &[("deadline", json!("2026-03-02T10:00:00Z")), ("critical_at", json!("2026-03-01T13:00:00Z")), ("why_urgent", json!("miss the second launch")), ("origin", json!(["M-1"]))],
+            &[
+                ("deadline", json!("2026-03-02T10:00:00Z")),
+                ("critical_at", json!("2026-03-01T13:00:00Z")),
+                ("why_urgent", json!("miss the second launch")),
+                ("origin", json!(["M-1"])),
+            ],
         )
         .unwrap();
-        let priority = |id: &str| tasks::priority(&tasks::load(id).unwrap(), Some(util::now())).to_string();
+        let priority =
+            |id: &str| tasks::priority(&tasks::load(id).unwrap(), Some(util::now())).to_string();
         assert_eq!(priority(&ship), "P1");
         assert_eq!(titles(), ["Ahead", "Ship"]);
         moved("").unwrap();
@@ -417,7 +537,9 @@ mod tests {
         assert_eq!(titles(), ["Ship", "Ahead"]);
         let told = moved("").unwrap();
         assert!(
-            told.iter().any(|line| line.contains("Ship") && line.contains("1 of 2") && line.contains("P0 since")),
+            told.iter().any(|line| line.contains("Ship")
+                && line.contains("1 of 2")
+                && line.contains("P0 since")),
             "{told:?}"
         );
         assert!(moved("").unwrap().is_empty(), "said once");
@@ -430,13 +552,26 @@ mod tests {
         let (mut home, root) = world("order-quiet-");
         let ship = task(&root, "Ship", "");
         task(&root, "Other", "");
-        set(&ship, &[("deadline", "2026-03-02T11:00:00Z"), ("critical_at", "2026-03-01T12:00:00Z"), ("why_urgent", "launch slot will be lost")]);
+        set(
+            &ship,
+            &[
+                ("deadline", "2026-03-02T11:00:00Z"),
+                ("critical_at", "2026-03-01T12:00:00Z"),
+                ("why_urgent", "launch slot will be lost"),
+            ],
+        );
         assert_eq!(titles(), ["Ship", "Other"]);
         moved("").unwrap();
         home.set_more("HARNESS_NOW", "2026-03-01T12:00:00Z");
-        assert_eq!(tasks::priority(&tasks::load(&ship).unwrap(), Some(util::now())), "P0");
+        assert_eq!(
+            tasks::priority(&tasks::load(&ship).unwrap(), Some(util::now())),
+            "P0"
+        );
         assert_eq!(titles(), ["Ship", "Other"]);
-        assert!(moved("").unwrap().is_empty(), "it was already first: nothing moved");
+        assert!(
+            moved("").unwrap().is_empty(),
+            "it was already first: nothing moved"
+        );
     }
 
     /// A higher class on a task the human did not name. The stated order holds between the tasks it
@@ -445,37 +580,78 @@ mod tests {
     #[test]
     fn a_higher_class_on_a_task_the_human_did_not_name_takes_its_own_place() {
         let (_home, root) = world("order-class-");
-        let (a, b, c) = (task(&root, "Alpha", ""), task(&root, "Bravo", ""), task(&root, "Charlie", ""));
+        let (a, b, c) = (
+            task(&root, "Alpha", ""),
+            task(&root, "Bravo", ""),
+            task(&root, "Charlie", ""),
+        );
         state(vec![a.clone(), b.clone()], "M-1").unwrap();
         assert_eq!(titles(), ["Alpha", "Bravo", "Charlie"]);
-        set(&c, &[("severity", "exposure"), ("severity_evidence", "anyone can read the export"), ("harm", "possible")]);
-        assert_eq!(titles(), ["Charlie", "Alpha", "Bravo"], "the class passes the quadrant; the named two keep their order");
+        set(
+            &c,
+            &[
+                ("severity", "exposure"),
+                ("severity_evidence", "anyone can read the export"),
+                ("harm", "possible"),
+            ],
+        );
+        assert_eq!(
+            titles(),
+            ["Charlie", "Alpha", "Bravo"],
+            "the class passes the quadrant; the named two keep their order"
+        );
         let told = moved("").unwrap();
-        assert!(told.iter().any(|line| line.contains("Charlie") && line.contains("severity exposure")), "{told:?}");
-        assert!(!told.iter().any(|line| line.contains("keeps it at")), "nothing the human said was passed: {told:?}");
+        assert!(
+            told.iter()
+                .any(|line| line.contains("Charlie") && line.contains("severity exposure")),
+            "{told:?}"
+        );
+        assert!(
+            !told.iter().any(|line| line.contains("keeps it at")),
+            "nothing the human said was passed: {told:?}"
+        );
     }
 
     /// The same, but the harm is under way: it is first, and the prompt gives the fact.
     #[test]
     fn harm_under_way_is_first_and_the_prompt_gives_its_fact() {
         let (_home, root) = world("order-harm-");
-        let (a, b, c) = (task(&root, "Alpha", ""), task(&root, "Bravo", ""), task(&root, "Charlie", ""));
+        let (a, b, c) = (
+            task(&root, "Alpha", ""),
+            task(&root, "Bravo", ""),
+            task(&root, "Charlie", ""),
+        );
         state(vec![a.clone(), b.clone()], "M-1").unwrap();
         set(&c, &[("harm", "now"), ("why_urgent", "exports are empty")]);
         assert_eq!(titles(), ["Charlie", "Alpha", "Bravo"]);
         let told = moved("").unwrap();
-        assert!(told.iter().any(|line| line.contains("Charlie") && line.contains("harm is under way")), "{told:?}");
+        assert!(
+            told.iter()
+                .any(|line| line.contains("Charlie") && line.contains("harm is under way")),
+            "{told:?}"
+        );
     }
 
     /// Negative: a message triaged as a question changes no key, so the order holds and nothing is said.
     #[test]
     fn a_question_moves_nothing_and_says_nothing() {
         let (_home, root) = world("order-question-");
-        let (_a, _b, c) = (task(&root, "Alpha", ""), task(&root, "Bravo", ""), task(&root, "Charlie", ""));
+        let (_a, _b, c) = (
+            task(&root, "Alpha", ""),
+            task(&root, "Bravo", ""),
+            task(&root, "Charlie", ""),
+        );
         moved("").unwrap();
         let before = titles();
         let project = Project::new(&root);
-        let message = inbox::add(&project, "does the export still run nightly?", "s", "claude").unwrap().unwrap();
+        let message = inbox::add(
+            &project,
+            "does the export still run nightly?",
+            "s",
+            "claude",
+        )
+        .unwrap()
+        .unwrap();
         inbox::triage(&project, &message.id, "question", &c, "").unwrap();
         assert_eq!(titles(), before, "a question reorders nothing");
         assert!(moved("").unwrap().is_empty(), "and says nothing");

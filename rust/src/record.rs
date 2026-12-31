@@ -25,8 +25,8 @@ use serde_json::{json, Value};
 
 use crate::auth;
 use crate::bail;
-use crate::evolve::{self, Kind};
 use crate::evidence;
+use crate::evolve::{self, Kind};
 use crate::hooks;
 use crate::inbox;
 use crate::journal;
@@ -150,7 +150,9 @@ pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], sessi
     let mut waived_by_class: BTreeMap<String, usize> = BTreeMap::new();
     for fact in &dod {
         if fact.status == "waived" && !fact.waived_because.is_empty() {
-            *waived_by_class.entry(fact.waived_because.clone()).or_default() += 1;
+            *waived_by_class
+                .entry(fact.waived_because.clone())
+                .or_default() += 1;
         }
     }
 
@@ -169,7 +171,13 @@ pub fn log_closure(project: &Project, task: &Task, results: &[ItemResult], sessi
 
     // The existing evolve signals of this task: hand fix, toolchain, stall, correction, claim.
     let mut signals: BTreeMap<&'static str, usize> = BTreeMap::new();
-    for kind in [Kind::HandFix, Kind::Toolchain, Kind::Stall, Kind::Correction, Kind::Claim] {
+    for kind in [
+        Kind::HandFix,
+        Kind::Toolchain,
+        Kind::Stall,
+        Kind::Correction,
+        Kind::Claim,
+    ] {
         signals.insert(kind.word(), 0);
     }
     for candidate in evolve::candidates().unwrap_or_default() {
@@ -366,9 +374,11 @@ fn closure_from_line(record: &Value) -> Closure {
 }
 
 /// The evolve signal counts of one task, read from [`evolve::candidates`].
-fn signal_counts(candidates: &[evolve::Candidate], task_id: &str) -> (usize, usize, usize, usize, usize) {
-    let (mut hand_fixes, mut toolchains, mut stalls, mut corrections, mut claims) =
-        (0, 0, 0, 0, 0);
+fn signal_counts(
+    candidates: &[evolve::Candidate],
+    task_id: &str,
+) -> (usize, usize, usize, usize, usize) {
+    let (mut hand_fixes, mut toolchains, mut stalls, mut corrections, mut claims) = (0, 0, 0, 0, 0);
     for candidate in candidates.iter().filter(|c| c.task == task_id) {
         match candidate.kind {
             Kind::HandFix => hand_fixes += 1,
@@ -655,7 +665,12 @@ fn auth_usage(
         let kind = field(record, "kind");
         if !matches!(
             kind.as_str(),
-            "auth.request" | "auth.approve" | "auth.denied" | "auth.auto" | "auth.deny" | "auth.promote"
+            "auth.request"
+                | "auth.approve"
+                | "auth.denied"
+                | "auth.auto"
+                | "auth.deny"
+                | "auth.promote"
         ) {
             continue;
         }
@@ -697,14 +712,14 @@ fn period_stats(
         }
         add_to(&mut stats.counts, closure);
         add_to(
-            stats
-                .models
-                .entry(model_label(&closure.model))
-                .or_default(),
+            stats.models.entry(model_label(&closure.model)).or_default(),
             closure,
         );
         if !closure.severity.is_empty() {
-            *stats.severities.entry(closure.severity.clone()).or_default() += 1;
+            *stats
+                .severities
+                .entry(closure.severity.clone())
+                .or_default() += 1;
         }
         for (class, count) in &closure.waived {
             *stats.waived.entry(class.clone()).or_default() += count;
@@ -743,7 +758,8 @@ fn check_hits(
 ) -> CheckHits {
     let mut hits = CheckHits::default();
     for row in rows {
-        if field(row, "label") != check_id || !in_range(&field(row, "at"), start, end, include_end) {
+        if field(row, "label") != check_id || !in_range(&field(row, "at"), start, end, include_end)
+        {
             continue;
         }
         match row.get("exit_code").and_then(Value::as_i64) {
@@ -764,7 +780,10 @@ pub fn parse_period(text: &str) -> Result<chrono::TimeDelta> {
     };
     let period = util::parse_duration(raw)?;
     if period.num_seconds() <= 0 {
-        bail!("--period must be longer than zero (got {:?}; try 7d, 14d, 30d)", raw);
+        bail!(
+            "--period must be longer than zero (got {:?}; try 7d, 14d, 30d)",
+            raw
+        );
     }
     Ok(period)
 }
@@ -796,8 +815,14 @@ pub fn report(period_text: &str, project_filter: Option<&str>, now: Moment) -> R
     for record in &records {
         if matches!(
             field(record, "kind").as_str(),
-            "evolve.keep" | "lesson.promote" | "auth.request" | "auth.approve" | "auth.denied"
-                | "auth.auto" | "auth.deny" | "auth.promote"
+            "evolve.keep"
+                | "lesson.promote"
+                | "auth.request"
+                | "auth.approve"
+                | "auth.denied"
+                | "auth.auto"
+                | "auth.deny"
+                | "auth.promote"
         ) {
             for name in event_projects(record) {
                 projects.insert(name);
@@ -848,8 +873,8 @@ pub fn report(period_text: &str, project_filter: Option<&str>, now: Moment) -> R
             for model in &union {
                 let cur = current.models.get(model).cloned().unwrap_or_default();
                 let prev = previous.models.get(model).cloned().unwrap_or_default();
-                let model_comparable = cur.closed_tasks >= MIN_CLOSED_TASKS
-                    && prev.closed_tasks >= MIN_CLOSED_TASKS;
+                let model_comparable =
+                    cur.closed_tasks >= MIN_CLOSED_TASKS && prev.closed_tasks >= MIN_CLOSED_TASKS;
                 per_model.push(ModelRow {
                     model: model.clone(),
                     current: cur,
@@ -973,11 +998,15 @@ pub fn render_project(record: &ProjectRecord) -> Vec<String> {
     let mut lines = vec![format!("Project {}", record.project)];
     lines.push(format!(
         "  current  {} .. {} — {}",
-        record.current.start, record.current.end, exposure_cell(record.current.counts.closed_tasks)
+        record.current.start,
+        record.current.end,
+        exposure_cell(record.current.counts.closed_tasks)
     ));
     lines.push(format!(
         "  previous {} .. {} — {}",
-        record.previous.start, record.previous.end, exposure_cell(record.previous.counts.closed_tasks)
+        record.previous.start,
+        record.previous.end,
+        exposure_cell(record.previous.counts.closed_tasks)
     ));
     lines.push(format!(
         "  model(s): current {} | previous {}",
@@ -1020,7 +1049,9 @@ pub fn render_project(record: &ProjectRecord) -> Vec<String> {
     }
 
     if record.checks.is_empty() {
-        lines.push("  Kept checks: none yet (`harness evolve keep` keeps a verified check).".to_string());
+        lines.push(
+            "  Kept checks: none yet (`harness evolve keep` keeps a verified check).".to_string(),
+        );
     } else {
         lines.push("  Kept checks (evidence rows labelled with the check id):".to_string());
         let width = record
@@ -1136,7 +1167,13 @@ mod tests {
         Project::new(repo)
     }
 
-    fn log_closure_line(project: &str, task: &str, at_ts: &str, model: &str, extra: Vec<(&str, Value)>) {
+    fn log_closure_line(
+        project: &str,
+        task: &str,
+        at_ts: &str,
+        model: &str,
+        extra: Vec<(&str, Value)>,
+    ) {
         let mut fields = vec![
             ("ts", Value::String(at_ts.to_string())),
             ("task", Value::String(task.to_string())),
@@ -1217,14 +1254,17 @@ mod tests {
         });
         // The session file carries the model the hook recorded.
         let session = "S-closure";
-        let state = serde_json::json!({"id": session, "agent": "claude", "model": "claude-opus-5-5"});
+        let state =
+            serde_json::json!({"id": session, "agent": "claude", "model": "claude-opus-5-5"});
         let session_path = paths::home()
             .join("sessions")
             .join("demo")
             .join(format!("{session}.json"));
         util::write_json(&session_path, &state, util::DEFAULT_MODE).unwrap();
         // A human message attributed to the task, triaged decision.
-        let message = inbox::add(&project, "Use three retries", session, "test").unwrap().unwrap();
+        let message = inbox::add(&project, "Use three retries", session, "test")
+            .unwrap()
+            .unwrap();
         inbox::triage(&project, &message.id, "decision", &task.id, "").unwrap();
         // An authorization request filed for the task and approved.
         let (request, _status) = auth::file_request(
@@ -1317,7 +1357,10 @@ mod tests {
             rest: serde_json::Map::new(),
         });
         let line = log_closure(&project, &task, &[], "S-fallback");
-        assert_eq!(line["model"], "gpt-5-codex", "from the session.start journal line");
+        assert_eq!(
+            line["model"], "gpt-5-codex",
+            "from the session.start journal line"
+        );
         assert_eq!(line["agent"], "codex");
     }
 
@@ -1376,9 +1419,15 @@ mod tests {
         );
         // Read back: the closure keeps its severity, an old line without one reads as empty.
         let read = closures();
-        let incident = read.iter().find(|closure| closure.task == "T-demo-incident").unwrap();
+        let incident = read
+            .iter()
+            .find(|closure| closure.task == "T-demo-incident")
+            .unwrap();
         assert_eq!(incident.severity, "incident");
-        let plain_read = read.iter().find(|closure| closure.task == "T-demo-plain").unwrap();
+        let plain_read = read
+            .iter()
+            .find(|closure| closure.task == "T-demo-plain")
+            .unwrap();
         assert!(plain_read.severity.is_empty());
         // A report of closures that stated no severity prints no Severities line at all.
         let lines = render(&report).join("\n");
@@ -1462,9 +1511,15 @@ mod tests {
             "2026-12-15T10:00:00Z",
             "claude-opus-5-5",
             vec![
-                ("signals", json!({"hand-fix": 1, "stall": 0, "correction": 0, "claim": 0})),
+                (
+                    "signals",
+                    json!({"hand-fix": 1, "stall": 0, "correction": 0, "claim": 0}),
+                ),
                 ("blocks", Value::from(2)),
-                ("messages", json!({"total": 2, "decision": 1, "feedback": 0})),
+                (
+                    "messages",
+                    json!({"total": 2, "decision": 1, "feedback": 0}),
+                ),
                 ("auth", json!({"requests": 1, "approvals": 1, "denials": 0})),
             ],
         );
@@ -1474,9 +1529,15 @@ mod tests {
             "2026-12-16T10:00:00Z",
             "claude-opus-5-5",
             vec![
-                ("signals", json!({"hand-fix": 0, "stall": 1, "correction": 0, "claim": 1})),
+                (
+                    "signals",
+                    json!({"hand-fix": 0, "stall": 1, "correction": 0, "claim": 1}),
+                ),
                 ("blocks", Value::from(1)),
-                ("messages", json!({"total": 1, "decision": 0, "feedback": 1})),
+                (
+                    "messages",
+                    json!({"total": 1, "decision": 0, "feedback": 1}),
+                ),
                 ("auth", json!({"requests": 0, "approvals": 0, "denials": 0})),
             ],
         );
@@ -1487,7 +1548,10 @@ mod tests {
             "claude-opus-5-5",
             vec![
                 ("blocks", Value::from(0)),
-                ("messages", json!({"total": 0, "decision": 0, "feedback": 0})),
+                (
+                    "messages",
+                    json!({"total": 0, "decision": 0, "feedback": 0}),
+                ),
             ],
         );
         // Previous period (Dec 6 .. Dec 13): 3 closed tasks.
@@ -1497,9 +1561,15 @@ mod tests {
             "2026-12-08T10:00:00Z",
             "claude-opus-5-5",
             vec![
-                ("signals", json!({"hand-fix": 2, "stall": 2, "correction": 1, "claim": 2})),
+                (
+                    "signals",
+                    json!({"hand-fix": 2, "stall": 2, "correction": 1, "claim": 2}),
+                ),
                 ("blocks", Value::from(4)),
-                ("messages", json!({"total": 3, "decision": 2, "feedback": 1})),
+                (
+                    "messages",
+                    json!({"total": 3, "decision": 2, "feedback": 1}),
+                ),
             ],
         );
         log_closure_line(
@@ -1509,7 +1579,10 @@ mod tests {
             "claude-opus-5-5",
             vec![
                 ("blocks", Value::from(2)),
-                ("messages", json!({"total": 1, "decision": 1, "feedback": 0})),
+                (
+                    "messages",
+                    json!({"total": 1, "decision": 1, "feedback": 0}),
+                ),
             ],
         );
         log_closure_line(
@@ -1580,7 +1653,10 @@ mod tests {
         }
         let report = report("7d", Some("demo"), at("2026-12-20T10:00:00Z")).unwrap();
         let record = &report.projects[0];
-        assert!(!record.comparable, "2 closed tasks in each period is not comparable");
+        assert!(
+            !record.comparable,
+            "2 closed tasks in each period is not comparable"
+        );
         let text = render(&report).join("\n");
         assert!(text.contains("not comparable"), "{text}");
         assert!(
@@ -1610,8 +1686,14 @@ mod tests {
         let report = report("7d", Some("demo"), at("2026-12-20T10:00:00Z")).unwrap();
         let record = &report.projects[0];
         assert!(record.cross_model, "the periods cross a model change");
-        assert!(!record.comparable, "never compared across models as one trend");
-        assert_eq!(record.current_models, ["claude-opus-4-8", "claude-opus-5-5"]);
+        assert!(
+            !record.comparable,
+            "never compared across models as one trend"
+        );
+        assert_eq!(
+            record.current_models,
+            ["claude-opus-4-8", "claude-opus-5-5"]
+        );
         assert_eq!(record.previous_models, ["claude-opus-4-8"]);
         let rows: BTreeMap<&str, &ModelRow> = record
             .per_model
@@ -1632,8 +1714,14 @@ mod tests {
             text.contains("reported per model, never compared across models as one trend"),
             "{text}"
         );
-        assert!(text.contains("model claude-opus-4-8 — not comparable"), "{text}");
-        assert!(text.contains("model claude-opus-5-5 — not comparable"), "{text}");
+        assert!(
+            text.contains("model claude-opus-4-8 — not comparable"),
+            "{text}"
+        );
+        assert!(
+            text.contains("model claude-opus-5-5 — not comparable"),
+            "{text}"
+        );
         assert!(!text.contains("Comparison: comparable"), "{text}");
     }
 
@@ -1680,14 +1768,27 @@ mod tests {
         let checks = &report.projects[0].checks;
         assert_eq!(checks.len(), 2);
         let d1 = checks.iter().find(|row| row.id == "stall-d1").unwrap();
-        assert_eq!(d1.current, CheckHits { blocked: 1, passed: 2 });
-        assert_eq!(d1.previous, CheckHits { blocked: 0, passed: 2 });
+        assert_eq!(
+            d1.current,
+            CheckHits {
+                blocked: 1,
+                passed: 2
+            }
+        );
+        assert_eq!(
+            d1.previous,
+            CheckHits {
+                blocked: 0,
+                passed: 2
+            }
+        );
         let lesson = checks.iter().find(|row| row.id == "lesson-7").unwrap();
         assert_eq!(lesson.current, CheckHits::default());
         assert_eq!(lesson.previous, CheckHits::default());
         let text = render(&report).join("\n");
         assert!(
-            text.contains("stall-d1") && text.contains("current 1 blocked / 2 passed | previous 0 blocked / 2 passed"),
+            text.contains("stall-d1")
+                && text.contains("current 1 blocked / 2 passed | previous 0 blocked / 2 passed"),
             "{text}"
         );
     }
@@ -1697,14 +1798,38 @@ mod tests {
         let (_home, dir) = with_home("record-auth-", "2026-12-20T10:00:00Z");
         let project = project_in(&dir, "repo", "demo");
         for (kind, ts, extra) in [
-            ("auth.request", "2026-12-15T10:00:00Z", json!({"request": "R-1"})),
-            ("auth.approve", "2026-12-15T10:01:00Z", json!({"request": "R-1", "project_id": "demo@place"})),
+            (
+                "auth.request",
+                "2026-12-15T10:00:00Z",
+                json!({"request": "R-1"}),
+            ),
+            (
+                "auth.approve",
+                "2026-12-15T10:01:00Z",
+                json!({"request": "R-1", "project_id": "demo@place"}),
+            ),
             // One answer to the same question from three checkouts.
-            ("auth.denied", "2026-12-16T10:00:00Z", json!({"request": "R-2", "project_id": "demo@place", "also": ["R-3", "R-4"]})),
+            (
+                "auth.denied",
+                "2026-12-16T10:00:00Z",
+                json!({"request": "R-2", "project_id": "demo@place", "also": ["R-3", "R-4"]}),
+            ),
             ("auth.auto", "2026-12-17T10:00:00Z", json!({"grant": "G-1"})),
-            ("auth.deny", "2026-12-17T10:01:00Z", json!({"rule": "self-approval"})),
-            ("auth.promote", "2026-12-18T10:00:00Z", json!({"grant": "G-1", "project_id": "demo@place"})),
-            ("auth.request", "2026-12-08T10:00:00Z", json!({"request": "R-0"})),
+            (
+                "auth.deny",
+                "2026-12-17T10:01:00Z",
+                json!({"rule": "self-approval"}),
+            ),
+            (
+                "auth.promote",
+                "2026-12-18T10:00:00Z",
+                json!({"grant": "G-1", "project_id": "demo@place"}),
+            ),
+            (
+                "auth.request",
+                "2026-12-08T10:00:00Z",
+                json!({"request": "R-0"}),
+            ),
         ] {
             let mut fields = vec![("ts", Value::String(ts.to_string()))];
             if let Some(object) = extra.as_object() {

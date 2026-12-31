@@ -60,9 +60,18 @@ fn the_sell04_validator_and_replay_hold() {
         passed == total && total != "0",
         "not every SELL-04 test passed: {summary}\n{stdout}"
     );
-    assert!(stdout.contains("ok - test_replay_idempotent_and_resume"), "{stdout}");
-    assert!(stdout.contains("ok - test_internal_refactor_can_skip_market_steps"), "{stdout}");
-    assert!(stdout.contains("ok - test_unauthorized_trial_stays_draft"), "{stdout}");
+    assert!(
+        stdout.contains("ok - test_replay_idempotent_and_resume"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("ok - test_internal_refactor_can_skip_market_steps"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("ok - test_unauthorized_trial_stays_draft"),
+        "{stdout}"
+    );
 }
 
 #[test]

@@ -1150,18 +1150,14 @@ it made no worktree (`fatal: …`), or Claude Code says that the command failed.
 **The end of the session gives them back.** The hook starts `harness gc --auto` in the background: it also takes
 processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent
 process is gone, and the next hook of any session does the same. A container is removed with what was written
-inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, or an open task or a process working in
-it; `harness lease list` says why, and it is tried again after an hour. A new file nobody has added counts as such a
-change, also where your git is set not to show those (`status.showUntrackedFiles = no`). **A worktree with submodules is
-given back too.** `git worktree remove` refuses any worktree that holds an initialised submodule, clean or not; after
-harness's own proof that nothing would be lost — the superproject's status, then each initialised submodule read on its
-own: no uncommitted change, a HEAD its branches hold, and no local branch or tag with a commit neither HEAD nor a remote
-holds, because a submodule's own admin directory goes with the worktree — the removal is repeated with `--force`. A dirty
-submodule holds the worktree and is named with what is uncommitted (`it has uncommitted changes in submodule mod (1
-path)`), never forced away. **A git lock is handled the same way.** A lock that records a reason was placed deliberately:
-the worktree stays, and the release names the reason and the way out (``it is locked: kept for review — release the
-lock with `git worktree unlock <path>`, then release the lease again``). A bare lock with no reason recorded is an unexplained
-leftover; on a leased worktree that is clean it is unlocked and removed, and the release says so. **Content the repository told git to ignore does
+inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, a git lock with a reason, submodule
+work or history that would be lost with it, or an open task or a process working in it; `harness lease list` says
+why, and it is tried again after an hour. A leftover lock — none given, or git's own `initializing` once the tree
+is formed — is unlocked and the same checks run. A clean tree that holds submodules is then removed; git refuses
+that without `--force`, and harness uses `--force` only after those checks, never to override a lock that names a
+reason. The removal is asked of the worktree's own repository, so a recorded root that is gone or that named a
+parent checkout cannot keep it. A new file nobody has added counts as such a
+change, also where your git is set not to show those (`status.showUntrackedFiles = no`). **Content the repository told git to ignore does
 not hold a worktree back, and goes with it**: a `target/`, a `node_modules/` or a `.env` that `.gitignore` names is
 removed along with the rest, and the release says how many such paths went (`worktree removed (2.0 KB, with 1 path git
 ignores)`). That is a decision, not an oversight. Holding a worktree back for ignored content would free nothing on any

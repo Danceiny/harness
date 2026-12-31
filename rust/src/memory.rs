@@ -250,7 +250,8 @@ fn openviking_remember(meta: &MemoryMeta) -> Result<()> {
 pub fn memories(project_id: Option<&str>, kind: &str) -> Vec<MemoryMeta> {
     let mut found = memories_in(&paths::home());
     found.retain(|meta| {
-        let applies = project_id.is_none_or(|project_id| meta.project == EVERYWHERE || meta.project == project_id);
+        let applies = project_id
+            .is_none_or(|project_id| meta.project == EVERYWHERE || meta.project == project_id);
         applies && (kind.is_empty() || meta.kind == kind)
     });
     found
@@ -273,7 +274,9 @@ pub fn memories_in(home: &Path) -> Vec<MemoryMeta> {
 
 /// Put a memory another engineer passed on into that home, under its own name.
 pub(crate) fn put_in(home: &Path, meta: &MemoryMeta) -> Result<()> {
-    let path = home.join(paths::MEMORY).join(format!("{}.md", util::slugify(&meta.name, 60)));
+    let path = home
+        .join(paths::MEMORY)
+        .join(format!("{}.md", util::slugify(&meta.name, 60)));
     util::atomic_write(&path, &render(meta), util::PRIVATE_MODE)
 }
 
@@ -397,7 +400,11 @@ pub fn for_brief(project_id: &str, about: &str, limit: usize, max_chars: usize) 
             break;
         }
         used += line.chars().count();
-        let from = meta.from.split_once('/').map(|(engineer, _)| format!(", from {engineer}")).unwrap_or_default();
+        let from = meta
+            .from
+            .split_once('/')
+            .map(|(engineer, _)| format!(", from {engineer}"))
+            .unwrap_or_default();
         lines.push(format!("{} ({}{from})", line, meta.name));
     }
     lines
@@ -529,7 +536,9 @@ pub fn lessons_in(home: &Path) -> Vec<Lesson> {
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string(),
-                from: event.get("from").and_then(|from| serde_json::from_value(from.clone()).ok()),
+                from: event
+                    .get("from")
+                    .and_then(|from| serde_json::from_value(from.clone()).ok()),
             }),
             "again" => {
                 if let Some(lesson) = lessons.iter_mut().find(|lesson| lesson.id == ident) {
@@ -555,11 +564,19 @@ pub fn lessons_in(home: &Path) -> Vec<Lesson> {
 }
 
 fn peer_known(home: &Path, project: &str, digest: &str) -> Option<Lesson> {
-    lessons_in(home).into_iter().find(|lesson| lesson.project == project && lesson.digest == digest)
+    lessons_in(home)
+        .into_iter()
+        .find(|lesson| lesson.project == project && lesson.digest == digest)
 }
 
 /// A lesson of this engineer's from another of their machines ([`crate::peer`]), under a number of this one's.
-pub(crate) fn peer_lesson(home: &Path, text: &str, project: &str, digest: &str, created: &str) -> Result<()> {
+pub(crate) fn peer_lesson(
+    home: &Path,
+    text: &str,
+    project: &str,
+    digest: &str,
+    created: &str,
+) -> Result<()> {
     let path = home.join(paths::LESSONS);
     let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
     if peer_known(home, project, digest).is_some() {
@@ -580,7 +597,12 @@ pub(crate) fn peer_lesson(home: &Path, text: &str, project: &str, digest: &str, 
 }
 
 /// Count it as having come back as often as on the other machine.
-pub(crate) fn peer_lesson_count(home: &Path, project: &str, digest: &str, count: i64) -> Result<()> {
+pub(crate) fn peer_lesson_count(
+    home: &Path,
+    project: &str,
+    digest: &str,
+    count: i64,
+) -> Result<()> {
     let path = home.join(paths::LESSONS);
     let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
     let Some(found) = peer_known(home, project, digest) else {
@@ -589,7 +611,11 @@ pub(crate) fn peer_lesson_count(home: &Path, project: &str, digest: &str, count:
     for _ in found.count..count {
         util::append_jsonl(
             &path,
-            &util::object(vec![("ev", Value::from("again")), ("id", Value::from(found.id.as_str())), ("at", Value::from(util::iso(util::now())))]),
+            &util::object(vec![
+                ("ev", Value::from("again")),
+                ("id", Value::from(found.id.as_str())),
+                ("at", Value::from(util::iso(util::now()))),
+            ]),
         )?;
     }
     Ok(())
@@ -601,7 +627,13 @@ pub(crate) fn peer_lesson_rm(home: &Path, project: &str, digest: &str) -> Result
     let Some(found) = peer_known(home, project, digest) else {
         return Ok(false);
     };
-    util::append_jsonl(&path, &util::object(vec![("ev", Value::from("rm")), ("id", Value::from(found.id.as_str()))]))?;
+    util::append_jsonl(
+        &path,
+        &util::object(vec![
+            ("ev", Value::from("rm")),
+            ("id", Value::from(found.id.as_str())),
+        ]),
+    )?;
     Ok(true)
 }
 
@@ -653,7 +685,12 @@ fn next_lesson(path: &Path, lessons: &[Lesson]) -> String {
 }
 
 /// Put a lesson another engineer passed on into a home: its id there, or the id it is known by already.
-pub(crate) fn give_lesson(home: &Path, text: &str, project: &str, from: Origin) -> Result<std::result::Result<String, String>> {
+pub(crate) fn give_lesson(
+    home: &Path,
+    text: &str,
+    project: &str,
+    from: Origin,
+) -> Result<std::result::Result<String, String>> {
     // Identity is of the lesson as written, not as stored. The cap below takes the end, so two lessons
     // that share a long first half and differ only in the rule they carry would otherwise collapse into
     // one and be reported as a recurrence that never happened.
@@ -662,7 +699,9 @@ pub(crate) fn give_lesson(home: &Path, text: &str, project: &str, from: Origin) 
     let path = home.join(paths::LESSONS);
     let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
     let theirs = lessons_in(home);
-    let known = |other: &&Lesson| other.digest == digest && (other.project == EVERYWHERE || other.project == project);
+    let known = |other: &&Lesson| {
+        other.digest == digest && (other.project == EVERYWHERE || other.project == project)
+    };
     if let Some(known) = theirs.iter().find(known) {
         return Ok(Err(known.id.clone()));
     }
@@ -674,7 +713,10 @@ pub(crate) fn give_lesson(home: &Path, text: &str, project: &str, from: Origin) 
         ("text", Value::from(text)),
         ("project", Value::from(project)),
         ("digest", Value::from(digest)),
-        ("from", serde_json::to_value(&from).map_err(|error| HarnessError::new(error.to_string()))?),
+        (
+            "from",
+            serde_json::to_value(&from).map_err(|error| HarnessError::new(error.to_string()))?,
+        ),
     ]);
     util::append_jsonl(&path, &event)?;
     Ok(Ok(fresh))
@@ -684,8 +726,14 @@ pub(crate) fn give_lesson(home: &Path, text: &str, project: &str, from: Origin) 
 pub(crate) fn drop_lesson(home: &Path, engineer: &str, lesson: &str) -> Result<Option<Lesson>> {
     let path = home.join(paths::LESSONS);
     let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
-    let is_it = |held: &Lesson| held.from.as_ref().is_some_and(|from| from.engineer == engineer && from.lesson == lesson);
-    let Some(held) = lessons_in(home).into_iter().find(is_it) else { return Ok(None) };
+    let is_it = |held: &Lesson| {
+        held.from
+            .as_ref()
+            .is_some_and(|from| from.engineer == engineer && from.lesson == lesson)
+    };
+    let Some(held) = lessons_in(home).into_iter().find(is_it) else {
+        return Ok(None);
+    };
     let event = util::object(vec![
         ("ev", Value::from("rm")),
         ("id", Value::from(held.id.as_str())),
@@ -1387,7 +1435,14 @@ Prefer small pull requests.\n";
     #[test]
     fn the_memory_that_matches_more_of_the_task_comes_first() {
         let (_dir, _env) = sandbox("brief-score-", "2026-01-01T00:00:00Z");
-        remember("Retries are capped at three", "project", "retries", "alpha", "").unwrap();
+        remember(
+            "Retries are capped at three",
+            "project",
+            "retries",
+            "alpha",
+            "",
+        )
+        .unwrap();
         remember(
             "Retries against the billing gateway must be idempotent",
             "reference",
@@ -1519,21 +1574,32 @@ Prefer small pull requests.\n";
     #[test]
     fn two_lessons_differing_only_past_the_cap_are_two_lessons_not_a_recurrence() {
         let (_dir, _env) = sandbox("lesson-collapse-", "2026-01-01T00:00:00Z");
-        let shared = "the gate was run on a stale tree and the figure was reported as current. ".repeat(6);
-        assert!(shared.chars().count() > LESSON_CHARS, "the diagnosis must reach past the cap");
+        let shared =
+            "the gate was run on a stale tree and the figure was reported as current. ".repeat(6);
+        assert!(
+            shared.chars().count() > LESSON_CHARS,
+            "the diagnosis must reach past the cap"
+        );
         let first = format!("{shared} always re-fetch origin/main before gating.");
         let second = format!("{shared} never quote a gate figure without naming the tree.");
 
         let (one, recurred) = learn(&first, EVERYWHERE, "", "").unwrap();
         assert_eq!((one.id.as_str(), recurred), ("L-1", false));
         let (two, recurred) = learn(&second, EVERYWHERE, "", "").unwrap();
-        assert!(!recurred, "a different rule is a different lesson, not a recurrence of {}", one.id);
+        assert!(
+            !recurred,
+            "a different rule is a different lesson, not a recurrence of {}",
+            one.id
+        );
         assert_eq!(two.id, "L-2", "the second lesson must get an id of its own");
 
         let stored: Vec<Lesson> = lessons(None, true);
         assert_eq!(stored.len(), 2, "both lessons must be in the store");
         let digests: Vec<&str> = stored.iter().map(|lesson| lesson.digest.as_str()).collect();
-        assert_ne!(digests[0], digests[1], "identity must be of the lesson as written, not as stored");
+        assert_ne!(
+            digests[0], digests[1],
+            "identity must be of the lesson as written, not as stored"
+        );
     }
 
     /// The same, for the path a lesson arrives on from somebody else. The recipient did not write the
@@ -1544,7 +1610,10 @@ Prefer small pull requests.\n";
         let home = dir.path().join("home");
         std::fs::create_dir_all(&home).unwrap();
         let shared = "the shared worktree was left locked after the run timed out. ".repeat(8);
-        assert!(shared.chars().count() > LESSON_CHARS, "the diagnosis must reach past the cap");
+        assert!(
+            shared.chars().count() > LESSON_CHARS,
+            "the diagnosis must reach past the cap"
+        );
         let from = |lesson: &str| Origin {
             engineer: "ada".to_string(),
             lesson: lesson.to_string(),
@@ -1552,11 +1621,21 @@ Prefer small pull requests.\n";
             by: "M-1".to_string(),
         };
 
-        let first = give_lesson(&home, &format!("{shared} release the lock in a guard."), "demo", from("L-1"))
-            .unwrap()
-            .expect("the first is new");
-        let second = give_lesson(&home, &format!("{shared} give the run a deadline of its own."), "demo", from("L-2"))
-            .unwrap();
+        let first = give_lesson(
+            &home,
+            &format!("{shared} release the lock in a guard."),
+            "demo",
+            from("L-1"),
+        )
+        .unwrap()
+        .expect("the first is new");
+        let second = give_lesson(
+            &home,
+            &format!("{shared} give the run a deadline of its own."),
+            "demo",
+            from("L-2"),
+        )
+        .unwrap();
         assert!(
             second.is_ok(),
             "a lesson carrying a different rule must not arrive as one {home:?} already knows ({second:?}), given {first}"
@@ -1569,10 +1648,21 @@ Prefer small pull requests.\n";
     fn the_cap_is_counted_in_characters_not_bytes() {
         let fits: String = "\u{8bfe}".repeat(LESSON_CHARS);
         assert_eq!(fits.chars().count(), LESSON_CHARS);
-        assert!(fits.len() > LESSON_CHARS, "the same text is longer than the cap in bytes");
-        assert_eq!(lesson_cut(&fits), None, "a lesson of exactly the cap is not cut");
+        assert!(
+            fits.len() > LESSON_CHARS,
+            "the same text is longer than the cap in bytes"
+        );
+        assert_eq!(
+            lesson_cut(&fits),
+            None,
+            "a lesson of exactly the cap is not cut"
+        );
         let over: String = "\u{8bfe}".repeat(LESSON_CHARS + 1);
-        assert_eq!(lesson_cut(&over), Some(LESSON_CHARS + 1), "one character past the cap is cut");
+        assert_eq!(
+            lesson_cut(&over),
+            Some(LESSON_CHARS + 1),
+            "one character past the cap is cut"
+        );
     }
 
     #[test]

@@ -112,7 +112,10 @@ fn the_rsi015_tests_hold() {
         "test_the_records_that_called_this_a_policy_gap_say_it_was_closed",
         "test_a_delivery_date_makes_the_latest_start_computable_but_does_not_reach_wait",
     ] {
-        assert!(stdout.contains(name), "missing RSI-015 test {name} in:\n{stdout}");
+        assert!(
+            stdout.contains(name),
+            "missing RSI-015 test {name} in:\n{stdout}"
+        );
     }
 }
 
@@ -129,7 +132,8 @@ fn the_rsi015_demo_replay_runs_end_to_end() {
     cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
     cmd.env("HARNESS_BIN", env!("CARGO_BIN_EXE_harness"));
     cmd.env("RSI015_OUT", out.path().join("results"));
-    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
     let output = cmd.output().expect("sh runs");
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -146,17 +150,37 @@ fn the_rsi015_demo_replay_runs_end_to_end() {
         last.starts_with("rsi015-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("schedulings=4"), "unexpected scheduling count: {last}");
-    assert!(last.contains("cases=2"), "the replay must also run every real pending case: {last}");
-    assert!(last.contains("all_ok=true"), "demo checks must pass: {last}");
-    assert!(stdout.contains("ok - s1 deferred=cand_rsi015_a_doc_fix started=cand_rsi015_b_explore"), "{stdout}");
-    assert!(stdout.contains("ok - s3 started=cand_rsi015_a_doc_fix via=re_review"), "{stdout}");
+    assert!(
+        last.contains("schedulings=4"),
+        "unexpected scheduling count: {last}"
+    );
+    assert!(
+        last.contains("cases=2"),
+        "the replay must also run every real pending case: {last}"
+    );
+    assert!(
+        last.contains("all_ok=true"),
+        "demo checks must pass: {last}"
+    );
+    assert!(
+        stdout.contains("ok - s1 deferred=cand_rsi015_a_doc_fix started=cand_rsi015_b_explore"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("ok - s3 started=cand_rsi015_a_doc_fix via=re_review"),
+        "{stdout}"
+    );
     // The real pending cases: the product's own four-way answer is `pilot` for both, and the
     // policy reserves nothing because the owner still holds the authorization. `rsi-005-three-rounds`
     // is the spend roadmap #14 names for #90 (issue #22); `rsi-002-round-2` is issue #20's.
     for case in ["rsi-005-three-rounds", "rsi-002-round-2"] {
-        let line = format!("rsi015-case-ok case={case} timing=pilot policy=authorization_required reserved=0");
-        assert!(stdout.contains(&line), "the replay must decide {case}:\n{stdout}");
+        let line = format!(
+            "rsi015-case-ok case={case} timing=pilot policy=authorization_required reserved=0"
+        );
+        assert!(
+            stdout.contains(&line),
+            "the replay must decide {case}:\n{stdout}"
+        );
     }
     // The results the replay just produced in the scratch directory are the shipped ones.
     assert!(

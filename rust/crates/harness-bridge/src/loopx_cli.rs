@@ -55,9 +55,7 @@ pub fn version_line(executable: &Path, timeout: Duration) -> String {
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(5))
-            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -119,9 +117,7 @@ pub fn invoke(
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(5))
-            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
@@ -154,7 +150,11 @@ pub fn invoke(
         }
         if reason.is_empty() {
             let err_text = String::from_utf8_lossy(&err);
-            reason = err_text.chars().take(240).collect::<String>().replace('\n', " ");
+            reason = err_text
+                .chars()
+                .take(240)
+                .collect::<String>()
+                .replace('\n', " ");
         }
         return Err(LoopxError(format!(
             "loopx refused: {}",

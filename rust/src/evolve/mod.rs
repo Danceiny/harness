@@ -274,8 +274,10 @@ pub fn candidates() -> Result<Vec<Candidate>> {
     // refusal. Each incident's `times` holds the moments with their multiplicity — a wall
     // refused twice at the same second counts twice; marks reported in the same refusal count
     // once per refusal, not once per mark.
-    let mut incidents: BTreeMap<Vec<String>, (Vec<String>, BTreeMap<String, usize>, BTreeSet<String>)> =
-        BTreeMap::new();
+    let mut incidents: BTreeMap<
+        Vec<String>,
+        (Vec<String>, BTreeMap<String, usize>, BTreeSet<String>),
+    > = BTreeMap::new();
     for ((_, mark), (times, moments, tasks)) in walls {
         if times.len() < 2 {
             continue;
@@ -307,12 +309,7 @@ pub fn candidates() -> Result<Vec<Candidate>> {
         } else {
             String::new()
         };
-        out.push(Candidate::plain(
-            Kind::Stall,
-            task,
-            marks,
-            times,
-        ));
+        out.push(Candidate::plain(Kind::Stall, task, marks, times));
     }
 
     // A correction heard twice: the same content words, triaged feedback or decision. A human
@@ -338,12 +335,7 @@ pub fn candidates() -> Result<Vec<Candidate>> {
         if ids.len() < 2 {
             continue;
         }
-        out.push(Candidate::plain(
-            Kind::Correction,
-            task,
-            ids,
-            times,
-        ));
+        out.push(Candidate::plain(Kind::Correction, task, ids, times));
     }
 
     // A claim sent back: the stop gate counted it after the refusal that taught nothing.
@@ -388,7 +380,11 @@ pub fn proposal_task(candidate: &Candidate) -> String {
     let one_line_command = "One line for `sh`, reading nothing outside the tree it runs in.";
     let (middle, closing) = match candidate.kind {
         Kind::HandFix => {
-            let bad = candidate.evidence.first().map(String::as_str).unwrap_or("?");
+            let bad = candidate
+                .evidence
+                .first()
+                .map(String::as_str)
+                .unwrap_or("?");
             let good = candidate.evidence.get(1).map(String::as_str).unwrap_or("?");
             (
                 format!(
@@ -444,7 +440,11 @@ pub fn proposal_task(candidate: &Candidate) -> String {
                  that fails on the tree of run <bad> and passes on the tree of run <good> — pick \
                  the two runs from the task's evidence (`harness evidence list`) that show the \
                  gap and its absence, and name them. Return the command. {one_line_command}",
-                candidate.evidence.first().map(String::as_str).unwrap_or("?"),
+                candidate
+                    .evidence
+                    .first()
+                    .map(String::as_str)
+                    .unwrap_or("?"),
             ),
             "Replay will check the trees out into a scratch worktree and run the command on \
              them; nothing is kept unless it comes out as asked on every tree."
@@ -938,7 +938,11 @@ pub fn keep_with_quiet_note(
             measurement.runs.len(),
         );
     }
-    let no_quiet = quiet_requirement(candidate, measurement.runs.iter().any(|run| run.role == Role::Quiet), no_quiet)?;
+    let no_quiet = quiet_requirement(
+        candidate,
+        measurement.runs.iter().any(|run| run.role == Role::Quiet),
+        no_quiet,
+    )?;
     match candidate.kind {
         Kind::HandFix => {
             // A hand fix is measured on this machine, never on trees: its two runs share a
@@ -951,7 +955,10 @@ pub fn keep_with_quiet_note(
                      commit, so no tree can fail"
                 );
             };
-            let Some(done) = measurement.runs.iter().find(|run| run.role == Role::CheckNow)
+            let Some(done) = measurement
+                .runs
+                .iter()
+                .find(|run| run.role == Role::CheckNow)
             else {
                 bail!(
                     "the settle measurement carries no check run: `evolve::settle` runs the \
@@ -1031,9 +1038,9 @@ fn reverted() -> Vec<Reverted> {
 /// Whether a check was reverted for one of these evidence items (so the queue does not propose
 /// the same wall again).
 pub(super) fn reverted_evidence(kind: &str, evidence: &[String]) -> bool {
-    reverted().iter().any(|gone| {
-        gone.kind == kind && gone.evidence.iter().any(|item| evidence.contains(item))
-    })
+    reverted()
+        .iter()
+        .any(|gone| gone.kind == kind && gone.evidence.iter().any(|item| evidence.contains(item)))
 }
 
 /// Journal that a check failed replay, and remember the pair, so the same evidence does not
@@ -1170,8 +1177,22 @@ mod tests {
         inbox::triage(&world.project, &first.id, "feedback", &world.task.id, "").unwrap();
         inbox::triage(&world.project, &second.id, "decision", &world.task.id, "").unwrap();
         inbox::triage(&world.project, &third.id, "question", &world.task.id, "").unwrap();
-        inbox::triage(&world.project, &other_one.id, "feedback", &world.task.id, "").unwrap();
-        inbox::triage(&world.project, &other_two.id, "feedback", &world.task.id, "").unwrap();
+        inbox::triage(
+            &world.project,
+            &other_one.id,
+            "feedback",
+            &world.task.id,
+            "",
+        )
+        .unwrap();
+        inbox::triage(
+            &world.project,
+            &other_two.id,
+            "feedback",
+            &world.task.id,
+            "",
+        )
+        .unwrap();
 
         // A claim sent back.
         let claim = journal::log(
@@ -1255,7 +1276,10 @@ mod tests {
                 vec![
                     ("ts", Value::String(ts.to_string())),
                     ("task", Value::String(world.task.id.clone())),
-                    ("open", Value::Array(vec![Value::String("D1".into()), Value::String("D2".into())])),
+                    (
+                        "open",
+                        Value::Array(vec![Value::String("D1".into()), Value::String("D2".into())]),
+                    ),
                 ],
             );
         }
@@ -1280,12 +1304,25 @@ mod tests {
         );
         let found = of_kind(&candidates().unwrap(), Kind::Stall);
         assert_eq!(found.len(), 2, "{found:#?}");
-        let own = found.iter().find(|c| c.evidence.contains(&"D1".to_string())).unwrap();
+        let own = found
+            .iter()
+            .find(|c| c.evidence.contains(&"D1".to_string()))
+            .unwrap();
         assert_eq!(own.evidence, vec!["D1".to_string(), "D2".to_string()]);
         assert_eq!(own.task, world.task.id);
-        assert_eq!(own.times.len(), 2, "one incident per moment, not two per mark");
-        let shared = found.iter().find(|c| c.evidence == vec!["verify".to_string()]).unwrap();
-        assert_eq!(shared.task, "", "a generic mark met in two tasks belongs to neither");
+        assert_eq!(
+            own.times.len(),
+            2,
+            "one incident per moment, not two per mark"
+        );
+        let shared = found
+            .iter()
+            .find(|c| c.evidence == vec!["verify".to_string()])
+            .unwrap();
+        assert_eq!(
+            shared.task, "",
+            "a generic mark met in two tasks belongs to neither"
+        );
         assert_eq!(shared.times.len(), 2);
     }
 
@@ -1497,7 +1534,14 @@ mod tests {
             toolchain: None,
         };
         let mut task = tasks::load(&world.task.id).unwrap();
-        let measured = replay(&world.repo, "test -f ready", &bad.id, &good.id, &[quiet_passing.id.clone()]).unwrap();
+        let measured = replay(
+            &world.repo,
+            "test -f ready",
+            &bad.id,
+            &good.id,
+            &[quiet_passing.id.clone()],
+        )
+        .unwrap();
         assert!(measured.verified());
 
         // A contract check with no quiet commit and no reason is not kept: it could be a false alarm.
@@ -1581,7 +1625,14 @@ mod tests {
         );
 
         // The same signal is already a check: keeping it again is refused.
-        let again = replay(&world.repo, "test -f ready", &bad.id, &good.id, &[quiet_passing.id.clone()]).unwrap();
+        let again = replay(
+            &world.repo,
+            "test -f ready",
+            &bad.id,
+            &good.id,
+            &[quiet_passing.id.clone()],
+        )
+        .unwrap();
         let error = keep(&mut task, &world.repo, &candidate, "test -f ready", &again).unwrap_err();
         assert!(
             error.message.contains("already has a DoD item"),
@@ -1752,7 +1803,11 @@ mod tests {
             "{}",
             order
         );
-        assert!(order.contains("Write the fix as one tool step"), "{}", order);
+        assert!(
+            order.contains("Write the fix as one tool step"),
+            "{}",
+            order
+        );
         assert!(order.contains("Return both commands"), "{}", order);
         assert!(
             !order.contains('<'),
@@ -1792,8 +1847,14 @@ mod tests {
         for run in &measured.runs {
             assert_eq!(run.exit_code, 0);
             assert!(!run.evidence.is_empty());
-            assert_eq!(run.commit, head, "the run's record carries this machine's commit");
-            assert!(run.from.is_empty(), "a settle run comes from no recorded tree");
+            assert_eq!(
+                run.commit, head,
+                "the run's record carries this machine's commit"
+            );
+            assert!(
+                run.from.is_empty(),
+                "a settle run comes from no recorded tree"
+            );
             assert!(run.problem.is_empty());
         }
         assert_eq!(measured.runs[0].command, "test -f ready");
@@ -1835,6 +1896,9 @@ mod tests {
         assert_eq!(flaky.runs.len(), 4);
         assert_eq!(flaky.runs[3].role, Role::FixAgain);
         assert_ne!(flaky.runs[3].exit_code, 0);
-        assert_eq!(flaky.runs[2].exit_code, 0, "the check still passed in between");
+        assert_eq!(
+            flaky.runs[2].exit_code, 0,
+            "the check still passed in between"
+        );
     }
 }

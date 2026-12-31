@@ -195,7 +195,11 @@ const READ_SECONDS: u64 = 60;
 
 impl UnderTest {
     pub fn declared(value: &str) -> Self {
-        Self { value: value.to_string(), source: "declared".to_string(), read: String::new() }
+        Self {
+            value: value.to_string(),
+            source: "declared".to_string(),
+            read: String::new(),
+        }
     }
 
     /// Run `command` in `root` and take the first line it prints as the value. A command that fails,
@@ -212,7 +216,9 @@ impl UnderTest {
             .stdout(std::process::Stdio::piped())
             .stderr(util::null())
             .spawn()
-            .map_err(|error| HarnessError::new(format!("cannot read {key} with `{command}`: {error}")))?;
+            .map_err(|error| {
+                HarnessError::new(format!("cannot read {key} with `{command}`: {error}"))
+            })?;
         let mut stdout = child.stdout.take().expect("stdout is piped");
         let reader = std::thread::spawn(move || {
             let mut text = String::new();
@@ -235,7 +241,11 @@ impl UnderTest {
         if !status.success() {
             crate::bail!("cannot read {key}: `{command}` failed ({status})");
         }
-        let value = text.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
+        let value = text
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or_default();
         if value.is_empty() {
             crate::bail!("cannot read {key}: `{command}` printed nothing");
         }
@@ -262,7 +272,11 @@ pub fn split_pair(pair: &str) -> Result<(String, String)> {
         crate::bail!("`{pair}` is not KEY=VALUE");
     };
     let (key, value) = (key.trim(), value.trim());
-    if key.is_empty() || !key.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
+    if key.is_empty()
+        || !key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-".contains(c))
+    {
         crate::bail!("`{key}` is not a key: letters, digits, `.`, `_` and `-` only");
     }
     if value.is_empty() {
@@ -273,11 +287,18 @@ pub fn split_pair(pair: &str) -> Result<(String, String)> {
 
 /// What a run was about, from `--on KEY=VALUE` (declared) and `--on-read KEY=COMMAND` (read now).
 /// A key given twice is refused.
-pub fn under_test(root: &Path, declared: &[String], reads: &[String]) -> Result<BTreeMap<String, UnderTest>> {
+pub fn under_test(
+    root: &Path,
+    declared: &[String],
+    reads: &[String],
+) -> Result<BTreeMap<String, UnderTest>> {
     let mut out = BTreeMap::new();
     for pair in declared {
         let (key, value) = split_pair(pair)?;
-        if out.insert(key.clone(), UnderTest::declared(&value)).is_some() {
+        if out
+            .insert(key.clone(), UnderTest::declared(&value))
+            .is_some()
+        {
             crate::bail!("{key} is given twice");
         }
     }
@@ -298,9 +319,11 @@ pub fn missing_under_test(wanted: &BTreeMap<String, String>, meta: &Evidence) ->
         .iter()
         .filter_map(|(key, value)| match meta.under_test.get(key) {
             None => Some(format!("{key}={value} wanted; {} names no {key}", meta.id)),
-            Some(got) if got.value != *value => {
-                Some(format!("{key}={value} wanted; {} ran on {}", meta.id, got.describe(key)))
-            }
+            Some(got) if got.value != *value => Some(format!(
+                "{key}={value} wanted; {} ran on {}",
+                meta.id,
+                got.describe(key)
+            )),
             Some(_) => None,
         })
         .collect()
@@ -438,7 +461,17 @@ pub fn run_recorded_about(
     about: Option<&Value>,
 ) -> Result<Evidence> {
     run_recorded_on(
-        project, command, label, task_id, timeout, artifacts, stream, cwd, extra_env, about, &BTreeMap::new(),
+        project,
+        command,
+        label,
+        task_id,
+        timeout,
+        artifacts,
+        stream,
+        cwd,
+        extra_env,
+        about,
+        &BTreeMap::new(),
     )
 }
 
@@ -458,7 +491,17 @@ pub fn run_recorded_on(
     under_test: &BTreeMap<String, UnderTest>,
 ) -> Result<Evidence> {
     run_recorded_testbed(
-        project, command, label, task_id, timeout, artifacts, stream, cwd, extra_env, about, under_test,
+        project,
+        command,
+        label,
+        task_id,
+        timeout,
+        artifacts,
+        stream,
+        cwd,
+        extra_env,
+        about,
+        under_test,
         &mut |_| None,
     )
 }
@@ -505,8 +548,19 @@ pub fn run_recorded_declared(
     under_test: &BTreeMap<String, UnderTest>,
 ) -> Result<Evidence> {
     run_recorded_full(
-        project, command, label, task_id, timeout, artifacts, stream, cwd, extra_env, about,
-        under_test, &mut |_| None, true,
+        project,
+        command,
+        label,
+        task_id,
+        timeout,
+        artifacts,
+        stream,
+        cwd,
+        extra_env,
+        about,
+        under_test,
+        &mut |_| None,
+        true,
     )
 }
 
@@ -652,7 +706,12 @@ fn run_recorded_full(
         if !declared_paths.is_empty() {
             let already = meta.artifacts.clone();
             let (kept, lost) = keep_declared(
-                project, &directory, &declared_paths, written_since, &mut kept_bytes, &already,
+                project,
+                &directory,
+                &declared_paths,
+                written_since,
+                &mut kept_bytes,
+                &already,
             );
             meta.artifacts.extend(kept);
             meta.artifacts_not_kept.extend(lost);
@@ -701,7 +760,15 @@ fn run_recorded_full(
     ));
     let output = meta.tail.clone().unwrap_or_default();
     // The record stands whatever becomes of this note.
-    meta.unknown = crate::far::ended(Some(project), &meta.command, &meta.cwd, exit_code, timed_out, &output).unwrap_or(None);
+    meta.unknown = crate::far::ended(
+        Some(project),
+        &meta.command,
+        &meta.cwd,
+        exit_code,
+        timed_out,
+        &output,
+    )
+    .unwrap_or(None);
     Ok(meta)
 }
 
@@ -749,7 +816,9 @@ pub(crate) fn pipeline_in(line: &str) -> bool {
 fn is_pipeline(command: &CommandSpec) -> bool {
     match command {
         CommandSpec::Shell(line) => pipeline_in(line),
-        CommandSpec::Args(parts) | CommandSpec::Client(parts) => shell_line(parts).is_some_and(pipeline_in),
+        CommandSpec::Args(parts) | CommandSpec::Client(parts) => {
+            shell_line(parts).is_some_and(pipeline_in)
+        }
     }
 }
 
@@ -757,7 +826,10 @@ fn is_pipeline(command: &CommandSpec) -> bool {
 /// a cluster that ends in it, as in `sh -ec`) of a program named like a shell.
 fn shell_line(parts: &[String]) -> Option<&str> {
     let program = Path::new(parts.first()?).file_name()?.to_str()?;
-    if !matches!(program, "sh" | "bash" | "dash" | "zsh" | "ksh" | "ash" | "busybox") {
+    if !matches!(
+        program,
+        "sh" | "bash" | "dash" | "zsh" | "ksh" | "ash" | "busybox"
+    ) {
         return None;
     }
     let at = parts.iter().position(|part| {
@@ -782,7 +854,10 @@ pub(crate) fn shown_command(command: &CommandSpec) -> String {
 
 /// An argv as a shell line reads it back: words quoted where they need to be.
 pub fn argv_text(argv: &[String]) -> String {
-    argv.iter().map(|part| shell_quote(part)).collect::<Vec<_>>().join(" ")
+    argv.iter()
+        .map(|part| shell_quote(part))
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The commands a recorded run carries inside it, as exact argv word lists in the order written
@@ -834,7 +909,11 @@ fn collect_entries(
         if segment.words.is_empty() {
             continue;
         }
-        let here = if segment.cwd.is_empty() { directory } else { segment.cwd.as_str() };
+        let here = if segment.cwd.is_empty() {
+            directory
+        } else {
+            segment.cwd.as_str()
+        };
         // A shell handed a command line is read as the line it carries, and the reader puts the
         // carrier beside what it carries, the carried commands already flattened into this same
         // list (#459): the carrier's own words only repeat the line.
@@ -850,12 +929,21 @@ fn collect_entries(
             if inner_segment.words.is_empty() {
                 continue;
             }
-            let inner_here = if inner_segment.cwd.is_empty() { next.as_str() } else { inner_segment.cwd.as_str() };
+            let inner_here = if inner_segment.cwd.is_empty() {
+                next.as_str()
+            } else {
+                inner_segment.cwd.as_str()
+            };
             if shell_line(&inner_segment.words).is_some() {
                 continue;
             }
             out.push(inner_segment.words.clone());
-            collect_entries(std::slice::from_ref(inner_segment), inner_here, depth + 1, out);
+            collect_entries(
+                std::slice::from_ref(inner_segment),
+                inner_here,
+                depth + 1,
+                out,
+            );
         }
     }
 }
@@ -889,7 +977,9 @@ fn build_command(command: &CommandSpec, workdir: &Path, extra_env: &[(String, St
     };
     built.current_dir(workdir);
     // A command that is run for its output does not speak for the human who asked for it.
-    built.env_remove("HARNESS_HUMAN_CHANNEL").env_remove(crate::snapshot::accept::SHOWN);
+    built
+        .env_remove("HARNESS_HUMAN_CHANNEL")
+        .env_remove(crate::snapshot::accept::SHOWN);
     if matches!(command, CommandSpec::Client(_)) {
         for name in crate::front::of_the_session() {
             built.env_remove(name);
@@ -911,7 +1001,8 @@ fn run_into_log(
     deadline: Option<Instant>,
     stream: bool,
 ) -> io::Result<(i32, bool)> {
-    if matches!(command, CommandSpec::Args(parts) | CommandSpec::Client(parts) if parts.is_empty()) {
+    if matches!(command, CommandSpec::Args(parts) | CommandSpec::Client(parts) if parts.is_empty())
+    {
         log.write_all(b"harness: cannot start: an empty command\n")?;
         return Ok((127, false));
     }
@@ -990,7 +1081,15 @@ fn pump(
 ) -> io::Result<(i32, bool)> {
     let mut timed_out = false;
     let mut redactor = crate::secrets::Redactor::inherited();
-    let read = pump_loop(child, read_fd, log, deadline, stream, &mut timed_out, &mut redactor);
+    let read = pump_loop(
+        child,
+        read_fd,
+        log,
+        deadline,
+        stream,
+        &mut timed_out,
+        &mut redactor,
+    );
     let rest = redactor.finish();
     // `finally`: give the child ten seconds, then take the whole group down.
     let code = collect(child);
@@ -1154,16 +1253,26 @@ fn declared_matches(globs: &[String], path: &str) -> bool {
             return true;
         }
         let literal = !glob.contains(['*', '?', '[']);
-        literal && (path == glob || path.strip_prefix(glob).is_some_and(|rest| rest.starts_with('/')))
+        literal
+            && (path == glob
+                || path
+                    .strip_prefix(glob)
+                    .is_some_and(|rest| rest.starts_with('/')))
     };
     globs.iter().any(|glob| !glob.starts_with('!') && one(glob))
-        && !globs.iter().any(|glob| glob.strip_prefix('!').is_some_and(one))
+        && !globs
+            .iter()
+            .any(|glob| glob.strip_prefix('!').is_some_and(one))
 }
 
 /// Whether some file under directory `dir` (relative, `/`-separated, empty for the root) could match
 /// one of the positive `globs`: a directory that cannot hold a match is not walked.
 fn may_hold_declared(globs: &[String], dir: &str) -> bool {
-    let dir_segments: Vec<&str> = if dir.is_empty() { Vec::new() } else { dir.split('/').collect() };
+    let dir_segments: Vec<&str> = if dir.is_empty() {
+        Vec::new()
+    } else {
+        dir.split('/').collect()
+    };
     globs.iter().any(|glob| {
         let glob = glob.trim().trim_start_matches("./");
         if glob.is_empty() || glob.starts_with('!') {
@@ -1205,7 +1314,14 @@ fn keep_declared(
 ) -> (Vec<String>, Vec<NotKept>) {
     let mut found: Vec<(String, PathBuf, u64)> = Vec::new();
     let mut visits = 0usize;
-    collect_declared(&project.root, &project.root, globs, written_since, &mut visits, &mut found);
+    collect_declared(
+        &project.root,
+        &project.root,
+        globs,
+        written_since,
+        &mut visits,
+        &mut found,
+    );
     found.sort_by(|a, b| a.0.cmp(&b.0));
     let mut kept = Vec::new();
     let mut lost = Vec::new();
@@ -1214,7 +1330,9 @@ fn keep_declared(
         // Already kept by name: the same file, or a file inside a directory a named artifact copied.
         let covered = already.iter().any(|kept| {
             relative == *kept
-                || relative.strip_prefix(kept.as_str()).is_some_and(|rest| rest.starts_with('/'))
+                || relative
+                    .strip_prefix(kept.as_str())
+                    .is_some_and(|rest| rest.starts_with('/'))
         });
         if covered {
             continue;
@@ -1243,7 +1361,10 @@ fn keep_declared(
             continue;
         }
         if let Err(error) = fs::create_dir_all(&target_dir) {
-            lost.push(NotKept { path: relative, why: format!("the copy failed: {error}") });
+            lost.push(NotKept {
+                path: relative,
+                why: format!("the copy failed: {error}"),
+            });
             continue;
         }
         let target = target_dir.join(&relative);
@@ -1256,13 +1377,19 @@ fn keep_declared(
         }
         if let Some(parent) = target.parent() {
             if let Err(error) = fs::create_dir_all(parent) {
-                lost.push(NotKept { path: relative, why: format!("the copy failed: {error}") });
+                lost.push(NotKept {
+                    path: relative,
+                    why: format!("the copy failed: {error}"),
+                });
                 continue;
             }
         }
         if let Err(error) = fs::copy(&source, &target) {
             let _ = fs::remove_file(&target);
-            lost.push(NotKept { path: relative, why: format!("the copy failed: {error}") });
+            lost.push(NotKept {
+                path: relative,
+                why: format!("the copy failed: {error}"),
+            });
             continue;
         }
         *kept_bytes += size;
@@ -1297,7 +1424,10 @@ fn collect_declared(
         let Ok(meta) = fs::symlink_metadata(&path) else {
             continue;
         };
-        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
         if meta.file_type().is_dir() {
             if name == ".git" {
                 continue;
@@ -1317,7 +1447,10 @@ fn collect_declared(
             if !declared_matches(globs, &relative) {
                 continue;
             }
-            let fresh = meta.modified().map(|at| at >= written_since).unwrap_or(false);
+            let fresh = meta
+                .modified()
+                .map(|at| at >= written_since)
+                .unwrap_or(false);
             if fresh {
                 out.push((relative, path.clone(), meta.len()));
             }
@@ -1448,7 +1581,11 @@ pub fn receipt(meta: &Evidence) -> String {
     let verdict = if meta.exit_code == 0 {
         // Still a pass -- the verdict is not changed, only told truthfully. A reader who sees this
         // knows the 0 came from the end of a pipe and not from the command (#472).
-        if meta.pipeline { "PASS(last of pipe)".to_string() } else { "PASS".to_string() }
+        if meta.pipeline {
+            "PASS(last of pipe)".to_string()
+        } else {
+            "PASS".to_string()
+        }
     } else if crate::far::unknown(meta).is_some() {
         format!("RESULT UNKNOWN({})", meta.exit_code)
     } else if meta.timed_out {
@@ -1477,7 +1614,13 @@ pub fn receipt(meta: &Evidence) -> String {
     };
     format!(
         "{} ({}) {} {:.1}s @{}{}{}",
-        check, meta.id, verdict, meta.duration_s, head_or_nogit(meta), dirty_mark(meta), on
+        check,
+        meta.id,
+        verdict,
+        meta.duration_s,
+        head_or_nogit(meta),
+        dirty_mark(meta),
+        on
     )
 }
 
@@ -1536,12 +1679,13 @@ pub fn entries(project: &Project, limit: usize, task_id: &str) -> Vec<Value> {
 /// [`entries`] for a project named by its id: a command that has only the engineer home (the
 /// registry's current project, `--project <id>`) can list its runs without a checkout.
 pub fn entries_by_id(project_id: &str, limit: usize, task_id: &str) -> Vec<Value> {
-    let mut records: Vec<Value> = util::read_jsonl(&paths::evidence_dir(project_id).join("index.jsonl"))
-        .into_iter()
-        .filter(|record| {
-            task_id.is_empty() || record.get("task").and_then(Value::as_str) == Some(task_id)
-        })
-        .collect();
+    let mut records: Vec<Value> =
+        util::read_jsonl(&paths::evidence_dir(project_id).join("index.jsonl"))
+            .into_iter()
+            .filter(|record| {
+                task_id.is_empty() || record.get("task").and_then(Value::as_str) == Some(task_id)
+            })
+            .collect();
     if limit > 0 && records.len() > limit {
         records.drain(..records.len() - limit);
     }
@@ -1613,7 +1757,9 @@ pub fn locate_in_home(home: &Path, evidence_id: &str) -> Option<PathBuf> {
         .map(|entry| entry.path())
         .collect();
     found.sort();
-    found.iter().find_map(|project| locate_in(project, evidence_id))
+    found
+        .iter()
+        .find_map(|project| locate_in(project, evidence_id))
 }
 
 fn locate_in(store: &Path, evidence_id: &str) -> Option<PathBuf> {
@@ -1674,7 +1820,9 @@ fn bundled_same(directory: &Path, meta_bytes: &[u8], log_bytes: Option<&[u8]>) -
         return false;
     }
     match log_bytes {
-        Some(log_bytes) => fs::read(directory.join("output.log")).ok().as_deref() == Some(log_bytes),
+        Some(log_bytes) => {
+            fs::read(directory.join("output.log")).ok().as_deref() == Some(log_bytes)
+        }
         None => !directory.join("output.log").exists(),
     }
 }
@@ -1706,8 +1854,9 @@ pub fn write_in(
     private(&store)?;
     private(&store.join(day))?;
     private(&directory)?;
-    let meta_text = std::str::from_utf8(meta_bytes)
-        .map_err(|_| HarnessError::new(format!("evidence {evidence_id}: meta.json is not UTF-8")))?;
+    let meta_text = std::str::from_utf8(meta_bytes).map_err(|_| {
+        HarnessError::new(format!("evidence {evidence_id}: meta.json is not UTF-8"))
+    })?;
     // Kept byte for byte: a second import compares the record against what the first one wrote.
     util::parse_json(meta_text, &format!("evidence {evidence_id} meta.json"))?;
     util::atomic_write(&directory.join("meta.json"), meta_text, util::PRIVATE_MODE)?;
@@ -1803,7 +1952,10 @@ pub fn locate_anywhere(project: &Project, evidence_id: &str) -> Option<(PathBuf,
 
 /// [`locate_anywhere`] for a project named by its id (no checkout in hand: the registry's current
 /// project, `--project <id>`), as [`load_anywhere_by_id`] is to [`load_anywhere`].
-pub fn locate_anywhere_by_id(project_id: &str, evidence_id: &str) -> Option<(PathBuf, Option<String>)> {
+pub fn locate_anywhere_by_id(
+    project_id: &str,
+    evidence_id: &str,
+) -> Option<(PathBuf, Option<String>)> {
     if let Some(directory) = locate_in(&paths::evidence_dir(project_id), evidence_id) {
         return Some((directory, None));
     }
@@ -2007,7 +2159,9 @@ pub(crate) fn link_file(
     name: &str,
 ) -> Result<std::result::Result<String, String>> {
     if !on_our_disk(source) {
-        return Ok(Err("the tool's files are on another disk than harness's".to_string()));
+        return Ok(Err(
+            "the tool's files are on another disk than harness's".to_string()
+        ));
     }
     let store = paths::evidence_dir(project_id);
     let target = store
@@ -2016,10 +2170,17 @@ pub(crate) fn link_file(
         .join(name);
     let directory = target.parent().unwrap_or(&store);
     private_mkdir(&store)?;
-    private_mkdir(&store.join(util::now().format("%Y-%m-%d").to_string()).join("sessions"))?;
+    private_mkdir(
+        &store
+            .join(util::now().format("%Y-%m-%d").to_string())
+            .join("sessions"),
+    )?;
     private_mkdir(directory)?;
     let mut linked = fs::hard_link(source, &target);
-    if linked.as_ref().is_err_and(|error| error.kind() == std::io::ErrorKind::AlreadyExists) {
+    if linked
+        .as_ref()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::AlreadyExists)
+    {
         // An import that was cut short, or what a session's end or an import kept earlier today. That stays when it
         // is this very file, or holds more than the tool's does now and is the last that does.
         let (there, own) = (fs::metadata(&target)?, fs::metadata(source)?);
@@ -2084,7 +2245,9 @@ pub fn expired(project_id: Option<&str>) -> Result<Vec<(PathBuf, u64)>> {
                 .file_name()
                 .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            if day.symlink_metadata()?.is_dir() && name.len() == 10 && name < cutoff
+            if day.symlink_metadata()?.is_dir()
+                && name.len() == 10
+                && name < cutoff
                 && chrono::NaiveDate::parse_from_str(&name, "%Y-%m-%d").is_ok()
             {
                 out.push((day, 0));
@@ -2103,7 +2266,11 @@ pub(crate) fn reclaimable(days: &mut [(PathBuf, u64)]) {
         each_file(day, &mut |meta| {
             let found = links.entry((meta.dev(), meta.ino())).or_default();
             *found += 1;
-            *size += if *found == meta.nlink() { meta.len() } else { 0 };
+            *size += if *found == meta.nlink() {
+                meta.len()
+            } else {
+                0
+            };
         });
     }
 }
@@ -2282,7 +2449,9 @@ mod tests {
         .unwrap();
         assert_eq!(log(&meta).trim(), "1|keep me");
         assert!(
-            std::env::var("HARNESS_DELEGATED").unwrap_or_default().is_empty(),
+            std::env::var("HARNESS_DELEGATED")
+                .unwrap_or_default()
+                .is_empty(),
             "this process was not marked"
         );
         assert_eq!(std::env::var("HARNESS_DRIVEN").unwrap(), "keep me");
@@ -2406,7 +2575,10 @@ mod tests {
         let hers = grace.join("evidence").join(project.id());
         std::fs::create_dir_all(hers.parent().unwrap()).unwrap();
         std::fs::rename(&mine, &hers).unwrap();
-        assert!(locate(&project, &meta.id).is_none(), "not this engineer's any more");
+        assert!(
+            locate(&project, &meta.id).is_none(),
+            "not this engineer's any more"
+        );
         let found = load_anywhere(&project, &meta.id).unwrap();
         assert_eq!(found.evidence.id, meta.id);
         assert_eq!(found.engineer.as_deref(), Some("grace"));
@@ -2505,8 +2677,12 @@ mod tests {
         let stopped_after = |seconds: f64| {
             let started = Instant::now();
             let command = CommandSpec::Shell(line.clone());
-            let meta = run_recorded(&project, &command, "", "", Some(seconds), &[], false, None).unwrap();
-            assert!(started.elapsed() < util::HANGS, "it waited for the background child");
+            let meta =
+                run_recorded(&project, &command, "", "", Some(seconds), &[], false, None).unwrap();
+            assert!(
+                started.elapsed() < util::HANGS,
+                "it waited for the background child"
+            );
             assert!(meta.timed_out);
             assert_eq!(meta.exit_code, 124);
             meta
@@ -2623,7 +2799,12 @@ mod tests {
 
     #[test]
     fn a_pipe_is_read_from_the_text_and_a_quoted_bar_is_not_one() {
-        for line in ["exit 7 | tail", "a|b", "cargo test 2>&1 | tail -5", "a | b | c"] {
+        for line in [
+            "exit 7 | tail",
+            "a|b",
+            "cargo test 2>&1 | tail -5",
+            "a | b | c",
+        ] {
             assert!(pipeline_in(line), "{line:?} runs a pipeline");
         }
         for line in [
@@ -2643,21 +2824,41 @@ mod tests {
     #[test]
     fn a_shell_behind_an_argv_still_hands_its_line_to_a_shell() {
         let argv = |line: &str| {
-            ["sh", "-c", line].iter().map(|part| part.to_string()).collect::<Vec<_>>()
+            ["sh", "-c", line]
+                .iter()
+                .map(|part| part.to_string())
+                .collect::<Vec<_>>()
         };
         assert_eq!(shell_line(&argv("exit 7 | tail")), Some("exit 7 | tail"));
         assert_eq!(shell_line(&argv("echo hi")), Some("echo hi"));
-        let clustered: Vec<String> =
-            ["bash", "-ec", "a | b"].iter().map(|part| part.to_string()).collect();
+        let clustered: Vec<String> = ["bash", "-ec", "a | b"]
+            .iter()
+            .map(|part| part.to_string())
+            .collect();
         assert_eq!(shell_line(&clustered), Some("a | b"));
-        let full: Vec<String> =
-            ["/bin/sh", "-c", "a | b"].iter().map(|part| part.to_string()).collect();
-        assert_eq!(shell_line(&full), Some("a | b"), "a path to a shell is a shell");
+        let full: Vec<String> = ["/bin/sh", "-c", "a | b"]
+            .iter()
+            .map(|part| part.to_string())
+            .collect();
+        assert_eq!(
+            shell_line(&full),
+            Some("a | b"),
+            "a path to a shell is a shell"
+        );
         // Not a shell, and a shell with no line to run.
-        let grep: Vec<String> =
-            ["grep", "-c", "a|b", "file"].iter().map(|part| part.to_string()).collect();
-        assert_eq!(shell_line(&grep), None, "-c is grep's own flag, and grep is not a shell");
-        let bare: Vec<String> = ["sh", "script.sh"].iter().map(|part| part.to_string()).collect();
+        let grep: Vec<String> = ["grep", "-c", "a|b", "file"]
+            .iter()
+            .map(|part| part.to_string())
+            .collect();
+        assert_eq!(
+            shell_line(&grep),
+            None,
+            "-c is grep's own flag, and grep is not a shell"
+        );
+        let bare: Vec<String> = ["sh", "script.sh"]
+            .iter()
+            .map(|part| part.to_string())
+            .collect();
         assert_eq!(shell_line(&bare), None);
     }
 
@@ -2669,7 +2870,10 @@ mod tests {
         let piped = run_recorded(
             &project,
             &CommandSpec::Args(
-                ["sh", "-c", "exit 7 | tail"].iter().map(|part| part.to_string()).collect(),
+                ["sh", "-c", "exit 7 | tail"]
+                    .iter()
+                    .map(|part| part.to_string())
+                    .collect(),
             ),
             "",
             "T-1",
@@ -2681,7 +2885,10 @@ mod tests {
         .unwrap();
         // The shell's rule, not ours: the status is the last stage's, and it is 0. The verdict is
         // left alone and the record says where the 0 came from (#472).
-        assert_eq!(piped.exit_code, 0, "the shell hands back the last stage's status");
+        assert_eq!(
+            piped.exit_code, 0,
+            "the shell hands back the last stage's status"
+        );
         assert!(piped.pipeline, "the record says the command was a pipeline");
         assert!(
             receipt(&piped).contains("PASS(last of pipe)"),
@@ -2693,7 +2900,10 @@ mod tests {
         let bare = run_recorded(
             &project,
             &CommandSpec::Args(
-                ["sh", "-c", "exit 7"].iter().map(|part| part.to_string()).collect(),
+                ["sh", "-c", "exit 7"]
+                    .iter()
+                    .map(|part| part.to_string())
+                    .collect(),
             ),
             "",
             "T-1",
@@ -2912,7 +3122,10 @@ mod tests {
     fn a_written_ninety_is_raised_to_one_hundred_and_keeps_a_95_day_old_run() {
         let (_home, _repo, _project, _old, _new) = retention_sandbox(Some(90));
         at("2026-04-15T00:00:00Z"); // 95 days after the old run
-        assert!(day_names(None).is_empty(), "a config written as 90 is raised to 100");
+        assert!(
+            day_names(None).is_empty(),
+            "a config written as 90 is raised to 100"
+        );
         at("2026-04-25T00:00:00Z"); // 105 days after the old run
         assert_eq!(day_names(None), vec!["2026-01-10"]);
         at("");
@@ -3008,11 +3221,17 @@ mod tests {
             .collect();
         assert_eq!(lost.len(), 2);
         assert_eq!(lost[0].0, "huge.bin");
-        assert!(lost[0].1.contains("over the artifact size limit"), "{}", lost[0].1);
+        assert!(
+            lost[0].1.contains("over the artifact size limit"),
+            "{}",
+            lost[0].1
+        );
         assert_eq!(lost[1], ("missing.png", "no such file or directory"));
         let loaded = load(&project, &meta.id).unwrap();
         assert_eq!(loaded.artifacts_not_kept, meta.artifacts_not_kept);
-        assert!(!Path::new(meta.path.as_deref().unwrap()).join("artifacts/huge.bin").exists());
+        assert!(!Path::new(meta.path.as_deref().unwrap())
+            .join("artifacts/huge.bin")
+            .exists());
     }
 
     // --- declared artifacts (#265) -------------------------------------------------------------------
@@ -3022,7 +3241,10 @@ mod tests {
         let list: Vec<String> = artifacts.iter().map(|one| format!("{one:?}")).collect();
         std::fs::write(
             repo.join(".harness/project.toml"),
-            format!("[project]\nid = \"demo\"\n\n[evidence]\nartifacts = [{}]\n", list.join(", ")),
+            format!(
+                "[project]\nid = \"demo\"\n\n[evidence]\nartifacts = [{}]\n",
+                list.join(", ")
+            ),
         )
         .unwrap();
     }
@@ -3056,14 +3278,24 @@ mod tests {
             meta.artifacts,
             vec!["dist/app.js".to_string(), "reports/report.html".to_string()]
         );
-        assert!(meta.artifacts_not_kept.is_empty(), "{:?}", meta.artifacts_not_kept);
+        assert!(
+            meta.artifacts_not_kept.is_empty(),
+            "{:?}",
+            meta.artifacts_not_kept
+        );
         let kept = Path::new(meta.path.as_deref().unwrap()).join("artifacts");
-        assert_eq!(std::fs::read_to_string(kept.join("dist/app.js")).unwrap(), "built\n");
+        assert_eq!(
+            std::fs::read_to_string(kept.join("dist/app.js")).unwrap(),
+            "built\n"
+        );
         assert_eq!(
             std::fs::read_to_string(kept.join("reports/report.html")).unwrap(),
             "report\n"
         );
-        assert!(!kept.join("notes.txt").exists(), "a file outside the declaration is not kept");
+        assert!(
+            !kept.join("notes.txt").exists(),
+            "a file outside the declaration is not kept"
+        );
         let loaded = load(&project, &meta.id).unwrap();
         assert_eq!(loaded.artifacts, meta.artifacts);
     }
@@ -3077,10 +3309,18 @@ mod tests {
         std::fs::write(&old, "before the run\n").unwrap();
         // Age the old file so its mtime is clearly before the run begins.
         let past = SystemTime::now() - Duration::from_secs(3600);
-        File::options().write(true).open(&old).unwrap().set_modified(past).unwrap();
+        File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(past)
+            .unwrap();
         let meta = keep_declared_run(&project, "echo fresh > dist/fresh.js").unwrap();
         assert_eq!(meta.artifacts, vec!["dist/fresh.js".to_string()]);
-        assert!(meta.artifacts_not_kept.is_empty(), "an old file is not listed as lost");
+        assert!(
+            meta.artifacts_not_kept.is_empty(),
+            "an old file is not listed as lost"
+        );
         let kept = Path::new(meta.path.as_deref().unwrap()).join("artifacts");
         assert!(kept.join("dist/fresh.js").is_file());
         assert!(!kept.join("dist/old.js").exists());
@@ -3105,10 +3345,16 @@ mod tests {
             .collect();
         assert_eq!(lost.len(), 1, "{lost:?}");
         assert_eq!(lost[0].0, "dist/huge.bin");
-        assert!(lost[0].1.contains("over the artifact size limit"), "{}", lost[0].1);
+        assert!(
+            lost[0].1.contains("over the artifact size limit"),
+            "{}",
+            lost[0].1
+        );
         let loaded = load(&project, &meta.id).unwrap();
         assert_eq!(loaded.artifacts_not_kept, meta.artifacts_not_kept);
-        assert!(!Path::new(meta.path.as_deref().unwrap()).join("artifacts/dist/huge.bin").exists());
+        assert!(!Path::new(meta.path.as_deref().unwrap())
+            .join("artifacts/dist/huge.bin")
+            .exists());
     }
 
     #[test]
@@ -3126,10 +3372,17 @@ mod tests {
         command.push_str("true");
         let meta = keep_declared_run(&project, &command).unwrap();
         assert_eq!(meta.artifacts.len(), 4, "{:?}", meta.artifacts);
-        assert_eq!(meta.artifacts_not_kept.len(), 1, "{:?}", meta.artifacts_not_kept);
+        assert_eq!(
+            meta.artifacts_not_kept.len(),
+            1,
+            "{:?}",
+            meta.artifacts_not_kept
+        );
         assert_eq!(meta.artifacts_not_kept[0].path, "dist/part4.bin");
         assert!(
-            meta.artifacts_not_kept[0].why.contains("over the per-run artifact limit"),
+            meta.artifacts_not_kept[0]
+                .why
+                .contains("over the per-run artifact limit"),
             "{}",
             meta.artifacts_not_kept[0].why
         );
@@ -3185,15 +3438,17 @@ mod tests {
         assert_eq!(
             quiet.argv,
             vec![
-                vec!["printf".to_string(), "1 passed; 2 failed unfixed\\n".to_string()],
+                vec![
+                    "printf".to_string(),
+                    "1 passed; 2 failed unfixed\\n".to_string()
+                ],
                 vec!["echo".to_string(), "one".to_string(), "-q".to_string()],
             ]
         );
         assert_eq!((quiet.exit_code, quiet.dirty), (0, Some(false)));
-        let stored = std::fs::read_to_string(
-            Path::new(quiet.path.as_deref().unwrap()).join("meta.json"),
-        )
-        .unwrap();
+        let stored =
+            std::fs::read_to_string(Path::new(quiet.path.as_deref().unwrap()).join("meta.json"))
+                .unwrap();
         assert!(stored.contains("\"argv\""), "{stored}");
 
         // The same script name, the same outer command and the same commit, with only the inner
@@ -3207,7 +3462,10 @@ mod tests {
         assert_eq!(
             plain.argv,
             vec![
-                vec!["printf".to_string(), "1 passed; 2 failed unfixed\\n".to_string()],
+                vec![
+                    "printf".to_string(),
+                    "1 passed; 2 failed unfixed\\n".to_string()
+                ],
                 vec!["echo".to_string(), "one".to_string()],
             ]
         );
@@ -3215,8 +3473,14 @@ mod tests {
         assert_eq!(plain.head, quiet.head);
         assert_eq!(plain.dirty, quiet.dirty);
         assert_eq!(plain.exit_code, quiet.exit_code);
-        assert_ne!(plain.argv, quiet.argv, "the records are distinguishable by argv");
-        assert_ne!(argv_text(&plain.argv.last().unwrap()), argv_text(&quiet.argv.last().unwrap()));
+        assert_ne!(
+            plain.argv, quiet.argv,
+            "the records are distinguishable by argv"
+        );
+        assert_ne!(
+            argv_text(&plain.argv.last().unwrap()),
+            argv_text(&quiet.argv.last().unwrap())
+        );
     }
 
     /// A command that spells its own words out carries nothing inside it: the record stores no
@@ -3226,11 +3490,13 @@ mod tests {
         let (_home, _repo, project) = sandbox("evidence-no-argv-");
         let plain = shell(&project, "echo hi").unwrap();
         assert!(plain.argv.is_empty(), "{:?}", plain.argv);
-        let stored = std::fs::read_to_string(
-            Path::new(plain.path.as_deref().unwrap()).join("meta.json"),
-        )
-        .unwrap();
-        assert!(!stored.contains("\"argv\""), "no argv key for an ordinary run: {stored}");
+        let stored =
+            std::fs::read_to_string(Path::new(plain.path.as_deref().unwrap()).join("meta.json"))
+                .unwrap();
+        assert!(
+            !stored.contains("\"argv\""),
+            "no argv key for an ordinary run: {stored}"
+        );
 
         // A record written before the field existed: the same JSON minus `argv`, and that is what
         // an older `meta.json` is.
@@ -3267,7 +3533,11 @@ mod tests {
         assert_eq!(meta.exit_code, 0);
         assert_eq!(
             meta.argv,
-            vec![vec!["echo".to_string(), "one".to_string(), "-q".to_string()]]
+            vec![vec![
+                "echo".to_string(),
+                "one".to_string(),
+                "-q".to_string()
+            ]]
         );
     }
 

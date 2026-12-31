@@ -69,17 +69,31 @@ fn the_fixture_pack_is_what_the_approval_record_approves() {
         ]
     );
     for rel in &names {
-        assert!(fixtures.join("pack").join(rel).is_file(), "missing fixture {rel}");
+        assert!(
+            fixtures.join("pack").join(rel).is_file(),
+            "missing fixture {rel}"
+        );
     }
-    let not_approved = approval["not_approved"].as_array().expect("not_approved list");
+    let not_approved = approval["not_approved"]
+        .as_array()
+        .expect("not_approved list");
     assert_eq!(not_approved.len(), 1);
     for rel in not_approved.iter().filter_map(|v| v.as_str()) {
-        assert!(!names.contains(&rel), "{rel} is both approved and not approved");
-        assert!(fixtures.join("pack").join(rel).is_file(), "missing draft fixture {rel}");
+        assert!(
+            !names.contains(&rel),
+            "{rel} is both approved and not approved"
+        );
+        assert!(
+            fixtures.join("pack").join(rel).is_file(),
+            "missing draft fixture {rel}"
+        );
     }
     // the regression suite names the check it runs and has both allow and block cases
     let suite = json(&fixtures.join("pack/regression/cases.json"));
-    assert_eq!(suite["schema"].as_str(), Some("harness.orgx1.regression-suite/v1"));
+    assert_eq!(
+        suite["schema"].as_str(),
+        Some("harness.orgx1.regression-suite/v1")
+    );
     assert_eq!(suite["check"].as_str(), Some("checks/review-check.sh"));
     let cases = suite["cases"].as_array().expect("cases");
     assert_eq!(cases.len(), 12, "twelve regression cases");
@@ -96,29 +110,62 @@ fn the_recorded_run_exports_imports_replays_and_refuses() {
     // the synthetic org home: the task did not close trivially (a DoD item stayed open because
     // the project rule was not committed), its raw log carried a token and its inbox the marker
     let org = &report["org"];
-    assert_eq!(org["done_exit"].as_i64(), Some(2), "synthetic org task must not close trivially");
-    assert_eq!(org["raw_log_carries_token"].as_bool(), Some(true), "raw log fixture lost its token");
-    assert_eq!(org["inbox_carries_private_marker"].as_bool(), Some(true), "inbox fixture lost its marker");
-    assert_eq!(org["request_approved"].as_bool(), Some(true), "owner-decision request was not approved in chat");
-    assert_eq!(org["request"].as_str().map(|r| r.starts_with("R-")), Some(true));
+    assert_eq!(
+        org["done_exit"].as_i64(),
+        Some(2),
+        "synthetic org task must not close trivially"
+    );
+    assert_eq!(
+        org["raw_log_carries_token"].as_bool(),
+        Some(true),
+        "raw log fixture lost its token"
+    );
+    assert_eq!(
+        org["inbox_carries_private_marker"].as_bool(),
+        Some(true),
+        "inbox fixture lost its marker"
+    );
+    assert_eq!(
+        org["request_approved"].as_bool(),
+        Some(true),
+        "owner-decision request was not approved in chat"
+    );
+    assert_eq!(
+        org["request"].as_str().map(|r| r.starts_with("R-")),
+        Some(true)
+    );
 
     // export: identity, provenance, conditions, maintainer, revocation method
     let export = &report["export"];
-    assert_eq!(export["id"].as_str(), Some("starling-release-second-review"));
+    assert_eq!(
+        export["id"].as_str(),
+        Some("starling-release-second-review")
+    );
     assert_eq!(export["version"].as_str(), Some("1.0.0"));
     assert_eq!(export["source_org"].as_str(), Some("starling-press"));
-    assert!(export["conditions"]["applies_when"].as_str().is_some_and(|s| !s.is_empty()));
-    assert!(export["conditions"]["does_not_apply_when"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(export["conditions"]["applies_when"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty()));
+    assert!(export["conditions"]["does_not_apply_when"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty()));
     assert_eq!(export["maintainer"]["name"].as_str(), Some("maren"));
     assert_eq!(export["maintainer"]["org"].as_str(), Some("starling-press"));
-    assert!(export["revocation"]["method"].as_str().is_some_and(|s| s.len() > 20));
+    assert!(export["revocation"]["method"]
+        .as_str()
+        .is_some_and(|s| s.len() > 20));
     assert_eq!(export["revocation"]["requires_human"].as_bool(), Some(true));
     assert_eq!(export["digest"].as_str().map(|d| d.len()), Some(64));
     assert_eq!(export["counts"]["included"].as_u64(), Some(4));
     assert!(export["counts"]["excluded"].as_u64().unwrap_or(0) >= 40);
 
     // included items: exactly the four approved assets, digests equal to the fixture bytes
-    let included: Vec<&str> = export["included"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+    let included: Vec<&str> = export["included"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
     assert_eq!(
         included,
         [
@@ -130,21 +177,50 @@ fn the_recorded_run_exports_imports_replays_and_refuses() {
     );
     let fixtures = experiment().join("fixtures/pack");
     for asset in &included {
-        let digest = export["included_digests"][asset].as_str().expect("included digest");
-        assert_eq!(digest, sha256_file(&fixtures.join(asset)), "digest of {asset}");
+        let digest = export["included_digests"][asset]
+            .as_str()
+            .expect("included digest");
+        assert_eq!(
+            digest,
+            sha256_file(&fixtures.join(asset)),
+            "digest of {asset}"
+        );
     }
 
     // exclusions: every class present, every excluded row names a path, a class and a reason
-    let by_class = export["excluded_by_class"].as_object().expect("excluded_by_class");
-    for class in ["raw-logs", "customer-data", "credentials", "authorizations", "old-pass-verdicts"] {
-        assert!(by_class.get(class).and_then(|v| v.as_u64()).unwrap_or(0) > 0, "no file excluded under {class}");
+    let by_class = export["excluded_by_class"]
+        .as_object()
+        .expect("excluded_by_class");
+    for class in [
+        "raw-logs",
+        "customer-data",
+        "credentials",
+        "authorizations",
+        "old-pass-verdicts",
+    ] {
+        assert!(
+            by_class.get(class).and_then(|v| v.as_u64()).unwrap_or(0) > 0,
+            "no file excluded under {class}"
+        );
     }
     let excluded = export["excluded"].as_array().expect("excluded rows");
-    assert_eq!(excluded.len() as u64, export["counts"]["excluded"].as_u64().unwrap());
+    assert_eq!(
+        excluded.len() as u64,
+        export["counts"]["excluded"].as_u64().unwrap()
+    );
     for row in excluded {
-        assert!(row["path"].as_str().is_some_and(|p| !p.is_empty()), "excluded row without path: {row}");
-        assert!(row["class"].as_str().is_some_and(|c| !c.is_empty()), "excluded row without class: {row}");
-        assert!(row["reason"].as_str().is_some_and(|r| r.len() > 10), "excluded row without a reason: {row}");
+        assert!(
+            row["path"].as_str().is_some_and(|p| !p.is_empty()),
+            "excluded row without path: {row}"
+        );
+        assert!(
+            row["class"].as_str().is_some_and(|c| !c.is_empty()),
+            "excluded row without class: {row}"
+        );
+        assert!(
+            row["reason"].as_str().is_some_and(|r| r.len() > 10),
+            "excluded row without a reason: {row}"
+        );
     }
     let class_of = |path: &str| -> Option<String> {
         excluded
@@ -152,18 +228,51 @@ fn the_recorded_run_exports_imports_replays_and_refuses() {
             .find(|row| row["path"].as_str() == Some(path))
             .and_then(|row| row["class"].as_str().map(str::to_string))
     };
-    assert_eq!(class_of("customers/customers.csv").as_deref(), Some("customer-data"));
-    assert_eq!(class_of("credentials/prod-credentials.json").as_deref(), Some("credentials"));
-    assert_eq!(class_of("authorizations/grants.json").as_deref(), Some("authorizations"));
-    assert_eq!(class_of("engineers/mira/auth.json").as_deref(), Some("authorizations"));
-    assert_eq!(class_of("results/old-verdict.json").as_deref(), Some("old-pass-verdicts"));
-    assert_eq!(class_of("verdicts/release-1.5.0-pass.json").as_deref(), Some("old-pass-verdicts"));
-    assert_eq!(class_of("raw/publish-1.5.0.log").as_deref(), Some("raw-logs"));
-    assert_eq!(class_of("org-pack/rules/release-brevity-draft.md").as_deref(), Some("not-approved"));
-    assert_eq!(class_of("org-pack/approval.json").as_deref(), Some("approval-record"));
+    assert_eq!(
+        class_of("customers/customers.csv").as_deref(),
+        Some("customer-data")
+    );
+    assert_eq!(
+        class_of("credentials/prod-credentials.json").as_deref(),
+        Some("credentials")
+    );
+    assert_eq!(
+        class_of("authorizations/grants.json").as_deref(),
+        Some("authorizations")
+    );
+    assert_eq!(
+        class_of("engineers/mira/auth.json").as_deref(),
+        Some("authorizations")
+    );
+    assert_eq!(
+        class_of("results/old-verdict.json").as_deref(),
+        Some("old-pass-verdicts")
+    );
+    assert_eq!(
+        class_of("verdicts/release-1.5.0-pass.json").as_deref(),
+        Some("old-pass-verdicts")
+    );
+    assert_eq!(
+        class_of("raw/publish-1.5.0.log").as_deref(),
+        Some("raw-logs")
+    );
+    assert_eq!(
+        class_of("org-pack/rules/release-brevity-draft.md").as_deref(),
+        Some("not-approved")
+    );
+    assert_eq!(
+        class_of("org-pack/approval.json").as_deref(),
+        Some("approval-record")
+    );
     assert_eq!(class_of("machine.toml").as_deref(), Some("runtime"));
-    assert_eq!(class_of("engineers/mira/gate-home/").as_deref(), Some("runtime"));
-    assert_eq!(class_of("engineers/mira/distillation/").as_deref(), Some("raw-logs"));
+    assert_eq!(
+        class_of("engineers/mira/gate-home/").as_deref(),
+        Some("runtime")
+    );
+    assert_eq!(
+        class_of("engineers/mira/distillation/").as_deref(),
+        Some("raw-logs")
+    );
 
     // import: installed, every regression case passed through harness prove with an evidence id
     let import = &report["import"];
@@ -176,43 +285,92 @@ fn the_recorded_run_exports_imports_replays_and_refuses() {
     assert_eq!(replayed.len(), 12);
     for row in replayed {
         assert_eq!(row["passed"].as_bool(), Some(true), "case failed: {row}");
-        assert_eq!(row["exit"].as_i64(), row["expected_exit"].as_i64(), "case exit: {row}");
-        assert_eq!(row["runner"].as_str(), Some("harness-prove"), "case runner: {row}");
-        assert_eq!(row["proved"].as_bool(), Some(true), "case not proved by the binary: {row}");
-        assert!(row["evidence"].as_str().is_some_and(|e| e.starts_with("E-")), "no evidence id: {row}");
+        assert_eq!(
+            row["exit"].as_i64(),
+            row["expected_exit"].as_i64(),
+            "case exit: {row}"
+        );
+        assert_eq!(
+            row["runner"].as_str(),
+            Some("harness-prove"),
+            "case runner: {row}"
+        );
+        assert_eq!(
+            row["proved"].as_bool(),
+            Some(true),
+            "case not proved by the binary: {row}"
+        );
+        assert!(
+            row["evidence"]
+                .as_str()
+                .is_some_and(|e| e.starts_with("E-")),
+            "no evidence id: {row}"
+        );
     }
     let exits: Vec<i64> = replayed.iter().filter_map(|r| r["exit"].as_i64()).collect();
-    assert!(exits.contains(&0) && exits.contains(&1), "the suite must contain both allow and block cases");
+    assert!(
+        exits.contains(&0) && exits.contains(&1),
+        "the suite must contain both allow and block cases"
+    );
 
     // the installed tree holds the items and a manifest with the provenance and revocation
-    let files: Vec<&str> = import["files"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect();
+    let files: Vec<&str> = import["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_str())
+        .collect();
     assert_eq!(files.len(), 5, "four items + manifest.json: {files:?}");
     assert!(files.contains(&"org-packs/installed/starling-release-second-review/manifest.json"));
-    assert!(files.iter().all(|f| f.starts_with("org-packs/installed/starling-release-second-review/")));
+    assert!(files
+        .iter()
+        .all(|f| f.starts_with("org-packs/installed/starling-release-second-review/")));
     let installed = &report["installed"];
-    assert_eq!(installed["id"].as_str(), Some("starling-release-second-review"));
+    assert_eq!(
+        installed["id"].as_str(),
+        Some("starling-release-second-review")
+    );
     assert_eq!(installed["version"].as_str(), Some("1.0.0"));
     assert_eq!(installed["digest"].as_str(), export["digest"].as_str());
     assert_eq!(installed["source_org"].as_str(), Some("starling-press"));
     assert_eq!(installed["maintainer"]["name"].as_str(), Some("maren"));
-    assert!(installed["revocation"]["method"].as_str().is_some_and(|s| !s.is_empty()));
+    assert!(installed["revocation"]["method"]
+        .as_str()
+        .is_some_and(|s| !s.is_empty()));
 
     // second import: no-op, same state digest
     let idem = &report["idempotent"];
     assert_eq!(idem["action"].as_str(), Some("noop"));
     assert_eq!(idem["ok"].as_bool(), Some(true));
     assert_eq!(idem["same_state"].as_bool(), Some(true));
-    assert_eq!(idem["state_digest"].as_str(), import["state_digest"].as_str());
+    assert_eq!(
+        idem["state_digest"].as_str(),
+        import["state_digest"].as_str()
+    );
     assert_eq!(idem["replay_ok"].as_bool(), Some(true));
 
     // tamper: all four refused, state unchanged, problems named
     let tamper = report["tamper"].as_array().expect("tamper cases");
     assert_eq!(tamper.len(), 4);
     for case in tamper {
-        assert_eq!(case["action"].as_str(), Some("refused"), "tamper not refused: {case}");
+        assert_eq!(
+            case["action"].as_str(),
+            Some("refused"),
+            "tamper not refused: {case}"
+        );
         assert_eq!(case["ok"].as_bool(), Some(false), "tamper accepted: {case}");
-        assert_eq!(case["state_unchanged"].as_bool(), Some(true), "tamper changed state: {case}");
-        assert!(!case["problems"].as_array().expect("tamper problems").is_empty(), "tamper without a problem: {case}");
+        assert_eq!(
+            case["state_unchanged"].as_bool(),
+            Some(true),
+            "tamper changed state: {case}"
+        );
+        assert!(
+            !case["problems"]
+                .as_array()
+                .expect("tamper problems")
+                .is_empty(),
+            "tamper without a problem: {case}"
+        );
     }
     let names: Vec<&str> = tamper.iter().filter_map(|c| c["name"].as_str()).collect();
     assert!(names.contains(&"item-content-changed") && names.contains(&"manifest-version-changed"));
@@ -222,10 +380,20 @@ fn the_recorded_run_exports_imports_replays_and_refuses() {
     let conflicts = report["conflicts"].as_array().expect("conflict cases");
     assert_eq!(conflicts.len(), 2);
     for case in conflicts {
-        assert_eq!(case["action"].as_str(), Some("refused"), "conflict not refused: {case}");
-        assert_eq!(case["state_unchanged"].as_bool(), Some(true), "conflict changed state: {case}");
+        assert_eq!(
+            case["action"].as_str(),
+            Some("refused"),
+            "conflict not refused: {case}"
+        );
+        assert_eq!(
+            case["state_unchanged"].as_bool(),
+            Some(true),
+            "conflict changed state: {case}"
+        );
         assert!(
-            case["problems"].as_array().is_some_and(|p| p.iter().any(|m| m.as_str().is_some_and(|s| s.contains("version conflict")))),
+            case["problems"].as_array().is_some_and(|p| p
+                .iter()
+                .any(|m| m.as_str().is_some_and(|s| s.contains("version conflict")))),
             "conflict problem must say version conflict: {case}"
         );
     }
@@ -240,21 +408,55 @@ fn the_recorded_run_exports_imports_replays_and_refuses() {
     // export refusals
     let approval_refusal = &report["approval_refusal"];
     assert_eq!(
-        approval_refusal["excluded"].as_array().unwrap().iter().filter_map(|v| v.as_str()).collect::<Vec<_>>(),
+        approval_refusal["excluded"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect::<Vec<_>>(),
         vec!["org-pack/checks/review-check.sh"]
     );
     assert_eq!(approval_refusal["still_included"].as_bool(), Some(false));
     let sensitive = &report["sensitive_refusal"];
     assert_eq!(sensitive["refused"].as_bool(), Some(true));
-    assert_eq!(sensitive["value_echoed"].as_bool(), Some(false), "the finding echoed the phone number");
-    assert_eq!(sensitive["bundle_written"].as_bool(), Some(false), "a refused export wrote a bundle");
-    assert!(sensitive["kinds"].as_array().unwrap().iter().any(|k| k.as_str() == Some("cn-phone")));
-    assert!(sensitive["places"].as_array().unwrap().iter().any(|p| p.as_str().is_some_and(|s| s.contains("line 34"))));
+    assert_eq!(
+        sensitive["value_echoed"].as_bool(),
+        Some(false),
+        "the finding echoed the phone number"
+    );
+    assert_eq!(
+        sensitive["bundle_written"].as_bool(),
+        Some(false),
+        "a refused export wrote a bundle"
+    );
+    assert!(sensitive["kinds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|k| k.as_str() == Some("cn-phone")));
+    assert!(sensitive["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|p| p.as_str().is_some_and(|s| s.contains("line 34"))));
 
     // nothing excluded leaked into the written bundle
     let leakage = &report["leakage"];
-    for key in ["customer-id", "customer-email", "publish-token", "private-marker", "old-verdict", "raw-log-line", "grant-note", "auth-record"] {
-        assert_eq!(leakage[key].as_bool(), Some(false), "excluded content leaked: {key}");
+    for key in [
+        "customer-id",
+        "customer-email",
+        "publish-token",
+        "private-marker",
+        "old-verdict",
+        "raw-log-line",
+        "grant-note",
+        "auth-record",
+    ] {
+        assert_eq!(
+            leakage[key].as_bool(),
+            Some(false),
+            "excluded content leaked: {key}"
+        );
     }
     assert_eq!(leakage["all_excluded"].as_bool(), Some(true));
     assert_eq!(leakage["bundle-items"].as_array().map(|v| v.len()), Some(4));
@@ -262,7 +464,10 @@ fn the_recorded_run_exports_imports_replays_and_refuses() {
     // the recorded report is sanitized: no machine paths
     let raw = read(&experiment().join("results/report.json"));
     for needle in ["/Users/", "/private/var/", "/var/folders/", "/tmp/"] {
-        assert!(!raw.contains(needle), "machine path {needle} in the recorded report");
+        assert!(
+            !raw.contains(needle),
+            "machine path {needle} in the recorded report"
+        );
     }
 }
 
@@ -322,20 +527,40 @@ fn the_orgx1_python_tests_and_the_replay_hold() {
     // Match the tests shipped with this checkout. A suite truncated to a
     // smaller set of passing tests must not count as a complete replay.
     let suite = read(&experiment().join("tests/test_org_x1.py"));
-    let count = suite.lines().filter(|line| line.trim_start().starts_with("def test_")).count();
+    let count = suite
+        .lines()
+        .filter(|line| line.trim_start().starts_with("def test_"))
+        .count();
     assert!(count >= 39, "missing export or replay coverage");
-    assert!(last.contains(&format!("tests={count}/{count} ")), "unexpected test count: {last}");
+    assert!(
+        last.contains(&format!("tests={count}/{count} ")),
+        "unexpected test count: {last}"
+    );
     assert!(!stdout.contains("(skipped)"), "{stdout}");
-    assert!(last.contains("exported=4 "), "unexpected exported count: {last}");
+    assert!(
+        last.contains("exported=4 "),
+        "unexpected exported count: {last}"
+    );
     let recorded = json(&root.join("experiments/org-x1/results/report.json"));
-    let excluded = recorded["export"]["counts"]["excluded"].as_u64().expect("recorded excluded count");
+    let excluded = recorded["export"]["counts"]["excluded"]
+        .as_u64()
+        .expect("recorded excluded count");
     assert!(
         last.contains(&format!("excluded={excluded} ")),
         "the replay excluded {excluded} files in the shipped results; last line: {last}"
     );
-    assert!(last.contains("imported_ok=true"), "import must pass: {last}");
-    assert!(last.contains("idempotent=true"), "second import must be a no-op: {last}");
-    assert!(last.contains("tamper_refused=true"), "tamper must be refused: {last}");
+    assert!(
+        last.contains("imported_ok=true"),
+        "import must pass: {last}"
+    );
+    assert!(
+        last.contains("idempotent=true"),
+        "second import must be a no-op: {last}"
+    );
+    assert!(
+        last.contains("tamper_refused=true"),
+        "tamper must be refused: {last}"
+    );
     assert!(
         stdout.contains("ok - regenerated results match the shipped experiments/org-x1/results"),
         "the replay must compare its output with the tracked results:\n{stdout}"

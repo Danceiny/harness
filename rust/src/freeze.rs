@@ -120,7 +120,11 @@ pub fn windows(terms: &Value, problems: &mut Vec<String>) -> Vec<Window> {
     for (index, entry) in entries.iter().enumerate() {
         match parse_one(entry, index) {
             Ok(window) => out.push(window),
-            Err(why) => problems.push(format!("project.toml freeze #{}: {}; ignored", index + 1, why)),
+            Err(why) => problems.push(format!(
+                "project.toml freeze #{}: {}; ignored",
+                index + 1,
+                why
+            )),
         }
     }
     out
@@ -159,7 +163,9 @@ fn parse_one(entry: &Value, index: usize) -> std::result::Result<Window, String>
     let from = parse_time(&from_text, &timezone)?;
     let until = parse_time(&until_text, &timezone)?;
     if until <= from {
-        return Err(format!("`until` ({until_text}) is not after `from` ({from_text})"));
+        return Err(format!(
+            "`until` ({until_text}) is not after `from` ({from_text})"
+        ));
     }
     let mode = text("mode").to_lowercase();
     let mode = if mode.is_empty() {
@@ -167,7 +173,10 @@ fn parse_one(entry: &Value, index: usize) -> std::result::Result<Window, String>
     } else if mode == ASK || mode == DENY {
         mode
     } else {
-        return Err(format!("mode must be \"ask\" or \"deny\", not {:?}", text("mode")));
+        return Err(format!(
+            "mode must be \"ask\" or \"deny\", not {:?}",
+            text("mode")
+        ));
     };
     let reason = {
         let reason = text("reason");
@@ -212,16 +221,26 @@ fn parse_time(text: &str, timezone: &str) -> std::result::Result<Moment, String>
         } else if let Some(rest) = offset.strip_prefix('+') {
             (1, rest)
         } else {
-            return Err(format!("timezone must look like +08:00 or UTC, not {timezone:?}"));
+            return Err(format!(
+                "timezone must look like +08:00 or UTC, not {timezone:?}"
+            ));
         };
         let digits: String = digits.chars().filter(|c| *c != ':').collect();
         if digits.len() != 4 || !digits.chars().all(|c| c.is_ascii_digit()) {
-            return Err(format!("timezone must look like +08:00 or UTC, not {timezone:?}"));
+            return Err(format!(
+                "timezone must look like +08:00 or UTC, not {timezone:?}"
+            ));
         }
-        let hours: i32 = digits[..2].parse().map_err(|_| "bad timezone".to_string())?;
-        let minutes: i32 = digits[2..].parse().map_err(|_| "bad timezone".to_string())?;
+        let hours: i32 = digits[..2]
+            .parse()
+            .map_err(|_| "bad timezone".to_string())?;
+        let minutes: i32 = digits[2..]
+            .parse()
+            .map_err(|_| "bad timezone".to_string())?;
         if hours > 23 || minutes > 59 {
-            return Err(format!("timezone must look like +08:00 or UTC, not {timezone:?}"));
+            return Err(format!(
+                "timezone must look like +08:00 or UTC, not {timezone:?}"
+            ));
         }
         sign * (hours * 3600 + minutes * 60)
     };
@@ -231,7 +250,8 @@ fn parse_time(text: &str, timezone: &str) -> std::result::Result<Moment, String>
     } else {
         format!("{naive}T00:00:00")
     };
-    util::parse_iso(&format!("{naive}{}", format_offset(zone))).map_err(|error: HarnessError| error.message)
+    util::parse_iso(&format!("{naive}{}", format_offset(zone)))
+        .map_err(|error: HarnessError| error.message)
 }
 
 fn format_offset(seconds: i32) -> String {
@@ -242,7 +262,12 @@ fn format_offset(seconds: i32) -> String {
 
 /// The windows in force at `now` that cover this question: the strictest one (`deny` beats `ask`,
 /// and among equals the one that ends last, so the message names the longest wait).
-pub fn active<'a>(windows: &'a [Window], now: Moment, scenario: &str, scope: &str) -> Option<&'a Window> {
+pub fn active<'a>(
+    windows: &'a [Window],
+    now: Moment,
+    scenario: &str,
+    scope: &str,
+) -> Option<&'a Window> {
     let mut found: Vec<&Window> = windows
         .iter()
         .filter(|window| window.active_at(now) && window.covers(scenario, scope))
@@ -253,7 +278,10 @@ pub fn active<'a>(windows: &'a [Window], now: Moment, scenario: &str, scope: &st
 
 /// The active windows, for `harness auth policy`.
 pub fn active_any<'a>(windows: &'a [Window], now: Moment) -> Vec<&'a Window> {
-    windows.iter().filter(|window| window.active_at(now)).collect()
+    windows
+        .iter()
+        .filter(|window| window.active_at(now))
+        .collect()
 }
 
 /// Parse a list of windows from contract terms, for a caller that only wants them.
@@ -343,13 +371,25 @@ mod tests {
             "reason": "Freeze"
         }]));
         let mut env = Env::set(&[("HARNESS_NOW", "2026-12-23T15:59:59Z")]);
-        assert!(active(&windows, util::now(), "shared-change", "x").is_none(), "one second before the start");
+        assert!(
+            active(&windows, util::now(), "shared-change", "x").is_none(),
+            "one second before the start"
+        );
         env.set_more("HARNESS_NOW", "2026-12-23T16:00:00Z");
-        assert!(active(&windows, util::now(), "shared-change", "x").is_some(), "at the start, in +08:00");
+        assert!(
+            active(&windows, util::now(), "shared-change", "x").is_some(),
+            "at the start, in +08:00"
+        );
         env.set_more("HARNESS_NOW", "2026-12-25T15:59:59Z");
-        assert!(active(&windows, util::now(), "shared-change", "x").is_some(), "one second before the end");
+        assert!(
+            active(&windows, util::now(), "shared-change", "x").is_some(),
+            "one second before the end"
+        );
         env.set_more("HARNESS_NOW", "2026-12-25T16:00:00Z");
-        assert!(active(&windows, util::now(), "shared-change", "x").is_none(), "at the end, in +08:00");
+        assert!(
+            active(&windows, util::now(), "shared-change", "x").is_none(),
+            "at the end, in +08:00"
+        );
     }
 
     #[test]

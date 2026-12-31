@@ -39,7 +39,10 @@ impl World {
         ] {
             assert!(world.command("git").args(args).status().unwrap().success());
         }
-        world.ok(&["setup", "--name", "Ada", "--role", "backend engineer"], &[]);
+        world.ok(
+            &["setup", "--name", "Ada", "--role", "backend engineer"],
+            &[],
+        );
         world.ok(&["init", "--verify", "true", "--id", "demo"], &[]);
         world.project("");
         // The human answers through a registered channel: this is the test's stand-in terminal.
@@ -111,12 +114,16 @@ impl World {
     }
 
     fn hook(&self, now: &str, line: &str) -> (i32, String) {
-        self.hook_payload("pre-tool", now, json!({
-            "session_id": "s",
-            "cwd": self.repo(),
-            "tool_name": "Bash",
-            "tool_input": {"command": line}
-        }))
+        self.hook_payload(
+            "pre-tool",
+            now,
+            json!({
+                "session_id": "s",
+                "cwd": self.repo(),
+                "tool_name": "Bash",
+                "tool_input": {"command": line}
+            }),
+        )
     }
 
     fn hook_payload(&self, event: &str, now: &str, payload: Value) -> (i32, String) {
@@ -147,7 +154,10 @@ impl World {
     fn approve(&self, now: &str, id: &str, extra: &[&str]) -> (i32, String) {
         let mut args = vec!["auth", "approve", id];
         args.extend_from_slice(extra);
-        self.run(&args, &[("HARNESS_NOW", now), ("HARNESS_HUMAN_CHANNEL", "test")])
+        self.run(
+            &args,
+            &[("HARNESS_NOW", now), ("HARNESS_HUMAN_CHANNEL", "test")],
+        )
     }
 }
 
@@ -185,12 +195,18 @@ fn a_freeze_suspends_a_grant_with_reason_and_end_time_then_restores_it() {
     grant_merges(&world, "2026-12-23T15:59:59Z");
 
     // Before the window: the standing grant lets the merge through.
-    let (code, text) = world.run(&["auth", "check", "--", "gh pr merge 4"], &world.at("2026-12-23T15:59:59Z"));
+    let (code, text) = world.run(
+        &["auth", "check", "--", "gh pr merge 4"],
+        &world.at("2026-12-23T15:59:59Z"),
+    );
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("standing grant"), "{text}");
 
     // Inside the window: the grant is suspended; the question names the reason and the end time.
-    let (code, text) = world.run(&["auth", "check", "--", "gh pr merge 4"], &world.at("2026-12-24T00:00:00Z"));
+    let (code, text) = world.run(
+        &["auth", "check", "--", "gh pr merge 4"],
+        &world.at("2026-12-24T00:00:00Z"),
+    );
     assert_eq!(code, 3, "{text}");
     assert!(text.contains("Year-end release freeze"), "{text}");
     assert!(text.contains("2026-12-25T16:00:00Z"), "{text}");
@@ -200,9 +216,10 @@ fn a_freeze_suspends_a_grant_with_reason_and_end_time_then_restores_it() {
     let (code, text) = world.hook("2026-12-24T00:00:00Z", "gh pr merge 4");
     assert_eq!(code, 2, "{text}");
     assert!(text.contains("Year-end release freeze"), "{text}");
-    let pending: Value = serde_json::from_str(
-        &world.ok(&["auth", "list", "--json"], &world.at("2026-12-24T00:00:00Z")),
-    )
+    let pending: Value = serde_json::from_str(&world.ok(
+        &["auth", "list", "--json"],
+        &world.at("2026-12-24T00:00:00Z"),
+    ))
     .unwrap();
     let id = pending["requests"][0]["id"].as_str().unwrap().to_string();
     let (_, shown) = world.run(&["auth", "show", &id], &world.at("2026-12-24T00:00:00Z"));
@@ -212,10 +229,18 @@ fn a_freeze_suspends_a_grant_with_reason_and_end_time_then_restores_it() {
     let (code, text) = world.approve("2026-12-24T01:00:00Z", &id, &[]);
     assert_ne!(code, 0, "{text}");
     assert!(text.contains("change freeze"), "{text}");
-    let (code, text) = world.approve("2026-12-24T01:00:00Z", &id, &["--note", "hotfix for checkout", "--always"]);
+    let (code, text) = world.approve(
+        "2026-12-24T01:00:00Z",
+        &id,
+        &["--note", "hotfix for checkout", "--always"],
+    );
     assert_ne!(code, 0, "{text}");
     assert!(text.contains("never becomes a standing grant"), "{text}");
-    let (code, text) = world.approve("2026-12-24T01:00:00Z", &id, &["--note", "hotfix for checkout"]);
+    let (code, text) = world.approve(
+        "2026-12-24T01:00:00Z",
+        &id,
+        &["--note", "hotfix for checkout"],
+    );
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("Emergency exception"), "{text}");
     assert!(text.contains("hotfix for checkout"), "{text}");
@@ -230,14 +255,26 @@ fn a_freeze_suspends_a_grant_with_reason_and_end_time_then_restores_it() {
     // The grant is kept, marked suspended in the listing, and works again at the end.
     let listed = world.ok(&["auth", "grants"], &world.at("2026-12-24T01:02:00Z"));
     assert!(listed.contains("suspended by"), "{listed}");
-    let (code, text) = world.run(&["auth", "check", "--", "gh pr merge 4"], &world.at("2026-12-25T15:59:59Z"));
+    let (code, text) = world.run(
+        &["auth", "check", "--", "gh pr merge 4"],
+        &world.at("2026-12-25T15:59:59Z"),
+    );
     assert_eq!(code, 3, "one second before the end: {text}");
-    let (code, text) = world.run(&["auth", "check", "--", "gh pr merge 4"], &world.at("2026-12-25T16:00:00Z"));
+    let (code, text) = world.run(
+        &["auth", "check", "--", "gh pr merge 4"],
+        &world.at("2026-12-25T16:00:00Z"),
+    );
     assert_eq!(code, 0, "at the end: {text}");
     assert!(text.contains("standing grant"), "{text}");
     let after = world.ok(&["auth", "grants"], &world.at("2026-12-25T16:00:00Z"));
     assert!(!after.contains("suspended by"), "{after}");
-    assert_eq!(after.matches("shared-change/pull-request-merge:acme/shop").count(), 1, "{after}");
+    assert_eq!(
+        after
+            .matches("shared-change/pull-request-merge:acme/shop")
+            .count(),
+        1,
+        "{after}"
+    );
 }
 
 #[test]
@@ -245,7 +282,10 @@ fn a_deny_freeze_refuses_until_it_ends() {
     let world = World::new("deny");
     world.project(DENY_WINDOW);
     grant_merges(&world, "2026-12-23T15:59:59Z");
-    let (code, text) = world.run(&["auth", "check", "--", "gh pr merge 4"], &world.at("2026-12-24T00:00:00Z"));
+    let (code, text) = world.run(
+        &["auth", "check", "--", "gh pr merge 4"],
+        &world.at("2026-12-24T00:00:00Z"),
+    );
     assert_eq!(code, 4, "{text}");
     assert!(text.contains("Year-end release freeze"), "{text}");
     assert!(text.contains("2026-12-25T16:00:00Z"), "{text}");
@@ -253,7 +293,10 @@ fn a_deny_freeze_refuses_until_it_ends() {
     assert_eq!(code, 2, "the hook refuses it: {text}");
     assert!(text.contains("Year-end release freeze"), "{text}");
     assert!(text.contains("cannot run until the freeze ends"), "{text}");
-    let (code, text) = world.run(&["auth", "check", "--", "gh pr merge 4"], &world.at("2026-12-25T16:00:00Z"));
+    let (code, text) = world.run(
+        &["auth", "check", "--", "gh pr merge 4"],
+        &world.at("2026-12-25T16:00:00Z"),
+    );
     assert_eq!(code, 0, "after the window: {text}");
     assert!(text.contains("standing grant"), "{text}");
 }
@@ -266,18 +309,25 @@ fn removing_a_freeze_window_asks_the_human_and_stays_in_force_until_answered() {
     // A new window tightens the contract and is accepted at once by the contract review.
     let _ = world.run(&["dod", "check"], &world.at("2026-12-23T15:00:00Z"));
     grant_merges(&world, "2026-12-23T15:59:59Z");
-    let (code, text) = world.run(&["auth", "check", "--", "gh pr merge 4"], &world.at("2026-12-24T00:00:00Z"));
+    let (code, text) = world.run(
+        &["auth", "check", "--", "gh pr merge 4"],
+        &world.at("2026-12-24T00:00:00Z"),
+    );
     assert_eq!(code, 3, "the accepted window holds: {text}");
     // The agent takes the window out of project.toml.
     world.project("");
-    let (code, text) = world.run(&["auth", "check", "--", "gh pr merge 4"], &world.at("2026-12-24T00:00:00Z"));
+    let (code, text) = world.run(
+        &["auth", "check", "--", "gh pr merge 4"],
+        &world.at("2026-12-24T00:00:00Z"),
+    );
     assert_eq!(code, 3, "the accepted window still holds: {text}");
     assert!(text.contains("Year-end release freeze"), "{text}");
     // The contract review files a weakening request that names the removed window.
     let _ = world.run(&["dod", "check"], &world.at("2026-12-24T00:00:00Z"));
-    let pending: Value = serde_json::from_str(
-        &world.ok(&["auth", "list", "--json"], &world.at("2026-12-24T00:00:00Z")),
-    )
+    let pending: Value = serde_json::from_str(&world.ok(
+        &["auth", "list", "--json"],
+        &world.at("2026-12-24T00:00:00Z"),
+    ))
     .unwrap();
     let contract = pending["requests"]
         .as_array()
@@ -294,6 +344,12 @@ fn removing_a_freeze_window_asks_the_human_and_stays_in_force_until_answered() {
     assert_eq!(code, 0, "{text}");
     // The next contract review stores the accepted terms.
     let _ = world.run(&["dod", "check"], &world.at("2026-12-24T00:06:00Z"));
-    let (code, text) = world.run(&["auth", "check", "--", "gh pr merge 4"], &world.at("2026-12-24T00:06:00Z"));
-    assert_eq!(code, 0, "accepted: the window is gone and the grant works: {text}");
+    let (code, text) = world.run(
+        &["auth", "check", "--", "gh pr merge 4"],
+        &world.at("2026-12-24T00:06:00Z"),
+    );
+    assert_eq!(
+        code, 0,
+        "accepted: the window is gone and the grant works: {text}"
+    );
 }

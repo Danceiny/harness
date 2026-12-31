@@ -1,10 +1,9 @@
 #!/bin/sh
-# The formatter, as a gate part: a ratchet, not a sweep.
+# The formatter, as a gate part.
 #
-# The crate is formatted with rustfmt's defaults (`rust/rustfmt.toml`). Most of it does not meet
-# them yet, and `scripts/fmt-debt.txt` says which files those are. Paying that down rewrites 206
-# of 249 files, which has to be coordinated with the branches in flight, so this part does not ask
-# for it. It asks for one thing: that the set does not grow.
+# The crate is formatted with rustfmt's defaults (`rust/rustfmt.toml`). `scripts/fmt-debt.txt`
+# is empty: every Rust file is expected to meet those defaults. The list remains so a file can
+# still be named while a coordinated rewrite is in flight; it may only shrink.
 #
 # Red when a file that is not on the list is unformatted — a file just added, or one that was
 # clean and drifted. That second case is the one that happened: f5278adc hand-formatted five
@@ -53,7 +52,6 @@ if [ -s "$tmp/grown" ]; then
     echo
     echo "    Format each one on its own and commit that with your change:"
     echo "        rustfmt $(head -n 1 "$tmp/grown")"
-    echo "    Do not run \`cargo fmt --all\`: that rewrites the whole tree (see $debt)."
     exit 1
 fi
 

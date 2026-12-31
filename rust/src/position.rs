@@ -27,9 +27,20 @@ pub const POSITIONS: [Position; 7] = [
         owns: "module",
         reader: "business",
         // There is no other team to agree with, and no second pair of eyes but another session.
-        from: &[("observed", "module"), ("reviewed", ""), ("agreed", ""), ("rollout", "cross_org")],
+        from: &[
+            ("observed", "module"),
+            ("reviewed", ""),
+            ("agreed", ""),
+            ("rollout", "cross_org"),
+        ],
     },
-    Position { id: "ic", who: "an engineer in a large organization", owns: "", reader: "lead", from: &[] },
+    Position {
+        id: "ic",
+        who: "an engineer in a large organization",
+        owns: "",
+        reader: "lead",
+        from: &[],
+    },
     Position {
         id: "owner",
         who: "the owner of a direction",
@@ -63,7 +74,11 @@ pub const POSITIONS: [Position; 7] = [
         who: "an engineer or lead whose software runs on devices",
         owns: "module",
         reader: "quality",
-        from: &[("versions", "module"), ("rollout", "module"), ("observed", "module")],
+        from: &[
+            ("versions", "module"),
+            ("rollout", "module"),
+            ("observed", "module"),
+        ],
     },
 ];
 
@@ -74,22 +89,32 @@ pub fn named(id: &str) -> Result<Option<&'static Position>> {
     }
     match POSITIONS.iter().find(|known| known.id == id) {
         Some(known) => Ok(Some(known)),
-        None => bail!("unknown position {:?} (one of: {}, or none)", id, POSITIONS.map(|known| known.id).join(", ")),
+        None => bail!(
+            "unknown position {:?} (one of: {}, or none)",
+            id,
+            POSITIONS.map(|known| known.id).join(", ")
+        ),
     }
 }
 
 /// What this engineer works as. A name nobody knows changes nothing: `harness doctor` is not the place
 /// to stop work over it.
 pub fn current() -> Option<&'static Position> {
-    named(&config::load_engineer().ok()?.engineer.works_as).ok().flatten()
+    named(&config::load_engineer().ok()?.engineer.works_as)
+        .ok()
+        .flatten()
 }
 
 /// The highest layer this engineer owns, or empty when nobody said.
 pub fn owns() -> String {
-    let stated = config::load_engineer().map(|engineer| engineer.engineer.grade.layer).unwrap_or_default();
+    let stated = config::load_engineer()
+        .map(|engineer| engineer.engineer.grade.layer)
+        .unwrap_or_default();
     match crate::tasks::normalize_layer(&stated) {
         Ok(layer) if !layer.is_empty() => layer,
-        _ => current().map(|known| known.owns.to_string()).unwrap_or_default(),
+        _ => current()
+            .map(|known| known.owns.to_string())
+            .unwrap_or_default(),
     }
 }
 
@@ -120,8 +145,16 @@ pub fn listed() -> Vec<String> {
                 known.id,
                 known.who,
                 known.reader,
-                if known.owns.is_empty() { String::new() } else { format!("; owns up to {}", layer_code(known.owns)) },
-                if moved.is_empty() { String::new() } else { format!("; asks {}", moved.join(", ")) },
+                if known.owns.is_empty() {
+                    String::new()
+                } else {
+                    format!("; owns up to {}", layer_code(known.owns))
+                },
+                if moved.is_empty() {
+                    String::new()
+                } else {
+                    format!("; asks {}", moved.join(", "))
+                },
             )
         })
         .collect()
@@ -131,15 +164,30 @@ pub fn listed() -> Vec<String> {
 pub fn choose(id: &str) -> Result<Option<&'static Position>> {
     let chosen = named(id)?;
     let path = paths::engineer_config_in(&paths::home());
-    let text = std::fs::read_to_string(&path)
-        .map_err(|error| util::HarnessError::new(format!("{}: {error} (`harness setup` makes it)", path.display())))?;
+    let text = std::fs::read_to_string(&path).map_err(|error| {
+        util::HarnessError::new(format!(
+            "{}: {error} (`harness setup` makes it)",
+            path.display()
+        ))
+    })?;
     let line = format!("works_as = \"{}\"", chosen.map_or("", |known| known.id));
     let mut lines: Vec<String> = text.lines().map(String::from).collect();
     let Some(start) = lines.iter().position(|line| line.trim() == "[engineer]") else {
-        bail!("{} has no [engineer] table: add one with `{}`", path.display(), line);
+        bail!(
+            "{} has no [engineer] table: add one with `{}`",
+            path.display(),
+            line
+        );
     };
-    let end = lines[start + 1..].iter().position(|line| line.trim_start().starts_with('[')).map_or(lines.len(), |at| start + 1 + at);
-    let is_ours = |line: &String| line.split('=').next().is_some_and(|key| key.trim() == "works_as");
+    let end = lines[start + 1..]
+        .iter()
+        .position(|line| line.trim_start().starts_with('['))
+        .map_or(lines.len(), |at| start + 1 + at);
+    let is_ours = |line: &String| {
+        line.split('=')
+            .next()
+            .is_some_and(|key| key.trim() == "works_as")
+    };
     match (start + 1..end).find(|&at| is_ours(&lines[at])) {
         Some(at) => lines[at] = line,
         None => lines.insert(start + 1, line),
@@ -158,17 +206,46 @@ mod tests {
     #[test]
     fn a_position_moves_layers_and_never_what_a_change_calls_for() {
         for known in &POSITIONS {
-            assert!(known.owns.is_empty() || layer_rank(known.owns).is_some(), "{}", known.id);
-            assert!(crate::report::audience(known.reader).is_ok(), "{}", known.id);
+            assert!(
+                known.owns.is_empty() || layer_rank(known.owns).is_some(),
+                "{}",
+                known.id
+            );
+            assert!(
+                crate::report::audience(known.reader).is_ok(),
+                "{}",
+                known.id
+            );
             for (id, from) in known.from {
-                assert!(crate::fundamentals::FUNDAMENTALS.iter().any(|basic| basic.id == *id), "{} {}", known.id, id);
-                assert!(from.is_empty() || layer_rank(from).is_some(), "{} {}", known.id, id);
-                assert!(*id != "tested", "nobody's position makes an untested change fine");
+                assert!(
+                    crate::fundamentals::FUNDAMENTALS
+                        .iter()
+                        .any(|basic| basic.id == *id),
+                    "{} {}",
+                    known.id,
+                    id
+                );
+                assert!(
+                    from.is_empty() || layer_rank(from).is_some(),
+                    "{} {}",
+                    known.id,
+                    id
+                );
+                assert!(
+                    *id != "tested",
+                    "nobody's position makes an untested change fine"
+                );
             }
         }
         assert!(named("ceo").is_err());
-        assert_eq!(asked_from(named("founder").unwrap(), "agreed", "cross_org"), "");
-        assert_eq!(asked_from(named("founder").unwrap(), "rollback", "module"), "module");
+        assert_eq!(
+            asked_from(named("founder").unwrap(), "agreed", "cross_org"),
+            ""
+        );
+        assert_eq!(
+            asked_from(named("founder").unwrap(), "rollback", "module"),
+            "module"
+        );
     }
 
     #[test]
@@ -179,11 +256,20 @@ mod tests {
         let text = "# mine\n[engineer]\nid = \"ada\"\n\n[notify]\n# works_as = \"not this\"\ncommand = \"say\"\n";
         std::fs::write(&path, text).unwrap();
         choose("Founder").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), text.replace("[engineer]\n", "[engineer]\nworks_as = \"founder\"\n"));
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            text.replace("[engineer]\n", "[engineer]\nworks_as = \"founder\"\n")
+        );
         assert_eq!(current().unwrap().id, "founder");
         assert!(choose("ceo").is_err());
         choose("none").unwrap();
         assert!(current().is_none());
-        assert_eq!(std::fs::read_to_string(&path).unwrap().matches("works_as").count(), 2);
+        assert_eq!(
+            std::fs::read_to_string(&path)
+                .unwrap()
+                .matches("works_as")
+                .count(),
+            2
+        );
     }
 }

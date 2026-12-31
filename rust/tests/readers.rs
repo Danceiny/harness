@@ -9,11 +9,30 @@ struct Place(PathBuf);
 
 impl Place {
     fn new(name: &str) -> Self {
-        let place = Self(std::env::temp_dir().join(format!("harness-readers-{name}-{}", std::process::id())));
+        let place = Self(
+            std::env::temp_dir().join(format!("harness-readers-{name}-{}", std::process::id())),
+        );
         let _ = std::fs::remove_dir_all(&place.0);
         std::fs::create_dir_all(place.0.join("repo")).unwrap();
-        assert!(place.command("git").args(["init", "-q", "-b", "main"]).status().unwrap().success());
-        let git = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "x"];
+        assert!(place
+            .command("git")
+            .args(["init", "-q", "-b", "main"])
+            .status()
+            .unwrap()
+            .success());
+        let git = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "x",
+        ];
         assert!(place.command("git").args(git).status().unwrap().success());
         place.ok(&["setup", "--name", "ada"]);
         place.ok(&["init", "--verify", "true", "--id", "demo"]);
@@ -38,8 +57,16 @@ impl Place {
     }
 
     fn any(&self, args: &[&str]) -> (bool, String) {
-        let out = self.command(env!("CARGO_BIN_EXE_harness")).args(args).output().unwrap();
-        (out.status.success(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+        let out = self
+            .command(env!("CARGO_BIN_EXE_harness"))
+            .args(args)
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            String::from_utf8_lossy(&out.stdout).into_owned()
+                + &String::from_utf8_lossy(&out.stderr),
+        )
     }
 
     fn ok(&self, args: &[&str]) -> String {
@@ -54,8 +81,17 @@ impl Place {
     }
 
     fn report_settings(&self, settings: &str) {
-        let homes = std::iter::once(self.0.join("home")).chain(std::fs::read_dir(self.0.join("home/engineers")).into_iter().flatten().flatten().map(|home| home.path()));
-        let file = homes.map(|home| home.join("engineer.toml")).find(|file| file.exists()).expect("engineer.toml");
+        let homes = std::iter::once(self.0.join("home")).chain(
+            std::fs::read_dir(self.0.join("home/engineers"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|home| home.path()),
+        );
+        let file = homes
+            .map(|home| home.join("engineer.toml"))
+            .find(|file| file.exists())
+            .expect("engineer.toml");
         let text = std::fs::read_to_string(&file).unwrap_or_default();
         assert!(!text.contains("[report]"), "{text}");
         std::fs::write(&file, format!("{text}\n[report]\n{settings}\n")).unwrap();
@@ -70,7 +106,12 @@ impl Place {
             .stdin(Stdio::piped())
             .spawn()
             .unwrap();
-        child.stdin.take().unwrap().write_all(payload.to_string().as_bytes()).unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(payload.to_string().as_bytes())
+            .unwrap();
         let out = child.wait_with_output().unwrap();
         String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
     }
@@ -107,14 +148,34 @@ fn the_stop_judges_for_the_reader_somebody_named_and_says_whose() {
     let long = report(700, "\n\nNothing is needed from you.");
     assert_eq!(place.stop("nobody", &long), "", "nobody named: as before");
     place.usual("lead");
-    has(&place.stop("lead", &long), &["the budget is 600", "reader `lead`", "[report] audience"]);
+    has(
+        &place.stop("lead", &long),
+        &["the budget is 600", "reader `lead`", "[report] audience"],
+    );
     // Inside the budget, and what a lead needs is not there.
-    has(&place.stop("silent", &report(400, "")), &["what the lead needs under", "Ask", "reader `lead`"]);
+    has(
+        &place.stop("silent", &report(400, "")),
+        &["what the lead needs under", "Ask", "reader `lead`"],
+    );
     assert_eq!(place.stop("asked", &report(400, "\n\n**Ask:** none.")), "");
     // One message for somebody else says so on its first line, and is judged for them.
-    assert_eq!(place.stop("other", &format!("For: programmer\n\n{long}")), "");
-    has(&place.stop("quality", &format!("For: qa\n\n{}", report(1000, ""))), &["Failure and rollback", "reader `quality`", "the message's first line"]);
-    assert_eq!(place.stop("short", "Refunds are rounded per line."), "", "a short answer is an answer");
+    assert_eq!(
+        place.stop("other", &format!("For: programmer\n\n{long}")),
+        ""
+    );
+    has(
+        &place.stop("quality", &format!("For: qa\n\n{}", report(1000, ""))),
+        &[
+            "Failure and rollback",
+            "reader `quality`",
+            "the message's first line",
+        ],
+    );
+    assert_eq!(
+        place.stop("short", "Refunds are rounded per line."),
+        "",
+        "a short answer is an answer"
+    );
 }
 
 #[test]
@@ -132,15 +193,29 @@ fn advisory_style_only_relaxes_ordinary_replies() {
     let id = place.stop("mixed", &format!("{missing}\n\nE-20261228-123abc"));
     has(&id, &["Explain what"]);
     assert!(!id.contains("bold") && !id.contains("Ask"), "{id}");
-    has(&place.stop("budget", &report(800, "")), &["the budget is 600"]);
+    has(
+        &place.stop("budget", &report(800, "")),
+        &["the budget is 600"],
+    );
 }
 
 #[test]
 fn a_task_names_another_reader() {
     let place = Place::new("task");
     place.usual("lead");
-    let new = place.ok(&["task", "new", "Partial refund", "--for", "dev", "--dod", "x"]);
-    let id = format!("T-{}", new.split("(T-").nth(1).unwrap().split(')').next().unwrap());
+    let new = place.ok(&[
+        "task",
+        "new",
+        "Partial refund",
+        "--for",
+        "dev",
+        "--dod",
+        "x",
+    ]);
+    let id = format!(
+        "T-{}",
+        new.split("(T-").nth(1).unwrap().split(')').next().unwrap()
+    );
     has(&place.ok(&["brief"]), &["Your reports are for: programmer — at most 2400 characters, not complete without: Proof."]);
     place.write("long.md", &report(700, ""));
     place.ok(&["report", "lint", "long.md"]);
@@ -153,32 +228,96 @@ fn a_task_names_another_reader() {
     place.ok(&["report", "lint", "long.md"]);
     let (ok, text) = place.any(&["task", "edit", "-t", &id, "--for", "nobody"]);
     assert!(!ok);
-    has(&text, &["unknown audience 'nobody'", "programmer, architect, quality, lead"]);
+    has(
+        &text,
+        &[
+            "unknown audience 'nobody'",
+            "programmer, architect, quality, lead",
+        ],
+    );
 }
 
 #[test]
 fn versions_come_from_one_record_and_are_compared() {
     let place = Place::new("versions");
-    place.ok(&["task", "new", "Partial refund", "--dod", "The refund is idempotent"]);
-    place.ok(&["ask", "add", "Name the ledger account", "--who", "finance", "--why", "Only they can open one"]);
+    place.ok(&[
+        "task",
+        "new",
+        "Partial refund",
+        "--dod",
+        "The refund is idempotent",
+    ]);
+    place.ok(&[
+        "ask",
+        "add",
+        "Name the ledger account",
+        "--who",
+        "finance",
+        "--why",
+        "Only they can open one",
+    ]);
     let ask = place.ok(&["ask", "list"]);
-    let id = ask.split(|c: char| !c.is_alphanumeric() && c != '-').find(|word| word.starts_with("Q-") || word.starts_with("A-")).unwrap_or_else(|| panic!("{ask}")).to_string();
+    let id = ask
+        .split(|c: char| !c.is_alphanumeric() && c != '-')
+        .find(|word| word.starts_with("Q-") || word.starts_with("A-"))
+        .unwrap_or_else(|| panic!("{ask}"))
+        .to_string();
     place.ok(&["ask", "send", &id, "--channel", "human"]);
     let shapes = place.ok(&["report", "--for", "lead,quality,programmer"]);
-    has(&shapes, &["# Report for: lead", "# Report for: quality", "# Report for: programmer", "DoD D1", "Waiting for finance: Name the ledger account", "--for lead,quality,programmer"]);
+    has(
+        &shapes,
+        &[
+            "# Report for: lead",
+            "# Report for: quality",
+            "# Report for: programmer",
+            "DoD D1",
+            "Waiting for finance: Name the ledger account",
+            "--for lead,quality,programmer",
+        ],
+    );
     assert_eq!(shapes.matches("## Facts on record").count(), 1);
-    place.write("lead.md", "Refunds are not done: D1 is open.\n\n**12 tests pass.** Nothing is needed from you.\n");
+    place.write(
+        "lead.md",
+        "Refunds are not done: D1 is open.\n\n**12 tests pass.** Nothing is needed from you.\n",
+    );
     place.write("quality.md", "Refunds are not safe to ship: D1 is open.\n\n**12 tests pass.** Undo: redeploy the last build.\n");
-    place.write("dev.md", "Refunds are not done: D1 is open.\n\n**12 tests pass**, two of them new.\n");
-    let lint = ["report", "lint", "lead.md", "quality.md", "dev.md", "--for", "lead,quality,programmer"];
+    place.write(
+        "dev.md",
+        "Refunds are not done: D1 is open.\n\n**12 tests pass**, two of them new.\n",
+    );
+    let lint = [
+        "report",
+        "lint",
+        "lead.md",
+        "quality.md",
+        "dev.md",
+        "--for",
+        "lead,quality,programmer",
+    ];
     has(&place.ok(&lint), &["The versions agree"]);
-    place.write("dev.md", "Refunds work.\n\n**13 tests pass.** (Unit tests, E-20261224-abcdef.)\n");
+    place.write(
+        "dev.md",
+        "Refunds work.\n\n**13 tests pass.** (Unit tests, E-20261224-abcdef.)\n",
+    );
     let (ok, text) = place.any(&lint);
     assert!(!ok);
-    has(&text, &["dev.md does not say that D1 is open", "12 (lead.md); 12 (quality.md); 13 (dev.md)", "dev.md cites E-20261224-abcdef"]);
+    has(
+        &text,
+        &[
+            "dev.md does not say that D1 is open",
+            "12 (lead.md); 12 (quality.md); 13 (dev.md)",
+            "dev.md cites E-20261224-abcdef",
+        ],
+    );
     // A file that names its reader needs no --for.
-    place.write("named.md", "For: lead\n\nRefunds are rounded per line.\n\n**No test covers it.**\n");
-    has(&place.any(&["report", "lint", "named.md"]).1, &["what the lead needs under"]);
+    place.write(
+        "named.md",
+        "For: lead\n\nRefunds are rounded per line.\n\n**No test covers it.**\n",
+    );
+    has(
+        &place.any(&["report", "lint", "named.md"]).1,
+        &["what the lead needs under"],
+    );
     let (ok, text) = place.any(&["report", "lint", "lead.md", "--for", "lead,quality"]);
     assert!(!ok);
     has(&text, &["names 2 readers for 1 file"]);
@@ -189,7 +328,10 @@ fn a_reader_nobody_knows_judges_nothing_and_the_doctor_says_so() {
     let place = Place::new("unknown");
     place.usual("cto");
     assert_eq!(place.stop("s", &report(700, "")), "");
-    has(&place.any(&["doctor"]).1, &["[report] audience: unknown audience 'cto'"]);
+    has(
+        &place.any(&["doctor"]).1,
+        &["[report] audience: unknown audience 'cto'"],
+    );
 }
 
 #[test]
@@ -257,7 +399,10 @@ fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
         place.write("body.md", good);
         assert!(place.ok(&lint).contains("Review comparability"), "{good}");
     }
-    place.write("body.md", &body.replace("Before: 40", "Before: unavailable — first sample"));
+    place.write(
+        "body.md",
+        &body.replace("Before: 40", "Before: unavailable — first sample"),
+    );
     place.ok(&lint);
     place.write("body.md", &format!("{body}\n{body}"));
     place.ok(&lint);
@@ -302,12 +447,24 @@ fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
 
     for invalid in [
         // A cell left empty.
-        table.replace("| median runtime | ms | 40 | 25 |", "| median runtime |  | 40 | 25 |"),
+        table.replace(
+            "| median runtime | ms | 40 | 25 |",
+            "| median runtime |  | 40 | 25 |",
+        ),
         // A column left out, and a column too many.
-        table.replace("| Metric | Unit | Before | After |", "| Metric | Unit | Before | After | Notes |"),
-        table.replace("| Metric | Unit | Before | After |", "| Metric | Before | After |"),
+        table.replace(
+            "| Metric | Unit | Before | After |",
+            "| Metric | Unit | Before | After | Notes |",
+        ),
+        table.replace(
+            "| Metric | Unit | Before | After |",
+            "| Metric | Before | After |",
+        ),
         // A row that does not fill its columns.
-        table.replace("| median runtime | ms | 40 | 25 |", "| median runtime | ms | 40 |"),
+        table.replace(
+            "| median runtime | ms | 40 | 25 |",
+            "| median runtime | ms | 40 |",
+        ),
         // No separator row under the header.
         table.replace("| --- | --- | --- | --- |\n", ""),
         // A note left out.
@@ -318,13 +475,22 @@ fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
             "E-123, E-456",
         ),
         // No baseline, and no reason.
-        table.replace("| median runtime | ms | 40 | 25 |", "| median runtime | ms | unavailable | 25 |"),
+        table.replace(
+            "| median runtime | ms | 40 | 25 |",
+            "| median runtime | ms | unavailable | 25 |",
+        ),
         // No number to compare.
-        table.replace("| median runtime | ms | 40 | 25 |", "| median runtime | ms | 40 | faster |"),
+        table.replace(
+            "| median runtime | ms | 40 | 25 |",
+            "| median runtime | ms | 40 | faster |",
+        ),
         // A gain claimed where there is no baseline.
         format!(
             "25% faster overall.\n\n{}",
-            table.replace("| median runtime | ms | 40 | 25 |", "| median runtime | ms | unavailable — first sample | 25 |")
+            table.replace(
+                "| median runtime | ms | 40 | 25 |",
+                "| median runtime | ms | unavailable — first sample | 25 |"
+            )
         ),
         // The table and the list in one section.
         table.replace("- Reproduce:", "- Metric: median runtime\n- Reproduce:"),
@@ -337,8 +503,18 @@ fn measurement_sections_survive_the_trip_from_report_to_pull_request() {
 #[test]
 fn stop_sends_a_todo_list_back_and_remembers_it_across_binary_invocations() {
     let place = Place::new("todos");
-    let first = place.stop("work", "TODO\n\n1. 前端账单修复尚未部署至测试站。\n2. 重跑目录分页测试。");
-    has(&first, &["现在就去做", "前端账单修复尚未部署至测试站", "harness task new"]);
+    let first = place.stop(
+        "work",
+        "TODO\n\n1. 前端账单修复尚未部署至测试站。\n2. 重跑目录分页测试。",
+    );
+    has(
+        &first,
+        &[
+            "现在就去做",
+            "前端账单修复尚未部署至测试站",
+            "harness task new",
+        ],
+    );
     let second = place.stop("work", "先这样。");
     has(&second, &["2 项待办"]);
     assert_eq!(place.stop("other", "TODO:\n- [x] Rerun the suite"), "");
@@ -362,8 +538,22 @@ fn stop_lets_a_session_go_after_the_human_paused_its_task() {
     toml.push_str("\n[auth]\nchannels = [\"test\"]\n");
     std::fs::write(&engineer, toml).unwrap();
     // The session that creates the task claims it (HARNESS_SESSION is "s1" for every command here).
-    place.ok(&["task", "new", "Add retry", "--due", "3h", "--dod", "Retries proven"]);
-    place.ok(&["checkpoint", "-m", "state noted", "--next", "add the retry when the vendor answers"]);
+    place.ok(&[
+        "task",
+        "new",
+        "Add retry",
+        "--due",
+        "3h",
+        "--dod",
+        "Retries proven",
+    ]);
+    place.ok(&[
+        "checkpoint",
+        "-m",
+        "state noted",
+        "--next",
+        "add the retry when the vendor answers",
+    ]);
     let list = "TODO:\n- Rerun the suite";
     has(&place.stop("s1", list), &["lists what is still left"]);
     // The human pauses the task at their terminal (a channel that speaks for them, no session).
@@ -380,7 +570,11 @@ fn stop_lets_a_session_go_after_the_human_paused_its_task() {
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .output()
         .unwrap();
-    assert!(paused.status.success(), "{}", String::from_utf8_lossy(&paused.stderr));
+    assert!(
+        paused.status.success(),
+        "{}",
+        String::from_utf8_lossy(&paused.stderr)
+    );
     // Same session, TODO list in its Stop reply: no challenge.
     assert_eq!(place.stop("s1", list), "");
     // A session that never had the task is held by the same list.
@@ -394,5 +588,8 @@ fn stop_lets_a_session_go_after_the_human_paused_its_task() {
         .expect("the task record");
     assert!(task.contains("\"paused_session\": \"s1\""), "{task}");
     assert!(task.contains("\"state\": \"paused\""), "{task}");
-    assert!(!task.contains("\"session\": \"s1\""), "the pause cleared the claim: {task}");
+    assert!(
+        !task.contains("\"session\": \"s1\""),
+        "the pause cleared the claim: {task}"
+    );
 }

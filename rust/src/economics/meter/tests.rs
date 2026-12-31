@@ -57,7 +57,14 @@ fn at(text: &str) -> Moment {
 fn round(home: &Home, id: &str, tokens: i64, usd: f64) {
     let pricing = home.dir.path().join(format!("{id}-pricing.json"));
     fs::write(&pricing, PRICING).unwrap();
-    ledger::create_round(id, Some(tokens), Some(usd), Some(&pricing), Some(at("2026-12-24T09:00:00Z"))).unwrap();
+    ledger::create_round(
+        id,
+        Some(tokens),
+        Some(usd),
+        Some(&pricing),
+        Some(at("2026-12-24T09:00:00Z")),
+    )
+    .unwrap();
 }
 
 fn binding(round: &str, session: &str) -> Binding {
@@ -124,9 +131,15 @@ fn a_bound_session_settles_each_call_with_model_tokens_and_price() {
     round(&home, "r1", 1_000_000, 10.0);
     let path = transcript(&home, "sess.jsonl", SESSION);
     let pass = settle_transcript(&binding("r1", "S1"), &path, true, None).unwrap();
-    assert_eq!((pass.settled, pass.unknown, pass.duplicates, pass.over_cap), (2, 0, 0, false));
+    assert_eq!(
+        (pass.settled, pass.unknown, pass.duplicates, pass.over_cap),
+        (2, 0, 0, false)
+    );
     let calls = calls("r1");
-    let first = calls.iter().find(|c| c.call_id == "claude:msg_01A").unwrap();
+    let first = calls
+        .iter()
+        .find(|c| c.call_id == "claude:msg_01A")
+        .unwrap();
     assert_eq!(first.status, "settled");
     assert_eq!(first.model, "claude-sonnet-4-5-20250929");
     assert_eq!(first.run, "claude-S1");
@@ -136,9 +149,14 @@ fn a_bound_session_settles_each_call_with_model_tokens_and_price() {
     // 3×$3 + 120×$15 + 10 000×$0.30 + 2 000×$3.75 per million = 12 309 micro-USD.
     assert_eq!(first.cost_micro, Some(12_309));
     assert_eq!(first.pricing_version, "fixture-2026-12-24");
-    let second = calls.iter().find(|c| c.call_id == "claude:msg_01B").unwrap();
+    let second = calls
+        .iter()
+        .find(|c| c.call_id == "claude:msg_01B")
+        .unwrap();
     assert_eq!(second.cost_micro, Some(5_340));
-    assert!(calls.iter().all(|c| c.call_id != "claude:msg_before_round" && c.call_id != "claude:msg_synthetic"));
+    assert!(calls
+        .iter()
+        .all(|c| c.call_id != "claude:msg_before_round" && c.call_id != "claude:msg_synthetic"));
     let report = ledger::reconcile("r1").unwrap();
     let text = serde_json::to_string(&report).unwrap();
     assert!(text.contains("claude:msg_01A"), "{text}");
@@ -165,13 +183,24 @@ fn the_same_usage_seen_twice_is_charged_once() {
     assert_eq!((pass.settled, pass.duplicates), (0, 2));
     assert_eq!(settlements("r1"), 2);
     // A later line of the same message with a larger figure is folded in: billed once, larger stands.
-    let grown = SESSION.lines().find(|line| line.contains("u-6")).unwrap().replace("\"output_tokens\":40", "\"output_tokens\":90");
+    let grown = SESSION
+        .lines()
+        .find(|line| line.contains("u-6"))
+        .unwrap()
+        .replace("\"output_tokens\":40", "\"output_tokens\":90");
     fs::write(&path, format!("{SESSION}{grown}\n")).unwrap();
     let pass = settle_transcript(&bound, &path, true, None).unwrap();
     assert_eq!(pass.settled, 1);
-    let call = calls("r1").into_iter().find(|c| c.call_id == "claude:msg_01B").unwrap();
+    let call = calls("r1")
+        .into_iter()
+        .find(|c| c.call_id == "claude:msg_01B")
+        .unwrap();
     assert_eq!(call.usage.unwrap().output, 90);
-    assert!(call.findings.iter().any(|f| f.contains("kept the larger")), "{:?}", call.findings);
+    assert!(
+        call.findings.iter().any(|f| f.contains("kept the larger")),
+        "{:?}",
+        call.findings
+    );
     assert_eq!(calls("r1").iter().filter(|c| c.settled()).count(), 2);
 }
 
@@ -183,14 +212,19 @@ fn unknown_usage_holds_the_turn_bound_and_refuses_the_next_turn() {
     let path = transcript(&home, "sess.jsonl", NO_USAGE);
     let pass = settle_transcript(&bound, &path, true, None).unwrap();
     assert_eq!((pass.settled, pass.unknown), (1, 1));
-    let call = calls("r1").into_iter().find(|c| c.call_id == "claude:msg_02X").unwrap();
+    let call = calls("r1")
+        .into_iter()
+        .find(|c| c.call_id == "claude:msg_02X")
+        .unwrap();
     assert!(call.usage_unknown);
     assert_eq!(call.cost_kind, ledger::COST_UNKNOWN);
     assert_eq!(call.cost_micro, None);
     // Never zero: the call holds the turn bound against the cap.
     assert_eq!(call.committed_tokens(), 50_000);
     assert!(call.committed_cost_micro() > 0);
-    let refused = before_turn(&bound, Path::new(""), None).unwrap().expect("refused");
+    let refused = before_turn(&bound, Path::new(""), None)
+        .unwrap()
+        .expect("refused");
     assert!(refused.contains("unknown_usage"), "{refused}");
     // Seen again, still one call.
     fs::remove_file(ledger::round_dir("r1").unwrap().join("sources.json")).unwrap();
@@ -213,7 +247,9 @@ fn a_turn_is_reserved_before_and_released_after_and_over_cap_refuses_the_next() 
     assert!(held[0].call_id.starts_with("turn:"));
     // A concurrent session in the same pool sees the hold.
     let other = binding("r1", "S2");
-    let refused = before_turn(&other, Path::new(""), None).unwrap().expect("refused");
+    let refused = before_turn(&other, Path::new(""), None)
+        .unwrap()
+        .expect("refused");
     assert!(refused.contains("over_budget"), "{refused}");
     // Stop: the calls are settled and the hold released.
     let path = transcript(&home, "sess.jsonl", SESSION);
@@ -221,11 +257,18 @@ fn a_turn_is_reserved_before_and_released_after_and_over_cap_refuses_the_next() 
     assert_eq!((pass.settled, pass.released), (2, 1));
     assert!(calls("r1").iter().all(|c| !c.reserved()));
     // 24 468 tokens settled: the round has room for neither the pool's next 50 000-token turn …
-    let refused = before_turn(&first, Path::new(""), None).unwrap().expect("refused");
+    let refused = before_turn(&first, Path::new(""), None)
+        .unwrap()
+        .expect("refused");
     assert!(refused.contains("over_budget"), "{refused}");
     // … and the spend that happened is recorded even past the cap.
     let small = binding("r1", "S3");
-    let big = SESSION.replace("\"cache_read_input_tokens\":12000", "\"cache_read_input_tokens\":120000").replace("msg_01", "msg_09");
+    let big = SESSION
+        .replace(
+            "\"cache_read_input_tokens\":12000",
+            "\"cache_read_input_tokens\":120000",
+        )
+        .replace("msg_01", "msg_09");
     let path = transcript(&home, "big.jsonl", &big);
     let pass = settle_transcript(&small, &path, true, None).unwrap();
     assert_eq!(pass.settled, 2);
@@ -251,15 +294,22 @@ fn a_stop_the_gate_refused_keeps_the_turn_hold() {
 fn an_uncapped_round_refuses_the_turn_and_a_missing_pool_is_named() {
     let home = Home::new("econ-meter-uncapped-");
     ledger::create_round("open", None, None, None, Some(at("2026-12-24T09:00:00Z"))).unwrap();
-    let refused = before_turn(&binding("open", "S1"), Path::new(""), None).unwrap().expect("refused");
+    let refused = before_turn(&binding("open", "S1"), Path::new(""), None)
+        .unwrap()
+        .expect("refused");
     assert!(refused.contains("replay_only"), "{refused}");
     let path = transcript(&home, "sess.jsonl", SESSION);
     let pass = settle_transcript(&binding("open", "S1"), &path, true, None).unwrap();
     assert_eq!(pass.settled, 0);
-    assert!(!ledger::round_dir("open").unwrap().join("calls.jsonl").exists());
+    assert!(!ledger::round_dir("open")
+        .unwrap()
+        .join("calls.jsonl")
+        .exists());
     let mut nameless = binding("open", "S1");
     nameless.pool.clear();
-    let refused = before_turn(&nameless, Path::new(""), None).unwrap().expect("refused");
+    let refused = before_turn(&nameless, Path::new(""), None)
+        .unwrap()
+        .expect("refused");
     assert!(refused.contains("HARNESS_ROUND_POOL"), "{refused}");
 }
 
@@ -306,7 +356,11 @@ fn the_hooks_meter_a_bound_claude_session_and_leave_an_unbound_one_alone() {
     // spent unmetered. (Codex is read through its own hook — see the Codex tests below.)
     let outcome = crate::hooks::main_outcome("prompt", "gemini", &payload("UserPromptSubmit"));
     assert_eq!(outcome.code, crate::hooks::BLOCK);
-    assert!(outcome.stderr.contains("Claude Code and Codex"), "{}", outcome.stderr);
+    assert!(
+        outcome.stderr.contains("Claude Code and Codex"),
+        "{}",
+        outcome.stderr
+    );
     // Over the cap: the prompt is refused with the reason.
     home.set_more("HARNESS_ROUND_TURN_TOKENS", "2000000");
     let outcome = crate::hooks::main_outcome("prompt", "claude", &payload("UserPromptSubmit"));
@@ -321,14 +375,22 @@ fn a_codex_model_request_is_read_as_one_call_with_the_providers_own_figures() {
     assert_eq!(read_codex_post_model(&events[4]), None);
     assert_eq!(read_codex_post_model(&serde_json::json!({})), None);
     let first = codex_call(0);
-    assert_eq!((first.tool.as_str(), first.id.as_str()), ("codex", "resp_c1"));
+    assert_eq!(
+        (first.tool.as_str(), first.id.as_str()),
+        ("codex", "resp_c1")
+    );
     assert_eq!(first.model, "gpt-5.1-codex");
     assert_eq!(first.attempt, 1);
     assert!(first.subagent.is_empty());
     // `input_tokens` counts the cached input: 12 003 − 12 000 is what was not cached.
     assert_eq!(
         first.usage,
-        Some(Usage { input: 3, output: 120, cache_read: 12_000, cache_write: 0 })
+        Some(Usage {
+            input: 3,
+            output: 120,
+            cache_read: 12_000,
+            cache_write: 0
+        })
     );
     // Cancelled: Codex knows no usage, so the call is unknown, not zero, and is named by the
     // request and the attempt since the provider gave no response id.
@@ -391,13 +453,18 @@ fn a_codex_event_delivered_twice_is_charged_once_and_unknown_usage_holds_the_bou
     let cancelled = codex_call(2);
     let pass = settle_call(&bound, &cancelled, None).unwrap();
     assert_eq!((pass.settled, pass.unknown), (1, 1));
-    let held = calls("r1").into_iter().find(|c| c.call_id == "codex:req_c3#2").unwrap();
+    let held = calls("r1")
+        .into_iter()
+        .find(|c| c.call_id == "codex:req_c3#2")
+        .unwrap();
     assert!(held.usage_unknown);
     assert_eq!(held.cost_micro, None);
     assert_eq!(held.cost_kind, ledger::COST_UNKNOWN);
     assert_eq!(held.committed_tokens(), 50_000);
     // Until it is written off the round refuses the next turn.
-    let refused = before_turn(&bound, Path::new(""), None).unwrap().expect("refused");
+    let refused = before_turn(&bound, Path::new(""), None)
+        .unwrap()
+        .expect("refused");
     assert!(refused.contains("unknown_usage"), "{refused}");
     assert_eq!(settle_call(&bound, &cancelled, None).unwrap().duplicates, 1);
 }
@@ -411,7 +478,9 @@ fn a_subagents_calls_are_charged_to_the_parents_round_once_and_marked() {
     let ids: Vec<&str> = read.iter().map(|call| call.id.as_str()).collect();
     assert_eq!(ids, vec!["msg_main", "msg_sub1", "msg_sub2", "msg_after"]);
     assert_eq!(
-        read.iter().map(|call| call.subagent.as_str()).collect::<Vec<_>>(),
+        read.iter()
+            .map(|call| call.subagent.as_str())
+            .collect::<Vec<_>>(),
         vec!["", "task", "task", ""]
     );
     let bound = binding("r1", "S1");
@@ -420,16 +489,24 @@ fn a_subagents_calls_are_charged_to_the_parents_round_once_and_marked() {
     // Four calls: the parent's two and the subagent's two, each once.
     assert_eq!((pass.settled, pass.duplicates, pass.unknown), (4, 0, 0));
     let settled = calls("r1");
-    let sub = settled.iter().find(|c| c.call_id == "claude:msg_sub1").unwrap();
+    let sub = settled
+        .iter()
+        .find(|c| c.call_id == "claude:msg_sub1")
+        .unwrap();
     assert_eq!(sub.run, "claude-S1", "the parent session's run pays");
     assert_eq!(sub.session, "rsi");
     assert!(sub.usage.as_ref().unwrap().total() > 0);
     assert!(
-        sub.findings.iter().any(|text| text.contains("subagent task")),
+        sub.findings
+            .iter()
+            .any(|text| text.contains("subagent task")),
         "the call says a subagent made it: {:?}",
         sub.findings
     );
-    let parent = settled.iter().find(|c| c.call_id == "claude:msg_main").unwrap();
+    let parent = settled
+        .iter()
+        .find(|c| c.call_id == "claude:msg_main")
+        .unwrap();
     assert!(
         !parent.findings.iter().any(|text| text.contains("subagent")),
         "the parent's own call is not marked: {:?}",
@@ -445,10 +522,15 @@ fn a_subagents_calls_are_charged_to_the_parents_round_once_and_marked() {
     let codex = tool_binding("codex", "r1", "C1");
     let reviewer = codex_call(3);
     assert_eq!(settle_call(&codex, &reviewer, None).unwrap().settled, 1);
-    let sub = calls("r1").into_iter().find(|c| c.call_id == "codex:resp_c4").unwrap();
+    let sub = calls("r1")
+        .into_iter()
+        .find(|c| c.call_id == "codex:resp_c4")
+        .unwrap();
     assert_eq!(sub.run, "codex-C1");
     assert!(
-        sub.findings.iter().any(|text| text.contains("subagent reviewer")),
+        sub.findings
+            .iter()
+            .any(|text| text.contains("subagent reviewer")),
         "{:?}",
         sub.findings
     );
@@ -457,8 +539,9 @@ fn a_subagents_calls_are_charged_to_the_parents_round_once_and_marked() {
 
 /// The fixture as Claude Code writes it now: the session's own messages in one file, the subagent's in another.
 fn split(home: &Home) -> (PathBuf, PathBuf, String) {
-    let (side, main): (Vec<&str>, Vec<&str>) =
-        SUBAGENT.lines().partition(|line| line.contains("\"isSidechain\":true") || line.contains("\"isSidechain\": true"));
+    let (side, main): (Vec<&str>, Vec<&str>) = SUBAGENT.lines().partition(|line| {
+        line.contains("\"isSidechain\":true") || line.contains("\"isSidechain\": true")
+    });
     let main = transcript(home, "sess.jsonl", &(main.join("\n") + "\n"));
     let folder = main.with_extension("").join("subagents");
     fs::create_dir_all(&folder).unwrap();
@@ -471,11 +554,24 @@ fn a_subagent_with_a_file_of_its_own_is_charged_too() {
     round(&home, "r1", 1_000_000, 10.0);
     let bound = binding("r1", "S1");
     let (main, agent, side) = split(&home);
-    assert_eq!(settle_transcript(&bound, &main, false, None).unwrap().settled, 2);
+    assert_eq!(
+        settle_transcript(&bound, &main, false, None)
+            .unwrap()
+            .settled,
+        2
+    );
     // It runs in the background and writes after the turn: the next pass reads what is whole.
-    let first = side.find("msg_sub2").map(|at| side[..at].rfind('\n').unwrap() + 1).unwrap();
+    let first = side
+        .find("msg_sub2")
+        .map(|at| side[..at].rfind('\n').unwrap() + 1)
+        .unwrap();
     fs::write(&agent, &side[..first + 20]).unwrap();
-    assert_eq!(settle_transcript(&bound, &main, false, None).unwrap().settled, 1);
+    assert_eq!(
+        settle_transcript(&bound, &main, false, None)
+            .unwrap()
+            .settled,
+        1
+    );
     // Its file may repeat a message of the parent; that one is charged already.
     let repeated = fs::read_to_string(&main).unwrap();
     fs::write(&agent, format!("{side}{repeated}")).unwrap();
@@ -484,11 +580,18 @@ fn a_subagent_with_a_file_of_its_own_is_charged_too() {
     assert_eq!(settlements("r1"), 4);
     // Both files read afresh: nothing twice, and each call is still its own agent's.
     fs::remove_file(ledger::round_dir("r1").unwrap().join("sources.json")).unwrap();
-    assert_eq!(settle_transcript(&bound, &main, true, None).unwrap().settled, 0);
+    assert_eq!(
+        settle_transcript(&bound, &main, true, None)
+            .unwrap()
+            .settled,
+        0
+    );
     let by_agent = |id: &str| {
         let settled = calls("r1");
         let call = settled.iter().find(|call| call.call_id == id).unwrap();
-        call.findings.iter().any(|text| text.contains("subagent task"))
+        call.findings
+            .iter()
+            .any(|text| text.contains("subagent task"))
     };
     assert!(by_agent("claude:msg_sub1") && by_agent("claude:msg_sub2"));
     assert!(!by_agent("claude:msg_main") && !by_agent("claude:msg_after"));
@@ -501,11 +604,19 @@ fn what_a_subagent_spent_refuses_the_next_turn() {
     let (main, agent, side) = split(&home);
     let spent = |text: &str| -> i64 {
         let calls = read_claude_lines(text, None);
-        calls.iter().map(|call| call.usage.as_ref().unwrap().total()).sum()
+        calls
+            .iter()
+            .map(|call| call.usage.as_ref().unwrap().total())
+            .sum()
     };
     let own = spent(&fs::read_to_string(&main).unwrap());
     // Room for the session's own calls and one more turn, not for the subagent's as well. The pool has half of it.
-    round(&home, "r1", 2 * (own + bound.turn_tokens + spent(&side) - 1), 10.0);
+    round(
+        &home,
+        "r1",
+        2 * (own + bound.turn_tokens + spent(&side) - 1),
+        10.0,
+    );
     assert_eq!(before_turn(&bound, &main, None).unwrap(), None);
     fs::write(&agent, side).unwrap();
     let refused = before_turn(&bound, &main, None).unwrap().expect("refused");
@@ -549,7 +660,10 @@ fn the_post_model_hook_meters_a_bound_codex_session_and_an_unbound_one_is_a_no_o
         assert_eq!(outcome.code, 0, "{}", outcome.stderr);
     }
     assert_eq!(settlements("r1"), 3);
-    assert_eq!(crate::hooks::main_outcome("post-model", "codex", &event(0)).code, 0);
+    assert_eq!(
+        crate::hooks::main_outcome("post-model", "codex", &event(0)).code,
+        0
+    );
     assert_eq!(settlements("r1"), 3);
     // Stop releases the hold and settles nothing twice.
     let stop = serde_json::json!({
@@ -565,5 +679,9 @@ fn the_post_model_hook_meters_a_bound_codex_session_and_an_unbound_one_is_a_no_o
     // A tool harness cannot read is still refused rather than spent unmetered.
     let outcome = crate::hooks::main_outcome("prompt", "gemini", &prompt);
     assert_eq!(outcome.code, crate::hooks::BLOCK);
-    assert!(outcome.stderr.contains("Claude Code and Codex"), "{}", outcome.stderr);
+    assert!(
+        outcome.stderr.contains("Claude Code and Codex"),
+        "{}",
+        outcome.stderr
+    );
 }

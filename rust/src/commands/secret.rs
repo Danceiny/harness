@@ -21,18 +21,33 @@ fn cmd_run(args: &Args) -> Result<i32> {
     if names.is_empty() {
         bail!("name the credential: --use <name> (see `harness secret list`)");
     }
-    let wanted = names.iter().map(|name| secrets::named(name)).collect::<Result<Vec<_>>>()?;
+    let wanted = names
+        .iter()
+        .map(|name| secrets::named(name))
+        .collect::<Result<Vec<_>>>()?;
     for (at, one) in wanted.iter().enumerate() {
         if let Some(other) = wanted[..at].iter().find(|other| other.env == one.env) {
-            bail!("{} and {} both go into {}: run them apart, or have the human change one", other.name, one.name, one.env);
+            bail!(
+                "{} and {} both go into {}: run them apart, or have the human change one",
+                other.name,
+                one.name,
+                one.env
+            );
         }
     }
     let project = commands::project()?;
     let task = tasks::resolve(args.opt("task"))?;
     if !tasks::OPEN_STATES.contains(&task.state.as_str()) {
-        bail!("{} is closed: a credential is used for an open task", task.id);
+        bail!(
+            "{} is closed: a credential is used for an open task",
+            task.id
+        );
     }
-    let command = argv.iter().map(|word| shell::quote(word)).collect::<Vec<_>>().join(" ");
+    let command = argv
+        .iter()
+        .map(|word| shell::quote(word))
+        .collect::<Vec<_>>()
+        .join(" ");
     let session = commands::gates::session();
     let ask = Ask {
         project: &project,
@@ -54,7 +69,10 @@ fn cmd_run(args: &Args) -> Result<i32> {
             }
             Answer::Wait(request) => {
                 commands::gates::approval_help(&request);
-                say(&format!("  in full: {}", request["what"].as_str().unwrap_or_default()));
+                say(&format!(
+                    "  in full: {}",
+                    request["what"].as_str().unwrap_or_default()
+                ));
                 waits = true;
             }
         }
@@ -64,7 +82,10 @@ fn cmd_run(args: &Args) -> Result<i32> {
         return Ok(auth::EXIT_ASK);
     }
     // Read first: a value that is not there must not use up a yes.
-    let held = wanted.iter().map(secrets::fetch).collect::<Result<Vec<_>>>()?;
+    let held = wanted
+        .iter()
+        .map(secrets::fetch)
+        .collect::<Result<Vec<_>>>()?;
     for one in held.iter().filter(|one| one.too_short()) {
         eprintln!(
             "harness: {} is shorter than {} characters: it is NOT taken out of the output",
@@ -96,15 +117,26 @@ fn cmd_list(args: &Args) -> Result<i32> {
                        "production": one.production, "leases": held, "last_used": last(&one.name)})
             })
             .collect();
-        say(&util::json_text(&json!({"secrets": rows, "problems": problems}))?);
+        say(&util::json_text(
+            &json!({"secrets": rows, "problems": problems}),
+        )?);
         return Ok(EXIT_OK);
     }
     if all.is_empty() {
         say("No credential is registered. The human adds [secret.<name>] in `harness auth policy --edit`.");
     }
     for one in &all {
-        let marks = if one.production { " · production: asks every time" } else { "" };
-        say(&format!("{} -> {} · {}{marks}", one.name, one.env, one.from.kind()));
+        let marks = if one.production {
+            " · production: asks every time"
+        } else {
+            ""
+        };
+        say(&format!(
+            "{} -> {} · {}{marks}",
+            one.name,
+            one.env,
+            one.from.kind()
+        ));
         if !one.purpose.is_empty() {
             say(&format!("  {}", util::one_line(&one.purpose, 160)));
         }
@@ -130,7 +162,10 @@ fn cmd_check(args: &Args) -> Result<i32> {
     let secret = secrets::named(&args.first(""))?;
     human("reading a credential")?;
     let held = secrets::fetch(&secret)?;
-    say(&format!("{}: found; it goes into {}", secret.name, secret.env));
+    say(&format!(
+        "{}: found; it goes into {}",
+        secret.name, secret.env
+    ));
     if held.too_short() {
         say(&format!(
             "  shorter than {} characters: it is NOT taken out of a command's output",
@@ -144,7 +179,9 @@ fn cmd_revoke(args: &Args) -> Result<i32> {
     let name = args.first("");
     let gone = secrets::revoke(&name, commands::maybe_project().as_ref())?;
     if gone == 0 {
-        return Err(HarnessError::new(format!("nothing is allowed for {name} now (see `harness secret list`)")));
+        return Err(HarnessError::new(format!(
+            "nothing is allowed for {name} now (see `harness secret list`)"
+        )));
     }
     say(&format!("{name}: the next use asks again"));
     Ok(EXIT_OK)

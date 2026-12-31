@@ -57,7 +57,10 @@ struct Pending {
 }
 
 fn sha256(bytes: &[u8]) -> String {
-    sha2::Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+    sha2::Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn queue_file() -> PathBuf {
@@ -77,7 +80,8 @@ fn remember(pending: &Pending) -> Result<()> {
     rows.push(pending.clone());
     let mut text = String::new();
     for row in &rows {
-        let value = serde_json::to_value(row).map_err(|error| HarnessError::new(error.to_string()))?;
+        let value =
+            serde_json::to_value(row).map_err(|error| HarnessError::new(error.to_string()))?;
         text.push_str(&util::json_line(&value)?);
     }
     util::atomic_write(&queue_file(), &text, util::PRIVATE_MODE)
@@ -92,7 +96,8 @@ fn forget(id: &str, project: &str) -> Result<()> {
     }
     let mut text = String::new();
     for row in &rows {
-        let value = serde_json::to_value(row).map_err(|error| HarnessError::new(error.to_string()))?;
+        let value =
+            serde_json::to_value(row).map_err(|error| HarnessError::new(error.to_string()))?;
         text.push_str(&util::json_line(&value)?);
     }
     util::atomic_write(&queue_file(), &text, util::PRIVATE_MODE)
@@ -140,8 +145,8 @@ pub fn send(
         manifest.sent.insert(name.clone(), sent);
         payload.insert(name, redacted);
     }
-    let manifest_text = serde_json::to_string_pretty(&manifest)
-        .map_err(|error| error.to_string())?;
+    let manifest_text =
+        serde_json::to_string_pretty(&manifest).map_err(|error| error.to_string())?;
     if let Some(root) = local_root(target) {
         write_dir(&root, project, day, &id, &payload, &manifest_text)?;
         return Ok(manifest);
@@ -160,7 +165,11 @@ fn record_files(directory: &Path) -> std::io::Result<BTreeMap<String, Vec<u8>>> 
         if kind.is_dir() {
             for entry in fs::read_dir(path)? {
                 let entry = entry?;
-                walk(&entry.path(), format!("{name}/{}", entry.file_name().to_string_lossy()), out)?;
+                walk(
+                    &entry.path(),
+                    format!("{name}/{}", entry.file_name().to_string_lossy()),
+                    out,
+                )?;
             }
         } else if kind.is_file() {
             out.insert(name, fs::read(path)?);
@@ -241,7 +250,9 @@ fn deliver_command(
     let feeder = child.stdin.take().map(|mut stdin| {
         let payload = input.into_bytes();
         // `stdin` is dropped as this thread ends: the command reads until that EOF.
-        std::thread::spawn(move || crate::util::feed(&mut stdin, &payload).map_err(|error| error.to_string()))
+        std::thread::spawn(move || {
+            crate::util::feed(&mut stdin, &payload).map_err(|error| error.to_string())
+        })
     });
     let drain = child.stderr.take().map(|mut pipe| {
         std::thread::spawn(move || {
@@ -261,11 +272,16 @@ fn deliver_command(
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("mirror command timed out after {}s", timeout.as_secs()));
+                return Err(format!(
+                    "mirror command timed out after {}s",
+                    timeout.as_secs()
+                ));
             }
         }
     };
-    let stderr = drain.and_then(|handle| handle.join().ok()).unwrap_or_default();
+    let stderr = drain
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default();
     if !status.success() {
         return Err(format!(
             "mirror command exited {}: {}",
@@ -288,7 +304,9 @@ pub fn redact(name: &str, bytes: &[u8]) -> (Vec<u8>, bool) {
         if let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) {
             let (clean, changed) = redact_value(&value);
             if changed {
-                let mut out = serde_json::to_string_pretty(&clean).unwrap_or_default().into_bytes();
+                let mut out = serde_json::to_string_pretty(&clean)
+                    .unwrap_or_default()
+                    .into_bytes();
                 out.push(b'\n');
                 return (out, true);
             }
@@ -335,7 +353,8 @@ fn redact_value(value: &serde_json::Value) -> (serde_json::Value, bool) {
 /// Patterns common enough to be worth redacting before a record leaves the machine. The names are
 /// recorded in the mirror manifest; the values never are.
 fn patterns() -> &'static [(&'static str, &'static str)] {
-    static PATTERNS: std::sync::OnceLock<Vec<(&'static str, &'static str)>> = std::sync::OnceLock::new();
+    static PATTERNS: std::sync::OnceLock<Vec<(&'static str, &'static str)>> =
+        std::sync::OnceLock::new();
     PATTERNS.get_or_init(|| {
         vec![
             ("private-key", r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY[A-Z ]*-----"),
@@ -356,7 +375,9 @@ fn redact_text(text: &str) -> (String, bool) {
     let mut out = text.to_string();
     let mut changed = false;
     for (name, pattern) in patterns() {
-        let Ok(re) = regex::Regex::new(pattern) else { continue };
+        let Ok(re) = regex::Regex::new(pattern) else {
+            continue;
+        };
         let mut hit = false;
         out = re
             .replace_all(&out, |found: &regex::Captures| {
@@ -420,7 +441,9 @@ pub fn verify_directory(directory: &Path) -> Vec<String> {
         }
     }
     fn walk(path: &Path, name: String, out: &mut Vec<String>) {
-        let Ok(entries) = fs::read_dir(path) else { return };
+        let Ok(entries) = fs::read_dir(path) else {
+            return;
+        };
         for entry in entries.flatten() {
             let inner = format!("{name}/{}", entry.file_name().to_string_lossy());
             match entry.file_type() {
@@ -498,7 +521,9 @@ pub fn mirror_record(
 /// Called right after a record is sealed. Mirrors it when `[mirror]` has a target and `on_write` is
 /// on; does nothing otherwise. A failed send is queued; this never returns an error.
 pub fn after_record(project: &Project, directory: &Path) {
-    let Ok(config) = crate::config::load_engineer() else { return };
+    let Ok(config) = crate::config::load_engineer() else {
+        return;
+    };
     if config.mirror.target.trim().is_empty() || !config.mirror.on_write {
         return;
     }
@@ -514,7 +539,9 @@ pub fn flush(config: &MirrorConfig) -> Result<(usize, usize)> {
     let rows = queued();
     let mut sent = 0;
     for row in &rows {
-        let directory = paths::evidence_dir(&row.project).join(&row.day).join(&row.id);
+        let directory = paths::evidence_dir(&row.project)
+            .join(&row.day)
+            .join(&row.id);
         if !directory.is_dir() {
             let _ = forget(&row.id, &row.project);
             continue;
@@ -547,19 +574,25 @@ pub fn local_root(target: &str) -> Option<PathBuf> {
 /// All mirrored records under a local mirror root: (project, day, id, directory).
 pub fn mirrored(root: &Path) -> Vec<(String, String, String, PathBuf)> {
     let mut out = Vec::new();
-    let Ok(projects) = fs::read_dir(root) else { return out };
+    let Ok(projects) = fs::read_dir(root) else {
+        return out;
+    };
     for project in projects.flatten() {
         if !project.path().is_dir() {
             continue;
         }
         let pname = project.file_name().to_string_lossy().into_owned();
-        let Ok(days) = fs::read_dir(project.path()) else { continue };
+        let Ok(days) = fs::read_dir(project.path()) else {
+            continue;
+        };
         for day in days.flatten() {
             if !day.path().is_dir() {
                 continue;
             }
             let dname = day.file_name().to_string_lossy().into_owned();
-            let Ok(records) = fs::read_dir(day.path()) else { continue };
+            let Ok(records) = fs::read_dir(day.path()) else {
+                continue;
+            };
             for record in records.flatten() {
                 if !record.path().is_dir() {
                     continue;
@@ -604,12 +637,24 @@ mod tests {
     #[test]
     fn a_mirror_command_that_holds_stderr_open_is_cut_off_at_the_budget() {
         let started = std::time::Instant::now();
-        let why = deliver_command("exec sleep 600", &Manifest::default(), &BTreeMap::new(), "", Duration::from_secs(1))
-            .err()
-            .unwrap_or_else(|| "returned Ok".to_string());
+        let why = deliver_command(
+            "exec sleep 600",
+            &Manifest::default(),
+            &BTreeMap::new(),
+            "",
+            Duration::from_secs(1),
+        )
+        .err()
+        .unwrap_or_else(|| "returned Ok".to_string());
         let took = started.elapsed();
-        assert!(why.contains("timed out after 1s"), "a 1 s budget against a child that never exits: {why}");
-        assert!(took < util::HANGS, "a 1 s budget cost {took:?}: the read sat outside the window");
+        assert!(
+            why.contains("timed out after 1s"),
+            "a 1 s budget against a child that never exits: {why}"
+        );
+        assert!(
+            took < util::HANGS,
+            "a 1 s budget cost {took:?}: the read sat outside the window"
+        );
     }
 
     /// The write ahead of the deadline, the defect #450 names: a payload larger than a pipe buffer, and a
@@ -618,12 +663,24 @@ mod tests {
     fn a_mirror_command_that_never_reads_stdin_is_cut_off_at_the_budget() {
         let payload = BTreeMap::from([("big.log".to_string(), vec![b'x'; 2 * 1024 * 1024])]);
         let started = std::time::Instant::now();
-        let why = deliver_command("exec sleep 600", &Manifest::default(), &payload, "", Duration::from_secs(1))
-            .err()
-            .unwrap_or_else(|| "returned Ok".to_string());
+        let why = deliver_command(
+            "exec sleep 600",
+            &Manifest::default(),
+            &payload,
+            "",
+            Duration::from_secs(1),
+        )
+        .err()
+        .unwrap_or_else(|| "returned Ok".to_string());
         let took = started.elapsed();
-        assert!(why.contains("timed out after 1s"), "a 1 s budget against a child that never reads stdin: {why}");
-        assert!(took < util::HANGS, "a 1 s budget cost {took:?}: the write sat outside the window");
+        assert!(
+            why.contains("timed out after 1s"),
+            "a 1 s budget against a child that never reads stdin: {why}"
+        );
+        assert!(
+            took < util::HANGS,
+            "a 1 s budget cost {took:?}: the write sat outside the window"
+        );
     }
 
     /// The control for both of the above: the same hung child and the same budget, with nothing for the
@@ -643,7 +700,10 @@ mod tests {
         .err()
         .unwrap_or_else(|| "returned Ok".to_string());
         let took = started.elapsed();
-        assert!(why.contains("timed out after 1s"), "a 1 s budget against a cooperating hung child: {why}");
+        assert!(
+            why.contains("timed out after 1s"),
+            "a 1 s budget against a cooperating hung child: {why}"
+        );
         assert!(took < util::HANGS, "a 1 s budget cost {took:?}");
     }
 
@@ -657,7 +717,17 @@ mod tests {
     }
 
     fn run(project: &Project, line: &str) -> evidence::Evidence {
-        evidence::run_recorded(project, &CommandSpec::Shell(line.to_string()), "", "", None, &[], false, None).unwrap()
+        evidence::run_recorded(
+            project,
+            &CommandSpec::Shell(line.to_string()),
+            "",
+            "",
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap()
     }
 
     fn at(meta: &evidence::Evidence, name: &str) -> PathBuf {
@@ -667,7 +737,10 @@ mod tests {
     #[test]
     fn a_mirror_copy_is_redacted_and_verifies_against_its_manifest() {
         let (_home, project) = world("mirror-redact-");
-        let meta = run(&project, "echo 'token=sk-abcdefghijklmnop1234 phone=13800000000'");
+        let meta = run(
+            &project,
+            "echo 'token=sk-abcdefghijklmnop1234 phone=13800000000'",
+        );
         let target = TempDir::new("mirror-target-").unwrap();
         let target = format!("dir:{}", target.path().display());
         let directory = Path::new(meta.path.as_deref().unwrap()).to_path_buf();
@@ -687,8 +760,13 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}");
         // A changed mirrored file is named; the local record is untouched.
         fs::write(copy.join("output.log"), "rewritten\n").unwrap();
-        assert!(verify_directory(&copy).iter().any(|one| one.contains("output.log was changed")));
-        assert_eq!(fs::read_to_string(at(&meta, "output.log")).unwrap().trim(), "token=sk-abcdefghijklmnop1234 phone=13800000000");
+        assert!(verify_directory(&copy)
+            .iter()
+            .any(|one| one.contains("output.log was changed")));
+        assert_eq!(
+            fs::read_to_string(at(&meta, "output.log")).unwrap().trim(),
+            "token=sk-abcdefghijklmnop1234 phone=13800000000"
+        );
     }
 
     #[test]
@@ -697,7 +775,10 @@ mod tests {
         let meta = run(&project, "echo queued");
         let directory = Path::new(meta.path.as_deref().unwrap()).to_path_buf();
         let seal = crate::seal::standing(&meta).seal().unwrap();
-        let mut config = MirrorConfig { target: "false".to_string(), on_write: true };
+        let mut config = MirrorConfig {
+            target: "false".to_string(),
+            on_write: true,
+        };
         let (ok, _why) = mirror_record(&config, &project, &directory, &seal);
         assert!(!ok);
         assert_eq!(pending_count(), 1);
@@ -733,7 +814,10 @@ mod tests {
         let (clean, changed) = redact("output.log", b"all green, exit 0\n");
         assert!(!changed);
         assert_eq!(clean, b"all green, exit 0\n");
-        let (clean, changed) = redact("output.log", b"-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n");
+        let (clean, changed) = redact(
+            "output.log",
+            b"-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\n",
+        );
         assert!(changed);
         assert!(!String::from_utf8_lossy(&clean).contains("abc"));
     }

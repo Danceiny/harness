@@ -39,8 +39,16 @@ mod tests {
         assert!(requested("MEM0"));
         assert!(!requested("openviking"));
         let error = remember("x", "fact").unwrap_err();
-        assert!(error.message.contains("not implemented"), "{}", error.message);
+        assert!(
+            error.message.contains("not implemented"),
+            "{}",
+            error.message
+        );
         let error = search("x", 3).unwrap_err();
-        assert!(error.message.contains("not implemented"), "{}", error.message);
+        assert!(
+            error.message.contains("not implemented"),
+            "{}",
+            error.message
+        );
     }
 }

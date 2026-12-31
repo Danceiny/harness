@@ -55,8 +55,10 @@ impl Source {
         match kind.trim() {
             "keychain" => {
                 let (service, account) = rest.rsplit_once('/')?;
-                (!service.is_empty() && !account.is_empty())
-                    .then(|| Source::Keychain { service: service.to_string(), account: account.to_string() })
+                (!service.is_empty() && !account.is_empty()).then(|| Source::Keychain {
+                    service: service.to_string(),
+                    account: account.to_string(),
+                })
             }
             "env" => Some(Source::Env(rest.to_string())),
             "command" => Some(Source::Command(rest.to_string())),
@@ -87,7 +89,9 @@ impl Source {
                 quoted(service),
                 quoted(account)
             ),
-            Source::Env(name) => format!("export {name}=...   (then start the agent from that shell)"),
+            Source::Env(name) => {
+                format!("export {name}=...   (then start the agent from that shell)")
+            }
             Source::Command(line) => format!("{line}   (and sign in if it asks)"),
         }
     }
@@ -114,15 +118,30 @@ pub fn parse(policy: &Value) -> (Vec<Secret>, Vec<String>) {
     let table = match policy.get("secret") {
         None => return (found, problems),
         Some(Value::Object(table)) => table,
-        Some(_) => return (found, vec!["policy.toml: write each credential as [secret.<name>]".to_string()]),
+        Some(_) => {
+            return (
+                found,
+                vec!["policy.toml: write each credential as [secret.<name>]".to_string()],
+            )
+        }
     };
     for (name, raw) in table {
         let mut wrong = |why: &str| problems.push(format!("policy.toml: [secret.{name}] {why}"));
-        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+        {
             wrong("a name is letters, digits, `-`, `_` and `.`");
             continue;
         }
-        let text = |key: &str| raw.get(key).and_then(Value::as_str).unwrap_or("").trim().to_string();
+        let text = |key: &str| {
+            raw.get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string()
+        };
         let Some(from) = Source::parse(&text("from")) else {
             wrong("from is keychain:<service>/<account>, env:<NAME> or command:<command>");
             continue;
@@ -144,7 +163,13 @@ pub fn parse(policy: &Value) -> (Vec<Secret>, Vec<String>) {
                 true
             }
         };
-        found.push(Secret { name: name.clone(), from, env, purpose: text("purpose"), production });
+        found.push(Secret {
+            name: name.clone(),
+            from,
+            env,
+            purpose: text("purpose"),
+            production,
+        });
     }
     (found, problems)
 }
@@ -193,7 +218,10 @@ pub fn named(name: &str) -> Result<Secret> {
     if let Some(found) = all.iter().find(|secret| secret.name == name) {
         return Ok(found.clone());
     }
-    if let Some(problem) = problems.iter().find(|problem| problem.contains(&format!("[secret.{name}]"))) {
+    if let Some(problem) = problems
+        .iter()
+        .find(|problem| problem.contains(&format!("[secret.{name}]")))
+    {
         bail!("{problem}");
     }
     let known: Vec<&str> = all.iter().map(|secret| secret.name.as_str()).collect();
@@ -235,25 +263,49 @@ pub fn fetch(secret: &Secret) -> Result<Held> {
         Source::Env(name) => {
             let value = std::env::var_os(name).unwrap_or_default().into_vec();
             if value.is_empty() {
-                return Err(missing(secret, &format!("{name} is not set where the agent runs")));
+                return Err(missing(
+                    secret,
+                    &format!("{name} is not set where the agent runs"),
+                ));
             }
             return held(secret, value);
         }
-        Source::Keychain { service, account } if cfg!(target_os = "macos") => {
-            util::strings(&["security", "find-generic-password", "-s", service, "-a", account, "-w"])
-        }
-        Source::Keychain { service, account } => {
-            util::strings(&["secret-tool", "lookup", "service", service, "account", account])
-        }
+        Source::Keychain { service, account } if cfg!(target_os = "macos") => util::strings(&[
+            "security",
+            "find-generic-password",
+            "-s",
+            service,
+            "-a",
+            account,
+            "-w",
+        ]),
+        Source::Keychain { service, account } => util::strings(&[
+            "secret-tool",
+            "lookup",
+            "service",
+            service,
+            "account",
+            account,
+        ]),
         Source::Command(line) => util::strings(&["sh", "-c", line]),
     };
     // What the tool printed is never repeated, not even its errors: it may hold the value.
     let mut got = util::capture_raw(&argv, &here, READ_TIMEOUT, &[]);
     if got.code == 127 {
-        return Err(missing(secret, &format!("`{}` could not be started, or took too long", argv[0])));
+        return Err(missing(
+            secret,
+            &format!("`{}` could not be started, or took too long", argv[0]),
+        ));
     }
     if got.code != 0 {
-        return Err(missing(secret, &format!("its {} answered with exit code {}", secret.from.kind(), got.code)));
+        return Err(missing(
+            secret,
+            &format!(
+                "its {} answered with exit code {}",
+                secret.from.kind(),
+                got.code
+            ),
+        ));
     }
     while matches!(got.out.last(), Some(b'\n' | b'\r')) {
         got.out.pop();
@@ -266,9 +318,16 @@ pub fn fetch(secret: &Secret) -> Result<Held> {
 
 fn held(secret: &Secret, value: Vec<u8>) -> Result<Held> {
     if value.contains(&0) {
-        return Err(missing(secret, "it holds a NUL byte, which no environment variable can carry"));
+        return Err(missing(
+            secret,
+            "it holds a NUL byte, which no environment variable can carry",
+        ));
     }
-    Ok(Held { name: secret.name.clone(), env: secret.env.clone(), value })
+    Ok(Held {
+        name: secret.name.clone(),
+        env: secret.env.clone(),
+        value,
+    })
 }
 
 // --- taking it out of the output ---------------------------------------------------------------------------
@@ -325,12 +384,22 @@ fn spellings(value: &[u8]) -> Vec<Vec<u8>> {
 /// The parts of a value that give it away on their own: the lines of a key, the password in a connection string.
 fn parts(value: &[u8]) -> Vec<Vec<u8>> {
     let mut out = vec![value.to_vec()];
-    out.extend(value.split(|byte| *byte == b'\n').map(|line| line.trim_ascii().to_vec()));
-    if let Some((_, rest)) = std::str::from_utf8(value).ok().and_then(|text| text.split_once("://")) {
+    out.extend(
+        value
+            .split(|byte| *byte == b'\n')
+            .map(|line| line.trim_ascii().to_vec()),
+    );
+    if let Some((_, rest)) = std::str::from_utf8(value)
+        .ok()
+        .and_then(|text| text.split_once("://"))
+    {
         let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
         // A password may hold an unescaped `/` or `@`: the last `@` ends it.
         for area in [authority, rest] {
-            if let Some((_, password)) = area.rsplit_once('@').and_then(|(user, _)| user.split_once(':')) {
+            if let Some((_, password)) = area
+                .rsplit_once('@')
+                .and_then(|(user, _)| user.split_once(':'))
+            {
                 out.push(password.as_bytes().to_vec());
                 out.push(unpercent(password));
             }
@@ -345,8 +414,13 @@ fn unpercent(text: &str) -> Vec<u8> {
     let mut out = Vec::new();
     let mut at = 0;
     while at < bytes.len() {
-        let code = bytes.get(at + 1..at + 3).and_then(|two| std::str::from_utf8(two).ok());
-        match code.filter(|_| bytes[at] == b'%').and_then(|two| u8::from_str_radix(two, 16).ok()) {
+        let code = bytes
+            .get(at + 1..at + 3)
+            .and_then(|two| std::str::from_utf8(two).ok());
+        match code
+            .filter(|_| bytes[at] == b'%')
+            .and_then(|two| u8::from_str_radix(two, 16).ok())
+        {
             Some(byte) => {
                 out.push(byte);
                 at += 3;
@@ -376,7 +450,11 @@ impl Redactor {
         for (pattern, _) in &patterns {
             starts[pattern[0] as usize] = true;
         }
-        Redactor { patterns, starts, held: Vec::new() }
+        Redactor {
+            patterns,
+            starts,
+            held: Vec::new(),
+        }
     }
 
     /// For a harness that runs inside `harness secret run`: the variables it was told hold credentials.
@@ -387,7 +465,11 @@ impl Redactor {
             .filter_map(|pair| pair.split_once('='))
             .filter_map(|(env, name)| {
                 let value = std::env::var_os(env)?.into_vec();
-                Some(Held { name: name.to_string(), env: env.to_string(), value })
+                Some(Held {
+                    name: name.to_string(),
+                    env: env.to_string(),
+                    value,
+                })
             })
             .collect();
         Redactor::new(&held)
@@ -456,15 +538,17 @@ impl Terms {
         };
         let lasts = lasts.trim().to_lowercase();
         if !matches!(lasts.as_str(), "once" | "task" | "today") {
-            util::parse_when(&lasts, None)
-                .map_err(|_| HarnessError::new(format!("{lasts}: say once, task, today, 2h or 18:30")))?;
+            util::parse_when(&lasts, None).map_err(|_| {
+                HarnessError::new(format!("{lasts}: say once, task, today, 2h or 18:30"))
+            })?;
         }
         Ok(Terms { lasts, any })
     }
 
     fn baseline(config: &SecretsConfig) -> Result<Terms> {
-        Terms::read(&config.lasts, &config.commands)
-            .map_err(|error| HarnessError::new(format!("project.toml: [secrets] {}", error.message)))
+        Terms::read(&config.lasts, &config.commands).map_err(|error| {
+            HarnessError::new(format!("project.toml: [secrets] {}", error.message))
+        })
     }
 
     /// When it ends, counted from the yes. None: with the task.
@@ -496,7 +580,14 @@ impl Terms {
             "today" => "until the end of today, or until the task closes".to_string(),
             other => format!("for {other}, or until the task closes"),
         };
-        format!("{lasts}, for {}", if self.any { "any command of this task" } else { "this command only" })
+        format!(
+            "{lasts}, for {}",
+            if self.any {
+                "any command of this task"
+            } else {
+                "this command only"
+            }
+        )
     }
 }
 
@@ -531,7 +622,11 @@ impl Lease {
             Ok(end) => format!("until {}", util::local_stamp(end)),
             Err(_) => "until the task closes".to_string(),
         };
-        let what = if self.command.is_empty() { "any command" } else { "one command" };
+        let what = if self.command.is_empty() {
+            "any command"
+        } else {
+            "one command"
+        };
         format!("task {}: {what}, {until} ({})", self.task, self.by)
     }
 }
@@ -542,20 +637,28 @@ fn file() -> PathBuf {
 
 fn decode(value: &Value) -> Result<Vec<Lease>> {
     serde_json::from_value(value.get("leases").cloned().unwrap_or(json!([]))).map_err(|_| {
-        HarnessError::new(format!("{} does not hold credential leases: move it away, and the human is asked again", file().display()))
+        HarnessError::new(format!(
+            "{} does not hold credential leases: move it away, and the human is asked again",
+            file().display()
+        ))
     })
 }
 
 fn edit<T>(change: impl FnOnce(&mut Vec<Lease>) -> Result<T>) -> Result<T> {
     let mut out = None;
-    util::update_json(&file(), json!({"leases": []}), util::PRIVATE_MODE, |value| {
-        let mut leases = decode(value)?;
-        let now = util::now();
-        leases.retain(|lease| lease.live(now) && is_open(&lease.task));
-        out = Some(change(&mut leases)?);
-        *value = json!({"leases": leases});
-        Ok(())
-    })?;
+    util::update_json(
+        &file(),
+        json!({"leases": []}),
+        util::PRIVATE_MODE,
+        |value| {
+            let mut leases = decode(value)?;
+            let now = util::now();
+            leases.retain(|lease| lease.live(now) && is_open(&lease.task));
+            out = Some(change(&mut leases)?);
+            *value = json!({"leases": leases});
+            Ok(())
+        },
+    )?;
     out.ok_or_else(|| HarnessError::new("the credential leases were not written"))
 }
 
@@ -567,7 +670,10 @@ fn is_open(task: &str) -> bool {
 pub fn leases() -> Result<Vec<Lease>> {
     let now = util::now();
     let all = decode(&util::read_json(&file())?.unwrap_or(json!({})))?;
-    Ok(all.into_iter().filter(|lease| lease.live(now) && is_open(&lease.task)).collect())
+    Ok(all
+        .into_iter()
+        .filter(|lease| lease.live(now) && is_open(&lease.task))
+        .collect())
 }
 
 /// Ask again from now on. Giving authority back needs nobody's yes.
@@ -586,7 +692,11 @@ pub fn revoke(name: &str, project: Option<&Project>) -> Result<usize> {
             closed += 1;
         }
     }
-    journal::log("secret.revoke", project, vec![("secret", name.into()), ("leases", gone.into())]);
+    journal::log(
+        "secret.revoke",
+        project,
+        vec![("secret", name.into()), ("leases", gone.into())],
+    );
     Ok(gone + closed)
 }
 
@@ -619,7 +729,9 @@ pub enum Answer {
 
 /// The message a lease rests on, by its number.
 fn message(by: &str) -> i64 {
-    by.rsplit_once(" M-").and_then(|(_, number)| number.parse().ok()).unwrap_or(0)
+    by.rsplit_once(" M-")
+        .and_then(|(_, number)| number.parse().ok())
+        .unwrap_or(0)
 }
 
 /// Whether this command may have `secret` now; files the question when nobody answered it yet.
@@ -637,16 +749,31 @@ pub fn authorize(secret: &Secret, ask: &Ask) -> Result<Answer> {
             .ok_or_else(|| HarnessError::new(format!("{}: name the message as M-n", ask.said)))?;
         let message = inbox::get(ask.project, ask.said)?;
         if !auth::chat_decisions(&message.text).0.is_empty() {
-            bail!("{} answers a request: it does not say how long or how wide a yes holds", ask.said);
+            bail!(
+                "{} answers a request: it does not say how long or how wide a yes holds",
+                ask.said
+            );
         }
         Some((quoted, util::parse_iso(&message.at)?))
     };
     let baseline = Terms::baseline(&ask.project.config()?.secrets)?;
     let terms = if secret.production {
-        Terms { lasts: "once".to_string(), any: false }
+        Terms {
+            lasts: "once".to_string(),
+            any: false,
+        }
     } else {
-        let or = |given: &'_ str, base: &str| if given.is_empty() { base.to_string() } else { given.to_string() };
-        Terms::read(&or(ask.lasts, &baseline.lasts), &or(ask.commands, if baseline.any { "any" } else { "one" }))?
+        let or = |given: &'_ str, base: &str| {
+            if given.is_empty() {
+                base.to_string()
+            } else {
+                given.to_string()
+            }
+        };
+        Terms::read(
+            &or(ask.lasts, &baseline.lasts),
+            &or(ask.commands, if baseline.any { "any" } else { "one" }),
+        )?
     };
     if said.is_none() && terms.wider_than(&baseline, now)? {
         bail!(
@@ -678,12 +805,20 @@ pub fn authorize(secret: &Secret, ask: &Ask) -> Result<Answer> {
             _ if !asked => {}
             Some((_, at)) => {
                 if message(&lease.by) > message(&format!(" {}", ask.said)) {
-                    bail!("the human said something about {} after {}: the latest word holds ({})", secret.name, ask.said, lease.by);
+                    bail!(
+                        "the human said something about {} after {}: the latest word holds ({})",
+                        secret.name,
+                        ask.said,
+                        lease.by
+                    );
                 }
                 // Counted from their message, so that naming it again does not make it longer.
                 let changed = lease_for(secret, ask, &terms, &place, &risk, *at, &lease.by)?;
                 if !changed.live(now) {
-                    bail!("the time the human gave in {} is over: ask again without --from", ask.said);
+                    bail!(
+                        "the time the human gave in {} is over: ask again without --from",
+                        ask.said
+                    );
                 }
                 *lease = changed;
             }
@@ -704,12 +839,24 @@ pub fn authorize(secret: &Secret, ask: &Ask) -> Result<Answer> {
     if let Some(lease) = found {
         return Ok(Answer::Go(lease));
     }
-    let scenario = if secret.production { "exposure" } else { "owner-decision" };
+    let scenario = if secret.production {
+        "exposure"
+    } else {
+        "owner-decision"
+    };
     if auth::load_policy(Some(ask.project), false).mode(scenario) == auth::DENY {
-        return Err(HarnessError::refused(format!("the human's policy forbids `{scenario}`: {} is not used", secret.name)));
+        return Err(HarnessError::refused(format!(
+            "the human's policy forbids `{scenario}`: {} is not used",
+            secret.name
+        )));
     }
     // The terms first: a notification or a list may cut the rest.
-    let mut what = format!("Use the credential {} {}: `{}`", secret.name, terms.describe(), util::one_line(ask.command, 200));
+    let mut what = format!(
+        "Use the credential {} {}: `{}`",
+        secret.name,
+        terms.describe(),
+        util::one_line(ask.command, 200)
+    );
     if !secret.purpose.is_empty() {
         what += &format!(" ({})", util::one_line(&secret.purpose, 120));
     }
@@ -718,7 +865,18 @@ pub fn authorize(secret: &Secret, ask: &Ask) -> Result<Answer> {
     }
     // A yes answers exactly the terms that were shown.
     let any = if terms.any { "any" } else { &command };
-    let mark = util::digest(&[&secret.name, &terms.lasts, any, &ask.task.id, ask.said, &risk].join("\0"), 16);
+    let mark = util::digest(
+        &[
+            &secret.name,
+            &terms.lasts,
+            any,
+            &ask.task.id,
+            ask.said,
+            &risk,
+        ]
+        .join("\0"),
+        16,
+    );
     let (request, status) = auth::file_request(
         Some(ask.project),
         scenario,
@@ -757,7 +915,10 @@ pub fn spend(used: &[Lease]) -> Result<()> {
     edit(|leases| {
         for lease in used.iter().filter(|lease| lease.once) {
             let Some(at) = leases.iter().position(|one| one == lease) else {
-                bail!("the yes for {} was good for one time and is used: run it again to ask", lease.secret);
+                bail!(
+                    "the yes for {} was good for one time and is used: run it again to ask",
+                    lease.secret
+                );
             };
             leases.remove(at);
         }
@@ -765,10 +926,22 @@ pub fn spend(used: &[Lease]) -> Result<()> {
     })
 }
 
-fn lease_for(secret: &Secret, ask: &Ask, terms: &Terms, place: &str, risk: &str, from: util::Moment, by: &str) -> Result<Lease> {
+fn lease_for(
+    secret: &Secret,
+    ask: &Ask,
+    terms: &Terms,
+    place: &str,
+    risk: &str,
+    from: util::Moment,
+    by: &str,
+) -> Result<Lease> {
     let mut until = terms.until(from)?;
     // A deadline that comes first ends it; one that has passed says nothing about this yes.
-    let deadline = ask.task.deadline.as_deref().and_then(|deadline| util::parse_iso(deadline).ok());
+    let deadline = ask
+        .task
+        .deadline
+        .as_deref()
+        .and_then(|deadline| util::parse_iso(deadline).ok());
     if let Some(deadline) = deadline.filter(|deadline| *deadline > util::now()) {
         until = Some(until.map_or(deadline, |until| until.min(deadline)));
     }
@@ -777,10 +950,18 @@ fn lease_for(secret: &Secret, ask: &Ask, terms: &Terms, place: &str, risk: &str,
         secret: secret.name.clone(),
         place: place.to_string(),
         task: ask.task.id.clone(),
-        command: if terms.any { String::new() } else { auth::fingerprint(ask.command) },
+        command: if terms.any {
+            String::new()
+        } else {
+            auth::fingerprint(ask.command)
+        },
         until: until.map(util::iso).unwrap_or_default(),
         once: terms.lasts == "once",
-        by: if ask.said.is_empty() { request.to_string() } else { format!("{request} {}", ask.said) },
+        by: if ask.said.is_empty() {
+            request.to_string()
+        } else {
+            format!("{request} {}", ask.said)
+        },
         risk: risk.to_string(),
         at: util::iso(util::now()),
     })
@@ -805,16 +986,27 @@ fn relay(mut from: impl Read, mut to: impl Write, mut redactor: Redactor) {
 
 /// Run `argv` with the credentials in its environment and out of its output. The exit code is the command's.
 pub fn run(argv: &[String], held: &[Held]) -> Result<i32> {
-    let mut names: Vec<String> = std::env::var(NAMES_ENV).ok().filter(|names| !names.is_empty()).into_iter().collect();
+    let mut names: Vec<String> = std::env::var(NAMES_ENV)
+        .ok()
+        .filter(|names| !names.is_empty())
+        .into_iter()
+        .collect();
     names.extend(held.iter().map(|one| format!("{}={}", one.env, one.name)));
     let mut command = Command::new(&argv[0]);
-    command.args(&argv[1..]).env(NAMES_ENV, names.join(",")).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .args(&argv[1..])
+        .env(NAMES_ENV, names.join(","))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     for one in held {
         command.env(&one.env, OsStr::from_bytes(&one.value));
     }
-    let mut child = command
-        .spawn()
-        .map_err(|error| HarnessError::new(format!("cannot start {}: {error}", util::one_line(&argv[0], 80))))?;
+    let mut child = command.spawn().map_err(|error| {
+        HarnessError::new(format!(
+            "cannot start {}: {error}",
+            util::one_line(&argv[0], 80)
+        ))
+    })?;
     drop(command);
     let (out, err) = (child.stdout.take(), child.stderr.take());
     let (for_out, for_err) = (Redactor::new(held), Redactor::new(held));
@@ -869,7 +1061,11 @@ mod tests {
     const VALUE: &str = "s3cr3t/Va+lue==9";
 
     fn hold(value: &str) -> Vec<Held> {
-        vec![Held { name: "db".to_string(), env: "DB".to_string(), value: value.as_bytes().to_vec() }]
+        vec![Held {
+            name: "db".to_string(),
+            env: "DB".to_string(),
+            value: value.as_bytes().to_vec(),
+        }]
     }
 
     fn clean(value: &str, output: &str) -> String {
@@ -887,14 +1083,24 @@ mod tests {
             "s3cr3t%2FVa%2Blue%3D%3D9".to_string(),
             "s3cr3t%2fVa%2blue%3d%3d9".to_string(),
         ] {
-            assert_eq!(clean(VALUE, &format!("a {text} b")), "a [secret:db] b", "{text}");
+            assert_eq!(
+                clean(VALUE, &format!("a {text} b")),
+                "a [secret:db] b",
+                "{text}"
+            );
         }
-        assert_eq!(clean(quoted, r#"{"k":"with \"quotes\" in it"}"#), r#"{"k":"[secret:db]"}"#);
+        assert_eq!(
+            clean(quoted, r#"{"k":"with \"quotes\" in it"}"#),
+            r#"{"k":"[secret:db]"}"#
+        );
         for before in ["", "u", "us", "user:"] {
             let encoded = base64_encode(format!("{before}{VALUE}").as_bytes());
             for encoded in [encoded.replace('+', "-").replace('/', "_"), encoded] {
                 let out = clean(VALUE, &encoded);
-                assert!(out.contains("[secret:db]") && out.len() < 30, "{before}: {out}");
+                assert!(
+                    out.contains("[secret:db]") && out.len() < 30,
+                    "{before}: {out}"
+                );
             }
         }
     }
@@ -909,15 +1115,24 @@ mod tests {
                 out.extend(redactor.push(piece));
             }
             out.extend(redactor.finish());
-            assert_eq!(String::from_utf8(out).unwrap(), "s3cr3 start [secret:db][secret:db] s3cr3t/Va end s3c");
+            assert_eq!(
+                String::from_utf8(out).unwrap(),
+                "s3cr3 start [secret:db][secret:db] s3cr3t/Va end s3c"
+            );
         }
     }
 
     #[test]
     fn a_password_in_a_connection_string_and_a_line_of_a_key_are_found_alone() {
         let url = "postgres://app:hunter%2Fhunter2@db.example/shop";
-        assert_eq!(clean(url, "password hunter/hunter2 rejected"), "password [secret:db] rejected");
-        assert_eq!(clean(url, "connecting to db.example/shop"), "connecting to db.example/shop");
+        assert_eq!(
+            clean(url, "password hunter/hunter2 rejected"),
+            "password [secret:db] rejected"
+        );
+        assert_eq!(
+            clean(url, "connecting to db.example/shop"),
+            "connecting to db.example/shop"
+        );
         let key = "-----BEGIN KEY-----\nMIIabcdefgh\nab\n-----END KEY-----";
         assert_eq!(clean(key, "line 2: MIIabcdefgh"), "line 2: [secret:db]");
     }
@@ -939,10 +1154,25 @@ mod tests {
             "odd": {"from": "env:X", "env": "A-B"},
         }});
         let (found, problems) = parse(&policy);
-        let db = found.iter().find(|secret| secret.name == "staging-db").unwrap();
+        let db = found
+            .iter()
+            .find(|secret| secret.name == "staging-db")
+            .unwrap();
         assert_eq!(db.env, "STAGING_DB");
-        assert_eq!(db.from, Source::Keychain { service: "team/app".to_string(), account: "staging".to_string() });
-        assert!(found.iter().find(|secret| secret.name == "vault").unwrap().production);
+        assert_eq!(
+            db.from,
+            Source::Keychain {
+                service: "team/app".to_string(),
+                account: "staging".to_string()
+            }
+        );
+        assert!(
+            found
+                .iter()
+                .find(|secret| secret.name == "vault")
+                .unwrap()
+                .production
+        );
         assert_eq!(found.len(), 2);
         assert_eq!(problems.len(), 3, "{problems:?}");
     }
@@ -950,7 +1180,8 @@ mod tests {
     #[test]
     fn wider_is_longer_or_more_commands() {
         let now = util::parse_iso("2026-01-05T10:00:00Z").unwrap();
-        let terms = |lasts: &str, any: bool| Terms::read(lasts, if any { "any" } else { "one" }).unwrap();
+        let terms =
+            |lasts: &str, any: bool| Terms::read(lasts, if any { "any" } else { "one" }).unwrap();
         for (mine, base, wider) in [
             (terms("task", false), terms("task", false), false),
             (terms("today", false), terms("task", false), false),
@@ -960,7 +1191,11 @@ mod tests {
             (terms("3h", false), terms("2h", false), true),
             (terms("1m", false), terms("once", false), true),
         ] {
-            assert_eq!(mine.wider_than(&base, now).unwrap(), wider, "{mine:?} against {base:?}");
+            assert_eq!(
+                mine.wider_than(&base, now).unwrap(),
+                wider,
+                "{mine:?} against {base:?}"
+            );
         }
         assert!(Terms::read("whenever", "one").is_err());
     }

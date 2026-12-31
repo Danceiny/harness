@@ -270,15 +270,23 @@ fn injected_tags(text: &str) -> Vec<InjectedTag> {
     let pattern = TAG.get_or_init(|| {
         let names = INJECTED_BLOCKS.join("|").replace('-', "[-_]");
         // No `<` in the attributes: an unfinished tag would take a closing tag for its own.
-        Regex::new(&format!(r"(?i)<(?:/({names})|({names})(?:\s[^<>]*)?)>")).expect("injected tag pattern")
+        Regex::new(&format!(r"(?i)<(?:/({names})|({names})(?:\s[^<>]*)?)>"))
+            .expect("injected tag pattern")
     });
     pattern
         .captures_iter(text)
         .filter_map(|found| {
             let (whole, opening) = (found.get(0)?, found.get(2));
             let name = opening.or(found.get(1))?.as_str().replace('_', "-");
-            let kind = INJECTED_BLOCKS.iter().position(|tag| tag.eq_ignore_ascii_case(&name))?;
-            Some(InjectedTag { kind, opens: opening.is_some(), start: whole.start(), end: whole.end() })
+            let kind = INJECTED_BLOCKS
+                .iter()
+                .position(|tag| tag.eq_ignore_ascii_case(&name))?;
+            Some(InjectedTag {
+                kind,
+                opens: opening.is_some(),
+                start: whole.start(),
+                end: whole.end(),
+            })
         })
         .collect()
 }
@@ -389,7 +397,16 @@ pub fn triage_scoped(
 /// cannot be a rule; what their chat client wrote around that line is not theirs, and does not
 /// hold the answer back (#404).
 pub fn triage_answer(project: &Project, ident: &str) -> Result<Message> {
-    triage_inner(project, ident, "decision", "", "authorization answer", "", &[], true)
+    triage_inner(
+        project,
+        ident,
+        "decision",
+        "",
+        "authorization answer",
+        "",
+        &[],
+        true,
+    )
 }
 
 fn triage_inner(
@@ -420,15 +437,23 @@ fn triage_inner(
         };
         let prior = &messages[found];
         if crate::correction::confirmed(prior, &prior.task)
-            && (kind != prior.kind || scope != prior.scope || task != prior.task || note != prior.note)
+            && (kind != prior.kind
+                || scope != prior.scope
+                || task != prior.task
+                || note != prior.note)
         {
             bail!("{ident} is confirmed task feedback. Preserve its record and triage a new human withdrawal (withdraw {ident}) as a decision.");
         }
         if prior.source == "manual" && matches!(kind, "stop" | "decision") {
             bail!("a manual summary cannot stand for a human decision or stop");
         }
-        if prior.rule_candidate && !answer && scope != "project" && kind != "stop"
-            && (note.trim().is_empty() || (matches!(kind, "task" | "change" | "feedback" | "decision") && scope.is_empty()))
+        if prior.rule_candidate
+            && !answer
+            && scope != "project"
+            && kind != "stop"
+            && (note.trim().is_empty()
+                || (matches!(kind, "task" | "change" | "feedback" | "decision")
+                    && scope.is_empty()))
         {
             bail!("{ident}: {}", crate::rule_intake::ADVICE);
         }
@@ -483,7 +508,11 @@ fn triage_inner(
     message.rules = rules.to_vec();
     // A personal correction: the note is its point where one was written, the message itself where not.
     if kind == "feedback" && scope == "personal" && !message.rule_candidate {
-        let said = if note.trim().is_empty() { message.text.clone() } else { note.to_string() };
+        let said = if note.trim().is_empty() {
+            message.text.clone()
+        } else {
+            note.to_string()
+        };
         crate::candidates::propose("memory", &said, &said, &project.id(), ident)?;
     }
     Ok(message)
@@ -491,16 +520,28 @@ fn triage_inner(
 
 /// One pass for the desktop. Keep prompt text on the engineer's machine.
 pub(crate) fn recent_questions() -> impl Iterator<Item = Message> {
-    replay(&inbox_path()).into_iter().rev().take(256).filter(|m|
-        !m.task.is_empty() && matches!(m.source.as_str(), "prompt" | "manual")
-        && m.text.len() <= 600 && m.text.contains(['?', '？']))
+    replay(&inbox_path())
+        .into_iter()
+        .rev()
+        .take(256)
+        .filter(|m| {
+            !m.task.is_empty()
+                && matches!(m.source.as_str(), "prompt" | "manual")
+                && m.text.len() <= 600
+                && m.text.contains(['?', '？'])
+        })
 }
 
 /// When the human last said something that asks for work on each task, by task id.
 pub fn last_heard() -> std::collections::HashMap<String, String> {
     let mut heard = std::collections::HashMap::new();
     for message in replay(&inbox_path()) {
-        if !message.task.is_empty() && matches!(message.kind.as_str(), "task" | "change" | "decision" | "feedback") {
+        if !message.task.is_empty()
+            && matches!(
+                message.kind.as_str(),
+                "task" | "change" | "decision" | "feedback"
+            )
+        {
             heard.insert(message.task, message.at); // in arrival order: the last one stays
         }
     }
@@ -528,7 +569,8 @@ pub fn for_task_in(home: &Path, task_id: &str) -> Vec<Message> {
 /// A message the human meant to hold for the whole task: a decision or feedback triaged with
 /// `--scope task` or `--scope project`. It holds until it is triaged again otherwise.
 pub fn lasting(message: &Message) -> bool {
-    matches!(message.kind.as_str(), "decision" | "feedback") && matches!(message.scope.as_str(), "task" | "project")
+    matches!(message.kind.as_str(), "decision" | "feedback")
+        && matches!(message.scope.as_str(), "task" | "project")
 }
 
 /// What the human said about one task, for taking it up again: what holds for the whole task first,
@@ -538,14 +580,31 @@ pub fn recall<'a>(messages: &'a [Message], task: &str, rest: usize) -> (Vec<&'a 
     if task.is_empty() {
         return (Vec::new(), 0);
     }
-    let of_task: Vec<&Message> = messages.iter().filter(|message| {
-        message.task == task && message.scope != "personal"
-            && !(crate::correction::confirmed(message, task)
-                && crate::correction::withdrawn(messages, task, &message.id))
-    }).collect();
-    let mut out: Vec<&Message> = of_task.iter().copied().filter(|message| lasting(message)).collect();
-    out.extend(of_task.iter().copied().filter(|message| message.kind == "decision" && !lasting(message)));
-    let others: Vec<&Message> = of_task.iter().copied().filter(|message| message.kind != "decision" && !lasting(message)).collect();
+    let of_task: Vec<&Message> = messages
+        .iter()
+        .filter(|message| {
+            message.task == task
+                && message.scope != "personal"
+                && !(crate::correction::confirmed(message, task)
+                    && crate::correction::withdrawn(messages, task, &message.id))
+        })
+        .collect();
+    let mut out: Vec<&Message> = of_task
+        .iter()
+        .copied()
+        .filter(|message| lasting(message))
+        .collect();
+    out.extend(
+        of_task
+            .iter()
+            .copied()
+            .filter(|message| message.kind == "decision" && !lasting(message)),
+    );
+    let others: Vec<&Message> = of_task
+        .iter()
+        .copied()
+        .filter(|message| message.kind != "decision" && !lasting(message))
+        .collect();
     let skipped = others.len().saturating_sub(rest);
     out.extend(others.into_iter().skip(skipped));
     (out, skipped)
@@ -558,14 +617,33 @@ pub fn recall_lines(messages: &[Message], task: &str, rest: usize) -> Vec<String
     if said.is_empty() {
         return Vec::new();
     }
-    let mut lines = vec![format!("What the human said about {task} ({}), what holds for the whole task first:", said.len() + skipped)];
+    let mut lines = vec![format!(
+        "What the human said about {task} ({}), what holds for the whole task first:",
+        said.len() + skipped
+    )];
     for message in said {
-        let kind = if lasting(message) { format!("{}, holds", message.kind) } else { message.kind.clone() };
-        let words = if message.note.trim().is_empty() { &message.text } else { &message.note };
-        lines.push(format!("  {} {} ({}): {}", message.id, kind, message.at.get(..10).unwrap_or(&message.at), util::one_line(words, 160)));
+        let kind = if lasting(message) {
+            format!("{}, holds", message.kind)
+        } else {
+            message.kind.clone()
+        };
+        let words = if message.note.trim().is_empty() {
+            &message.text
+        } else {
+            &message.note
+        };
+        lines.push(format!(
+            "  {} {} ({}): {}",
+            message.id,
+            kind,
+            message.at.get(..10).unwrap_or(&message.at),
+            util::one_line(words, 160)
+        ));
     }
     if skipped > 0 {
-        lines.push(format!("  … {skipped} older message(s): `harness inbox list --all`"));
+        lines.push(format!(
+            "  … {skipped} older message(s): `harness inbox list --all`"
+        ));
     }
     lines
 }
@@ -608,7 +686,10 @@ pub fn among(ids: &std::collections::BTreeSet<&str>) -> Vec<Message> {
     if ids.is_empty() {
         return Vec::new();
     }
-    replay(&inbox_path()).into_iter().filter(|message| ids.contains(message.id.as_str())).collect()
+    replay(&inbox_path())
+        .into_iter()
+        .filter(|message| ids.contains(message.id.as_str()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -888,16 +969,18 @@ mod tests {
         add(&project, "Please add retries", "S1", "prompt").unwrap();
         let error = triage(&project, "M-1", "task", "", "new work").unwrap_err();
         assert!(
-            error.message.contains("cannot be triaged as task without its task"),
+            error
+                .message
+                .contains("cannot be triaged as task without its task"),
             "{}",
             error.message
         );
-        assert!(error.message.contains("harness task new"), "{}", error.message);
         assert!(
-            error.message.contains("--from M-1"),
+            error.message.contains("harness task new"),
             "{}",
             error.message
         );
+        assert!(error.message.contains("--from M-1"), "{}", error.message);
         let message = get(&project, "M-1").unwrap();
         assert_eq!(message.kind, "", "nothing was recorded");
         assert_eq!(ids_of(&untriaged(&project, None)), ["M-1"]);
@@ -1075,7 +1158,8 @@ mod tests {
         let project = world.project();
         let subagent = "<system-reminder>\nAnother Claude session sent a message while you were working:\n<agent-message from=\"x\">report</agent-message>\n</system-reminder>";
         assert!(add(&project, subagent, "S1", "prompt").unwrap().is_none());
-        let multiple = "<system-reminder>one</system-reminder>\n\n<system_reminder>two</system_reminder>";
+        let multiple =
+            "<system-reminder>one</system-reminder>\n\n<system_reminder>two</system_reminder>";
         assert!(add(&project, multiple, "S1", "prompt").unwrap().is_none());
         assert!(ids(&project).is_empty());
     }
@@ -1113,7 +1197,9 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         let alone = "<task-notification>\n<status>completed</status>\n</task-notification>";
         assert!(add(&project, alone, "S1", "prompt").unwrap().is_none());
         let underscored = "<task_notification>\n<status>failed</status>\n</task_notification>";
-        assert!(add(&project, underscored, "S1", "prompt").unwrap().is_none());
+        assert!(add(&project, underscored, "S1", "prompt")
+            .unwrap()
+            .is_none());
 
         assert!(ids(&project).is_empty());
     }
@@ -1149,7 +1235,8 @@ build finished — what next?";
     fn a_notification_nested_in_a_reminder_stays_stripped() {
         let world = world("2026-01-01T09:00:00Z");
         let project = world.project();
-        let nested = "<system-reminder>\npreamble\n<task-notification>\n<status>completed</status>\n\
+        let nested =
+            "<system-reminder>\npreamble\n<task-notification>\n<status>completed</status>\n\
 </task-notification>\n</system-reminder>";
         assert!(add(&project, nested, "S1", "prompt").unwrap().is_none());
         assert!(ids(&project).is_empty());
@@ -1213,7 +1300,10 @@ build finished — what next?";
     #[test]
     fn quoted_text_cannot_hide_what_the_human_typed() {
         let words = "please fix the login";
-        for (real, other) in [("system-reminder", "task-notification"), ("task-notification", "system-reminder")] {
+        for (real, other) in [
+            ("system-reminder", "task-notification"),
+            ("task-notification", "system-reminder"),
+        ] {
             let block = |tag: &str, inside: &str| format!("<{tag}>\n{inside}\n</{tag}>");
             let quoted = [
                 format!("</{real}>\n<{other}>"),
@@ -1238,7 +1328,11 @@ build finished — what next?";
                     assert!(kept.contains(words), "{raw:?} -> {kept:?}");
                 }
             }
-            let plain = format!("{}\n{words}\n{}", block(real, &quoted[0]), block(other, "x"));
+            let plain = format!(
+                "{}\n{words}\n{}",
+                block(real, &quoted[0]),
+                block(other, "x")
+            );
             assert_eq!(strip_system_reminders(&plain), words);
         }
     }
@@ -1247,7 +1341,11 @@ build finished — what next?";
     #[test]
     fn a_notice_that_quotes_a_tag_is_still_not_the_humans() {
         let preamble = "<system-reminder>\nnot user input\n</system-reminder>";
-        for quote in ["</system-reminder>", "<system-reminder>", "a <system-reminder>b</system-reminder> c"] {
+        for quote in [
+            "</system-reminder>",
+            "<system-reminder>",
+            "a <system-reminder>b</system-reminder> c",
+        ] {
             let alone = format!("<task-notification>\n{quote}\n</task-notification>");
             assert_eq!(strip_system_reminders(&alone), "", "{alone:?}");
             let beside = format!("{preamble}\n{alone}");
@@ -1261,7 +1359,11 @@ build finished — what next?";
     #[test]
     fn a_message_full_of_tags_is_stripped_quickly() {
         let started = std::time::Instant::now();
-        for text in ["<system-reminder>", "<system-reminder><task-notification></system-reminder>", "<system-reminder "] {
+        for text in [
+            "<system-reminder>",
+            "<system-reminder><task-notification></system-reminder>",
+            "<system-reminder ",
+        ] {
             strip_system_reminders(&text.repeat(50_000));
         }
         assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
@@ -1278,12 +1380,30 @@ build finished — what next?";
             task: task.into(),
             ..Message::default()
         };
-        let mut messages = vec![said("M-1", "decision", "task", "T", "never call the supplier twice")];
+        let mut messages = vec![said(
+            "M-1",
+            "decision",
+            "task",
+            "T",
+            "never call the supplier twice",
+        )];
         for n in 2..=51 {
-            messages.push(said(&format!("M-{n}"), "change", "", "T", &format!("change {n}")));
+            messages.push(said(
+                &format!("M-{n}"),
+                "change",
+                "",
+                "T",
+                &format!("change {n}"),
+            ));
         }
         messages.push(said("M-52", "decision", "", "T", "ship behind a flag"));
-        messages.push(said("M-53", "feedback", "personal", "T", "I like short answers"));
+        messages.push(said(
+            "M-53",
+            "feedback",
+            "personal",
+            "T",
+            "I like short answers",
+        ));
         messages.push(said("M-54", "decision", "task", "U", "another task"));
         let (shown, skipped) = recall(&messages, "T", 3);
         let ids: Vec<&str> = shown.iter().map(|message| message.id.as_str()).collect();
@@ -1291,8 +1411,14 @@ build finished — what next?";
         assert_eq!(skipped, 47);
         let lines = recall_lines(&messages, "T", 3);
         assert!(lines[0].contains("(52)"), "{lines:?}");
-        assert_eq!(lines[1], "  M-1 decision, holds (2026-12-01): never call the supplier twice");
-        assert!(lines.last().unwrap().contains("47 older message(s)"), "{lines:?}");
+        assert_eq!(
+            lines[1],
+            "  M-1 decision, holds (2026-12-01): never call the supplier twice"
+        );
+        assert!(
+            lines.last().unwrap().contains("47 older message(s)"),
+            "{lines:?}"
+        );
         assert!(recall_lines(&messages, "", 3).is_empty());
         assert!(recall_lines(&messages, "V", 3).is_empty());
     }

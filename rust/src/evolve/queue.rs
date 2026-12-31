@@ -275,7 +275,9 @@ pub fn save_settings(
 ) -> Result<Settings> {
     if let Some(percent) = explore_percent {
         if percent > 100 {
-            return Err(HarnessError::new("--explore is a percentage of slots: 0 to 100"));
+            return Err(HarnessError::new(
+                "--explore is a percentage of slots: 0 to 100",
+            ));
         }
     }
     if let Some(count) = slots {
@@ -285,10 +287,15 @@ pub fn save_settings(
     }
     let record = util::object(vec![
         ("ev", Value::String("settings".to_string())),
-        ("slots", slots.map(|n| Value::from(n as i64)).unwrap_or(Value::Null)),
+        (
+            "slots",
+            slots.map(|n| Value::from(n as i64)).unwrap_or(Value::Null),
+        ),
         (
             "explore_percent",
-            explore_percent.map(|n| Value::from(n as i64)).unwrap_or(Value::Null),
+            explore_percent
+                .map(|n| Value::from(n as i64))
+                .unwrap_or(Value::Null),
         ),
         (
             "no_explore",
@@ -408,7 +415,9 @@ pub struct UpstreamChange {
 }
 
 fn is_upstream(path: &str) -> bool {
-    UPSTREAM_GLOBS.iter().any(|glob| util::glob_match(path, glob))
+    UPSTREAM_GLOBS
+        .iter()
+        .any(|glob| util::glob_match(path, glob))
 }
 
 /// The commit a repository's upstream is at: what `origin/main` names, else its `HEAD`. `None` when
@@ -506,8 +515,10 @@ pub fn upstream_changes() -> Vec<UpstreamChange> {
     // commit share a whole range. Every answer below costs git processes that take seconds on a large
     // repository, so each repository and each range is asked about once, however many tasks share it.
     let mut heads: BTreeMap<PathBuf, Option<String>> = BTreeMap::new();
-    let mut ranges: BTreeMap<(PathBuf, String, String), Option<(Vec<String>, Vec<String>, String)>> =
-        BTreeMap::new();
+    let mut ranges: BTreeMap<
+        (PathBuf, String, String),
+        Option<(Vec<String>, Vec<String>, String)>,
+    > = BTreeMap::new();
     for task in all {
         if task.state == "cancelled" || task.base.is_empty() || task.root.is_empty() {
             continue;
@@ -576,7 +587,13 @@ fn refusals() -> Vec<Refusal> {
         let marks: Vec<String> = record
             .get("open")
             .and_then(Value::as_array)
-            .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
             .unwrap_or_default();
         let why = field("why");
         if marks.is_empty() && why.is_empty() {
@@ -625,7 +642,10 @@ fn mark_meaning(mark: &str) -> String {
     if mark.starts_with("M-") {
         return "a human message was not triaged".to_string();
     }
-    if mark.strip_prefix('D').is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit())) {
+    if mark
+        .strip_prefix('D')
+        .is_some_and(|rest| !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()))
+    {
         return format!("task item {mark} was open");
     }
     format!("the stop gate refused against {mark}")
@@ -760,7 +780,9 @@ fn estimate_budget(observed: &Observed, task: &str) -> (Estimate, Estimate, Esti
     let tokens = Estimate::unknown("evidence runs are not token-metered");
     let cost = Estimate::unknown("the phrasing agent's model is not known yet");
     if durations.is_empty() {
-        notes.push(format!("no recorded evidence runs ({scope}): verify time unknown"));
+        notes.push(format!(
+            "no recorded evidence runs ({scope}): verify time unknown"
+        ));
         return (
             Estimate::unknown("no recorded evidence runs"),
             tokens,
@@ -811,7 +833,10 @@ fn observe() -> Observed {
                 for row in crate::evidence::entries(project, EVIDENCE_WINDOW, &task.id) {
                     if let Some(duration) = row.get("duration_s").and_then(Value::as_f64) {
                         durations.entry(id.clone()).or_default().push((
-                            row.get("id").and_then(Value::as_str).unwrap_or("").to_string(),
+                            row.get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or("")
+                                .to_string(),
                             duration,
                             row.get("exit_code").and_then(Value::as_i64).unwrap_or(0),
                         ));
@@ -848,7 +873,11 @@ fn command_of(observed: &Observed, task: &str, evidence_id: &str) -> Option<Stri
     crate::evidence::entries(&project, 0, task)
         .into_iter()
         .find(|row| row.get("id").and_then(Value::as_str) == Some(evidence_id))
-        .and_then(|row| row.get("command").and_then(Value::as_str).map(str::to_string))
+        .and_then(|row| {
+            row.get("command")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
 }
 
 /// A refusal's walls as candidate keys: a generic mark is shared by every task; a task's own mark
@@ -866,7 +895,11 @@ fn build_all(observed: &Observed) -> Vec<Built> {
 
     // --- hand fixes: one candidate per command, merged across tasks ------------------------------
     let mut by_command: BTreeMap<String, Vec<&Candidate>> = BTreeMap::new();
-    for candidate in observed.candidates.iter().filter(|c| c.kind == Kind::HandFix) {
+    for candidate in observed
+        .candidates
+        .iter()
+        .filter(|c| c.kind == Kind::HandFix)
+    {
         let failed = candidate.evidence.first().map(String::as_str).unwrap_or("");
         let command = command_of(observed, &candidate.task, failed)
             .unwrap_or_else(|| format!("run {failed}"));
@@ -927,7 +960,11 @@ fn build_all(observed: &Observed) -> Vec<Built> {
     }
 
     // --- toolchain failures seen twice (M14): one candidate per toolchain and kind ---------------
-    for candidate in observed.candidates.iter().filter(|c| c.kind == Kind::Toolchain) {
+    for candidate in observed
+        .candidates
+        .iter()
+        .filter(|c| c.kind == Kind::Toolchain)
+    {
         let Some(toolchain) = candidate.toolchain.as_ref() else {
             continue;
         };
@@ -1139,7 +1176,11 @@ fn build_all(observed: &Observed) -> Vec<Built> {
     }
 
     // --- corrections -------------------------------------------------------------------------------
-    for candidate in observed.candidates.iter().filter(|c| c.kind == Kind::Correction) {
+    for candidate in observed
+        .candidates
+        .iter()
+        .filter(|c| c.kind == Kind::Correction)
+    {
         let (seconds, tokens, cost, mut notes) = estimate_budget(observed, &candidate.task);
         notes.insert(
             0,
@@ -1150,7 +1191,12 @@ fn build_all(observed: &Observed) -> Vec<Built> {
                 time_range(&candidate.times)
             ),
         );
-        let hypothesis = hypothesis_for("correction", &candidate.evidence, &candidate.task, candidate.evidence.len());
+        let hypothesis = hypothesis_for(
+            "correction",
+            &candidate.evidence,
+            &candidate.task,
+            candidate.evidence.len(),
+        );
         built.push(Built {
             id: candidate_id("correction", &candidate.evidence.join(",")),
             evolve_id: candidate.id(),
@@ -1160,7 +1206,11 @@ fn build_all(observed: &Observed) -> Vec<Built> {
                 budget_seconds: seconds,
                 budget_tokens: tokens,
                 budget_cost_micro: cost,
-                falsification: falsification_for("correction", &candidate.evidence, &candidate.task),
+                falsification: falsification_for(
+                    "correction",
+                    &candidate.evidence,
+                    &candidate.task,
+                ),
                 hypothesis,
                 source: candidate.evidence.clone(),
                 source_kind: "correction".to_string(),
@@ -1280,13 +1330,21 @@ fn build_all(observed: &Observed) -> Vec<Built> {
             .collect();
         let mut notes = vec![format!(
             "source: upstream pin(s) moved since {} base {} → {}: {}",
-            if task.is_empty() { "a task's".to_string() } else { format!("task {task}'s") },
+            if task.is_empty() {
+                "a task's".to_string()
+            } else {
+                format!("task {task}'s")
+            },
             change.base,
             change.head,
             files.join(", ")
         )];
         if !task.is_empty() && tasks_hit.len() > 1 {
-            notes.push(format!("seen on {} tasks: {}", tasks_hit.len(), tasks_hit.join(", ")));
+            notes.push(format!(
+                "seen on {} tasks: {}",
+                tasks_hit.len(),
+                tasks_hit.join(", ")
+            ));
         }
         if !change.commits.is_empty() {
             notes.push(format!(
@@ -1300,8 +1358,13 @@ fn build_all(observed: &Observed) -> Vec<Built> {
                     .join(", ")
             ));
         }
-        notes.push("impact unknown: the behaviour change of the upstream diff has not been measured".to_string());
-        notes.push("budget unknown: an upgrade drill's tokens and cost are not recorded yet".to_string());
+        notes.push(
+            "impact unknown: the behaviour change of the upstream diff has not been measured"
+                .to_string(),
+        );
+        notes.push(
+            "budget unknown: an upgrade drill's tokens and cost are not recorded yet".to_string(),
+        );
         let mut tokens: Vec<String> = marks.clone();
         tokens.extend(
             change
@@ -1313,11 +1376,15 @@ fn build_all(observed: &Observed) -> Vec<Built> {
             id: candidate_id("upstream", &key),
             evolve_id: String::new(),
             plan: Plan {
-                impact: Estimate::unknown("the upstream diff's behaviour change has not been measured"),
+                impact: Estimate::unknown(
+                    "the upstream diff's behaviour change has not been measured",
+                ),
                 repeat: Estimate::unknown("how often this pin moves is not known yet"),
                 budget_seconds: Estimate::unknown("no upgrade drill has been run for this change"),
                 budget_tokens: Estimate::unknown("no upgrade drill has been run for this change"),
-                budget_cost_micro: Estimate::unknown("no upgrade drill has been run for this change"),
+                budget_cost_micro: Estimate::unknown(
+                    "no upgrade drill has been run for this change",
+                ),
                 falsification: falsification_for("upstream", &files, &task),
                 hypothesis: hypothesis_for("upstream", &files, &task, files.len()),
                 source: sorted_unique(tokens.iter().cloned()),
@@ -1494,7 +1561,12 @@ fn order(a: &Entry, b: &Entry) -> std::cmp::Ordering {
     key(a)
         .0
         .cmp(&key(b).0)
-        .then_with(|| key(a).1.partial_cmp(&key(b).1).unwrap_or(std::cmp::Ordering::Equal))
+        .then_with(|| {
+            key(a)
+                .1
+                .partial_cmp(&key(b).1)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        })
         .then_with(|| b.observations.cmp(&a.observations))
         .then_with(|| a.id.cmp(&b.id))
 }
@@ -1564,9 +1636,7 @@ fn build_queue(slots: usize, explore_percent: usize, no_explore: bool) -> Result
     let explore_slots = if no_explore || explore_percent == 0 || slots < 2 {
         0
     } else {
-        ((slots * explore_percent + 99) / 100)
-            .max(1)
-            .min(slots - 1)
+        ((slots * explore_percent + 99) / 100).max(1).min(slots - 1)
     };
     let ranked_slots = slots.saturating_sub(explore_slots);
     let mut ranked: Vec<Entry> = active.iter().take(ranked_slots).cloned().collect();
@@ -1806,7 +1876,9 @@ pub fn review(id: &str, round: &str, note: &str) -> Result<Review> {
         _ => Estimate::unknown("no measured actual impact yet"),
     };
     let verify_delta = match (actual_verify_seconds, plan.budget_seconds.value()) {
-        (Some(actual), Some(predicted)) => Estimate::known(((actual - predicted) * 100.0).round() / 100.0),
+        (Some(actual), Some(predicted)) => {
+            Estimate::known(((actual - predicted) * 100.0).round() / 100.0)
+        }
         _ => Estimate::unknown("no evidence recorded since the prediction"),
     };
     let cost_delta = match (actual_cost_micro, plan.budget_cost_micro.value()) {
@@ -1859,10 +1931,16 @@ pub fn review(id: &str, round: &str, note: &str) -> Result<Review> {
             ("candidate", Value::String(id)),
             ("round", Value::String(review.round.clone())),
             ("verdict", Value::String(review.verdict.clone())),
-            ("actual_tokens", review.actual_tokens.map(Value::from).unwrap_or(Value::Null)),
+            (
+                "actual_tokens",
+                review.actual_tokens.map(Value::from).unwrap_or(Value::Null),
+            ),
             (
                 "actual_cost_micro",
-                review.actual_cost_micro.map(Value::from).unwrap_or(Value::Null),
+                review
+                    .actual_cost_micro
+                    .map(Value::from)
+                    .unwrap_or(Value::Null),
             ),
         ],
     );

@@ -105,7 +105,11 @@ pub fn cmd_worker_init(args: &Args) -> Result<i32> {
 pub fn cmd_worker_use(args: &Args) -> Result<i32> {
     let home = paths::home();
     let mut record = existing()?;
-    if let Some(round) = args.given("round").map(str::trim).filter(|round| !round.is_empty()) {
+    if let Some(round) = args
+        .given("round")
+        .map(str::trim)
+        .filter(|round| !round.is_empty())
+    {
         record.round = round.to_string();
     }
     let task = args
@@ -286,7 +290,11 @@ pub fn cmd_worker_deliver(args: &Args) -> Result<i32> {
         worker::save_in(&home, &record)?;
         say(&format!(
             "{} {} {} · revision {} · sha256 {} · {} byte(s) · delivery {}",
-            if outcome.new_revision { "Revised" } else { "Recorded" },
+            if outcome.new_revision {
+                "Revised"
+            } else {
+                "Recorded"
+            },
             item.id,
             item.path,
             revision,
@@ -340,11 +348,13 @@ fn effective_line(round: &str, delivery: &str) -> Result<String> {
              --round <id>`, or `harness economics round --id <id> --effective {delivery}`)"
         ));
     }
-    Ok(if crate::economics::ledger::mark_effective(round, delivery)? {
-        format!("  effective delivery {delivery} marked in round {round} — `harness economics reconcile --round {round}` counts it once")
-    } else {
-        format!("  delivery {delivery} already effective in round {round} — counted once")
-    })
+    Ok(
+        if crate::economics::ledger::mark_effective(round, delivery)? {
+            format!("  effective delivery {delivery} marked in round {round} — `harness economics reconcile --round {round}` counts it once")
+        } else {
+            format!("  delivery {delivery} already effective in round {round} — counted once")
+        },
+    )
 }
 
 /// The worker whose home a read-only command names: this engineer's, or `--worker <name>` on the
@@ -397,17 +407,22 @@ fn view_of(name: &str, home: &Path) -> Result<Value> {
         }
     }
     Ok(util::object(vec![
-        ("worker", serde_json::to_value(&record).map_err(|error| HarnessError::new(error.to_string()))?),
+        (
+            "worker",
+            serde_json::to_value(&record).map_err(|error| HarnessError::new(error.to_string()))?,
+        ),
         (
             "budget",
             match &budget {
-                Some(view) => serde_json::to_value(view).map_err(|error| HarnessError::new(error.to_string()))?,
+                Some(view) => serde_json::to_value(view)
+                    .map_err(|error| HarnessError::new(error.to_string()))?,
                 None => Value::Null,
             },
         ),
         (
             "open_items",
-            serde_json::to_value(&open_items).map_err(|error| HarnessError::new(error.to_string()))?,
+            serde_json::to_value(&open_items)
+                .map_err(|error| HarnessError::new(error.to_string()))?,
         ),
         (
             "evidence",
@@ -499,8 +514,16 @@ pub fn cmd_worker_show(args: &Args) -> Result<i32> {
             item.task,
             item.state,
             item.title,
-            if item.open_dod.is_empty() { "none".to_string() } else { item.open_dod.join(", ") },
-            if item.open_asks.is_empty() { "none".to_string() } else { item.open_asks.join(", ") },
+            if item.open_dod.is_empty() {
+                "none".to_string()
+            } else {
+                item.open_dod.join(", ")
+            },
+            if item.open_asks.is_empty() {
+                "none".to_string()
+            } else {
+                item.open_asks.join(", ")
+            },
             item.blocked
                 .as_ref()
                 .map(|blocked| format!(" · blocked: {blocked}"))
@@ -564,15 +587,21 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
             ("store", Value::String(crate::evidence::store_id(&home))),
             (
                 "proof",
-                serde_json::to_value(&proofs).map_err(|error| HarnessError::new(error.to_string()))?,
+                serde_json::to_value(&proofs)
+                    .map_err(|error| HarnessError::new(error.to_string()))?,
             ),
             (
                 "workspace",
-                serde_json::to_value(&places).map_err(|error| HarnessError::new(error.to_string()))?,
+                serde_json::to_value(&places)
+                    .map_err(|error| HarnessError::new(error.to_string()))?,
             ),
         ]);
         say(&auth::python_json(&payload, false, false, Some(2)));
-        return Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE });
+        return Ok(if problems.is_empty() {
+            EXIT_OK
+        } else {
+            EXIT_NOT_DONE
+        });
     }
     if problems.is_empty() {
         say(&format!(
@@ -590,7 +619,11 @@ pub fn cmd_worker_check(args: &Args) -> Result<i32> {
     }
     say_workspaces(&places);
     say_proof(&home, &proofs);
-    Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE })
+    Ok(if problems.is_empty() {
+        EXIT_OK
+    } else {
+        EXIT_NOT_DONE
+    })
 }
 
 /// Say where each deliverable's workspace stands, counted by state and then one line each. Every
@@ -666,7 +699,10 @@ fn say_proof(home: &Path, proofs: &[worker::Proof]) {
 }
 
 pub fn cmd_worker_migrate(args: &Args) -> Result<i32> {
-    let from = args.given("from").map(str::trim).filter(|text| !text.is_empty());
+    let from = args
+        .given("from")
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
     let source = match from {
         Some(dir) => util::realpath(&paths::expand_user(dir)),
         None => paths::home(),
@@ -686,7 +722,8 @@ pub fn cmd_worker_migrate(args: &Args) -> Result<i32> {
             source.display(),
             record_path.display()
         ));
-        let value = serde_json::to_value(&record).map_err(|error| HarnessError::new(error.to_string()))?;
+        let value =
+            serde_json::to_value(&record).map_err(|error| HarnessError::new(error.to_string()))?;
         say(&auth::python_json(&value, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
@@ -810,33 +847,76 @@ mod tests {
         let before = fs::read(home.engineer().join("engineer.toml")).unwrap();
         let (code, out, err) = cli(&["worker", "init", "--org", "harness-rd"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("worker ada-test (org harness-rd, owner ada-test)"), "{out}");
+        assert!(
+            out.contains("worker ada-test (org harness-rd, owner ada-test)"),
+            "{out}"
+        );
         assert!(worker::path_in(&home.engineer()).is_file());
         let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
         assert_ne!(code, 0, "a second init refuses without --force: {err}");
 
-        let (code, out, err) = cli(&["worker", "use", "claude", "--version", "2.1.353", "--model", "deepseek-flash"]);
+        let (code, out, err) = cli(&[
+            "worker",
+            "use",
+            "claude",
+            "--version",
+            "2.1.353",
+            "--model",
+            "deepseek-flash",
+        ]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("Recorded execution 1: claude 2.1.353 (model deepseek-flash)"), "{out}");
+        assert!(
+            out.contains("Recorded execution 1: claude 2.1.353 (model deepseek-flash)"),
+            "{out}"
+        );
         assert!(out.contains("authority baseline "), "{out}");
 
-        let (code, out, err) = cli(&["worker", "use", "codex", "--version", "codex-cli 0.177.4", "--model", "gpt-6.3-astra"]);
+        let (code, out, err) = cli(&[
+            "worker",
+            "use",
+            "codex",
+            "--version",
+            "codex-cli 0.177.4",
+            "--model",
+            "gpt-6.3-astra",
+        ]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("Recorded execution 2: codex codex-cli 0.177.4"), "{out}");
+        assert!(
+            out.contains("Recorded execution 2: codex codex-cli 0.177.4"),
+            "{out}"
+        );
         assert!(out.contains("authority unchanged"), "{out}");
-        assert_eq!(fs::read(home.engineer().join("engineer.toml")).unwrap(), before);
+        assert_eq!(
+            fs::read(home.engineer().join("engineer.toml")).unwrap(),
+            before
+        );
 
         let (code, out, err) = cli(&["worker", "show"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("Worker ada-test — org harness-rd · engineer `default` · owner ada-test"), "{out}");
-        assert!(out.contains("Current tool: codex codex-cli 0.177.4 (model gpt-6.3-astra)"), "{out}");
+        assert!(
+            out.contains("Worker ada-test — org harness-rd · engineer `default` · owner ada-test"),
+            "{out}"
+        );
+        assert!(
+            out.contains("Current tool: codex codex-cli 0.177.4 (model gpt-6.3-astra)"),
+            "{out}"
+        );
         assert!(out.contains("  1 20"), "{out}");
-        assert!(out.contains(" claude · 2.1.353 · model deepseek-flash · authority "), "{out}");
-        assert!(out.contains(" codex · codex-cli 0.177.4 · model gpt-6.3-astra · authority "), "{out}");
+        assert!(
+            out.contains(" claude · 2.1.353 · model deepseek-flash · authority "),
+            "{out}"
+        );
+        assert!(
+            out.contains(" codex · codex-cli 0.177.4 · model gpt-6.3-astra · authority "),
+            "{out}"
+        );
 
         let (code, out, err) = cli(&["worker", "check"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("OK — worker ada-test (org harness-rd): 2 execution(s), 0 deliverable(s)"), "{out}");
+        assert!(
+            out.contains("OK — worker ada-test (org harness-rd): 2 execution(s), 0 deliverable(s)"),
+            "{out}"
+        );
 
         let (code, out, err) = cli(&["worker", "show", "--json"]);
         assert_eq!(code, 0, "{err}");
@@ -860,27 +940,45 @@ mod tests {
         let (result, cell) = run_in(&root, || {
             cmd_worker_deliver(&args(
                 "worker deliver",
-                &[("delivery", word("org02-rd:w1")), ("note", word("retry helper"))],
+                &[
+                    ("delivery", word("org02-rd:w1")),
+                    ("note", word("retry helper")),
+                ],
                 &["client.py"],
             ))
         });
         assert_eq!(result.unwrap(), 0);
         let out = out_of(&cell);
-        assert!(out.contains("Recorded D1 client.py · revision 1 · sha256 "), "{out}");
+        assert!(
+            out.contains("Recorded D1 client.py · revision 1 · sha256 "),
+            "{out}"
+        );
         assert!(out.contains("delivery org02-rd:w1"), "{out}");
         // Same deliverable, same content: idempotent.
         let (result, cell) = run_in(&root, || {
-            cmd_worker_deliver(&args("worker deliver", &[("delivery", word("org02-rd:w1"))], &["client.py"]))
+            cmd_worker_deliver(&args(
+                "worker deliver",
+                &[("delivery", word("org02-rd:w1"))],
+                &["client.py"],
+            ))
         });
         assert_eq!(result.unwrap(), 0);
-        assert!(out_of(&cell).contains("not added twice"), "{}", out_of(&cell));
+        assert!(
+            out_of(&cell).contains("not added twice"),
+            "{}",
+            out_of(&cell)
+        );
         assert_eq!(worker::load().unwrap().unwrap().deliverables.len(), 1);
         // Same deliverable, changed content: revision 2 under the same delivery key — the
         // delivery is still one, and the ledger charges it once.
         fs::write(&file, "def retry():\n    return 2\n").unwrap();
         let evidence_dir = home.engineer().join("evidence/demo/2026-12-21/E-2");
         fs::create_dir_all(&evidence_dir).unwrap();
-        fs::write(evidence_dir.join("meta.json"), "{\"id\":\"E-2\",\"exit_code\":0}").unwrap();
+        fs::write(
+            evidence_dir.join("meta.json"),
+            "{\"id\":\"E-2\",\"exit_code\":0}",
+        )
+        .unwrap();
         let (result, cell) = run_in(&root, || {
             cmd_worker_deliver(&args(
                 "worker deliver",
@@ -889,18 +987,34 @@ mod tests {
             ))
         });
         assert_eq!(result.unwrap(), 0);
-        assert!(out_of(&cell).contains("Revised D1 client.py · revision 2 · sha256 "), "{}", out_of(&cell));
+        assert!(
+            out_of(&cell).contains("Revised D1 client.py · revision 2 · sha256 "),
+            "{}",
+            out_of(&cell)
+        );
         let record = worker::load().unwrap().unwrap();
-        assert_eq!(record.deliverables.len(), 1, "one delivery key, one deliverable");
+        assert_eq!(
+            record.deliverables.len(),
+            1,
+            "one delivery key, one deliverable"
+        );
         assert_eq!(record.deliverables[0].versions.len(), 2);
         // A second file under the same delivery key is a second deliverable, same delivery key.
         let second = root.join("client_test.py");
         fs::write(&second, "assert retry() == 2\n").unwrap();
         let (result, cell) = run_in(&root, || {
-            cmd_worker_deliver(&args("worker deliver", &[("delivery", word("org02-rd:w1"))], &["client_test.py"]))
+            cmd_worker_deliver(&args(
+                "worker deliver",
+                &[("delivery", word("org02-rd:w1"))],
+                &["client_test.py"],
+            ))
         });
         assert_eq!(result.unwrap(), 0);
-        assert!(out_of(&cell).contains("Recorded D2 client_test.py · revision 1"), "{}", out_of(&cell));
+        assert!(
+            out_of(&cell).contains("Recorded D2 client_test.py · revision 1"),
+            "{}",
+            out_of(&cell)
+        );
         let (code, out, err) = cli(&["worker", "check"]);
         assert_eq!(code, 0, "{out}\n{err}");
         assert!(out.contains("2 deliverable(s)"), "{out}");
@@ -908,7 +1022,10 @@ mod tests {
         fs::write(&file, "tampered\n").unwrap();
         let (code, out, _err) = cli(&["worker", "check"]);
         assert_eq!(code, EXIT_NOT_DONE, "{out}");
-        assert!(out.contains("deliverable D1 (client.py) changed on disk"), "{out}");
+        assert!(
+            out.contains("deliverable D1 (client.py) changed on disk"),
+            "{out}"
+        );
     }
 
     #[test]
@@ -920,7 +1037,10 @@ mod tests {
         // No session anywhere: recorded without one, and said so — never guessed.
         let (code, out, err) = cli(&["worker", "use", "codex", "--version", "codex-cli 0.177.4"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("session not recorded: HARNESS_SESSION is empty"), "{out}");
+        assert!(
+            out.contains("session not recorded: HARNESS_SESSION is empty"),
+            "{out}"
+        );
         assert_eq!(worker::load().unwrap().unwrap().executions[0].session, "");
         // The agent process above this command was noted by its session-start hook (as
         // `auth::note_agent` writes it): its session is the step's.
@@ -940,14 +1060,28 @@ mod tests {
         .unwrap();
         let (code, out, err) = cli(&["worker", "use", "codex", "--version", "codex-cli 0.177.4"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("session S-codex-1 — HARNESS_SESSION was empty; read from the codex session"), "{out}");
-        assert_eq!(worker::load().unwrap().unwrap().executions[1].session, "S-codex-1");
+        assert!(
+            out.contains(
+                "session S-codex-1 — HARNESS_SESSION was empty; read from the codex session"
+            ),
+            "{out}"
+        );
+        assert_eq!(
+            worker::load().unwrap().unwrap().executions[1].session,
+            "S-codex-1"
+        );
         // HARNESS_SESSION, when set, is the session: the hooks and Claude Code's env file export it.
         home.set_more("HARNESS_SESSION", "S-claude-9");
         let (code, out, err) = cli(&["worker", "use", "claude", "--version", "2.1.353"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(!out.contains("session not recorded") && !out.contains("HARNESS_SESSION was empty"), "{out}");
-        assert_eq!(worker::load().unwrap().unwrap().executions[2].session, "S-claude-9");
+        assert!(
+            !out.contains("session not recorded") && !out.contains("HARNESS_SESSION was empty"),
+            "{out}"
+        );
+        assert_eq!(
+            worker::load().unwrap().unwrap().executions[2].session,
+            "S-claude-9"
+        );
     }
 
     #[test]
@@ -956,55 +1090,153 @@ mod tests {
         let root = home.dir.path().join("repo");
         fs::create_dir_all(&root).unwrap();
         fs::write(root.join("reply.md"), "Refund approved.\n").unwrap();
-        let (code, _, err) = cli(&["worker", "init", "--org", "pinecone-desk", "--round", "org02-desk"]);
+        let (code, _, err) = cli(&[
+            "worker",
+            "init",
+            "--org",
+            "pinecone-desk",
+            "--round",
+            "org02-desk",
+        ]);
         assert_eq!(code, 0, "{err}");
         let root_text = root.to_string_lossy().into_owned();
         let reply = root.join("reply.md").to_string_lossy().into_owned();
-        let deliver = || cli(&["worker", "deliver", &reply, "--delivery", "mainline:desk-run-1", "--root", &root_text]);
+        let deliver = || {
+            cli(&[
+                "worker",
+                "deliver",
+                &reply,
+                "--delivery",
+                "mainline:desk-run-1",
+                "--root",
+                &root_text,
+            ])
+        };
         // The round does not exist yet: refused before anything is booked in either place.
         let (code, out, err) = deliver();
         assert_ne!(code, 0, "{out}");
-        assert!(err.contains("not delivered: this worker's round `org02-desk` must exist"), "{err}");
-        assert!(worker::load().unwrap().unwrap().deliverables.is_empty(), "nothing booked in the record");
-        let (code, out, err) = cli(&["economics", "round", "--id", "org02-desk", "--tokens", "100000", "--cost", "2.00"]);
+        assert!(
+            err.contains("not delivered: this worker's round `org02-desk` must exist"),
+            "{err}"
+        );
+        assert!(
+            worker::load().unwrap().unwrap().deliverables.is_empty(),
+            "nothing booked in the record"
+        );
+        let (code, out, err) = cli(&[
+            "economics",
+            "round",
+            "--id",
+            "org02-desk",
+            "--tokens",
+            "100000",
+            "--cost",
+            "2.00",
+        ]);
         assert_eq!(code, 0, "{out}\n{err}");
-        let (code, out, err) = cli(&["economics", "reserve", "--round", "org02-desk", "--call", "c1", "--run",
-                  "desk-run-1", "--model", "haiku", "--session", "seller", "--tokens", "8000"]);
+        let (code, out, err) = cli(&[
+            "economics",
+            "reserve",
+            "--round",
+            "org02-desk",
+            "--call",
+            "c1",
+            "--run",
+            "desk-run-1",
+            "--model",
+            "haiku",
+            "--session",
+            "seller",
+            "--tokens",
+            "8000",
+        ]);
         assert_eq!(code, 0, "{out}\n{err}");
-        let (code, out, err) = cli(&["economics", "settle", "--round", "org02-desk", "--call", "c1", "--event-id",
-                  "e1", "--attempt", "1", "--input", "5000", "--output", "1000"]);
+        let (code, out, err) = cli(&[
+            "economics",
+            "settle",
+            "--round",
+            "org02-desk",
+            "--call",
+            "c1",
+            "--event-id",
+            "e1",
+            "--attempt",
+            "1",
+            "--input",
+            "5000",
+            "--output",
+            "1000",
+        ]);
         assert_eq!(code, 0, "{out}\n{err}");
         let reconcile = || {
-            let (code, out, err) = cli(&["economics", "reconcile", "--round", "org02-desk", "--json"]);
+            let (code, out, err) =
+                cli(&["economics", "reconcile", "--round", "org02-desk", "--json"]);
             assert_eq!(code, 0, "{err}");
             serde_json::from_str::<Value>(&out).unwrap()
         };
-        assert_eq!(reconcile()["effective_deliveries"], 0, "spent, not yet delivered");
+        assert_eq!(
+            reconcile()["effective_deliveries"],
+            0,
+            "spent, not yet delivered"
+        );
         // Delivered: booked in the record and marked effective in the round's ledger.
         let (code, out, err) = deliver();
         assert_eq!(code, 0, "{out}\n{err}");
         assert!(out.contains("Recorded D1 reply.md"), "{out}");
-        assert!(out.contains("effective delivery mainline:desk-run-1 marked in round org02-desk"), "{out}");
+        assert!(
+            out.contains("effective delivery mainline:desk-run-1 marked in round org02-desk"),
+            "{out}"
+        );
         let report = reconcile();
         assert_eq!(report["effective_deliveries"], 1, "{report}");
-        assert_eq!(report["deliveries"].as_array().unwrap().len(), 1, "{report}");
-        assert_eq!(report["deliveries"][0]["delivery"], "mainline:desk-run-1", "{report}");
+        assert_eq!(
+            report["deliveries"].as_array().unwrap().len(),
+            1,
+            "{report}"
+        );
+        assert_eq!(
+            report["deliveries"][0]["delivery"], "mainline:desk-run-1",
+            "{report}"
+        );
         assert_eq!(report["deliveries"][0]["effective"], true, "{report}");
         // Delivered again (same content, then a revision), and marked by the scheduler too: still once.
         let (code, out, _) = deliver();
         assert_eq!(code, 0);
-        assert!(out.contains("not added twice") && out.contains("already effective in round org02-desk"), "{out}");
+        assert!(
+            out.contains("not added twice")
+                && out.contains("already effective in round org02-desk"),
+            "{out}"
+        );
         fs::write(root.join("reply.md"), "Refund approved within 5 days.\n").unwrap();
         let (code, out, _) = deliver();
         assert_eq!(code, 0);
-        assert!(out.contains("Revised D1 reply.md · revision 2") && out.contains("already effective"), "{out}");
-        let (code, out, err) = cli(&["economics", "round", "--id", "org02-desk", "--effective", "mainline:desk-run-1"]);
+        assert!(
+            out.contains("Revised D1 reply.md · revision 2") && out.contains("already effective"),
+            "{out}"
+        );
+        let (code, out, err) = cli(&[
+            "economics",
+            "round",
+            "--id",
+            "org02-desk",
+            "--effective",
+            "mainline:desk-run-1",
+        ]);
         assert_eq!(code, 0, "{out}\n{err}");
-        let marks = fs::read_to_string(home.engineer().join("rounds/org02-desk/effective.jsonl")).unwrap();
-        assert_eq!(marks.lines().count(), 1, "one mark, whichever place booked it: {marks}");
+        let marks =
+            fs::read_to_string(home.engineer().join("rounds/org02-desk/effective.jsonl")).unwrap();
+        assert_eq!(
+            marks.lines().count(),
+            1,
+            "one mark, whichever place booked it: {marks}"
+        );
         let report = reconcile();
         assert_eq!(report["effective_deliveries"], 1, "{report}");
-        assert_eq!(report["deliveries"].as_array().unwrap().len(), 1, "{report}");
+        assert_eq!(
+            report["deliveries"].as_array().unwrap().len(),
+            1,
+            "{report}"
+        );
         assert_eq!(worker::load().unwrap().unwrap().deliverables.len(), 1);
         // A worker without a round books the record only, and says the ledger was not marked.
         let mut record = worker::load().unwrap().unwrap();
@@ -1012,9 +1244,20 @@ mod tests {
         worker::save_in(&home.engineer(), &record).unwrap();
         fs::write(root.join("faq.md"), "Q: refunds?\n").unwrap();
         let faq = root.join("faq.md").to_string_lossy().into_owned();
-        let (code, out, err) = cli(&["worker", "deliver", &faq, "--delivery", "mainline:desk-run-2", "--root", &root_text]);
+        let (code, out, err) = cli(&[
+            "worker",
+            "deliver",
+            &faq,
+            "--delivery",
+            "mainline:desk-run-2",
+            "--root",
+            &root_text,
+        ]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("not marked effective: this worker names no round"), "{out}");
+        assert!(
+            out.contains("not marked effective: this worker names no round"),
+            "{out}"
+        );
     }
 
     /// A git repository whose first commit is `message`, so two of them are two repositories.
@@ -1024,8 +1267,16 @@ mod tests {
         crate::testutil::git(
             path,
             &[
-                "git", "-c", "user.name=test", "-c", "user.email=test@example.invalid",
-                "commit", "-q", "--allow-empty", "-m", message,
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                message,
             ],
         );
     }
@@ -1057,28 +1308,66 @@ mod tests {
 
         // Recorded where the evidence is: the step and the deliverable both name this store.
         let (code, out, err) = cli(&[
-            "worker", "use", "claude", "--version", "2.1.353", "--evidence", "E-20261221-aaaaaa",
+            "worker",
+            "use",
+            "claude",
+            "--version",
+            "2.1.353",
+            "--evidence",
+            "E-20261221-aaaaaa",
         ]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("evidence E-20261221-aaaaaa is in this machine's store"), "{out}");
+        assert!(
+            out.contains("evidence E-20261221-aaaaaa is in this machine's store"),
+            "{out}"
+        );
         let proved = root.join("retry.py").to_string_lossy().into_owned();
         let (code, out, err) = cli(&[
-            "worker", "deliver", &proved, "--delivery", "mainline:run-1", "--evidence",
-            "E-20261221-aaaaaa", "--root", &root_text,
+            "worker",
+            "deliver",
+            &proved,
+            "--delivery",
+            "mainline:run-1",
+            "--evidence",
+            "E-20261221-aaaaaa",
+            "--root",
+            &root_text,
         ]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("evidence E-20261221-aaaaaa is in this machine's store"), "{out}");
+        assert!(
+            out.contains("evidence E-20261221-aaaaaa is in this machine's store"),
+            "{out}"
+        );
         let unproved = root.join("notes.md").to_string_lossy().into_owned();
-        let (code, out, err) = cli(&["worker", "deliver", &unproved, "--delivery", "mainline:run-1", "--root", &root_text]);
+        let (code, out, err) = cli(&[
+            "worker",
+            "deliver",
+            &unproved,
+            "--delivery",
+            "mainline:run-1",
+            "--root",
+            &root_text,
+        ]);
         assert_eq!(code, 0, "{out}\n{err}");
 
         // Here: one deliverable proved here, one with no evidence at all — and the one with none
         // is said out loud, never left to read as proved.
         let (code, out, err) = cli(&["worker", "check"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains(&format!("Proof (store {mine}): 2 proved here, 0 proved elsewhere, 1 not proved")), "{out}");
-        assert!(out.contains("deliverable D1 (retry.py) — proved here"), "{out}");
-        assert!(out.contains("deliverable D2 (notes.md) — not proved: no evidence recorded"), "{out}");
+        assert!(
+            out.contains(&format!(
+                "Proof (store {mine}): 2 proved here, 0 proved elsewhere, 1 not proved"
+            )),
+            "{out}"
+        );
+        assert!(
+            out.contains("deliverable D1 (retry.py) — proved here"),
+            "{out}"
+        );
+        assert!(
+            out.contains("deliverable D2 (notes.md) — not proved: no evidence recorded"),
+            "{out}"
+        );
         assert!(out.contains("execution 1 — proved here"), "{out}");
 
         // The same record continued on a second machine: the store it names is not this one, and
@@ -1088,12 +1377,27 @@ mod tests {
         record.deliverables[0].evidence_store = elsewhere.to_string();
         record.executions[0].evidence_store = elsewhere.to_string();
         worker::save_in(&home.engineer(), &record).unwrap();
-        fs::remove_dir_all(home.engineer().join("evidence/demo/2026-12-21/E-20261221-aaaaaa")).unwrap();
+        fs::remove_dir_all(
+            home.engineer()
+                .join("evidence/demo/2026-12-21/E-20261221-aaaaaa"),
+        )
+        .unwrap();
         let (code, out, err) = cli(&["worker", "check"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("0 proved here, 2 proved elsewhere, 1 not proved"), "{out}");
-        assert!(out.contains(&format!("proved elsewhere: evidence E-20261221-aaaaaa was recorded in store {elsewhere}")), "{out}");
-        assert!(!out.contains("not found"), "an unreachable store is not a missing record: {out}");
+        assert!(
+            out.contains("0 proved here, 2 proved elsewhere, 1 not proved"),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!(
+                "proved elsewhere: evidence E-20261221-aaaaaa was recorded in store {elsewhere}"
+            )),
+            "{out}"
+        );
+        assert!(
+            !out.contains("not found"),
+            "an unreachable store is not a missing record: {out}"
+        );
 
         // --json carries the three states, so a gate can require proof here without reading prose.
         let (code, out, err) = cli(&["worker", "check", "--json"]);
@@ -1120,7 +1424,10 @@ mod tests {
         let (code, out, _err) = cli(&["worker", "check"]);
         assert_eq!(code, EXIT_NOT_DONE, "{out}");
         assert!(out.contains("deliverable D1 — evidence E-20261221-aaaaaa was recorded in this machine's own store"), "{out}");
-        assert!(out.contains("0 proved here, 0 proved elsewhere, 3 not proved"), "{out}");
+        assert!(
+            out.contains("0 proved here, 0 proved elsewhere, 3 not proved"),
+            "{out}"
+        );
     }
 
     /// ORG-02 H6: `worker check` tells a workspace that is here from one somewhere else from a
@@ -1136,38 +1443,75 @@ mod tests {
         let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd"]);
         assert_eq!(code, 0, "{err}");
         let (code, out, err) = cli(&[
-            "worker", "deliver", &file, "--delivery", "mainline:run-1", "--root", &root_text,
+            "worker",
+            "deliver",
+            &file,
+            "--delivery",
+            "mainline:run-1",
+            "--root",
+            &root_text,
         ]);
         assert_eq!(code, 0, "{out}\n{err}");
         let recorded = crate::worker::workspace_id(&root);
         // The record keeps the real path: on macOS the temporary directory is behind a link.
         let real = fs::canonicalize(&root).unwrap();
-        assert!(out.contains(&format!("workspace {} recorded as {recorded}", real.display())), "{out}");
+        assert!(
+            out.contains(&format!(
+                "workspace {} recorded as {recorded}",
+                real.display()
+            )),
+            "{out}"
+        );
 
         // Where it was recorded: here, and said as the tree it came from.
         let (code, out, err) = cli(&["worker", "check"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("Workspace: 1 here, 0 elsewhere, 0 another tree"), "{out}");
-        assert!(out.contains("workspace here: ") && out.contains("is the tree the deliverable came from"), "{out}");
+        assert!(
+            out.contains("Workspace: 1 here, 0 elsewhere, 0 another tree"),
+            "{out}"
+        );
+        assert!(
+            out.contains("workspace here: ")
+                && out.contains("is the tree the deliverable came from"),
+            "{out}"
+        );
 
         // The workspace is not on this machine: exit 0, and nothing is called missing.
         let away = home.dir.path().join("repo-away");
         fs::rename(&root, &away).unwrap();
         let (code, out, err) = cli(&["worker", "check"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("Workspace: 0 here, 1 elsewhere, 0 another tree"), "{out}");
+        assert!(
+            out.contains("Workspace: 0 here, 1 elsewhere, 0 another tree"),
+            "{out}"
+        );
         assert!(out.contains("its workspace is elsewhere"), "{out}");
-        assert!(!out.contains("is missing at"), "a workspace left behind is not a missing file: {out}");
+        assert!(
+            !out.contains("is missing at"),
+            "a workspace left behind is not a missing file: {out}"
+        );
 
         // A path of that name is here and is another tree, holding the same file with the same
         // bytes. Before this, that read as the deliverable verified; it is a problem now.
         repo_named(&root, "a different project");
         fs::write(root.join("retry.py"), "def retry(): return 1\n").unwrap();
         let (code, out, _err) = cli(&["worker", "check"]);
-        assert_eq!(code, EXIT_NOT_DONE, "a different tree is not this deliverable: {out}");
-        assert!(out.contains("Workspace: 0 here, 0 elsewhere, 1 another tree"), "{out}");
-        assert!(out.contains("is not the workspace the deliverable came from"), "{out}");
-        assert!(!out.contains("changed on disk"), "nothing changed — the tree is another one: {out}");
+        assert_eq!(
+            code, EXIT_NOT_DONE,
+            "a different tree is not this deliverable: {out}"
+        );
+        assert!(
+            out.contains("Workspace: 0 here, 0 elsewhere, 1 another tree"),
+            "{out}"
+        );
+        assert!(
+            out.contains("is not the workspace the deliverable came from"),
+            "{out}"
+        );
+        assert!(
+            !out.contains("changed on disk"),
+            "nothing changed — the tree is another one: {out}"
+        );
 
         // --json carries the three states, so a gate can require the workspace here.
         let (code, out, err) = cli(&["worker", "check", "--json"]);
@@ -1202,22 +1546,47 @@ mod tests {
         let seal = crate::seal::carried_digest(&record).expect("the seal it carries");
 
         // Recorded with the step and the delivery, and said where whoever records it reads it.
-        let (code, out, err) = cli(&["worker", "use", "claude", "--version", "2.1.353", "--evidence", id]);
+        let (code, out, err) = cli(&[
+            "worker",
+            "use",
+            "claude",
+            "--version",
+            "2.1.353",
+            "--evidence",
+            id,
+        ]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains(&format!("seal {seal} recorded with it")), "{out}");
+        assert!(
+            out.contains(&format!("seal {seal} recorded with it")),
+            "{out}"
+        );
         assert!(out.contains("verified, not merely found"), "{out}");
         let file = root.join("retry.py").to_string_lossy().into_owned();
         let (code, out, err) = cli(&[
-            "worker", "deliver", &file, "--delivery", "mainline:run-1", "--evidence", id, "--root", &root_text,
+            "worker",
+            "deliver",
+            &file,
+            "--delivery",
+            "mainline:run-1",
+            "--evidence",
+            id,
+            "--root",
+            &root_text,
         ]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains(&format!("seal {seal} recorded with it")), "{out}");
+        assert!(
+            out.contains(&format!("seal {seal} recorded with it")),
+            "{out}"
+        );
 
         // Here and unchanged: proved here, said as checked — and the limit of a seal is printed
         // where the states are, not only in the docs.
         let (code, out, err) = cli(&["worker", "check"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("2 proved here, 0 proved elsewhere, 0 not proved"), "{out}");
+        assert!(
+            out.contains("2 proved here, 0 proved elsewhere, 0 not proved"),
+            "{out}"
+        );
         assert!(out.contains("unchanged since it was sealed"), "{out}");
         assert!(
             out.contains("A seal is the store's own: it says the record is unchanged since it was sealed, not that what it recorded was true when it was written."),
@@ -1234,8 +1603,16 @@ mod tests {
         fs::rename(&record, home.dir.path().join("carried")).unwrap();
         let (code, out, err) = cli(&["worker", "check"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("0 proved here, 2 proved elsewhere, 0 not proved"), "{out}");
-        assert!(out.contains(&format!("sealed over it ({seal}), verified when it was recorded there")), "{out}");
+        assert!(
+            out.contains("0 proved here, 2 proved elsewhere, 0 not proved"),
+            "{out}"
+        );
+        assert!(
+            out.contains(&format!(
+                "sealed over it ({seal}), verified when it was recorded there"
+            )),
+            "{out}"
+        );
 
         // Carried back as something else: the id resolves, the record is not the one that was
         // sealed. Refused — not proved, exit 2, and the seal both ways in the line.
@@ -1243,9 +1620,15 @@ mod tests {
         fs::write(record.join("output.log"), "this is not what ran\n").unwrap();
         let (code, out, _err) = cli(&["worker", "check"]);
         assert_eq!(code, EXIT_NOT_DONE, "{out}");
-        assert!(out.contains("0 proved here, 0 proved elsewhere, 2 not proved"), "{out}");
+        assert!(
+            out.contains("0 proved here, 0 proved elsewhere, 2 not proved"),
+            "{out}"
+        );
         assert!(out.contains("is not the record that was sealed"), "{out}");
-        assert!(out.contains(&format!("the record says {seal} was sealed over it")), "{out}");
+        assert!(
+            out.contains(&format!("the record says {seal} was sealed over it")),
+            "{out}"
+        );
         let (code, out, err) = cli(&["worker", "check", "--json"]);
         assert_eq!(code, EXIT_NOT_DONE, "{err}");
         let value: Value = serde_json::from_str(&out).unwrap();
@@ -1271,7 +1654,10 @@ mod tests {
         assert_eq!(code, util::EXIT_DENY, "{out}\n{err}");
         assert!(out.is_empty(), "{out}");
         assert!(err.contains("cross-organization access refused"), "{err}");
-        assert!(err.contains("`harness-rd`") && err.contains("`pinecone-desk`"), "{err}");
+        assert!(
+            err.contains("`harness-rd`") && err.contains("`pinecone-desk`"),
+            "{err}"
+        );
         let (code, _, err) = cli(&["worker", "check", "--worker", "ivy"]);
         assert_eq!(code, util::EXIT_DENY, "{err}");
         // The other home was never written.
@@ -1282,49 +1668,126 @@ mod tests {
         crate::testutil::repository(&root);
         let old = std::env::current_dir().unwrap();
         std::env::set_current_dir(&root).unwrap();
-        let task = crate::tasks::create(&root, None, "Add retry", "", "", None, true, &["works"], &[], &[], None).unwrap();
+        let task = crate::tasks::create(
+            &root,
+            None,
+            "Add retry",
+            "",
+            "",
+            None,
+            true,
+            &["works"],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
         std::env::set_current_dir(old).unwrap();
         let mut record = crate::tasks::load(&task.id).unwrap();
         let error = crate::tasks::transfer(&mut record, "ivy").unwrap_err();
         assert_eq!(error.exit_code, util::EXIT_DENY, "{}", error.message);
-        assert!(error.message.contains("cross-organization"), "{}", error.message);
-        assert!(crate::tasks::task_dir(&task.id).is_dir(), "a refused transfer moves nothing");
+        assert!(
+            error.message.contains("cross-organization"),
+            "{}",
+            error.message
+        );
+        assert!(
+            crate::tasks::task_dir(&task.id).is_dir(),
+            "a refused transfer moves nothing"
+        );
     }
 
     #[test]
     fn the_budget_balance_is_read_from_the_round_ledger_and_a_delivery_is_charged_once() {
         let home = scratch_home("cmd-worker-budget-");
-        let (code, _, err) = cli(&["worker", "init", "--org", "harness-rd", "--round", "org02-round"]);
+        let (code, _, err) = cli(&[
+            "worker",
+            "init",
+            "--org",
+            "harness-rd",
+            "--round",
+            "org02-round",
+        ]);
         assert_eq!(code, 0, "{err}");
-        let (code, out, err) = cli(&["economics", "round", "--id", "org02-round", "--tokens", "200000", "--cost", "4.00"]);
+        let (code, out, err) = cli(&[
+            "economics",
+            "round",
+            "--id",
+            "org02-round",
+            "--tokens",
+            "200000",
+            "--cost",
+            "4.00",
+        ]);
         assert_eq!(code, 0, "{out}\n{err}");
         // Two calls, one delivery key (run:candidate), a retry of call 1, and a duplicate event.
         let reserve = |call: &str| {
             cli(&[
-                "economics", "reserve", "--round", "org02-round", "--call", call, "--run", "run-1",
-                "--candidate", "cand-1", "--model", "haiku", "--session", "org", "--tokens", "40000",
+                "economics",
+                "reserve",
+                "--round",
+                "org02-round",
+                "--call",
+                call,
+                "--run",
+                "run-1",
+                "--candidate",
+                "cand-1",
+                "--model",
+                "haiku",
+                "--session",
+                "org",
+                "--tokens",
+                "40000",
             ])
         };
         assert_eq!(reserve("c1").0, 0);
         assert_eq!(reserve("c2").0, 0);
         let settle = |call: &str, event: &str, attempt: &str| {
             cli(&[
-                "economics", "settle", "--round", "org02-round", "--call", call, "--event-id", event,
-                "--attempt", attempt, "--input", "10000", "--output", "2000", "--json",
+                "economics",
+                "settle",
+                "--round",
+                "org02-round",
+                "--call",
+                call,
+                "--event-id",
+                event,
+                "--attempt",
+                attempt,
+                "--input",
+                "10000",
+                "--output",
+                "2000",
+                "--json",
             ])
         };
         assert_eq!(settle("c1", "e1", "1").0, 0);
         // A retry of the same call: deduped into the one charge.
         let (code, out, err) = settle("c1", "e1b", "2");
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("\"deduped\"") || out.contains("\"duplicate\""), "{out}");
+        assert!(
+            out.contains("\"deduped\"") || out.contains("\"duplicate\""),
+            "{out}"
+        );
         assert_eq!(settle("c2", "e2", "1").0, 0);
-        let (code, out, err) = cli(&["economics", "round", "--id", "org02-round", "--effective", "run-1:cand-1"]);
+        let (code, out, err) = cli(&[
+            "economics",
+            "round",
+            "--id",
+            "org02-round",
+            "--effective",
+            "run-1:cand-1",
+        ]);
         assert_eq!(code, 0, "{out}\n{err}");
         let (code, out, err) = cli(&["economics", "reconcile", "--round", "org02-round", "--json"]);
         assert_eq!(code, 0, "{err}");
         let report: Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(report["deliveries"].as_array().unwrap().len(), 1, "one delivery key, one row: {out}");
+        assert_eq!(
+            report["deliveries"].as_array().unwrap().len(),
+            1,
+            "one delivery key, one row: {out}"
+        );
         assert_eq!(report["deliveries"][0]["calls"], 2);
         assert_eq!(report["effective_deliveries"], 1);
         // The worker view reads the same ledger: the balance is not copied into worker.json.
@@ -1334,19 +1797,34 @@ mod tests {
         assert_eq!(view["budget"]["round"], "org02-round");
         assert_eq!(view["budget"]["token_cap"], 200000);
         assert_eq!(view["budget"]["settled_calls"], 2);
-        assert_eq!(view["budget"]["committed_tokens"], report["committed_tokens"]);
-        assert_eq!(view["budget"]["remaining_tokens"], 200000 - report["committed_tokens"].as_i64().unwrap());
-        assert!(view["worker"].get("budget").is_none(), "no budget copy in the record: {out}");
+        assert_eq!(
+            view["budget"]["committed_tokens"],
+            report["committed_tokens"]
+        );
+        assert_eq!(
+            view["budget"]["remaining_tokens"],
+            200000 - report["committed_tokens"].as_i64().unwrap()
+        );
+        assert!(
+            view["worker"].get("budget").is_none(),
+            "no budget copy in the record: {out}"
+        );
         let record = worker::load().unwrap().unwrap();
         assert_eq!(record.round, "org02-round");
         let (code, out, err) = cli(&["worker", "check"]);
         assert_eq!(code, 0, "{out}\n{err}");
-        assert!(out.contains("OK — worker ada-test (org harness-rd)"), "{out}");
+        assert!(
+            out.contains("OK — worker ada-test (org harness-rd)"),
+            "{out}"
+        );
         // A missing round is a check problem, never a guessed balance.
         let mut broken = record.clone();
         broken.round = "no-such-round".to_string();
         let problems = worker::check_in(&home.engineer(), &broken, &home.dir.path());
-        assert!(problems.iter().any(|p| p.contains("no round")), "{problems:?}");
+        assert!(
+            problems.iter().any(|p| p.contains("no round")),
+            "{problems:?}"
+        );
     }
 
     /// Run one hook event as an agent tool would: JSON on stdin, the event and agent on the line.
@@ -1420,7 +1898,10 @@ mod tests {
         assert_eq!(code, 0, "{out}\n{err}");
         assert!(out.contains("authority unchanged"), "{out}");
         let (code, out, err) = probe("codex", "S-codex", "npm publish");
-        assert_eq!(code, 2, "after the switch the same command still asks: {out}\n{err}");
+        assert_eq!(
+            code, 2,
+            "after the switch the same command still asks: {out}\n{err}"
+        );
         assert!(
             out.contains("on a red line") || err.contains("on a red line"),
             "{out}\n{err}"
@@ -1434,7 +1915,8 @@ mod tests {
         );
         // Cross-organization evidence: a peer in another organization has a record with an id.
         add_engineer("ivy", "ivy-desk", "pinecone-desk");
-        let evidence_dir = machine::engineer_home("ivy").join("evidence/demo/2026-12-21/E-20261221-abcdef");
+        let evidence_dir =
+            machine::engineer_home("ivy").join("evidence/demo/2026-12-21/E-20261221-abcdef");
         fs::create_dir_all(&evidence_dir).unwrap();
         fs::write(
             evidence_dir.join("meta.json"),
@@ -1446,7 +1928,8 @@ mod tests {
         assert!(err.contains("cross-organization access refused"), "{err}");
         // Same organization: still readable, read-only.
         add_engineer("ada-2", "ada-two", "harness-rd");
-        let mine = machine::engineer_home("ada-2").join("evidence/demo/2026-12-21/E-20261221-123456");
+        let mine =
+            machine::engineer_home("ada-2").join("evidence/demo/2026-12-21/E-20261221-123456");
         fs::create_dir_all(&mine).unwrap();
         fs::write(
             mine.join("meta.json"),
@@ -1490,7 +1973,10 @@ mod tests {
         assert!(out.contains("T-same-org"), "{out}");
         assert!(out.contains("ivy (ivy-desk) · org pinecone-desk"), "{out}");
         assert!(out.contains("another organization — not shown"), "{out}");
-        assert!(!out.contains("T-other-org"), "another organization's task is not read: {out}");
+        assert!(
+            !out.contains("T-other-org"),
+            "another organization's task is not read: {out}"
+        );
         // Old Engineer data (no worker record) stays visible as before.
         add_engineer("legacy", "legacy-old", "");
         make_task(&machine::engineer_home("legacy"), "T-legacy");
@@ -1514,7 +2000,10 @@ mod tests {
         assert!(out.contains("nothing written"), "{out}");
         assert!(!worker::path_in(&home.engineer()).exists());
         assert!(out.contains("\"schema\": \"harness.worker/v1\""), "{out}");
-        assert!(out.contains("\"engineer_toml\": \"engineer.toml\""), "{out}");
+        assert!(
+            out.contains("\"engineer_toml\": \"engineer.toml\""),
+            "{out}"
+        );
         let (code, out, err) = cli(&["worker", "migrate", "--org", "harness-rd", "--write"]);
         assert_eq!(code, 0, "{out}\n{err}");
         assert!(out.contains("Wrote "), "{out}");
@@ -1542,6 +2031,9 @@ mod tests {
         ]);
         assert_eq!(code, 0, "{out}\n{err}");
         assert!(out.contains("\"id\": \"grace-old\""), "{out}");
-        assert!(!old_home.join("worker.json").exists(), "the old home is read, not written");
+        assert!(
+            !old_home.join("worker.json").exists(),
+            "the old home is read, not written"
+        );
     }
 }

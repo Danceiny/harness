@@ -12,11 +12,32 @@ use regex::Regex;
 
 /// Libraries whose calls leave the process, and what they reach when the call does not say.
 const CLIENTS: &[(&str, &str)] = &[
-    ("requests", "HTTP"), ("httpx", "HTTP"), ("aiohttp", "HTTP"), ("urllib3", "HTTP"), ("urllib.request", "HTTP"), ("http.client", "HTTP"),
-    ("psycopg2", "PostgreSQL"), ("psycopg", "PostgreSQL"), ("asyncpg", "PostgreSQL"), ("pymysql", "MySQL"), ("MySQLdb", "MySQL"),
-    ("sqlalchemy", "database"), ("sqlite3", "SQLite"), ("pymongo", "MongoDB"), ("redis", "Redis"), ("elasticsearch", "Elasticsearch"),
-    ("boto3", "AWS"), ("botocore", "AWS"), ("grpc", "gRPC"), ("pika", "RabbitMQ"), ("kafka", "Kafka"), ("confluent_kafka", "Kafka"),
-    ("smtplib", "SMTP"), ("socket", "socket"), ("ftplib", "FTP"), ("subprocess", "process"),
+    ("requests", "HTTP"),
+    ("httpx", "HTTP"),
+    ("aiohttp", "HTTP"),
+    ("urllib3", "HTTP"),
+    ("urllib.request", "HTTP"),
+    ("http.client", "HTTP"),
+    ("psycopg2", "PostgreSQL"),
+    ("psycopg", "PostgreSQL"),
+    ("asyncpg", "PostgreSQL"),
+    ("pymysql", "MySQL"),
+    ("MySQLdb", "MySQL"),
+    ("sqlalchemy", "database"),
+    ("sqlite3", "SQLite"),
+    ("pymongo", "MongoDB"),
+    ("redis", "Redis"),
+    ("elasticsearch", "Elasticsearch"),
+    ("boto3", "AWS"),
+    ("botocore", "AWS"),
+    ("grpc", "gRPC"),
+    ("pika", "RabbitMQ"),
+    ("kafka", "Kafka"),
+    ("confluent_kafka", "Kafka"),
+    ("smtplib", "SMTP"),
+    ("socket", "socket"),
+    ("ftplib", "FTP"),
+    ("subprocess", "process"),
 ];
 
 /// Modules of the standard library that stay in the process.
@@ -32,11 +53,19 @@ const PREPARES: &str = "session client resource connect connection cursor create
 
 /// What an object that reaches another process is usually called: its methods are never passed over.
 fn reaches_out(name: &str) -> bool {
-    let holder = name.rsplit_once('.').map_or("", |(holder, _)| holder).to_lowercase();
+    let holder = name
+        .rsplit_once('.')
+        .map_or("", |(holder, _)| holder)
+        .to_lowercase();
     let holder = holder.rsplit('.').next().unwrap_or("");
-    ["session", "client", "conn", "http", "cursor", "db", "database", "redis", "stub", "channel", "producer", "queue", "bucket"]
-        .iter()
-        .any(|word| holder.split('_').any(|part| part == *word) || holder.ends_with(word) && word.len() > 4)
+    [
+        "session", "client", "conn", "http", "cursor", "db", "database", "redis", "stub",
+        "channel", "producer", "queue", "bucket",
+    ]
+    .iter()
+    .any(|word| {
+        holder.split('_').any(|part| part == *word) || holder.ends_with(word) && word.len() > 4
+    })
 }
 
 fn listed(words: &str, word: &str) -> bool {
@@ -68,9 +97,19 @@ const OUTSIDE: &str = "Exception BaseException OSError IOError EnvironmentError 
 fn named_in(handler: &str) -> Vec<String> {
     let inner = match (handler.find('('), handler.rfind(')')) {
         (Some(open), Some(close)) if open < close => handler[open + 1..close].to_string(),
-        _ => handler.trim_start_matches("except").trim_end_matches(':').split(" as ").next().unwrap_or("").to_string(),
+        _ => handler
+            .trim_start_matches("except")
+            .trim_end_matches(':')
+            .split(" as ")
+            .next()
+            .unwrap_or("")
+            .to_string(),
     };
-    inner.split(',').map(|name| name.trim().trim_matches(['(', ')']).trim().to_string()).filter(|name| !name.is_empty()).collect()
+    inner
+        .split(',')
+        .map(|name| name.trim().trim_matches(['(', ')']).trim().to_string())
+        .filter(|name| !name.is_empty())
+        .collect()
 }
 
 /// Whether `handler` can catch the failure of a call made through `library`.
@@ -156,7 +195,11 @@ impl Source {
     /// Every guarded range `at` sits in, outermost first: a `try` inside a `try` answers it twice,
     /// and which of the two can catch this failure is not known until the hop names its library.
     fn guards(&self, at: usize) -> Vec<&Caught> {
-        let mut out: Vec<&Caught> = self.caught.iter().filter(|caught| caught.start <= at && at < caught.end).collect();
+        let mut out: Vec<&Caught> = self
+            .caught
+            .iter()
+            .filter(|caught| caught.start <= at && at < caught.end)
+            .collect();
         out.sort_by_key(|caught| caught.start);
         out
     }
@@ -177,7 +220,9 @@ fn blank(text: &str) -> String {
     while at < bytes.len() {
         match bytes[at] {
             b'#' => {
-                let end = text[at..].find('\n').map_or(bytes.len(), |found| at + found);
+                let end = text[at..]
+                    .find('\n')
+                    .map_or(bytes.len(), |found| at + found);
                 wipe(&mut out, at, end);
                 at = end;
             }
@@ -185,7 +230,10 @@ fn blank(text: &str) -> String {
                 let long = bytes[at..].starts_with(&[quote; 3]);
                 let close = if long { 3 } else { 1 };
                 let mut end = at + close;
-                while end < bytes.len() && !bytes[end..].starts_with(&[quote; 3][..close]) && (long || bytes[end] != b'\n') {
+                while end < bytes.len()
+                    && !bytes[end..].starts_with(&[quote; 3][..close])
+                    && (long || bytes[end] != b'\n')
+                {
                     end += if bytes[end] == b'\\' { 2 } else { 1 };
                 }
                 let end = (end + close).min(bytes.len());
@@ -220,7 +268,9 @@ fn closes(code: &str, open: usize) -> usize {
 /// Where the block whose header line holds `signature` ends: the first line after it indented no
 /// deeper than `indent`.
 fn indented(code: &str, signature: usize, indent: usize) -> usize {
-    let mut end = code[signature..].find('\n').map_or(code.len(), |at| signature + at + 1);
+    let mut end = code[signature..]
+        .find('\n')
+        .map_or(code.len(), |at| signature + at + 1);
     for line in code[end..].split_inclusive('\n') {
         let bare = line.trim_start();
         if !bare.is_empty() && line.len() - bare.len() <= indent {
@@ -240,9 +290,12 @@ fn catches(code: &str) -> Vec<Caught> {
     static CLAUSE: OnceLock<Regex> = OnceLock::new();
     static RAISES: OnceLock<Regex> = OnceLock::new();
     let head = HEAD.get_or_init(|| {
-        Regex::new(r"(?m)^([ \t]*)(try[ \t]*:|(?:async[ \t]+)?with[ \t]+[\w.]*suppress[ \t]*\()").expect("guards")
+        Regex::new(r"(?m)^([ \t]*)(try[ \t]*:|(?:async[ \t]+)?with[ \t]+[\w.]*suppress[ \t]*\()")
+            .expect("guards")
     });
-    let clause = CLAUSE.get_or_init(|| Regex::new(r"^([ \t]*)(except\b[^\n]*|else[ \t]*:|finally[ \t]*:)").expect("clauses"));
+    let clause = CLAUSE.get_or_init(|| {
+        Regex::new(r"^([ \t]*)(except\b[^\n]*|else[ \t]*:|finally[ \t]*:)").expect("clauses")
+    });
     let raises = RAISES.get_or_init(|| Regex::new(r"(?m)^[ \t]*raise\b").expect("raises"));
     let line_of = |at: usize| code[..at].matches('\n').count() + 1;
     let mut out = Vec::new();
@@ -252,7 +305,10 @@ fn catches(code: &str) -> Vec<Caught> {
         if !keyword.as_str().starts_with("try") {
             // `with suppress(…)`: the whole statement, however many lines its arguments take.
             let close = closes(code, keyword.end() - 1);
-            let said: String = code[keyword.start()..=close.min(code.len() - 1)].split_whitespace().collect::<Vec<_>>().join(" ");
+            let said: String = code[keyword.start()..=close.min(code.len() - 1)]
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
             out.push(Caught {
                 start: keyword.start(),
                 end: indented(code, close, indent),
@@ -269,11 +325,16 @@ fn catches(code: &str) -> Vec<Caught> {
                 break;
             }
             let end = indented(code, at + mark.start(), indent);
-            if mark.as_str().starts_with("except") && !raises.is_match(&code[at + mark.end()..end]) {
+            if mark.as_str().starts_with("except") && !raises.is_match(&code[at + mark.end()..end])
+            {
                 out.push(Caught {
                     start: keyword.start(),
                     end: at,
-                    handler: mark.as_str().split_whitespace().collect::<Vec<_>>().join(" "),
+                    handler: mark
+                        .as_str()
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" "),
                     line: line_of(at + mark.start()),
                 });
                 break;
@@ -285,15 +346,31 @@ fn catches(code: &str) -> Vec<Caught> {
 }
 
 fn blocks(code: &str, word: &str) -> Vec<Block> {
-    let head = Regex::new(&format!(r"(?m)^([ \t]*)(?:async[ \t]+)?{word}[ \t]+(\w+)[ \t]*([(:])")).expect("blocks");
+    let head = Regex::new(&format!(
+        r"(?m)^([ \t]*)(?:async[ \t]+)?{word}[ \t]+(\w+)[ \t]*([(:])"
+    ))
+    .expect("blocks");
     head.captures_iter(code)
         .map(|found| {
             let indent = found[1].len();
             let mark = found.get(3).expect("a mark");
-            let signature = if mark.as_str() == "(" { closes(code, mark.start()) } else { mark.start() };
+            let signature = if mark.as_str() == "(" {
+                closes(code, mark.start())
+            } else {
+                mark.start()
+            };
             let end = indented(code, signature, indent);
-            let args = if mark.as_str() == "(" { parameters(&code[mark.start() + 1..signature]) } else { Vec::new() };
-            Block { name: found[2].to_string(), start: signature, end, args }
+            let args = if mark.as_str() == "(" {
+                parameters(&code[mark.start() + 1..signature])
+            } else {
+                Vec::new()
+            };
+            Block {
+                name: found[2].to_string(),
+                start: signature,
+                end,
+                args,
+            }
         })
         .collect()
 }
@@ -308,7 +385,13 @@ fn parameters(list: &str) -> Vec<String> {
             '(' | '[' | '{' => depth += 1,
             ')' | ']' | '}' => depth = depth.saturating_sub(1),
             ',' if depth == 0 => {
-                let name: String = part.trim().trim_start_matches('*').trim().chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                let name: String = part
+                    .trim()
+                    .trim_start_matches('*')
+                    .trim()
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
                 if !name.is_empty() && name != "self" && name != "cls" {
                     out.push(name);
                 }
@@ -325,7 +408,12 @@ fn parameters(list: &str) -> Vec<String> {
 fn client(module: &str) -> Option<Is> {
     CLIENTS
         .iter()
-        .find(|(name, _)| module == *name || module.strip_prefix(name).is_some_and(|rest| rest.starts_with('.')))
+        .find(|(name, _)| {
+            module == *name
+                || module
+                    .strip_prefix(name)
+                    .is_some_and(|rest| rest.starts_with('.'))
+        })
         .map(|(name, reaches)| Is::Client(name, reaches))
 }
 
@@ -351,21 +439,47 @@ impl Reader {
     /// Follow the methods called as the last part of `name`, whichever class of the repository has them.
     fn by_name(&mut self, name: &str, depth: usize) -> bool {
         if self.methods.is_none() {
-            let (_, files, _) = crate::util::git(&self.root, &["ls-files", "-z", "--cached", "--others", "--exclude-standard", "*.py"]);
+            let (_, files, _) = crate::util::git(
+                &self.root,
+                &[
+                    "ls-files",
+                    "-z",
+                    "--cached",
+                    "--others",
+                    "--exclude-standard",
+                    "*.py",
+                ],
+            );
             let mut methods: HashMap<String, Vec<(PathBuf, String)>> = HashMap::new();
-            for file in files.split('\0').filter(|file| !file.is_empty() && !crate::loosened::is_test(file)).take(5_000) {
+            for file in files
+                .split('\0')
+                .filter(|file| !file.is_empty() && !crate::loosened::is_test(file))
+                .take(5_000)
+            {
                 let file = self.root.join(file);
-                let Some(source) = self.source(&file) else { continue };
+                let Some(source) = self.source(&file) else {
+                    continue;
+                };
                 for function in &source.functions {
                     if let Some((_, method)) = function.name.split_once('.') {
-                        methods.entry(method.to_string()).or_default().push((file.clone(), function.name.clone()));
+                        methods
+                            .entry(method.to_string())
+                            .or_default()
+                            .push((file.clone(), function.name.clone()));
                     }
                 }
             }
             self.methods = Some(methods);
         }
-        let Some((_, method)) = name.rsplit_once('.') else { return false };
-        let held = self.methods.as_ref().and_then(|methods| methods.get(method)).cloned().unwrap_or_default();
+        let Some((_, method)) = name.rsplit_once('.') else {
+            return false;
+        };
+        let held = self
+            .methods
+            .as_ref()
+            .and_then(|methods| methods.get(method))
+            .cloned()
+            .unwrap_or_default();
         if held.is_empty() || held.len() > MANY {
             return false;
         }
@@ -386,11 +500,22 @@ impl Reader {
             bases.extend(by.ancestors().nth(dots).map(Path::to_path_buf));
         } else {
             bases.extend([self.root.clone(), self.root.join("src")]);
-            bases.extend(by.ancestors().skip(1).take_while(|dir| dir.starts_with(&self.root)).map(Path::to_path_buf));
+            bases.extend(
+                by.ancestors()
+                    .skip(1)
+                    .take_while(|dir| dir.starts_with(&self.root))
+                    .map(Path::to_path_buf),
+            );
         }
         bases.into_iter().find_map(|base| {
-            let base = if rest.is_empty() { base } else { base.join(&rest) };
-            [base.with_extension("py"), base.join("__init__.py")].into_iter().find(|file| file.is_file() && file.starts_with(&self.root))
+            let base = if rest.is_empty() {
+                base
+            } else {
+                base.join(&rest)
+            };
+            [base.with_extension("py"), base.join("__init__.py")]
+                .into_iter()
+                .find(|file| file.is_file() && file.starts_with(&self.root))
         })
     }
 
@@ -400,7 +525,11 @@ impl Reader {
         }
         client(module).unwrap_or_else(|| {
             let top = module.split('.').next().unwrap_or("");
-            if listed(INSIDE, top) { Is::Inside } else { Is::Foreign }
+            if listed(INSIDE, top) {
+                Is::Inside
+            } else {
+                Is::Foreign
+            }
         })
     }
 
@@ -411,8 +540,12 @@ impl Reader {
         let read = std::fs::read_to_string(file).ok().map(|text| {
             static IMPORT: OnceLock<Regex> = OnceLock::new();
             static FROM: OnceLock<Regex> = OnceLock::new();
-            let import = IMPORT.get_or_init(|| Regex::new(r"(?m)^[ \t]*import[ \t]+([^\n]+)").expect("imports"));
-            let from = FROM.get_or_init(|| Regex::new(r"(?m)^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n]+)").expect("imports"));
+            let import = IMPORT
+                .get_or_init(|| Regex::new(r"(?m)^[ \t]*import[ \t]+([^\n]+)").expect("imports"));
+            let from = FROM.get_or_init(|| {
+                Regex::new(r"(?m)^[ \t]*from[ \t]+([\w.]+)[ \t]+import[ \t]+(\([^)]*\)|[^\n]+)")
+                    .expect("imports")
+            });
             let code = blank(&text);
             let mut names = HashMap::new();
             let parts = |list: &str| -> Vec<(String, String)> {
@@ -420,7 +553,12 @@ impl Reader {
                     .split(',')
                     .map(|part| part.split_whitespace().collect::<Vec<_>>())
                     .filter(|part| !part.is_empty())
-                    .map(|part| (part[0].to_string(), part.get(2).unwrap_or(&part[0]).to_string()))
+                    .map(|part| {
+                        (
+                            part[0].to_string(),
+                            part.get(2).unwrap_or(&part[0]).to_string(),
+                        )
+                    })
                     .collect()
             };
             for found in import.captures_iter(&code) {
@@ -432,7 +570,11 @@ impl Reader {
             for found in from.captures_iter(&code) {
                 let module = &found[1];
                 for (item, name) in parts(&found[2]) {
-                    let inner = if module.ends_with('.') { format!("{module}{item}") } else { format!("{module}.{item}") };
+                    let inner = if module.ends_with('.') {
+                        format!("{module}{item}")
+                    } else {
+                        format!("{module}.{item}")
+                    };
                     let is = match (self.module(&inner, file), self.place(module, file)) {
                         (Some(file), _) => Is::Module(file),
                         (None, Is::Module(file)) => Is::Of(file, item),
@@ -445,12 +587,22 @@ impl Reader {
             let classes = blocks(&code, "class");
             let mut functions = blocks(&code, "def");
             for function in &mut functions {
-                if let Some(class) = classes.iter().rfind(|class| class.start < function.start && function.end <= class.end) {
+                if let Some(class) = classes
+                    .iter()
+                    .rfind(|class| class.start < function.start && function.end <= class.end)
+                {
                     function.name = format!("{}.{}", class.name, function.name);
                 }
             }
             let caught = catches(&code);
-            let mut source = Source { text, code, names, functions, classes, caught };
+            let mut source = Source {
+                text,
+                code,
+                names,
+                functions,
+                classes,
+                caught,
+            };
             learn(&mut source, file);
             std::rc::Rc::new(source)
         });
@@ -462,35 +614,80 @@ impl Reader {
         if !self.found.unknown.iter().any(|call| call.to == to) {
             let file = self.shown(file);
             // The library is not known here, so only a handler that catches whatever there is counts.
-            let weak = self.guards.iter().rev().find(|guard| named_in(&guard.handler).is_empty()).cloned().map(|guard| Guard { catches: true, ..guard });
+            let weak = self
+                .guards
+                .iter()
+                .rev()
+                .find(|guard| named_in(&guard.handler).is_empty())
+                .cloned()
+                .map(|guard| Guard {
+                    catches: true,
+                    ..guard
+                });
             let weak = weak.or_else(|| self.guards.last().cloned());
-            self.found.unknown.push(Call { to: to.to_string(), timeout: String::new(), file, line, guessed: self.guessing > 0, weak });
+            self.found.unknown.push(Call {
+                to: to.to_string(),
+                timeout: String::new(),
+                file,
+                line,
+                guessed: self.guessing > 0,
+                weak,
+            });
         }
     }
 
     fn shown(&self, file: &Path) -> String {
-        file.strip_prefix(&self.root).unwrap_or(file).to_string_lossy().into_owned()
+        file.strip_prefix(&self.root)
+            .unwrap_or(file)
+            .to_string_lossy()
+            .into_owned()
     }
 
     /// Follow `name` of `file`, through what the file only passes on. False when it is not there.
     fn walk(&mut self, file: &Path, name: &str, depth: usize) -> bool {
-        let Some(source) = self.source(file) else { return false };
+        let Some(source) = self.source(file) else {
+            return false;
+        };
         let made = source.classes.iter().any(|class| class.name == name);
-        let wanted = if made { format!("{name}.__init__") } else { name.to_string() };
-        let Some(function) = source.functions.iter().find(|function| function.name == wanted).cloned() else {
-            let (head, rest) = name.split_once('.').map_or((name, String::new()), |(head, rest)| (head, format!(".{rest}")));
+        let wanted = if made {
+            format!("{name}.__init__")
+        } else {
+            name.to_string()
+        };
+        let Some(function) = source
+            .functions
+            .iter()
+            .find(|function| function.name == wanted)
+            .cloned()
+        else {
+            let (head, rest) = name
+                .split_once('.')
+                .map_or((name, String::new()), |(head, rest)| {
+                    (head, format!(".{rest}"))
+                });
             return match source.names.get(head).cloned() {
-                Some(Is::Of(other, item)) if other != file => depth < 40 && self.walk(&other, &format!("{item}{rest}"), depth + 1),
+                Some(Is::Of(other, item)) if other != file => {
+                    depth < 40 && self.walk(&other, &format!("{item}{rest}"), depth + 1)
+                }
                 // A class that keeps its parent's method, or needs no `__init__`.
                 _ => made,
             };
         };
-        let once = format!("{wanted}{}", if self.guards.is_empty() { "" } else { " (guarded)" });
+        let once = format!(
+            "{wanted}{}",
+            if self.guards.is_empty() {
+                ""
+            } else {
+                " (guarded)"
+            }
+        );
         if depth >= 40 || !self.seen.insert((file.to_path_buf(), once)) {
             return true;
         }
         static CALL: OnceLock<Regex> = OnceLock::new();
-        let calls = CALL.get_or_init(|| Regex::new(r"([A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*)\s*\(").expect("calls"));
+        let calls = CALL.get_or_init(|| {
+            Regex::new(r"([A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*)\s*\(").expect("calls")
+        });
         for found in calls.captures_iter(&source.code[function.start..function.end]) {
             let target = found.get(1).expect("a target");
             let at = function.start + target.start();
@@ -504,7 +701,12 @@ impl Reader {
             let caught: Vec<Guard> = source
                 .guards(at)
                 .into_iter()
-                .map(|caught| Guard { handler: caught.handler.clone(), file: self.shown(file), line: caught.line, catches: false })
+                .map(|caught| Guard {
+                    handler: caught.handler.clone(),
+                    file: self.shown(file),
+                    line: caught.line,
+                    catches: false,
+                })
                 .collect();
             let guarded = caught.len();
             self.guards.extend(caught);
@@ -515,7 +717,17 @@ impl Reader {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn call(&mut self, source: &Source, file: &Path, function: &Block, name: &str, on_result: bool, at: usize, open: usize, depth: usize) {
+    fn call(
+        &mut self,
+        source: &Source,
+        file: &Path,
+        function: &Block,
+        name: &str,
+        on_result: bool,
+        at: usize,
+        open: usize,
+        depth: usize,
+    ) {
         let line = source.code[..at].matches('\n').count() + 1;
         let last = name.rsplit('.').next().unwrap_or(name);
         if on_result {
@@ -525,7 +737,10 @@ impl Reader {
         if !name.contains('.') && listed(BUILTINS, name) {
             return;
         }
-        let class = function.name.split_once('.').map(|(class, _)| class.to_string());
+        let class = function
+            .name
+            .split_once('.')
+            .map(|(class, _)| class.to_string());
         if let (Some(method), Some(class)) = (name.strip_prefix("self."), &class) {
             if !method.contains('.') && self.walk(file, &format!("{class}.{method}"), depth + 1) {
                 return;
@@ -540,7 +755,10 @@ impl Reader {
         } else {
             loop {
                 if let Some(is) = source.names.get(head) {
-                    break Some((is.clone(), name[head.len()..].trim_start_matches('.').to_string()));
+                    break Some((
+                        is.clone(),
+                        name[head.len()..].trim_start_matches('.').to_string(),
+                    ));
                 }
                 match head.rsplit_once('.') {
                     Some((shorter, _)) => head = shorter,
@@ -551,7 +769,8 @@ impl Reader {
         match known {
             Some((Is::Inside, _)) => {}
             Some((Is::Client(library, reaches), rest)) => {
-                let makes = last.starts_with(|c: char| c.is_uppercase()) && last != "Popen" || listed(PREPARES, &last.to_lowercase());
+                let makes = last.starts_with(|c: char| c.is_uppercase()) && last != "Popen"
+                    || listed(PREPARES, &last.to_lowercase());
                 if !makes && !(rest.is_empty() && head != name) {
                     self.hop(source, file, library, reaches, line, open);
                 }
@@ -562,7 +781,11 @@ impl Reader {
                 }
             }
             Some((Is::Of(other, item), rest)) => {
-                let wanted = if rest.is_empty() { item } else { format!("{item}.{rest}") };
+                let wanted = if rest.is_empty() {
+                    item
+                } else {
+                    format!("{item}.{rest}")
+                };
                 if !self.walk(&other, &wanted, depth + 1) {
                     self.unplaced(name, file, line, depth);
                 }
@@ -589,13 +812,25 @@ impl Reader {
         }
     }
 
-    fn hop(&mut self, source: &Source, file: &Path, library: &str, reaches: &str, line: usize, open: usize) {
+    fn hop(
+        &mut self,
+        source: &Source,
+        file: &Path,
+        library: &str,
+        reaches: &str,
+        line: usize,
+        open: usize,
+    ) {
         static HOST: OnceLock<Regex> = OnceLock::new();
         static TIMEOUT: OnceLock<Regex> = OnceLock::new();
         let end = closes(&source.code, open);
         let host = HOST.get_or_init(|| Regex::new(r#"https?://([\w.\-]+)"#).expect("hosts"));
-        let timeout = TIMEOUT.get_or_init(|| Regex::new(r"\btimeout\s*=\s*([^,)\n]+)").expect("timeouts"));
-        let to = host.captures(&source.text[open..end]).map_or_else(|| format!("{reaches} ({library})"), |found| found[1].to_string());
+        let timeout =
+            TIMEOUT.get_or_init(|| Regex::new(r"\btimeout\s*=\s*([^,)\n]+)").expect("timeouts"));
+        let to = host.captures(&source.text[open..end]).map_or_else(
+            || format!("{reaches} ({library})"),
+            |found| found[1].to_string(),
+        );
         let timeout = match timeout.captures(&source.code[open..end]) {
             Some(found) => match found[1].trim() {
                 "None" => "none".to_string(),
@@ -615,9 +850,19 @@ impl Reader {
             .rev()
             .find(|guard| answers(&guard.handler, library))
             .cloned()
-            .map(|guard| Guard { catches: true, ..guard })
+            .map(|guard| Guard {
+                catches: true,
+                ..guard
+            })
             .or_else(|| self.guards.last().cloned());
-        self.found.calls.push(Call { to, timeout, file, line, guessed: self.guessing > 0, weak });
+        self.found.calls.push(Call {
+            to,
+            timeout,
+            file,
+            line,
+            guessed: self.guessing > 0,
+            weak,
+        });
     }
 }
 
@@ -630,7 +875,9 @@ fn learn(source: &mut Source, file: &Path) {
     });
     for found in set.captures_iter(&source.code) {
         let part = |at: usize| found.get(at).map(|part| part.as_str());
-        let (Some(name), Some(from)) = (part(1).or(part(4)), part(2).or(part(3))) else { continue };
+        let (Some(name), Some(from)) = (part(1).or(part(4)), part(2).or(part(3))) else {
+            continue;
+        };
         let last = from.rsplit('.').next().unwrap_or(from);
         let mut head = from;
         let origin = loop {
@@ -643,14 +890,25 @@ fn learn(source: &mut Source, file: &Path) {
             }
         };
         let holds = match origin {
-            Some(Is::Client(library, reaches)) if last.starts_with(|c: char| c.is_uppercase()) || listed(PREPARES, &last.to_lowercase()) => {
+            Some(Is::Client(library, reaches))
+                if last.starts_with(|c: char| c.is_uppercase())
+                    || listed(PREPARES, &last.to_lowercase()) =>
+            {
                 Some(Is::Client(library, reaches))
             }
             // What a call over the network gave back is a value here.
             Some(Is::Client(..) | Is::Inside) => Some(Is::Inside),
-            Some(Is::Of(other, item)) if head == from && item.starts_with(|c: char| c.is_uppercase()) => Some(Is::Of(other, item)),
-            Some(Is::Module(other)) if last.starts_with(|c: char| c.is_uppercase()) => Some(Is::Of(other, last.to_string())),
-            None if source.classes.iter().any(|class| class.name == from) => Some(Is::Of(file.to_path_buf(), from.to_string())),
+            Some(Is::Of(other, item))
+                if head == from && item.starts_with(|c: char| c.is_uppercase()) =>
+            {
+                Some(Is::Of(other, item))
+            }
+            Some(Is::Module(other)) if last.starts_with(|c: char| c.is_uppercase()) => {
+                Some(Is::Of(other, last.to_string()))
+            }
+            None if source.classes.iter().any(|class| class.name == from) => {
+                Some(Is::Of(file.to_path_buf(), from.to_string()))
+            }
             _ => None,
         };
         match holds {
@@ -669,8 +927,15 @@ pub fn follow(root: &Path, file: &str, function: &str) -> crate::util::Result<Fo
     if !path.starts_with(&root) || !path.is_file() {
         crate::bail!("{file} is not a file of this repository");
     }
-    let mut reader =
-        Reader { root, sources: HashMap::new(), seen: HashSet::new(), found: Found::default(), methods: None, guessing: 0, guards: Vec::new() };
+    let mut reader = Reader {
+        root,
+        sources: HashMap::new(),
+        seen: HashSet::new(),
+        found: Found::default(),
+        methods: None,
+        guessing: 0,
+        guards: Vec::new(),
+    };
     if !reader.walk(&path, function, 0) {
         crate::bail!("{file} defines no `{function}` (a method is `Class.method`)");
     }
@@ -689,7 +954,9 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         };
-        put("shop/orders.py", r#"import json, requests
+        put(
+            "shop/orders.py",
+            r#"import json, requests
 from .stock import Stock, reserve as take
 from shop import prices
 import stripe
@@ -717,18 +984,31 @@ def create_order(
 
 def other():
     requests.get("https://never.example")
-"#);
+"#,
+        );
         put("shop/prices.py", "import httpx, os\nLIMIT = 2\ndef of(id):\n    if id: return again(id)\ndef again(id):\n    of(id)\n    return httpx.get(f\"https://prices.internal/{id}\", timeout=1.5).json()\n");
         put("shop/stock.py", "import psycopg2\nimport redis\nclass Stock:\n    def __init__(self):\n        self.db = psycopg2.connect('dbname=x')\n        self.cur = self.db.cursor()\n    def confirm(self, data):\n        self._write(data)\n    def _write(self, data):\n        self.cur.execute('update', data)\ncache = redis.Redis()\ndef reserve(id):\n    cache.set(id, 1, timeout=LIMIT)\n");
         put("shop/__init__.py", "");
         let found = follow(dir.path(), "shop/orders.py", "create_order").unwrap();
-        let calls: Vec<String> = found.calls.iter().map(|call| format!("{} | {} | {}:{}", call.to, call.timeout, call.file, call.line)).collect();
-        assert_eq!(calls, [
-            "prices.internal | 1.5 s | shop/prices.py:7",
-            "Redis (redis) | unknown: `LIMIT` | shop/stock.py:13",
-            "PostgreSQL (psycopg2) | unknown: not set at the call | shop/stock.py:10",
-            "mail.internal | none | shop/orders.py:20",
-        ]);
+        let calls: Vec<String> = found
+            .calls
+            .iter()
+            .map(|call| {
+                format!(
+                    "{} | {} | {}:{}",
+                    call.to, call.timeout, call.file, call.line
+                )
+            })
+            .collect();
+        assert_eq!(
+            calls,
+            [
+                "prices.internal | 1.5 s | shop/prices.py:7",
+                "Redis (redis) | unknown: `LIMIT` | shop/stock.py:13",
+                "PostgreSQL (psycopg2) | unknown: not set at the call | shop/stock.py:10",
+                "mail.internal | none | shop/orders.py:20",
+            ]
+        );
         let unknown: Vec<&str> = found.unknown.iter().map(|call| call.to.as_str()).collect();
         assert_eq!(unknown, ["stripe.Charge.create", "notify.send"]);
         // A method is found by its name when few classes have it; a client by what it is called.
@@ -736,8 +1016,22 @@ def other():
         put("shop/ways.py", "import httpx\nclass Card:\n    def charge(self, id):\n        httpx.post('https://card.example/pay', timeout=2)\n");
         crate::testutil::git(dir.path(), &["git", "init", "-q"]);
         let found = follow(dir.path(), "shop/pay.py", "pay").unwrap();
-        assert_eq!(found.calls.iter().map(|call| (call.to.as_str(), call.guessed)).collect::<Vec<_>>(), [("card.example", true)]);
-        assert_eq!(found.unknown.iter().map(|call| call.to.as_str()).collect::<Vec<_>>(), ["cache_client.get"]);
+        assert_eq!(
+            found
+                .calls
+                .iter()
+                .map(|call| (call.to.as_str(), call.guessed))
+                .collect::<Vec<_>>(),
+            [("card.example", true)]
+        );
+        assert_eq!(
+            found
+                .unknown
+                .iter()
+                .map(|call| call.to.as_str())
+                .collect::<Vec<_>>(),
+            ["cache_client.get"]
+        );
         assert!(follow(dir.path(), "shop/orders.py", "nothing").is_err());
         assert!(follow(dir.path(), "../x.py", "f").is_err());
     }
@@ -753,7 +1047,9 @@ def other():
             std::fs::write(path, text).unwrap();
         };
         put("shop/__init__.py", "");
-        put("shop/calls.py", r#"import httpx
+        put(
+            "shop/calls.py",
+            r#"import httpx
 from contextlib import suppress
 
 def strong():
@@ -803,33 +1099,82 @@ def ours_outside_and_theirs_inside():
             return None
     except OSError:
         return None
-"#);
+"#,
+        );
         // The guard is at the caller, the call is a file away: the request goes on all the same.
         put("shop/far.py", "from .calls import strong\ndef caller():\n    try:\n        strong()\n    except Exception:\n        return None\n\ndef plain_caller():\n    strong()\n");
         let read = |function: &str| -> Vec<(String, Option<String>)> {
-            let file = if function.starts_with("caller") || function.starts_with("plain") { "shop/far.py" } else { "shop/calls.py" };
+            let file = if function.starts_with("caller") || function.starts_with("plain") {
+                "shop/far.py"
+            } else {
+                "shop/calls.py"
+            };
             follow(dir.path(), file, function)
                 .unwrap()
                 .calls
                 .iter()
                 .map(|call| {
-                    let said = call.weak.as_ref().map(|guard| format!("{}{} {}:{}", if guard.catches { "" } else { "may not catch: " }, guard.handler, guard.file, guard.line));
+                    let said = call.weak.as_ref().map(|guard| {
+                        format!(
+                            "{}{} {}:{}",
+                            if guard.catches { "" } else { "may not catch: " },
+                            guard.handler,
+                            guard.file,
+                            guard.line
+                        )
+                    });
                     (call.to.clone(), said)
                 })
                 .collect()
         };
         assert_eq!(read("strong"), [("a.example".to_string(), None)]);
-        assert_eq!(read("swallowed"), [("b.example".to_string(), Some("except httpx.HTTPError: shop/calls.py:10".to_string()))]);
+        assert_eq!(
+            read("swallowed"),
+            [(
+                "b.example".to_string(),
+                Some("except httpx.HTTPError: shop/calls.py:10".to_string())
+            )]
+        );
         assert_eq!(read("raised"), [("c.example".to_string(), None)]);
-        assert_eq!(read("first_handler_wins"), [("d.example".to_string(), Some("except httpx.HTTPError: shop/calls.py:24".to_string()))]);
-        assert_eq!(read("suppressed"), [("e.example".to_string(), Some("with suppress(httpx.HTTPError): shop/calls.py:28".to_string()))]);
+        assert_eq!(
+            read("first_handler_wins"),
+            [(
+                "d.example".to_string(),
+                Some("except httpx.HTTPError: shop/calls.py:24".to_string())
+            )]
+        );
+        assert_eq!(
+            read("suppressed"),
+            [(
+                "e.example".to_string(),
+                Some("with suppress(httpx.HTTPError): shop/calls.py:28".to_string())
+            )]
+        );
         // A call in the handler itself is not guarded by it.
         assert_eq!(read("in_the_handler"), [("f.example".to_string(), None)]);
-        assert_eq!(read("caller"), [("a.example".to_string(), Some("except Exception: shop/far.py:5".to_string()))]);
+        assert_eq!(
+            read("caller"),
+            [(
+                "a.example".to_string(),
+                Some("except Exception: shop/far.py:5".to_string())
+            )]
+        );
         assert_eq!(read("plain_caller"), [("a.example".to_string(), None)]);
         // A handler that names only the project's own error settles nothing: it is said, not believed.
-        assert_eq!(read("only_our_own_error"), [("g.example".to_string(), Some("may not catch: except ShopError: shop/calls.py:40".to_string()))]);
+        assert_eq!(
+            read("only_our_own_error"),
+            [(
+                "g.example".to_string(),
+                Some("may not catch: except ShopError: shop/calls.py:40".to_string())
+            )]
+        );
         // The one that can catch it wins over the nearer one that cannot.
-        assert_eq!(read("ours_outside_and_theirs_inside"), [("h.example".to_string(), Some("except OSError: shop/calls.py:49".to_string()))]);
+        assert_eq!(
+            read("ours_outside_and_theirs_inside"),
+            [(
+                "h.example".to_string(),
+                Some("except OSError: shop/calls.py:49".to_string())
+            )]
+        );
     }
 }

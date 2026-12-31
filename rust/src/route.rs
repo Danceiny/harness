@@ -396,7 +396,10 @@ fn delegated_env(role_or_tier: &str, run: &str) -> Vec<(String, String)> {
 
 /// What tells a child runner that harness is driving it turn by turn.
 fn driven_env(run: &str) -> Vec<(String, String)> {
-    vec![("HARNESS_DRIVEN".to_string(), "1".to_string()), (crate::usage::RUN.to_string(), run.to_string())]
+    vec![
+        ("HARNESS_DRIVEN".to_string(), "1".to_string()),
+        (crate::usage::RUN.to_string(), run.to_string()),
+    ]
 }
 
 /// What one delegation came back as.
@@ -533,7 +536,9 @@ pub fn drive(
     let mut stopped: Option<String> = None;
     for iteration in 1..=limit {
         current = tasks::load(&current.id)?;
-        if ["done", "cancelled", "integrated", "blocked", "paused"].contains(&current.state.as_str()) {
+        if ["done", "cancelled", "integrated", "blocked", "paused"]
+            .contains(&current.state.as_str())
+        {
             stopped = Some(format!("task is {}", current.state));
             break;
         }
@@ -589,7 +594,11 @@ pub fn drive(
         }
         // Consecutive passes may share a clock tick and pid. A late ACK
         // must never apply to another scheduled pass.
-        let run = if guard.scheduled { util::random_hex(8)? } else { run_token(&current) };
+        let run = if guard.scheduled {
+            util::random_hex(8)?
+        } else {
+            run_token(&current)
+        };
         let mut env = driven_env(&run);
         guard.start(&current, &run, &mut env)?;
         let meta = evidence::run_recorded_env(
@@ -597,7 +606,11 @@ pub fn drive(
             &evidence::CommandSpec::Client(argv),
             &format!("drive-{}", iteration),
             &current.id,
-            Some(if guard.scheduled { remaining } else { remaining.max(60.0) }),
+            Some(if guard.scheduled {
+                remaining
+            } else {
+                remaining.max(60.0)
+            }),
             &[],
             echo,
             None,
@@ -623,9 +636,8 @@ pub fn drive(
         // Each drive pass is a micro-change: record it. A changed tree that exited 0 stays
         // pending until keep/discard; unchanged trees auto-keep; failures discard.
         let tree_after = crate::decisions::begin(&root);
-        let tree_changed = !tree_before.is_empty()
-            && !tree_after.is_empty()
-            && tree_before != tree_after;
+        let tree_changed =
+            !tree_before.is_empty() && !tree_after.is_empty() && tree_before != tree_after;
         let tree = if tree_after.is_empty() {
             tree_before.clone()
         } else {
@@ -664,7 +676,10 @@ pub fn drive(
             return Ok(outcome);
         }
         if guard.scheduled && meta.exit_code != 0 && meta.exit_code != 127 {
-            stopped = Some(format!("runner failed (exit {}, evidence {})", meta.exit_code, meta.id));
+            stopped = Some(format!(
+                "runner failed (exit {}, evidence {})",
+                meta.exit_code, meta.id
+            ));
             break;
         }
         if meta.exit_code == 127 {
@@ -1034,7 +1049,9 @@ mod tests {
         assert!(env.contains("HARNESS_DELEGATED=1"), "{}", env);
         assert!(env.contains("HARNESS_ROLE=coder"), "{}", env);
         assert!(
-            std::env::var("HARNESS_DELEGATED").unwrap_or_default().is_empty(),
+            std::env::var("HARNESS_DELEGATED")
+                .unwrap_or_default()
+                .is_empty(),
             "the mark must not leak into the caller's session"
         );
         assert_eq!(evidence.exit_code, 0);
@@ -1133,8 +1150,14 @@ mod tests {
         let project = world.project();
         let target = resolve("coder").unwrap();
         let order = work_order(&project, &task, &target, "patch it").unwrap();
-        assert!(order.contains("Hotfix\nWhy it matters: nothing beyond the title."), "{order}");
-        assert!(order.contains("name it under CHOSE") && order.contains("\nCHOSE: <"), "{order}");
+        assert!(
+            order.contains("Hotfix\nWhy it matters: nothing beyond the title."),
+            "{order}"
+        );
+        assert!(
+            order.contains("name it under CHOSE") && order.contains("\nCHOSE: <"),
+            "{order}"
+        );
         let mut known = task.clone();
         known.why_important = "customers pay twice".to_string();
         let order = work_order(&project, &known, &target, "patch it").unwrap();
@@ -1146,7 +1169,10 @@ mod tests {
         let cut = crate::intake::commit(&world.root, None, &draft, Some(false)).unwrap();
         assert!(cut.title.ends_with('…'), "{}", cut.title);
         let order = work_order(&project, &cut, &target, "patch it").unwrap();
-        assert!(order.contains(&format!("{} — {wanted}\n", cut.title)), "{order}");
+        assert!(
+            order.contains(&format!("{} — {wanted}\n", cut.title)),
+            "{order}"
+        );
     }
 
     #[test]
@@ -1228,9 +1254,13 @@ mod tests {
         assert!(world.call(1, "env").contains("HARNESS_DRIVEN=1"));
         let pass = journal::tail(1, &["drive.pass"], "").pop().unwrap();
         assert!(pass["duration_s"].is_number(), "{pass}");
-        assert!(world.call(1, "env").contains(&format!("HARNESS_RUN={}", pass["run"].as_str().unwrap())));
+        assert!(world
+            .call(1, "env")
+            .contains(&format!("HARNESS_RUN={}", pass["run"].as_str().unwrap())));
         assert!(
-            std::env::var("HARNESS_DRIVEN").unwrap_or_default().is_empty(),
+            std::env::var("HARNESS_DRIVEN")
+                .unwrap_or_default()
+                .is_empty(),
             "the mark must not leak into the caller's session"
         );
     }
@@ -1374,10 +1404,28 @@ mod tests {
         let mut world = World::new("drive-pause-");
         let task = world.new_task("pause", "", "", &["evidence"]);
         flip_state_script(&world, &task, "paused");
-        let outcome = drive(&world.project(), &task, "coder", Some(3), "", false, &mut quiet()).unwrap();
+        let outcome = drive(
+            &world.project(),
+            &task,
+            "coder",
+            Some(3),
+            "",
+            false,
+            &mut quiet(),
+        )
+        .unwrap();
         assert_eq!(outcome.state, "paused");
         world.home.set_more("HARNESS_SCHEDULED", "1");
-        assert!(drive(&world.project(), &task, "coder", Some(3), "", false, &mut quiet()).is_err());
+        assert!(drive(
+            &world.project(),
+            &task,
+            "coder",
+            Some(3),
+            "",
+            false,
+            &mut quiet()
+        )
+        .is_err());
         assert_eq!(world.count(), 1);
         assert_eq!(tasks::load(&task.id).unwrap().state, "paused");
     }
@@ -1400,7 +1448,10 @@ mod tests {
         use crate::drive_guard::{checkpoint, request_yield};
         use std::time::{Duration, Instant};
         for (ack, expected) in [
-            ("cat \"$HARNESS_YIELD_REQUEST\" > \"$HARNESS_YIELD_ACK\"", "L2"),
+            (
+                "cat \"$HARNESS_YIELD_REQUEST\" > \"$HARNESS_YIELD_ACK\"",
+                "L2",
+            ),
             ("echo old > \"$HARNESS_YIELD_ACK\"", "L1"),
             ("true", "L1"),
         ] {
@@ -1418,7 +1469,9 @@ mod tests {
                 scope.spawn(|| {
                     let end = Instant::now() + Duration::from_secs(30);
                     while checkpoint(&task.id).unwrap()["state"] != "running" {
-                        if stop.load(std::sync::atomic::Ordering::Relaxed) { return; }
+                        if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                            return;
+                        }
                         assert!(Instant::now() < end, "no running pass");
                         std::thread::sleep(Duration::from_millis(10));
                     }
@@ -1426,10 +1479,19 @@ mod tests {
                     request_yield(&task.id).unwrap();
                     fs::write(&signal, "").unwrap();
                 });
-                let result = drive(&world.project(), &task, "coder", Some(2), "1m", false, &mut quiet());
+                let result = drive(
+                    &world.project(),
+                    &task,
+                    "coder",
+                    Some(2),
+                    "1m",
+                    false,
+                    &mut quiet(),
+                );
                 stop.store(true, std::sync::atomic::Ordering::Relaxed);
                 result
-            }).unwrap();
+            })
+            .unwrap();
             assert_eq!(result.state, "yielded");
             let saved = checkpoint(&task.id).unwrap();
             assert_eq!(saved["level"], expected);
@@ -1438,7 +1500,16 @@ mod tests {
             assert_eq!(saved["evidence"], result.evidence[0]);
             assert_eq!(tasks::load(&task.id).unwrap().state, "queued");
             world.script("true");
-            let resumed = drive(&world.project(), &task, "coder", Some(5), "1m", false, &mut quiet()).unwrap();
+            let resumed = drive(
+                &world.project(),
+                &task,
+                "coder",
+                Some(5),
+                "1m",
+                false,
+                &mut quiet(),
+            )
+            .unwrap();
             assert_eq!(resumed.iterations, 1);
             assert_eq!(resumed.state, "stalled");
             let finished = checkpoint(&task.id).unwrap();

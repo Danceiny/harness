@@ -35,7 +35,11 @@ pub fn find_provider(root: &Path, name: &str) -> Result<Manifest> {
     if let Some(manifest) = found.into_iter().find(|manifest| manifest.name == name) {
         return Ok(manifest);
     }
-    let why = broken.iter().find(|line| line.contains(name)).cloned().unwrap_or_default();
+    let why = broken
+        .iter()
+        .find(|line| line.contains(name))
+        .cloned()
+        .unwrap_or_default();
     if why.is_empty() {
         crate::bail!("no provider `{name}`: add .harness/providers/{name}.toml")
     }
@@ -45,10 +49,25 @@ pub fn find_provider(root: &Path, name: &str) -> Result<Manifest> {
 /// Read `keys`: those with a local command through it, the others through the provider, which is
 /// told the matrix `cell` (empty outside a matrix). A key nobody can read is an error naming
 /// `read.<key>`, so a value is never assumed.
-pub fn identify(sources: &Sources, keys: &[String], cell: &BTreeMap<String, String>) -> Result<Identified> {
-    let local: Vec<String> = keys.iter().filter(|key| sources.reads.contains_key(*key)).cloned().collect();
-    let remote: Vec<String> = keys.iter().filter(|key| !sources.reads.contains_key(*key)).cloned().collect();
-    let mut out = Identified { fingerprint: provider::identify_local(sources.root, &local, sources.reads)?, ..Default::default() };
+pub fn identify(
+    sources: &Sources,
+    keys: &[String],
+    cell: &BTreeMap<String, String>,
+) -> Result<Identified> {
+    let local: Vec<String> = keys
+        .iter()
+        .filter(|key| sources.reads.contains_key(*key))
+        .cloned()
+        .collect();
+    let remote: Vec<String> = keys
+        .iter()
+        .filter(|key| !sources.reads.contains_key(*key))
+        .cloned()
+        .collect();
+    let mut out = Identified {
+        fingerprint: provider::identify_local(sources.root, &local, sources.reads)?,
+        ..Default::default()
+    };
     if remote.is_empty() {
         return Ok(out);
     }
@@ -56,14 +75,26 @@ pub fn identify(sources: &Sources, keys: &[String], cell: &BTreeMap<String, Stri
         let names: Vec<String> = remote.iter().map(|key| format!("read.{key}")).collect();
         crate::bail!("nothing reads {}: the item needs {} in .harness/project.toml, a command that prints the value so it is read and not stated, or a provider", remote.join(", "), names.join(", "));
     };
-    let params = if cell.is_empty() { Value::Null } else { json!({ "cell": cell }) };
+    let params = if cell.is_empty() {
+        Value::Null
+    } else {
+        json!({ "cell": cell })
+    };
     let response = provider::call(
         manifest,
         Op::Identify,
-        Request { task: sources.task.to_string(), keys: remote.clone(), params, ..Default::default() },
+        Request {
+            task: sources.task.to_string(),
+            keys: remote.clone(),
+            params,
+            ..Default::default()
+        },
     )?;
     // `needs_human` is a refusal by the protocol (ok false): it is an answer, not a failure to read.
-    if !response.ok && response.code.as_deref() == Some("needs_human") && response.needs_human.is_some() {
+    if !response.ok
+        && response.code.as_deref() == Some("needs_human")
+        && response.needs_human.is_some()
+    {
         out.needs_human = response.needs_human;
         return Ok(out);
     }
@@ -71,7 +102,9 @@ pub fn identify(sources: &Sources, keys: &[String], cell: &BTreeMap<String, Stri
         crate::bail!(
             "provider `{}` could not identify: {}",
             manifest.name,
-            response.error.unwrap_or_else(|| "no reason given".to_string())
+            response
+                .error
+                .unwrap_or_else(|| "no reason given".to_string())
         );
     }
     out.needs_human = response.needs_human;
@@ -93,9 +126,15 @@ pub fn identify(sources: &Sources, keys: &[String], cell: &BTreeMap<String, Stri
 /// with no baseline binds the repository at `root`, as if it had changed it.
 pub fn binding(root: &Path, baselines: &[crate::tasks::Baseline]) -> TaskBinding {
     let mut out = TaskBinding::default();
-    let name_of = |path: &Path| path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut places: Vec<(std::path::PathBuf, Option<&str>)> =
-        baselines.iter().map(|baseline| (root.join(&baseline.path), Some(baseline.head.as_str()))).collect();
+    let name_of = |path: &Path| {
+        path.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let mut places: Vec<(std::path::PathBuf, Option<&str>)> = baselines
+        .iter()
+        .map(|baseline| (root.join(&baseline.path), Some(baseline.head.as_str())))
+        .collect();
     if places.is_empty() {
         places.push((root.to_path_buf(), None));
     }
@@ -126,12 +165,16 @@ pub fn mismatch_text(
     miss: &super::spec::Mismatch,
     read: &BTreeMap<String, crate::evidence::UnderTest>,
 ) -> String {
-    let equality = spec
-        .rules
-        .iter()
-        .any(|rule| rule.key == miss.key && matches!(rule.constraint, super::spec::Constraint::Equals { .. }));
+    let equality = spec.rules.iter().any(|rule| {
+        rule.key == miss.key && matches!(rule.constraint, super::spec::Constraint::Equals { .. })
+    });
     match read.get(&miss.key) {
-        Some(found) if equality => format!("{}={} wanted, found {}", miss.key, miss.wanted, found.describe(&miss.key)),
+        Some(found) if equality => format!(
+            "{}={} wanted, found {}",
+            miss.key,
+            miss.wanted,
+            found.describe(&miss.key)
+        ),
         _ => miss.to_string(),
     }
 }
@@ -139,8 +182,16 @@ pub fn mismatch_text(
 pub fn cell_env(cell: &BTreeMap<String, String>) -> Vec<(String, String)> {
     cell.iter()
         .map(|(key, value)| {
-            let name: String =
-                key.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' }).collect();
+            let name: String = key
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() {
+                        c.to_ascii_uppercase()
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
             (format!("HARNESS_TESTBED_{name}"), value.clone())
         })
         .collect()
@@ -155,7 +206,9 @@ pub fn cell_of(whole: &super::spec::Spec, cell: &super::spec::Spec) -> BTreeMap<
         .iter()
         .zip(&cell.rules)
         .filter_map(|(was, is)| match (&was.constraint, &is.constraint) {
-            (Constraint::OneOf { .. }, Constraint::Equals { value }) => Some((is.key.clone(), value.clone())),
+            (Constraint::OneOf { .. }, Constraint::Equals { value }) => {
+                Some((is.key.clone(), value.clone()))
+            }
             _ => None,
         })
         .collect()
@@ -169,28 +222,57 @@ mod tests {
     #[test]
     fn a_cell_becomes_variables_a_check_can_read() {
         let cell = BTreeMap::from([("client.app".to_string(), "latest".to_string())]);
-        assert_eq!(cell_env(&cell), vec![("HARNESS_TESTBED_CLIENT_APP".to_string(), "latest".to_string())]);
+        assert_eq!(
+            cell_env(&cell),
+            vec![(
+                "HARNESS_TESTBED_CLIENT_APP".to_string(),
+                "latest".to_string()
+            )]
+        );
     }
 
     #[test]
     fn a_cell_is_what_a_one_of_was_narrowed_to() {
         let whole = Spec {
             rules: vec![
-                Rule { key: "client.app".into(), constraint: Constraint::OneOf { values: vec!["a".into(), "b".into()] } },
-                Rule { key: "ext.push".into(), constraint: Constraint::Equals { value: "sandbox".into() } },
+                Rule {
+                    key: "client.app".into(),
+                    constraint: Constraint::OneOf {
+                        values: vec!["a".into(), "b".into()],
+                    },
+                },
+                Rule {
+                    key: "ext.push".into(),
+                    constraint: Constraint::Equals {
+                        value: "sandbox".into(),
+                    },
+                },
             ],
         };
         let mut cell = whole.clone();
         cell.rules[0].constraint = Constraint::Equals { value: "b".into() };
-        assert_eq!(cell_of(&whole, &cell), BTreeMap::from([("client.app".to_string(), "b".to_string())]));
+        assert_eq!(
+            cell_of(&whole, &cell),
+            BTreeMap::from([("client.app".to_string(), "b".to_string())])
+        );
     }
 
     #[test]
     fn a_key_nobody_reads_is_refused_and_named() {
         let dir = std::env::temp_dir();
         let reads = BTreeMap::new();
-        let sources = Sources { root: &dir, reads: &reads, provider: None, task: "T-1" };
-        let error = identify(&sources, &["ext.supplier".to_string()], &BTreeMap::new()).unwrap_err();
-        assert!(error.message.contains("read.ext.supplier"), "{}", error.message);
+        let sources = Sources {
+            root: &dir,
+            reads: &reads,
+            provider: None,
+            task: "T-1",
+        };
+        let error =
+            identify(&sources, &["ext.supplier".to_string()], &BTreeMap::new()).unwrap_err();
+        assert!(
+            error.message.contains("read.ext.supplier"),
+            "{}",
+            error.message
+        );
     }
 }

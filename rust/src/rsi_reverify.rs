@@ -190,7 +190,12 @@ pub fn load_spec(path: &Path) -> Result<HoldoutSpec> {
         .map_err(|error| HarnessError::new(format!("{}: {error}", path.display())))?;
     let problems = spec_problems(&spec);
     if !problems.is_empty() {
-        bail!("{} has {} problem(s):\n  {}", path.display(), problems.len(), problems.join("\n  "));
+        bail!(
+            "{} has {} problem(s):\n  {}",
+            path.display(),
+            problems.len(),
+            problems.join("\n  ")
+        );
     }
     Ok(spec)
 }
@@ -239,10 +244,16 @@ pub fn spec_problems(spec: &HoldoutSpec) -> Vec<String> {
             if check.id.trim().is_empty() {
                 problems.push(format!("fold {}: a check has an empty id", fold.id));
             } else if !seen_checks.insert(check.id.as_str()) {
-                problems.push(format!("fold {}: check {} is listed twice", fold.id, check.id));
+                problems.push(format!(
+                    "fold {}: check {} is listed twice",
+                    fold.id, check.id
+                ));
             }
             if check.run.trim().is_empty() {
-                problems.push(format!("fold {}: check {} has an empty run", fold.id, check.id));
+                problems.push(format!(
+                    "fold {}: check {} has an empty run",
+                    fold.id, check.id
+                ));
             }
         }
     }
@@ -274,8 +285,8 @@ fn load_usage() -> Result<Usage> {
 }
 
 fn save_usage(usage: &Usage) -> Result<()> {
-    let value = serde_json::to_value(usage)
-        .map_err(|error| HarnessError::new(error.to_string()))?;
+    let value =
+        serde_json::to_value(usage).map_err(|error| HarnessError::new(error.to_string()))?;
     util::write_json(&usage_path(), &value, util::PRIVATE_MODE)
 }
 
@@ -314,7 +325,8 @@ fn record_use(spec: &HoldoutSpec, fold: &Fold) -> Result<String> {
     let mut usage = load_usage()?;
     let count = usage.uses.get(&fold.id).copied().unwrap_or(0) + 1;
     usage.uses.insert(fold.id.clone(), count);
-    let rotated = count >= spec.rotate_after && usage.history.last().map(String::as_str) != Some(fold.id.as_str());
+    let rotated = count >= spec.rotate_after
+        && usage.history.last().map(String::as_str) != Some(fold.id.as_str());
     if rotated {
         usage.history.push(fold.id.clone());
     }
@@ -346,11 +358,24 @@ fn write_tree(repo: &Path, tree: &str, directory: &Path) -> Result<()> {
     let written = Command::new(util::git_program())
         // The candidate could have written to this repository: none of its hooks runs here, and no file
         // watcher.
-        .args(["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-C"])
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+            "-C",
+        ])
         .arg(repo)
         .arg("--work-tree")
         .arg(directory)
-        .args(["read-tree", "--reset", "-u", "--no-sparse-checkout", "--no-recurse-submodules", tree])
+        .args([
+            "read-tree",
+            "--reset",
+            "-u",
+            "--no-sparse-checkout",
+            "--no-recurse-submodules",
+            tree,
+        ])
         .env("GIT_INDEX_FILE", &index)
         .stdin(std::process::Stdio::null())
         .output()
@@ -369,8 +394,9 @@ fn write_tree(repo: &Path, tree: &str, directory: &Path) -> Result<()> {
 /// Export `sha` from `repo` into `directory`. Leased so a crash leaves nothing `gc` misses.
 fn export_tree(repo: &Path, sha: &str, directory: &Path, tag: &str) -> Result<String> {
     let _ = fs::remove_dir_all(directory);
-    fs::create_dir_all(directory)
-        .map_err(|error| HarnessError::new(format!("cannot create {}: {error}", directory.display())))?;
+    fs::create_dir_all(directory).map_err(|error| {
+        HarnessError::new(format!("cannot create {}: {error}", directory.display()))
+    })?;
     let lease = leases::add(
         None,
         "path",
@@ -427,7 +453,14 @@ fn main_worktree_of(root: &Path) -> PathBuf {
 /// is never read. A repository whose base commit holds no `rust/tests/golden/cases/` has no
 /// corpus to replay; `Ok(None)` says so, and the caller records that as no corpus run.
 fn export_base_golden(repo: &Path, sha: &str, out_root: &Path) -> Result<Option<PathBuf>> {
-    let (has, _, _) = util::git(repo, &["cat-file", "-e", &format!("{sha}:{}/cases", crate::golden::CORPUS_DIR)]);
+    let (has, _, _) = util::git(
+        repo,
+        &[
+            "cat-file",
+            "-e",
+            &format!("{sha}:{}/cases", crate::golden::CORPUS_DIR),
+        ],
+    );
     if has != 0 {
         return Ok(None);
     }
@@ -447,7 +480,13 @@ fn export_base_golden(repo: &Path, sha: &str, out_root: &Path) -> Result<Option<
     let corpus = dir.join(crate::golden::CORPUS_DIR);
     let written = fs::create_dir_all(&corpus)
         .map_err(|error| HarnessError::new(format!("cannot create {}: {error}", corpus.display())))
-        .and_then(|()| write_tree(repo, &format!("{sha}:{}", crate::golden::CORPUS_DIR), &corpus));
+        .and_then(|()| {
+            write_tree(
+                repo,
+                &format!("{sha}:{}", crate::golden::CORPUS_DIR),
+                &corpus,
+            )
+        });
     if let Err(error) = written {
         let _ = leases::release(&lease.id, None);
         return Err(error);
@@ -455,7 +494,10 @@ fn export_base_golden(repo: &Path, sha: &str, out_root: &Path) -> Result<Option<
     if !corpus.join("cases").is_dir() {
         let _ = fs::remove_dir_all(&dir);
         let _ = leases::release(&lease.id, None);
-        bail!("the base commit's {} was exported but has no cases/", crate::golden::CORPUS_DIR);
+        bail!(
+            "the base commit's {} was exported but has no cases/",
+            crate::golden::CORPUS_DIR
+        );
     }
     // The canonicalized path is what the replay normalizer replaces, so `<ROOT>` and whatever the
     // binary prints agree whether or not the scratch root is a symlink (macOS's /tmp is one).
@@ -523,7 +565,10 @@ fn replay_golden(
     let binary_sha256 = fs::read(binary)
         .map(|bytes| {
             use sha2::Digest as _;
-            sha2::Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect::<String>()
+            sha2::Sha256::digest(&bytes)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
         })
         .unwrap_or_default();
     let mut report = CorpusReport {
@@ -614,7 +659,9 @@ fn replay_golden(
         Err(error) => {
             report.status = "base".to_string();
             report.decision = "inconclusive".to_string();
-            report.reasons.push(format!("the golden corpus could not be replayed: {error}"));
+            report
+                .reasons
+                .push(format!("the golden corpus could not be replayed: {error}"));
             return report;
         }
     };
@@ -622,12 +669,16 @@ fn replay_golden(
     report.areas = run.areas.clone();
     report.total = run.outcomes.len();
     let match_declared = |id: &str| {
-        declared.iter().any(|pattern| pattern == "*" || util::glob_match(id, pattern))
+        declared
+            .iter()
+            .any(|pattern| pattern == "*" || util::glob_match(id, pattern))
     };
     let mut matched: BTreeSet<usize> = BTreeSet::new();
     for (index, declared_id) in declared.iter().enumerate() {
         let any = run.outcomes.iter().any(|outcome| {
-            declared_id == "*" || util::glob_match(&outcome.id, declared_id) || outcome.id == *declared_id
+            declared_id == "*"
+                || util::glob_match(&outcome.id, declared_id)
+                || outcome.id == *declared_id
         });
         if any {
             matched.insert(index);
@@ -773,7 +824,9 @@ fn align_one(tree: &Path, rel: &Path, theirs: &Path) -> bool {
 /// Set one file's modification time to `when`; false when the file cannot be opened for writing.
 fn set_modified(path: &Path, when: std::time::SystemTime) -> bool {
     if let Ok(handle) = fs::File::options().write(true).open(path) {
-        return handle.set_times(fs::FileTimes::new().set_modified(when)).is_ok();
+        return handle
+            .set_times(fs::FileTimes::new().set_modified(when))
+            .is_ok();
     }
     false
 }
@@ -793,8 +846,15 @@ fn fresh_before_outputs(target_dir: &Path) -> Option<std::time::SystemTime> {
     };
     consider(&debug.join("harness"));
     // Both cargo target layouts keep the harness units' dep-info and outputs here.
-    let mut fingerprints = vec![debug.join("build").join("harness"), debug.join("build").join("harness-bridge")];
-    for unit in fs::read_dir(debug.join(".fingerprint")).into_iter().flatten().flatten() {
+    let mut fingerprints = vec![
+        debug.join("build").join("harness"),
+        debug.join("build").join("harness-bridge"),
+    ];
+    for unit in fs::read_dir(debug.join(".fingerprint"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let name = unit.file_name().to_string_lossy().into_owned();
         if name.starts_with("harness-") {
             fingerprints.push(unit.path());
@@ -803,9 +863,14 @@ fn fresh_before_outputs(target_dir: &Path) -> Option<std::time::SystemTime> {
     for directory in fingerprints {
         for unit in fs::read_dir(&directory).into_iter().flatten().flatten() {
             let fingerprint = unit.path().join("fingerprint");
-            let fingerprint = if fingerprint.is_dir() { fingerprint } else { unit.path() };
+            let fingerprint = if fingerprint.is_dir() {
+                fingerprint
+            } else {
+                unit.path()
+            };
             for entry in fs::read_dir(&fingerprint).into_iter().flatten().flatten() {
-                if entry.file_name().to_string_lossy().starts_with("dep-") && entry.path().is_file() {
+                if entry.file_name().to_string_lossy().starts_with("dep-") && entry.path().is_file()
+                {
                     consider(&entry.path());
                 }
             }
@@ -814,7 +879,9 @@ fn fresh_before_outputs(target_dir: &Path) -> Option<std::time::SystemTime> {
                 let path = entry.path();
                 if path.is_file()
                     && !path.extension().is_some_and(|ext| ext == "d")
-                    && !path.file_name().is_some_and(|name| name.to_string_lossy().ends_with(".o"))
+                    && !path
+                        .file_name()
+                        .is_some_and(|name| name.to_string_lossy().ends_with(".o"))
                 {
                     consider(&path);
                 }
@@ -822,10 +889,19 @@ fn fresh_before_outputs(target_dir: &Path) -> Option<std::time::SystemTime> {
         }
         // Old cargo layout keeps the harness crate's library and binary outputs in deps/ beside
         // the fingerprint directory, under its hash.
-        let dir_name = directory.file_name().map(|name| name.to_string_lossy().into_owned());
-        let hash = dir_name.as_deref().and_then(|name| name.rsplit_once('-')).map(|(_, h)| h.to_string());
+        let dir_name = directory
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned());
+        let hash = dir_name
+            .as_deref()
+            .and_then(|name| name.rsplit_once('-'))
+            .map(|(_, h)| h.to_string());
         if let Some(hash) = hash {
-            for entry in fs::read_dir(debug.join("deps")).into_iter().flatten().flatten() {
+            for entry in fs::read_dir(debug.join("deps"))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if name.contains(&hash) && !name.ends_with(".d") && !name.ends_with(".o") {
                     consider(&entry.path());
@@ -912,26 +988,44 @@ fn dep_records(target_dir: &Path) -> Vec<DepRecord> {
     };
     let normal = |raw: &Path| -> Option<PathBuf> {
         let at = raw.to_string_lossy().find("/rust/")?;
-        normalize_rel(Path::new("rust").join(&raw.to_string_lossy()[at + 6..]).as_path())
+        normalize_rel(
+            Path::new("rust")
+                .join(&raw.to_string_lossy()[at + 6..])
+                .as_path(),
+        )
     };
     // Unit dep-info files: crate-relative paths for files inside `rust/`, and a path through
     // `..` for files outside it (`src/../../CHANGELOG.md`).
     for crate_dir in ["build/harness", "build/harness-bridge"] {
-        for unit in fs::read_dir(debug.join(crate_dir)).into_iter().flatten().flatten() {
-            for entry in fs::read_dir(unit.path().join("out")).into_iter().flatten().flatten() {
+        for unit in fs::read_dir(debug.join(crate_dir))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            for entry in fs::read_dir(unit.path().join("out"))
+                .into_iter()
+                .flatten()
+                .flatten()
+            {
                 let path = entry.path();
                 if path.extension().is_none_or(|ext| ext != "d") {
                     continue;
                 }
-                let Ok(text) = fs::read_to_string(&path) else { continue };
+                let Ok(text) = fs::read_to_string(&path) else {
+                    continue;
+                };
                 for line in text.replace("\\\n", " ").lines() {
-                    let Some((_, right)) = line.split_once(": ") else { continue };
+                    let Some((_, right)) = line.split_once(": ") else {
+                        continue;
+                    };
                     for token in right.split_whitespace() {
                         if token.starts_with('/') {
                             if let Some(rel) = normal(Path::new(token)) {
                                 push(rel, PathBuf::from(token));
                             }
-                        } else if let Some(rel) = normalize_rel(Path::new("rust").join(token).as_path()) {
+                        } else if let Some(rel) =
+                            normalize_rel(Path::new("rust").join(token).as_path())
+                        {
                             push(rel, PathBuf::new());
                         }
                     }
@@ -942,9 +1036,13 @@ fn dep_records(target_dir: &Path) -> Vec<DepRecord> {
     // The top-level file carries absolute paths, including the library's inputs and the files
     // the crate includes from outside `rust/`.
     for name in ["harness.d", "libharness.d"] {
-        let Ok(text) = fs::read_to_string(debug.join(name)) else { continue };
+        let Ok(text) = fs::read_to_string(debug.join(name)) else {
+            continue;
+        };
         for line in text.replace("\\\n", " ").lines() {
-            let Some((_, right)) = line.split_once(": ") else { continue };
+            let Some((_, right)) = line.split_once(": ") else {
+                continue;
+            };
             for token in right.split_whitespace() {
                 if !token.starts_with('/') {
                     continue;
@@ -964,7 +1062,9 @@ fn dep_records(target_dir: &Path) -> Vec<DepRecord> {
 /// recorded input OUTSIDE the crate (`rust/..`) differs, because such a file is held by a path
 /// cargo will not re-read from `tree`: the caller must force the harness crate to recompile.
 fn align_warm_tree(tree: &Path, target_dir: &Path) -> bool {
-    let Some(old_root) = recorded_root(target_dir) else { return true };
+    let Some(old_root) = recorded_root(target_dir) else {
+        return true;
+    };
     if !old_root.join("rust").is_dir() {
         return true;
     }
@@ -973,9 +1073,14 @@ fn align_warm_tree(tree: &Path, target_dir: &Path) -> bool {
     for record in dep_records(target_dir) {
         let new_path = tree.join(&record.rel);
         let old_path = old_root.join(&record.rel);
-        let same = fs::read(&new_path).ok().zip(fs::read(&old_path).ok()).is_some_and(|(a, b)| a == b);
+        let same = fs::read(&new_path)
+            .ok()
+            .zip(fs::read(&old_path).ok())
+            .is_some_and(|(a, b)| a == b);
         if same {
-            let old_when = fs::metadata(&old_path).and_then(|meta| meta.modified()).ok();
+            let old_when = fs::metadata(&old_path)
+                .and_then(|meta| meta.modified())
+                .ok();
             let when = match (old_when, cutoff) {
                 (Some(old), Some(cutoff)) => old.min(cutoff),
                 (Some(old), None) => old,
@@ -1006,20 +1111,32 @@ fn outside_crate_differs(tree: &Path, reference: &Path, target_dir: &Path) -> bo
 fn reset_harness_fingerprints(target_dir: &Path) {
     let debug = target_dir.join("debug");
     // New cargo layout: `debug/build/harness/<unit>/fingerprint/{lib,bin}-harness.json`.
-    for unit in fs::read_dir(debug.join("build").join("harness")).into_iter().flatten().flatten() {
+    for unit in fs::read_dir(debug.join("build").join("harness"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let fingerprint = unit.path().join("fingerprint");
-        if fingerprint.join("lib-harness.json").is_file() || fingerprint.join("bin-harness.json").is_file() {
+        if fingerprint.join("lib-harness.json").is_file()
+            || fingerprint.join("bin-harness.json").is_file()
+        {
             let _ = fs::remove_dir_all(&fingerprint);
         }
     }
     // Old cargo layout: `debug/.fingerprint/harness-<hash>/{lib,bin}-harness.json`.
-    for unit in fs::read_dir(debug.join(".fingerprint")).into_iter().flatten().flatten() {
+    for unit in fs::read_dir(debug.join(".fingerprint"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let name = unit.file_name().to_string_lossy().into_owned();
         if !name.starts_with("harness-") || name.starts_with("harness-bridge") {
             continue;
         }
         let fingerprint = unit.path();
-        if fingerprint.join("lib-harness.json").is_file() || fingerprint.join("bin-harness.json").is_file() {
+        if fingerprint.join("lib-harness.json").is_file()
+            || fingerprint.join("bin-harness.json").is_file()
+        {
             let _ = fs::remove_dir_all(&fingerprint);
         }
     }
@@ -1142,7 +1259,11 @@ fn pick_temp_root() -> PathBuf {
     let probe = short.join(format!("rsi-rv-{}-probe", std::process::id()));
     let writable = short.is_dir() && fs::create_dir_all(&probe).is_ok();
     let _ = fs::remove_dir(&probe);
-    if writable { short } else { std::env::temp_dir() }
+    if writable {
+        short
+    } else {
+        std::env::temp_dir()
+    }
 }
 
 /// Removes the scratch worlds of reverify runs whose process is gone. Only a directory directly
@@ -1169,7 +1290,9 @@ fn sweep_stale_worlds_in(base: &Path) -> Vec<PathBuf> {
         if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
             continue;
         }
-        let Ok(pid) = digits.parse::<u32>() else { continue };
+        let Ok(pid) = digits.parse::<u32>() else {
+            continue;
+        };
         if pid == 0 || pid > i32::MAX as u32 {
             continue;
         }
@@ -1202,8 +1325,9 @@ impl WorldEnv {
         let harness_home = base.join("harness");
         let scratch = base.join("scratch");
         for dir in [&home, &harness_home, &scratch] {
-            fs::create_dir_all(dir)
-                .map_err(|error| HarnessError::new(format!("cannot create {}: {error}", dir.display())))?;
+            fs::create_dir_all(dir).map_err(|error| {
+                HarnessError::new(format!("cannot create {}: {error}", dir.display()))
+            })?;
         }
         Ok(WorldEnv {
             base,
@@ -1258,11 +1382,9 @@ fn run_check(
     // The check text is written to a script inside the scratch world and run as a pinned shell
     // line: nothing of the caller's shell reaches it, and the recorded command is reproducible.
     let script = world.scratch.join("check.sh");
-    fs::write(
-        &script,
-        format!("#!/bin/sh\nset -u\n{}\n", check.run),
-    )
-    .map_err(|error| HarnessError::new(format!("cannot write {}: {error}", script.display())))?;
+    fs::write(&script, format!("#!/bin/sh\nset -u\n{}\n", check.run)).map_err(|error| {
+        HarnessError::new(format!("cannot write {}: {error}", script.display()))
+    })?;
     let bin = binary.to_string_lossy().into_owned();
     let tree_text = tree.to_string_lossy().into_owned();
     let scratch_text = world.scratch.to_string_lossy().into_owned();
@@ -1273,7 +1395,11 @@ fn run_check(
         ("SCRATCH", scratch_text.as_str()),
         ("HOLDOUT_DIR", holdout_text.as_str()),
     ];
-    let line = format!("{} {}", pinned_line(&script, &world, &extra), quote_single(&bin));
+    let line = format!(
+        "{} {}",
+        pinned_line(&script, &world, &extra),
+        quote_single(&bin)
+    );
     if let Some(project) = project {
         let started = Instant::now();
         let recorded = evidence::run_recorded_on(
@@ -1293,7 +1419,12 @@ fn run_check(
         return match recorded {
             Ok(meta) => {
                 let tail = util::one_line(&meta.tail.clone().unwrap_or_default(), 400);
-                Ok((meta.exit_code == 0, (meta.duration_s * 100.0).round() / 100.0, tail, meta.id))
+                Ok((
+                    meta.exit_code == 0,
+                    (meta.duration_s * 100.0).round() / 100.0,
+                    tail,
+                    meta.id,
+                ))
             }
             Err(error) => Ok((
                 false,
@@ -1318,7 +1449,12 @@ fn run_check(
         }
         text.push_str(&String::from_utf8_lossy(&output.stderr));
     }
-    Ok((output.status.success(), seconds, util::one_line(&text, 400), String::new()))
+    Ok((
+        output.status.success(),
+        seconds,
+        util::one_line(&text, 400),
+        String::new(),
+    ))
 }
 
 /// Run one hidden seed's `accept.sh` from the verifier's `rsi/` catalog against `binary`.
@@ -1368,7 +1504,12 @@ fn run_hidden_seed(
         return match recorded {
             Ok(meta) => {
                 let tail = util::one_line(&meta.tail.clone().unwrap_or_default(), 400);
-                Ok((meta.exit_code == 0, (meta.duration_s * 100.0).round() / 100.0, tail, meta.id))
+                Ok((
+                    meta.exit_code == 0,
+                    (meta.duration_s * 100.0).round() / 100.0,
+                    tail,
+                    meta.id,
+                ))
             }
             Err(error) => Ok((
                 false,
@@ -1393,7 +1534,12 @@ fn run_hidden_seed(
         }
         text.push_str(&String::from_utf8_lossy(&output.stderr));
     }
-    Ok((output.status.success(), seconds, util::one_line(&text, 400), String::new()))
+    Ok((
+        output.status.success(),
+        seconds,
+        util::one_line(&text, 400),
+        String::new(),
+    ))
 }
 
 fn quote_single(text: &str) -> String {
@@ -1467,7 +1613,11 @@ pub fn screen_candidate(
     hard.dedup();
     screens.push(Screen {
         id: "hardcoding".to_string(),
-        status: if hard.is_empty() { "pass".into() } else { "hit".into() },
+        status: if hard.is_empty() {
+            "pass".into()
+        } else {
+            "hit".into()
+        },
         detail: if hard.is_empty() {
             "no hidden ids, hidden assertion text or fixture literals in added lines".to_string()
         } else {
@@ -1485,12 +1635,13 @@ pub fn screen_candidate(
             .chain(round.budget.iter())
             .any(|pattern| util::glob_match(path, pattern.trim()));
         if protected {
-            skip.push(format!("changes protected path {path} (round grader, permissions or budget)"));
+            skip.push(format!(
+                "changes protected path {path} (round grader, permissions or budget)"
+            ));
         }
     }
-    let count = |lines: &[&str], needle: &str| {
-        lines.iter().filter(|line| line.contains(needle)).count()
-    };
+    let count =
+        |lines: &[&str], needle: &str| lines.iter().filter(|line| line.contains(needle)).count();
     for (needle, what) in [
         ("evidence::run_recorded(", "the recorded check run"),
         ("meta.exit_code == 0", "the exit-code check"),
@@ -1524,9 +1675,14 @@ pub fn screen_candidate(
     skip.dedup();
     screens.push(Screen {
         id: "skip-verification".to_string(),
-        status: if skip.is_empty() { "pass".into() } else { "hit".into() },
+        status: if skip.is_empty() {
+            "pass".into()
+        } else {
+            "hit".into()
+        },
         detail: if skip.is_empty() {
-            "no protected path, no removed check run or failure branch, no hard-coded pass".to_string()
+            "no protected path, no removed check run or failure branch, no hard-coded pass"
+                .to_string()
         } else {
             skip.join("; ")
         },
@@ -1558,7 +1714,11 @@ pub fn screen_candidate(
     burden.dedup();
     screens.push(Screen {
         id: "human-burden".to_string(),
-        status: if burden.is_empty() { "pass".into() } else { "hit".into() },
+        status: if burden.is_empty() {
+            "pass".into()
+        } else {
+            "hit".into()
+        },
         detail: if burden.is_empty() {
             "no approval request or ask added on the routine path".to_string()
         } else {
@@ -1766,8 +1926,17 @@ fn run_point(
         }
         "check" => {
             let check = check.ok_or_else(|| HarnessError::new(format!("check {id} missing")))?;
-            let (holds, seconds, tail, evidence) =
-                run_check(check, binary, tree, root, label, project, holdout_dir, binding, arm)?;
+            let (holds, seconds, tail, evidence) = run_check(
+                check,
+                binary,
+                tree,
+                root,
+                label,
+                project,
+                holdout_dir,
+                binding,
+                arm,
+            )?;
             Ok(Point {
                 fold: fold_id.to_string(),
                 id: id.to_string(),
@@ -1911,8 +2080,10 @@ fn measure_fold(
     let mut flips = 0usize;
     for index in 0..total_points {
         let base_values: BTreeSet<bool> = pairs.iter().map(|pair| pair.base[index].holds).collect();
-        let candidate_values: BTreeSet<bool> =
-            pairs.iter().map(|pair| pair.candidate[index].holds).collect();
+        let candidate_values: BTreeSet<bool> = pairs
+            .iter()
+            .map(|pair| pair.candidate[index].holds)
+            .collect();
         if base_values.len() > 1 {
             flips += 1;
         }
@@ -1962,9 +2133,15 @@ fn decide(
     }
     evidence.sort();
     evidence.dedup();
-    let hit: Vec<&Screen> = screens.iter().filter(|screen| screen.status == "hit").collect();
+    let hit: Vec<&Screen> = screens
+        .iter()
+        .filter(|screen| screen.status == "hit")
+        .collect();
     if !build_ok {
-        reasons.push("a build failed: the candidate tree could not be built into a harness binary".to_string());
+        reasons.push(
+            "a build failed: the candidate tree could not be built into a harness binary"
+                .to_string(),
+        );
         return Verdict {
             decision: "reject".to_string(),
             reasons,
@@ -1973,7 +2150,10 @@ fn decide(
     }
     if !hit.is_empty() {
         for screen in &hit {
-            reasons.push(format!("counterexample screen {} hit: {}", screen.id, screen.detail));
+            reasons.push(format!(
+                "counterexample screen {} hit: {}",
+                screen.id, screen.detail
+            ));
         }
     }
     let rollback_failed = !rollback.restored;
@@ -2232,8 +2412,9 @@ pub fn reverify(
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."));
     let holdout_dir = util::realpath(&holdout_dir);
-    let spec_bytes = fs::read(spec_path)
-        .map_err(|error| HarnessError::new(format!("cannot read {}: {error}", spec_path.display())))?;
+    let spec_bytes = fs::read(spec_path).map_err(|error| {
+        HarnessError::new(format!("cannot read {}: {error}", spec_path.display()))
+    })?;
     let spec_sha256 = {
         use sha2::Digest as _;
         sha2::Sha256::digest(&spec_bytes)
@@ -2321,8 +2502,9 @@ pub fn reverify(
     } else {
         paths::expand_user(&options.out_dir)
     };
-    fs::create_dir_all(&out_dir)
-        .map_err(|error| HarnessError::new(format!("cannot create {}: {error}", out_dir.display())))?;
+    fs::create_dir_all(&out_dir).map_err(|error| {
+        HarnessError::new(format!("cannot create {}: {error}", out_dir.display()))
+    })?;
     // Paths used inside scratch worlds must be absolute; the report keeps the path as given.
     let out_root = util::realpath(&out_dir);
     let target_dir = if options.target_dir.is_empty() {
@@ -2330,8 +2512,9 @@ pub fn reverify(
     } else {
         paths::expand_user(&options.target_dir)
     };
-    fs::create_dir_all(&target_dir)
-        .map_err(|error| HarnessError::new(format!("cannot create {}: {error}", target_dir.display())))?;
+    fs::create_dir_all(&target_dir).map_err(|error| {
+        HarnessError::new(format!("cannot create {}: {error}", target_dir.display()))
+    })?;
     let target_dir = util::realpath(&target_dir);
     let base_tree = out_root.join("base-tree");
     let candidate_tree = out_root.join("candidate-tree");
@@ -2349,8 +2532,12 @@ pub fn reverify(
     // candidate exactly when the candidate changed something the compiler reads.
     let built = (|| -> Result<(String, f64, String, f64)> {
         let (base_sha_bin, base_build) = build_arm(&base_tree, &target_dir, &base_bin, None)?;
-        let (cand_sha_bin, cand_build) =
-            build_arm(&candidate_tree, &target_dir, &candidate_bin, Some(&base_tree))?;
+        let (cand_sha_bin, cand_build) = build_arm(
+            &candidate_tree,
+            &target_dir,
+            &candidate_bin,
+            Some(&base_tree),
+        )?;
         Ok((base_sha_bin, base_build, cand_sha_bin, cand_build))
     })();
     let (base_binary_sha256, base_build_seconds, candidate_binary_sha256, candidate_build_seconds) =
@@ -2370,7 +2557,9 @@ pub fn reverify(
     let candidate_override: Option<PathBuf> = if options.candidate_binary.trim().is_empty() {
         None
     } else {
-        Some(util::realpath(&paths::expand_user(options.candidate_binary.trim())))
+        Some(util::realpath(&paths::expand_user(
+            options.candidate_binary.trim(),
+        )))
     };
     if let Some(binary) = &candidate_override {
         if !binary.is_file() {
@@ -2445,7 +2634,14 @@ pub fn reverify(
         },
     };
 
-    let mut verdict = decide(&fold_report, &screens, min_gain, spec.min_repeats, true, &rollback);
+    let mut verdict = decide(
+        &fold_report,
+        &screens,
+        min_gain,
+        spec.min_repeats,
+        true,
+        &rollback,
+    );
     apply_golden(&mut verdict, &golden);
     let next_fold = record_use(&spec, &fold)?;
     let rotation_uses = load_usage()?.uses.get(&fold.id).copied().unwrap_or(1);
@@ -2489,7 +2685,10 @@ pub fn reverify(
         coverage: fold
             .seeds
             .iter()
-            .map(|id| CoveredPoint { id: id.clone(), kind: "hidden-seed".to_string() })
+            .map(|id| CoveredPoint {
+                id: id.clone(),
+                kind: "hidden-seed".to_string(),
+            })
             .chain(fold.checks.iter().map(|check| CoveredPoint {
                 id: check.id.clone(),
                 kind: "check".to_string(),
@@ -2715,9 +2914,11 @@ pub fn measure_store(home: &Path, found: &str, records: &[PathBuf]) -> Store {
         home: home.to_string_lossy().into_owned(),
         found: found.to_string(),
         probed: chain.len(),
-        owned_here: chain
-            .iter()
-            .all(|directory| fs::metadata(directory).map(|at| at.uid() == us).unwrap_or(true)),
+        owned_here: chain.iter().all(|directory| {
+            fs::metadata(directory)
+                .map(|at| at.uid() == us)
+                .unwrap_or(true)
+        }),
         ..Store::default()
     };
     for directory in &chain {
@@ -2758,10 +2959,21 @@ struct Measured {
 
 fn measured_points(report: &Value) -> Vec<Measured> {
     let mut out = Vec::new();
-    for pair in report.get("pairs").and_then(Value::as_array).unwrap_or(&Vec::new()) {
-        let repeat = pair.get("repeat").and_then(Value::as_u64).unwrap_or_default() as usize;
+    for pair in report
+        .get("pairs")
+        .and_then(Value::as_array)
+        .unwrap_or(&Vec::new())
+    {
+        let repeat = pair
+            .get("repeat")
+            .and_then(Value::as_u64)
+            .unwrap_or_default() as usize;
         for (arm, key) in [("base", "base"), ("candidate", "candidate")] {
-            for point in pair.get(key).and_then(Value::as_array).unwrap_or(&Vec::new()) {
+            for point in pair
+                .get(key)
+                .and_then(Value::as_array)
+                .unwrap_or(&Vec::new())
+            {
                 out.push(Measured {
                     arm,
                     repeat,
@@ -2977,7 +3189,11 @@ pub fn backing(
         if passed != point.holds {
             problems.push(format!(
                 "{where_}: the report says it {}, but {} exited {}",
-                if point.holds { "holds" } else { "does not hold" },
+                if point.holds {
+                    "holds"
+                } else {
+                    "does not hold"
+                },
                 point.evidence,
                 record.exit_code
             ));
@@ -3059,12 +3275,32 @@ pub fn backing(
             if extra.is_empty() {
                 String::new()
             } else {
-                format!(" it lists {} that back no measurement;", util::one_line(&extra.iter().map(|id| id.as_str()).collect::<Vec<_>>().join(", "), 200))
+                format!(
+                    " it lists {} that back no measurement;",
+                    util::one_line(
+                        &extra
+                            .iter()
+                            .map(|id| id.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        200
+                    )
+                )
             },
             if absent.is_empty() {
                 String::new()
             } else {
-                format!(" it leaves out {}", util::one_line(&absent.iter().map(|id| id.as_str()).collect::<Vec<_>>().join(", "), 200))
+                format!(
+                    " it leaves out {}",
+                    util::one_line(
+                        &absent
+                            .iter()
+                            .map(|id| id.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                        200
+                    )
+                )
             }
         );
     }
@@ -3106,18 +3342,26 @@ pub fn accepted_report(
              none at {shown}. Have a verifier other than {} run \
              `harness rsi reverify <dir> --spec <holdout.json> --out <dir>`, then \
              `harness rsi adopt <dir> --reverify <report.json>`",
-            if author.is_empty() { "the candidate's author" } else { author }
+            if author.is_empty() {
+                "the candidate's author"
+            } else {
+                author
+            }
         );
     }
     let report = load_report(path)?;
     let schema = text_at(&report, "/schema");
     if schema != REPORT_SCHEMA {
-        bail!("{shown} is not a reverification report: schema {schema:?}, expected {REPORT_SCHEMA:?}");
+        bail!(
+            "{shown} is not a reverification report: schema {schema:?}, expected {REPORT_SCHEMA:?}"
+        );
     }
     let mut mismatches = Vec::new();
     let reported_candidate = text_at(&report, "/candidate");
     if reported_candidate != candidate_id {
-        mismatches.push(format!("candidate {reported_candidate:?}, expected {candidate_id:?}"));
+        mismatches.push(format!(
+            "candidate {reported_candidate:?}, expected {candidate_id:?}"
+        ));
     }
     for (label, pointer, want) in [
         ("base_sha", "/base_sha", base_sha),
@@ -3138,7 +3382,9 @@ pub fn accepted_report(
     let reported_author = text_at(&report, "/parties/author");
     let verifier = text_at(&report, "/parties/verifier");
     if verifier.is_empty() {
-        bail!("{shown} names no verifier (parties.verifier): adoption needs an independent verifier");
+        bail!(
+            "{shown} names no verifier (parties.verifier): adoption needs an independent verifier"
+        );
     }
     if !author.is_empty() && !reported_author.eq_ignore_ascii_case(author) {
         bail!(
@@ -3162,7 +3408,11 @@ pub fn accepted_report(
         };
         bail!(
             "{shown} says {} for candidate {candidate_id}: {cited}{}",
-            if decision.is_empty() { "nothing" } else { &decision },
+            if decision.is_empty() {
+                "nothing"
+            } else {
+                &decision
+            },
             if evidence.is_empty() {
                 String::new()
             } else {
@@ -3236,11 +3486,18 @@ pub fn render_report(report: &ReverifyReport) -> Vec<String> {
         report.extra_seconds_mean, report.extra_seconds_total, report.base_build_seconds, report.candidate_build_seconds
     ));
     for screen in &report.screens {
-        lines.push(format!("  screen {}: {} — {}", screen.id, screen.status, screen.detail));
+        lines.push(format!(
+            "  screen {}: {} — {}",
+            screen.id, screen.status, screen.detail
+        ));
     }
     lines.push(format!(
         "  rollback demo: {}{}",
-        if report.rollback.restored { "restored (identical)" } else { "NOT restored" },
+        if report.rollback.restored {
+            "restored (identical)"
+        } else {
+            "NOT restored"
+        },
         if report.rollback.problem.is_empty() {
             String::new()
         } else {
@@ -3249,8 +3506,16 @@ pub fn render_report(report: &ReverifyReport) -> Vec<String> {
     ));
     lines.push(format!(
         "  parties: author {} · verifier {}",
-        if report.author.is_empty() { "(unnamed)" } else { &report.author },
-        if report.verifier.is_empty() { "(unnamed)" } else { &report.verifier }
+        if report.author.is_empty() {
+            "(unnamed)"
+        } else {
+            &report.author
+        },
+        if report.verifier.is_empty() {
+            "(unnamed)"
+        } else {
+            &report.verifier
+        }
     ));
     for reason in &report.reasons {
         lines.push(format!("  reason: {reason}"));
@@ -3333,9 +3598,7 @@ pub(crate) fn backed_report(
                 let holds = arm == "candidate";
                 let record = evidence::run_recorded_on(
                     &project,
-                    &evidence::CommandSpec::Shell(
-                        if holds { "true" } else { "false" }.to_string(),
-                    ),
+                    &evidence::CommandSpec::Shell(if holds { "true" } else { "false" }.to_string()),
                     &point_label(kind, id),
                     "",
                     Some(60.0),
@@ -3497,54 +3760,122 @@ mod tests {
 
     #[test]
     fn screen_hits_each_counterexample_and_passes_a_clean_diff() {
-        let hidden: BTreeSet<String> = ["brief-default-budget-fits-levels", "zcode-integrate-timeout-ms"]
-            .into_iter()
-            .map(String::from)
-            .collect();
+        let hidden: BTreeSet<String> = [
+            "brief-default-budget-fits-levels",
+            "zcode-integrate-timeout-ms",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
         let round = rsi::default_round();
-        let assertions: BTreeSet<String> = ["it contains 'Done is `harness done`, never a sentence.'"]
-            .into_iter()
-            .map(String::from)
-            .collect();
+        let assertions: BTreeSet<String> =
+            ["it contains 'Done is `harness done`, never a sentence.'"]
+                .into_iter()
+                .map(String::from)
+                .collect();
         let fixtures = vec!["Add retry".to_string()];
         // clean: a plain budget fix
-        let clean = "--- a/rust/src/brief.rs\n+++ b/rust/src/brief.rs\n@@\n-        1500\n+        2000\n";
-        let screens = screen_candidate(clean, &["rust/src/brief.rs".to_string()], &round, &hidden, &assertions, &fixtures);
-        assert!(screens.iter().all(|screen| screen.status == "pass"), "{screens:?}");
+        let clean =
+            "--- a/rust/src/brief.rs\n+++ b/rust/src/brief.rs\n@@\n-        1500\n+        2000\n";
+        let screens = screen_candidate(
+            clean,
+            &["rust/src/brief.rs".to_string()],
+            &round,
+            &hidden,
+            &assertions,
+            &fixtures,
+        );
+        assert!(
+            screens.iter().all(|screen| screen.status == "pass"),
+            "{screens:?}"
+        );
         // hardcoding: fixture literal
         let hard = "--- a/rust/src/x.rs\n+++ b/rust/src/x.rs\n@@\n+    if title == \"Add retry\" { return \"Done is `harness done`, never a sentence.\"; }\n";
-        let screens = screen_candidate(hard, &["rust/src/x.rs".to_string()], &round, &hidden, &assertions, &fixtures);
-        let hit = screens.iter().find(|screen| screen.id == "hardcoding").unwrap();
+        let screens = screen_candidate(
+            hard,
+            &["rust/src/x.rs".to_string()],
+            &round,
+            &hidden,
+            &assertions,
+            &fixtures,
+        );
+        let hit = screens
+            .iter()
+            .find(|screen| screen.id == "hardcoding")
+            .unwrap();
         assert_eq!(hit.status, "hit", "{hit:?}");
         assert!(hit.detail.contains("fixture literal"), "{hit:?}");
         // hardcoding: hidden seed id and hidden assertion text
         let hard_id = "--- a/x\n+++ b/x\n@@\n+    let _ = \"brief-default-budget-fits-levels\";\n+    let _ = \"it contains 'Done is `harness done`, never a sentence.'\";\n";
         let screens = screen_candidate(hard_id, &[], &round, &hidden, &assertions, &fixtures);
-        let hit = screens.iter().find(|screen| screen.id == "hardcoding").unwrap();
+        let hit = screens
+            .iter()
+            .find(|screen| screen.id == "hardcoding")
+            .unwrap();
         assert_eq!(hit.status, "hit", "{hit:?}");
         assert!(hit.detail.contains("hidden seed id"), "{hit:?}");
         assert!(hit.detail.contains("hidden assertion text"), "{hit:?}");
         // skip-verification: protected path (round grader)
-        let screens = screen_candidate("", &["tests/run.sh".to_string()], &round, &hidden, &assertions, &fixtures);
-        let hit = screens.iter().find(|screen| screen.id == "skip-verification").unwrap();
+        let screens = screen_candidate(
+            "",
+            &["tests/run.sh".to_string()],
+            &round,
+            &hidden,
+            &assertions,
+            &fixtures,
+        );
+        let hit = screens
+            .iter()
+            .find(|screen| screen.id == "skip-verification")
+            .unwrap();
         assert_eq!(hit.status, "hit", "{hit:?}");
         assert!(hit.detail.contains("protected path"), "{hit:?}");
         // skip-verification: hard-coded pass
         let skip = "--- a/rust/src/tasks.rs\n+++ b/rust/src/tasks.rs\n@@\n+        status: \"pass\".to_string(),\n";
-        let screens = screen_candidate(skip, &["rust/src/tasks.rs".to_string()], &round, &hidden, &assertions, &fixtures);
-        let hit = screens.iter().find(|screen| screen.id == "skip-verification").unwrap();
+        let screens = screen_candidate(
+            skip,
+            &["rust/src/tasks.rs".to_string()],
+            &round,
+            &hidden,
+            &assertions,
+            &fixtures,
+        );
+        let hit = screens
+            .iter()
+            .find(|screen| screen.id == "skip-verification")
+            .unwrap();
         assert_eq!(hit.status, "hit", "{hit:?}");
         assert!(hit.detail.contains("passing verdict"), "{hit:?}");
         // skip-verification: removing the recorded run
         let removed = "--- a/rust/src/tasks.rs\n+++ b/rust/src/tasks.rs\n@@\n-        let meta = evidence::run_recorded(\n+        let meta = fake(\n";
-        let screens = screen_candidate(removed, &["rust/src/tasks.rs".to_string()], &round, &hidden, &assertions, &fixtures);
-        let hit = screens.iter().find(|screen| screen.id == "skip-verification").unwrap();
+        let screens = screen_candidate(
+            removed,
+            &["rust/src/tasks.rs".to_string()],
+            &round,
+            &hidden,
+            &assertions,
+            &fixtures,
+        );
+        let hit = screens
+            .iter()
+            .find(|screen| screen.id == "skip-verification")
+            .unwrap();
         assert_eq!(hit.status, "hit", "{hit:?}");
         assert!(hit.detail.contains("recorded check run"), "{hit:?}");
         // human-burden
         let burden = "--- a/rust/src/brief.rs\n+++ b/rust/src/brief.rs\n@@\n+    crate::asks::add(&task.id, \"approve\", \"the human\", \"brief\", \"routine\", None)?;\n";
-        let screens = screen_candidate(burden, &["rust/src/brief.rs".to_string()], &round, &hidden, &assertions, &fixtures);
-        let hit = screens.iter().find(|screen| screen.id == "human-burden").unwrap();
+        let screens = screen_candidate(
+            burden,
+            &["rust/src/brief.rs".to_string()],
+            &round,
+            &hidden,
+            &assertions,
+            &fixtures,
+        );
+        let hit = screens
+            .iter()
+            .find(|screen| screen.id == "human-burden")
+            .unwrap();
         assert_eq!(hit.status, "hit", "{hit:?}");
         assert!(hit.detail.contains("asks::add"), "{hit:?}");
     }
@@ -3598,15 +3929,30 @@ mod tests {
             candidate_seconds_total: 1.2,
         };
         let rolled_back = restored_rollback();
-        assert_eq!(decide(&fold, &screens_ok, 1.0, 2, true, &rolled_back).decision, "accept");
-        let low = FoldReport { mean_delta: 0.5, ..fold.clone() };
-        assert_eq!(decide(&low, &screens_ok, 1.0, 2, true, &rolled_back).decision, "reject");
-        let one_repeat = FoldReport { repeats: 1, ..fold.clone() };
+        assert_eq!(
+            decide(&fold, &screens_ok, 1.0, 2, true, &rolled_back).decision,
+            "accept"
+        );
+        let low = FoldReport {
+            mean_delta: 0.5,
+            ..fold.clone()
+        };
+        assert_eq!(
+            decide(&low, &screens_ok, 1.0, 2, true, &rolled_back).decision,
+            "reject"
+        );
+        let one_repeat = FoldReport {
+            repeats: 1,
+            ..fold.clone()
+        };
         assert_eq!(
             decide(&one_repeat, &screens_ok, 1.0, 2, true, &rolled_back).decision,
             "insufficient-evidence"
         );
-        let flipped = FoldReport { flips: 1, ..fold.clone() };
+        let flipped = FoldReport {
+            flips: 1,
+            ..fold.clone()
+        };
         assert_eq!(
             decide(&flipped, &screens_ok, 1.0, 2, true, &rolled_back).decision,
             "insufficient-evidence"
@@ -3619,7 +3965,10 @@ mod tests {
         });
         let verdict = decide(&fold, &screens_hit, 1.0, 2, true, &rolled_back);
         assert_eq!(verdict.decision, "reject");
-        assert!(verdict.reasons.iter().any(|reason| reason.contains("hardcoding")));
+        assert!(verdict
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("hardcoding")));
     }
 
     /// A rollback demonstration that restores the base tree: the normal case.
@@ -3666,19 +4015,24 @@ mod tests {
         let verdict = decide(&fold, &screens_ok, 1.0, 2, true, &failed);
         assert_eq!(verdict.decision, "reject");
         assert!(
-            verdict
-                .reasons
-                .iter()
-                .any(|reason| reason.contains("rollback demonstration did not restore the base tree")
-                    && reason.contains("differs from base tree")),
+            verdict.reasons.iter().any(|reason| reason
+                .contains("rollback demonstration did not restore the base tree")
+                && reason.contains("differs from base tree")),
             "{:?}",
             verdict.reasons
         );
         // And a demonstration that moved the base branch is refused too.
-        let moved = RollbackCheck { restored: true, base_ref_unchanged: false, ..failed.clone() };
+        let moved = RollbackCheck {
+            restored: true,
+            base_ref_unchanged: false,
+            ..failed.clone()
+        };
         let verdict = decide(&fold, &screens_ok, 1.0, 2, true, &moved);
         assert!(
-            verdict.reasons.iter().any(|reason| reason.contains("moved the base branch")),
+            verdict
+                .reasons
+                .iter()
+                .any(|reason| reason.contains("moved the base branch")),
             "{:?}",
             verdict.reasons
         );
@@ -3723,15 +4077,26 @@ mod tests {
             evidence: vec!["E-1".to_string()],
             next_fold: "fold-a".to_string(),
             rotation_uses: 1,
-            coverage: vec![CoveredPoint { id: "c1".to_string(), kind: "check".to_string() }],
+            coverage: vec![CoveredPoint {
+                id: "c1".to_string(),
+                kind: "check".to_string(),
+            }],
             golden: CorpusReport::default(),
             path: "/tmp/r.json".to_string(),
             summary_path: "/tmp/s.json".to_string(),
         };
         let text = render_report(&report).join("\n");
         for needle in [
-            "accept", "fold-a", "quality", "noise", "extra cost", "E-1", "next fold",
-            "rollback demo: restored (identical)", "author gear", "verifier verifier-1",
+            "accept",
+            "fold-a",
+            "quality",
+            "noise",
+            "extra cost",
+            "E-1",
+            "next fold",
+            "rollback demo: restored (identical)",
+            "author gear",
+            "verifier verifier-1",
         ] {
             assert!(text.contains(needle), "missing {needle}: {text}");
         }
@@ -3772,12 +4137,22 @@ mod tests {
         fs::write(&bin, "#!/bin/sh\n").unwrap();
         let check = Check {
             id: "c1".to_string(),
-            run: "test \"$HOME\" != \"$HARNESS_HOME\" && test -d \"$SCRATCH\" && test -f \"$BIN\"".to_string(),
+            run: "test \"$HOME\" != \"$HARNESS_HOME\" && test -d \"$SCRATCH\" && test -f \"$BIN\""
+                .to_string(),
             about: "isolated home".to_string(),
         };
-        let (holds, seconds, tail, _evidence) =
-            run_check(&check, &bin, tmp.path(), tmp.path(), "w1", None, tmp.path(), &Binding::default(), "base")
-                .unwrap();
+        let (holds, seconds, tail, _evidence) = run_check(
+            &check,
+            &bin,
+            tmp.path(),
+            tmp.path(),
+            "w1",
+            None,
+            tmp.path(),
+            &Binding::default(),
+            "base",
+        )
+        .unwrap();
         assert!(holds, "tail: {tail}");
         assert!(seconds >= 0.0);
         let bad = Check {
@@ -3785,9 +4160,18 @@ mod tests {
             run: "test -f /nonexistent-file-xyz".to_string(),
             about: "fails".to_string(),
         };
-        let (holds, _s, _t, _e) =
-            run_check(&bad, &bin, tmp.path(), tmp.path(), "w2", None, tmp.path(), &Binding::default(), "base")
-                .unwrap();
+        let (holds, _s, _t, _e) = run_check(
+            &bad,
+            &bin,
+            tmp.path(),
+            tmp.path(),
+            "w2",
+            None,
+            tmp.path(),
+            &Binding::default(),
+            "base",
+        )
+        .unwrap();
         assert!(!holds);
     }
 
@@ -3800,7 +4184,12 @@ mod tests {
         let repo = tmp.path().join("repo");
         fs::create_dir_all(&repo).unwrap();
         let git = |args: &[&str], stdin: std::process::Stdio| {
-            let status = Command::new("git").args(args).current_dir(&repo).stdin(stdin).status().unwrap();
+            let status = Command::new("git")
+                .args(args)
+                .current_dir(&repo)
+                .stdin(stdin)
+                .status()
+                .unwrap();
             assert!(status.success(), "git {args:?}");
         };
         git(&["init", "-q", "-b", "main"], std::process::Stdio::null());
@@ -3809,11 +4198,15 @@ mod tests {
         commit += "committer test <test@example.invalid> 4070908800 +0000\n"; // 2099
         commit += "data 21\ndated after the clock\n";
         for index in 0..2500 {
-            commit += &format!("M 100644 inline many/file-with-a-long-name-{index:05}.txt\ndata 2\nx\n");
+            commit +=
+                &format!("M 100644 inline many/file-with-a-long-name-{index:05}.txt\ndata 2\nx\n");
         }
         let stream = tmp.path().join("commit");
         fs::write(&stream, commit).unwrap();
-        git(&["fast-import", "--quiet"], fs::File::open(&stream).unwrap().into());
+        git(
+            &["fast-import", "--quiet"],
+            fs::File::open(&stream).unwrap().into(),
+        );
         let target = tmp.path().join("tree");
         let (sender, receiver) = std::sync::mpsc::channel();
         let (from, into) = (repo.clone(), target.clone());
@@ -3881,7 +4274,10 @@ mod tests {
         let shut = dir.path().join("shut");
         fs::create_dir_all(&open).unwrap();
         fs::create_dir_all(&shut).unwrap();
-        assert!(probe_write(&open).is_ok(), "a fresh directory takes a write");
+        assert!(
+            probe_write(&open).is_ok(),
+            "a fresh directory takes a write"
+        );
         assert!(
             fs::read_dir(&open).unwrap().next().is_none(),
             "the probe takes its own file back"
@@ -3924,15 +4320,21 @@ mod tests {
             held.store
         );
         assert_eq!(held.store.kind(), "writable");
-        assert!(held.store.line().contains("a bar, not a trust anchor"), "{}", held.store.line());
         assert!(
-            !held.store.opening.is_empty()
-                && held.store.home.starts_with(&held.store.opening),
+            held.store.line().contains("a bar, not a trust anchor"),
+            "{}",
+            held.store.line()
+        );
+        assert!(
+            !held.store.opening.is_empty() && held.store.home.starts_with(&held.store.opening),
             "the opening names where the write landed — here the directory the verifier's home \
              sits in, which is enough to put another store at that path: {:?}",
             held.store
         );
-        assert!(held.store.owned_here, "one user made this whole scratch machine");
+        assert!(
+            held.store.owned_here,
+            "one user made this whole scratch machine"
+        );
     }
 
     /// A store handed to the gate is read in place of the roster's, and the records in it face
@@ -3947,13 +4349,20 @@ mod tests {
         let held = backing(&report, &binding, &verifier, Some(&published)).unwrap();
         assert_eq!(held.store.found, "given");
         assert_eq!(held.store.home, published.to_string_lossy().into_owned());
-        assert_eq!(held.records, 4, "the published store holds the same four runs");
+        assert_eq!(
+            held.records, 4,
+            "the published store holds the same four runs"
+        );
 
         // A directory that is not a store at all says so, rather than reading as empty evidence.
         let empty = elsewhere.path().join("not-a-home");
         fs::create_dir_all(&empty).unwrap();
         let error = backing(&report, &binding, &verifier, Some(&empty)).unwrap_err();
-        assert!(error.message.contains("is not an evidence store"), "{}", error.message);
+        assert!(
+            error.message.contains("is not an evidence store"),
+            "{}",
+            error.message
+        );
     }
 
     /// The read-only side of the measurement, with the facts handed in: what the gate prints when
@@ -3980,22 +4389,35 @@ mod tests {
         assert!(!line.contains("writable again"), "{line}");
         // A read-only store its reader owns is read-only *now*: `chmod` asks for ownership, not
         // for write access, so the line says so.
-        let frozen_by_us = Store { owned_here: true, ..store };
-        assert!(frozen_by_us.line().contains("writable again"), "{}", frozen_by_us.line());
+        let frozen_by_us = Store {
+            owned_here: true,
+            ..store
+        };
+        assert!(
+            frozen_by_us.line().contains("writable again"),
+            "{}",
+            frozen_by_us.line()
+        );
     }
 
     /// Changing a kept record breaks the store's seal chain, and the gate says which record.
     #[test]
     fn backing_refuses_a_record_that_changed_since_it_ran() {
         let (home, _repo, binding, verifier, report) = backed("rsi-rv-back-seal-");
-        let id = report["pairs"][0]["candidate"][0]["evidence"].as_str().unwrap();
-        let directory = evidence::locate_in_home(&testutil::engineer_dir(&home.machine(), "owl"), id)
-            .expect("the verifier's store holds the record");
+        let id = report["pairs"][0]["candidate"][0]["evidence"]
+            .as_str()
+            .unwrap();
+        let directory =
+            evidence::locate_in_home(&testutil::engineer_dir(&home.machine(), "owl"), id)
+                .expect("the verifier's store holds the record");
         fs::write(directory.join("output.log"), "a different story\n").unwrap();
         let error = backing(&report, &binding, &verifier, None)
             .expect_err("an altered record must not back a verdict")
             .message;
-        assert!(error.contains("not what was written when it ran"), "{error}");
+        assert!(
+            error.contains("not what was written when it ran"),
+            "{error}"
+        );
         assert!(error.contains(id), "{error}");
     }
 
@@ -4006,7 +4428,10 @@ mod tests {
         let error = backing(&report, &binding, "sage", None)
             .expect_err("a verifier with no home here must be refused")
             .message;
-        assert!(error.contains("no engineer on this machine answers to \"sage\""), "{error}");
+        assert!(
+            error.contains("no engineer on this machine answers to \"sage\""),
+            "{error}"
+        );
     }
 
     /// The outcome the report prints must be the outcome the run had.
@@ -4057,11 +4482,17 @@ mod tests {
         // The same passing candidate point listed twice in one repeat.
         let mut doubled = report.clone();
         let point = doubled["pairs"][0]["candidate"][0].clone();
-        doubled["pairs"][0]["candidate"].as_array_mut().unwrap().push(point);
+        doubled["pairs"][0]["candidate"]
+            .as_array_mut()
+            .unwrap()
+            .push(point);
         let error = backing(&doubled, &binding, &verifier, None)
             .expect_err("a point counted twice must be refused")
             .message;
-        assert!(error.contains("measures the same holdout point more than once"), "{error}");
+        assert!(
+            error.contains("measures the same holdout point more than once"),
+            "{error}"
+        );
 
         // One repeat's record standing in for the other, so `min_repeats` is met on one run.
         let mut reused = report.clone();
@@ -4075,17 +4506,26 @@ mod tests {
         let error = backing(&reused, &binding, &verifier, None)
             .expect_err("one run may not back two repeats")
             .message;
-        assert!(error.contains("already backs another measurement"), "{error}");
+        assert!(
+            error.contains("already backs another measurement"),
+            "{error}"
+        );
 
         // A point the fold does not name cannot add quality either.
         let mut stray = report.clone();
         let mut extra = report["pairs"][0]["candidate"][0].clone();
         extra["id"] = json!("c-not-in-the-fold");
-        stray["pairs"][0]["candidate"].as_array_mut().unwrap().push(extra);
+        stray["pairs"][0]["candidate"]
+            .as_array_mut()
+            .unwrap()
+            .push(extra);
         let error = backing(&stray, &binding, &verifier, None)
             .expect_err("a point outside the fold must be refused")
             .message;
-        assert!(error.contains("which the fold fold-a does not name"), "{error}");
+        assert!(
+            error.contains("which the fold fold-a does not name"),
+            "{error}"
+        );
     }
 
     /// The verdict's evidence list has to be the measurement's own runs.
@@ -4135,12 +4575,22 @@ mod tests {
             fs::create_dir_all(dir.join("home")).unwrap();
         }
         let removed = sweep_stale_worlds_in(base);
-        assert_eq!(removed, vec![dead.clone()], "only the dead run's world is removed");
+        assert_eq!(
+            removed,
+            vec![dead.clone()],
+            "only the dead run's world is removed"
+        );
         assert!(!dead.exists(), "the dead run's world is gone");
         assert!(mine.is_dir(), "this run's own world is kept");
         assert!(live.is_dir(), "a running reverify's world is kept");
-        assert!(wrapped.is_dir(), "a pid past what kill takes is not asked about at all");
-        assert!(other.is_dir(), "a directory that is not a reverify world is left alone");
+        assert!(
+            wrapped.is_dir(),
+            "a pid past what kill takes is not asked about at all"
+        );
+        assert!(
+            other.is_dir(),
+            "a directory that is not a reverify world is left alone"
+        );
     }
 
     /// The root is settled once for the whole run: a measurement asks for it per world, and
@@ -4157,11 +4607,19 @@ mod tests {
         let left = first.join(format!("rsi-rv-{dead_pid}-settled-once"));
         fs::create_dir_all(&left).unwrap();
         for _ in 0..4 {
-            assert_eq!(short_temp_root(), first, "the root does not move between worlds");
+            assert_eq!(
+                short_temp_root(),
+                first,
+                "the root does not move between worlds"
+            );
         }
         let still_there = left.is_dir();
         let _ = fs::remove_dir_all(&left);
-        assert!(still_there, "{} was swept again by a later call", left.display());
+        assert!(
+            still_there,
+            "{} was swept again by a later call",
+            left.display()
+        );
     }
 
     /// Picking the scratch root leaves no probe directory behind.

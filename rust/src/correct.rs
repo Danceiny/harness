@@ -36,12 +36,7 @@ impl Measurement {
 }
 
 /// Run `check` on the commits of `bad` and `good` evidence. Verified only when bad fails and good passes.
-pub fn replay(
-    project: &Project,
-    check: &str,
-    bad_id: &str,
-    good_id: &str,
-) -> Result<Measurement> {
+pub fn replay(project: &Project, check: &str, bad_id: &str, good_id: &str) -> Result<Measurement> {
     let check = check.trim();
     if check.is_empty() {
         bail!("correct needs --check \"<command>\"");
@@ -65,9 +60,8 @@ pub fn replay(
         measurement.problem =
             "check passed on the bad tree (exit 0) — it does not catch the mistake".to_string();
     } else if good_exit != 0 {
-        measurement.problem = format!(
-            "check failed on the good tree (exit {good_exit}) — it is not safe to adopt"
-        );
+        measurement.problem =
+            format!("check failed on the good tree (exit {good_exit}) — it is not safe to adopt");
     } else {
         measurement.verified = true;
     }

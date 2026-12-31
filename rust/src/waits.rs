@@ -27,25 +27,40 @@ fn mode_of(task: Option<&Task>) -> Result<Mode> {
 }
 
 fn field<'a>(request: &'a Value, name: &str) -> &'a str {
-    request.get(name).and_then(Value::as_str).unwrap_or_default()
+    request
+        .get(name)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
 }
 
 fn age(request: &Value) -> TimeDelta {
     // A red line is put to the human once its plan is written.
-    let since = if field(request, "asked").is_empty() { "created" } else { "asked" };
-    util::parse_iso(field(request, since)).map_or(TimeDelta::zero(), |filed| (util::now() - filed).max(TimeDelta::zero()))
+    let since = if field(request, "asked").is_empty() {
+        "created"
+    } else {
+        "asked"
+    };
+    util::parse_iso(field(request, since)).map_or(TimeDelta::zero(), |filed| {
+        (util::now() - filed).max(TimeDelta::zero())
+    })
 }
 
 /// How the refusal of a call says to wait: the command, or not to.
 pub fn advice(project: Option<&Project>, task: Option<&Task>, request: &str) -> Result<String> {
     if let Some(age) = away(project) {
-        return Ok(format!("The human was last heard {} ago: do not wait for the answer.", util::human_delta(age)));
+        return Ok(format!(
+            "The human was last heard {} ago: do not wait for the answer.",
+            util::human_delta(age)
+        ));
     }
     let limit = clock::limits_in(project, mode_of(task)?).wait;
     if limit == TimeDelta::zero() {
         return Ok("Do not wait for the answer.".to_string());
     }
-    Ok(format!("`harness auth wait {request} --timeout {}` blocks until they answer.", util::human_delta(limit)))
+    Ok(format!(
+        "`harness auth wait {request} --timeout {}` blocks until they answer.",
+        util::human_delta(limit)
+    ))
 }
 
 /// What is left of the wait for `request`; nothing when the human is away.
@@ -77,7 +92,10 @@ pub fn ran_out(project: &Project) -> Result<Vec<String>> {
         }
         let task = tasks::load(field(&request, "task")).ok();
         // A blocked task already waits for the human, and says so.
-        if task.as_ref().is_some_and(|task| !matches!(task.state.as_str(), "active" | "queued")) {
+        if task
+            .as_ref()
+            .is_some_and(|task| !matches!(task.state.as_str(), "active" | "queued"))
+        {
             continue;
         }
         let mode = mode_of(task.as_ref())?;
@@ -112,13 +130,23 @@ pub fn ran_out(project: &Project) -> Result<Vec<String>> {
 /// Note on the request that its wait is over. False when another session was first.
 fn mark(id: &str) -> Result<bool> {
     let mut first = false;
-    util::update_json(&paths::auth_state(), json!({}), util::PRIVATE_MODE, |state| {
-        if let Some(request) = state.pointer_mut(&format!("/requests/{id}")).and_then(Value::as_object_mut) {
-            first = !request.contains_key("overtime");
-            request.entry("overtime").or_insert_with(|| json!(util::iso(util::now())));
-        }
-        Ok(())
-    })?;
+    util::update_json(
+        &paths::auth_state(),
+        json!({}),
+        util::PRIVATE_MODE,
+        |state| {
+            if let Some(request) = state
+                .pointer_mut(&format!("/requests/{id}"))
+                .and_then(Value::as_object_mut)
+            {
+                first = !request.contains_key("overtime");
+                request
+                    .entry("overtime")
+                    .or_insert_with(|| json!(util::iso(util::now())));
+            }
+            Ok(())
+        },
+    )?;
     Ok(first)
 }
 

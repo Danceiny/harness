@@ -10,7 +10,9 @@ use serde_json::Value;
 
 use crate::asks;
 use crate::evidence;
-use crate::fundamentals::{self, DEBT, IMPROVE, ROLLBACK, ROLLBACK_ASKS, ROLLOUT, ROLLOUT_ASKS, WATCH};
+use crate::fundamentals::{
+    self, DEBT, IMPROVE, ROLLBACK, ROLLBACK_ASKS, ROLLOUT, ROLLOUT_ASKS, WATCH,
+};
 use crate::handoff;
 use crate::memory;
 use crate::paths::Project;
@@ -25,18 +27,26 @@ const LOOK_BACK: i64 = 90;
 fn files_of(task: &Task) -> Vec<String> {
     match &task.result {
         Some(result) => result.files.clone(),
-        None => tasks::changed_files(&PathBuf::from(&task.root), task).ok().flatten().unwrap_or_default(),
+        None => tasks::changed_files(&PathBuf::from(&task.root), task)
+            .ok()
+            .flatten()
+            .unwrap_or_default(),
     }
 }
 
 /// Code both changed. Tests and prose are touched by everything, and say nothing.
 fn shared(one: &[String], other: &[String]) -> Option<String> {
     let known: BTreeSet<&String> = other.iter().collect();
-    one.iter().find(|path| fundamentals::is_product_code(path) && known.contains(path)).cloned()
+    one.iter()
+        .find(|path| fundamentals::is_product_code(path) && known.contains(path))
+        .cloned()
 }
 
 pub fn is_work(task: &Task) -> bool {
-    ![WATCH, DEBT, IMPROVE].iter().any(|start| task.title.starts_with(start)) && task.state != "cancelled"
+    ![WATCH, DEBT, IMPROVE]
+        .iter()
+        .any(|start| task.title.starts_with(start))
+        && task.state != "cancelled"
 }
 
 fn is_repair(task: &Task) -> bool {
@@ -59,10 +69,22 @@ pub fn origins(task: &Task, others: &[Task]) -> Vec<String> {
     let files = files_of(task);
     let mut found: Vec<(&Task, String)> = others
         .iter()
-        .filter(|other| other.id != task.id && other.state == "done" && is_work(other) && same_place(task, other))
-        .filter(|other| match (other.closed.as_deref().and_then(moment), moment(&task.created)) {
-            (Some(closed), Some(made)) => closed <= made && made - closed <= chrono::TimeDelta::days(LOOK_BACK),
-            _ => false,
+        .filter(|other| {
+            other.id != task.id
+                && other.state == "done"
+                && is_work(other)
+                && same_place(task, other)
+        })
+        .filter(|other| {
+            match (
+                other.closed.as_deref().and_then(moment),
+                moment(&task.created),
+            ) {
+                (Some(closed), Some(made)) => {
+                    closed <= made && made - closed <= chrono::TimeDelta::days(LOOK_BACK)
+                }
+                _ => false,
+            }
         })
         .filter_map(|other| {
             if task.related.contains(&other.id) || other.related.contains(&task.id) {
@@ -72,17 +94,29 @@ pub fn origins(task: &Task, others: &[Task]) -> Vec<String> {
         })
         .collect();
     found.sort_by(|a, b| b.0.closed.cmp(&a.0.closed));
-    found.into_iter().take(3).map(|(other, how)| format!("{} — {}", other.named(), how)).collect()
+    found
+        .into_iter()
+        .take(3)
+        .map(|(other, how)| format!("{} — {}", other.named(), how))
+        .collect()
 }
 
 /// Repairs made after a task closed that belong to it, or touch the same code.
 pub fn repairs(task: &Task, others: &[Task]) -> Vec<String> {
-    let Some(closed) = task.closed.as_deref().and_then(moment) else { return Vec::new() };
+    let Some(closed) = task.closed.as_deref().and_then(moment) else {
+        return Vec::new();
+    };
     let files = files_of(task);
     let mut found: Vec<(&Task, String)> = others
         .iter()
-        .filter(|other| other.id != task.id && is_repair(other) && is_work(other) && same_place(task, other))
-        .filter(|other| moment(&other.created).is_some_and(|made| made >= closed && made - closed <= chrono::TimeDelta::days(LOOK_BACK)))
+        .filter(|other| {
+            other.id != task.id && is_repair(other) && is_work(other) && same_place(task, other)
+        })
+        .filter(|other| {
+            moment(&other.created).is_some_and(|made| {
+                made >= closed && made - closed <= chrono::TimeDelta::days(LOOK_BACK)
+            })
+        })
         .filter_map(|other| {
             if other.related.contains(&task.id) || task.related.contains(&other.id) {
                 return Some((other, "related".to_string()));
@@ -91,7 +125,10 @@ pub fn repairs(task: &Task, others: &[Task]) -> Vec<String> {
         })
         .collect();
     found.sort_by(|a, b| a.0.created.cmp(&b.0.created));
-    found.into_iter().map(|(other, how)| format!("{} [{}] — {}", other.named(), other.state, how)).collect()
+    found
+        .into_iter()
+        .map(|(other, how)| format!("{} [{}] — {}", other.named(), other.state, how))
+        .collect()
 }
 
 /// The tasks left by this one whose title starts with `start`, with their state and date.
@@ -99,12 +136,18 @@ fn left(task: &Task, others: &[Task], start: &str) -> Vec<String> {
     let now = util::now();
     others
         .iter()
-        .filter(|other| other.title.starts_with(start) && other.related.contains(&task.id) && other.state != "cancelled")
+        .filter(|other| {
+            other.title.starts_with(start)
+                && other.related.contains(&task.id)
+                && other.state != "cancelled"
+        })
         .map(|other| {
             let what = other.title.trim_start_matches(start);
             let state = match (other.state.as_str(), tasks::deadline_of(other)) {
                 ("done", _) => format!("done: {}", other.summary),
-                (_, Some(due)) if due < now => format!("overdue by {}", util::human_delta(now - due)),
+                (_, Some(due)) if due < now => {
+                    format!("overdue by {}", util::human_delta(now - due))
+                }
                 (_, Some(due)) => format!("due {}", util::iso(due).get(..10).unwrap_or("")),
                 _ => "open, no date".to_string(),
             };
@@ -119,7 +162,8 @@ impl Page {
     fn section(&mut self, title: &str, found: Vec<String>) {
         if !found.is_empty() {
             self.0.push(format!("\n## {}", title));
-            self.0.extend(found.into_iter().map(|line| format!("- {}", line)));
+            self.0
+                .extend(found.into_iter().map(|line| format!("- {}", line)));
         }
     }
 }
@@ -132,14 +176,18 @@ pub fn rollout(task: &Task) -> Result<String> {
     let head: String = util::git_head(&root).chars().take(12).collect();
     let mut page = Page(vec![format!("# Going out: {}", task.named())]);
     let mut missing = Vec::new();
-    let mut ships = vec![format!("{} file(s) at {}", files.len(), if head.is_empty() { "no commit" } else { &head })];
+    let mut ships = vec![format!(
+        "{} file(s) at {}",
+        files.len(),
+        if head.is_empty() { "no commit" } else { &head }
+    )];
     ships.extend(fundamentals::release(task, &files));
-    ships.extend(fundamentals::weights(&files, &Project::new(&root).config()?.core.path));
+    ships.extend(fundamentals::weights(
+        &files,
+        &Project::new(&root).config()?.core.path,
+    ));
     page.section("What ships", ships);
-    for (heading, asks) in [
-        (ROLLOUT, ROLLOUT_ASKS),
-        (ROLLBACK, ROLLBACK_ASKS),
-    ] {
+    for (heading, asks) in [(ROLLOUT, ROLLOUT_ASKS), (ROLLBACK, ROLLBACK_ASKS)] {
         match handoff::section_excerpt(task, heading) {
             Some(text) => page.section(heading.trim_start_matches("## "), vec![text]),
             None => missing.push(format!("`{}` in the handoff: {}", heading, asks)),
@@ -151,12 +199,24 @@ pub fn rollout(task: &Task) -> Result<String> {
     }
     page.section("Who looks afterwards", looks);
     page.section("Assumed, nobody answered", requirements::assumptions(task));
-    let waiting = asks::open(&task.id)?.into_iter().filter(|ask| ask.default.is_empty());
-    page.section("Waiting on others", waiting.map(|ask| format!("{} ({}, {})", ask.what, ask.who, ask.id)).collect());
+    let waiting = asks::open(&task.id)?
+        .into_iter()
+        .filter(|ask| ask.default.is_empty());
+    page.section(
+        "Waiting on others",
+        waiting
+            .map(|ask| format!("{} ({}, {})", ask.what, ask.who, ask.id))
+            .collect(),
+    );
     if task.state != "done" {
         let results = tasks::evaluate(&root, task, false)?;
         let shown = ["rollout", "rollback", "observed"];
-        missing.extend(tasks::gaps(&results).into_iter().filter(|item| !shown.contains(&item.id.as_str())).map(|item| format!("{}: {}", item.id, item.text)));
+        missing.extend(
+            tasks::gaps(&results)
+                .into_iter()
+                .filter(|item| !shown.contains(&item.id.as_str()))
+                .map(|item| format!("{}: {}", item.id, item.text)),
+        );
     }
     page.section("Not ready", missing);
     Ok(page.0.join("\n"))
@@ -176,30 +236,78 @@ pub fn retro(task: &Task) -> Result<String> {
     let mut time = Vec::new();
     if let Some(made) = moment(&task.created) {
         time.push(match end {
-            Some(end) => format!("Took {} from {} to {}", util::human_delta(end - made), &task.created, util::iso(end)),
+            Some(end) => format!(
+                "Took {} from {} to {}",
+                util::human_delta(end - made),
+                &task.created,
+                util::iso(end)
+            ),
             None => format!("Open for {}", util::human_delta(now - made)),
         });
     }
     let until = end.unwrap_or(now);
     time.push(match tasks::deadline_of(task) {
-        Some(due) if until > due => format!("{} late (due {})", util::human_delta(until - due), util::iso(due)),
+        Some(due) if until > due => format!(
+            "{} late (due {})",
+            util::human_delta(until - due),
+            util::iso(due)
+        ),
         Some(due) if end.is_none() => format!("Due in {}", util::human_delta(due - now)),
         Some(due) => format!("{} before it was due", util::human_delta(due - until)),
         None => "No deadline was set".to_string(),
     });
     let waited = asks::waiting(&task.id, end)?;
     if waited > chrono::TimeDelta::zero() {
-        time.push(format!("Waited on others for {}", util::human_delta(waited)));
+        time.push(format!(
+            "Waited on others for {}",
+            util::human_delta(waited)
+        ));
     }
     page.section("Time", time);
 
-    let noted = |start: &str| task.history.iter().filter(|entry| entry.what.starts_with(start)).map(|entry| entry.what[start.len()..].to_string()).collect::<Vec<_>>();
-    let mut scope: Vec<String> = requirements::changes(task).into_iter().map(|message| format!("Changed by {}: {}", message.id, util::one_line(&message.text, 120))).collect();
-    scope.extend(noted("dod.add ").into_iter().map(|item| format!("Added later: {}", util::one_line(&item, 140))));
-    scope.extend(task.removed.iter().map(|gone| format!("Taken out: {} {} — {}", gone.id, gone.text, gone.why)));
-    scope.extend(task.moves.iter().map(|one| format!("Moved to another checkout: {}", one.line())));
-    scope.extend(task.dod.iter().filter(|item| item.status == "waived").map(|item| format!("Waived: {} {} — {}", item.id, item.text, item.why)));
-    scope.extend(requirements::assumptions(task).into_iter().map(|line| format!("Never answered: {}", line)));
+    let noted = |start: &str| {
+        task.history
+            .iter()
+            .filter(|entry| entry.what.starts_with(start))
+            .map(|entry| entry.what[start.len()..].to_string())
+            .collect::<Vec<_>>()
+    };
+    let mut scope: Vec<String> = requirements::changes(task)
+        .into_iter()
+        .map(|message| {
+            format!(
+                "Changed by {}: {}",
+                message.id,
+                util::one_line(&message.text, 120)
+            )
+        })
+        .collect();
+    scope.extend(
+        noted("dod.add ")
+            .into_iter()
+            .map(|item| format!("Added later: {}", util::one_line(&item, 140))),
+    );
+    scope.extend(
+        task.removed
+            .iter()
+            .map(|gone| format!("Taken out: {} {} — {}", gone.id, gone.text, gone.why)),
+    );
+    scope.extend(
+        task.moves
+            .iter()
+            .map(|one| format!("Moved to another checkout: {}", one.line())),
+    );
+    scope.extend(
+        task.dod
+            .iter()
+            .filter(|item| item.status == "waived")
+            .map(|item| format!("Waived: {} {} — {}", item.id, item.text, item.why)),
+    );
+    scope.extend(
+        requirements::assumptions(task)
+            .into_iter()
+            .map(|line| format!("Never answered: {}", line)),
+    );
     page.section("What changed in what was asked", scope);
 
     let mut rework = Vec::new();
@@ -210,10 +318,20 @@ pub fn retro(task: &Task) -> Result<String> {
             rework.push(format!("{} was signed off {} times", item, times));
         }
     }
-    let runs: Vec<Value> = crate::claims::projects(task).iter().flat_map(|project: &Project| evidence::entries(project, 0, &task.id)).collect();
-    let failed = runs.iter().filter(|row| row.get("exit_code").and_then(Value::as_i64) != Some(0)).count();
+    let runs: Vec<Value> = crate::claims::projects(task)
+        .iter()
+        .flat_map(|project: &Project| evidence::entries(project, 0, &task.id))
+        .collect();
+    let failed = runs
+        .iter()
+        .filter(|row| row.get("exit_code").and_then(Value::as_i64) != Some(0))
+        .count();
     if failed > 0 {
-        rework.push(format!("{} of {} failed", failed, count(runs.len(), "recorded run")));
+        rework.push(format!(
+            "{} of {} failed",
+            failed,
+            count(runs.len(), "recorded run")
+        ));
     }
     page.section("Done more than once", rework);
 
@@ -226,18 +344,51 @@ pub fn retro(task: &Task) -> Result<String> {
         open.push("Whether it did what it was for: nobody was asked to look".to_string());
     }
     if better.is_empty() {
-        open.push(format!("What will be done differently: `harness task improve \"<what>\" --in 14d -t {}`", task.id));
+        open.push(format!(
+            "What will be done differently: `harness task improve \"<what>\" --in 14d -t {}`",
+            task.id
+        ));
     }
     let changes = crate::judge::calls::changes(std::slice::from_ref(task), Moment::MIN_UTC);
-    page.section("What the human changed", changes.iter().map(|one| format!("{}: proposed {}; chosen {}, because {}", one.chosen.fork, one.proposed.what, one.chosen.what, one.chosen.why)).collect());
-    page.section("What was recommended, and the answer", crate::judge::answers::of(&[task]).iter().map(crate::judge::answers::Answered::line).collect());
-    page.section("What was bet on it", crate::bets::of_task(&task.id).iter().map(crate::bets::Bet::outcome).collect());
+    page.section(
+        "What the human changed",
+        changes
+            .iter()
+            .map(|one| {
+                format!(
+                    "{}: proposed {}; chosen {}, because {}",
+                    one.chosen.fork, one.proposed.what, one.chosen.what, one.chosen.why
+                )
+            })
+            .collect(),
+    );
+    page.section(
+        "What was recommended, and the answer",
+        crate::judge::answers::of(&[task])
+            .iter()
+            .map(crate::judge::answers::Answered::line)
+            .collect(),
+    );
+    page.section(
+        "What was bet on it",
+        crate::bets::of_task(&task.id)
+            .iter()
+            .map(crate::bets::Bet::outcome)
+            .collect(),
+    );
     page.section("After release", looks);
     page.section("Repairs since", broke);
     page.section("Left for later", left(task, &others, DEBT));
     page.section("What is being improved", better);
-    let learned = memory::lessons(None, true).into_iter().filter(|lesson| lesson.task == task.id);
-    page.section("Lessons", learned.map(|lesson| format!("{} {}", lesson.id, util::one_line(&lesson.text, 160))).collect());
+    let learned = memory::lessons(None, true)
+        .into_iter()
+        .filter(|lesson| lesson.task == task.id);
+    page.section(
+        "Lessons",
+        learned
+            .map(|lesson| format!("{} {}", lesson.id, util::one_line(&lesson.text, 160)))
+            .collect(),
+    );
     page.section("Not said yet", open);
     Ok(page.0.join("\n"))
 }
@@ -251,7 +402,19 @@ pub fn improve(from: &Task, what: &str, when: &str) -> Result<Task> {
     let title = format!("{}{}", IMPROVE, what);
     let goal = format!("Learned from {}", from.named());
     let root = Path::new(&from.root);
-    let mut task = tasks::create(root, Some(root), &title, &goal, when, Some(false), true, &[&what], &[], &[], Some(false))?;
+    let mut task = tasks::create(
+        root,
+        Some(root),
+        &title,
+        &goal,
+        when,
+        Some(false),
+        true,
+        &[&what],
+        &[],
+        &[],
+        Some(false),
+    )?;
     tasks::relate(&mut task, &from.id)?;
     Ok(task)
 }
@@ -273,11 +436,37 @@ mod tests {
         let mut home = Home::new("lifecycle-");
         let repo = home.dir.path().join("repo");
         crate::testutil::repository(&repo);
-        let new = |title: &str| tasks::create(&repo, Some(&repo), title, "", "7d", None, true, &["x"], &[], &[], Some(false)).unwrap();
+        let new = |title: &str| {
+            tasks::create(
+                &repo,
+                Some(&repo),
+                title,
+                "",
+                "7d",
+                None,
+                true,
+                &["x"],
+                &[],
+                &[],
+                Some(false),
+            )
+            .unwrap()
+        };
         let ship = |task: &Task, file: &str, text: &str| {
             std::fs::create_dir_all(repo.join(file).parent().unwrap()).unwrap();
             std::fs::write(repo.join(file), text).unwrap();
-            for args in [&["add", "-A"][..], &["-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "x"]] {
+            for args in [
+                &["add", "-A"][..],
+                &[
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.invalid",
+                    "commit",
+                    "-qm",
+                    "x",
+                ],
+            ] {
                 assert_eq!(util::git(&repo, args).0, 0, "{:?}", args);
             }
             tasks::close(&repo, &mut tasks::load(&task.id).unwrap(), "shipped", &[]).unwrap();
@@ -288,15 +477,38 @@ mod tests {
         let mut refund = new("Partial refund");
         tasks::dod_add(&mut refund, "Refund cash first", "", &[]).unwrap();
         let page = rollout(&refund).unwrap();
-        for owed in ["`## Rollout` in the handoff", "`## Rollback` in the handoff", "Who looks afterwards", "x"] {
-            assert!(page.split("## Not ready").nth(1).unwrap().contains(owed), "{}\n{}", owed, page);
+        for owed in [
+            "`## Rollout` in the handoff",
+            "`## Rollback` in the handoff",
+            "Who looks afterwards",
+            "x",
+        ] {
+            assert!(
+                page.split("## Not ready").nth(1).unwrap().contains(owed),
+                "{}\n{}",
+                owed,
+                page
+            );
         }
         let path = handoff::path_for(&refund);
         let text = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(path, format!("{}\n## Rollout\n5%, error rate, then all\n## Rollback\nflag off\n", text)).unwrap();
+        std::fs::write(
+            path,
+            format!(
+                "{}\n## Rollout\n5%, error rate, then all\n## Rollback\nflag off\n",
+                text
+            ),
+        )
+        .unwrap();
         tasks::watch(&refund, "complaints under 5 a day", "7d").unwrap();
         let page = rollout(&refund).unwrap();
-        assert!(page.contains("- 5%, error rate, then all") && page.contains("- flag off") && page.contains("- complaints under 5 a day — due "), "{}", page);
+        assert!(
+            page.contains("- 5%, error rate, then all")
+                && page.contains("- flag off")
+                && page.contains("- complaints under 5 a day — due "),
+            "{}",
+            page
+        );
         assert!(!page.contains("in the handoff:"), "{}", page);
 
         home.set_more("HARNESS_NOW", "2026-03-01T10:00:00Z");
@@ -313,9 +525,15 @@ mod tests {
         let other = ship(&new("Fix the login"), "src/login.py", "b\n");
         let feature = ship(&new("Refund to a card"), "src/refund.py", "c\n");
         let all = tasks::all_tasks().unwrap();
-        assert_eq!(origins(&fix, &all), [format!("{} — changed src/refund.py too", refund.named())]);
+        assert_eq!(
+            origins(&fix, &all),
+            [format!("{} — changed src/refund.py too", refund.named())]
+        );
         assert!(origins(&other, &all).is_empty(), "other code");
-        assert!(origins(&feature, &all).is_empty(), "a feature has no origin to look for");
+        assert!(
+            origins(&feature, &all).is_empty(),
+            "a feature has no origin to look for"
+        );
 
         // What came long after the release says nothing about it.
         let late = edit(&fix, |task| task.created = "2099-01-01T00:00:00Z".into());
@@ -323,18 +541,41 @@ mod tests {
         edit(&fix, |task| task.created = fix.created.clone());
 
         let page = retro(&refund).unwrap();
-        assert!(page.contains("- Took 1h") && page.contains("- 6d23h before it was due") && page.contains("Added later: D2: Refund cash first"), "{}", page);
-        assert!(page.contains(&format!("{} [done] — changed src/refund.py too", fix.named())), "{}", page);
-        assert!(!page.contains("Fix the login") && !page.contains("Refund to a card"), "{}", page);
+        assert!(
+            page.contains("- Took 1h")
+                && page.contains("- 6d23h before it was due")
+                && page.contains("Added later: D2: Refund cash first"),
+            "{}",
+            page
+        );
+        assert!(
+            page.contains(&format!(
+                "{} [done] — changed src/refund.py too",
+                fix.named()
+            )),
+            "{}",
+            page
+        );
+        assert!(
+            !page.contains("Fix the login") && !page.contains("Refund to a card"),
+            "{}",
+            page
+        );
         assert!(page.contains("What will be done differently"), "{}", page);
 
         assert!(improve(&refund, " ", "14d").is_err());
         let better = improve(&refund, "Refunds are rehearsed on staging", "14d").unwrap();
         assert!(better.deadline.is_some() && !better.owner.is_empty());
         let page = retro(&refund).unwrap();
-        assert!(page.contains("## What is being improved\n- Refunds are rehearsed on staging — due "), "{}", page);
+        assert!(
+            page.contains("## What is being improved\n- Refunds are rehearsed on staging — due "),
+            "{}",
+            page
+        );
         assert!(!page.contains("What will be done differently"), "{}", page);
-        edit(&better, |task| task.deadline = Some("2020-01-01T00:00:00Z".into()));
+        edit(&better, |task| {
+            task.deadline = Some("2020-01-01T00:00:00Z".into())
+        });
         assert!(retro(&refund).unwrap().contains("— overdue by "));
     }
 }

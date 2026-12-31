@@ -221,10 +221,13 @@ fn proposed_merge(message: &str, line: &str, sentence: &str) -> bool {
     });
     action.is_match(sentence)
         && !sentence.contains(['已', '了'])
-        && !rules().says.iter().any(|rule| rule.is_match(&sentence["合并".len()..]))
-        && leftovers(message)
+        && !rules()
+            .says
             .iter()
-            .any(|item| item.label != UNLABELED && bare(&item.text) == bare(line).trim_end_matches('.'))
+            .any(|rule| rule.is_match(&sentence["合并".len()..]))
+        && leftovers(message).iter().any(|item| {
+            item.label != UNLABELED && bare(&item.text) == bare(line).trim_end_matches('.')
+        })
 }
 
 /// A neutral PR status in a discussion must identify its source. Do not treat
@@ -239,12 +242,13 @@ fn cited_merge(sentence: &str) -> bool {
         .expect("linked merge status")
     });
     STATUS.captures(sentence).is_some_and(|m| {
-        m[2] == m[5] && m.get(1).is_none_or(|label| {
-            let label = label.as_str();
-            label.eq_ignore_ascii_case("PR")
-                || label.eq_ignore_ascii_case(&m[4])
-                || label.eq_ignore_ascii_case(&format!("{}/{}", &m[3], &m[4]))
-        })
+        m[2] == m[5]
+            && m.get(1).is_none_or(|label| {
+                let label = label.as_str();
+                label.eq_ignore_ascii_case("PR")
+                    || label.eq_ignore_ascii_case(&m[4])
+                    || label.eq_ignore_ascii_case(&format!("{}/{}", &m[3], &m[4]))
+            })
     })
 }
 
@@ -354,28 +358,45 @@ pub(crate) fn correction_gaps(message: &str, task: &Task) -> Vec<String> {
     let verification = VERIFICATION.get_or_init(|| Regex::new(
         r"(?i)回归|验证|测试|单测|用例|检查|\b(?:tests?|checks?|suite|regressions?|tested|verified|ci)\b"
     ).unwrap());
-    let reports: Vec<_> = claims(message).into_iter().filter(|c| verification.is_match(&c.said)).collect();
+    let reports: Vec<_> = claims(message)
+        .into_iter()
+        .filter(|c| verification.is_match(&c.said))
+        .collect();
     if reports.is_empty() || task.root.is_empty() {
         return Vec::new();
     }
     let project = Project::new(Path::new(&task.root));
     let messages = crate::inbox::messages(&project);
-    let required: Vec<_> = task.dod.iter().filter(|item| {
-        crate::correction::origin(item).is_some_and(|id| !crate::correction::withdrawn(&messages, &task.id, id))
-    }).collect();
+    let required: Vec<_> = task
+        .dod
+        .iter()
+        .filter(|item| {
+            crate::correction::origin(item)
+                .is_some_and(|id| !crate::correction::withdrawn(&messages, &task.id, id))
+        })
+        .collect();
     if required.is_empty() && crate::correction::reminder(&messages, &task.id).is_none() {
         return Vec::new();
     }
     let mut gaps = Vec::new();
     for claim in reports {
-        let runs: Vec<_> = claim.evidence.iter().filter_map(|id| {
-            let (repo, run) = find(task, id)?;
-            (run.task == task.id && repo.root == project.root && run.exit_code == 0 && !run.timed_out
-                && crate::correction::latest(&repo, &task.id, &run.command, id)
-                && !proves_nothing(&run.command) && changed_record(task, id).is_none()
-                && not_standing(id, &run).is_none() && stale(&run, &repo).is_none())
+        let runs: Vec<_> = claim
+            .evidence
+            .iter()
+            .filter_map(|id| {
+                let (repo, run) = find(task, id)?;
+                (run.task == task.id
+                    && repo.root == project.root
+                    && run.exit_code == 0
+                    && !run.timed_out
+                    && crate::correction::latest(&repo, &task.id, &run.command, id)
+                    && !proves_nothing(&run.command)
+                    && changed_record(task, id).is_none()
+                    && not_standing(id, &run).is_none()
+                    && stale(&run, &repo).is_none())
                 .then_some(run.command)
-        }).collect();
+            })
+            .collect();
         if required.is_empty() && runs.is_empty() {
             gaps.push("Verification of corrected behavior needs a current passing run of this task on the same line. Cite its evidence ID or say what remains unverified.".to_string());
         }
@@ -431,7 +452,13 @@ fn human_messages(text: &str, task: &Task, project: &Project) -> util::Result<Ve
 fn as_quoted(said: &[Message]) -> String {
     let quoted: Vec<String> = said
         .iter()
-        .map(|message| format!("{}: \u{201c}{}\u{201d}", message.id, util::one_line(&message.text, 120)))
+        .map(|message| {
+            format!(
+                "{}: \u{201c}{}\u{201d}",
+                message.id,
+                util::one_line(&message.text, 120)
+            )
+        })
         .collect();
     quoted.join("; ")
 }
@@ -452,8 +479,13 @@ fn where_shows(run: &Evidence, words: &str) -> Option<&'static str> {
     if squeezed(&run.command).contains(words) {
         return Some("command");
     }
-    let log = run.path.as_ref().map(|path| Path::new(path).join("output.log"));
-    let output = log.and_then(|log| std::fs::read(log).ok()).unwrap_or_default();
+    let log = run
+        .path
+        .as_ref()
+        .map(|path| Path::new(path).join("output.log"));
+    let output = log
+        .and_then(|log| std::fs::read(log).ok())
+        .unwrap_or_default();
     squeezed(&String::from_utf8_lossy(&output))
         .contains(words)
         .then_some("output")
@@ -480,7 +512,11 @@ fn silent_passed(passed: &[Evidence]) -> String {
     match passed.len() {
         0 => String::new(),
         1 => format!(" {} passed and does not show them.", passed[0].id),
-        more => format!(" {} and {} more passed and do not show them.", passed[0].id, more - 1),
+        more => format!(
+            " {} and {} more passed and do not show them.",
+            passed[0].id,
+            more - 1
+        ),
     }
 }
 
@@ -523,7 +559,13 @@ fn quiet_hint(passed: &[Evidence]) -> String {
 /// was written, so the item could have been written to fit the result instead of the result
 /// answering the item. That rule costs whoever meets it a re-run, so the refusal gives the reason
 /// and not only the verdict. Returns the text to keep, with the words.
-pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &Project) -> util::Result<String> {
+pub fn attestation(
+    text: &str,
+    quote: &str,
+    item: &str,
+    task: &Task,
+    project: &Project,
+) -> util::Result<String> {
     let mut passed: Vec<Evidence> = Vec::new();
     let mut weak = Vec::new();
     // The cited runs that are not counted, each with why, kept whole: only `passed` is read for the
@@ -542,7 +584,10 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
              item could have been written to fit it"
                 .to_string()
         } else if proves_nothing(&meta.command) {
-            format!("is `{}`, which passes whatever the work is", util::one_line(&meta.command, 60))
+            format!(
+                "is `{}`, which passes whatever the work is",
+                util::one_line(&meta.command, 60)
+            )
         } else {
             passed.push(meta);
             continue;
@@ -623,7 +668,10 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
                 crate::bail!("{} also says \u{201c}{clause}\u{201d}. Add `--quote \"<the words that confirm this item>\"`, or cite something else", message.id);
             }
         }
-        if let Some(change) = last_change.as_ref().filter(|change| !text.contains(&change.id)) {
+        if let Some(change) = last_change
+            .as_ref()
+            .filter(|change| !text.contains(&change.id))
+        {
             if util::parse_iso(&change.at)? > util::parse_iso(&message.at)? {
                 crate::bail!("{} was said before {} changed the requirement (\u{201c}{}\u{201d}). Cite something newer, or name {} too when it does not touch this item",
                     message.id, change.id, util::one_line(&change.text, 80), change.id);
@@ -634,7 +682,10 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
     said.retain(|message| {
         let confirms = message.kind != "change" || holds(message);
         if !confirms {
-            weak.push(format!("{} changed the requirement, it does not confirm the result", message.id));
+            weak.push(format!(
+                "{} changed the requirement, it does not confirm the result",
+                message.id
+            ));
         }
         confirms
     });
@@ -643,7 +694,11 @@ pub fn attestation(text: &str, quote: &str, item: &str, task: &Task, project: &P
     }
     if let Some(run) = passed.first() {
         if !quote.is_empty() {
-            return Ok(format!("{} [\u{201c}{}\u{201d}]", text.trim(), util::one_line(&quote, 120)));
+            return Ok(format!(
+                "{} [\u{201c}{}\u{201d}]",
+                text.trim(),
+                util::one_line(&quote, 120)
+            ));
         }
         if tasks::asks_for_quote(&task.layer) {
             crate::bail!(
@@ -676,7 +731,8 @@ const LEFTOVER_WORDS: &str = r"(?i)\b(?:pending|follow[- ]?up|todo|tbd|not\s+don
 const NO_LEFTOVER: &str = r"(?i)^\s*(?:no|zero|nothing|none|not\s+any|without)\b|^\s*(?:无|没有|已无|零)|(?i)(?::\s*)?(?:none|nothing|n/a|no\s+\w+)\s*[.!]?\s*$|(?:无|没有|暂无|已无)\s*[。.!]?\s*$";
 
 /// What sits in front of a label that means its opposite: "no remaining work", "无遗留".
-const NO_LEFTOVER_BEFORE: &str = r"(?i)(?:\b(?:no|zero|nothing|none|not\s+any|without)\s+$)|(?:无|没有|已无|零)\s*$";
+const NO_LEFTOVER_BEFORE: &str =
+    r"(?i)(?:\b(?:no|zero|nothing|none|not\s+any|without)\s+$)|(?:无|没有|已无|零)\s*$";
 
 /// The label of an item that no heading announced.
 pub const UNLABELED: &str = "leftover";
@@ -713,7 +769,8 @@ fn no_leftover_before() -> &'static Regex {
 }
 
 fn has_cjk(text: &str) -> bool {
-    text.chars().any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
+    text.chars()
+        .any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
 }
 
 /// Only the reported classification, never another cue in the same sentence.
@@ -778,7 +835,9 @@ fn ticked(item: &str) -> bool {
     let lower = item.get(..3).map(str::to_ascii_lowercase);
     lower.as_deref() == Some("[x]")
         || item.starts_with(['✅', '☑', '✔'])
-        || (item.starts_with("~~") && item.len() > 4 && item.trim_end_matches(['.', '。']).ends_with("~~"))
+        || (item.starts_with("~~")
+            && item.len() > 4
+            && item.trim_end_matches(['.', '。']).ends_with("~~"))
 }
 
 /// One item: a clause or a whole bullet, trimmed of markup.
@@ -840,7 +899,10 @@ pub fn leftovers(message: &str) -> Vec<Leftover> {
             section = word;
             bulleted = false;
             if !rest.is_empty() {
-                out.extend(rest.split(['；', ';']).filter_map(|part| as_item(part, &section)));
+                out.extend(
+                    rest.split(['；', ';'])
+                        .filter_map(|part| as_item(part, &section)),
+                );
                 in_section = false;
             } else {
                 in_section = true;
@@ -867,11 +929,14 @@ pub fn leftovers(message: &str) -> Vec<Leftover> {
         }
         if bullet
             && !ticked(bare(line))
-            && words.find_iter(line).any(|m| {
-                m.as_str() != "等待" || !reported_wait(&line[..m.start()])
-            })
+            && words
+                .find_iter(line)
+                .any(|m| m.as_str() != "等待" || !reported_wait(&line[..m.start()]))
         {
-            out.extend(line.split(['；', ';']).filter_map(|part| as_item(part, UNLABELED)));
+            out.extend(
+                line.split(['；', ';'])
+                    .filter_map(|part| as_item(part, UNLABELED)),
+            );
         }
     }
     let mut seen: Vec<String> = Vec::new();
@@ -1004,7 +1069,9 @@ pub fn observed(text: &str, task: &Task) -> Option<Result<bool, String>> {
             if let Some(why) = changed_record(task, id) {
                 return Some(Err(changed(id, &why)));
             }
-            return Some(Err(format!("no run {id} is recorded for this task's repositories")));
+            return Some(Err(format!(
+                "no run {id} is recorded for this task's repositories"
+            )));
         };
         if meta.timed_out || meta.exit_code != 0 {
             return Some(Err(format!("{id} did not pass")));
@@ -1030,7 +1097,11 @@ pub(crate) fn cited(text: &str) -> Vec<String> {
 
 /// Why none of the runs `text` cites is a passing run about everything `wanted` names (#236): empty when
 /// one is.
-pub fn not_about(wanted: &std::collections::BTreeMap<String, String>, text: &str, task: &Task) -> Vec<String> {
+pub fn not_about(
+    wanted: &std::collections::BTreeMap<String, String>,
+    text: &str,
+    task: &Task,
+) -> Vec<String> {
     let ids = found(&rules().evidence, text);
     if ids.is_empty() {
         return vec!["it cites no run (E-…)".to_string()];
@@ -1038,7 +1109,9 @@ pub fn not_about(wanted: &std::collections::BTreeMap<String, String>, text: &str
     let mut why = Vec::new();
     for id in ids {
         let Some((_, meta)) = find(task, &id) else {
-            why.push(format!("no run recorded for this task's repositories is {id}"));
+            why.push(format!(
+                "no run recorded for this task's repositories is {id}"
+            ));
             continue;
         };
         if meta.exit_code != 0 || meta.timed_out {
@@ -1347,7 +1420,9 @@ mod tests {
         let message = "All done.\n\nRemaining:\n- Wait for the release train\n- Update the changelog\n\nThanks!";
         let list = leftovers(message);
         assert_eq!(
-            list.iter().map(|item| item.said.as_str()).collect::<Vec<_>>(),
+            list.iter()
+                .map(|item| item.said.as_str())
+                .collect::<Vec<_>>(),
             ["Wait for the release train", "Update the changelog"]
         );
         assert!(list.iter().all(|item| item.label == "Remaining"));
@@ -1381,7 +1456,11 @@ mod tests {
         let message = "Shipped the fix.\n\n- **Pending:** deploy on the next train\n- Left the docs untouched";
         let list = leftovers(message);
         assert_eq!(list.len(), 1, "{list:#?}");
-        assert!(list[0].said.contains("deploy on the next train"), "{}", list[0].said);
+        assert!(
+            list[0].said.contains("deploy on the next train"),
+            "{}",
+            list[0].said
+        );
         // "remaining" as an adjective in a claim is not a leftover list.
         let passing = "All remaining tests pass.";
         assert!(!claims(passing).is_empty());
@@ -1395,8 +1474,17 @@ mod tests {
         assert_eq!(list.len(), 4, "{list:#?}");
         assert!(list.iter().all(|item| item.label == "TODO"));
         for label in [
-            "To-do", "TODO list", "### Todos", "**TODO:**", "TODO (2)", "待办", "待办事项：", "待处理",
-            "剩余事项", "未完成", "后续事项",
+            "To-do",
+            "TODO list",
+            "### Todos",
+            "**TODO:**",
+            "TODO (2)",
+            "待办",
+            "待办事项：",
+            "待处理",
+            "剩余事项",
+            "未完成",
+            "后续事项",
         ] {
             let list = leftovers(&format!("{label}\n- Deploy the billing fix"));
             assert_eq!(list.len(), 1, "{label}: {list:#?}");
@@ -1415,7 +1503,12 @@ mod tests {
         assert!(claims(&list).is_empty());
         assert_eq!(leftovers(&list).len(), 1);
         assert_eq!(claims(item).len(), 1);
-        for extra in ["已合并 PR", "合并到 main", "合并 PR 并部署成功", "合并 PR deadbeef"] {
+        for extra in [
+            "已合并 PR",
+            "合并到 main",
+            "合并 PR 并部署成功",
+            "合并 PR deadbeef",
+        ] {
             let claim = list.replace("合并 PR 并更新本机", extra);
             assert!(!claims(&claim).is_empty(), "{extra}");
         }
@@ -1437,7 +1530,11 @@ mod tests {
             "待办：无",
             "TODO:\n1. Nothing left",
         ] {
-            assert!(leftovers(message).is_empty(), "{message:?}: {:?}", leftovers(message));
+            assert!(
+                leftovers(message).is_empty(),
+                "{message:?}: {:?}",
+                leftovers(message)
+            );
         }
         let list = leftovers("TODO:\n- [ ] Deploy the fix\n- [x] Rerun the suite");
         assert_eq!(list.len(), 1, "{list:#?}");
@@ -1537,7 +1634,8 @@ mod tests {
         // What this is about: which run or message can be named. The words are asked of a task
         // from `module` up and of one that names no layer (#433), so say `task` here.
         world.task.layer = "task".into();
-        let rests = |text: &str| attestation(text, "", "the limit holds", &world.task, &world.project);
+        let rests =
+            |text: &str| attestation(text, "", "the limit holds", &world.task, &world.project);
         assert!(rests("looks good to me").is_err());
         assert!(rests("see E-20260101-abcdef").is_err(), "no such run");
         let (red, idle, green) = (
@@ -1545,17 +1643,31 @@ mod tests {
             prove(&world, "echo ok && true").id,
             prove(&world, "test -d .").id,
         );
-        assert!(rests(&format!("ran it, {red}")).unwrap_err().message.contains("did not pass"));
-        assert!(rests(&format!("ran it, {idle}")).unwrap_err().message.contains("whatever the work is"));
+        assert!(rests(&format!("ran it, {red}"))
+            .unwrap_err()
+            .message
+            .contains("did not pass"));
+        assert!(rests(&format!("ran it, {idle}"))
+            .unwrap_err()
+            .message
+            .contains("whatever the work is"));
         assert!(rests(&format!("red {red}, then green {green}")).is_ok());
 
         let said = |source: &str, text: &str| {
-            crate::inbox::add(&world.project, text, "S1", source).unwrap().unwrap().id
+            crate::inbox::add(&world.project, text, "S1", source)
+                .unwrap()
+                .unwrap()
+                .id
         };
         let word = said("prompt", "the owner agreed to 60 a minute");
-        assert!(rests(&format!("agreed, {word}")).unwrap().contains("60 a minute"));
+        assert!(rests(&format!("agreed, {word}"))
+            .unwrap()
+            .contains("60 a minute"));
         let summary = said("manual", "they are fine with it");
-        assert!(rests(&format!("agreed, {summary}")).is_err(), "an agent wrote that one");
+        assert!(
+            rests(&format!("agreed, {summary}")).is_err(),
+            "an agent wrote that one"
+        );
     }
 
     /// #435: a run that failed, cited with words from its own output, was refused as though the
@@ -1565,12 +1677,19 @@ mod tests {
         let world = world("attestation-failed-");
         let item = "the limit holds";
         let rests = |text: &str, quote: &str| {
-            attestation(text, quote, item, &world.task, &world.project).map_err(|error| error.message)
+            attestation(text, quote, item, &world.task, &world.project)
+                .map_err(|error| error.message)
         };
         // A deliberately red proof that prints its own verdict: the words are in its output, byte
         // for byte, and nowhere in the command that printed them.
-        let red = prove(&world, "printf 'limit holds in %s of %s cases' 3 5; test -f nowhere");
-        let green = prove(&world, "printf 'limit holds in %s of %s cases' 5 5; test -d .");
+        let red = prove(
+            &world,
+            "printf 'limit holds in %s of %s cases' 3 5; test -f nowhere",
+        );
+        let green = prove(
+            &world,
+            "printf 'limit holds in %s of %s cases' 5 5; test -d .",
+        );
         assert_eq!((red.exit_code, red.timed_out), (1, false));
         assert_eq!((green.exit_code, green.timed_out), (0, false));
 
@@ -1589,18 +1708,30 @@ mod tests {
 
         // The words are in the failed run's own output: the run is what is wrong.
         let from_red = rests(&red.id, "3 of 5 cases").unwrap_err();
-        assert!(from_red.contains(&format!("is in the output of {}", red.id)), "{from_red}");
+        assert!(
+            from_red.contains(&format!("is in the output of {}", red.id)),
+            "{from_red}"
+        );
         assert!(from_red.contains("did not pass"), "{from_red}");
         assert!(from_red.contains("test -f nowhere"), "{from_red}");
         assert!(from_red.contains("exit code 1"), "{from_red}");
-        assert!(!from_red.contains("is in none of what is cited"), "{from_red}");
+        assert!(
+            !from_red.contains("is in none of what is cited"),
+            "{from_red}"
+        );
 
         // Words taken from the failed run's command are found there too.
         let from_command = rests(&red.id, "test -f nowhere").unwrap_err();
-        assert!(from_command.contains(&format!("is in the command of {}", red.id)), "{from_command}");
+        assert!(
+            from_command.contains(&format!("is in the command of {}", red.id)),
+            "{from_command}"
+        );
         assert!(from_command.contains("did not pass"), "{from_command}");
         assert!(from_command.contains("exit code 1"), "{from_command}");
-        assert!(!from_command.contains("is in none of what is cited"), "{from_command}");
+        assert!(
+            !from_command.contains("is in none of what is cited"),
+            "{from_command}"
+        );
 
         // Words that are in nothing at all: the failure is still what the refusal leads with.
         let nowhere = rests(&red.id, "no such words in anything").unwrap_err();
@@ -1608,7 +1739,10 @@ mod tests {
         assert!(nowhere.contains("did not pass"), "{nowhere}");
         assert!(nowhere.contains("test -f nowhere"), "{nowhere}");
         assert!(nowhere.contains("exit code 1"), "{nowhere}");
-        assert!(!nowhere.contains("is in none of what is cited"), "{nowhere}");
+        assert!(
+            !nowhere.contains("is in none of what is cited"),
+            "{nowhere}"
+        );
 
         // With no quote at all, the run is named the same way where the refusal lists what is wrong.
         let bare = rests(&red.id, "").unwrap_err();
@@ -1617,9 +1751,19 @@ mod tests {
         assert!(bare.contains("exit code 1"), "{bare}");
 
         // Two runs that failed are each named with how they ended.
-        let two_red = rests(&format!("{}, {}", red.id, hung.id), "no such words in anything").unwrap_err();
-        assert!(two_red.contains(&format!("{} did not pass: ", red.id)), "{two_red}");
-        assert!(two_red.contains(&format!("{} did not pass: ", hung.id)), "{two_red}");
+        let two_red = rests(
+            &format!("{}, {}", red.id, hung.id),
+            "no such words in anything",
+        )
+        .unwrap_err();
+        assert!(
+            two_red.contains(&format!("{} did not pass: ", red.id)),
+            "{two_red}"
+        );
+        assert!(
+            two_red.contains(&format!("{} did not pass: ", hung.id)),
+            "{two_red}"
+        );
 
         let said = rests(&hung.id, "still waiting").unwrap_err();
         assert!(said.contains(&hung.id), "{said}");
@@ -1633,13 +1777,26 @@ mod tests {
         let beside = rests(&format!("{}, {}", red.id, green.id), "3 of 5 cases").unwrap_err();
         assert!(beside.contains(&red.id), "{beside}");
         assert!(beside.contains("did not pass"), "{beside}");
-        assert!(beside.contains(&format!("{} passed and does not show them", green.id)), "{beside}");
+        assert!(
+            beside.contains(&format!("{} passed and does not show them", green.id)),
+            "{beside}"
+        );
         assert!(!beside.contains("is in none of what is cited"), "{beside}");
 
         // Two runs that passed, neither showing the words, are both accounted for.
         let other = prove(&world, "test -d .");
-        let two_green = rests(&format!("{}, {}, {}", red.id, green.id, other.id), "3 of 5 cases").unwrap_err();
-        assert!(two_green.contains(&format!("{} and 1 more passed and do not show them", green.id)), "{two_green}");
+        let two_green = rests(
+            &format!("{}, {}, {}", red.id, green.id, other.id),
+            "3 of 5 cases",
+        )
+        .unwrap_err();
+        assert!(
+            two_green.contains(&format!(
+                "{} and 1 more passed and do not show them",
+                green.id
+            )),
+            "{two_green}"
+        );
 
         // A run that passed, quoted from its own output, is unchanged; and a quote that is in
         // nothing, with no failed run cited, is still the quote's own fault.
@@ -1660,7 +1817,10 @@ mod tests {
 
         // A run recorded red on purpose, the words of its own output quoted as they stand.
         let red = prove(&world, "sh -c 'echo partial_discount_is_red; exit 1'");
-        assert!(shows(&red, "partial_discount_is_red"), "the words are in the run that was cited");
+        assert!(
+            shows(&red, "partial_discount_is_red"),
+            "the words are in the run that was cited"
+        );
         let refused = rests(&format!("ran it, {}", red.id), "partial_discount_is_red").unwrap_err();
         assert!(refused.contains(&red.id), "{refused}");
         assert!(refused.contains("did not pass"), "{refused}");
@@ -1673,7 +1833,11 @@ mod tests {
         assert!(!other.contains("none of what is cited"), "{other}");
 
         // Words that are in nothing cited are still answered for the words.
-        let nowhere = rests(&format!("ran it, {}", red.id), "marker_that_was_never_printed").unwrap_err();
+        let nowhere = rests(
+            &format!("ran it, {}", red.id),
+            "marker_that_was_never_printed",
+        )
+        .unwrap_err();
         assert!(nowhere.contains("none of what is cited"), "{nowhere}");
     }
 
@@ -1690,16 +1854,38 @@ mod tests {
 
         // A run that passed, that is not a command which passes whatever the work is, and that
         // prints words an attestation could quote.
-        let earlier = prove(&world, "printf 'the limit holds at %s a minute' 60 && test -d .");
-        assert_eq!((earlier.exit_code, earlier.timed_out), (0, false), "it passed");
+        let earlier = prove(
+            &world,
+            "printf 'the limit holds at %s a minute' 60 && test -d .",
+        );
+        assert_eq!(
+            (earlier.exit_code, earlier.timed_out),
+            (0, false),
+            "it passed"
+        );
         assert!(!proves_nothing(&earlier.command), "and it ran something");
-        assert!(shows(&earlier, "the limit holds at 60 a minute"), "the words are in its output");
+        assert!(
+            shows(&earlier, "the limit holds at 60 a minute"),
+            "the words are in its output"
+        );
 
         // A second task in the same repository, created after that run. `started` and `created` are
         // ISO seconds, so a second has to pass between them for the comparison to mean anything.
         std::thread::sleep(std::time::Duration::from_millis(1100));
-        let later =
-            tasks::create(&world.repo, None, "Hold the limit", "", "", None, true, &[], &[], &[], None).unwrap();
+        let later = tasks::create(
+            &world.repo,
+            None,
+            "Hold the limit",
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
         assert!(
             util::parse_iso(&earlier.started).unwrap() < util::parse_iso(&later.created).unwrap(),
             "the run started before the task record was created: {} < {}",
@@ -1715,23 +1901,40 @@ mod tests {
         // the verdict: the reader pays for this one with a re-run.
         let refused = rests(&later, &earlier.id, "").unwrap_err();
         assert!(refused.contains(&earlier.id), "{refused}");
-        assert!(refused.contains("ran before this task existed"), "{refused}");
-        assert!(refused.contains("already in hand when the item was written"), "{refused}");
-        assert!(refused.contains("could have been written to fit it"), "{refused}");
+        assert!(
+            refused.contains("ran before this task existed"),
+            "{refused}"
+        );
+        assert!(
+            refused.contains("already in hand when the item was written"),
+            "{refused}"
+        );
+        assert!(
+            refused.contains("could have been written to fit it"),
+            "{refused}"
+        );
         assert!(refused.contains("nothing here can be checked"), "{refused}");
 
         // Quoted from its own output, the run is still what is wrong, not the words (#435's shape).
         let quoted = rests(&later, &earlier.id, "the limit holds at 60 a minute").unwrap_err();
-        assert!(quoted.contains(&format!("is in the output of {}", earlier.id)), "{quoted}");
+        assert!(
+            quoted.contains(&format!("is in the output of {}", earlier.id)),
+            "{quoted}"
+        );
         assert!(quoted.contains("ran before this task existed"), "{quoted}");
-        assert!(quoted.contains("already in hand when the item was written"), "{quoted}");
+        assert!(
+            quoted.contains("already in hand when the item was written"),
+            "{quoted}"
+        );
         assert!(!quoted.contains("is in none of what is cited"), "{quoted}");
 
         // The legs that have to stay standing. The same command, run once the task exists, is taken:
         // the rule turns on when the run started, not on what it ran.
         let again = evidence::run_recorded(
             &world.project,
-            &CommandSpec::Shell("printf 'the limit holds at %s a minute' 60 && test -d .".to_string()),
+            &CommandSpec::Shell(
+                "printf 'the limit holds at %s a minute' 60 && test -d .".to_string(),
+            ),
             "",
             &later.id,
             None,
@@ -1752,35 +1955,63 @@ mod tests {
         let mut world = world("attestation-item-");
         let item = "满减订单按比例退";
         let rests = |world: &World, text: &str, quote: &str| {
-            attestation(text, quote, item, &world.task, &world.project).map_err(|error| error.message)
+            attestation(text, quote, item, &world.task, &world.project)
+                .map_err(|error| error.message)
         };
         let said = |world: &World, text: &str| {
-            crate::inbox::add(&world.project, text, "S1", "prompt").unwrap().unwrap().id
+            crate::inbox::add(&world.project, text, "S1", "prompt")
+                .unwrap()
+                .unwrap()
+                .id
         };
         let untested = said(&world, "整体可以，满减没测");
-        assert!(rests(&world, &untested, "").unwrap_err().contains("not a yes"));
-        assert!(rests(&world, &untested, "整体可以").is_err(), "a yes to the rest is not one to this");
+        assert!(rests(&world, &untested, "")
+            .unwrap_err()
+            .contains("not a yes"));
+        assert!(
+            rests(&world, &untested, "整体可以").is_err(),
+            "a yes to the rest is not one to this"
+        );
         let mixed = said(&world, "满减看过了，可以。导出还没好");
         assert!(rests(&world, &mixed, "").unwrap_err().contains("--quote"));
         assert!(rests(&world, &mixed, "满减看过了，可以").is_ok());
-        assert!(rests(&world, &mixed, "满减全对").unwrap_err().contains("none of what is cited"));
+        assert!(rests(&world, &mixed, "满减全对")
+            .unwrap_err()
+            .contains("none of what is cited"));
 
         std::fs::write(world.repo.join("result"), "partial_discount ok").unwrap();
         let run = prove(&world, "cat result").id;
         world.task.layer = "task".into();
-        assert!(rests(&world, &run, "").is_ok(), "work that says it is a task's own is not asked for the words");
+        assert!(
+            rests(&world, &run, "").is_ok(),
+            "work that says it is a task's own is not asked for the words"
+        );
         world.task.layer = String::new();
-        assert!(rests(&world, &run, "").unwrap_err().contains("P6"), "a task that names no layer is asked");
+        assert!(
+            rests(&world, &run, "").unwrap_err().contains("P6"),
+            "a task that names no layer is asked"
+        );
         world.task.layer = "module".into();
         assert!(rests(&world, &run, "").unwrap_err().contains("P6"));
-        assert!(rests(&world, &run, "partial_discount ok").unwrap().contains("partial_discount ok"));
+        assert!(rests(&world, &run, "partial_discount ok")
+            .unwrap()
+            .contains("partial_discount ok"));
 
         std::thread::sleep(std::time::Duration::from_millis(1100));
         let change = said(&world, "满减改成先退现金");
         crate::inbox::triage(&world.project, &change, "change", &world.task.id, "").unwrap();
-        assert!(rests(&world, &mixed, "满减看过了，可以").unwrap_err().contains(&change));
-        assert!(rests(&world, &format!("{mixed}, {change} is about the order only"), "满减看过了，可以").is_ok());
-        assert!(rests(&world, &change, "").unwrap_err().contains("does not confirm"));
+        assert!(rests(&world, &mixed, "满减看过了，可以")
+            .unwrap_err()
+            .contains(&change));
+        assert!(rests(
+            &world,
+            &format!("{mixed}, {change} is about the order only"),
+            "满减看过了，可以"
+        )
+        .is_ok());
+        assert!(rests(&world, &change, "")
+            .unwrap_err()
+            .contains("does not confirm"));
     }
 
     /// #459: a run that only wrapped a program whose exit code says nothing was counted as work,
@@ -1813,7 +2044,13 @@ mod tests {
 
         // The other leg, which has to stay standing: a carrier is not itself a program that proves
         // nothing. A script this cannot read, and a carrier handed real work, both still count.
-        for real in ["sh build.sh", "sh", "sh -c 'make verify'", "sh -c 'true && make verify'", "test -d ."] {
+        for real in [
+            "sh build.sh",
+            "sh",
+            "sh -c 'make verify'",
+            "sh -c 'true && make verify'",
+            "test -d .",
+        ] {
             assert!(!proves_nothing(real), "{real}");
         }
 
@@ -1821,14 +2058,26 @@ mod tests {
         let world = world("attestation-carrier-");
         let idle = prove(&world, "sh -c 'true # a_cap_is_reported'");
         assert_eq!((idle.exit_code, idle.timed_out), (0, false), "it passed");
-        assert!(shows(&idle, "a_cap_is_reported"), "the words are in what was cited");
-        let refused = attestation(&idle.id, "a_cap_is_reported", "the cap is reported", &world.task, &world.project)
-            .unwrap_err()
-            .message;
+        assert!(
+            shows(&idle, "a_cap_is_reported"),
+            "the words are in what was cited"
+        );
+        let refused = attestation(
+            &idle.id,
+            "a_cap_is_reported",
+            "the cap is reported",
+            &world.task,
+            &world.project,
+        )
+        .unwrap_err()
+        .message;
         assert!(refused.contains(&idle.id), "{refused}");
         assert!(refused.contains("passes whatever the work is"), "{refused}");
         assert!(refused.contains("is in the command of"), "{refused}");
-        assert!(!refused.contains("is in none of what is cited"), "{refused}");
+        assert!(
+            !refused.contains("is in none of what is cited"),
+            "{refused}"
+        );
     }
 
     #[test]
@@ -1910,16 +2159,31 @@ mod tests {
         std::fs::write(world.repo.join("result"), "the limit holds").unwrap();
         let run = prove(&world, "cat result").id;
         let rests = |world: &World, quote: &str| {
-            attestation(&run, quote, item, &world.task, &world.project).map_err(|error| error.message)
+            attestation(&run, quote, item, &world.task, &world.project)
+                .map_err(|error| error.message)
         };
-        for layer in ["", "task", "module", "system", "cross_org", "platform", "company"] {
+        for layer in [
+            "",
+            "task",
+            "module",
+            "system",
+            "cross_org",
+            "platform",
+            "company",
+        ] {
             world.task.layer = layer.to_string();
             let bare = rests(&world, "");
             if layer == "task" {
-                assert!(bare.is_ok(), "{layer}: a task that says it is a task's own is not asked");
+                assert!(
+                    bare.is_ok(),
+                    "{layer}: a task that says it is a task's own is not asked"
+                );
             } else {
                 let asked = bare.unwrap_err();
-                assert!(asked.contains("--quote") && asked.contains("P6"), "{layer}: {asked}");
+                assert!(
+                    asked.contains("--quote") && asked.contains("P6"),
+                    "{layer}: {asked}"
+                );
             }
             assert_eq!(
                 rests(&world, "the limit holds").unwrap(),
@@ -1927,28 +2191,55 @@ mod tests {
                 "{layer}: the words that are there are kept"
             );
         }
-        assert!(rests(&world, "the limit is gone").unwrap_err().contains("none of what is cited"));
+        assert!(rests(&world, "the limit is gone")
+            .unwrap_err()
+            .contains("none of what is cited"));
 
         // A record from before layers existed carries no `layer` at all, and is asked like the rest.
         let stored = tasks::load(&world.task.id).unwrap();
         assert_eq!(stored.layer, "", "the record names no layer");
-        assert!(stored.loaded.as_ref().unwrap().get("layer").is_none(), "and holds no key for one");
-        let asked = attestation(&run, "", item, &stored, &world.project).unwrap_err().message;
+        assert!(
+            stored.loaded.as_ref().unwrap().get("layer").is_none(),
+            "and holds no key for one"
+        );
+        let asked = attestation(&run, "", item, &stored, &world.project)
+            .unwrap_err()
+            .message;
         assert!(asked.contains("--quote"), "{asked}");
     }
 
     #[test]
     fn correction_checks_need_their_own_receipts() {
         let mut w = world("correction-receipt-");
-        let feedback = crate::inbox::add(&w.project, "Why did you overwrite it?", "s", "codex").unwrap().unwrap();
-        crate::inbox::triage_scoped(&w.project, &feedback.id, "feedback", &w.task.id, "Preserve rows", "task", &[]).unwrap();
+        let feedback = crate::inbox::add(&w.project, "Why did you overwrite it?", "s", "codex")
+            .unwrap()
+            .unwrap();
+        crate::inbox::triage_scoped(
+            &w.project,
+            &feedback.id,
+            "feedback",
+            &w.task.id,
+            "Preserve rows",
+            "task",
+            &[],
+        )
+        .unwrap();
         assert!(!correction_gaps("已按 8 组真值表回归验证。", &w.task).is_empty());
         assert!(!correction_gaps("Tests pass at deadbee.", &w.task).is_empty());
         assert!(correction_gaps("回归测试未通过。", &w.task).is_empty());
         assert!(correction_gaps("> Tests passed.", &w.task).is_empty());
         let dummy = prove(&w, "true");
         assert!(!correction_gaps(&format!("Tests pass ({})", dummy.id), &w.task).is_empty());
-        let item = tasks::dod_add_from(&mut w.task, &feedback.id, "Regression", "test -d .", &[], &[], "").unwrap();
+        let item = tasks::dod_add_from(
+            &mut w.task,
+            &feedback.id,
+            "Regression",
+            "test -d .",
+            &[],
+            &[],
+            "",
+        )
+        .unwrap();
         assert!(tasks::dod_remove(&mut w.task, &item.id, "suggestion").is_err());
         let wrong = prove(&w, "test -f .git/config");
         assert!(!correction_gaps(&format!("Tests pass ({})", wrong.id), &w.task).is_empty());
@@ -1957,7 +2248,10 @@ mod tests {
         let again = prove(&w, "test -d .");
         assert!(!correction_gaps(&format!("回归通过 ({})", ok.id), &w.task).is_empty());
         assert!(correction_gaps(&format!("回归通过 ({})", again.id), &w.task).is_empty());
-        let withdrawal = crate::inbox::add(&w.project, &format!("撤销 {}", feedback.id), "s", "codex").unwrap().unwrap();
+        let withdrawal =
+            crate::inbox::add(&w.project, &format!("撤销 {}", feedback.id), "s", "codex")
+                .unwrap()
+                .unwrap();
         crate::inbox::triage(&w.project, &withdrawal.id, "decision", &w.task.id, "").unwrap();
         assert!(tasks::dod_remove(&mut w.task, &item.id, "withdrawn").is_ok());
     }
@@ -2025,24 +2319,38 @@ mod tests {
         let quiet = probe(&world, &format!("sh {}", script.display()));
         assert_eq!((quiet.exit_code, quiet.timed_out), (0, false));
         assert!(
-            quiet.argv.iter().any(|argv| argv.iter().any(|word| word == "-q")),
+            quiet
+                .argv
+                .iter()
+                .any(|argv| argv.iter().any(|word| word == "-q")),
             "the inner argv is recorded: {:?}",
             quiet.argv
         );
 
         let rests = |text: &str, quote: &str| {
-            attestation(text, quote, "the limit holds", &world.task, &world.project).map_err(|error| error.message)
+            attestation(text, quote, "the limit holds", &world.task, &world.project)
+                .map_err(|error| error.message)
         };
         let refused = rests(&quiet.id, "a_test_name_the_output_never_printed").unwrap_err();
         assert!(refused.contains("is in none of what is cited"), "{refused}");
         assert!(refused.contains(&quiet.id), "{refused}");
-        assert!(refused.contains("a quiet flag can suppress the per-test lines"), "{refused}");
+        assert!(
+            refused.contains("a quiet flag can suppress the per-test lines"),
+            "{refused}"
+        );
         assert!(refused.contains("-q"), "{refused}");
-        assert!(refused.contains("run it without the quiet flag"), "{refused}");
+        assert!(
+            refused.contains("run it without the quiet flag"),
+            "{refused}"
+        );
 
         // The other leg: a quiet inner argv with the words really in its output still passes. The
         // hint comes only when the words are missing.
-        std::fs::write(&script, "#!/bin/sh\necho -q the_limit_holds_at_60_a_minute\n").unwrap();
+        std::fs::write(
+            &script,
+            "#!/bin/sh\necho -q the_limit_holds_at_60_a_minute\n",
+        )
+        .unwrap();
         let printing = probe(&world, &format!("sh {}", script.display()));
         assert!(rests(&printing.id, "the_limit_holds_at_60_a_minute").is_ok());
         // And a run with no quiet flag that does not show the words gives no quiet hint.
@@ -2060,7 +2368,16 @@ mod tests {
         } else {
             CommandSpec::Shell(line.to_string())
         };
-        evidence::run_recorded(&world.project, &spec, "", &world.task.id, None, &[], false, None).unwrap()
+        evidence::run_recorded(
+            &world.project,
+            &spec,
+            "",
+            &world.task.id,
+            None,
+            &[],
+            false,
+            None,
+        )
+        .unwrap()
     }
 }
-

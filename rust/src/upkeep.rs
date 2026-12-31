@@ -37,10 +37,32 @@ pub const PATIENT: Duration = Duration::from_secs(60);
 const BRIEF: Duration = Duration::from_secs(3);
 
 const LOCKFILES: [&str; 26] = [
-    "Cargo.lock", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb",
-    "deno.lock", "go.sum", "poetry.lock", "uv.lock", "pdm.lock", "Pipfile.lock", "Gemfile.lock", "composer.lock",
-    "mix.lock", "pubspec.lock", "Podfile.lock", "Package.resolved", "packages.lock.json", "gradle.lockfile",
-    "conan.lock", "conda-lock.yml", "flake.lock", "Chart.lock", ".terraform.lock.hcl",
+    "Cargo.lock",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "deno.lock",
+    "go.sum",
+    "poetry.lock",
+    "uv.lock",
+    "pdm.lock",
+    "Pipfile.lock",
+    "Gemfile.lock",
+    "composer.lock",
+    "mix.lock",
+    "pubspec.lock",
+    "Podfile.lock",
+    "Package.resolved",
+    "packages.lock.json",
+    "gradle.lockfile",
+    "conan.lock",
+    "conda-lock.yml",
+    "flake.lock",
+    "Chart.lock",
+    ".terraform.lock.hcl",
 ];
 
 /// One thing that is due.
@@ -70,12 +92,25 @@ pub struct Found {
 
 /// Text of the repository's, as harness prints it: one line, bounded, nothing a terminal obeys.
 fn plain(text: &str, limit: usize) -> String {
-    let hidden = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}');
-    util::one_line(&text.chars().map(|c| if hidden(c) { ' ' } else { c }).collect::<String>(), limit)
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}')
+    };
+    util::one_line(
+        &text
+            .chars()
+            .map(|c| if hidden(c) { ' ' } else { c })
+            .collect::<String>(),
+        limit,
+    )
 }
 
 fn days(count: i64) -> String {
-    if count == 1 { "1 day".to_string() } else { format!("{count} days") }
+    if count == 1 {
+        "1 day".to_string()
+    } else {
+        format!("{count} days")
+    }
 }
 
 pub fn look(project: &Project, patience: Duration) -> Found {
@@ -112,21 +147,35 @@ fn lockfiles(project: &Project, patience: Duration, now: Moment, found: &mut Fou
     let offline = [("GIT_NO_LAZY_FETCH".to_string(), "1".to_string())];
     let cut_off = std::cell::Cell::new(false);
     let git = |args: &[&str]| {
-        let (code, out, err) = util::git_timed(&project.root, args, until.saturating_duration_since(Instant::now()), &offline);
+        let (code, out, err) = util::git_timed(
+            &project.root,
+            args,
+            until.saturating_duration_since(Instant::now()),
+            &offline,
+        );
         // `util::capture_raw` says so in as many words, and only for a child it had to kill itself.
         cut_off.set(cut_off.get() || (code != 0 && err.contains("timed out after")));
         (code == 0).then_some(out)
     };
-    let globs: Vec<String> = LOCKFILES.iter().map(|name| format!(":(glob)**/{name}")).collect();
+    let globs: Vec<String> = LOCKFILES
+        .iter()
+        .map(|name| format!(":(glob)**/{name}"))
+        .collect();
     let mut list = vec!["ls-files", "-z", "--"];
     list.extend(globs.iter().map(String::as_str));
     let Some(listed) = git(&list) else {
-        found.unknown.push("dependencies: git did not list the files here".to_string());
+        found
+            .unknown
+            .push("dependencies: git did not list the files here".to_string());
         return cut_off.get();
     };
     let files: Vec<&str> = listed
         .split('\0')
-        .filter(|path| !path.is_empty() && !crate::fundamentals::is_sample(path) && !crate::fundamentals::is_made(path))
+        .filter(|path| {
+            !path.is_empty()
+                && !crate::fundamentals::is_sample(path)
+                && !crate::fundamentals::is_made(path)
+        })
         .collect();
     if files.is_empty() {
         found.fine.push("no lockfile is tracked".to_string());
@@ -142,13 +191,27 @@ fn lockfiles(project: &Project, patience: Duration, now: Moment, found: &mut Fou
     let mut fresh = 0;
     for file in files.iter().take(LOCKS) {
         let shown = plain(file, 160);
-        let last = git(&["--literal-pathspecs", "log", "-1", "--no-show-signature", "--format=%ct %h", "HEAD", "--", file]);
+        let last = git(&[
+            "--literal-pathspecs",
+            "log",
+            "-1",
+            "--no-show-signature",
+            "--format=%ct %h",
+            "HEAD",
+            "--",
+            file,
+        ]);
         let read = last.as_deref().and_then(|line| {
             let (at, commit) = line.trim().split_once(' ')?;
-            Some((chrono::DateTime::from_timestamp(at.parse().ok()?, 0)?, commit.to_string()))
+            Some((
+                chrono::DateTime::from_timestamp(at.parse().ok()?, 0)?,
+                commit.to_string(),
+            ))
         });
         let Some((at, commit)) = read else {
-            found.unknown.push(format!("dependencies: git gave no date for {shown}"));
+            found
+                .unknown
+                .push(format!("dependencies: git gave no date for {shown}"));
             continue;
         };
         let age = (now - at).num_days();
@@ -167,10 +230,15 @@ fn lockfiles(project: &Project, patience: Duration, now: Moment, found: &mut Fou
         });
     }
     if files.len() > LOCKS {
-        found.unknown.push(format!("dependencies: {} more lockfiles were not read", files.len() - LOCKS));
+        found.unknown.push(format!(
+            "dependencies: {} more lockfiles were not read",
+            files.len() - LOCKS
+        ));
     }
     if fresh > 0 {
-        found.fine.push(format!("{fresh} lockfile(s) changed in the last {LOCK_DAYS} days"));
+        found.fine.push(format!(
+            "{fresh} lockfile(s) changed in the last {LOCK_DAYS} days"
+        ));
     }
     cut_off.get()
 }
@@ -204,8 +272,14 @@ fn comparable(run: &Evidence) -> bool {
 fn by_turns(project: &Project, rows: &[Value], now: Moment, found: &mut Found) {
     let since = now - TimeDelta::days(TURN_DAYS);
     let mut suspects: BTreeMap<(&str, &str), Vec<&Value>> = BTreeMap::new();
-    for row in rows.iter().filter(|row| at(row).is_some_and(|at| at >= since)) {
-        suspects.entry((text(row, "command"), text(row, "head"))).or_default().push(row);
+    for row in rows
+        .iter()
+        .filter(|row| at(row).is_some_and(|at| at >= since))
+    {
+        suspects
+            .entry((text(row, "command"), text(row, "head")))
+            .or_default()
+            .push(row);
     }
     // The index has a short command and no word about uncommitted changes: the records decide.
     let mut same: BTreeMap<String, Vec<Evidence>> = BTreeMap::new();
@@ -214,31 +288,58 @@ fn by_turns(project: &Project, rows: &[Value], now: Moment, found: &mut Found) {
         if !rows.iter().any(passed) || rows.iter().all(passed) {
             continue;
         }
-        for run in rows.iter().filter_map(|row| evidence::load(project, id(row)?).ok()).filter(comparable) {
+        for run in rows
+            .iter()
+            .filter_map(|row| evidence::load(project, id(row)?).ok())
+            .filter(comparable)
+        {
             // Two records are about the same check only when what ran inside them agrees too (#458):
             // a script whose inner argv differed (a quiet flag that hides per-test lines, and no
             // other difference) is not a check that went both ways. An older record carries no
             // `argv`, which compares equal to another's empty list.
-            let about = serde_json::json!([run.command, run.cwd, run.head, run.platform, run.under_test, run.argv]);
+            let about = serde_json::json!([
+                run.command,
+                run.cwd,
+                run.head,
+                run.platform,
+                run.under_test,
+                run.argv
+            ]);
             same.entry(about.to_string()).or_default().push(run);
         }
     }
     let mut told: BTreeMap<(String, String), Vec<Evidence>> = BTreeMap::new();
-    for runs in same.into_values().filter(|runs| runs.iter().any(|run| run.exit_code == 0) && runs.iter().any(|run| run.exit_code != 0)) {
+    for runs in same.into_values().filter(|runs| {
+        runs.iter().any(|run| run.exit_code == 0) && runs.iter().any(|run| run.exit_code != 0)
+    }) {
         // One line for a command, with the commit it failed on last.
-        let failed = |runs: &[Evidence]| runs.iter().filter(|run| run.exit_code != 0).map(|run| run.started.clone()).max();
-        let known = told.entry((runs[0].command.clone(), runs[0].cwd.clone())).or_default();
+        let failed = |runs: &[Evidence]| {
+            runs.iter()
+                .filter(|run| run.exit_code != 0)
+                .map(|run| run.started.clone())
+                .max()
+        };
+        let known = told
+            .entry((runs[0].command.clone(), runs[0].cwd.clone()))
+            .or_default();
         if failed(&runs) > failed(known) {
             *known = runs;
         }
     }
     if told.is_empty() {
-        found.fine.push(format!("no check went both ways on one commit in {TURN_DAYS} days"));
+        found.fine.push(format!(
+            "no check went both ways on one commit in {TURN_DAYS} days"
+        ));
     }
     for ((command, cwd), runs) in told {
         let (passed, failed): (Vec<_>, Vec<_>) = runs.iter().partition(|run| run.exit_code == 0);
         let shown = plain(&command, 80);
-        let last = |runs: &[&Evidence]| runs.iter().max_by_key(|run| run.started.clone()).map(|run| run.id.clone()).unwrap_or_default();
+        let last = |runs: &[&Evidence]| {
+            runs.iter()
+                .max_by_key(|run| run.started.clone())
+                .map(|run| run.id.clone())
+                .unwrap_or_default()
+        };
         found.due.push(Due {
             key: format!("turns {}", util::digest(&format!("{command}\0{cwd}"), 12)),
             fact: format!(
@@ -255,7 +356,11 @@ fn by_turns(project: &Project, rows: &[Value], now: Moment, found: &mut Found) {
 }
 
 fn times(count: usize) -> String {
-    if count == 1 { "once".to_string() } else { format!("{count} times") }
+    if count == 1 {
+        "once".to_string()
+    } else {
+        format!("{count} times")
+    }
 }
 
 // --- declared ---------------------------------------------------------------------------------------------
@@ -281,9 +386,15 @@ impl Declared {
     /// The entry as harness can use it, or what is wrong with it.
     fn read(raw: &Value) -> std::result::Result<(Self, Turn), String> {
         let entry: Self = serde_json::from_value(raw.clone()).map_err(|error| error.to_string())?;
-        for (key, value, limit) in [("name", &entry.name, 80), ("check", &entry.check, 400), ("who", &entry.who, 80)] {
+        for (key, value, limit) in [
+            ("name", &entry.name, 80),
+            ("check", &entry.check, 400),
+            ("who", &entry.who, 80),
+        ] {
             if plain(value, limit) != *value {
-                return Err(format!("`{key}` is one line of plain text, at most {limit} characters"));
+                return Err(format!(
+                    "`{key}` is one line of plain text, at most {limit} characters"
+                ));
             }
         }
         if entry.name.is_empty() {
@@ -291,21 +402,39 @@ impl Declared {
         }
         let span = |key: &str, text: &str| match util::parse_duration(text) {
             Ok(span) if (1..=3650).contains(&span.num_days()) => Ok(span),
-            _ => Err(format!("`{key}` is a number of days or weeks (90d, 12w), not `{}`", plain(text, 40))),
+            _ => Err(format!(
+                "`{key}` is a number of days or weeks (90d, 12w), not `{}`",
+                plain(text, 40)
+            )),
         };
         let turn = match (entry.every.is_empty(), entry.until.is_empty()) {
             (false, true) if entry.check.is_empty() => {
-                return Err("`every` needs `check`, the command whose passing run is the fact".to_string())
+                return Err(
+                    "`every` needs `check`, the command whose passing run is the fact".to_string(),
+                )
             }
-            (false, true) if !entry.before.is_empty() => return Err("`before` goes with `until`".to_string()),
+            (false, true) if !entry.before.is_empty() => {
+                return Err("`before` goes with `until`".to_string())
+            }
             (false, true) => Turn::Every(span("every", &entry.every)?),
             (true, false) if !entry.check.is_empty() => {
                 return Err("`until` takes no `check`: a command goes with `every`".to_string())
             }
             (true, false) => Turn::Until(
-                NaiveDate::parse_from_str(&entry.until, "%Y-%m-%d")
-                    .map_err(|_| format!("`until` is a date such as 2027-03-01, not `{}`", plain(&entry.until, 40)))?,
-                span("before", if entry.before.is_empty() { BEFORE } else { &entry.before })?,
+                NaiveDate::parse_from_str(&entry.until, "%Y-%m-%d").map_err(|_| {
+                    format!(
+                        "`until` is a date such as 2027-03-01, not `{}`",
+                        plain(&entry.until, 40)
+                    )
+                })?,
+                span(
+                    "before",
+                    if entry.before.is_empty() {
+                        BEFORE
+                    } else {
+                        &entry.before
+                    },
+                )?,
             ),
             _ => return Err("it needs either `every` and `check`, or `until`".to_string()),
         };
@@ -324,10 +453,16 @@ pub fn entries(raw: &Value) -> (Map<String, Value>, Vec<String>) {
     };
     for (at, raw) in list.iter().enumerate() {
         let name = plain(text(raw, "name"), 80);
-        let named = if name.is_empty() { format!("item {}", at + 1) } else { format!("`{name}`") };
+        let named = if name.is_empty() {
+            format!("item {}", at + 1)
+        } else {
+            format!("`{name}`")
+        };
         match Declared::read(raw) {
             Err(why) => wrong.push(format!("{named}: {}", plain(&why, 200))),
-            Ok(_) if sound.contains_key(&name) => wrong.push(format!("{named}: the name is used twice; the first one counts")),
+            Ok(_) if sound.contains_key(&name) => wrong.push(format!(
+                "{named}: the name is used twice; the first one counts"
+            )),
             Ok(_) => {
                 sound.insert(name, raw.clone());
             }
@@ -337,7 +472,11 @@ pub fn entries(raw: &Value) -> (Map<String, Value>, Vec<String>) {
 }
 
 /// The latest run of exactly `check` in the project's root, and the latest that passed.
-fn last_runs(project: &Project, rows: &[Value], check: &str) -> (Option<Evidence>, Option<Evidence>) {
+fn last_runs(
+    project: &Project,
+    rows: &[Value],
+    check: &str,
+) -> (Option<Evidence>, Option<Evidence>) {
     let short = util::one_line(check, 160);
     let mut runs = rows
         .iter()
@@ -347,30 +486,60 @@ fn last_runs(project: &Project, rows: &[Value], check: &str) -> (Option<Evidence
         .filter(|run| run.command == check && run.cwd == "." && run.layerfs.is_none());
     let last = runs.next();
     let passed = |run: &Evidence| run.exit_code == 0 && !run.timed_out;
-    let good = if last.as_ref().is_some_and(passed) { last.clone() } else { runs.find(passed) };
+    let good = if last.as_ref().is_some_and(passed) {
+        last.clone()
+    } else {
+        runs.find(passed)
+    };
     (last, good)
 }
 
 fn declared(project: &Project, rows: &[Value], now: Moment, found: &mut Found) {
-    let raw = project.config().map(|config| config.upkeep.clone()).unwrap_or_default();
+    let raw = project
+        .config()
+        .map(|config| config.upkeep.clone())
+        .unwrap_or_default();
     found.wrong = entries(&raw).1;
-    let kept = crate::config::load_engineer().map(|engineer| engineer.retention.evidence_days).unwrap_or(i64::MAX);
+    let kept = crate::config::load_engineer()
+        .map(|engineer| engineer.retention.evidence_days)
+        .unwrap_or(i64::MAX);
     // As accepted: what somebody took out of the file still counts until the human lets it go.
     let terms = crate::contract::in_force(project);
     let mut fine = 0;
-    for raw in terms.get("upkeep").and_then(Value::as_object).into_iter().flat_map(Map::values) {
-        let Ok((entry, turn)) = Declared::read(raw) else { continue };
+    for raw in terms
+        .get("upkeep")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flat_map(Map::values)
+    {
+        let Ok((entry, turn)) = Declared::read(raw) else {
+            continue;
+        };
         let name = &entry.name;
-        let who = if entry.who.is_empty() { String::new() } else { format!(". Ask {}", entry.who) };
+        let who = if entry.who.is_empty() {
+            String::new()
+        } else {
+            format!(". Ask {}", entry.who)
+        };
         let (fact, run, title, when) = match turn {
             Turn::Every(every) => {
                 let (last, good) = last_runs(project, rows, &entry.check);
-                let good = good.map(|run| (util::parse_iso(&run.started).unwrap_or(Moment::MIN_UTC), run));
+                let good = good.map(|run| {
+                    (
+                        util::parse_iso(&run.started).unwrap_or(Moment::MIN_UTC),
+                        run,
+                    )
+                });
                 let mut fact = match &good {
-                    Some((at, run)) => format!("last passed {} ago ({})", days((now - *at).num_days()), run.id),
+                    Some((at, run)) => format!(
+                        "last passed {} ago ({})",
+                        days((now - *at).num_days()),
+                        run.id
+                    ),
                     None => "no passing run of it is on record".to_string(),
                 };
-                match last.filter(|run| good.as_ref().is_none_or(|(_, passed)| passed.id != run.id)) {
+                match last.filter(|run| good.as_ref().is_none_or(|(_, passed)| passed.id != run.id))
+                {
                     Some(run) => fact += &format!(", and its latest run failed ({})", run.id),
                     None if good.as_ref().is_some_and(|(at, _)| now - *at <= every) => {
                         fine += 1;
@@ -381,8 +550,18 @@ fn declared(project: &Project, rows: &[Value], now: Moment, found: &mut Found) {
                 if good.is_none() && every.num_days() > kept {
                     fact += &format!("; runs are kept {kept} days here, less than `every`: see `[retention] evidence_days`");
                 }
-                let run = evidence::shown_command(&CommandSpec::Args(util::strings(&["harness", "prove", "--", &entry.check])));
-                (format!("{fact}; due every {} (harness's record){who}", entry.every), run, format!("Upkeep: {name}"), "7d".to_string())
+                let run = evidence::shown_command(&CommandSpec::Args(util::strings(&[
+                    "harness",
+                    "prove",
+                    "--",
+                    &entry.check,
+                ])));
+                (
+                    format!("{fact}; due every {} (harness's record){who}", entry.every),
+                    run,
+                    format!("Upkeep: {name}"),
+                    "7d".to_string(),
+                )
             }
             Turn::Until(date, before) => {
                 let left = (date - now.date_naive()).num_days();
@@ -390,8 +569,16 @@ fn declared(project: &Project, rows: &[Value], now: Moment, found: &mut Found) {
                     fine += 1;
                     continue;
                 }
-                let fact = if left < 0 { format!("ended {} ago", days(-left)) } else { format!("ends in {}", days(left)) };
-                let when = if left > 0 { entry.until.clone() } else { "1d".to_string() };
+                let fact = if left < 0 {
+                    format!("ended {} ago", days(-left))
+                } else {
+                    format!("ends in {}", days(left))
+                };
+                let when = if left > 0 {
+                    entry.until.clone()
+                } else {
+                    "1d".to_string()
+                };
                 (format!("{fact}, on {date} (declared in .harness/project.toml; harness did not look at the thing itself){who}"), String::new(), format!("Upkeep: {name}, ends {date}"), when)
             }
         };
@@ -400,14 +587,25 @@ fn declared(project: &Project, rows: &[Value], now: Moment, found: &mut Found) {
         } else {
             format!("A passing run of the declared check of {name} is on record")
         };
-        found.due.push(Due { key: format!("declared {name}"), fact: format!("{name}: {fact}"), run, title, when, accept, task: String::new() });
+        found.due.push(Due {
+            key: format!("declared {name}"),
+            fact: format!("{name}: {fact}"),
+            run,
+            title,
+            when,
+            accept,
+            task: String::new(),
+        });
     }
     found.fine.push(match fine {
         0 => "no `[[upkeep]]` is declared".to_string(),
         _ => format!("{fine} declared item(s) in their period"),
     });
     if !project.problem().is_empty() {
-        found.wrong.push(format!("the file cannot be read: {}", plain(&project.problem(), 200)));
+        found.wrong.push(format!(
+            "the file cannot be read: {}",
+            plain(&project.problem(), 200)
+        ));
     }
 }
 
@@ -427,8 +625,21 @@ pub fn render(found: &Found) -> String {
             out.push(format!("   run:  {}", due.run));
         }
         out.push(if due.task.is_empty() {
-            let words = ["harness", "task", "new", &due.title, "--due", &due.when, "--dod", &due.accept, "--no-focus"];
-            format!("   task: {}", evidence::shown_command(&CommandSpec::Args(util::strings(&words))))
+            let words = [
+                "harness",
+                "task",
+                "new",
+                &due.title,
+                "--due",
+                &due.when,
+                "--dod",
+                &due.accept,
+                "--no-focus",
+            ];
+            format!(
+                "   task: {}",
+                evidence::shown_command(&CommandSpec::Args(util::strings(&words)))
+            )
         } else {
             format!("   in hand: {}", due.task)
         });
@@ -440,9 +651,19 @@ pub fn render(found: &Found) -> String {
     if found.due.is_empty() && !found.unknown.is_empty() {
         out[0] += &format!(" No data on {}.", found.unknown.join("; "));
     } else {
-        out.extend(found.unknown.iter().map(|what| format!("\nNo data on {what}.")));
+        out.extend(
+            found
+                .unknown
+                .iter()
+                .map(|what| format!("\nNo data on {what}.")),
+        );
     }
-    out.extend(found.wrong.iter().map(|what| format!("\nWrong in .harness/project.toml, [[upkeep]] {what}")));
+    out.extend(
+        found
+            .wrong
+            .iter()
+            .map(|what| format!("\nWrong in .harness/project.toml, [[upkeep]] {what}")),
+    );
     out.join("\n")
 }
 
@@ -464,7 +685,11 @@ pub struct Line {
 impl Line {
     /// The line was shown: what it names is not named again for a month.
     pub fn shown(self) {
-        let _ = util::write_json(&self.path, &serde_json::to_value(&self.told).unwrap_or_default(), util::DEFAULT_MODE);
+        let _ = util::write_json(
+            &self.path,
+            &serde_json::to_value(&self.told).unwrap_or_default(),
+            util::DEFAULT_MODE,
+        );
     }
 }
 
@@ -478,17 +703,36 @@ pub fn brief_line(project: &Project) -> Option<Line> {
 /// The brief's upkeep line, with the budget the look is given. The budget is a parameter so a test can
 /// hand it a look that cannot finish.
 fn brief_line_with(project: &Project, patience: Duration) -> Option<Line> {
-    let path = paths::project_state_dir(&project.id()).join("checkouts").join(paths::checkout(&project.root)).join("upkeep.json");
+    let path = paths::project_state_dir(&project.id())
+        .join("checkouts")
+        .join(paths::checkout(&project.root))
+        .join("upkeep.json");
     let now = util::now();
-    let within = |text: &str, days: i64| util::parse_iso(text).is_ok_and(|at| (TimeDelta::zero()..TimeDelta::days(days)).contains(&(now - at)));
-    let mut told: Told = util::read_json(&path).ok().flatten().and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default();
+    let within = |text: &str, days: i64| {
+        util::parse_iso(text)
+            .is_ok_and(|at| (TimeDelta::zero()..TimeDelta::days(days)).contains(&(now - at)))
+    };
+    let mut told: Told = util::read_json(&path)
+        .ok()
+        .flatten()
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default();
     if within(&told.looked, 1) {
         return None;
     }
     let found = look(project, patience);
-    let mut open: Vec<(String, String)> =
-        found.due.iter().filter(|due| due.task.is_empty()).map(|due| (due.key.clone(), due.fact.clone())).collect();
-    open.extend(found.wrong.iter().map(|what| (format!("wrong {what}"), format!("wrong in [[upkeep]]: {what}"))));
+    let mut open: Vec<(String, String)> = found
+        .due
+        .iter()
+        .filter(|due| due.task.is_empty())
+        .map(|due| (due.key.clone(), due.fact.clone()))
+        .collect();
+    open.extend(found.wrong.iter().map(|what| {
+        (
+            format!("wrong {what}"),
+            format!("wrong in [[upkeep]]: {what}"),
+        )
+    }));
     let keys: BTreeSet<&String> = open.iter().map(|(key, _)| key).collect();
     // A look that was cut off for want of time has ruled nothing out, so it does not count as the day's
     // look: without this, one loaded moment buys a day of silence about upkeep that is really due.
@@ -497,16 +741,32 @@ fn brief_line_with(project: &Project, patience: Duration) -> Option<Line> {
     }
     // A git that did not answer has not said that a lockfile is up to date.
     let unsaid = |key: &String| key.starts_with("lock ") && !found.unknown.is_empty();
-    told.said.retain(|key, at| (keys.contains(key) || unsaid(key)) && within(at, AGAIN_DAYS));
-    let new: Vec<&(String, String)> = open.iter().filter(|(key, _)| !told.said.contains_key(key)).collect();
+    told.said
+        .retain(|key, at| (keys.contains(key) || unsaid(key)) && within(at, AGAIN_DAYS));
+    let new: Vec<&(String, String)> = open
+        .iter()
+        .filter(|(key, _)| !told.said.contains_key(key))
+        .collect();
     let line = new.first().map(|(_, fact)| {
-        let more = if open.len() > 1 { format!(" (+{} more)", open.len() - 1) } else { String::new() };
-        format!("Upkeep due, tell the human: {}{more} — `harness upkeep`.", util::truncate(fact, 140))
+        let more = if open.len() > 1 {
+            format!(" (+{} more)", open.len() - 1)
+        } else {
+            String::new()
+        };
+        format!(
+            "Upkeep due, tell the human: {}{more} — `harness upkeep`.",
+            util::truncate(fact, 140)
+        )
     });
     // Remember the look first; without that every session would pay for one, so say nothing then.
-    let looked: Result<()> = util::write_json(&path, &serde_json::to_value(&told).unwrap_or_default(), util::DEFAULT_MODE);
+    let looked: Result<()> = util::write_json(
+        &path,
+        &serde_json::to_value(&told).unwrap_or_default(),
+        util::DEFAULT_MODE,
+    );
     let text = line.filter(|_| looked.is_ok())?;
-    told.said.extend(open.iter().map(|(key, _)| (key.clone(), util::iso(now))));
+    told.said
+        .extend(open.iter().map(|(key, _)| (key.clone(), util::iso(now))));
     Some(Line { text, path, told })
 }
 
@@ -525,7 +785,19 @@ mod tests {
         ];
         for args in [
             vec!["git", "add", "-A"],
-            vec!["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "lock"],
+            vec![
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "lock",
+            ],
         ] {
             util::capture(&util::strings(&args), &root, util::GIT_TIMEOUT, &dated);
         }
@@ -547,18 +819,29 @@ mod tests {
 
         // No time at all: git is cut off, the look knows nothing, and no day is recorded.
         let found = look(&project, Duration::ZERO);
-        assert!(found.out_of_time, "a look given no time at all was not cut off");
+        assert!(
+            found.out_of_time,
+            "a look given no time at all was not cut off"
+        );
         assert!(brief_line_with(&project, Duration::ZERO).is_none());
         let told: Told = util::read_json(&path)
             .ok()
             .flatten()
             .and_then(|value| serde_json::from_value(value).ok())
             .unwrap_or_default();
-        assert!(told.looked.is_empty(), "the cut-off look was recorded as the day's: {:?}", told.looked);
+        assert!(
+            told.looked.is_empty(),
+            "the cut-off look was recorded as the day's: {:?}",
+            told.looked
+        );
 
         // The same moment with time to look: the line, and now the day is its own.
         let line = brief_line_with(&project, PATIENT).expect("a line");
-        assert!(line.text.contains("Upkeep due") && line.text.contains("Cargo.lock"), "{}", line.text);
+        assert!(
+            line.text.contains("Upkeep due") && line.text.contains("Cargo.lock"),
+            "{}",
+            line.text
+        );
         let told: Told = util::read_json(&path)
             .ok()
             .flatten()
@@ -577,28 +860,70 @@ mod tests {
     fn a_wrong_item_is_named_and_hides_no_other() {
         let good = "[[upkeep]]\nname = \"good\"\nevery = \"12w\"\ncheck = \"make rehearse\"\n";
         for (item, told) in [
-            ("name = \"x\"\nevery = \"90d\"", "`x`: `every` needs `check`"),
-            ("name = \"x\"\nevery = \"3m\"\ncheck = \"c\"", "days or weeks"),
-            ("name = \"x\"\nevery = \"0d\"\ncheck = \"c\"", "days or weeks"),
-            ("name = \"x\"\nevery = \"99999999999d\"\ncheck = \"c\"", "days or weeks"),
-            ("name = \"x\"\nevery = 90\ncheck = \"c\"", "`x`: invalid type"),
-            ("name = \"x\"\nevery = \"9d\"\nbefore = \"9d\"\ncheck = \"c\"", "`before` goes with `until`"),
+            (
+                "name = \"x\"\nevery = \"90d\"",
+                "`x`: `every` needs `check`",
+            ),
+            (
+                "name = \"x\"\nevery = \"3m\"\ncheck = \"c\"",
+                "days or weeks",
+            ),
+            (
+                "name = \"x\"\nevery = \"0d\"\ncheck = \"c\"",
+                "days or weeks",
+            ),
+            (
+                "name = \"x\"\nevery = \"99999999999d\"\ncheck = \"c\"",
+                "days or weeks",
+            ),
+            (
+                "name = \"x\"\nevery = 90\ncheck = \"c\"",
+                "`x`: invalid type",
+            ),
+            (
+                "name = \"x\"\nevery = \"9d\"\nbefore = \"9d\"\ncheck = \"c\"",
+                "`before` goes with `until`",
+            ),
             ("name = \"x\"\nuntil = \"2027-02-30\"", "`until` is a date"),
-            ("name = \"x\"\nuntil = \"2027-02-03\"\ncheck = \"c\"", "`until` takes no `check`"),
-            ("name = \"x\"\nevery = \"9d\"\nuntil = \"2027-02-03\"\ncheck = \"c\"", "either"),
+            (
+                "name = \"x\"\nuntil = \"2027-02-03\"\ncheck = \"c\"",
+                "`until` takes no `check`",
+            ),
+            (
+                "name = \"x\"\nevery = \"9d\"\nuntil = \"2027-02-03\"\ncheck = \"c\"",
+                "either",
+            ),
             ("name = \"x\"", "either"),
             ("every = \"9d\"\ncheck = \"c\"", "item 1: `name` is missing"),
-            ("name = \"x\"\nevery = \"9d\"\ncheck = \"c\\nrm -rf /\"", "`check` is one line"),
-            ("name = \"\\u001b[2Jx\"\nevery = \"9d\"\ncheck = \"c\"", "`name` is one line"),
-            ("name = \"x\"\nevery = \"9d\"\ncheck = \"c\"\ndone = true", "unknown field `done`"),
+            (
+                "name = \"x\"\nevery = \"9d\"\ncheck = \"c\\nrm -rf /\"",
+                "`check` is one line",
+            ),
+            (
+                "name = \"\\u001b[2Jx\"\nevery = \"9d\"\ncheck = \"c\"",
+                "`name` is one line",
+            ),
+            (
+                "name = \"x\"\nevery = \"9d\"\ncheck = \"c\"\ndone = true",
+                "unknown field `done`",
+            ),
         ] {
             let (sound, wrong) = read(&format!("[[upkeep]]\n{item}\n{good}"));
             assert_eq!(sound, ["good"], "{item}");
-            assert!(wrong.len() == 1 && wrong[0].contains(told), "{item}: {wrong:?}");
+            assert!(
+                wrong.len() == 1 && wrong[0].contains(told),
+                "{item}: {wrong:?}"
+            );
             assert!(!wrong[0].contains('\u{1b}'));
         }
-        let (sound, wrong) = read(&format!("{good}{good}[[upkeep]]\nname = \"tls\"\nuntil = 2027-03-01\n"));
-        assert_eq!((sound.len(), wrong.len()), (2, 1), "a name is used once; a date needs no quotes");
+        let (sound, wrong) = read(&format!(
+            "{good}{good}[[upkeep]]\nname = \"tls\"\nuntil = 2027-03-01\n"
+        ));
+        assert_eq!(
+            (sound.len(), wrong.len()),
+            (2, 1),
+            "a name is used once; a date needs no quotes"
+        );
         assert!(read("upkeep = \"soon\"").1[0].contains("[[upkeep]]"));
         assert!(read("[upkeep]\nname = \"x\"").1[0].contains("[[upkeep]]"));
         assert_eq!(read(""), (vec![], vec![]));
@@ -606,14 +931,41 @@ mod tests {
 
     #[test]
     fn only_runs_that_ended_by_themselves_on_one_commit_are_compared() {
-        let run = Evidence { head: "a".repeat(40), dirty: Some(false), exit_code: 1, ..Evidence::default() };
+        let run = Evidence {
+            head: "a".repeat(40),
+            dirty: Some(false),
+            exit_code: 1,
+            ..Evidence::default()
+        };
         assert!(comparable(&run));
-        assert!(!comparable(&Evidence { dirty: Some(true), ..run.clone() }));
-        assert!(!comparable(&Evidence { dirty: None, ..run.clone() }), "not known is not clean");
-        assert!(!comparable(&Evidence { head: String::new(), ..run.clone() }));
-        assert!(!comparable(&Evidence { timed_out: true, exit_code: 124, ..run.clone() }));
+        assert!(!comparable(&Evidence {
+            dirty: Some(true),
+            ..run.clone()
+        }));
+        assert!(
+            !comparable(&Evidence {
+                dirty: None,
+                ..run.clone()
+            }),
+            "not known is not clean"
+        );
+        assert!(!comparable(&Evidence {
+            head: String::new(),
+            ..run.clone()
+        }));
+        assert!(!comparable(&Evidence {
+            timed_out: true,
+            exit_code: 124,
+            ..run.clone()
+        }));
         for stopped in [127, 126, 130, 137, 143, -9] {
-            assert!(!comparable(&Evidence { exit_code: stopped, ..run.clone() }), "{stopped}");
+            assert!(
+                !comparable(&Evidence {
+                    exit_code: stopped,
+                    ..run.clone()
+                }),
+                "{stopped}"
+            );
         }
     }
 }

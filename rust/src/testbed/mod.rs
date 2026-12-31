@@ -11,8 +11,8 @@
 pub mod ledger;
 pub mod protocol;
 pub mod provider;
-pub mod run;
 pub mod resolve;
+pub mod run;
 pub mod spec;
 pub mod stage;
 pub mod validate;
@@ -25,18 +25,31 @@ use serde::{Deserialize, Serialize};
 /// dot (`code.search`, `route.lane`); a key without a known dimension belongs to `custom` — how the
 /// keys of `on` from before H8 (`hw`, `env`) keep working.
 pub const DIMENSIONS: [&str; 11] = [
-    "code", "route", "config", "data", "identity", "client", "ext", "net", "time", "traffic", "observe",
+    "code", "route", "config", "data", "identity", "client", "ext", "net", "time", "traffic",
+    "observe",
 ];
 
 /// The authorization scenarios an operation that changes something may declare: those of
 /// [`crate::auth`], so a provider's operation is asked about like any other.
-pub const SCENARIOS: [&str; 8] =
-    ["money", "external-message", "data-loss", "exposure", "publish", "access", "shared-change", "owner-decision"];
+pub const SCENARIOS: [&str; 8] = [
+    "money",
+    "external-message",
+    "data-loss",
+    "exposure",
+    "publish",
+    "access",
+    "shared-change",
+    "owner-decision",
+];
 
 /// The dimension of a fact key: `code.search` → `code`; `hw` → `custom`.
 pub fn dimension_of(key: &str) -> &str {
     match key.split_once('.') {
-        Some((head, _)) if DIMENSIONS.contains(&head) => DIMENSIONS.iter().find(|d| **d == head).copied().unwrap_or("custom"),
+        Some((head, _)) if DIMENSIONS.contains(&head) => DIMENSIONS
+            .iter()
+            .find(|d| **d == head)
+            .copied()
+            .unwrap_or("custom"),
         _ => "custom",
     }
 }
@@ -111,9 +124,17 @@ pub fn under_test_of(fingerprint: &Fingerprint) -> BTreeMap<String, crate::evide
     fingerprint
         .iter()
         .map(|(key, fact)| {
-            let read = if fact.read.is_empty() { format!("provider {}", fact.provider) } else { fact.read.clone() };
+            let read = if fact.read.is_empty() {
+                format!("provider {}", fact.provider)
+            } else {
+                fact.read.clone()
+            };
             let value = if fact.is_read() {
-                crate::evidence::UnderTest { value: fact.value.clone(), source: "read".to_string(), read }
+                crate::evidence::UnderTest {
+                    value: fact.value.clone(),
+                    source: "read".to_string(),
+                    read,
+                }
             } else {
                 crate::evidence::UnderTest::declared(&fact.value)
             };

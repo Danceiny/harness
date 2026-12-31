@@ -42,7 +42,14 @@ fn usage_event(call: &str, input: i64, output: i64) -> Event {
 }
 
 fn round(tokens: i64, usd: f64) -> Budget {
-    create_round("r1", Some(tokens), Some(usd), None, Some(at("2026-12-20T10:00:00Z"))).unwrap()
+    create_round(
+        "r1",
+        Some(tokens),
+        Some(usd),
+        None,
+        Some(at("2026-12-20T10:00:00Z")),
+    )
+    .unwrap()
 }
 
 #[test]
@@ -100,7 +107,15 @@ fn reserve_then_settle_records_every_field_and_one_charge() {
     assert_eq!(call.session, "rsi");
     assert_eq!(call.pricing_version, "builtin-2026-12-20");
     let usage = call.usage.unwrap();
-    assert_eq!((usage.input, usage.output, usage.cache_read, usage.cache_write), (12_000, 3_000, 5_000, 1_000));
+    assert_eq!(
+        (
+            usage.input,
+            usage.output,
+            usage.cache_read,
+            usage.cache_write
+        ),
+        (12_000, 3_000, 5_000, 1_000)
+    );
     assert_eq!(call.cost_kind, COST_ESTIMATE);
     // 12k*3 + 3k*15 + 5k*0.3 + 1k*3.75 = 36000 + 45000 + 1500 + 3750 = 86250 micro-USD
     assert_eq!(call.cost_micro, Some(86_250));
@@ -109,7 +124,15 @@ fn reserve_then_settle_records_every_field_and_one_charge() {
     let report = reconcile("r1").unwrap();
     assert_eq!(report.settled_calls, 1);
     assert_eq!(report.tokens, 21_000);
-    assert_eq!((report.input, report.output, report.cache_read, report.cache_write), (12_000, 3_000, 5_000, 1_000));
+    assert_eq!(
+        (
+            report.input,
+            report.output,
+            report.cache_read,
+            report.cache_write
+        ),
+        (12_000, 3_000, 5_000, 1_000)
+    );
     assert_eq!(report.estimated_cost_micro, 86_250);
     assert_eq!(report.actual_cost_micro, 0);
     assert!(report.unknown.is_empty());
@@ -142,7 +165,11 @@ fn settle_without_a_reservation_is_refused() {
 fn retries_and_repeated_events_are_deduplicated_and_billed_once() {
     let _home = Home::new("econ-ledger-dedupe-");
     round(100_000, 10.0);
-    assert!(reserve("r1", &event("c1", "rsi", "sonnet", 30_000), None).unwrap().ok);
+    assert!(
+        reserve("r1", &event("c1", "rsi", "sonnet", 30_000), None)
+            .unwrap()
+            .ok
+    );
 
     // Attempt 1: the call times out but reports usage.
     let mut a1 = usage_event("c1", 10_000, 1_000);
@@ -157,7 +184,10 @@ fn retries_and_repeated_events_are_deduplicated_and_billed_once() {
     assert!(dup.ok);
     assert_eq!(dup.reason, "duplicate");
     let call = dup.call.unwrap();
-    assert_eq!(call.attempts, 1, "a repeated event does not count as another attempt");
+    assert_eq!(
+        call.attempts, 1,
+        "a repeated event does not count as another attempt"
+    );
 
     // A retry event with a larger figure: the larger stands, and the call is still billed once.
     let mut a2 = usage_event("c1", 14_000, 2_000);
@@ -169,7 +199,10 @@ fn retries_and_repeated_events_are_deduplicated_and_billed_once() {
     let call = retry.call.unwrap();
     assert_eq!(call.usage.as_ref().unwrap().input, 14_000);
     assert_eq!(call.usage.as_ref().unwrap().output, 2_000);
-    assert!(call.findings.iter().any(|f| f.contains("e2") && f.contains("larger")));
+    assert!(call
+        .findings
+        .iter()
+        .any(|f| f.contains("e2") && f.contains("larger")));
 
     // A smaller third event does not shrink what was billed.
     let mut a3 = usage_event("c1", 8_000, 500);
@@ -179,7 +212,10 @@ fn retries_and_repeated_events_are_deduplicated_and_billed_once() {
     assert!(smaller.ok);
     let call = smaller.call.unwrap();
     assert_eq!(call.usage.as_ref().unwrap().input, 14_000);
-    assert!(call.findings.iter().any(|f| f.contains("e3") && f.contains("smaller")));
+    assert!(call
+        .findings
+        .iter()
+        .any(|f| f.contains("e3") && f.contains("smaller")));
 
     let report = reconcile("r1").unwrap();
     assert_eq!(report.settled_calls, 1, "one call, one charge");
@@ -189,7 +225,10 @@ fn retries_and_repeated_events_are_deduplicated_and_billed_once() {
     assert_eq!(report.dedupe.raw_events, 4);
     assert_eq!(report.dedupe.unique_calls, 1);
     assert_eq!(report.dedupe.duplicate_events, 1, "the repeated event id");
-    assert_eq!(report.dedupe.retries, 2, "two further attempts on the one call");
+    assert_eq!(
+        report.dedupe.retries, 2,
+        "two further attempts on the one call"
+    );
     assert!(!report.dedupe.findings.is_empty());
 }
 
@@ -197,7 +236,11 @@ fn retries_and_repeated_events_are_deduplicated_and_billed_once() {
 fn actual_cost_is_kept_apart_from_estimate_and_a_later_provider_figure_replaces_the_estimate() {
     let _home = Home::new("econ-ledger-actual-");
     round(100_000, 10.0);
-    assert!(reserve("r1", &event("c1", "rsi", "sonnet", 20_000), None).unwrap().ok);
+    assert!(
+        reserve("r1", &event("c1", "rsi", "sonnet", 20_000), None)
+            .unwrap()
+            .ok
+    );
     let mut first = usage_event("c1", 10_000, 1_000);
     first.event_id = "e1".into();
     let estimated = settle("r1", &first, None).unwrap().call.unwrap();
@@ -224,7 +267,11 @@ fn actual_cost_is_kept_apart_from_estimate_and_a_later_provider_figure_replaces_
 fn unknown_usage_is_listed_apart_holds_the_cap_and_blocks_dispatch_until_known_or_voided() {
     let _home = Home::new("econ-ledger-unknown-");
     round(100_000, 10.0);
-    assert!(reserve("r1", &event("c1", "rsi", "sonnet", 30_000), None).unwrap().ok);
+    assert!(
+        reserve("r1", &event("c1", "rsi", "sonnet", 30_000), None)
+            .unwrap()
+            .ok
+    );
     // The call ran but the host does not know what it spent: settle as unknown, not zero.
     let mut lost = usage_event("c1", 0, 0);
     lost.usage = None;
@@ -240,7 +287,10 @@ fn unknown_usage_is_listed_apart_holds_the_cap_and_blocks_dispatch_until_known_o
     let report = reconcile("r1").unwrap();
     assert_eq!(report.unknown.len(), 1);
     assert_eq!(report.unknown[0].call_id, "c1");
-    assert_eq!(report.unknown[0].held_tokens, 30_000, "its reserved upper bound holds");
+    assert_eq!(
+        report.unknown[0].held_tokens, 30_000,
+        "its reserved upper bound holds"
+    );
     assert_eq!(report.unknown[0].held_cost_micro, 90_000);
     assert_eq!(report.tokens, 0, "unknown is not counted as known usage");
     assert_eq!(report.estimated_cost_micro, 0, "and never as zero cost");
@@ -249,7 +299,10 @@ fn unknown_usage_is_listed_apart_holds_the_cap_and_blocks_dispatch_until_known_o
     // The rendered report names the unknown call and does not present zero spend as the total.
     let text = report.render_lines().join("\n");
     assert!(text.contains("Unknown: 1 call(s)"), "{text}");
-    assert!(text.contains("c1") && text.contains("usage unknown"), "{text}");
+    assert!(
+        text.contains("c1") && text.contains("usage unknown"),
+        "{text}"
+    );
 
     // Another dispatch is refused while the unknown spend may already have blown the cap.
     let refused = reserve("r1", &event("c2", "org", "haiku", 1_000), None).unwrap();
@@ -271,7 +324,11 @@ fn unknown_usage_is_listed_apart_holds_the_cap_and_blocks_dispatch_until_known_o
 fn a_late_usage_event_completes_an_unknown_call_once() {
     let _home = Home::new("econ-ledger-late-");
     round(100_000, 10.0);
-    assert!(reserve("r1", &event("c1", "rsi", "sonnet", 30_000), None).unwrap().ok);
+    assert!(
+        reserve("r1", &event("c1", "rsi", "sonnet", 30_000), None)
+            .unwrap()
+            .ok
+    );
     let mut lost = usage_event("c1", 0, 0);
     lost.usage = None;
     lost.event_id = "e-lost".into();
@@ -338,7 +395,11 @@ fn parallel_calls_reserve_before_settle_and_the_cap_refuses_the_excess() {
     assert!(d.ok, "{}", d.detail);
 
     // Settle `a` under its upper bound: its hold becomes its actual spend, freeing the rest.
-    assert!(settle("r1", &usage_event("a", 8_000, 1_000), None).unwrap().ok);
+    assert!(
+        settle("r1", &usage_event("a", 8_000, 1_000), None)
+            .unwrap()
+            .ok
+    );
     let report = reconcile("r1").unwrap();
     assert_eq!(report.settled_calls, 1);
     assert_eq!(report.reserved_calls, 2);
@@ -370,7 +431,11 @@ fn the_global_token_cap_and_cost_ceiling_refuse_and_release_gives_the_hold_back(
     assert_eq!(released.call.unwrap().status, "released");
     assert!(reconcile("r1").unwrap().committed_tokens == 0);
     let again = reserve("r1", &event("big", "org", "sonnet", 3_000), None).unwrap();
-    assert!(again.ok, "a released call id can be reserved again: {}", again.detail);
+    assert!(
+        again.ok,
+        "a released call id can be reserved again: {}",
+        again.detail
+    );
 
     // A model with no price in the pricing version cannot be bounded: refuse with unknown_price.
     let unpriced = reserve("r1", &event("mystery", "rsi", "gpt-unknown", 100), None).unwrap();
@@ -416,7 +481,10 @@ fn a_reservation_that_the_payload_does_not_bound_or_a_round_without_a_cap_never_
     assert_eq!(outcome.reason, INVALID_REQUEST);
     let mut no_model = event("y", "rsi", "sonnet", 100);
     no_model.model = String::new();
-    assert_eq!(reserve("r1", &no_model, None).unwrap().reason, INVALID_REQUEST);
+    assert_eq!(
+        reserve("r1", &no_model, None).unwrap().reason,
+        INVALID_REQUEST
+    );
     let unknown_session = reserve("r1", &event("z", "garden", "sonnet", 100), None).unwrap();
     assert_eq!(unknown_session.reason, UNKNOWN_SESSION);
 
@@ -428,7 +496,10 @@ fn a_reservation_that_the_payload_does_not_bound_or_a_round_without_a_cap_never_
     assert_eq!(dry.reason, "would_reserve");
     let dry_dir = round_dir("dry-1").unwrap();
     assert!(!dry_dir.join("calls.jsonl").exists());
-    assert!(!dry_dir.join("calls.jsonl.lock").exists(), "a dry run writes nothing at all");
+    assert!(
+        !dry_dir.join("calls.jsonl.lock").exists(),
+        "a dry run writes nothing at all"
+    );
     let over = reserve_dry("dry-1", &event("dry-over", "rsi", "sonnet", 9_000), None).unwrap();
     assert!(!over.ok);
     assert_eq!(over.reason, OVER_BUDGET);
@@ -439,21 +510,36 @@ fn a_restart_reads_every_hold_from_the_ledger_and_cannot_dispatch_past_the_cap()
     let _home = Home::new("econ-ledger-restart-");
     round(10_000, 1.0);
     // Process 1 holds two calls and dies before settling.
-    assert!(reserve("r1", &event("p1-a", "rsi", "sonnet", 4_000), None).unwrap().ok);
-    assert!(reserve("r1", &event("p1-b", "rsi", "sonnet", 1_000), None).unwrap().ok);
+    assert!(
+        reserve("r1", &event("p1-a", "rsi", "sonnet", 4_000), None)
+            .unwrap()
+            .ok
+    );
+    assert!(
+        reserve("r1", &event("p1-b", "rsi", "sonnet", 1_000), None)
+            .unwrap()
+            .ok
+    );
     // A restart is a fresh fold from calls.jsonl with no memory of the first process.
     let records = read_records_for(&round_dir("r1").unwrap()).unwrap();
     let folded = fold(&records);
     assert_eq!(folded.len(), 2);
     assert!(folded.iter().all(|c| c.reserved()));
-    assert_eq!(folded.iter().map(|c| c.committed_tokens()).sum::<i64>(), 5_000);
+    assert_eq!(
+        folded.iter().map(|c| c.committed_tokens()).sum::<i64>(),
+        5_000
+    );
     // Process 2 sees rsi's 5k share fully held: no dispatch.
     let refused = reserve("r1", &event("p2", "rsi", "sonnet", 1), None).unwrap();
     assert!(!refused.ok);
     assert_eq!(refused.reason, OVER_BUDGET);
     // The dead process's reservations can still be settled by the new process (the hold is in the
     // ledger, not in process memory), or released: here settle one with its usage.
-    assert!(settle("r1", &usage_event("p1-a", 3_000, 500), None).unwrap().ok);
+    assert!(
+        settle("r1", &usage_event("p1-a", 3_000, 500), None)
+            .unwrap()
+            .ok
+    );
     assert!(release("r1", "p1-b", "never sent", None).unwrap().ok);
     let report = reconcile("r1").unwrap();
     assert_eq!(report.settled_calls, 1);
@@ -477,7 +563,10 @@ fn offline_replay_dedupes_retries_and_duplicates_lists_unknown_apart_and_writes_
     let before = round_dir("r1").unwrap().join("calls.jsonl").exists();
     let report = replay_events_text("r1", sample, "sample", &[]).unwrap();
     assert_eq!(before, false);
-    assert!(!round_dir("r1").unwrap().join("calls.jsonl").exists(), "replay writes nothing");
+    assert!(
+        !round_dir("r1").unwrap().join("calls.jsonl").exists(),
+        "replay writes nothing"
+    );
     assert_eq!(report.mode, "offline");
 
     assert_eq!(report.dedupe.raw_events, 6);
@@ -525,7 +614,11 @@ fn offline_replay_dedupes_retries_and_duplicates_lists_unknown_apart_and_writes_
     assert_eq!(rsi.estimated_cost_micro, 81_300);
     assert_eq!(rsi.actual_cost_micro, 0);
     assert_eq!(rsi.settled_calls, 1);
-    let seller = report.sessions.iter().find(|s| s.session == "seller").unwrap();
+    let seller = report
+        .sessions
+        .iter()
+        .find(|s| s.session == "seller")
+        .unwrap();
     assert_eq!(seller.share_percent, 10);
     assert_eq!(seller.estimated_cost_micro, 150_000);
     let org = report.sessions.iter().find(|s| s.session == "org").unwrap();
@@ -550,13 +643,14 @@ fn the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zer
     // rsi 50% = 100k / $1.00 · seller 10% = 20k / $0.20 · org 40% = 80k / $0.80.
     round(200_000, 2.0);
 
-    let reserve_call = |id: &str, session: &str, model: &str, tokens: i64, run: &str, candidate: &str| {
-        let mut ask = event(id, session, model, tokens);
-        ask.run = run.into();
-        ask.candidate = candidate.into();
-        let outcome = reserve("r1", &ask, None).unwrap();
-        assert!(outcome.ok, "reserve {id}: {}", outcome.detail);
-    };
+    let reserve_call =
+        |id: &str, session: &str, model: &str, tokens: i64, run: &str, candidate: &str| {
+            let mut ask = event(id, session, model, tokens);
+            ask.run = run.into();
+            ask.candidate = candidate.into();
+            let outcome = reserve("r1", &ask, None).unwrap();
+            assert!(outcome.ok, "reserve {id}: {}", outcome.detail);
+        };
     let settle_call = |id: &str, run: &str, candidate: &str, usage: Usage, actual: Option<i64>| {
         let mut spent = Event {
             event_id: format!("ev-{id}"),
@@ -579,7 +673,11 @@ fn the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zer
         "rsi-1",
         "rsi-run-1",
         "cand-1",
-        Usage { input: 40_000, output: 4_000, ..Usage::default() },
+        Usage {
+            input: 40_000,
+            output: 4_000,
+            ..Usage::default()
+        },
         Some(150_000),
     );
     reserve_call("rsi-2", "rsi", "sonnet", 30_000, "rsi-run-1", "cand-2");
@@ -587,17 +685,32 @@ fn the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zer
         "rsi-2",
         "rsi-run-1",
         "cand-2",
-        Usage { input: 20_000, output: 2_000, ..Usage::default() },
+        Usage {
+            input: 20_000,
+            output: 2_000,
+            ..Usage::default()
+        },
         None,
     );
 
     // Seller: one effective candidate, estimate $0.15 (opus 5k input + 1k output).
-    reserve_call("seller-1", "seller", "opus", 10_000, "seller-run-1", "cand-3");
+    reserve_call(
+        "seller-1",
+        "seller",
+        "opus",
+        10_000,
+        "seller-run-1",
+        "cand-3",
+    );
     settle_call(
         "seller-1",
         "seller-run-1",
         "cand-3",
-        Usage { input: 5_000, output: 1_000, ..Usage::default() },
+        Usage {
+            input: 5_000,
+            output: 1_000,
+            ..Usage::default()
+        },
         None,
     );
 
@@ -608,7 +721,11 @@ fn the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zer
         "org-1",
         "org-run-1",
         "",
-        Usage { input: 25_000, output: 5_000, ..Usage::default() },
+        Usage {
+            input: 25_000,
+            output: 5_000,
+            ..Usage::default()
+        },
         Some(50_000),
     );
     reserve_call("org-2", "org", "haiku", 20_000, "org-run-2", "");
@@ -616,7 +733,11 @@ fn the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zer
         "org-2",
         "org-run-2",
         "",
-        Usage { input: 10_000, output: 2_500, ..Usage::default() },
+        Usage {
+            input: 10_000,
+            output: 2_500,
+            ..Usage::default()
+        },
         None,
     );
 
@@ -647,7 +768,10 @@ fn the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zer
     // Zero delivery: run-1:cand-2 ($0.09) and mainline:org-run-2 ($0.018) — $0.108 spent on nothing.
     assert_eq!(
         report.zero_delivery,
-        vec!["rsi-run-1:cand-2".to_string(), "mainline:org-run-2".to_string()]
+        vec![
+            "rsi-run-1:cand-2".to_string(),
+            "mainline:org-run-2".to_string()
+        ]
     );
     assert_eq!(report.zero_delivery_cost_micro, 90_000 + 18_000);
     // Every settled dollar is in exactly one of the two buckets.
@@ -656,52 +780,104 @@ fn the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zer
         report.actual_cost_micro + report.estimated_cost_micro
     );
 
-    let delivery = |key: &str| report.deliveries.iter().find(|d| d.delivery == key).unwrap();
+    let delivery = |key: &str| {
+        report
+            .deliveries
+            .iter()
+            .find(|d| d.delivery == key)
+            .unwrap()
+    };
     assert!(delivery("rsi-run-1:cand-1").effective);
     assert_eq!(delivery("rsi-run-1:cand-1").actual_cost_micro, 150_000);
     assert_eq!(delivery("rsi-run-1:cand-1").estimated_cost_micro, 0);
-    assert_eq!(delivery("rsi-run-1:cand-1").cost_per_effective_micro, Some(150_000));
+    assert_eq!(
+        delivery("rsi-run-1:cand-1").cost_per_effective_micro,
+        Some(150_000)
+    );
     assert!(!delivery("rsi-run-1:cand-2").effective);
     assert_eq!(delivery("rsi-run-1:cand-2").estimated_cost_micro, 90_000);
     assert_eq!(delivery("rsi-run-1:cand-2").cost_per_effective_micro, None);
-    assert_eq!(delivery("seller-run-1:cand-3").cost_per_effective_micro, Some(150_000));
-    assert_eq!(delivery("mainline:org-run-1").cost_per_effective_micro, Some(50_000));
+    assert_eq!(
+        delivery("seller-run-1:cand-3").cost_per_effective_micro,
+        Some(150_000)
+    );
+    assert_eq!(
+        delivery("mainline:org-run-1").cost_per_effective_micro,
+        Some(50_000)
+    );
     assert_eq!(delivery("mainline:org-run-1").actual_cost_micro, 50_000);
     assert!(!delivery("mainline:org-run-2").effective);
-    assert_eq!(delivery("mainline:org-run-2").cost_per_effective_micro, None);
+    assert_eq!(
+        delivery("mainline:org-run-2").cost_per_effective_micro,
+        None
+    );
 
     // Allocation rows: each session's cap is its 50/10/40 share; each settled call is in one row.
     let session = |name: &str| report.sessions.iter().find(|s| s.session == name).unwrap();
     assert_eq!(
-        (session("rsi").share_percent, session("rsi").token_cap, session("rsi").cost_ceiling_micro),
+        (
+            session("rsi").share_percent,
+            session("rsi").token_cap,
+            session("rsi").cost_ceiling_micro
+        ),
         (50, Some(100_000), Some(1_000_000))
     );
     assert_eq!(
-        (session("seller").share_percent, session("seller").token_cap, session("seller").cost_ceiling_micro),
+        (
+            session("seller").share_percent,
+            session("seller").token_cap,
+            session("seller").cost_ceiling_micro
+        ),
         (10, Some(20_000), Some(200_000))
     );
     assert_eq!(
-        (session("org").share_percent, session("org").token_cap, session("org").cost_ceiling_micro),
+        (
+            session("org").share_percent,
+            session("org").token_cap,
+            session("org").cost_ceiling_micro
+        ),
         (40, Some(80_000), Some(800_000))
     );
-    assert_eq!((session("rsi").actual_cost_micro, session("rsi").estimated_cost_micro), (150_000, 90_000));
+    assert_eq!(
+        (
+            session("rsi").actual_cost_micro,
+            session("rsi").estimated_cost_micro
+        ),
+        (150_000, 90_000)
+    );
     assert_eq!(session("rsi").tokens, 66_000);
     assert_eq!(session("rsi").effective_deliveries, 1);
     assert_eq!(session("rsi").cost_per_effective_micro, Some(150_000));
-    assert_eq!((session("seller").actual_cost_micro, session("seller").estimated_cost_micro), (0, 150_000));
+    assert_eq!(
+        (
+            session("seller").actual_cost_micro,
+            session("seller").estimated_cost_micro
+        ),
+        (0, 150_000)
+    );
     assert_eq!(session("seller").effective_deliveries, 1);
     assert_eq!(session("seller").cost_per_effective_micro, Some(150_000));
-    assert_eq!((session("org").actual_cost_micro, session("org").estimated_cost_micro), (50_000, 18_000));
+    assert_eq!(
+        (
+            session("org").actual_cost_micro,
+            session("org").estimated_cost_micro
+        ),
+        (50_000, 18_000)
+    );
     assert_eq!(session("org").tokens, 42_500);
     assert_eq!(session("org").effective_deliveries, 1);
     assert_eq!(session("org").cost_per_effective_micro, Some(50_000));
     // No call is counted in two sessions: the rows sum to the round.
     assert_eq!(
-        session("rsi").actual_cost_micro + session("seller").actual_cost_micro + session("org").actual_cost_micro,
+        session("rsi").actual_cost_micro
+            + session("seller").actual_cost_micro
+            + session("org").actual_cost_micro,
         report.actual_cost_micro
     );
     assert_eq!(
-        session("rsi").estimated_cost_micro + session("seller").estimated_cost_micro + session("org").estimated_cost_micro,
+        session("rsi").estimated_cost_micro
+            + session("seller").estimated_cost_micro
+            + session("org").estimated_cost_micro,
         report.estimated_cost_micro
     );
     assert_eq!(
@@ -715,8 +891,14 @@ fn the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zer
     assert!(text.contains("estimated $0.258000"), "{text}");
     assert!(text.contains("Effective deliveries: 3"), "{text}");
     assert!(text.contains("their cost $0.350000"), "{text}");
-    assert!(text.contains("cost per effective delivery: $0.116666"), "{text}");
-    assert!(text.contains("Zero delivery: rsi-run-1:cand-2, mainline:org-run-2"), "{text}");
+    assert!(
+        text.contains("cost per effective delivery: $0.116666"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Zero delivery: rsi-run-1:cand-2, mainline:org-run-2"),
+        "{text}"
+    );
     assert!(text.contains("zero-delivery spend $0.108000"), "{text}");
     assert!(text.contains("rsi    50%"), "{text}");
     assert!(text.contains("seller 10%"), "{text}");
@@ -735,8 +917,16 @@ fn the_50_10_40_example_settlement_separates_actual_from_estimated_and_lists_zer
 fn zero_effective_deliveries_reports_no_cost_per_delivery_instead_of_dividing_by_zero() {
     let _home = Home::new("econ-ledger-zero-");
     round(100_000, 2.0);
-    assert!(reserve("r1", &event("c1", "rsi", "sonnet", 20_000), None).unwrap().ok);
-    assert!(settle("r1", &usage_event("c1", 10_000, 1_000), None).unwrap().ok);
+    assert!(
+        reserve("r1", &event("c1", "rsi", "sonnet", 20_000), None)
+            .unwrap()
+            .ok
+    );
+    assert!(
+        settle("r1", &usage_event("c1", 10_000, 1_000), None)
+            .unwrap()
+            .ok
+    );
     let report = reconcile("r1").unwrap();
     assert_eq!(report.effective_deliveries, 0);
     assert_eq!(report.cost_per_effective_micro, None);
@@ -751,12 +941,18 @@ fn zero_effective_deliveries_reports_no_cost_per_delivery_instead_of_dividing_by
 fn events_parse_from_json_array_object_or_lines_and_reject_a_missing_call() {
     let array = parse_events_text(r#"[{"call_id":"a","usage":{"input":1}}]"#, "t").unwrap();
     assert_eq!(array.len(), 1);
-    assert_eq!(array[0].event_id, "ev-".to_string() + &util::digest("a|0", 12));
+    assert_eq!(
+        array[0].event_id,
+        "ev-".to_string() + &util::digest("a|0", 12)
+    );
     let one = parse_events_text(r#"{"call_id":"b","usage":{"input":2}}"#, "t").unwrap();
     assert_eq!(one.len(), 1);
     let lines = parse_events_text("{\"call_id\":\"c\"}\n\n{\"call_id\":\"d\"}\n", "t").unwrap();
     assert_eq!(lines.len(), 2);
-    assert!(lines.iter().all(|event| event.usage_unknown), "absent usage is unknown");
+    assert!(
+        lines.iter().all(|event| event.usage_unknown),
+        "absent usage is unknown"
+    );
     let err = parse_events_text(r#"[{"usage":{"input":1}}]"#, "t").unwrap_err();
     assert!(err.message.contains("call_id"), "{}", err.message);
 }

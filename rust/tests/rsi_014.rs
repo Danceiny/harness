@@ -118,14 +118,33 @@ fn the_rsi014_replay_runs_end_to_end() {
         output.status.success(),
         "experiments/rsi-014/replay.sh failed:\n{stdout}\n{stderr}"
     );
-    let last = stdout.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
     assert!(
         last.starts_with("rsi014-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=27/27"), "unexpected test count: {last}");
-    assert!(last.contains("samples=5"), "unexpected sample count: {last}");
-    assert!(stdout.contains("ok - schedule latest_start=2026-12-23T00:00:00Z"), "{stdout}");
-    assert!(stdout.contains("ok - replay scenario-delivery-48h.json"), "{stdout}");
-    assert!(stdout.contains("ok - replay scenario-restart-at-30h.json"), "{stdout}");
+    assert!(
+        last.contains("tests=27/27"),
+        "unexpected test count: {last}"
+    );
+    assert!(
+        last.contains("samples=5"),
+        "unexpected sample count: {last}"
+    );
+    assert!(
+        stdout.contains("ok - schedule latest_start=2026-12-23T00:00:00Z"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("ok - replay scenario-delivery-48h.json"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("ok - replay scenario-restart-at-30h.json"),
+        "{stdout}"
+    );
 }

@@ -9,10 +9,10 @@ use serde_json::Value;
 
 use crate::bail;
 use crate::data;
+use crate::exchange::{self, Given, Kind};
 use crate::journal;
 use crate::machine;
 use crate::paths::{self, Project};
-use crate::exchange::{self, Given, Kind};
 use crate::share::{self, others, receivers};
 use crate::tasks;
 use crate::util::{self, HarnessError, Result};
@@ -38,7 +38,10 @@ pub struct Page {
 impl Page {
     /// Who passed it on; empty for one of the engineer's own.
     pub fn giver(&self) -> &str {
-        self.from.split_once('/').map(|(engineer, _)| engineer).unwrap_or("")
+        self.from
+            .split_once('/')
+            .map(|(engineer, _)| engineer)
+            .unwrap_or("")
     }
 
     fn same(&self, other: &Page) -> bool {
@@ -47,42 +50,78 @@ impl Page {
 }
 
 fn file(home: &Path, name: &str) -> PathBuf {
-    home.join(DIR).join(format!("{}.md", util::slugify(name, 60)))
+    home.join(DIR)
+        .join(format!("{}.md", util::slugify(name, 60)))
 }
 
 fn read(name: &str, text: &str) -> Page {
     let (meta, body) = data::front_matter(text);
     let word = |key: &str| meta.get(key).cloned().unwrap_or_default();
-    Page { name: name.to_string(), title: word("title"), when: word("load_when"), from: word("from"), since: word("since"), text: body.trim().to_string() }
+    Page {
+        name: name.to_string(),
+        title: word("title"),
+        when: word("load_when"),
+        from: word("from"),
+        since: word("since"),
+        text: body.trim().to_string(),
+    }
 }
 
 /// The playbooks one engineer's home holds, by name, read-only.
 pub fn pages_in(home: &Path) -> Vec<Page> {
-    let entries = std::fs::read_dir(home.join(DIR)).into_iter().flatten().flatten().map(|entry| entry.path());
-    let mut files: Vec<PathBuf> = entries.filter(|path| path.extension().is_some_and(|end| end == "md")).collect();
+    let entries = std::fs::read_dir(home.join(DIR))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path());
+    let mut files: Vec<PathBuf> = entries
+        .filter(|path| path.extension().is_some_and(|end| end == "md"))
+        .collect();
     files.sort();
-    let page = |path: &PathBuf| Some(read(path.file_stem()?.to_str()?, &std::fs::read_to_string(path).ok()?));
+    let page = |path: &PathBuf| {
+        Some(read(
+            path.file_stem()?.to_str()?,
+            &std::fs::read_to_string(path).ok()?,
+        ))
+    };
     files.iter().filter_map(page).collect()
 }
 
 pub(crate) fn write(home: &Path, page: &Page) -> Result<()> {
     let mut head = String::new();
-    for (key, value) in [("title", &page.title), ("load_when", &page.when), ("from", &page.from), ("since", &page.since)] {
+    for (key, value) in [
+        ("title", &page.title),
+        ("load_when", &page.when),
+        ("from", &page.from),
+        ("since", &page.since),
+    ] {
         if !value.is_empty() {
             head.push_str(&format!("{key}: {}\n", util::one_line(value, 400)));
         }
     }
-    util::atomic_write(&file(home, &page.name), &format!("---\n{head}---\n{}\n", page.text), util::PRIVATE_MODE)
+    util::atomic_write(
+        &file(home, &page.name),
+        &format!("---\n{head}---\n{}\n", page.text),
+        util::PRIVATE_MODE,
+    )
 }
 
 fn mine(name: &str) -> Result<Page> {
-    let found = pages_in(&paths::home()).into_iter().find(|page| page.name == name);
-    found.ok_or_else(|| HarnessError::new(format!("no playbook of your own named {name} (see `harness playbook`)")))
+    let found = pages_in(&paths::home())
+        .into_iter()
+        .find(|page| page.name == name);
+    found.ok_or_else(|| {
+        HarnessError::new(format!(
+            "no playbook of your own named {name} (see `harness playbook`)"
+        ))
+    })
 }
 
 /// The names harness ships.
 pub(crate) fn shipped() -> impl Iterator<Item = String> {
-    data::PLAYBOOKS.iter().map(|(file, _)| file.trim_end_matches(".md").to_string())
+    data::PLAYBOOKS
+        .iter()
+        .map(|(file, _)| file.trim_end_matches(".md").to_string())
 }
 
 fn given(page: &Page) -> Given {
@@ -98,12 +137,28 @@ fn given(page: &Page) -> Given {
 
 /// How often a page was opened since it came, by the journal's lines.
 pub(crate) fn opens(lines: &[Value], name: &str, since: &str) -> usize {
-    let word = |line: &Value, key: &str| line.get(key).and_then(Value::as_str).unwrap_or("").to_string();
-    lines.iter().filter(|line| word(line, "kind") == OPENED && word(line, "playbook") == name && word(line, "ts").as_str() >= since).count()
+    let word = |line: &Value, key: &str| {
+        line.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    lines
+        .iter()
+        .filter(|line| {
+            word(line, "kind") == OPENED
+                && word(line, "playbook") == name
+                && word(line, "ts").as_str() >= since
+        })
+        .count()
 }
 
 pub(crate) fn read_there(times: usize) -> String {
-    if times == 0 { "not opened yet".to_string() } else { format!("opened {times} time(s)") }
+    if times == 0 {
+        "not opened yet".to_string()
+    } else {
+        format!("opened {times} time(s)")
+    }
 }
 
 /// Keep a page as the engineer's own playbook. The title and when to load it come from the page's front
@@ -113,7 +168,11 @@ pub fn add(name: &str, text: &str, title: &str, when: &str) -> Result<Page> {
     if shipped().any(|name| name == slug) {
         bail!("harness ships a playbook {slug}: give yours another name");
     }
-    let mut page = Page { from: String::new(), since: String::new(), ..read(&slug, text) };
+    let mut page = Page {
+        from: String::new(),
+        since: String::new(),
+        ..read(&slug, text)
+    };
     for (given, kept) in [(title, &mut page.title), (when, &mut page.when)] {
         if !given.is_empty() {
             *kept = given.to_string();
@@ -156,7 +215,11 @@ pub fn share(name: &str, to: &str, task: &str, by: &str) -> Result<Vec<String>> 
     let (homes, there) = receivers(to)?;
     let used = tasks::closed_with(task, "A method")?;
     if by.is_empty() {
-        let names: Vec<String> = homes.iter().map(|(name, _)| name.clone()).chain(there.iter().map(|id| format!("@{id}"))).collect();
+        let names: Vec<String> = homes
+            .iter()
+            .map(|(name, _)| name.clone())
+            .chain(there.iter().map(|id| format!("@{id}")))
+            .collect();
         return Err(HarnessError::refused(format!(
             "passing a playbook on is the human's to say. Show them this and the page itself (`harness playbook {name}`), \
              then name their message (--from M-n):\n  {name}: {}\n  for: {}\n  {} lines, to {}\n  used on {}{}",
@@ -182,12 +245,29 @@ pub fn share(name: &str, to: &str, task: &str, by: &str) -> Result<Vec<String>> 
             Some(held) => (held.name.clone(), held.since.clone()),
             None => (share::free_name(&me, name, &theirs), util::iso(util::now())),
         };
-        write(home, &Page { name: as_name.clone(), from: format!("{me}/{name}"), since, ..page.clone() })?;
-        let what = if held.is_some() { "is up to date with" } else { "has it as" };
+        write(
+            home,
+            &Page {
+                name: as_name.clone(),
+                from: format!("{me}/{name}"),
+                since,
+                ..page.clone()
+            },
+        )?;
+        let what = if held.is_some() {
+            "is up to date with"
+        } else {
+            "has it as"
+        };
         said.push(format!("{engineer} {what} {as_name}."));
         share::note("playbook.share", name, engineer, by);
     }
-    said.extend(exchange::give(Given { to: there, proof: used.id.clone(), by: by.to_string(), ..given(&page) })?);
+    said.extend(exchange::give(Given {
+        to: there,
+        proof: used.id.clone(),
+        by: by.to_string(),
+        ..given(&page)
+    })?);
     said.push(format!("Whether it is read there: `harness playbook shared`. Take it back: `harness playbook withdraw {name}`."));
     Ok(said)
 }
@@ -201,7 +281,9 @@ pub fn withdraw(name: &str) -> Result<Vec<String>> {
             continue;
         }
         let _guard = util::locked(&home.join(DIR), util::LOCK_TIMEOUT)?;
-        let Some(held) = copied(&home, &me, name) else { continue };
+        let Some(held) = copied(&home, &me, name) else {
+            continue;
+        };
         std::fs::remove_file(file(&home, &held.name))?;
         said.push(format!("Taken back from {engineer} ({}).", held.name));
         share::note("playbook.withdraw", name, &engineer, "");
@@ -219,28 +301,52 @@ pub fn shared() -> Result<String> {
     let own = pages_in(&paths::home());
     let mut rows = std::collections::BTreeMap::<String, Vec<String>>::new();
     for (engineer, home) in others() {
-        let held: Vec<Page> = pages_in(&home).into_iter().filter(|page| page.giver() == me).collect();
+        let held: Vec<Page> = pages_in(&home)
+            .into_iter()
+            .filter(|page| page.giver() == me)
+            .collect();
         if held.is_empty() {
             continue;
         }
         let lines = journal::all_in(&home);
         for page in held {
-            let name = page.from.split_once('/').map(|(_, name)| name).unwrap_or("");
+            let name = page
+                .from
+                .split_once('/')
+                .map(|(_, name)| name)
+                .unwrap_or("");
             let read = read_there(opens(&lines, &page.name, &page.since));
             let now = match own.iter().find(|mine| mine.name == name) {
                 None => format!("; you no longer hold it: `harness playbook withdraw {name}`"),
-                Some(mine) if !mine.same(&page) => format!("; you changed yours since: share it with {engineer} again"),
+                Some(mine) if !mine.same(&page) => {
+                    format!("; you changed yours since: share it with {engineer} again")
+                }
                 Some(_) => String::new(),
             };
             let since = page.since.get(..10).unwrap_or("");
-            rows.entry(name.to_string()).or_default().push(format!("  {engineer} ({}, since {since}): {read}{now}", page.name));
+            rows.entry(name.to_string()).or_default().push(format!(
+                "  {engineer} ({}, since {since}): {read}{now}",
+                page.name
+            ));
         }
     }
-    exchange::merge(&mut rows, exchange::rows(Kind::Playbook, &|name| own.iter().find(|page| page.name == name).map(given))?);
+    exchange::merge(
+        &mut rows,
+        exchange::rows(Kind::Playbook, &|name| {
+            own.iter().find(|page| page.name == name).map(given)
+        })?,
+    );
     if rows.is_empty() {
-        return Ok("Nothing passed on yet: `harness playbook share <name> --to <engineer> --task T-…`".to_string());
+        return Ok(
+            "Nothing passed on yet: `harness playbook share <name> --to <engineer> --task T-…`"
+                .to_string(),
+        );
     }
-    Ok(rows.into_iter().flat_map(|(name, held)| std::iter::once(name).chain(held)).collect::<Vec<_>>().join("\n"))
+    Ok(rows
+        .into_iter()
+        .flat_map(|(name, held)| std::iter::once(name).chain(held))
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 #[cfg(test)]
@@ -258,13 +364,27 @@ mod tests {
         for name in ["ada", "bob", "cy"] {
             let at = engineer_dir(&machine, name);
             std::fs::create_dir_all(at.join("tasks")).unwrap();
-            std::fs::write(at.join("engineer.toml"), format!("[engineer]\nid = \"{name}\"\n")).unwrap();
+            std::fs::write(
+                at.join("engineer.toml"),
+                format!("[engineer]\nid = \"{name}\"\n"),
+            )
+            .unwrap();
         }
         for (id, state) in [("T-shop-1", "done"), ("T-shop-2", "active")] {
-            let task = tasks::Task { id: id.to_string(), title: "Refunds".to_string(), state: state.to_string(), ..Default::default() };
+            let task = tasks::Task {
+                id: id.to_string(),
+                title: "Refunds".to_string(),
+                state: state.to_string(),
+                ..Default::default()
+            };
             let at = engineer_dir(&machine, "ada").join("tasks").join(id);
             std::fs::create_dir_all(&at).unwrap();
-            util::write_json(&at.join("task.json"), &serde_json::to_value(&task).unwrap(), util::DEFAULT_MODE).unwrap();
+            util::write_json(
+                &at.join("task.json"),
+                &serde_json::to_value(&task).unwrap(),
+                util::DEFAULT_MODE,
+            )
+            .unwrap();
         }
         home.set_more("HARNESS_ENGINEER", "cy");
         add("money", "Mine.", "My money", "never").unwrap();
@@ -276,7 +396,10 @@ mod tests {
         assert!(wrong("money", "Just do it.").contains("--when"));
         assert!(wrong("money", &format!("{PAGE}{}", "x".repeat(LONGEST))).contains("one page"));
         let page = add("money", PAGE, "", "refunds, payouts, chargebacks").unwrap();
-        assert_eq!((page.title.as_str(), page.when.as_str()), ("Moving money", "refunds, payouts, chargebacks"));
+        assert_eq!(
+            (page.title.as_str(), page.when.as_str()),
+            ("Moving money", "refunds, payouts, chargebacks")
+        );
 
         let refused = |task: &str, by: &str| share("money", "bob", task, by).unwrap_err().message;
         assert!(refused("", "M-1").contains("--task"));
@@ -284,31 +407,63 @@ mod tests {
         let shown = refused("T-shop-1", "");
         assert!(shown.contains("money: Moving money\n  for: refunds, payouts, chargebacks\n  3 lines, to bob\n  used on "), "{shown}");
         let of = |name: &str| pages_in(&engineer_dir(&machine, name));
-        assert!(of("bob").is_empty(), "nothing goes over before the human says so");
+        assert!(
+            of("bob").is_empty(),
+            "nothing goes over before the human says so"
+        );
 
         let said = share("money", "all", "T-shop-1", "M-1").unwrap().join("\n");
-        assert!(said.contains("bob has it as money.") && said.contains("cy has it as ada-1-money."), "{said}");
-        assert!(of("cy").iter().any(|page| page.name == "money" && page.text == "Mine."), "never over a page of theirs");
-        assert!(shared().unwrap().contains("bob (money, since 2026-12-25): not opened yet"));
+        assert!(
+            said.contains("bob has it as money.") && said.contains("cy has it as ada-1-money."),
+            "{said}"
+        );
+        assert!(
+            of("cy")
+                .iter()
+                .any(|page| page.name == "money" && page.text == "Mine."),
+            "never over a page of theirs"
+        );
+        assert!(shared()
+            .unwrap()
+            .contains("bob (money, since 2026-12-25): not opened yet"));
 
         home.set_more("HARNESS_ENGINEER", "bob");
         home.set_more("HARNESS_NOW", "2026-12-26T08:00:00Z");
         opened(None, "money");
-        assert!(share("money", "cy", "T-shop-1", "M-1").unwrap_err().message.contains("came from ada"));
+        assert!(share("money", "cy", "T-shop-1", "M-1")
+            .unwrap_err()
+            .message
+            .contains("came from ada"));
         home.set_more("HARNESS_ENGINEER", "ada");
         add("money", &PAGE.replace("first", "last"), "", "").unwrap();
         let page = shared().unwrap();
-        assert!(page.contains("bob (money, since 2026-12-25): opened 1 time(s); you changed yours since"), "{page}");
-        assert!(share("money", "bob", "T-shop-1", "M-1").unwrap()[0].contains("is up to date with money"));
-        assert!(of("bob")[0].text.contains("last") && shared().unwrap().contains("bob (money, since 2026-12-25): opened 1 time(s)\n"));
+        assert!(
+            page.contains(
+                "bob (money, since 2026-12-25): opened 1 time(s); you changed yours since"
+            ),
+            "{page}"
+        );
+        assert!(share("money", "bob", "T-shop-1", "M-1").unwrap()[0]
+            .contains("is up to date with money"));
+        assert!(
+            of("bob")[0].text.contains("last")
+                && shared()
+                    .unwrap()
+                    .contains("bob (money, since 2026-12-25): opened 1 time(s)\n")
+        );
 
         // Written anew by whoever got it, it is theirs.
         home.set_more("HARNESS_ENGINEER", "bob");
         add("money", "Our way.", "Money", "refunds").unwrap();
         home.set_more("HARNESS_ENGINEER", "ada");
         remove("money").unwrap();
-        assert!(shared().unwrap().contains("cy (ada-1-money, since 2026-12-25): not opened yet; you no longer hold it"));
-        assert_eq!(withdraw("money").unwrap(), ["Taken back from cy (ada-1-money)."]);
+        assert!(shared()
+            .unwrap()
+            .contains("cy (ada-1-money, since 2026-12-25): not opened yet; you no longer hold it"));
+        assert_eq!(
+            withdraw("money").unwrap(),
+            ["Taken back from cy (ada-1-money)."]
+        );
         assert_eq!((of("bob").len(), of("cy").len()), (1, 1));
     }
 }

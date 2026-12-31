@@ -67,7 +67,11 @@ fn table() -> Table {
     let me = unsafe { libc::geteuid() };
     let mut out = Table::new();
     for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
-        let Some(pid) = entry.file_name().to_str().and_then(|name| name.parse::<u32>().ok()) else {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| name.parse::<u32>().ok())
+        else {
             continue;
         };
         let Some((state, parent, _started, name)) = lineage::proc_stat(pid) else {
@@ -85,7 +89,10 @@ fn table() -> Table {
         if entry.metadata().is_ok_and(|meta| meta.uid() == me) {
             // SAFETY: asks for the process group of a pid.
             found.leader = unsafe { libc::getpgid(pid as libc::pid_t) } == pid as libc::pid_t;
-            for pair in std::fs::read(entry.path().join("environ")).unwrap_or_default().split(|byte| *byte == 0) {
+            for pair in std::fs::read(entry.path().join("environ"))
+                .unwrap_or_default()
+                .split(|byte| *byte == 0)
+            {
                 let pair = String::from_utf8_lossy(pair);
                 if let Some(value) = pair.strip_prefix("HARNESS_SESSION=") {
                     found.session = value.to_string();
@@ -109,7 +116,10 @@ fn table() -> Table {
         util::patience(Duration::from_secs(5)),
         &[],
     );
-    text.lines().filter_map(ps_line).map(|found| (found.pid, found)).collect()
+    text.lines()
+        .filter_map(ps_line)
+        .map(|found| (found.pid, found))
+        .collect()
 }
 
 #[cfg(any(test, target_os = "macos"))]
@@ -163,7 +173,14 @@ pub fn descendants(pid: u32) -> Vec<u32> {
 // --- whose is it ----------------------------------------------------------------------------------
 
 /// Where the system puts a process whose parent is gone.
-const REAPERS: [&str; 6] = ["systemd", "init", "launchd", "tini", "dumb-init", "docker-init"];
+const REAPERS: [&str; 6] = [
+    "systemd",
+    "init",
+    "launchd",
+    "tini",
+    "dumb-init",
+    "docker-init",
+];
 
 /// The processes of one session, each the topmost of its family.
 #[derive(Debug, Default, PartialEq)]
@@ -177,7 +194,12 @@ struct Sorted {
 }
 
 /// Sort the processes for which `mine` holds. `spared` is this process and everything above it.
-fn sort_out(table: &Table, mine: impl Fn(&Proc) -> bool, agent: Option<u32>, spared: &HashSet<u32>) -> Sorted {
+fn sort_out(
+    table: &Table,
+    mine: impl Fn(&Proc) -> bool,
+    agent: Option<u32>,
+    spared: &HashSet<u32>,
+) -> Sorted {
     let mut out = Sorted::default();
     let mut seen = HashSet::new();
     let mut pids: Vec<&Proc> = table.values().filter(|one| mine(one)).collect();
@@ -190,7 +212,9 @@ fn sort_out(table: &Table, mine: impl Fn(&Proc) -> bool, agent: Option<u32>, spa
         // environment does not say so: the mark came to its child from its exports.
         let mut top = start;
         for _ in 0..lineage::MAX_DEPTH {
-            let Some(above) = table.get(&top.parent) else { break };
+            let Some(above) = table.get(&top.parent) else {
+                break;
+            };
             if above.pid <= 1 || Some(above.pid) == agent || spared.contains(&above.pid) {
                 break;
             }
@@ -203,7 +227,9 @@ fn sort_out(table: &Table, mine: impl Fn(&Proc) -> bool, agent: Option<u32>, spa
             continue;
         }
         let reaped = top.parent <= 1
-            || table.get(&top.parent).is_some_and(|above| REAPERS.contains(&above.name.as_str()));
+            || table
+                .get(&top.parent)
+                .is_some_and(|above| REAPERS.contains(&above.name.as_str()));
         if Some(top.parent) == agent {
             out.running.push(top.pid);
         } else if reaped && !top.leader {
@@ -219,7 +245,10 @@ fn sort_out(table: &Table, mine: impl Fn(&Proc) -> bool, agent: Option<u32>, spa
 
 /// This process and everything above it.
 fn above_me() -> HashSet<u32> {
-    let mut out: HashSet<u32> = lineage::ancestors(None, lineage::describe).into_iter().map(|one| one.0).collect();
+    let mut out: HashSet<u32> = lineage::ancestors(None, lineage::describe)
+        .into_iter()
+        .map(|one| one.0)
+        .collect();
     out.insert(std::process::id());
     out
 }
@@ -233,12 +262,23 @@ fn our_home() -> String {
 pub fn unknown() -> Result<Vec<(u32, String, String)>> {
     let table = table();
     let home = our_home();
-    let sorted = sort_out(&table, |one| !one.session.is_empty() && one.home == home, None, &above_me());
-    let held: HashSet<String> = leases::all_leases(None, "")?.into_iter().map(|lease| lease.reference).collect();
+    let sorted = sort_out(
+        &table,
+        |one| !one.session.is_empty() && one.home == home,
+        None,
+        &above_me(),
+    );
+    let held: HashSet<String> = leases::all_leases(None, "")?
+        .into_iter()
+        .map(|lease| lease.reference)
+        .collect();
     let agent_below = |pid: u32| {
         // A call of a live agent hangs below it; only what stands alone is of interest here.
         let parent = table.get(&pid).map(|one| one.parent).unwrap_or(0);
-        parent > 1 && !table.get(&parent).is_some_and(|above| REAPERS.contains(&above.name.as_str()))
+        parent > 1
+            && !table
+                .get(&parent)
+                .is_some_and(|above| REAPERS.contains(&above.name.as_str()))
     };
     Ok(sorted
         .unknown
@@ -267,10 +307,14 @@ fn agent_mark() -> (Option<u32>, String) {
 
 fn agent_gone(mark: &str, seen: &leases::Processes) -> bool {
     // Never known, or nobody could say when it started: its session's end or the time to live decides.
-    let Some((pid, started)) = mark.split_once(' ').filter(|(_, started)| !started.is_empty()) else {
+    let Some((pid, started)) = mark
+        .split_once(' ')
+        .filter(|(_, started)| !started.is_empty())
+    else {
         return false;
     };
-    pid.parse().is_ok_and(|pid| seen.started(pid).is_ok_and(|now| now != started))
+    pid.parse()
+        .is_ok_and(|pid| seen.started(pid).is_ok_and(|now| now != started))
 }
 
 /// Register the processes this session left running. `running` takes those still below the agent too: right
@@ -311,19 +355,48 @@ pub fn note_processes(owner: &Owner, running: bool) -> Result<Vec<Lease>> {
         }
         let (what, pid) = (&table[&pid].name, pid.to_string());
         let (task, session) = (owner.task, owner.session);
-        out.push(leases::add_found(owner.project, "process", &pid, task, what, session, &mark, None, Some(&started))?);
+        out.push(leases::add_found(
+            owner.project,
+            "process",
+            &pid,
+            task,
+            what,
+            session,
+            &mark,
+            None,
+            Some(&started),
+        )?);
     }
     Ok(out)
 }
 
-fn register(owner: &Owner, kind: &str, reference: &str, what: &str, mark: &str, repo: Option<&Path>) -> Result<Lease> {
-    leases::add_found(owner.project, kind, reference, owner.task, what, owner.session, mark, repo, None)
+fn register(
+    owner: &Owner,
+    kind: &str,
+    reference: &str,
+    what: &str,
+    mark: &str,
+    repo: Option<&Path>,
+) -> Result<Lease> {
+    leases::add_found(
+        owner.project,
+        kind,
+        reference,
+        owner.task,
+        what,
+        owner.session,
+        mark,
+        repo,
+        None,
+    )
 }
 
 /// Whether a command may make something that looks the same when it was there already: [`note_command`] then has to
 /// know when the command began.
 pub fn makes(segments: &[Segment]) -> bool {
-    segments.iter().any(|segment| compose_up(segment).is_some() || worktree_of(segment).is_some())
+    segments
+        .iter()
+        .any(|segment| compose_up(segment).is_some() || worktree_of(segment).is_some())
 }
 
 /// What a finished command says it started: containers and worktrees. What was there already looks the same in
@@ -347,7 +420,9 @@ pub fn note_command(
         made.push(register(owner, "container", &id, "", &mark, None)?);
     }
     if unsure {
-        unknown.push("the containers that command started: `harness lease add container <id>`".to_string());
+        unknown.push(
+            "the containers that command started: `harness lease add container <id>`".to_string(),
+        );
     }
     for up in &ups {
         let (new, old) = compose_started(up, began)?;
@@ -360,18 +435,24 @@ pub fn note_command(
     }
     for (repo, path) in trees {
         let shown = path.to_string_lossy().into_owned();
-        let known = leases::all_leases(None, "")?.iter().any(|lease| lease.reference == shown);
+        let known = leases::all_leases(None, "")?
+            .iter()
+            .any(|lease| lease.reference == shown);
         if known || !path.join(".git").is_file() {
             continue; // git did not make it, or it is registered
         }
         // A command that failed because the worktree was there before is no proof, nor is one that goes on after git
         // said so.
         let refused = output.rfind("fatal: ") > output.rfind("HEAD is now at ");
-        let new = !refused && began.is_some_and(|began| made_at(&path).is_some_and(|made| made >= began));
-        let listed = util::git(&repo, &["worktree", "list", "--porcelain"]).1.lines().any(|line| {
-            line.strip_prefix("worktree ")
-                .is_some_and(|one| util::realpath(Path::new(one)) == util::realpath(&path))
-        });
+        let new =
+            !refused && began.is_some_and(|began| made_at(&path).is_some_and(|made| made >= began));
+        let listed = util::git(&repo, &["worktree", "list", "--porcelain"])
+            .1
+            .lines()
+            .any(|line| {
+                line.strip_prefix("worktree ")
+                    .is_some_and(|one| util::realpath(Path::new(one)) == util::realpath(&path))
+            });
         if new && listed {
             made.push(register(owner, "worktree", &shown, "", &mark, Some(&repo))?);
         } else {
@@ -385,7 +466,11 @@ pub fn note_command(
 /// when the worktree is moved, and by a command that rewrites every file it finds.
 fn made_at(path: &Path) -> Option<util::Moment> {
     let own = crate::gitdir::of(path).ok().flatten()?.own;
-    let written = own.join("commondir").metadata().and_then(|meta| meta.modified()).ok()?;
+    let written = own
+        .join("commondir")
+        .metadata()
+        .and_then(|meta| meta.modified())
+        .ok()?;
     Some(util::Moment::from(written))
 }
 
@@ -401,32 +486,47 @@ fn containers(segments: &[Segment], output: &str) -> (Vec<String>, bool) {
             continue;
         }
         let args = segment.args();
-        let mut words = args.iter().map(String::as_str).filter(|word| !word.starts_with('-'));
+        let mut words = args
+            .iter()
+            .map(String::as_str)
+            .filter(|word| !word.starts_with('-'));
         let mut verb = words.next().unwrap_or("");
         if verb == "container" {
             verb = words.next().unwrap_or("");
         }
         // Options in front of the verb take values: find the verb behind them.
         if args.first().is_some_and(|word| word.starts_with('-')) {
-            verb = args.iter().map(String::as_str).find(|word| matches!(*word, "run" | "create" | "compose")).unwrap_or(verb);
+            verb = args
+                .iter()
+                .map(String::as_str)
+                .find(|word| matches!(*word, "run" | "create" | "compose"))
+                .unwrap_or(verb);
         }
         let detached = |word: &String| {
             word == "--detach"
                 || word == "--detach=true"
-                || (word.starts_with('-') && !word.starts_with("--") && word.contains('d') && word.len() <= 5)
+                || (word.starts_with('-')
+                    && !word.starts_with("--")
+                    && word.contains('d')
+                    && word.len() <= 5)
         };
         if compose_up(segment).is_some() {
             continue; // compose is asked what it started: see `compose_started`
         }
         if compose || verb == "compose" {
-            if args.iter().any(|word| word == "up") && args.iter().any(|word| detached(word) || word == "--wait") {
+            if args.iter().any(|word| word == "up")
+                && args.iter().any(|word| detached(word) || word == "--wait")
+            {
                 started += 1;
                 sure = false;
             }
         } else if verb == "create" || (verb == "run" && args.iter().any(detached)) {
             started += 1;
             // Another engine, another machine, or an output that went elsewhere.
-            let first_is_verb = matches!(args.first().map(String::as_str), Some("run" | "create" | "container"));
+            let first_is_verb = matches!(
+                args.first().map(String::as_str),
+                Some("run" | "create" | "container")
+            );
             sure &= segment.name() == "docker"
                 && first_is_verb
                 && segment.remote.is_empty()
@@ -442,7 +542,12 @@ fn containers(segments: &[Segment], output: &str) -> (Vec<String>, bool) {
     let ids: Vec<String> = output
         .lines()
         .map(str::trim)
-        .filter(|line| line.len() == 64 && line.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+        .filter(|line| {
+            line.len() == 64
+                && line
+                    .bytes()
+                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        })
         .map(str::to_string)
         .collect();
     if sure && ids.len() == started {
@@ -472,11 +577,18 @@ fn compose_up(segment: &Segment) -> Option<ComposeUp> {
     };
     let up = lead + words[lead..].iter().position(|word| word == "up")?;
     let detached = words[up + 1..].iter().any(|word| {
-        word == "--detach" || word == "--wait" || (word.starts_with('-') && !word.starts_with("--") && word.contains('d'))
+        word == "--detach"
+            || word == "--wait"
+            || (word.starts_with('-') && !word.starts_with("--") && word.contains('d'))
     });
     // Global docker options would come before `compose` and are not taken; another machine is not asked.
-    let local = segment.remote.is_empty() && !segment.env.keys().any(|name| name.starts_with("DOCKER_"));
-    if !detached || !local || !Path::new(&segment.cwd).is_absolute() || words.iter().any(|word| word.contains(['$', '`'])) {
+    let local =
+        segment.remote.is_empty() && !segment.env.keys().any(|name| name.starts_with("DOCKER_"));
+    if !detached
+        || !local
+        || !Path::new(&segment.cwd).is_absolute()
+        || words.iter().any(|word| word.contains(['$', '`']))
+    {
         return None;
     }
     let env = segment
@@ -499,10 +611,23 @@ fn compose_up(segment: &Segment) -> Option<ComposeUp> {
                     options = false;
                     continue;
                 }
-                "-d" | "--detach" | "--wait" | "--build" | "--no-build" | "--no-deps"
-                | "--force-recreate" | "--no-recreate" | "--always-recreate-deps"
-                | "--remove-orphans" | "--renew-anon-volumes" | "-V" | "--quiet-pull"
-                | "--quiet-build" | "--no-color" | "--no-log-prefix" | "--timestamps" => continue,
+                "-d"
+                | "--detach"
+                | "--wait"
+                | "--build"
+                | "--no-build"
+                | "--no-deps"
+                | "--force-recreate"
+                | "--no-recreate"
+                | "--always-recreate-deps"
+                | "--remove-orphans"
+                | "--renew-anon-volumes"
+                | "-V"
+                | "--quiet-pull"
+                | "--quiet-build"
+                | "--no-color"
+                | "--no-log-prefix"
+                | "--timestamps" => continue,
                 "--scale" | "--pull" | "--wait-timeout" | "-t" | "--timeout" => {
                     let value = args.next()?;
                     if value.is_empty() || value.starts_with('-') {
@@ -511,36 +636,64 @@ fn compose_up(segment: &Segment) -> Option<ComposeUp> {
                     continue;
                 }
                 _ if arg.split_once('=').is_some_and(|(key, value)| {
-                    matches!(key, "--scale" | "--pull" | "--wait-timeout" | "--timeout") && !value.is_empty()
-                }) => continue,
+                    matches!(key, "--scale" | "--pull" | "--wait-timeout" | "--timeout")
+                        && !value.is_empty()
+                }) =>
+                {
+                    continue
+                }
                 _ => {}
             }
         }
-        if arg.is_empty() || arg.starts_with('-') || !arg.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)) {
+        if arg.is_empty()
+            || arg.starts_with('-')
+            || !arg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        {
             return None;
         }
         services.push(arg.clone());
     }
-    Some(ComposeUp { cwd: PathBuf::from(&segment.cwd), argv, services, env })
+    Some(ComposeUp {
+        cwd: PathBuf::from(&segment.cwd),
+        argv,
+        services,
+        env,
+    })
 }
 
 /// The containers of the project `up` ran for that were made since it `began`, and a line for the ones it found
 /// there already. One that is registered is neither: an earlier command of the session started it, or somebody
 /// holds it. Compose names the project, so its rules for the name need not be repeated here; the engine says
 /// when each was created and in which directory.
-fn compose_started(up: &ComposeUp, began: Option<util::Moment>) -> Result<(Vec<String>, Option<String>)> {
-    let unknown = |why: &str| Ok((Vec::new(), Some(format!("the containers `docker compose up` started ({why}): `harness lease add container <id>`"))));
+fn compose_started(
+    up: &ComposeUp,
+    began: Option<util::Moment>,
+) -> Result<(Vec<String>, Option<String>)> {
+    let unknown = |why: &str| {
+        Ok((Vec::new(), Some(format!("the containers `docker compose up` started ({why}): `harness lease add container <id>`"))))
+    };
     let Some(began) = began else {
         return unknown("when it began is not known");
     };
     let mut ps = up.argv.clone();
     ps.extend(util::strings(&["ps", "--all", "--quiet"]));
     ps.extend(up.services.iter().cloned());
-    let (code, out, err) = util::capture(&ps, &up.cwd, util::patience(Duration::from_secs(20)), &up.env);
+    let (code, out, err) = util::capture(
+        &ps,
+        &up.cwd,
+        util::patience(Duration::from_secs(20)),
+        &up.env,
+    );
     if code != 0 {
         return unknown(&util::one_line(&err, 120));
     }
-    let ids: Vec<&str> = out.lines().map(str::trim).filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit())).collect();
+    let ids: Vec<&str> = out
+        .lines()
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit()))
+        .collect();
     if ids.is_empty() {
         return Ok((Vec::new(), None));
     }
@@ -548,18 +701,34 @@ fn compose_started(up: &ComposeUp, began: Option<util::Moment>) -> Result<(Vec<S
     if inspect[0].ends_with("docker-compose") {
         inspect[0] = "docker".to_string();
     }
-    inspect.extend(util::strings(&["inspect", "--format", "{{.Id}} {{.Created}} {{index .Config.Labels \"com.docker.compose.project.working_dir\"}}"]));
+    inspect.extend(util::strings(&[
+        "inspect",
+        "--format",
+        "{{.Id}} {{.Created}} {{index .Config.Labels \"com.docker.compose.project.working_dir\"}}",
+    ]));
     inspect.extend(ids.iter().map(|id| id.to_string()));
-    let (code, out, err) = util::capture(&inspect, &up.cwd, util::patience(Duration::from_secs(20)), &[]);
+    let (code, out, err) = util::capture(
+        &inspect,
+        &up.cwd,
+        util::patience(Duration::from_secs(20)),
+        &[],
+    );
     if code != 0 {
         return unknown(&util::one_line(&err, 120));
     }
     let here = util::realpath(&up.cwd);
-    let held: HashSet<String> = leases::all_leases(None, "")?.into_iter().map(|lease| lease.reference).collect();
+    let held: HashSet<String> = leases::all_leases(None, "")?
+        .into_iter()
+        .map(|lease| lease.reference)
+        .collect();
     let (mut new, mut old) = (Vec::new(), 0usize);
     for line in out.lines() {
         let mut parts = line.splitn(3, ' ');
-        let (id, created, dir) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+        let (id, created, dir) = (
+            parts.next().unwrap_or(""),
+            parts.next().unwrap_or(""),
+            parts.next().unwrap_or(""),
+        );
         if held.contains(id) {
             continue;
         }
@@ -599,9 +768,14 @@ fn worktree_of(segment: &Segment) -> Option<(PathBuf, PathBuf)> {
     if path.is_empty() || path.contains(['$', '`', '*']) {
         return None;
     }
-    let base = if git.directory.is_empty() { segment.cwd.clone() } else { git.directory };
+    let base = if git.directory.is_empty() {
+        segment.cwd.clone()
+    } else {
+        git.directory
+    };
     let path = Path::new(&base).join(paths::expand_user(&path));
-    path.is_absolute().then(|| (PathBuf::from(base), util::realpath(&path)))
+    path.is_absolute()
+        .then(|| (PathBuf::from(base), util::realpath(&path)))
 }
 
 /// What the agent is told about new leases, so that it can say otherwise.
@@ -611,8 +785,16 @@ pub fn told(made: &[Lease], unknown: &[String]) -> String {
         let what: Vec<String> = made
             .iter()
             .map(|lease| {
-                let reference = if lease.kind == "container" { &lease.reference[..12] } else { &lease.reference };
-                let named = if lease.note.is_empty() { String::new() } else { format!(" ({})", lease.note) };
+                let reference = if lease.kind == "container" {
+                    &lease.reference[..12]
+                } else {
+                    &lease.reference
+                };
+                let named = if lease.note.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", lease.note)
+                };
                 format!("{} {reference}{named}", lease.kind)
             })
             .collect();
@@ -625,7 +807,10 @@ pub fn told(made: &[Lease], unknown: &[String]) -> String {
         ));
     }
     if !unknown.is_empty() {
-        out.push(format!("Not registered, harness cannot tell {}.", unknown.join("; ")));
+        out.push(format!(
+            "Not registered, harness cannot tell {}.",
+            unknown.join("; ")
+        ));
     }
     out.join(" ")
 }
@@ -634,7 +819,9 @@ pub fn told(made: &[Lease], unknown: &[String]) -> String {
 
 /// Why this lease is to be given back without anybody asking, or None.
 pub(crate) fn over(lease: &Lease, seen: &leases::Processes) -> Option<String> {
-    if !lease.cleanup.is_empty() || !matches!(lease.kind.as_str(), "process" | "container" | "worktree") {
+    if !lease.cleanup.is_empty()
+        || !matches!(lease.kind.as_str(), "process" | "container" | "worktree")
+    {
         return None;
     }
     if !lease.auto {
@@ -672,8 +859,13 @@ fn due() -> Result<Vec<(Lease, String)>> {
 
 /// A lease that rests, for whoever runs the command by hand: without a line, "kept" reads as "nothing to do".
 fn rests(lease: &Lease) -> String {
-    let again = util::parse_iso(&lease.tried).map(|tried| util::local_stamp(tried + RETRY)).unwrap_or_default();
-    format!("still kept {} {}: {} (not tried again before {again})", lease.kind, lease.reference, lease.kept)
+    let again = util::parse_iso(&lease.tried)
+        .map(|tried| util::local_stamp(tried + RETRY))
+        .unwrap_or_default();
+    format!(
+        "still kept {} {}: {} (not tried again before {again})",
+        lease.kind, lease.reference, lease.kept
+    )
 }
 
 /// Give back what is due, one process at a time, and measure what presses. Prints one line for each, and one for
@@ -684,7 +876,11 @@ pub fn run(say: &mut dyn FnMut(&str)) -> Result<()> {
     };
     let seen = leases::Processes::default();
     let auto = config::load_engineer()?.resources.auto_reclaim;
-    let (resting, owed) = if auto { (owed(true, &seen)?, owed(false, &seen)?) } else { Default::default() };
+    let (resting, owed) = if auto {
+        (owed(true, &seen)?, owed(false, &seen)?)
+    } else {
+        Default::default()
+    };
     if let Some(unseen) = seen.unseen() {
         say(&unseen);
     }
@@ -692,7 +888,11 @@ pub fn run(say: &mut dyn FnMut(&str)) -> Result<()> {
         say(&rests(&lease));
     }
     for (lease, why) in owed {
-        let occupied = if lease.kind == "worktree" { lived_in(Path::new(&lease.reference))? } else { None };
+        let occupied = if lease.kind == "worktree" {
+            lived_in(Path::new(&lease.reference))?
+        } else {
+            None
+        };
         let (ok, outcome) = match occupied {
             Some(who) => (false, who),
             None => match leases::release(&lease.id, None) {
@@ -717,7 +917,10 @@ pub fn run(say: &mut dyn FnMut(&str)) -> Result<()> {
 /// The directories the processes of this user work in, by pid.
 #[cfg(not(target_os = "macos"))]
 fn working_directories() -> Vec<(u32, PathBuf)> {
-    table().into_keys().filter_map(|pid| Some((pid, std::fs::read_link(format!("/proc/{pid}/cwd")).ok()?))).collect()
+    table()
+        .into_keys()
+        .filter_map(|pid| Some((pid, std::fs::read_link(format!("/proc/{pid}/cwd")).ok()?)))
+        .collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -758,7 +961,10 @@ fn somebody_works(table: &Table, pid: u32) -> bool {
     let Some(one) = table.get(&pid) else {
         return true; // not in the table: take it as somebody there
     };
-    let parent = table.get(&one.parent).map(|above| above.name.as_str()).unwrap_or("");
+    let parent = table
+        .get(&one.parent)
+        .map(|above| above.name.as_str())
+        .unwrap_or("");
     !(one.name == "git" && parent == "harness")
 }
 
@@ -770,7 +976,10 @@ fn lived_in(path: &Path) -> Result<Option<String>> {
     }
     Ok(tasks::all_tasks()?
         .into_iter()
-        .filter(|task| !matches!(task.state.as_str(), "done" | "cancelled" | "integrated") && !task.root.is_empty())
+        .filter(|task| {
+            !matches!(task.state.as_str(), "done" | "cancelled" | "integrated")
+                && !task.root.is_empty()
+        })
         .find(|task| util::realpath(Path::new(&task.root)).starts_with(&path))
         .map(|task| format!("open task {} works there", task.id)))
 }
@@ -827,7 +1036,9 @@ fn readings(root: Option<&Path>) -> BTreeMap<&'static str, f64> {
         .flatten()
         .filter_map(crate::doctor::disk_space)
         .map(|(size, free)| 100.0 * (size - free) as f64 / size as f64)
-        .fold(None, |most: Option<f64>, one| Some(most.map_or(one, |most| most.max(one))));
+        .fold(None, |most: Option<f64>, one| {
+            Some(most.map_or(one, |most| most.max(one)))
+        });
     if let Some(used) = used {
         out.insert("disk", used);
     }
@@ -849,9 +1060,15 @@ fn crossed(root: Option<&Path>, settings: &config::Resources) -> Result<bool> {
 
 /// Remember which thresholds are crossed; true when one was not before. It counts as crossed until the
 /// value is a tenth below, so that one that hovers is not told again and again.
-fn note_readings(values: &BTreeMap<&'static str, f64>, settings: &config::Resources) -> Result<bool> {
-    let limits =
-        [("disk", settings.disk_percent), ("cpu", settings.load_per_core), ("memory", settings.memory_percent)];
+fn note_readings(
+    values: &BTreeMap<&'static str, f64>,
+    settings: &config::Resources,
+) -> Result<bool> {
+    let limits = [
+        ("disk", settings.disk_percent),
+        ("cpu", settings.load_per_core),
+        ("memory", settings.memory_percent),
+    ];
     let known = util::read_json_or(&pressure_file(), json!({}))?;
     let next = |book: &Value| {
         let mut book = book.as_object().cloned().unwrap_or_default();
@@ -861,7 +1078,10 @@ fn note_readings(values: &BTreeMap<&'static str, f64>, settings: &config::Resour
             if limit <= 0.0 || value < limit * 0.9 {
                 book.remove(what);
             } else if value >= limit && !book.contains_key(what) {
-                book.insert(what.to_string(), json!({"at": util::iso(util::now()), "value": value, "limit": limit}));
+                book.insert(
+                    what.to_string(),
+                    json!({"at": util::iso(util::now()), "value": value, "limit": limit}),
+                );
                 new = true;
             }
         }
@@ -881,7 +1101,11 @@ fn note_readings(values: &BTreeMap<&'static str, f64>, settings: &config::Resour
 /// Find who holds the most of what is short, and leave the line for the next hook to say.
 fn measure() -> Result<()> {
     let known = util::read_json_or(&pressure_file(), json!({}))?;
-    let waiting = |what: &str| known.get(what).is_some_and(|entry| entry.get("notice").is_none());
+    let waiting = |what: &str| {
+        known
+            .get(what)
+            .is_some_and(|entry| entry.get("notice").is_none())
+    };
     let mut lines = BTreeMap::new();
     if waiting("disk") {
         lines.insert("disk", disk_line(&known["disk"], &disk_by_task()?));
@@ -918,7 +1142,11 @@ pub fn take_notice() -> Option<String> {
     }
     let mut out = Vec::new();
     util::update_json(&path, json!({}), util::DEFAULT_MODE, |book| {
-        for entry in book.as_object_mut().into_iter().flat_map(|book| book.values_mut()) {
+        for entry in book
+            .as_object_mut()
+            .into_iter()
+            .flat_map(|book| book.values_mut())
+        {
             if untold(entry) {
                 out.push(entry["notice"].as_str().unwrap_or_default().to_string());
                 entry["told"] = json!(true);
@@ -933,8 +1161,15 @@ pub fn take_notice() -> Option<String> {
 
 /// The task that has the most of something, as a sentence names it.
 fn most(by_task: &BTreeMap<String, Tally>, of: fn(&Tally) -> f64) -> Option<(String, Tally)> {
-    let (task, used) = by_task.iter().max_by(|a, b| of(a.1).total_cmp(&of(b.1))).filter(|(_, used)| of(used) > 0.0)?;
-    let name = if task.is_empty() { "work without a task".to_string() } else { format!("task {task}") };
+    let (task, used) = by_task
+        .iter()
+        .max_by(|a, b| of(a.1).total_cmp(&of(b.1)))
+        .filter(|(_, used)| of(used) > 0.0)?;
+    let name = if task.is_empty() {
+        "work without a task".to_string()
+    } else {
+        format!("task {task}")
+    };
     Some((name, *used))
 }
 
@@ -956,7 +1191,11 @@ fn disk_line(entry: &Value, by_task: &BTreeMap<String, Tally>) -> String {
 fn cpu_line(entry: &Value, by_task: &BTreeMap<String, Tally>) -> String {
     // In tenths, as it is said: less than that is nobody's load.
     let who = match most(by_task, |used| (used.cores * 10.0).round()) {
-        Some((name, used)) => process_line(&format!("{name} uses the most"), &used, &format!("{:.1} cores", used.cores)),
+        Some((name, used)) => process_line(
+            &format!("{name} uses the most"),
+            &used,
+            &format!("{:.1} cores", used.cores),
+        ),
         None if by_task.values().any(|used| used.unmeasured) => UNMEASURED.to_string(),
         None => "No registered process is using it.".to_string(),
     };
@@ -969,7 +1208,11 @@ fn cpu_line(entry: &Value, by_task: &BTreeMap<String, Tally>) -> String {
 
 fn memory_line(entry: &Value, by_task: &BTreeMap<String, Tally>) -> String {
     let who = match most(by_task, |used| used.memory as f64) {
-        Some((name, used)) => process_line(&format!("{name} holds the most"), &used, &util::human_size(used.memory)),
+        Some((name, used)) => process_line(
+            &format!("{name} holds the most"),
+            &used,
+            &util::human_size(used.memory),
+        ),
         None if by_task.values().any(|used| used.unmeasured) => UNMEASURED.to_string(),
         None => "No registered process is running.".to_string(),
     };
@@ -984,7 +1227,9 @@ const UNMEASURED: &str = "What the registered processes use could not be measure
 
 fn process_line(who: &str, used: &Tally, amount: &str) -> String {
     let least = if used.unmeasured { "at least " } else { "" };
-    format!("Of what is registered, {who}: {least}{amount}. `harness lease list` names its processes.")
+    format!(
+        "Of what is registered, {who}: {least}{amount}. `harness lease list` names its processes."
+    )
 }
 
 fn disk_by_task() -> Result<BTreeMap<String, Tally>> {
@@ -1019,7 +1264,10 @@ fn used_by_task() -> Result<BTreeMap<String, Tally>> {
     for (task, root) in roots {
         pids.entry(task).or_default().extend(reading.family(root));
     }
-    Ok(pids.into_iter().map(|(task, pids)| (task, reading.sum(pids))).collect())
+    Ok(pids
+        .into_iter()
+        .map(|(task, pids)| (task, reading.sum(pids)))
+        .collect())
 }
 
 #[cfg(test)]
@@ -1029,7 +1277,17 @@ mod tests {
 
     fn proc(pid: u32, parent: u32, leader: bool, name: &str, session: &str) -> (u32, Proc) {
         let home = String::new();
-        (pid, Proc { pid, parent, leader, name: name.into(), session: session.into(), home })
+        (
+            pid,
+            Proc {
+                pid,
+                parent,
+                leader,
+                name: name.into(),
+                session: session.into(),
+                home,
+            },
+        )
     }
 
     #[test]
@@ -1064,7 +1322,14 @@ mod tests {
         .into();
         let spared = HashSet::from([71, 70, 10, 1]);
         let sorted = sort_out(&table, |one| one.session == "S1", Some(10), &spared);
-        assert_eq!(sorted, Sorted { running: vec![20], detached: vec![30, 35], unknown: vec![40, 51] });
+        assert_eq!(
+            sorted,
+            Sorted {
+                running: vec![20],
+                detached: vec![30, 35],
+                unknown: vec![40, 51]
+            }
+        );
         // The agent unknown: nothing below it is taken.
         let sorted = sort_out(&table, |one| one.session == "S1", None, &spared);
         assert_eq!(sorted.running, Vec::<u32>::new());
@@ -1073,9 +1338,19 @@ mod tests {
 
     #[test]
     fn the_mark_is_read_from_what_ps_prints_behind_the_command() {
-        let found = ps_line("  42   1  41 /opt/bin/node server.js HOME=/h HARNESS_SESSION=S1 HARNESS_HOME=/x").unwrap();
+        let found = ps_line(
+            "  42   1  41 /opt/bin/node server.js HOME=/h HARNESS_SESSION=S1 HARNESS_HOME=/x",
+        )
+        .unwrap();
         assert_eq!((found.pid, found.parent, found.leader), (42, 1, false));
-        assert_eq!((found.name.as_str(), found.session.as_str(), found.home.as_str()), ("node", "S1", "/x"));
+        assert_eq!(
+            (
+                found.name.as_str(),
+                found.session.as_str(),
+                found.home.as_str()
+            ),
+            ("node", "S1", "/x")
+        );
         assert!(ps_line("  PID PPID").is_none());
     }
 
@@ -1094,24 +1369,44 @@ mod tests {
             proc(30, 1, false, "sleep", ""),
         ]
         .into();
-        assert!(!somebody_works(&table, 72), "harness's own git read is nobody");
+        assert!(
+            !somebody_works(&table, 72),
+            "harness's own git read is nobody"
+        );
         assert!(somebody_works(&table, 21), "a worker's own git is somebody");
         assert!(somebody_works(&table, 30), "any other process is somebody");
-        assert!(somebody_works(&table, 999), "one the table lost is taken as somebody");
+        assert!(
+            somebody_works(&table, 999),
+            "one the table lost is taken as somebody"
+        );
     }
 
     #[test]
     fn a_container_is_known_only_by_an_id_nothing_else_can_have_printed() {
         let (a, b) = ("a".repeat(64), "b".repeat(64));
-        let read = |command: &str, output: &str| containers(&crate::shell::parse(command, "/r", None), output);
-        assert_eq!(read("docker run -d --name db postgres", &format!("{a}\n")), (vec![a.clone()], false));
-        assert_eq!(read("docker pull x && docker run -dit x", &format!("Pulled\n{a}\n")), (vec![a.clone()], false));
+        let read = |command: &str, output: &str| {
+            containers(&crate::shell::parse(command, "/r", None), output)
+        };
+        assert_eq!(
+            read("docker run -d --name db postgres", &format!("{a}\n")),
+            (vec![a.clone()], false)
+        );
+        assert_eq!(
+            read(
+                "docker pull x && docker run -dit x",
+                &format!("Pulled\n{a}\n")
+            ),
+            (vec![a.clone()], false)
+        );
         assert_eq!(read("docker run --rm x make test", "ok"), (vec![], false));
         assert_eq!(read("docker ps -q --no-trunc", &a), (vec![], false));
         for (command, output) in [
             ("docker run -d x", String::new()),
             ("docker run -d x", format!("{a}\n{b}\n")),
-            ("docker run -d x > /dev/null; docker ps -q --no-trunc", b.clone()),
+            (
+                "docker run -d x > /dev/null; docker ps -q --no-trunc",
+                b.clone(),
+            ),
             ("docker stop old && docker run -d x", b.clone()),
             ("docker -H tcp://far run -d x", a.clone()),
             ("DOCKER_HOST=tcp://far docker run -d x", a.clone()),
@@ -1130,30 +1425,60 @@ mod tests {
     #[test]
     fn a_compose_project_is_asked_about_only_on_this_engine_in_a_known_directory() {
         let up = |command: &str, cwd: &str| {
-            crate::shell::parse(command, cwd, None).iter().find_map(compose_up)
+            crate::shell::parse(command, cwd, None)
+                .iter()
+                .find_map(compose_up)
         };
         let words = |command: &str| up(command, "/r").map(|found| found.argv);
-        assert_eq!(words("docker compose up -d"), Some(util::strings(&["docker", "compose"])));
+        assert_eq!(
+            words("docker compose up -d"),
+            Some(util::strings(&["docker", "compose"]))
+        );
         assert_eq!(
             words("docker compose -f dev.yml -p shop up --build -d web"),
-            Some(util::strings(&["docker", "compose", "-f", "dev.yml", "-p", "shop"]))
+            Some(util::strings(&[
+                "docker", "compose", "-f", "dev.yml", "-p", "shop"
+            ]))
         );
-        assert_eq!(words("docker-compose up --detach"), Some(util::strings(&["docker-compose"])));
-        assert_eq!(words("docker compose up --wait"), Some(util::strings(&["docker", "compose"])));
-        let services = |args: &str| up(&format!("docker compose up {args}"), "/r").map(|up| up.services);
+        assert_eq!(
+            words("docker-compose up --detach"),
+            Some(util::strings(&["docker-compose"]))
+        );
+        assert_eq!(
+            words("docker compose up --wait"),
+            Some(util::strings(&["docker", "compose"]))
+        );
+        let services =
+            |args: &str| up(&format!("docker compose up {args}"), "/r").map(|up| up.services);
         assert_eq!(services("-d"), Some(Vec::new()));
-        assert_eq!(services("--wait --wait-timeout 30 api db"), Some(util::strings(&["api", "db"])));
-        assert_eq!(services("-d --scale api=2 --pull=always api"), Some(util::strings(&["api"])));
+        assert_eq!(
+            services("--wait --wait-timeout 30 api db"),
+            Some(util::strings(&["api", "db"]))
+        );
+        assert_eq!(
+            services("-d --scale api=2 --pull=always api"),
+            Some(util::strings(&["api"]))
+        );
         assert_eq!(services("-d --unknown api"), None);
         assert_eq!(services("-d --unknown=api"), None);
         assert_eq!(services("-d --scale"), None);
-        let env = up("COMPOSE_PROJECT_NAME=shop docker compose up -d", "/r").unwrap().env;
-        assert_eq!(env, vec![("COMPOSE_PROJECT_NAME".to_string(), "shop".to_string())]);
-        assert_eq!(up("cd /srv/shop && docker compose up -d", "/r").unwrap().cwd, PathBuf::from("/srv/shop"));
+        let env = up("COMPOSE_PROJECT_NAME=shop docker compose up -d", "/r")
+            .unwrap()
+            .env;
+        assert_eq!(
+            env,
+            vec![("COMPOSE_PROJECT_NAME".to_string(), "shop".to_string())]
+        );
+        assert_eq!(
+            up("cd /srv/shop && docker compose up -d", "/r")
+                .unwrap()
+                .cwd,
+            PathBuf::from("/srv/shop")
+        );
         for command in [
-            "docker compose up",                          // in the foreground: over when the call is
+            "docker compose up", // in the foreground: over when the call is
             "docker compose ps",
-            "docker compose -p up down",                  // `up` is the project's name here, not the verb
+            "docker compose -p up down", // `up` is the project's name here, not the verb
             "ssh far docker compose up -d",
             "DOCKER_HOST=tcp://far docker compose up -d",
             "docker --context far compose up -d",
@@ -1161,7 +1486,11 @@ mod tests {
         ] {
             assert_eq!(words(command), None, "{command}");
         }
-        assert_eq!(up("docker compose up -d", ""), None, "a directory the line does not say");
+        assert_eq!(
+            up("docker compose up -d", ""),
+            None,
+            "a directory the line does not say"
+        );
     }
 
     struct World {
@@ -1175,17 +1504,30 @@ mod tests {
         testutil::repository(&repo);
         std::fs::create_dir_all(paths::home()).unwrap();
         std::fs::write(paths::engineer_config(), "[engineer]\nid = \"ada-test\"\n").unwrap();
-        World { project: Project::new(&repo), home }
+        World {
+            project: Project::new(&repo),
+            home,
+        }
     }
 
     impl World {
         fn owner<'a>(&'a self, session: &'a str) -> Owner<'a> {
-            Owner { project: &self.project, session, task: "T-1" }
+            Owner {
+                project: &self.project,
+                session,
+                task: "T-1",
+            }
         }
 
         fn command(&self, line: &str) -> (Vec<Lease>, Vec<String>) {
             let segments = crate::shell::parse(line, self.project.root.to_str().unwrap(), None);
-            note_command(&self.owner("S1"), &segments, "", util::parse_iso("2020-01-01T00:00:00Z").ok()).unwrap()
+            note_command(
+                &self.owner("S1"),
+                &segments,
+                "",
+                util::parse_iso("2020-01-01T00:00:00Z").ok(),
+            )
+            .unwrap()
         }
 
         fn run(&self) -> Vec<String> {
@@ -1197,7 +1539,10 @@ mod tests {
         fn worktree(&self, name: &str) -> PathBuf {
             let tree = self.home.dir.path().join(name);
             let shown = tree.to_str().unwrap();
-            testutil::git(&self.project.root, &["git", "worktree", "add", "-q", "-b", name, shown]);
+            testutil::git(
+                &self.project.root,
+                &["git", "worktree", "add", "-q", "-b", name, shown],
+            );
             tree
         }
     }
@@ -1206,29 +1551,48 @@ mod tests {
     fn a_worktree_the_session_made_goes_when_it_ends_unless_something_would_be_lost() {
         let world = world("reclaim-tree-");
         // Whatever git is told to show: a new file is work all the same.
-        testutil::git(&world.project.root, &["git", "config", "status.showUntrackedFiles", "no"]);
+        testutil::git(
+            &world.project.root,
+            &["git", "config", "status.showUntrackedFiles", "no"],
+        );
         let clean = world.worktree("clean");
         let dirty = world.worktree("dirty");
         let lived = world.worktree("lived");
         std::fs::write(dirty.join("new.txt"), "work").unwrap();
         for name in ["clean", "dirty", "lived"] {
-            let (made, unknown) = world.command(&format!("git worktree add -b {name} ../{name} && ls"));
+            let (made, unknown) =
+                world.command(&format!("git worktree add -b {name} ../{name} && ls"));
             assert_eq!((made.len(), unknown.len()), (1, 0), "{name}: {unknown:?}");
             assert_eq!((made[0].task.as_str(), made[0].auto), ("T-1", true));
         }
-        assert!(world.command("git worktree add -b clean ../clean").0.is_empty(), "once");
+        assert!(
+            world
+                .command("git worktree add -b clean ../clean")
+                .0
+                .is_empty(),
+            "once"
+        );
         assert_eq!(world.command("git worktree add ../nowhere").0.len(), 0);
         let dir = tasks::task_dir("T-9");
         std::fs::create_dir_all(&dir).unwrap();
         let task = json!({"id": "T-9", "state": "active", "root": lived});
         util::write_json(&dir.join("task.json"), &task, util::DEFAULT_MODE).unwrap();
 
-        assert!(world.run().is_empty(), "nothing is due while the session lasts");
+        assert!(
+            world.run().is_empty(),
+            "nothing is due while the session lasts"
+        );
         leases::end_session("S2").unwrap();
-        assert!(world.run().is_empty(), "another session's end is not its end");
+        assert!(
+            world.run().is_empty(),
+            "another session's end is not its end"
+        );
         leases::end_session("S1").unwrap();
         let lines = world.run().join("\n");
-        assert!(!clean.exists() && dirty.join("new.txt").is_file() && lived.is_dir(), "{lines}");
+        assert!(
+            !clean.exists() && dirty.join("new.txt").is_file() && lived.is_dir(),
+            "{lines}"
+        );
         assert!(lines.contains("open task T-9 works there"), "{lines}");
         let kept = leases::all_leases(None, "").unwrap();
         assert!(kept.len() == 2 && kept.iter().all(|lease| !lease.kept.is_empty()));
@@ -1237,12 +1601,29 @@ mod tests {
         let again = world.run();
         assert_eq!(again.len(), 2, "{again:?}");
         for lease in &kept {
-            assert!(again.iter().any(|line| line.contains(&lease.reference) && line.contains(&lease.kept) && line.contains("not tried again before")), "{again:?}");
+            assert!(
+                again.iter().any(|line| line.contains(&lease.reference)
+                    && line.contains(&lease.kept)
+                    && line.contains("not tried again before")),
+                "{again:?}"
+            );
         }
-        assert!(!again.join("").contains("KEPT"), "that word is for a try just made: {again:?}");
+        assert!(
+            !again.join("").contains("KEPT"),
+            "that word is for a try just made: {again:?}"
+        );
         // What was kept and is not over any more is nobody's debt.
         for lease in &kept {
-            leases::add(Some(&world.project), "worktree", &lease.reference, "3d", "", "", "").unwrap();
+            leases::add(
+                Some(&world.project),
+                "worktree",
+                &lease.reference,
+                "3d",
+                "",
+                "",
+                "",
+            )
+            .unwrap();
         }
         assert!(world.run().is_empty());
     }
@@ -1253,20 +1634,36 @@ mod tests {
         let tree = world.worktree("stood");
         world.command("git worktree add -b stood ../stood");
         leases::end_session("S1").unwrap();
-        let mut someone = std::process::Command::new("sleep").arg("3600").current_dir(&tree).spawn().unwrap();
+        let mut someone = std::process::Command::new("sleep")
+            .arg("3600")
+            .current_dir(&tree)
+            .spawn()
+            .unwrap();
         let lines = world.run().join("\n");
         someone.kill().unwrap();
         someone.wait().unwrap();
-        assert!(tree.is_dir() && lines.contains(&format!("process {} works there", someone.id())), "{lines}");
+        assert!(
+            tree.is_dir() && lines.contains(&format!("process {} works there", someone.id())),
+            "{lines}"
+        );
     }
 
     #[test]
     fn a_worktree_from_before_the_command_is_not_taken() {
         let world = world("reclaim-old-tree-");
         world.worktree("old");
-        let segments = crate::shell::parse("git worktree add ../old", world.project.root.to_str().unwrap(), None);
-        let (made, unknown) =
-            note_command(&world.owner("S1"), &segments, "", util::parse_iso("2999-01-01T00:00:00Z").ok()).unwrap();
+        let segments = crate::shell::parse(
+            "git worktree add ../old",
+            world.project.root.to_str().unwrap(),
+            None,
+        );
+        let (made, unknown) = note_command(
+            &world.owner("S1"),
+            &segments,
+            "",
+            util::parse_iso("2999-01-01T00:00:00Z").ok(),
+        )
+        .unwrap();
         assert!(made.is_empty() && unknown.len() == 1, "{unknown:?}");
     }
 
@@ -1277,11 +1674,22 @@ mod tests {
         let second = util::parse_iso("2026-12-29T10:00:00Z").unwrap();
         let at = |ms: i64| second + chrono::Duration::milliseconds(ms);
         let written = world.project.root.join(".git/worktrees/early/commondir");
-        std::fs::File::options().write(true).open(written).unwrap().set_modified(at(100).into()).unwrap();
-        let segments = crate::shell::parse("git worktree add ../early", world.project.root.to_str().unwrap(), None);
-        let (made, unknown) = note_command(&world.owner("S1"), &segments, "", Some(at(500))).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(written)
+            .unwrap()
+            .set_modified(at(100).into())
+            .unwrap();
+        let segments = crate::shell::parse(
+            "git worktree add ../early",
+            world.project.root.to_str().unwrap(),
+            None,
+        );
+        let (made, unknown) =
+            note_command(&world.owner("S1"), &segments, "", Some(at(500))).unwrap();
         assert!(made.is_empty() && unknown.len() == 1, "{unknown:?}");
-        let (made, unknown) = note_command(&world.owner("S1"), &segments, "", Some(at(50))).unwrap();
+        let (made, unknown) =
+            note_command(&world.owner("S1"), &segments, "", Some(at(50))).unwrap();
         assert_eq!((made.len(), unknown.len()), (1, 0), "{unknown:?}");
     }
 
@@ -1293,7 +1701,8 @@ mod tests {
         let docker = world.home.dir.path().join("docker");
         // Both services started at the same time and in the same directory.
         // An unfiltered project listing would give the first caller both leases.
-        let script = format!(r#"#!/bin/sh
+        let script = format!(
+            r#"#!/bin/sh
 case "$*" in
     "compose ps --all --quiet api") echo {api} ;;
     "compose ps --all --quiet db") echo {db} ;;
@@ -1301,19 +1710,29 @@ case "$*" in
     inspect*) shift 3; for id do echo "$id 2026-03-03T10:00:00Z $PWD"; done ;;
     *) exit 2 ;;
 esac
-"#);
+"#
+        );
         std::fs::write(&docker, script).unwrap();
         std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
         let up = |session: &str, args: &str| {
             let line = format!("{} compose up -d {args}", docker.display());
             let segments = crate::shell::parse(&line, world.project.root.to_str().unwrap(), None);
             let began = util::parse_iso("2026-03-03T09:59:59Z").ok();
-            let (made, unknown) = note_command(&world.owner(session), &segments, "", began).unwrap();
-            (made.into_iter().map(|lease| lease.reference).collect::<Vec<_>>(), unknown.join("\n"))
+            let (made, unknown) =
+                note_command(&world.owner(session), &segments, "", began).unwrap();
+            (
+                made.into_iter()
+                    .map(|lease| lease.reference)
+                    .collect::<Vec<_>>(),
+                unknown.join("\n"),
+            )
         };
         assert_eq!(up("S1", "--build api"), (vec![api], String::new()));
         let (made, unknown) = up("S1", "--unknown value db");
-        assert!(made.is_empty() && unknown.contains("lease add container"), "{unknown}");
+        assert!(
+            made.is_empty() && unknown.contains("lease add container"),
+            "{unknown}"
+        );
         assert_eq!(up("S2", "db"), (vec![db], String::new()));
     }
 
@@ -1326,7 +1745,10 @@ esac
         let docker = world.home.dir.path().join("docker");
         let says = |containers: &[(&str, &str)]| {
             let ids: String = containers.iter().map(|(id, _)| format!("{id}\n")).collect();
-            let told: String = containers.iter().map(|(id, day)| format!("{id} {day}T10:00:00.123456789Z $PWD\n")).collect();
+            let told: String = containers
+                .iter()
+                .map(|(id, day)| format!("{id} {day}T10:00:00.123456789Z $PWD\n"))
+                .collect();
             let script = format!("#!/bin/sh\n[ $1 = inspect ] && cat <<END && exit\n{told}END\ncat <<END\n{ids}END\n");
             std::fs::write(&docker, script).unwrap();
             std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -1334,21 +1756,49 @@ esac
         let up = |began: &str| {
             let line = format!("{} compose up -d", docker.display());
             let segments = crate::shell::parse(&line, world.project.root.to_str().unwrap(), None);
-            let (made, unknown) = note_command(&world.owner("S1"), &segments, "", util::parse_iso(began).ok()).unwrap();
-            (made.into_iter().map(|lease| lease.reference).collect::<Vec<_>>(), unknown.join("\n"))
+            let (made, unknown) = note_command(
+                &world.owner("S1"),
+                &segments,
+                "",
+                util::parse_iso(began).ok(),
+            )
+            .unwrap();
+            (
+                made.into_iter()
+                    .map(|lease| lease.reference)
+                    .collect::<Vec<_>>(),
+                unknown.join("\n"),
+            )
         };
         says(&[(&old, "2026-03-01"), (&new, "2026-03-03")]);
         let (made, unknown) = up("");
-        assert!(made.is_empty() && unknown.contains("when it began is not known"), "{unknown}");
+        assert!(
+            made.is_empty() && unknown.contains("when it began is not known"),
+            "{unknown}"
+        );
         let (made, unknown) = up("2026-03-02T00:00:00Z");
         assert_eq!(made, [new.clone()]);
-        assert!(unknown.contains("whether the 1 other container(s)"), "{unknown}");
+        assert!(
+            unknown.contains("whether the 1 other container(s)"),
+            "{unknown}"
+        );
         // At the next command what is registered stays so, and is not asked about.
-        says(&[(&old, "2026-03-01"), (&new, "2026-03-03"), (&newer, "2026-03-05")]);
+        says(&[
+            (&old, "2026-03-01"),
+            (&new, "2026-03-03"),
+            (&newer, "2026-03-05"),
+        ]);
         let (made, unknown) = up("2026-03-04T00:00:00Z");
         assert_eq!(made, [newer.clone()]);
-        assert!(unknown.contains("whether the 1 other container(s)"), "{unknown}");
-        let held: HashSet<String> = leases::all_leases(None, "").unwrap().into_iter().map(|lease| lease.reference).collect();
+        assert!(
+            unknown.contains("whether the 1 other container(s)"),
+            "{unknown}"
+        );
+        let held: HashSet<String> = leases::all_leases(None, "")
+            .unwrap()
+            .into_iter()
+            .map(|lease| lease.reference)
+            .collect();
         assert_eq!(held, HashSet::from([new, newer]));
         // One somebody holds by hand stays theirs, whatever its age.
         leases::add(Some(&world.project), "container", &old, "3d", "", "", "").unwrap();
@@ -1365,12 +1815,34 @@ esac
         let over = |lease: &Lease| super::over(lease, &seen);
         let id = "c".repeat(64);
         let found = |agent: &str| {
-            leases::add_found(&world.project, "container", &id, "", "", "S1", agent, None, None).unwrap()
+            leases::add_found(
+                &world.project,
+                "container",
+                &id,
+                "",
+                "",
+                "S1",
+                agent,
+                None,
+                None,
+            )
+            .unwrap()
         };
         assert!(over(&found(&alive)).is_none());
-        assert!(over(&found("999999999 tick 1")).unwrap().contains("is gone"), "a crashed session");
-        assert!(over(&found(&format!("{me} tick 1"))).is_some(), "its number belongs to another process now");
-        assert!(over(&found(&format!("{me} "))).is_none(), "`ps` did not answer when it was registered");
+        assert!(
+            over(&found("999999999 tick 1"))
+                .unwrap()
+                .contains("is gone"),
+            "a crashed session"
+        );
+        assert!(
+            over(&found(&format!("{me} tick 1"))).is_some(),
+            "its number belongs to another process now"
+        );
+        assert!(
+            over(&found(&format!("{me} "))).is_none(),
+            "`ps` did not answer when it was registered"
+        );
         let live = found(&alive);
         let blind = found("");
         assert!(over(&blind).is_none());
@@ -1379,18 +1851,38 @@ esac
         };
         let by_hand = add("container", "db", "");
         assert!(over(&by_hand).is_none());
-        let (path, command) = (add("path", "build", ""), add("container", "web", "docker stop web"));
+        let (path, command) = (
+            add("path", "build", ""),
+            add("container", "web", "docker stop web"),
+        );
         std::env::set_var("HARNESS_NOW", "2026-01-02T00:00:00Z");
-        assert!(over(&live).is_none(), "a quiet session is not over while its agent lives");
+        assert!(
+            over(&live).is_none(),
+            "a quiet session is not over while its agent lives"
+        );
         assert!(over(&blind).is_some() && over(&by_hand).is_some());
-        assert!(over(&path).is_none() && over(&command).is_none(), "left to `harness gc`");
+        assert!(
+            over(&path).is_none() && over(&command).is_none(),
+            "left to `harness gc`"
+        );
     }
 
     #[test]
     fn holding_something_by_hand_replaces_what_a_hook_assumed() {
         let world = world("reclaim-by-hand-");
         let id = "d".repeat(64);
-        leases::add_found(&world.project, "container", &id, "", "", "S1", "", None, None).unwrap();
+        leases::add_found(
+            &world.project,
+            "container",
+            &id,
+            "",
+            "",
+            "S1",
+            "",
+            None,
+            None,
+        )
+        .unwrap();
         leases::add(Some(&world.project), "container", &id, "3d", "", "", "").unwrap();
         leases::end_session("S1").unwrap();
         let held = leases::all_leases(None, "").unwrap();
@@ -1407,11 +1899,19 @@ esac
         let start = |session: &str, before: &str| -> u32 {
             let line = format!("{before} sleep 3600 >/dev/null 2>&1 & echo $!");
             let env = vec![("HARNESS_SESSION".to_string(), session.to_string())];
-            let (_, out, _) =
-                util::capture(&util::strings(&["sh", "-c", &line]), &std::env::temp_dir(), util::GIT_TIMEOUT, &env);
+            let (_, out, _) = util::capture(
+                &util::strings(&["sh", "-c", &line]),
+                &std::env::temp_dir(),
+                util::GIT_TIMEOUT,
+                &env,
+            );
             out.trim().parse().unwrap()
         };
-        let (mine, other, daemon) = (start("S1", "nohup"), start("S2", "nohup"), start("S1", "setsid"));
+        let (mine, other, daemon) = (
+            start("S1", "nohup"),
+            start("S2", "nohup"),
+            start("S1", "setsid"),
+        );
         // Each is a shell until it has become the program it was started for.
         let until = std::time::Instant::now() + util::HANGS;
         for pid in [mine, other, daemon] {
@@ -1422,13 +1922,23 @@ esac
         }
         let made = note_processes(&world.owner("S1"), false).unwrap();
         let pids: Vec<&str> = made.iter().map(|lease| lease.reference.as_str()).collect();
-        assert_eq!(pids, [mine.to_string()], "not the other session's, not the daemon");
-        assert!(note_processes(&world.owner("S1"), true).unwrap().is_empty(), "once");
+        assert_eq!(
+            pids,
+            [mine.to_string()],
+            "not the other session's, not the daemon"
+        );
+        assert!(
+            note_processes(&world.owner("S1"), true).unwrap().is_empty(),
+            "once"
+        );
         assert!(unknown().unwrap().iter().any(|one| one.0 == daemon));
 
         leases::end_session("S1").unwrap();
         let lines = world.run();
-        assert!(lines.len() == 1 && lines[0].starts_with("released process"), "{lines:?}");
+        assert!(
+            lines.len() == 1 && lines[0].starts_with("released process"),
+            "{lines:?}"
+        );
         assert!(leases::process_start(mine).is_empty());
         for left in [other, daemon] {
             assert!(!leases::process_start(left).is_empty());
@@ -1447,26 +1957,37 @@ esac
             leases::add(Some(&world.project), "path", task, "", task, "", "").unwrap();
         }
         let settings = config::Resources::default();
-        let at = |disk: f64| note_readings(&BTreeMap::from([("disk", disk), ("cpu", 0.1)]), &settings).unwrap();
+        let at = |disk: f64| {
+            note_readings(&BTreeMap::from([("disk", disk), ("cpu", 0.1)]), &settings).unwrap()
+        };
         assert!(!at(89.0));
         assert!(at(93.0));
         assert!(take_notice().is_none(), "not measured yet");
         measure().unwrap();
         let notice = take_notice().unwrap();
-        assert!(notice.contains("93% full") && notice.contains("task T-big"), "{notice}");
+        assert!(
+            notice.contains("93% full") && notice.contains("task T-big"),
+            "{notice}"
+        );
         assert!(take_notice().is_none());
         assert!(!at(95.0) && !at(88.0) && !at(91.0), "hovering is not news");
         measure().unwrap();
         assert!(take_notice().is_none());
         assert!(!at(50.0) && at(92.0), "it is after it went away");
-        let off = config::Resources { disk_percent: 0.0, ..settings };
+        let off = config::Resources {
+            disk_percent: 0.0,
+            ..settings
+        };
         assert!(!note_readings(&BTreeMap::from([("disk", 99.0)]), &off).unwrap());
 
         let busy = BTreeMap::from([("cpu", 3.0)]);
         assert!(note_readings(&busy, &config::Resources::default()).unwrap());
         measure().unwrap();
         assert!(take_notice().unwrap().contains("No registered process"));
-        let used = |cores: f64| Tally { cores, ..Tally::default() };
+        let used = |cores: f64| Tally {
+            cores,
+            ..Tally::default()
+        };
         let by_task = BTreeMap::from([("T-1".into(), used(0.5)), ("T-2".into(), used(2.0))]);
         assert_eq!(most(&by_task, |used| used.cores).unwrap().0, "task T-2");
     }
@@ -1478,9 +1999,18 @@ esac
         let settings = config::Resources::default();
         assert!(note_readings(&short, &settings).unwrap());
         measure().unwrap();
-        assert_eq!(take_notice().unwrap(), "Memory 93% in use (threshold 90%). No registered process is running.");
-        assert!(!note_readings(&BTreeMap::from([("memory", 80.0)]), &settings).unwrap(), "over");
-        let off = config::Resources { memory_percent: 0.0, ..settings.clone() };
+        assert_eq!(
+            take_notice().unwrap(),
+            "Memory 93% in use (threshold 90%). No registered process is running."
+        );
+        assert!(
+            !note_readings(&BTreeMap::from([("memory", 80.0)]), &settings).unwrap(),
+            "over"
+        );
+        let off = config::Resources {
+            memory_percent: 0.0,
+            ..settings.clone()
+        };
         assert!(!note_readings(&short, &off).unwrap(), "0 never says so");
 
         // A shell that holds 20 MB in a variable, with a child that holds nothing, and a small one. Each waits for the
@@ -1489,7 +2019,12 @@ esac
         // measurement below is taken of a process that has finished filling itself.
         let script = |text: &str| {
             let (mut sh, pipe) = (std::process::Command::new("sh"), std::process::Stdio::piped);
-            let mut child = sh.args(["-c", text]).stdin(pipe()).stdout(pipe()).spawn().unwrap();
+            let mut child = sh
+                .args(["-c", text])
+                .stdin(pipe())
+                .stdout(pipe())
+                .spawn()
+                .unwrap();
             let mut said = String::new();
             let mut byte = [0];
             loop {
@@ -1503,13 +2038,26 @@ esac
         // Random, because one repeated character was measured at a fraction of its size on a busy Mac. The
         // shell says how much it ended up holding, so a reading far below that is the meter's to answer for
         // and not the shell's.
-        let (mut big, held_bytes) =
-            script("held=$(head -c 16000000 /dev/urandom | base64); echo ${#held}; cat; echo \"$held\"");
+        let (mut big, held_bytes) = script(
+            "held=$(head -c 16000000 /dev/urandom | base64); echo ${#held}; cat; echo \"$held\"",
+        );
         let (mut small, _) = script("echo; exec cat");
         let held_bytes: u64 = held_bytes.trim().parse().unwrap_or(0);
-        assert!(held_bytes > 19_000_000, "the shell holds {held_bytes} bytes, so there is nothing to measure");
+        assert!(
+            held_bytes > 19_000_000,
+            "the shell holds {held_bytes} bytes, so there is nothing to measure"
+        );
         for (task, child) in [("T-small", &small), ("T-big", &big), ("T-big", &big)] {
-            leases::add(Some(&world.project), "process", &child.id().to_string(), "", task, "", "").unwrap();
+            leases::add(
+                Some(&world.project),
+                "process",
+                &child.id().to_string(),
+                "",
+                task,
+                "",
+                "",
+            )
+            .unwrap();
         }
         let held = used_by_task().unwrap();
         assert!(note_readings(&short, &settings).unwrap());
@@ -1519,25 +2067,43 @@ esac
             leases::stop_family(child.id(), &leases::process_start(child.id()));
             child.wait().unwrap();
         }
-        assert!(notice.contains("93% in use (threshold 90%). Of what is registered, task T-big holds the most: "), "{notice}");
+        assert!(
+            notice.contains(
+                "93% in use (threshold 90%). Of what is registered, task T-big holds the most: "
+            ),
+            "{notice}"
+        );
         let (big, small) = (held["T-big"], held["T-small"]);
         assert!(
             big.memory > 19_000_000 && big.memory < 200_000_000 && !big.unmeasured,
             "{big:?} of a shell that says it holds {held_bytes} bytes"
         );
-        assert!(small.memory > 0 && small.memory < 10_000_000 && !small.unmeasured, "{small:?}");
+        assert!(
+            small.memory > 0 && small.memory < 10_000_000 && !small.unmeasured,
+            "{small:?}"
+        );
     }
 
     #[test]
     fn a_notice_says_when_the_use_of_a_process_could_not_be_measured() {
         let entry = json!({"value": 92.0, "limit": 90.0});
         let by_task = |memory, cores, unmeasured| {
-            BTreeMap::from([("".to_string(), Tally { disk: 0, memory, cores, unmeasured })])
+            BTreeMap::from([(
+                "".to_string(),
+                Tally {
+                    disk: 0,
+                    memory,
+                    cores,
+                    unmeasured,
+                },
+            )])
         };
         let held = by_task(3 << 30, 0.02, true);
-        assert!(memory_line(&entry, &held).contains("work without a task holds the most: at least 3.0 GB."));
+        assert!(memory_line(&entry, &held)
+            .contains("work without a task holds the most: at least 3.0 GB."));
         assert!(cpu_line(&entry, &held).ends_with(UNMEASURED));
         assert!(memory_line(&entry, &by_task(0, 0.0, true)).ends_with(UNMEASURED));
-        assert!(cpu_line(&entry, &by_task(1, 0.02, false)).ends_with("No registered process is using it."));
+        assert!(cpu_line(&entry, &by_task(1, 0.02, false))
+            .ends_with("No registered process is using it."));
     }
 }

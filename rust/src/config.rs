@@ -54,9 +54,28 @@ const ENGINEER_TABLES: &[&str] = &[
     "profiles",
 ];
 const PROJECT_TABLES: &[&str] = &[
-    "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks",
-    "org", "packs", "owners", "priority", "delivery", "risk", "lanes", "secrets", "audit",
-    "time", "evidence", "git_delivery",
+    "project",
+    "gates",
+    "dod",
+    "tools",
+    "auth",
+    "state",
+    "sync",
+    "core",
+    "domains",
+    "stacks",
+    "org",
+    "packs",
+    "owners",
+    "priority",
+    "delivery",
+    "risk",
+    "lanes",
+    "secrets",
+    "audit",
+    "time",
+    "evidence",
+    "git_delivery",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -241,7 +260,10 @@ pub struct MirrorConfig {
 
 impl Default for MirrorConfig {
     fn default() -> Self {
-        Self { target: String::new(), on_write: true }
+        Self {
+            target: String::new(),
+            on_write: true,
+        }
     }
 }
 
@@ -299,7 +321,10 @@ pub struct Lanes {
 
 impl Default for Lanes {
     fn default() -> Self {
-        Self { most: 0, orca: true }
+        Self {
+            most: 0,
+            orca: true,
+        }
     }
 }
 
@@ -319,7 +344,12 @@ pub struct Resources {
 
 impl Default for Resources {
     fn default() -> Self {
-        Self { auto_reclaim: true, disk_percent: 90.0, load_per_core: 2.0, memory_percent: 90.0 }
+        Self {
+            auto_reclaim: true,
+            disk_percent: 90.0,
+            load_per_core: 2.0,
+            memory_percent: 90.0,
+        }
     }
 }
 
@@ -334,7 +364,10 @@ pub struct UpdateConfig {
 
 impl Default for UpdateConfig {
     fn default() -> Self {
-        Self { auto: true, after: String::new() }
+        Self {
+            auto: true,
+            after: String::new(),
+        }
     }
 }
 
@@ -830,12 +863,18 @@ impl Gates {
         for part in &self.part {
             let id = part.id.trim();
             if id.is_empty() || !seen.insert(id) {
-                return Err(format!("[[gates.part]] `{id}`: every part needs an id of its own"));
+                return Err(format!(
+                    "[[gates.part]] `{id}`: every part needs an id of its own"
+                ));
             }
             if part.run.trim().is_empty() {
                 return Err(format!("[[gates.part]] `{id}`: `run` is empty"));
             }
-            if !part.reads.iter().any(|glob| !glob.trim().is_empty() && !glob.starts_with('!')) {
+            if !part
+                .reads
+                .iter()
+                .any(|glob| !glob.trim().is_empty() && !glob.starts_with('!'))
+            {
                 return Err(format!("[[gates.part]] `{id}`: `reads` names no file"));
             }
         }
@@ -1179,18 +1218,34 @@ impl RiskLevel {
     /// As it is compared and used: trimmed, no blanks; nothing at all when half of it is missing.
     pub fn neat(&self) -> Self {
         let neat = |values: &[String]| -> Vec<String> {
-            values.iter().map(|value| value.trim().to_string()).filter(|value| !value.is_empty()).collect()
+            values
+                .iter()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .collect()
         };
-        let level = Self { path: neat(&self.path), run: neat(&self.run), level: self.level.trim().to_string() };
-        if level.path.is_empty() || level.run.is_empty() && level.level.is_empty() { Self::default() } else { level }
+        let level = Self {
+            path: neat(&self.path),
+            run: neat(&self.run),
+            level: self.level.trim().to_string(),
+        };
+        if level.path.is_empty() || level.run.is_empty() && level.level.is_empty() {
+            Self::default()
+        } else {
+            level
+        }
     }
 }
 
 /// Whether one of `globs` matches `path` and none with a `!` in front does.
 fn covers(globs: &[String], path: &str) -> bool {
     let matches = |pattern: &str| util::glob_match(path, pattern);
-    globs.iter().any(|glob| !glob.starts_with('!') && matches(glob))
-        && !globs.iter().any(|glob| glob.strip_prefix('!').is_some_and(matches))
+    globs
+        .iter()
+        .any(|glob| !glob.starts_with('!') && matches(glob))
+        && !globs
+            .iter()
+            .any(|glob| glob.strip_prefix('!').is_some_and(matches))
 }
 
 /// The project's precedence classes for task severity (`[priority] ladder`).
@@ -1227,7 +1282,10 @@ fn neat_ladder(path: &Path, ladder: &[String]) -> Result<Vec<String>> {
             );
         }
         if out.contains(&class) {
-            bail!("{}: [priority] ladder lists `{class}` twice", path.display());
+            bail!(
+                "{}: [priority] ladder lists `{class}` twice",
+                path.display()
+            );
         }
         out.push(class);
     }
@@ -1285,14 +1343,20 @@ pub struct PlanningConfig {
     pub enabled: bool,
 }
 
-fn is_enabled(value: &bool) -> bool { *value }
+fn is_enabled(value: &bool) -> bool {
+    *value
+}
 
 impl Default for PlanningConfig {
-    fn default() -> Self { Self { enabled: true } }
+    fn default() -> Self {
+        Self { enabled: true }
+    }
 }
 
 impl PlanningConfig {
-    fn unset(&self) -> bool { self.enabled }
+    fn unset(&self) -> bool {
+        self.enabled
+    }
 }
 
 /// `<repo>/.harness/project.toml`, with every default filled in.
@@ -1405,12 +1469,23 @@ impl TimeLimits {
 
 fn check_time(path: &Path, table: &BTreeMap<String, TimeLimits>) -> Result<()> {
     for (name, said) in table {
-        let Some(mode) = crate::clock::MODES.into_iter().find(|mode| mode.as_str() == name) else {
+        let Some(mode) = crate::clock::MODES
+            .into_iter()
+            .find(|mode| mode.as_str() == name)
+        else {
             let known = crate::clock::MODES.map(|mode| mode.as_str()).join(", ");
-            bail!("{}: [time.{name}]: a time mode is one of {known}", path.display());
+            bail!(
+                "{}: [time.{name}]: a time mode is one of {known}",
+                path.display()
+            );
         };
-        said.over(crate::clock::limits(mode))
-            .map_err(|error| HarnessError::new(format!("{}: [time.{name}]: {}", path.display(), error.message)))?;
+        said.over(crate::clock::limits(mode)).map_err(|error| {
+            HarnessError::new(format!(
+                "{}: [time.{name}]: {}",
+                path.display(),
+                error.message
+            ))
+        })?;
     }
     Ok(())
 }
@@ -1454,7 +1529,10 @@ pub struct SecretsConfig {
 
 impl Default for SecretsConfig {
     fn default() -> Self {
-        Self { lasts: "task".to_string(), commands: "one".to_string() }
+        Self {
+            lasts: "task".to_string(),
+            commands: "one".to_string(),
+        }
     }
 }
 
@@ -1609,7 +1687,14 @@ fn migrate_retention(path: &Path) -> bool {
     let Some(days) = written.filter(|days| *days < EVIDENCE_FLOOR_DAYS) else {
         return false;
     };
-    if set_value(path, "retention", "evidence_days", &Value::from(EVIDENCE_FLOOR_DAYS)).is_err() {
+    if set_value(
+        path,
+        "retention",
+        "evidence_days",
+        &Value::from(EVIDENCE_FLOOR_DAYS),
+    )
+    .is_err()
+    {
         return false;
     }
     crate::journal::log(
@@ -1631,7 +1716,9 @@ fn migrate_retention(path: &Path) -> bool {
 /// The identity an engineer's file states, whoever this process is. Lenient: the roster lists an
 /// engineer whose file has a problem elsewhere in it too.
 pub fn identity_in(home: &Path) -> Result<Identity> {
-    Ok(read_engineer(&paths::engineer_config_in(home), true)?.config.engineer)
+    Ok(read_engineer(&paths::engineer_config_in(home), true)?
+        .config
+        .engineer)
 }
 
 /// The file as it is now, not as it was.
@@ -1823,7 +1910,12 @@ pub fn load_project(project: &Project) -> Result<ProjectConfig> {
     crate::remote::validate(&config.delivery)?;
     if let Some(policy) = &config.git_delivery {
         policy.validate()?;
-        if config.dod.disable.iter().any(|id| matches!(id.trim(), "committed" | "pushed")) {
+        if config
+            .dod
+            .disable
+            .iter()
+            .any(|id| matches!(id.trim(), "committed" | "pushed"))
+        {
             bail!("[git_delivery] cannot be combined with a disabled committed or pushed check");
         }
     }
@@ -2006,7 +2098,13 @@ pub const EXAMPLE_CHECK: &str = "# [[dod.item]]\n# id = \"api-tests\"\n# text = 
 /// A new project's file.
 ///
 /// `checks` are the drafted items, as comments; empty is the example everybody gets.
-pub fn project_toml(project_id: &str, name: &str, verify: &str, verify_reason: &str, checks: &str) -> String {
+pub fn project_toml(
+    project_id: &str,
+    name: &str,
+    verify: &str,
+    verify_reason: &str,
+    checks: &str,
+) -> String {
     let quoted =
         |text: &str| toml_text(&Value::String(text.to_string())).expect("a string is always TOML");
     [
@@ -2033,7 +2131,11 @@ pub fn project_toml(project_id: &str, name: &str, verify: &str, verify_reason: &
         String::new(),
         "# Extra Definition-of-Done items for every task in this repository.".to_string(),
         "# `when` limits an item to changes that touch matching paths.".to_string(),
-        if checks.is_empty() { EXAMPLE_CHECK.to_string() } else { checks.to_string() },
+        if checks.is_empty() {
+            EXAMPLE_CHECK.to_string()
+        } else {
+            checks.to_string()
+        },
         String::new(),
         "# The project's operations, one discoverable entry each: `harness tools`,".to_string(),
         "# `harness x <name>`. Name the scenario when an operation cannot be undone.".to_string(),
@@ -2091,9 +2193,12 @@ mod tests {
                     }
                 }
                 Value::Bool(false) => assert!(
-                    matches!(path, "engineer.archive.lark.dry_run"
-                        | "engineer.report.advisory_reply_style"
-                        | "project.gates.require_block_recommendation"),
+                    matches!(
+                        path,
+                        "engineer.archive.lark.dry_run"
+                            | "engineer.report.advisory_reply_style"
+                            | "project.gates.require_block_recommendation"
+                    ),
                     "{path} defaults off. Enable the feature or explain its prerequisite here."
                 ),
                 _ => {}
@@ -2354,7 +2459,10 @@ mod tests {
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.contains("evidence_days = 100"), "{text}");
         assert!(!text.contains("evidence_days = 90"), "{text}");
-        assert!(text.contains("# keep this comment") && text.contains("# raise it if you need more"), "{text}");
+        assert!(
+            text.contains("# keep this comment") && text.contains("# raise it if you need more"),
+            "{text}"
+        );
         let logged = crate::journal::tail(10, &["retention.raised"], "");
         assert_eq!(logged.len(), 1, "{logged:?}");
         assert_eq!(logged[0]["from"], 90);
@@ -2371,14 +2479,19 @@ mod tests {
     fn a_lenient_read_does_not_rewrite_a_low_retention() {
         let _home = crate::testutil::Home::new("config-raise-lenient-");
         let path = paths::engineer_config();
-        write(&path, "[engineer]\nid = \"ada\"\n\n[retention]\nevidence_days = 90\n");
+        write(
+            &path,
+            "[engineer]\nid = \"ada\"\n\n[retention]\nevidence_days = 90\n",
+        );
         forget();
         let previous = lenient(true);
         let config = load_engineer().unwrap();
         lenient(previous);
         assert_eq!(config.retention.evidence_days, EVIDENCE_FLOOR_DAYS);
         assert_eq!(config.retention.raised_from, Some(90));
-        assert!(fs::read_to_string(&path).unwrap().contains("evidence_days = 90"));
+        assert!(fs::read_to_string(&path)
+            .unwrap()
+            .contains("evidence_days = 90"));
         assert!(crate::journal::tail(10, &["retention.raised"], "").is_empty());
     }
 
@@ -2393,13 +2506,27 @@ mod tests {
         let config = load_project(&Project::new(&repo)).unwrap();
         assert_eq!(
             config.evidence.artifacts,
-            vec!["dist/**".to_string(), "!dist/tmp/**".to_string(), "reports/report.html".to_string()]
+            vec![
+                "dist/**".to_string(),
+                "!dist/tmp/**".to_string(),
+                "reports/report.html".to_string()
+            ]
         );
         // A project file written before [evidence] existed loads with none declared.
-        write(&repo.join(".harness/project.toml"), "[project]\nid = \"old\"\n");
-        assert!(load_project(&Project::new(&repo)).unwrap().evidence.artifacts.is_empty());
+        write(
+            &repo.join(".harness/project.toml"),
+            "[project]\nid = \"old\"\n",
+        );
+        assert!(load_project(&Project::new(&repo))
+            .unwrap()
+            .evidence
+            .artifacts
+            .is_empty());
         // Written as a plain value, the settings-table check catches it.
-        write(&repo.join(".harness/project.toml"), "evidence = \"dist/**\"\n");
+        write(
+            &repo.join(".harness/project.toml"),
+            "evidence = \"dist/**\"\n",
+        );
         assert!(load_project(&Project::new(&repo)).is_err());
     }
 }

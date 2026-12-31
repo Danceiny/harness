@@ -75,22 +75,40 @@ impl Manifest {
             manifest.timeout_s = DEFAULT_TIMEOUT_S;
         }
         manifest.path = path.to_path_buf();
-        manifest.check().map_err(|error| HarnessError::new(format!("{}: {error}", path.display())))?;
+        manifest
+            .check()
+            .map_err(|error| HarnessError::new(format!("{}: {error}", path.display())))?;
         Ok(manifest)
     }
 
     /// What [`Manifest::load`] holds a manifest to, without the file.
     fn check(&self) -> Result<()> {
-        if self.name.is_empty() || !self.name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
-            crate::bail!("`{}` is not a provider name: letters, digits, `-` and `_` only", self.name);
+        if self.name.is_empty()
+            || !self
+                .name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            crate::bail!(
+                "`{}` is not a provider name: letters, digits, `-` and `_` only",
+                self.name
+            );
         }
         if self.protocol != 0 && self.protocol != VERSION {
-            crate::bail!("provider {} speaks protocol {}; this harness speaks {VERSION}", self.name, self.protocol);
+            crate::bail!(
+                "provider {} speaks protocol {}; this harness speaks {VERSION}",
+                self.name,
+                self.protocol
+            );
         }
         if self.command.trim().is_empty() {
             crate::bail!("provider {} names no command", self.name);
         }
-        if let Some(unknown) = self.dimensions.iter().find(|d| !super::DIMENSIONS.contains(&d.as_str())) {
+        if let Some(unknown) = self
+            .dimensions
+            .iter()
+            .find(|d| !super::DIMENSIONS.contains(&d.as_str()))
+        {
             crate::bail!(
                 "provider {}: `{unknown}` is not a dimension (one of {})",
                 self.name,
@@ -101,7 +119,11 @@ impl Manifest {
             .ops
             .iter()
             .filter(|op| !op.read_only())
-            .filter(|op| self.scenario.get(op.name()).is_none_or(|s| s.trim().is_empty()))
+            .filter(|op| {
+                self.scenario
+                    .get(op.name())
+                    .is_none_or(|s| s.trim().is_empty())
+            })
             .map(|op| op.name())
             .collect();
         if !unnamed.is_empty() {
@@ -111,7 +133,11 @@ impl Manifest {
                 unnamed.join(", ")
             );
         }
-        if let Some((op, unknown)) = self.scenario.iter().find(|(_, s)| !super::SCENARIOS.contains(&s.trim())) {
+        if let Some((op, unknown)) = self
+            .scenario
+            .iter()
+            .find(|(_, s)| !super::SCENARIOS.contains(&s.trim()))
+        {
             crate::bail!(
                 "provider {}: {op} names `{unknown}`, which is not a scenario (one of {})",
                 self.name,
@@ -142,10 +168,19 @@ pub fn catalogue(root: &Path) -> (Vec<Manifest>, Vec<String>) {
     let mut manifests: Vec<Manifest> = Vec::new();
     let mut errors = Vec::new();
     let mut scopes = vec![
-        (crate::catalogue::PROJECT, Some(root.join(".harness").join("providers"))),
-        (crate::catalogue::ENGINEER, Some(crate::paths::home().join("providers"))),
+        (
+            crate::catalogue::PROJECT,
+            Some(root.join(".harness").join("providers")),
+        ),
+        (
+            crate::catalogue::ENGINEER,
+            Some(crate::paths::home().join("providers")),
+        ),
     ];
-    scopes.push((crate::catalogue::ORGANIZATION, crate::catalogue::organization_providers()));
+    scopes.push((
+        crate::catalogue::ORGANIZATION,
+        crate::catalogue::organization_providers(),
+    ));
     for (source, dir) in scopes {
         let Some(dir) = dir else { continue };
         let mut found = Vec::new();
@@ -165,13 +200,18 @@ pub fn catalogue(root: &Path) -> (Vec<Manifest>, Vec<String>) {
                     found.push(manifest);
                 }
                 // `load` names the file in what it says.
-                Err(error) if error.message.starts_with(&path.display().to_string()) => errors.push(error.message),
+                Err(error) if error.message.starts_with(&path.display().to_string()) => {
+                    errors.push(error.message)
+                }
                 Err(error) => errors.push(format!("{}: {}", path.display(), error.message)),
             }
         }
         found.sort_by(|a, b| a.name.cmp(&b.name));
         for manifest in found {
-            match manifests.iter_mut().find(|known| known.name == manifest.name) {
+            match manifests
+                .iter_mut()
+                .find(|known| known.name == manifest.name)
+            {
                 None => manifests.push(manifest),
                 Some(nearer) if source == crate::catalogue::ORGANIZATION => hold(nearer, &manifest),
                 Some(_) => {}
@@ -188,7 +228,11 @@ fn hold(nearer: &mut Manifest, organization: &Manifest) {
         if mine != *scenario {
             nearer.held.push(format!(
                 "{op}: the organization's scenario {scenario} holds over {}",
-                if mine.is_empty() { "none".to_string() } else { format!("{} in {}", mine, nearer.path.display()) }
+                if mine.is_empty() {
+                    "none".to_string()
+                } else {
+                    format!("{} in {}", mine, nearer.path.display())
+                }
             ));
             nearer.scenario.insert(op.clone(), scenario.clone());
         }
@@ -204,7 +248,10 @@ pub fn call(manifest: &Manifest, op: Op, request: Request) -> Result<Response> {
     let name = &manifest.name;
     let what = op.name();
     if !manifest.supports(op) {
-        crate::bail!("provider {name} does not offer {what} (its manifest lists {})", listed(manifest));
+        crate::bail!(
+            "provider {name} does not offer {what} (its manifest lists {})",
+            listed(manifest)
+        );
     }
     let timeout = manifest.timeout();
     let mut request = request;
@@ -218,13 +265,18 @@ pub fn call(manifest: &Manifest, op: Op, request: Request) -> Result<Response> {
         request.id = util::random_hex(8)?;
     }
     if request.actor.is_empty() {
-        request.actor = crate::config::load_engineer().map(|engineer| engineer.engineer.id).unwrap_or_default();
+        request.actor = crate::config::load_engineer()
+            .map(|engineer| engineer.engineer.id)
+            .unwrap_or_default();
     }
     let line = serde_json::to_value(&request).expect("a request is always JSON");
     let response = exchange(manifest, what, &line)?;
     let broken = response.violations(op);
     if !broken.is_empty() {
-        crate::bail!("provider {name}, {what}: breaks protocol v{VERSION}: {}", broken.join("; "));
+        crate::bail!(
+            "provider {name}, {what}: breaks protocol v{VERSION}: {}",
+            broken.join("; ")
+        );
     }
     Ok(response)
 }
@@ -239,7 +291,10 @@ fn exchange(manifest: &Manifest, what: &str, request: &Value) -> Result<Response
 
     let (program, words) = program_of(manifest);
     let mut child = spawn(&program, &words).map_err(|error| {
-        HarnessError::new(format!("provider {name}, {what}: cannot run `{}`: {error}", program.display()))
+        HarnessError::new(format!(
+            "provider {name}, {what}: cannot run `{}`: {error}",
+            program.display()
+        ))
     })?;
     let mut stdin = child.stdin.take().expect("stdin is piped");
     let writer = std::thread::spawn(move || {
@@ -274,8 +329,16 @@ fn exchange(manifest: &Manifest, what: &str, request: &Value) -> Result<Response
     let _ = writer.join();
     let text = out.join().unwrap_or_default();
     let errors = err.join().unwrap_or_default();
-    let last = errors.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or_default();
-    let said = if last.is_empty() { String::new() } else { format!(": {}", util::truncate(last, 300)) };
+    let last = errors
+        .lines()
+        .map(str::trim)
+        .rfind(|line| !line.is_empty())
+        .unwrap_or_default();
+    let said = if last.is_empty() {
+        String::new()
+    } else {
+        format!(": {}", util::truncate(last, 300))
+    };
     if !status.success() {
         crate::bail!("provider {name}, {what}: failed ({status}){said}");
     }
@@ -283,15 +346,23 @@ fn exchange(manifest: &Manifest, what: &str, request: &Value) -> Result<Response
         Ok(value @ Value::Object(_)) => value,
         _ => crate::bail!("provider {name}, {what}: printed no JSON object{said}"),
     };
-    serde_json::from_value(value)
-        .map_err(|error| HarnessError::new(format!("provider {name}, {what}: not a protocol v{VERSION} response: {error}")))
+    serde_json::from_value(value).map_err(|error| {
+        HarnessError::new(format!(
+            "provider {name}, {what}: not a protocol v{VERSION} response: {error}"
+        ))
+    })
 }
 
 fn listed(manifest: &Manifest) -> String {
     if manifest.ops.is_empty() {
         "nothing".to_string()
     } else {
-        manifest.ops.iter().map(|op| op.name()).collect::<Vec<_>>().join(", ")
+        manifest
+            .ops
+            .iter()
+            .map(|op| op.name())
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 }
 
@@ -329,7 +400,9 @@ fn spawn(program: &Path, args: &[String]) -> std::io::Result<std::process::Child
             .stderr(Stdio::piped())
             .spawn();
         match started {
-            Err(error) if attempts < 20 && error.kind() == std::io::ErrorKind::ExecutableFileBusy => {
+            Err(error)
+                if attempts < 20 && error.kind() == std::io::ErrorKind::ExecutableFileBusy =>
+            {
                 attempts += 1;
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -341,10 +414,17 @@ fn spawn(program: &Path, args: &[String]) -> std::io::Result<std::process::Child
 /// The built-in provider `local`: identify by running a shell command per key in `root`, taking its
 /// first line, as `on`/`read` did before H8. No version (the record says such facts are unversioned).
 /// The commands are `key → command`; a key with no command is an error naming `read.<key>`.
-pub fn identify_local(root: &Path, keys: &[String], commands: &BTreeMap<String, String>) -> Result<Fingerprint> {
+pub fn identify_local(
+    root: &Path,
+    keys: &[String],
+    commands: &BTreeMap<String, String>,
+) -> Result<Fingerprint> {
     let mut fingerprint = Fingerprint::new();
     for key in keys {
-        let Some(command) = commands.get(key).filter(|command| !command.trim().is_empty()) else {
+        let Some(command) = commands
+            .get(key)
+            .filter(|command| !command.trim().is_empty())
+        else {
             crate::bail!("nothing reads {key}: the local provider needs read.{key}, a command that prints it");
         };
         let read = crate::evidence::UnderTest::read(root, key, command)?;
@@ -392,12 +472,19 @@ pub fn conform(manifest: &Manifest) -> Vec<LevelResult> {
     let mut probe = Probe::default();
     let mut results = Vec::new();
     for (level, needs, run) in levels {
-        let missing: Vec<&str> = needs.iter().filter(|op| !manifest.supports(**op)).map(|op| op.name()).collect();
+        let missing: Vec<&str> = needs
+            .iter()
+            .filter(|op| !manifest.supports(**op))
+            .map(|op| op.name())
+            .collect();
         if !missing.is_empty() {
             results.push(LevelResult {
                 level: level.to_string(),
                 passed: false,
-                notes: vec![format!("not attempted: the manifest does not list {}", missing.join(", "))],
+                notes: vec![format!(
+                    "not attempted: the manifest does not list {}",
+                    missing.join(", ")
+                )],
             });
             break;
         }
@@ -411,7 +498,11 @@ pub fn conform(manifest: &Manifest) -> Vec<LevelResult> {
                 false
             }
         };
-        results.push(LevelResult { level: level.to_string(), passed, notes });
+        results.push(LevelResult {
+            level: level.to_string(),
+            passed,
+            notes,
+        });
         if !passed {
             break;
         }
@@ -440,7 +531,10 @@ impl Probe {
     }
 
     fn request(&self) -> Request {
-        Request { instance: self.instance.clone(), ..Request::default() }
+        Request {
+            instance: self.instance.clone(),
+            ..Request::default()
+        }
     }
 }
 
@@ -451,7 +545,10 @@ fn ask(manifest: &Manifest, op: Op, request: Request) -> std::result::Result<Res
 fn level0(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), String> {
     if manifest.path.as_os_str().is_empty() {
         manifest.check().map_err(|error| error.message)?;
-        probe.note(format!("manifest of {} checks (not read from a file)", manifest.name));
+        probe.note(format!(
+            "manifest of {} checks (not read from a file)",
+            manifest.name
+        ));
     } else {
         Manifest::load(&manifest.path).map_err(|error| error.message)?;
         probe.note(format!("{} loads", manifest.path.display()));
@@ -464,28 +561,61 @@ fn level1(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), Str
     if manifest.supports(Op::Discover) {
         let found = ask(manifest, Op::Discover, Request::default())?;
         if !found.ok {
-            return Err(format!("discover refused: {}", found.error.unwrap_or_default()));
+            return Err(format!(
+                "discover refused: {}",
+                found.error.unwrap_or_default()
+            ));
         }
         instances = found.instances;
-        probe.note(format!("discover: {}", if instances.is_empty() { "no instances".to_string() } else { instances.join(", ") }));
+        probe.note(format!(
+            "discover: {}",
+            if instances.is_empty() {
+                "no instances".to_string()
+            } else {
+                instances.join(", ")
+            }
+        ));
     } else {
         probe.note("discover: not listed; identify without an instance".to_string());
     }
     probe.instance = instances.first().cloned().unwrap_or_default();
     protocol_rules(manifest, probe)?;
-    let shown = |instance: &str| if instance.is_empty() { "the default instance".to_string() } else { format!("instance {instance}") };
+    let shown = |instance: &str| {
+        if instance.is_empty() {
+            "the default instance".to_string()
+        } else {
+            format!("instance {instance}")
+        }
+    };
 
     let first = ask(manifest, Op::Identify, probe.request())?;
     if !first.ok || first.facts.is_empty() {
-        return Err(format!("identify of {} with no keys read no facts", shown(&probe.instance)));
+        return Err(format!(
+            "identify of {} with no keys read no facts",
+            shown(&probe.instance)
+        ));
     }
     let keys: Vec<String> = first.facts.keys().cloned().collect();
-    probe.note(format!("identify {}: {}", shown(&probe.instance), keys.join(", ")));
+    probe.note(format!(
+        "identify {}: {}",
+        shown(&probe.instance),
+        keys.join(", ")
+    ));
     probe.original = first.facts;
 
-    let again = ask(manifest, Op::Identify, Request { keys: keys.clone(), ..probe.request() })?;
+    let again = ask(
+        manifest,
+        Op::Identify,
+        Request {
+            keys: keys.clone(),
+            ..probe.request()
+        },
+    )?;
     if !again.ok {
-        return Err(format!("the second identify was refused: {}", again.error.unwrap_or_default()));
+        return Err(format!(
+            "the second identify was refused: {}",
+            again.error.unwrap_or_default()
+        ));
     }
     for key in &keys {
         let (before, after) = (&probe.original[key], again.facts.get(key));
@@ -501,25 +631,49 @@ fn level1(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), Str
                     after.version
                 ))
             }
-            None => return Err(format!("the second identify, asked for {key} by name, did not read it")),
+            None => {
+                return Err(format!(
+                    "the second identify, asked for {key} by name, did not read it"
+                ))
+            }
         }
     }
     probe.note("a second identify agrees, value and version".to_string());
 
     let Some(other) = instances.get(1).cloned() else {
-        probe.note("that another instance differs: not attempted, discover listed fewer than two".to_string());
+        probe.note(
+            "that another instance differs: not attempted, discover listed fewer than two"
+                .to_string(),
+        );
         return Ok(());
     };
-    let theirs = ask(manifest, Op::Identify, Request { instance: other.clone(), keys: keys.clone(), ..Request::default() })?;
+    let theirs = ask(
+        manifest,
+        Op::Identify,
+        Request {
+            instance: other.clone(),
+            keys: keys.clone(),
+            ..Request::default()
+        },
+    )?;
     if !theirs.ok {
-        return Err(format!("identify of instance {other} was refused: {}", theirs.error.unwrap_or_default()));
+        return Err(format!(
+            "identify of instance {other} was refused: {}",
+            theirs.error.unwrap_or_default()
+        ));
     }
     let differs = keys.iter().any(|key| {
         let mine = &probe.original[key];
-        theirs.facts.get(key).is_none_or(|fact| fact.value != mine.value || fact.version != mine.version)
+        theirs
+            .facts
+            .get(key)
+            .is_none_or(|fact| fact.value != mine.value || fact.version != mine.version)
     });
     if !differs {
-        return Err(format!("instances {} and {other} read the same facts", probe.instance));
+        return Err(format!(
+            "instances {} and {other} read the same facts",
+            probe.instance
+        ));
     }
     probe.note(format!("instance {other} differs"));
     Ok(())
@@ -529,18 +683,23 @@ fn level1(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), Str
 /// version it does not speak are refused as `unsupported`, never guessed at; a field it does not know
 /// is ignored, so version 1 can grow without breaking it.
 fn protocol_rules(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), String> {
-    let raw = |request: Value| exchange(manifest, "conformance", &request).map_err(|error| error.message);
+    let raw =
+        |request: Value| exchange(manifest, "conformance", &request).map_err(|error| error.message);
     let instance = probe.instance.clone();
     let base = || {
         json!({"v": VERSION, "id": util::random_hex(8).unwrap_or_default(), "provider": manifest.name,
                "instance": instance, "deadline_s": manifest.timeout()})
     };
-    let refused_as_unsupported = |answer: &Response| !answer.ok && answer.code.as_deref() == Some("unsupported");
+    let refused_as_unsupported =
+        |answer: &Response| !answer.ok && answer.code.as_deref() == Some("unsupported");
     let mut unknown = base();
     unknown["op"] = json!("frobnicate");
     let answer = raw(unknown)?;
     if !refused_as_unsupported(&answer) {
-        return Err(format!("an unknown operation was not refused with code unsupported (ok {}, code {:?})", answer.ok, answer.code));
+        return Err(format!(
+            "an unknown operation was not refused with code unsupported (ok {}, code {:?})",
+            answer.ok, answer.code
+        ));
     }
     probe.note("an unknown operation: refused, unsupported".to_string());
     let mut later = base();
@@ -548,7 +707,12 @@ fn protocol_rules(manifest: &Manifest, probe: &mut Probe) -> std::result::Result
     later["v"] = json!(VERSION + 1);
     let answer = raw(later)?;
     if !refused_as_unsupported(&answer) {
-        return Err(format!("a request of protocol {} was not refused with code unsupported (ok {}, code {:?})", VERSION + 1, answer.ok, answer.code));
+        return Err(format!(
+            "a request of protocol {} was not refused with code unsupported (ok {}, code {:?})",
+            VERSION + 1,
+            answer.ok,
+            answer.code
+        ));
     }
     probe.note(format!("protocol {}: refused, unsupported", VERSION + 1));
     let mut grown = base();
@@ -556,11 +720,17 @@ fn protocol_rules(manifest: &Manifest, probe: &mut Probe) -> std::result::Result
     grown["x_future"] = json!({"a field": "version 1 may add"});
     let answer = raw(grown)?;
     if !answer.ok {
-        return Err(format!("a request with a field the provider does not know was refused: {}", answer.error.unwrap_or_default()));
+        return Err(format!(
+            "a request with a field the provider does not know was refused: {}",
+            answer.error.unwrap_or_default()
+        ));
     }
     let broken = answer.violations(Op::Identify);
     if !broken.is_empty() {
-        return Err(format!("identify breaks the protocol: {}", broken.join("; ")));
+        return Err(format!(
+            "identify breaks the protocol: {}",
+            broken.join("; ")
+        ));
     }
     probe.note("a field it does not know: ignored".to_string());
     Ok(())
@@ -569,28 +739,78 @@ fn protocol_rules(manifest: &Manifest, probe: &mut Probe) -> std::result::Result
 fn level2(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), String> {
     let key = probe.key();
     let stale = BTreeMap::from([(key.clone(), "stale-version-xyz".to_string())]);
-    let prepared = ask(manifest, Op::Prepare, Request { if_version: stale, ..probe.request() })?;
+    let prepared = ask(
+        manifest,
+        Op::Prepare,
+        Request {
+            if_version: stale,
+            ..probe.request()
+        },
+    )?;
     undo(manifest, probe, &prepared);
     match prepared.conflict {
-        Some(conflict) => probe.note(format!("prepare with {key} at a stale version: conflict {}", pairs(&conflict))),
-        None => return Err(format!("prepare with {key} at a stale version was not refused with a conflict")),
+        Some(conflict) => probe.note(format!(
+            "prepare with {key} at a stale version: conflict {}",
+            pairs(&conflict)
+        )),
+        None => {
+            return Err(format!(
+                "prepare with {key} at a stale version was not refused with a conflict"
+            ))
+        }
     }
 
     let resource = json!({"resource": "conformance"});
-    let won = ask(manifest, Op::Claim, Request { params: resource.clone(), ..probe.request() })?;
+    let won = ask(
+        manifest,
+        Op::Claim,
+        Request {
+            params: resource.clone(),
+            ..probe.request()
+        },
+    )?;
     let held = match won.claim {
         Some(claim) if won.ok => claim,
-        _ => return Err(format!("a claim of resource conformance was not granted: {}", won.error.unwrap_or_default())),
+        _ => {
+            return Err(format!(
+                "a claim of resource conformance was not granted: {}",
+                won.error.unwrap_or_default()
+            ))
+        }
     };
     probe.note(format!("claim conformance: granted, token {}", held.token));
-    let lost = ask(manifest, Op::Claim, Request { params: resource.clone(), ..probe.request() });
+    let lost = ask(
+        manifest,
+        Op::Claim,
+        Request {
+            params: resource.clone(),
+            ..probe.request()
+        },
+    );
     let base = probe.request();
-    let release = |token: &str| ask(manifest, Op::Unclaim, Request { token: token.to_string(), params: resource.clone(), ..base.clone() });
+    let release = |token: &str| {
+        ask(
+            manifest,
+            Op::Unclaim,
+            Request {
+                token: token.to_string(),
+                params: resource.clone(),
+                ..base.clone()
+            },
+        )
+    };
     match lost {
-        Ok(Response { ok: true, claim: Some(second), .. }) => {
+        Ok(Response {
+            ok: true,
+            claim: Some(second),
+            ..
+        }) => {
             let _ = release(&second.token);
             let _ = release(&held.token);
-            return Err(format!("a second claim of conformance was granted too (token {})", second.token));
+            return Err(format!(
+                "a second claim of conformance was granted too (token {})",
+                second.token
+            ));
         }
         Ok(_) => probe.note("a second claim of conformance: refused".to_string()),
         Err(error) => {
@@ -600,11 +820,23 @@ fn level2(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), Str
     }
     let freed = release(&held.token)?;
     if !freed.ok {
-        return Err(format!("unclaim with token {} was refused: {}", held.token, freed.error.unwrap_or_default()));
+        return Err(format!(
+            "unclaim with token {} was refused: {}",
+            held.token,
+            freed.error.unwrap_or_default()
+        ));
     }
     probe.note(format!("unclaim token {}: done", held.token));
 
-    let fenced = ask(manifest, Op::Prepare, Request { token: "0".to_string(), params: resource, ..probe.request() })?;
+    let fenced = ask(
+        manifest,
+        Op::Prepare,
+        Request {
+            token: "0".to_string(),
+            params: resource,
+            ..probe.request()
+        },
+    )?;
     undo(manifest, probe, &fenced);
     if fenced.ok && fenced.conflict.is_none() {
         return Err("prepare with the stale token 0 was accepted".to_string());
@@ -617,21 +849,36 @@ fn level3(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), Str
     const TARGET: &str = "conformance-target";
     let key = probe.key();
     let before = probe.original[&key].clone();
-    let mut request = Request { params: json!({"key": key, "value": TARGET}), ..probe.request() };
+    let mut request = Request {
+        params: json!({"key": key, "value": TARGET}),
+        ..probe.request()
+    };
     if !before.version.is_empty() {
-        request.if_version.insert(key.clone(), before.version.clone());
+        request
+            .if_version
+            .insert(key.clone(), before.version.clone());
     }
     let prepared = ask(manifest, Op::Prepare, request)?;
     if !prepared.ok {
-        return Err(format!("prepare of {key} = {TARGET} was refused: {}", prepared.error.clone().unwrap_or_default()));
+        return Err(format!(
+            "prepare of {key} = {TARGET} was refused: {}",
+            prepared.error.clone().unwrap_or_default()
+        ));
     }
-    let undo_effect = prepared.effects.iter().find(|effect| effect.kind == "undo").cloned();
+    let undo_effect = prepared
+        .effects
+        .iter()
+        .find(|effect| effect.kind == "undo")
+        .cloned();
     let read = read_one(manifest, probe, &key);
     let Some(undo_effect) = undo_effect else {
         undo(manifest, probe, &prepared);
         return Err(format!("prepare of {key} reported no effect of kind undo"));
     };
-    probe.note(format!("prepare {key} = {TARGET}: undo effect {}", undo_effect.id));
+    probe.note(format!(
+        "prepare {key} = {TARGET}: undo effect {}",
+        undo_effect.id
+    ));
     let read = match read {
         Ok(value) => value,
         Err(why) => {
@@ -641,50 +888,114 @@ fn level3(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), Str
     };
     if read != TARGET {
         undo(manifest, probe, &prepared);
-        return Err(format!("after prepare, identify read {key} = {read}, not {TARGET}"));
+        return Err(format!(
+            "after prepare, identify read {key} = {read}, not {TARGET}"
+        ));
     }
     probe.note(format!("identify reads {key} = {TARGET}"));
-    let compensated = ask(manifest, Op::Compensate, Request { token: undo_effect.id.clone(), ..probe.request() })?;
+    let compensated = ask(
+        manifest,
+        Op::Compensate,
+        Request {
+            token: undo_effect.id.clone(),
+            ..probe.request()
+        },
+    )?;
     if !compensated.ok {
-        return Err(format!("compensate {} was refused: {}", undo_effect.id, compensated.error.unwrap_or_default()));
+        return Err(format!(
+            "compensate {} was refused: {}",
+            undo_effect.id,
+            compensated.error.unwrap_or_default()
+        ));
     }
     let read = read_one(manifest, probe, &key)?;
     if read != before.value {
-        return Err(format!("after compensate, identify read {key} = {read}, not the original {}", before.value));
+        return Err(format!(
+            "after compensate, identify read {key} = {read}, not the original {}",
+            before.value
+        ));
     }
-    probe.note(format!("compensate {}: identify reads {key} = {} again", undo_effect.id, before.value));
+    probe.note(format!(
+        "compensate {}: identify reads {key} = {} again",
+        undo_effect.id, before.value
+    ));
     Ok(())
 }
 
 fn level4(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), String> {
     let key = probe.key();
-    let acted = ask(manifest, Op::Act, Request { params: json!({"scenario": "conformance"}), ..probe.request() })?;
+    let acted = ask(
+        manifest,
+        Op::Act,
+        Request {
+            params: json!({"scenario": "conformance"}),
+            ..probe.request()
+        },
+    )?;
     if !acted.ok {
-        return Err(format!("act in scenario conformance was refused: {}", acted.error.unwrap_or_default()));
+        return Err(format!(
+            "act in scenario conformance was refused: {}",
+            acted.error.unwrap_or_default()
+        ));
     }
     if acted.effects.is_empty() {
         return Err("act in scenario conformance reported no effect to compensate".to_string());
     }
-    let ids: Vec<String> = acted.effects.iter().map(|effect| effect.id.clone()).collect();
+    let ids: Vec<String> = acted
+        .effects
+        .iter()
+        .map(|effect| effect.id.clone())
+        .collect();
     probe.note(format!("act: effects {}", ids.join(", ")));
-    let observed = ask(manifest, Op::Observe, Request { keys: vec![key.clone()], ..probe.request() });
+    let observed = ask(
+        manifest,
+        Op::Observe,
+        Request {
+            keys: vec![key.clone()],
+            ..probe.request()
+        },
+    );
     let mut failure = match observed {
-        Ok(Response { ok: true, satisfied: Some(satisfied), .. }) => {
+        Ok(Response {
+            ok: true,
+            satisfied: Some(satisfied),
+            ..
+        }) => {
             probe.note(format!("observe {key}: satisfied = {satisfied}"));
             None
         }
-        Ok(response) => Some(format!("observe {key} gave no answer on whether it held: {}", response.error.unwrap_or_default())),
+        Ok(response) => Some(format!(
+            "observe {key} gave no answer on whether it held: {}",
+            response.error.unwrap_or_default()
+        )),
         Err(error) => Some(error),
     };
     // Every effect is compensated whatever observe said: the kit leaves nothing behind it can undo.
     for id in &ids {
-        match ask(manifest, Op::Compensate, Request { token: id.clone(), ..probe.request() }) {
-            Ok(Response { ok: true, effects, .. }) if effects.is_empty() => probe.note(format!("compensate {id}: done")),
-            Ok(Response { ok: true, effects, .. }) => {
-                failure.get_or_insert(format!("compensate {id} made new effects: {}", whats(&effects)));
+        match ask(
+            manifest,
+            Op::Compensate,
+            Request {
+                token: id.clone(),
+                ..probe.request()
+            },
+        ) {
+            Ok(Response {
+                ok: true, effects, ..
+            }) if effects.is_empty() => probe.note(format!("compensate {id}: done")),
+            Ok(Response {
+                ok: true, effects, ..
+            }) => {
+                failure.get_or_insert(format!(
+                    "compensate {id} made new effects: {}",
+                    whats(&effects)
+                ));
             }
             Ok(response) => {
-                failure.get_or_insert(format!("compensate {id} was refused: {}", response.error.unwrap_or_default()));
+                failure.get_or_insert(format!(
+                    "compensate {id} was refused: {}",
+                    response.error.unwrap_or_default()
+                ));
             }
             Err(error) => {
                 failure.get_or_insert(error);
@@ -694,9 +1005,20 @@ fn level4(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), Str
     if let Some(why) = failure {
         return Err(why);
     }
-    let again = ask(manifest, Op::Compensate, Request { token: ids[0].clone(), ..probe.request() })?;
+    let again = ask(
+        manifest,
+        Op::Compensate,
+        Request {
+            token: ids[0].clone(),
+            ..probe.request()
+        },
+    )?;
     if !again.effects.is_empty() {
-        return Err(format!("compensating {} a second time made new effects: {}", ids[0], whats(&again.effects)));
+        return Err(format!(
+            "compensating {} a second time made new effects: {}",
+            ids[0],
+            whats(&again.effects)
+        ));
     }
     probe.note(format!("compensate {} again: no new effect", ids[0]));
     Ok(())
@@ -704,10 +1026,20 @@ fn level4(manifest: &Manifest, probe: &mut Probe) -> std::result::Result<(), Str
 
 /// The value of one key, as identify reads it now.
 fn read_one(manifest: &Manifest, probe: &Probe, key: &str) -> std::result::Result<String, String> {
-    let read = ask(manifest, Op::Identify, Request { keys: vec![key.to_string()], ..probe.request() })?;
+    let read = ask(
+        manifest,
+        Op::Identify,
+        Request {
+            keys: vec![key.to_string()],
+            ..probe.request()
+        },
+    )?;
     match read.facts.get(key) {
         Some(fact) if read.ok => Ok(fact.value.clone()),
-        _ => Err(format!("identify did not read {key}: {}", read.error.unwrap_or_default())),
+        _ => Err(format!(
+            "identify did not read {key}: {}",
+            read.error.unwrap_or_default()
+        )),
     }
 }
 
@@ -717,7 +1049,14 @@ fn undo(manifest: &Manifest, probe: &mut Probe, response: &Response) {
         return;
     }
     for effect in &response.effects {
-        let done = ask(manifest, Op::Compensate, Request { token: effect.id.clone(), ..probe.request() });
+        let done = ask(
+            manifest,
+            Op::Compensate,
+            Request {
+                token: effect.id.clone(),
+                ..probe.request()
+            },
+        );
         probe.note(format!(
             "compensated {} ({}): {}",
             effect.id,
@@ -732,11 +1071,18 @@ fn undo(manifest: &Manifest, probe: &mut Probe, response: &Response) {
 }
 
 fn pairs(map: &BTreeMap<String, String>) -> String {
-    map.iter().map(|(key, value)| format!("{key} at {value}")).collect::<Vec<_>>().join(", ")
+    map.iter()
+        .map(|(key, value)| format!("{key} at {value}"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 fn whats(effects: &[super::protocol::Effect]) -> String {
-    effects.iter().map(|effect| format!("{} ({})", effect.id, effect.what)).collect::<Vec<_>>().join(", ")
+    effects
+        .iter()
+        .map(|effect| format!("{} ({})", effect.id, effect.what))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[cfg(test)]
@@ -760,12 +1106,14 @@ mod tests {
 
     fn executable(path: &Path, text: &str) {
         write(path, text);
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("make it executable");
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+            .expect("make it executable");
     }
 
     /// The fake provider and its manifest, copied into `dir`, broken at `broken` when given.
     fn fake(dir: &Path, broken: Option<&str>) -> Manifest {
-        let script = std::fs::read_to_string(fixtures().join("fake-provider.sh")).expect("the fake provider");
+        let script = std::fs::read_to_string(fixtures().join("fake-provider.sh"))
+            .expect("the fake provider");
         executable(&dir.join("fake-provider.sh"), &script);
         let manifest = std::fs::read_to_string(fixtures().join("fake.toml")).expect("its manifest");
         write(&dir.join("fake.toml"), &manifest);
@@ -787,7 +1135,9 @@ mod tests {
         let dir = scratch();
         let path = dir.path().join("p.toml");
         write(&path, text);
-        Manifest::load(&path).expect_err("the manifest is refused").message
+        Manifest::load(&path)
+            .expect_err("the manifest is refused")
+            .message
     }
 
     #[test]
@@ -808,7 +1158,9 @@ mod tests {
 
     #[test]
     fn a_manifest_with_a_bad_name_is_refused() {
-        assert!(load_error("name = \"la ne\"\ncommand = \"x\"\n").contains("is not a provider name"));
+        assert!(
+            load_error("name = \"la ne\"\ncommand = \"x\"\n").contains("is not a provider name")
+        );
         assert!(load_error("command = \"x\"\n").contains("is not a provider name"));
     }
 
@@ -826,13 +1178,19 @@ mod tests {
     #[test]
     fn a_manifest_that_names_a_scenario_authorization_does_not_know_is_refused() {
         let error = load_error("name = \"lane\"\ncommand = \"x\"\nops = [\"act\"]\n[scenario]\nact = \"irreversible\"\n");
-        assert!(error.contains("`irreversible`, which is not a scenario"), "{error}");
+        assert!(
+            error.contains("`irreversible`, which is not a scenario"),
+            "{error}"
+        );
     }
 
     #[test]
     fn a_manifest_whose_changing_operation_names_no_scenario_is_refused() {
         let error = load_error("name = \"lane\"\ncommand = \"x\"\nops = [\"identify\", \"act\", \"prepare\"]\n[scenario]\nprepare = \"shared-change\"\n");
-        assert!(error.contains("act change something and name no scenario"), "{error}");
+        assert!(
+            error.contains("act change something and name no scenario"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -840,7 +1198,10 @@ mod tests {
         let error = load_error("name = ");
         assert!(error.contains("p.toml"), "{error}");
         let error = load_error("name = \"lane\"\ncommand = \"x\"\nops = [\"teleport\"]\n");
-        assert!(error.contains("p.toml") && error.contains("teleport"), "{error}");
+        assert!(
+            error.contains("p.toml") && error.contains("teleport"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -849,17 +1210,42 @@ mod tests {
         let root = home.dir.path().join("repo");
         let repository = root.join(".harness/providers");
         let mine = crate::paths::home().join("providers");
-        write(&repository.join("zeta.toml"), "name = \"zeta\"\ncommand = \"repo-zeta\"\n");
-        write(&repository.join("lane.toml"), "name = \"lane\"\ncommand = \"repo-lane\"\n");
+        write(
+            &repository.join("zeta.toml"),
+            "name = \"zeta\"\ncommand = \"repo-zeta\"\n",
+        );
+        write(
+            &repository.join("lane.toml"),
+            "name = \"lane\"\ncommand = \"repo-lane\"\n",
+        );
         write(&repository.join("broken.toml"), "name = \"broken\"\n");
-        write(&mine.join("lane.toml"), "name = \"lane\"\ncommand = \"my-lane\"\n");
-        write(&mine.join("alpha.toml"), "name = \"alpha\"\ncommand = \"my-alpha\"\n");
+        write(
+            &mine.join("lane.toml"),
+            "name = \"lane\"\ncommand = \"my-lane\"\n",
+        );
+        write(
+            &mine.join("alpha.toml"),
+            "name = \"alpha\"\ncommand = \"my-alpha\"\n",
+        );
         write(&mine.join("notes.txt"), "not a manifest");
         let (manifests, errors) = catalogue(&root);
-        let seen: Vec<(&str, &str)> = manifests.iter().map(|m| (m.name.as_str(), m.command.as_str())).collect();
-        assert_eq!(seen, vec![("lane", "repo-lane"), ("zeta", "repo-zeta"), ("alpha", "my-alpha")]);
+        let seen: Vec<(&str, &str)> = manifests
+            .iter()
+            .map(|m| (m.name.as_str(), m.command.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                ("lane", "repo-lane"),
+                ("zeta", "repo-zeta"),
+                ("alpha", "my-alpha")
+            ]
+        );
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with(&repository.join("broken.toml").display().to_string()), "{errors:?}");
+        assert!(
+            errors[0].starts_with(&repository.join("broken.toml").display().to_string()),
+            "{errors:?}"
+        );
         assert!(errors[0].contains("names no command"), "{errors:?}");
     }
 
@@ -871,28 +1257,70 @@ mod tests {
         std::fs::create_dir_all(org.join("providers")).unwrap();
         write(&org.join("tools.toml"), "");
         let money = "ops = [\"identify\", \"act\"]\n[scenario]\nact = \"money\"\n";
-        write(&org.join("providers/devices.toml"), &format!("name = \"devices\"\ncommand = \"org-devices\"\nowner = \"platform\"\n{money}"));
-        write(&org.join("providers/supplier.toml"), &format!("name = \"supplier\"\ncommand = \"org-supplier\"\n{money}"));
+        write(
+            &org.join("providers/devices.toml"),
+            &format!(
+                "name = \"devices\"\ncommand = \"org-devices\"\nowner = \"platform\"\n{money}"
+            ),
+        );
+        write(
+            &org.join("providers/supplier.toml"),
+            &format!("name = \"supplier\"\ncommand = \"org-supplier\"\n{money}"),
+        );
         write(&root.join(".harness/providers/supplier.toml"),
             "name = \"supplier\"\ncommand = \"repo-supplier\"\nops = [\"identify\", \"act\"]\n[scenario]\nact = \"shared-change\"\n");
         let (before, _) = catalogue(&root);
-        assert_eq!(before.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(), ["supplier"], "no [org] yet");
+        assert_eq!(
+            before.iter().map(|m| m.name.as_str()).collect::<Vec<_>>(),
+            ["supplier"],
+            "no [org] yet"
+        );
 
-        write(&crate::paths::engineer_config(), &format!("[org]\ntools = \"{}\"\n", org.display()));
+        write(
+            &crate::paths::engineer_config(),
+            &format!("[org]\ntools = \"{}\"\n", org.display()),
+        );
         let (manifests, errors) = catalogue(&root);
         assert!(errors.is_empty(), "{errors:?}");
-        let seen: Vec<(&str, &str, &str)> =
-            manifests.iter().map(|m| (m.name.as_str(), m.command.as_str(), m.source.as_str())).collect();
-        assert_eq!(seen, [("supplier", "repo-supplier", "project"), ("devices", "org-devices", "organization")]);
+        let seen: Vec<(&str, &str, &str)> = manifests
+            .iter()
+            .map(|m| (m.name.as_str(), m.command.as_str(), m.source.as_str()))
+            .collect();
+        assert_eq!(
+            seen,
+            [
+                ("supplier", "repo-supplier", "project"),
+                ("devices", "org-devices", "organization")
+            ]
+        );
         let supplier = &manifests[0];
-        assert_eq!(supplier.scenario["act"], "money", "the repository cannot lower the organization's scenario");
-        assert!(supplier.held[0].starts_with("act: the organization's scenario money holds over shared-change"), "{:?}", supplier.held);
+        assert_eq!(
+            supplier.scenario["act"], "money",
+            "the repository cannot lower the organization's scenario"
+        );
+        assert!(
+            supplier.held[0]
+                .starts_with("act: the organization's scenario money holds over shared-change"),
+            "{:?}",
+            supplier.held
+        );
 
         let elsewhere = home.dir.path().join("elsewhere");
-        write(&elsewhere.join("lane.toml"), "name = \"lane\"\ncommand = \"org-lane\"\n");
-        write(&crate::paths::engineer_config(), &format!("[org]\nproviders = \"{}\"\n", elsewhere.display()));
+        write(
+            &elsewhere.join("lane.toml"),
+            "name = \"lane\"\ncommand = \"org-lane\"\n",
+        );
+        write(
+            &crate::paths::engineer_config(),
+            &format!("[org]\nproviders = \"{}\"\n", elsewhere.display()),
+        );
         let (named, _) = catalogue(&root);
-        assert!(named.iter().any(|m| m.name == "lane" && m.source == "organization"), "{named:?}");
+        assert!(
+            named
+                .iter()
+                .any(|m| m.name == "lane" && m.source == "organization"),
+            "{named:?}"
+        );
     }
 
     #[test]
@@ -910,7 +1338,11 @@ mod tests {
             seen.display()
         );
         let manifest = provider(dir.path(), &script, 7);
-        let request = Request { instance: "lane-t42".to_string(), keys: vec!["route.lane".to_string()], ..Request::default() };
+        let request = Request {
+            instance: "lane-t42".to_string(),
+            keys: vec!["route.lane".to_string()],
+            ..Request::default()
+        };
         let response = call(&manifest, Op::Identify, request).expect("the call answers");
         assert!(response.ok);
         assert_eq!(response.facts["route.lane"].value, "t42");
@@ -918,7 +1350,10 @@ mod tests {
         let sent = std::fs::read_to_string(&seen).expect("the request was written");
         assert!(sent.ends_with('\n'), "{sent}");
         let sent: Request = serde_json::from_str(sent.trim()).expect("one JSON request");
-        assert_eq!((sent.v, sent.op, sent.provider.as_str()), (VERSION, Some(Op::Identify), "stub"));
+        assert_eq!(
+            (sent.v, sent.op, sent.provider.as_str()),
+            (VERSION, Some(Op::Identify), "stub")
+        );
         assert_eq!((sent.instance.as_str(), sent.deadline_s), ("lane-t42", 7));
     }
 
@@ -930,17 +1365,33 @@ mod tests {
             ops: vec![Op::Health],
             ..Manifest::default()
         };
-        let error = call(&manifest, Op::Health, Request::default()).expect_err("`true` prints nothing");
-        assert!(error.message.contains("printed no JSON object"), "{}", error.message);
+        let error =
+            call(&manifest, Op::Health, Request::default()).expect_err("`true` prints nothing");
+        assert!(
+            error.message.contains("printed no JSON object"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
     fn an_operation_the_manifest_does_not_list_is_refused_without_running_anything() {
         let dir = scratch();
         let ran = dir.path().join("ran");
-        let manifest = provider(dir.path(), &format!("#!/bin/sh\ntouch '{}'\necho '{{\"ok\":true}}'\n", ran.display()), 5);
+        let manifest = provider(
+            dir.path(),
+            &format!(
+                "#!/bin/sh\ntouch '{}'\necho '{{\"ok\":true}}'\n",
+                ran.display()
+            ),
+            5,
+        );
         let error = call(&manifest, Op::Act, Request::default()).expect_err("act is not listed");
-        assert!(error.message.contains("provider stub does not offer act"), "{}", error.message);
+        assert!(
+            error.message.contains("provider stub does not offer act"),
+            "{}",
+            error.message
+        );
         assert!(!ran.exists(), "the provider was run");
     }
 
@@ -950,19 +1401,38 @@ mod tests {
         let manifest = provider(dir.path(), "#!/bin/sh\nexec sleep 600\n", 1);
         let started = Instant::now();
         let error = call(&manifest, Op::Identify, Request::default()).expect_err("it times out");
-        assert!(started.elapsed() < util::HANGS, "it waited for the provider: {:?}", started.elapsed());
-        assert_eq!(error.message, "provider stub, identify: no answer within 1s");
+        assert!(
+            started.elapsed() < util::HANGS,
+            "it waited for the provider: {:?}",
+            started.elapsed()
+        );
+        assert_eq!(
+            error.message,
+            "provider stub, identify: no answer within 1s"
+        );
     }
 
     #[test]
     fn a_provider_that_prints_something_other_than_one_json_object_is_an_error() {
         let dir = scratch();
-        let manifest = provider(dir.path(), "#!/bin/sh\necho 'starting up'\necho '{\"ok\":true}'\necho 'why' >&2\n", 5);
-        let error = call(&manifest, Op::Identify, Request::default()).expect_err("not one JSON object");
-        assert_eq!(error.message, "provider stub, identify: printed no JSON object: why");
+        let manifest = provider(
+            dir.path(),
+            "#!/bin/sh\necho 'starting up'\necho '{\"ok\":true}'\necho 'why' >&2\n",
+            5,
+        );
+        let error =
+            call(&manifest, Op::Identify, Request::default()).expect_err("not one JSON object");
+        assert_eq!(
+            error.message,
+            "provider stub, identify: printed no JSON object: why"
+        );
         let manifest = provider(dir.path(), "#!/bin/sh\necho '[1, 2]'\n", 5);
-        let error = call(&manifest, Op::Identify, Request::default()).expect_err("an array is not an object");
-        assert_eq!(error.message, "provider stub, identify: printed no JSON object");
+        let error = call(&manifest, Op::Identify, Request::default())
+            .expect_err("an array is not an object");
+        assert_eq!(
+            error.message,
+            "provider stub, identify: printed no JSON object"
+        );
     }
 
     #[test]
@@ -974,8 +1444,18 @@ mod tests {
             5,
         );
         let error = call(&manifest, Op::Identify, Request::default()).expect_err("it failed");
-        assert!(error.message.starts_with("provider stub, identify: failed ("), "{}", error.message);
-        assert!(error.message.ends_with(": no route to the lane"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .starts_with("provider stub, identify: failed ("),
+            "{}",
+            error.message
+        );
+        assert!(
+            error.message.ends_with(": no route to the lane"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
@@ -1008,8 +1488,13 @@ mod tests {
     fn the_local_provider_refuses_a_key_with_no_command_naming_read_key() {
         let dir = scratch();
         let commands = BTreeMap::from([("hw".to_string(), "echo B".to_string())]);
-        let error = identify_local(dir.path(), &["env".to_string()], &commands).expect_err("nothing reads env");
-        assert!(error.message.contains("needs read.env"), "{}", error.message);
+        let error = identify_local(dir.path(), &["env".to_string()], &commands)
+            .expect_err("nothing reads env");
+        assert!(
+            error.message.contains("needs read.env"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
@@ -1020,7 +1505,10 @@ mod tests {
     }
 
     fn reached(levels: &[LevelResult]) -> Vec<(&str, bool)> {
-        levels.iter().map(|level| (level.level.as_str(), level.passed)).collect()
+        levels
+            .iter()
+            .map(|level| (level.level.as_str(), level.passed))
+            .collect()
     }
 
     #[test]
@@ -1031,10 +1519,21 @@ mod tests {
         let notes: Vec<&String> = levels.iter().flat_map(|level| &level.notes).collect();
         assert_eq!(
             reached(&levels),
-            vec![("L0", true), ("L1", true), ("L2", true), ("L3", true), ("L4", true)],
+            vec![
+                ("L0", true),
+                ("L1", true),
+                ("L2", true),
+                ("L3", true),
+                ("L4", true)
+            ],
             "{notes:#?}"
         );
-        assert!(notes.iter().any(|note| note.as_str() == "instance b differs"), "{notes:#?}");
+        assert!(
+            notes
+                .iter()
+                .any(|note| note.as_str() == "instance b differs"),
+            "{notes:#?}"
+        );
         let left: Vec<String> = std::fs::read_dir(dir.path().join("state"))
             .expect("the fake's state")
             .flatten()
@@ -1049,20 +1548,38 @@ mod tests {
         let dir = scratch();
         let levels = conform(&fake(dir.path(), Some("L1")));
         assert_eq!(reached(&levels), vec![("L0", true), ("L1", false)]);
-        assert!(levels[1].notes.last().is_some_and(|note| note.contains("disagree")), "{:?}", levels[1].notes);
+        assert!(
+            levels[1]
+                .notes
+                .last()
+                .is_some_and(|note| note.contains("disagree")),
+            "{:?}",
+            levels[1].notes
+        );
     }
 
     #[test]
     fn a_provider_that_ignores_if_version_stops_at_l2() {
         let dir = scratch();
         let levels = conform(&fake(dir.path(), Some("L2")));
-        assert_eq!(reached(&levels), vec![("L0", true), ("L1", true), ("L2", false)]);
-        assert!(levels[2].notes.last().is_some_and(|note| note.contains("not refused with a conflict")), "{:?}", levels[2].notes);
+        assert_eq!(
+            reached(&levels),
+            vec![("L0", true), ("L1", true), ("L2", false)]
+        );
+        assert!(
+            levels[2]
+                .notes
+                .last()
+                .is_some_and(|note| note.contains("not refused with a conflict")),
+            "{:?}",
+            levels[2].notes
+        );
     }
 
     /// The bridge guide's template, copied where its stand-in config centre can keep its state.
     fn config_centre(dir: &Path) -> Manifest {
-        let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/testbed-config-centre");
+        let example =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/testbed-config-centre");
         for name in ["config-centre.sh", "config-centre.toml"] {
             std::fs::copy(example.join(name), dir.join(name)).expect("copy the example");
         }
@@ -1074,19 +1591,47 @@ mod tests {
         let dir = scratch();
         let manifest = config_centre(dir.path());
         let levels = conform(&manifest);
-        let notes: Vec<String> = levels.iter().flat_map(|level| level.notes.clone()).collect();
+        let notes: Vec<String> = levels
+            .iter()
+            .flat_map(|level| level.notes.clone())
+            .collect();
         assert_eq!(
             reached(&levels),
-            vec![("L0", true), ("L1", true), ("L2", true), ("L3", true), ("L4", false)],
+            vec![
+                ("L0", true),
+                ("L1", true),
+                ("L2", true),
+                ("L3", true),
+                ("L4", false)
+            ],
             "{notes:#?}"
         );
-        assert!(levels[4].notes[0].starts_with("not attempted"), "it does not offer act");
-        let read = call(&manifest, Op::Identify, Request { instance: "lane-a".into(), ..Request::default() }).unwrap();
-        assert_eq!(read.facts["config.owner"].value, "nobody", "the kit put back what it changed");
+        assert!(
+            levels[4].notes[0].starts_with("not attempted"),
+            "it does not offer act"
+        );
+        let read = call(
+            &manifest,
+            Op::Identify,
+            Request {
+                instance: "lane-a".into(),
+                ..Request::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            read.facts["config.owner"].value, "nobody",
+            "the kit put back what it changed"
+        );
         let undo_left = std::fs::read_dir(dir.path().join("state/lane-a"))
             .unwrap()
             .filter_map(|entry| entry.ok())
-            .any(|entry| entry.file_name().to_string_lossy().starts_with("harness.undo."));
+            .any(|entry| {
+                entry
+                    .file_name()
+                    .to_string_lossy()
+                    .starts_with("harness.undo.")
+            });
         assert!(!undo_left, "a compensated effect leaves no undo record");
     }
 
@@ -1094,20 +1639,62 @@ mod tests {
     fn the_config_centre_template_gives_a_task_its_own_namespace_and_says_who_owns_it() {
         let dir = scratch();
         let manifest = config_centre(dir.path());
-        let none = call(&manifest, Op::Identify, Request { task: "T-7".into(), ..Request::default() }).unwrap();
-        assert!(none.facts["config.owner"].value.starts_with("none") && !none.facts["config.owner"].value.contains("T-7"));
+        let none = call(
+            &manifest,
+            Op::Identify,
+            Request {
+                task: "T-7".into(),
+                ..Request::default()
+            },
+        )
+        .unwrap();
+        assert!(
+            none.facts["config.owner"].value.starts_with("none")
+                && !none.facts["config.owner"].value.contains("T-7")
+        );
         let given = call(
             &manifest,
             Op::Prepare,
-            Request { instance: "lane-b".into(), params: json!({"key": "config.owner", "value": "T-7"}), ..Request::default() },
+            Request {
+                instance: "lane-b".into(),
+                params: json!({"key": "config.owner", "value": "T-7"}),
+                ..Request::default()
+            },
         )
         .unwrap();
         assert_eq!(given.effects[0].kind, "undo");
-        let mine = call(&manifest, Op::Identify, Request { task: "T-7".into(), ..Request::default() }).unwrap();
+        let mine = call(
+            &manifest,
+            Op::Identify,
+            Request {
+                task: "T-7".into(),
+                ..Request::default()
+            },
+        )
+        .unwrap();
         assert_eq!(mine.instances, ["lane-b"]);
         assert_eq!(mine.facts["config.owner"].value, "T-7");
-        let first = call(&manifest, Op::Claim, Request { instance: "lane-b".into(), task: "T-7".into(), params: json!({"resource": "device-1"}), ..Request::default() }).unwrap();
-        let second = call(&manifest, Op::Claim, Request { instance: "lane-b".into(), params: json!({"resource": "device-1"}), ..Request::default() }).unwrap();
+        let first = call(
+            &manifest,
+            Op::Claim,
+            Request {
+                instance: "lane-b".into(),
+                task: "T-7".into(),
+                params: json!({"resource": "device-1"}),
+                ..Request::default()
+            },
+        )
+        .unwrap();
+        let second = call(
+            &manifest,
+            Op::Claim,
+            Request {
+                instance: "lane-b".into(),
+                params: json!({"resource": "device-1"}),
+                ..Request::default()
+            },
+        )
+        .unwrap();
         assert_eq!(first.claim.unwrap().token, "1");
         assert_eq!(second.code.as_deref(), Some("held"));
     }
@@ -1118,36 +1705,73 @@ mod tests {
         let levels = conform(&fake(dir.path(), Some("PROTOCOL")));
         assert_eq!(reached(&levels), vec![("L0", true), ("L1", false)]);
         let notes = levels[1].notes.join("\n");
-        assert!(notes.contains("an unknown operation was not refused with code unsupported"), "{notes}");
+        assert!(
+            notes.contains("an unknown operation was not refused with code unsupported"),
+            "{notes}"
+        );
     }
 
     #[test]
     fn a_provider_whose_compensate_does_not_restore_stops_at_l3() {
         let dir = scratch();
         let levels = conform(&fake(dir.path(), Some("L3")));
-        assert_eq!(reached(&levels), vec![("L0", true), ("L1", true), ("L2", true), ("L3", false)]);
-        assert!(levels[3].notes.last().is_some_and(|note| note.contains("not the original")), "{:?}", levels[3].notes);
+        assert_eq!(
+            reached(&levels),
+            vec![("L0", true), ("L1", true), ("L2", true), ("L3", false)]
+        );
+        assert!(
+            levels[3]
+                .notes
+                .last()
+                .is_some_and(|note| note.contains("not the original")),
+            "{:?}",
+            levels[3].notes
+        );
     }
 
     #[test]
     fn a_provider_whose_second_compensate_makes_an_effect_stops_at_l4() {
         let dir = scratch();
         let levels = conform(&fake(dir.path(), Some("L4")));
-        assert_eq!(reached(&levels), vec![("L0", true), ("L1", true), ("L2", true), ("L3", true), ("L4", false)]);
-        assert!(levels[4].notes.last().is_some_and(|note| note.contains("a second time")), "{:?}", levels[4].notes);
+        assert_eq!(
+            reached(&levels),
+            vec![
+                ("L0", true),
+                ("L1", true),
+                ("L2", true),
+                ("L3", true),
+                ("L4", false)
+            ]
+        );
+        assert!(
+            levels[4]
+                .notes
+                .last()
+                .is_some_and(|note| note.contains("a second time")),
+            "{:?}",
+            levels[4].notes
+        );
     }
 
     #[test]
     fn a_level_whose_operations_are_not_listed_is_not_attempted_and_the_run_stops() {
         let dir = scratch();
         let mut manifest = fake(dir.path(), None);
-        manifest.ops.retain(|op| !matches!(op, Op::Claim | Op::Unclaim));
+        manifest
+            .ops
+            .retain(|op| !matches!(op, Op::Claim | Op::Unclaim));
         // Not read from a file: L0 checks it as it is, and the command is found by its full path.
         manifest.command = dir.path().join("fake-provider.sh").display().to_string();
         manifest.path = PathBuf::new();
         let levels = conform(&manifest);
-        assert_eq!(reached(&levels), vec![("L0", true), ("L1", true), ("L2", false)]);
-        assert_eq!(levels[2].notes, vec!["not attempted: the manifest does not list claim, unclaim".to_string()]);
+        assert_eq!(
+            reached(&levels),
+            vec![("L0", true), ("L1", true), ("L2", false)]
+        );
+        assert_eq!(
+            levels[2].notes,
+            vec!["not attempted: the manifest does not list claim, unclaim".to_string()]
+        );
     }
 
     #[test]
@@ -1159,7 +1783,14 @@ mod tests {
         manifest.path = PathBuf::new();
         let levels = conform(&manifest);
         assert!(levels[1].passed, "{:?}", levels[1].notes);
-        assert!(levels[1].notes.iter().any(|note| note.contains("not attempted")), "{:?}", levels[1].notes);
+        assert!(
+            levels[1]
+                .notes
+                .iter()
+                .any(|note| note.contains("not attempted")),
+            "{:?}",
+            levels[1].notes
+        );
     }
 
     #[test]

@@ -640,6 +640,7 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
             say(&format!("recovery needs attention: {error}"));
         }
         if !focus.is_empty() {
+            crate::workflow::hint(project, &focus);
             for one in crate::testbed::resolve::resolve_items(project, &focus, true) {
                 say(&format!("  environment: {} — {}", one.item, one.line));
             }
@@ -1232,6 +1233,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     }
     // Resolve first (H8): what the checks need of their environments, read now, so a gap a person must
     // close is asked about in the first minute.
+    crate::workflow::hint(&project, &task.id);
     let resolved = crate::testbed::resolve::resolve(&project, &task.id);
     for one in &resolved {
         say(&format!("  environment: {} — {}", one.item, one.line));

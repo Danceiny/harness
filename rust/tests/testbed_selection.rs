@@ -133,6 +133,7 @@ impl Pool {
             .args(args)
             .current_dir(self.dir.path().join("repo"))
             .env_clear()
+            .env("HARNESS_PATIENCE", "600")
             .env("PATH", std::env::var_os("PATH").unwrap())
             .env("HOME", self.dir.path())
             .env("HARNESS_HOME", self.dir.path().join("home"))

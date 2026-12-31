@@ -148,6 +148,7 @@ mod task_writes;
 pub mod tasks;
 pub mod team;
 pub mod testbed;
+pub mod workflow;
 mod timeline;
 pub mod toml_edit;
 pub mod toolgen;

@@ -2953,6 +2953,11 @@ fn specs() -> &'static Vec<CmdSpec> {
             vec![],
             vec![text("task", "")],
         );
+        entry(&mut all, "workflow", "Compose domain playbooks and project infrastructure for a task.", false, vec![task_opt()], vec![]);
+        entry(&mut all, "workflow prompt", "Build the host planner prompt from the goal, live catalogue and evidence.", false, vec![task_opt()], vec![]);
+        entry(&mut all, "workflow run", "Execute a plan from standard input, or use a trusted local planner executable.", false, vec![task_opt(),opt("planner","absolute path to a trusted JSON planner executable")], vec![]);
+        entry(&mut all, "workflow resume", "Continue an interrupted read-only workflow after checking its context.", false, vec![task_opt()], vec![]);
+        entry(&mut all, "workflow status", "Inspect the task workflow, checks and evidence.", false, vec![task_opt()], vec![]);
         entry(&mut all, "testbed", "Verifiable environments: providers, what they read, the task's claims and effects.", true, vec![], vec![]);
         entry(&mut all, "testbed list", "The providers this project and this engineer can use.", false, vec![], vec![]);
         entry(&mut all, "testbed discover", "The instances a provider offers.", false, vec![], vec![text("provider", "")]);
@@ -4321,7 +4326,8 @@ Prove
   evidence     list · show
   tools        the organization's operations
   x            run one of them: authorized, recorded
-  testbed      list · discover · identify · resolve · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
+  workflow     prompt · run · resume · status — plan from goals, playbooks and live resources
+  testbed      list · discover · identify · resolve · check · conform · ledger · claim · unclaim · act · compensate · serve · schema — verifiable environments
   chain        the call chain in the handoff: draw it, check its times and retries
   timeline     what happened, on one clock: commits, runs, events, imported deploys and logs
   upkeep       what is due although nobody asked: old dependencies, checks that go both ways, rehearsals

@@ -6936,6 +6936,7 @@ impl<'a> Evaluation<'a> {
         provider_name: &str,
         live: bool,
         plan: &crate::testbed::stage::Plan,
+        bindings: &[(String, String)],
     ) -> Result<ItemResult> {
         use crate::testbed::{run, spec::Spec, stage, validate};
         let source = "project";
@@ -7311,6 +7312,7 @@ impl<'a> Evaluation<'a> {
                     None
                 };
                 let mut child_env = run::cell_env(&cell);
+                child_env.extend_from_slice(bindings);
                 if plan.discover {
                     child_env.push(("HARNESS_TESTBED_INSTANCE".into(), selected.clone()));
                     child_env.push(("HARNESS_TESTBED_TASK".into(), self.task.id.clone()));
@@ -7712,6 +7714,7 @@ impl<'a> Evaluation<'a> {
                     &provider,
                     live,
                     &plan,
+                    &[],
                 )?
             } else {
                 self.command(
@@ -7855,6 +7858,45 @@ impl<'a> Evaluation<'a> {
 }
 
 const APPEARED_NOTE: &str = "the repository appeared under the root after the task began; everything in it is this task's work";
+
+/// Workflow data goes to the selected command as environment values, never shell syntax.
+pub(crate) fn run_capability(
+    project: &Project,
+    task: &Task,
+    label: &str,
+    provider: &str,
+    profile: &Value,
+    bindings: &[(String, String)],
+) -> Result<ItemResult> {
+    let mut ev = Evaluation::new(&project.root, task, true)?;
+    let mut plan = crate::testbed::stage::Plan::of(
+        profile
+            .as_object()
+            .ok_or_else(|| util::HarnessError::new("missing profile"))?,
+    )?;
+    plan.discover = true;
+    let command = profile["run"]
+        .as_str()
+        .ok_or_else(|| util::HarnessError::new("missing runner"))?;
+    let env = profile["env"]
+        .as_object()
+        .ok_or_else(|| util::HarnessError::new("missing environment"))?;
+    let row = ev.command_env(
+        project,
+        label,
+        label,
+        command,
+        Some(project.config()?.gates.timeout_minutes as f64),
+        env,
+        &BTreeMap::new(),
+        provider,
+        true,
+        &plan,
+        bindings,
+    )?;
+    ev.finish(&project.root)?;
+    Ok(row)
+}
 
 /// Run only the project discovery items through the normal authorization and evidence path.
 pub fn environment_checks(project: &Project, task: &Task) -> Result<Vec<ItemResult>> {
@@ -8645,6 +8687,10 @@ pub fn evaluate(root: &Path, task: &Task, run: bool) -> Result<Vec<ItemResult>> 
                 "",
             )
         });
+    }
+
+    if let Some(row) = crate::workflow::verdict(&project, task, terms["workflow"] == true) {
+        results.push(row);
     }
 
     // Claims and real effects in shared environments (H8): a task with no ledger is asked nothing; one

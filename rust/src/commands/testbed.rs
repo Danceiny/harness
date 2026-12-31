@@ -634,8 +634,19 @@ fn cmd_serve(args: &Args) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+fn cmd_workflow(args: &Args) -> Result<i32> {
+    let project = commands::project()?;
+    let task = tasks::resolve(args.opt("task"))?;
+    let (value, pass) = crate::workflow::execute(&project, &task, &args.path, args.opt("planner"))?;
+    say(&util::json_text(&value)?);
+    Ok(if pass { EXIT_OK } else { EXIT_ERROR })
+}
+
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
+        "workflow" | "workflow prompt" | "workflow run" | "workflow resume" | "workflow status" => {
+            cmd_workflow
+        }
         "testbed list" => cmd_list,
         "testbed discover" => cmd_discover,
         "testbed identify" => cmd_identify,

@@ -403,4 +403,9 @@ worker init	--force --id --org --owner --round
 worker migrate	--force --from --org --owner --round --write
 worker show	--json --worker
 worker use	--evidence --model --note --round --task --version -t
+workflow	--task -t
+workflow prompt	--task -t
+workflow resume	--task -t
+workflow run	--planner --task -t
+workflow status	--task -t
 x	--dry-run

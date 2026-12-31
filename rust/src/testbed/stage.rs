@@ -28,6 +28,7 @@ use crate::util::Result;
 /// What an item does around its run.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Plan {
+    pub discover: bool,
     /// Resources to claim together, in the order written.
     pub claim: Vec<String>,
     /// `key → value` to prepare, in the order written.
@@ -40,6 +41,12 @@ impl Plan {
     /// The plan of a project item's `claim`, `prepare` and `act`. A wrong type is refused with the field named.
     pub fn of(item: &Map<String, Value>) -> Result<Plan> {
         let mut plan = Plan::default();
+        if let Some(flag) = item.get("discover") {
+            let Some(enabled) = flag.as_bool() else {
+                crate::bail!("discover must be a boolean")
+            };
+            plan.discover = enabled;
+        }
         match item.get("claim") {
             None => {}
             Some(Value::Array(names)) => {
@@ -318,6 +325,12 @@ pub fn compensate(
         }
         let request = Request {
             task: task.to_string(),
+            instance: ledger
+                .effects
+                .iter()
+                .find(|o| o.provider == manifest.name && o.effect.id == effect.id)
+                .map(|o| o.instance.clone())
+                .unwrap_or_default(),
             token: effect.id.clone(),
             ..Default::default()
         };

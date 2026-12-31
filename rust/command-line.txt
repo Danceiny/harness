@@ -370,6 +370,7 @@ telemetry status
 template	
 testbed	
 testbed act	--param --task -t
+testbed check	--task -t
 testbed claim	--key --task -t
 testbed compensate	--task -t
 testbed conform	

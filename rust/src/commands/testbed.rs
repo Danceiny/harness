@@ -503,6 +503,26 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
 
 /// What each project check needs of its environment, read now (H8: resolve first). Asks are drafted for
 /// what only a person can give.
+fn cmd_check(args: &Args) -> Result<i32> {
+    let project = commands::project()?;
+    let task = tasks::resolve(args.opt("task"))?;
+    let rows = tasks::environment_checks(&project, &task)?;
+    if rows.is_empty() {
+        bail!("no discovery checks match this task or its changed files")
+    }
+    for r in &rows {
+        say(&format!(
+            "{} {} — {} {}",
+            r.status, r.id, r.detail, r.evidence
+        ));
+    }
+    Ok(if rows.iter().all(|r| r.status == "pass") {
+        EXIT_OK
+    } else {
+        EXIT_ERROR
+    })
+}
+
 fn cmd_resolve(args: &Args) -> Result<i32> {
     let project = commands::project()?;
     let task = tasks::resolve(args.opt("task"))?;
@@ -617,6 +637,7 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "testbed act" => cmd_act,
         "testbed compensate" => cmd_compensate,
         "testbed serve" => cmd_serve,
+        "testbed check" => cmd_check,
         "testbed resolve" => cmd_resolve,
         "testbed schema" => cmd_schema,
         _ => return None,

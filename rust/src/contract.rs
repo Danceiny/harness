@@ -789,7 +789,7 @@ pub fn weakenings(old: &Value, new: &Value) -> Vec<String> {
             ));
         }
         // A party that is no longer claimed shares what was isolated; another action does something else.
-        let does = ["claim", "prepare", "act"];
+        let does = ["claim", "prepare", "act", "discover", "intent"];
         if does.iter().any(|key| item.get(*key) != now.get(*key)) {
             out.push(format!(
                 "project check `{ident}` changed what it claims, prepares or does in its environment{}",

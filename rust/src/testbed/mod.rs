@@ -14,6 +14,7 @@ pub mod provider;
 pub mod recovery;
 pub mod resolve;
 pub mod run;
+pub mod selection;
 pub mod spec;
 pub mod stage;
 pub mod validate;

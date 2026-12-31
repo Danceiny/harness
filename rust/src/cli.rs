@@ -3010,6 +3010,14 @@ fn specs() -> &'static Vec<CmdSpec> {
         );
         entry(
             &mut all,
+            "testbed check",
+            "Discover, prepare, run and clean up matching project environment checks.",
+            false,
+            vec![task_opt()],
+            vec![],
+        );
+        entry(
+            &mut all,
             "testbed resolve",
             "Read what each project check needs of its environment, now: ready, gaps, asks drafted.",
             false,

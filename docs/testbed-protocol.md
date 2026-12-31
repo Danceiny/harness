@@ -255,3 +255,21 @@ a recovery fingerprint cannot run through a provider without this capability.
 
 Recovery is not a background service. Keep an independent cleanup path for time-sensitive effects.
 The conformance probe cannot issue a recoverable action. Exercise it through an isolated task instead.
+
+## Find an environment for a development task
+
+A project can opt an item into discovery with `discover = true`. Set
+`intent = ["regional rollout"]` alongside `when = ["regions/**"]` to start
+read-only discovery before the first edit. A case-insensitive substring of the
+task title or goal adds a match. Changed files still trigger their checks.
+
+Use `harness testbed resolve` to inspect the plan and `harness testbed check`
+to run matching discovery items independently of the full gate. No match,
+a tie, a missing prerequisite or failed cleanup gives a nonzero exit.
+The provider must echo the chosen instance on each identify. Among compatible
+instances the fewest declared repairs wins. Split a matrix into individual
+items. Only constrained provider keys can be prepared, with the provider's
+normal authorization. The command receives HARNESS_TESTBED_INSTANCE,
+HARNESS_TESTBED_TASK and HARNESS_TESTBED_FACTS (JSON observations keyed by
+dimension and name). Verify the target inside the command too. Fix missing
+conditions and repeat the check. The final gate reads the environment again.

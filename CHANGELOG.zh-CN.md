@@ -5,6 +5,10 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **别的会话派的活，不再算成你说的话。** <!-- cli fix given-is-not-said -->
+  在 Claude 桌面应用里由一个会话开另一个会话，或由 Orca 派活时，任务说明就写在人打字的位置。`harness session distill` 把它当成你的话发给模型，提议就可能引用它来说明你想要什么；`harness govern` 也把它算进你提的要求。现在两者都看这一轮由谁发起，以及这类说明固定的开头。这些会话仍在 `harness session list` 里，标题不变；只有程序说过话的会话不再送给模型读。工具没有标明是谁写的，仍算你的（[发出去什么](docs/sessions.zh-CN.md#提炼出值得记住的)）。以前留下的提议标注不变：保留之前先看引文是谁说的。在 `harness govern` 里，含有这类任务说明的会话会再待审一次：你决定过的不会再问，还没决定的等这次审完再列出来。
+- **Qoder 干活时你打的字，算你说的。** <!-- cli fix typed-while-qoder-works -->
+  以前它们没有进摘录，整理历史要求时也看不到。有这种话的会话会再待审一次。
 
 ## [0.2.26] - 2027-01-01
 - 单列桌面工作台动作结果，区分界面与命令执行。 <!-- cli feature desktop-observations -->

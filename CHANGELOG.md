@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **An authorized teammate can handle a blocker and resume the original task ([#762](https://github.com/Danceiny/harness/issues/762)).** Opt in per member and project. The CLI listener checks a signed resolution in an isolated worktree before continuing locally. <!-- cli feature team-assist-resume -->
 - **First-time `harness init --id` avoids unnecessary Git starts.** <!-- cli fix init-git-starts -->
   In a plain checkout with no session history, package manifests or relationship clues, adoption now starts zero Git processes. Checkout detection still fails safely when the repository is ambiguous. On Macs with active Endpoint Security extensions, the test runner defaults to at most eight parallel groups to limit startup contention. Explicit job settings still take precedence.
 - **`dod check --no-run` no longer rescans the parent tree for uninitialised submodules (Refs [#746](https://github.com/Danceiny/harness/issues/746)).** <!-- cli fix dod-check-submodule-slow -->

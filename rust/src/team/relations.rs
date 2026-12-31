@@ -51,7 +51,7 @@ fn path(home: &Path) -> PathBuf {
     dir(home).join("relations.json")
 }
 
-fn peer<'a>(state: &State, roster: &'a Roster, name: &str) -> Option<&'a Member> {
+pub(super) fn peer<'a>(state: &State, roster: &'a Roster, name: &str) -> Option<&'a Member> {
     let me = roster.member(&state.name)?;
     let other = roster.member(name)?;
     (roster.live()

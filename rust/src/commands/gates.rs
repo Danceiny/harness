@@ -785,6 +785,8 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
         auth::project_name(&text_of(&request, "project")),
         if task.is_empty() {
             String::new()
+        } else if !text_of(&request, "assistance").is_empty() {
+            format!("  assistance: {}", crate::team::features::receiver::describe(&crate::paths::home(), &task))
         } else {
             format!("  task: {}", tasks::named_reference(&task))
         }
@@ -4746,6 +4748,33 @@ pub fn cmd_ask_send(args: &Args) -> Result<i32> {
     } else {
         args.opt("where")
     };
+    let mut target = String::new();
+    if args.flag("assist") {
+        if id.trim().is_empty() || !where_to.starts_with('@') || channel != "engineer" {
+            bail!("--assist requires one draft id and --to @member");
+        }
+        let current = tasks::load(&task)?;
+        let source = crate::paths::require_project(Some(Path::new(&current.root)), true)?;
+        if source.root != Path::new(&current.root) {
+            bail!("the task's checkout changed");
+        }
+        target = crate::team::features::assist::identity(&source);
+        if !target.starts_with("git:") {
+            bail!("--assist requires a shared repository identity from origin");
+        }
+    }
+    if channel == "engineer" && where_to.trim().starts_with('@') {
+        let drafts: Vec<_> = asks::load(&task)?.into_iter()
+            .filter(|a| a.status == asks::DRAFT && (id.is_empty() || a.id == id)).collect();
+        if !drafts.is_empty() {
+            let details = drafts.iter().map(|d| d.what.as_str()).collect::<Vec<_>>().join(" / ");
+            let mark = serde_json::json!([task, target, drafts]).to_string();
+            let what = format!("Send {} to {where_to} {target}: {details}", if target.is_empty() { "ask" } else { "assistance request" });
+            if let Some(code) = crate::commands::team::authorized(where_to, &what, &mark)? {
+                return Ok(code);
+            }
+        }
+    }
     if id.trim().is_empty() {
         // No id: every draft of the task goes, as the help says.
         let sent = asks::send_all(&task, channel, where_to, args.opt("note"))?;
@@ -4758,7 +4787,7 @@ pub fn cmd_ask_send(args: &Args) -> Result<i32> {
         }
         return Ok(EXIT_OK);
     }
-    let sent = asks::send(&task, &id, channel, where_to, args.opt("note"))?;
+    let sent = asks::send_scoped(&task, &id, channel, where_to, args.opt("note"), &target)?;
     say_sent_ask(&task, &sent);
     Ok(EXIT_OK)
 }
@@ -4807,7 +4836,18 @@ pub fn cmd_ask_reschedule(args: &Args) -> Result<i32> {
 pub fn cmd_ask_reply(args: &Args) -> Result<i32> {
     let id = args.first("");
     let what = args.positionals.get(1).cloned().unwrap_or_default();
-    let from = asks::reply(&id, &what)?;
+    if !args.opt("commit").is_empty() && !args.flag("resolved") {
+        bail!("--commit requires --resolved");
+    }
+    let resolved = args.flag("resolved").then_some(args.opt("commit"));
+    if let Some(ask) = asks::peer_pending().into_iter().find(|a| a.id == id && a.who.starts_with('@')) {
+        let mark = serde_json::json!([id, what, resolved]).to_string();
+        let message = format!("Reply to {} about {id} {}: {what}", ask.who, resolved.unwrap_or(""));
+        if let Some(code) = crate::commands::team::authorized(&ask.who, &message, &mark)? {
+            return Ok(code);
+        }
+    }
+    let from = asks::reply_scoped(&id, &what, resolved)?;
     if from.starts_with('@') {
         crate::commands::team::nudge();
     }

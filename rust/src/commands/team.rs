@@ -467,11 +467,16 @@ fn cmd_team_progress(args: &Args) -> Result<i32> {
 }
 
 /// An agent's message to people waits for the human's yes.
-fn authorized(to: &str, what: &str, content: &str) -> Result<Option<i32>> {
+pub(crate) fn authorized(to: &str, what: &str, content: &str) -> Result<Option<i32>> {
     if is_human() {
         return Ok(None);
     }
     let project = crate::commands::maybe_project();
+    if crate::auth::load_policy(project.as_ref(), false).mode("external-message") == "deny" {
+        return Err(HarnessError::refused(
+            "team: sending messages is forbidden by local policy",
+        ));
+    }
     let mark = util::digest(&format!("team\0{to}\0{content}"), 16);
     let (request, status) = crate::auth::file_request(
         project.as_ref(),
@@ -548,6 +553,66 @@ fn cmd_team_retract(args: &Args) -> Result<i32> {
     features::retract(&paths::home(), &args.first(""))?;
     nudge();
     say("Withdrawn.");
+    Ok(EXIT_OK)
+}
+
+fn cmd_team_assist(args: &Args) -> Result<i32> {
+    let home = paths::home();
+    let action = args.first("");
+    let data = if action == "status" {
+        if !args.opt("member").is_empty() {
+            bail!("team: status takes no member");
+        }
+        json!({"settings": features::assist::settings(&home)?, "receiver": features::receiver::status(&home)?})
+    } else {
+        humans_terminal("Changing who can start work in this project")?;
+        let name = args.opt("member").trim_start_matches('@');
+        if name.is_empty() {
+            bail!("team: specify --member NAME");
+        }
+        features::assist::configure(&home, &crate::commands::project()?, name, action == "grant")?
+    };
+    say(&util::json_text(&data)?);
+    Ok(EXIT_OK)
+}
+
+fn cmd_team_wake(args: &Args) -> Result<i32> {
+    let home = paths::home();
+    let action = args.first("");
+    let task = args.opt("task");
+    if action != "status" {
+        humans_terminal("Changing automatic task resumption")?;
+    }
+    if action != "on" && (!args.opt("check").is_empty() || !args.opt("daily_limit").is_empty()) {
+        bail!("team: --check and --daily-limit require on");
+    }
+    if !task.is_empty() && !matches!(action.as_str(), "pause" | "resume") {
+        bail!("team: --task applies to pause and resume");
+    }
+    let mut status = match action.as_str() {
+        "status" => features::wakeup::desktop(&home, "wake_status", &Value::Null)?,
+        "pause" | "resume" => features::wakeup::desktop(
+            &home,
+            "pause_wake",
+            &json!({"task":task,"paused":action=="pause"}),
+        )?,
+        _ => {
+            let mut input = json!({"enabled": action == "on"});
+            if let Some(limit) = args.given("daily_limit").filter(|v| !v.is_empty()) {
+                input["daily_limit"] = json!(limit
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|n| (1..=50).contains(n))
+                    .ok_or_else(|| HarnessError::new("daily limit must be 1 to 50"))?);
+            }
+            if let Some(check) = args.given("check").filter(|v| !v.is_empty()) {
+                features::assist::set_check(&home, &crate::commands::project()?, check)?;
+            }
+            features::wakeup::desktop(&home, "enable_wake", &input)?
+        }
+    };
+    status["checks"] = features::assist::settings(&home)?["checks"].clone();
+    say(&util::json_text(&status)?);
     Ok(EXIT_OK)
 }
 
@@ -883,6 +948,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "team announce" => cmd_team_announce,
         "team announcements" => cmd_team_announcements,
         "team retract" => cmd_team_retract,
+        "team assist" => cmd_team_assist,
+        "team wake" => cmd_team_wake,
         "team follow" => cmd_team_follow,
         "team transfers" => cmd_team_transfers,
         "team accept" => cmd_team_accept,

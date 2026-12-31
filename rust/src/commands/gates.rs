@@ -932,7 +932,7 @@ pub(crate) fn approval_route(answer: &str) {
                 return;
             }
         }
-        say(&format!("  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: {answer}"));
+        say(&format!("  Use a registered approval form if available. Otherwise ask the human to send only the following line. Show it on its own line without backticks:\n{answer}"));
     } else {
         say(&format!(
             "  Chat unavailable. The human can run `harness auth {answer}` in their own terminal."
@@ -954,7 +954,7 @@ pub(crate) fn approval_help(request: &Value) {
         say(&format!("  Use present_request in the current client if available. Otherwise read `harness auth codex {id}` for the chat reply. Verify the receipt before retrying."));
         return;
     } else if std::env::var_os("CODEX_THREAD_ID").is_some() {
-        say(&format!("  Codex: read `harness auth codex {id}` from any checkout of this repository. Only a registered human-side host can present a button. A chat choice alone is not a receipt."));
+        say(&format!("  {}", crate::hooks::codex_form_first(id)));
     }
     approval_route(&answer);
     say("  then do exactly what was asked about; until then continue with work that does not need it");

@@ -326,7 +326,8 @@ test('a moved or disabled Codex prompt hook cannot be advertised as a chat fallb
     env.CODEX_THREAD_ID = 'fixture';
   }
   trust(1,true);
-  assert.match(merge().stderr, /without backticks: approve R-/);
+  const prompt = merge().stderr;
+  assert.match(prompt, /present_request with id (R-[\da-f-]+).*?without backticks:\napprove \1/s);
   assert.match(read(3).chat.approve, /^approve R-.* once$/);
   assert.match(check(), /approve R-.* once/);
 });

@@ -6543,6 +6543,14 @@ pub struct ChatDecision {
 /// inside a longer text — a pasted log, a quoted transcript — is somebody
 /// else's words. For the context a chat client adds, see [`answer_beside_context`].
 pub fn chat_decisions(text: &str) -> (Vec<ChatDecision>, bool) {
+    // A copied inline reply must occupy the entire message. Never unwrap
+    // individual lines of a transcript, nested spans or fenced examples.
+    let text = text
+        .trim()
+        .strip_prefix('`')
+        .and_then(|line| line.strip_suffix('`'))
+        .filter(|line| !line.contains(['`', '\n', '\r']))
+        .unwrap_or(text);
     let decision = chat_decision_regex();
     let mut found: Vec<ChatDecision> = Vec::new();
     // An error is the end: the iterator would give the same one for ever.
@@ -12030,6 +12038,21 @@ mod tests {
     }
 
     /// #404: a chat client added its own context to a lone answer, and the answer never counted.
+    #[test]
+    fn copied_inline_replies_preserve_the_decision_and_scope() {
+        for reply in [
+            "approve R-20261217-ab12cd",
+            "approve R-20261217-ab12cd main once",
+            "同意 R-20261217-ab12cd main",
+            "deny R-20261217-ab12cd",
+        ] {
+            let wrapped = format!(" `{reply}`\n");
+            let expected = prompt_decisions(reply, reply);
+            assert!(expected.1);
+            assert_eq!(prompt_decisions(&wrapped, &wrapped), expected);
+        }
+    }
+
     #[test]
     fn the_context_a_client_adds_does_not_undo_an_answer() {
         let context = "<environment_context>\n<sandbox_mode>on</sandbox_mode>\napprove R-20261217-ffffff\n</environment_context>";

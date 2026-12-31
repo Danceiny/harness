@@ -1601,6 +1601,10 @@ fn troubles(run: &Run, repairable_only: bool) -> Vec<String> {
     found
 }
 
+pub(crate) fn codex_form_first(id: &str) -> String {
+    format!("In Codex, first call the registered approval form present_request with id {id} for the native popup. Check the receipt before retrying. Stop on cancellation. Use the fallback only if the form is unavailable")
+}
+
 /// Offer a chat reply only in a session where the prompt hook could accept it.
 pub(crate) fn chat_unavailable() -> Option<String> {
     let setting = config::load_engineer()
@@ -1670,19 +1674,6 @@ fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String
                     .to_string(),
             );
             return false;
-        }
-        // A copied Markdown example is still a quotation. Explain the syntax without
-        // ever passing the unquoted content to the decision path.
-        if let Some(line) = raw
-            .trim()
-            .strip_prefix('`')
-            .and_then(|s| s.strip_suffix('`'))
-        {
-            if !line.contains(['\n', '\r', '`']) && auth::chat_decisions(line).1 {
-                notes.push(chat_unavailable().unwrap_or_else(|| {
-                    "No decision recorded. Tell the human to send the line alone as plain text without backticks if they intended to answer.".to_string()
-                }));
-            }
         }
         return false;
     }
@@ -2410,6 +2401,11 @@ fn refuse_until_answered(
          is waiting"
             .to_string()
     };
+    let told = if run.agent == "codex" {
+        format!("{told}.\n{}", codex_form_first(ident))
+    } else {
+        told
+    };
     let waiting = crate::waits::advice(run.project.as_ref(), task, ident)?;
     run.refuse(
         &[
@@ -2434,7 +2430,7 @@ fn refuse_until_answered(
                 format!("Use a registered approval form if available. {warning}")
             } else {
                 format!(
-                    "Use the current client's registered approval form if available. Otherwise the human can send this line alone in chat without backticks: {}\nVerify approval before retrying the exact command.",
+                    "Use the current client's registered approval form if available. Otherwise ask the human to send only the following line. Show it on its own line without backticks:\n{}\nVerify approval before retrying the exact command.",
                     auth::answer_for(request)
                 )
             },
@@ -5858,7 +5854,7 @@ mod tests {
     }
 
     #[test]
-    fn backticks_prompt_for_plain_text_without_recording_a_decision() {
+    fn only_a_standalone_inline_reply_decides_the_request() {
         let mut world = world();
         world.hook_as(
             "pre-tool",
@@ -5867,20 +5863,18 @@ mod tests {
             &[],
         );
         let request = planned_id();
-        for answer in [format!("approve {request} main"), format!("deny {request}")] {
-            let quoted = world.hook("prompt", json!({"prompt": format!("`{answer}`\n")}));
-            assert!(
-                quoted.stdout.contains("without backticks"),
-                "{}",
-                quoted.stdout
-            );
+        for other in [
+            format!("Example:\n`deny {request}`"),
+            format!("```\ndeny {request}\n```"),
+            format!("`deny {request}"),
+            format!("``deny {request}``"),
+            format!("`deny {request}` and continue"),
+            format!("`deny {request}`\n`approve {request} main`"),
+        ] {
+            world.hook("prompt", json!({"prompt": other}));
             assert_eq!(auth::get_request(&request).unwrap()["state"], auth::PENDING);
         }
-        for other in ["`hello`".to_string(), format!("Example:\n`deny {request}`")] {
-            let said = world.hook("prompt", json!({"prompt": other}));
-            assert!(!said.stdout.contains("without backticks"));
-        }
-        world.hook("prompt", json!({"prompt": format!("deny {request}")}));
+        world.hook("prompt", json!({"prompt": format!("`deny {request}`\n")}));
         assert_eq!(auth::get_request(&request).unwrap()["state"], "denied");
     }
 
@@ -9195,13 +9189,15 @@ mod tests {
         let first = world.hook_as("pre-tool", merge.clone(), "codex", &[]);
         let id = request_id();
         assert!(
-            first.stderr.contains("registered approval form"),
+            first
+                .stderr
+                .contains(&format!("present_request with id {id}")),
             "{}",
             first.stderr
         );
         assert!(first
             .stderr
-            .contains(&format!("without backticks: approve {id}")));
+            .contains(&format!("without backticks:\napprove {id}")));
         assert!(!first.stderr.contains("harness auth approve"));
         fs::write(
             world.engineer_toml(),

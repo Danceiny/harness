@@ -280,7 +280,7 @@ esac
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    let payload = json!({"session_id":"author","cwd":w.repo(),"prompt":format!("approve {id} issues:org/name")});
+    let payload = json!({"session_id":"author","cwd":w.repo(),"prompt":format!("`approve {id} issues:org/name`")});
     reply
         .stdin
         .take()

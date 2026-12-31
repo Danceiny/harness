@@ -4467,14 +4467,13 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
                     ..Outcome::default()
                 };
             }
-            if args.path.starts_with("telemetry ") {
-                return finish(crate::telemetry::manage(&args.path));
-            }
             crate::telemetry::invite(&args.path);
             let start = std::time::Instant::now();
             if let Some(result) = crate::commands::dispatch(&args.path, &args) {
                 let outcome = finish(result);
-                crate::telemetry::completed(&args.path, outcome.code, start.elapsed());
+                if !args.path.starts_with("telemetry ") {
+                    crate::telemetry::completed(&args.path, outcome.code, start.elapsed());
+                }
                 return outcome;
             }
             // A path no file serves: transitional, while a command is still being ported.

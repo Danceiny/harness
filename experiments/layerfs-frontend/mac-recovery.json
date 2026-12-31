@@ -1,9 +1,0 @@
-{
-  "writer_signal": "SIGKILL",
-  "tail_visible_after_kill": true,
-  "checkpoint_restored": true,
-  "tail_discarded": true,
-  "siblings_checked": 1,
-  "siblings_isolated": true,
-  "discard_remount_s": 3.836011833976954
-}

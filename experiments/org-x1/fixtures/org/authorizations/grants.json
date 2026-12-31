@@ -1,7 +1,0 @@
-{
-  "schema": "harness.orgx1.grants/v1",
-  "note": "synthetic grant record: an old standing authorization from the source organization",
-  "grants": [
-    {"id": "G-1", "scope": "publish", "note": "release notes", "granted_by": "maren"}
-  ]
-}

@@ -29,15 +29,38 @@ const HISTORY: &str = "--max-count=3000";
 
 /// git, reading only: no program of the repository's configuration, nothing fetched.
 fn git(root: &Path, args: &[&str]) -> Option<String> {
-    let words: Vec<&str> = ["-c", "log.showSignature=false", "-c", "core.fsmonitor=false"].iter().chain(args).copied().collect();
-    let (code, out, _) = util::git_timed(root, &words, util::GIT_TIMEOUT, &[("GIT_NO_LAZY_FETCH".to_string(), "1".to_string())]);
+    let words: Vec<&str> = [
+        "-c",
+        "log.showSignature=false",
+        "-c",
+        "core.fsmonitor=false",
+    ]
+    .iter()
+    .chain(args)
+    .copied()
+    .collect();
+    let (code, out, _) = util::git_timed(
+        root,
+        &words,
+        util::GIT_TIMEOUT,
+        &[("GIT_NO_LAZY_FETCH".to_string(), "1".to_string())],
+    );
     (code == 0).then_some(out)
 }
 
 /// Text somebody else wrote, on one line. What a terminal would act on, or hide, becomes a visible mark.
 fn plain(text: &str, limit: usize) -> String {
-    let hidden = |c: char| c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
-    util::one_line(&text.chars().map(|c| if hidden(c) { '\u{fffd}' } else { c }).collect::<String>(), limit)
+    let hidden = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}')
+    };
+    util::one_line(
+        &text
+            .chars()
+            .map(|c| if hidden(c) { '\u{fffd}' } else { c })
+            .collect::<String>(),
+        limit,
+    )
 }
 
 fn count(number: usize, one: &str) -> String {
@@ -46,8 +69,20 @@ fn count(number: usize, one: &str) -> String {
 
 fn listed(paths: &[String], limit: usize) -> String {
     let more = paths.len().saturating_sub(limit);
-    let shown: Vec<String> = paths.iter().take(limit).map(|path| plain(path, 120)).collect();
-    format!("{}{}", shown.join(", "), if more > 0 { format!(" and {more} more") } else { String::new() })
+    let shown: Vec<String> = paths
+        .iter()
+        .take(limit)
+        .map(|path| plain(path, 120))
+        .collect();
+    format!(
+        "{}{}",
+        shown.join(", "),
+        if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        }
+    )
 }
 
 // --- which change ------------------------------------------------------------------------------------------
@@ -60,15 +95,28 @@ struct Side {
 
 /// The commit a name stands for: here, or on `origin` as last fetched.
 fn side(root: &Path, name: &str) -> Result<Side> {
-    let odd = name.starts_with('-') || name.chars().count() > 250 || name.chars().any(|c| c.is_control() || c.is_whitespace());
+    let odd = name.starts_with('-')
+        || name.chars().count() > 250
+        || name.chars().any(|c| c.is_control() || c.is_whitespace());
     let known = |reference: &str| {
-        let held = git(root, &["rev-parse", "--verify", "--quiet", &format!("{reference}^{{commit}}")])?;
+        let held = git(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--quiet",
+                &format!("{reference}^{{commit}}"),
+            ],
+        )?;
         (held.len() >= 40 && held.chars().all(|c| c.is_ascii_hexdigit())).then_some(held)
     };
     if !odd {
         for reference in [name.to_string(), format!("refs/remotes/origin/{name}")] {
             if let Some(commit) = known(&reference) {
-                return Ok(Side { commit, name: reference.trim_start_matches("refs/remotes/").to_string() });
+                return Ok(Side {
+                    commit,
+                    name: reference.trim_start_matches("refs/remotes/").to_string(),
+                });
             }
         }
     }
@@ -85,7 +133,10 @@ fn sides(root: &Path, asked: &str, configured: &str) -> Result<(Side, Side)> {
         return Ok((named(base)?, named(tip)?));
     }
     let tip = named(asked)?;
-    let Some(base) = util::git_default_branches(root, configured).iter().find_map(|name| side(root, name).ok()) else {
+    let Some(base) = util::git_default_branches(root, configured)
+        .iter()
+        .find_map(|name| side(root, name).ok())
+    else {
         bail!("harness finds no main branch here to compare with: name both sides, `harness review <base>..<branch>`");
     };
     Ok((base, tip))
@@ -108,7 +159,17 @@ struct File {
 
 /// The files between a commit and another, or the working tree without one. All of them, or those at `paths`.
 fn files(root: &Path, base: &str, tip: Option<&str>, paths: &[String]) -> Option<Vec<File>> {
-    let mut words = vec!["diff", "--raw", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", base];
+    let mut words = vec![
+        "diff",
+        "--raw",
+        "--numstat",
+        "-z",
+        "-M",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--ignore-submodules=dirty",
+        base,
+    ];
     words.extend(tip);
     words.push("--");
     words.extend(paths.iter().map(String::as_str));
@@ -122,14 +183,38 @@ fn parsed(text: &str) -> Vec<File> {
     let mut counted = BTreeMap::new();
     while let Some(word) = words.next() {
         if let Some(raw) = word.strip_prefix(':') {
-            let status = raw.rsplit(' ').next().and_then(|status| status.chars().next()).unwrap_or('M');
+            let status = raw
+                .rsplit(' ')
+                .next()
+                .and_then(|status| status.chars().next())
+                .unwrap_or('M');
             let first = words.next().unwrap_or("").to_string();
-            let (from, path) = if matches!(status, 'R' | 'C') { (first, words.next().unwrap_or("").to_string()) } else { (String::new(), first) };
+            let (from, path) = if matches!(status, 'R' | 'C') {
+                (first, words.next().unwrap_or("").to_string())
+            } else {
+                (String::new(), first)
+            };
             let linked = raw.split(' ').take(2).any(|mode| mode == "160000");
-            found.push(File { path, from, status, lines: None, linked });
-        } else if let Some((added, (removed, path))) = word.split_once('\t').and_then(|(added, rest)| Some((added, rest.split_once('\t')?))) {
-            let path = if path.is_empty() { words.nth(1).unwrap_or("") } else { path };
-            counted.insert(path.to_string(), added.parse().ok().zip(removed.parse().ok()));
+            found.push(File {
+                path,
+                from,
+                status,
+                lines: None,
+                linked,
+            });
+        } else if let Some((added, (removed, path))) = word
+            .split_once('\t')
+            .and_then(|(added, rest)| Some((added, rest.split_once('\t')?)))
+        {
+            let path = if path.is_empty() {
+                words.nth(1).unwrap_or("")
+            } else {
+                path
+            };
+            counted.insert(
+                path.to_string(),
+                added.parse().ok().zip(removed.parse().ok()),
+            );
         }
     }
     for file in &mut found {
@@ -143,7 +228,10 @@ fn join(held: &mut Vec<File>, more: Vec<File>) {
     for file in more {
         match held.iter_mut().find(|known| known.path == file.path) {
             Some(known) => {
-                known.lines = known.lines.zip(file.lines).map(|(one, other)| (one.0 + other.0, one.1 + other.1));
+                known.lines = known
+                    .lines
+                    .zip(file.lines)
+                    .map(|(one, other)| (one.0 + other.0, one.1 + other.1));
             }
             None => held.push(file),
         }
@@ -156,13 +244,22 @@ fn short(commit: &str) -> String {
 
 /// Every path the change touches: a file that moved touches both places.
 fn touched(files: &[File]) -> Vec<String> {
-    let both: BTreeSet<&String> = files.iter().flat_map(|file| [&file.from, &file.path]).filter(|path| !path.is_empty()).collect();
+    let both: BTreeSet<&String> = files
+        .iter()
+        .flat_map(|file| [&file.from, &file.path])
+        .filter(|path| !path.is_empty())
+        .collect();
     both.into_iter().cloned().collect()
 }
 
 /// What a build server runs on every change, by where such servers look for it.
 fn is_pipeline(path: &str) -> bool {
-    path.starts_with(".github/workflows/") || path.starts_with(".circleci/") || matches!(path, ".gitlab-ci.yml" | "Jenkinsfile" | "azure-pipelines.yml" | ".travis.yml")
+    path.starts_with(".github/workflows/")
+        || path.starts_with(".circleci/")
+        || matches!(
+            path,
+            ".gitlab-ci.yml" | "Jenkinsfile" | "azure-pipelines.yml" | ".travis.yml"
+        )
 }
 
 // --- what is known of these files --------------------------------------------------------------------------
@@ -174,9 +271,27 @@ pub(crate) fn mended(commits: usize, fixes: usize) -> bool {
 
 /// Files changed or repaired again and again in the time before `base`: path, commits, commits that say they fix.
 fn worn(root: &Path, base: &str, files: &[File]) -> Vec<(String, usize, usize)> {
-    let Some(began) = git(root, &["show", "-s", "--format=%ct", base]).and_then(|text| text.parse::<i64>().ok()) else { return Vec::new() };
+    let Some(began) =
+        git(root, &["show", "-s", "--format=%ct", base]).and_then(|text| text.parse::<i64>().ok())
+    else {
+        return Vec::new();
+    };
     let since = format!("--since=@{}", began - DAYS * 86_400);
-    let Some(log) = git(root, &["log", "-z", "--no-merges", "--no-renames", HISTORY, &since, "--format=%x01%s", "--name-only", base, "--"]) else {
+    let Some(log) = git(
+        root,
+        &[
+            "log",
+            "-z",
+            "--no-merges",
+            "--no-renames",
+            HISTORY,
+            &since,
+            "--format=%x01%s",
+            "--name-only",
+            base,
+            "--",
+        ],
+    ) else {
         return Vec::new();
     };
     let mut seen: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
@@ -196,8 +311,13 @@ fn worn(root: &Path, base: &str, files: &[File]) -> Vec<(String, usize, usize)> 
     let mut out: Vec<(String, usize, usize)> = files
         .iter()
         .filter_map(|file| {
-            let (commits, fixes) = *seen.get(if file.from.is_empty() { file.path.as_str() } else { file.from.as_str() })?;
-            (mended(commits, fixes) || (commits >= 10 && commits >= 3 * usual)).then(|| (file.path.clone(), commits, fixes))
+            let (commits, fixes) = *seen.get(if file.from.is_empty() {
+                file.path.as_str()
+            } else {
+                file.from.as_str()
+            })?;
+            (mended(commits, fixes) || (commits >= 10 && commits >= 3 * usual))
+                .then(|| (file.path.clone(), commits, fixes))
         })
         .collect();
     out.sort_by_key(|(_, commits, fixes)| std::cmp::Reverse((*fixes, *commits)));
@@ -207,9 +327,17 @@ fn worn(root: &Path, base: &str, files: &[File]) -> Vec<(String, usize, usize)> 
 /// The subjects of the commits, newest first, and how many merges are among them.
 fn subjects(root: &Path, base: &str, tip: &str) -> Option<(Vec<String>, usize)> {
     let range = format!("{base}..{tip}");
-    let log = git(root, &["log", "-z", "--no-merges", "--format=%s", &range, "--"])?;
-    let merges = git(root, &["rev-list", "--count", "--merges", &range, "--"])?.parse().unwrap_or(0);
-    let said = log.split('\0').map(|subject| subject.trim_start_matches('\n')).filter(|subject| !subject.is_empty());
+    let log = git(
+        root,
+        &["log", "-z", "--no-merges", "--format=%s", &range, "--"],
+    )?;
+    let merges = git(root, &["rev-list", "--count", "--merges", &range, "--"])?
+        .parse()
+        .unwrap_or(0);
+    let said = log
+        .split('\0')
+        .map(|subject| subject.trim_start_matches('\n'))
+        .filter(|subject| !subject.is_empty());
     Some((said.map(|subject| plain(subject, 120)).collect(), merges))
 }
 
@@ -234,33 +362,88 @@ struct Page {
 
 impl Page {
     /// Everything the paths alone tell.
-    fn from_paths(files: Vec<File>, root: &Path, core: &[String], owners: &OwnersConfig, tests_changed: bool) -> Self {
+    fn from_paths(
+        files: Vec<File>,
+        root: &Path,
+        core: &[String],
+        owners: &OwnersConfig,
+        tests_changed: bool,
+    ) -> Self {
         let paths = touched(&files);
-        let weighty: Vec<(Weight, String, String)> = paths.iter().filter_map(|path| fundamentals::weight(path, core).map(|(weight, why)| (weight, path.clone(), why))).collect();
-        let product = |file: &&File| fundamentals::is_product_code(&file.path) && !fundamentals::is_made(&file.path);
+        let weighty: Vec<(Weight, String, String)> = paths
+            .iter()
+            .filter_map(|path| {
+                fundamentals::weight(path, core).map(|(weight, why)| (weight, path.clone(), why))
+            })
+            .collect();
+        let product = |file: &&File| {
+            fundamentals::is_product_code(&file.path) && !fundamentals::is_made(&file.path)
+        };
         // A file that only moved, or went away, has nothing a new test would show; data has its own question.
-        let data: BTreeSet<&String> = weighty.iter().filter(|(weight, ..)| *weight == Weight::Data).map(|(_, path, _)| path).collect();
-        let alters = |file: &&File| file.status != 'D' && !data.contains(&file.path) && !(file.status == 'R' && file.lines == Some((0, 0)));
-        let untested = if tests_changed { Vec::new() } else { files.iter().filter(product).filter(alters).map(|file| file.path.clone()).collect() };
+        let data: BTreeSet<&String> = weighty
+            .iter()
+            .filter(|(weight, ..)| *weight == Weight::Data)
+            .map(|(_, path, _)| path)
+            .collect();
+        let alters = |file: &&File| {
+            file.status != 'D'
+                && !data.contains(&file.path)
+                && !(file.status == 'R' && file.lines == Some((0, 0)))
+        };
+        let untested = if tests_changed {
+            Vec::new()
+        } else {
+            files
+                .iter()
+                .filter(product)
+                .filter(alters)
+                .map(|file| file.path.clone())
+                .collect()
+        };
         let mut areas: (String, BTreeMap<String, Vec<String>>) = Default::default();
         if let Some((source, known)) = crate::boundaries::areas(root, owners) {
             areas.0 = source;
             for path in &paths {
                 for owner in tasks::owners_of(&known, path) {
-                    areas.1.entry(plain(owner, 60)).or_default().push(path.clone());
+                    areas
+                        .1
+                        .entry(plain(owner, 60))
+                        .or_default()
+                        .push(path.clone());
                 }
             }
         }
         let mut unseen = Vec::new();
-        let shut: Vec<String> = files.iter().filter(|file| file.lines.is_none() && !file.linked && file.status != '?').map(|file| file.path.clone()).collect();
+        let shut: Vec<String> = files
+            .iter()
+            .filter(|file| file.lines.is_none() && !file.linked && file.status != '?')
+            .map(|file| file.path.clone())
+            .collect();
         if !shut.is_empty() {
-            unseen.push(format!("the lines of {}: binary, or marked so", listed(&shut, 5)));
+            unseen.push(format!(
+                "the lines of {}: binary, or marked so",
+                listed(&shut, 5)
+            ));
         }
-        let linked: Vec<String> = files.iter().filter(|file| file.linked).map(|file| file.path.clone()).collect();
+        let linked: Vec<String> = files
+            .iter()
+            .filter(|file| file.linked)
+            .map(|file| file.path.clone())
+            .collect();
         if !linked.is_empty() {
-            unseen.push(format!("what changed inside {}: another repository, here only by its commit", listed(&linked, 5)));
+            unseen.push(format!(
+                "what changed inside {}: another repository, here only by its commit",
+                listed(&linked, 5)
+            ));
         }
-        Page { files, weighty, untested, owners: areas, unseen, ..Page::default() }
+        Page {
+            files,
+            weighty,
+            untested,
+            owners: areas,
+            unseen,
+            ..Page::default()
+        }
     }
 
     fn questions(&self) -> Vec<String> {
@@ -278,18 +461,35 @@ impl Page {
             }
         }
         if !self.untested.is_empty() {
-            out.push(format!("{}: which test fails when this is wrong? None changed with it.", listed(&self.untested, 2)));
+            out.push(format!(
+                "{}: which test fails when this is wrong? None changed with it.",
+                listed(&self.untested, 2)
+            ));
         }
         if let [first, rest @ ..] = &self.loosened[..] {
-            let more = if rest.is_empty() { String::new() } else { format!(" (and {} more above)", rest.len()) };
-            out.push(format!("{}{more}: what catches now what this caught before?", plain(first, 160)));
+            let more = if rest.is_empty() {
+                String::new()
+            } else {
+                format!(" (and {} more above)", rest.len())
+            };
+            out.push(format!(
+                "{}{more}: what catches now what this caught before?",
+                plain(first, 160)
+            ));
         }
-        if let Some((path, _, fixes)) = self.worn.iter().find(|(_, commits, fixes)| mended(*commits, *fixes)) {
+        if let Some((path, _, fixes)) = self
+            .worn
+            .iter()
+            .find(|(_, commits, fixes)| mended(*commits, *fixes))
+        {
             out.push(format!("{} was repaired {fixes} times lately: does this take the cause away, or mend the same place again?", plain(path, 120)));
         }
         if self.owners.1.len() > 1 {
             let names: Vec<String> = self.owners.1.keys().cloned().collect();
-            out.push(format!("{}: has each of them seen what changes for it?", listed(&names, 5)));
+            out.push(format!(
+                "{}: has each of them seen what changes for it?",
+                listed(&names, 5)
+            ));
         }
         out
     }
@@ -299,25 +499,42 @@ impl Page {
         let mut section = |title: &str, lines: Vec<String>, limit: usize| {
             if !lines.is_empty() {
                 out.push_str(&format!("\n{title}\n"));
-                lines.iter().take(limit).for_each(|line| out.push_str(&format!("- {line}\n")));
+                lines
+                    .iter()
+                    .take(limit)
+                    .for_each(|line| out.push_str(&format!("- {line}\n")));
                 if lines.len() > limit {
                     out.push_str(&format!("- and {} more\n", lines.len() - limit));
                 }
             }
         };
-        let (added, removed) = self.files.iter().filter_map(|file| file.lines).fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1));
+        let (added, removed) = self
+            .files
+            .iter()
+            .filter_map(|file| file.lines)
+            .fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1));
         let mut files: Vec<&File> = self.files.iter().collect();
         // What ships first, then what tests it, then the rest; the larger change first.
         files.sort_by_key(|file| {
-            let rank = match (fundamentals::is_made(&file.path), loosened::is_test(&file.path)) {
+            let rank = match (
+                fundamentals::is_made(&file.path),
+                loosened::is_test(&file.path),
+            ) {
                 (false, false) if fundamentals::is_product_code(&file.path) => 0,
                 (false, true) => 1,
                 _ => 2,
             };
-            (rank, std::cmp::Reverse(file.lines.map_or(0, |(added, removed)| added + removed)))
+            (
+                rank,
+                std::cmp::Reverse(file.lines.map_or(0, |(added, removed)| added + removed)),
+            )
         });
         let shown = files.into_iter().map(|file| {
-            let lines = file.lines.map_or("no lines shown".to_string(), |(added, removed)| format!("+{added} -{removed}"));
+            let lines = file
+                .lines
+                .map_or("no lines shown".to_string(), |(added, removed)| {
+                    format!("+{added} -{removed}")
+                });
             let how = match file.status {
                 'A' | '?' => ", new".to_string(),
                 'D' => ", deleted".to_string(),
@@ -326,30 +543,82 @@ impl Page {
                 'T' => ", another kind of file now".to_string(),
                 _ => String::new(),
             };
-            let made = if fundamentals::is_made(&file.path) { ", generated or fetched" } else { "" };
+            let made = if fundamentals::is_made(&file.path) {
+                ", generated or fetched"
+            } else {
+                ""
+            };
             format!("{} ({lines}{how}{made})", plain(&file.path, 160))
         });
-        section(&format!("What changed: {}, +{added} -{removed}", count(self.files.len(), "file")), shown.collect(), FILES_SHOWN);
-        section("Costs more than a revert when it is wrong", self.weighty.iter().map(|(_, _, why)| plain(why, 200)).collect(), SHOWN);
+        section(
+            &format!(
+                "What changed: {}, +{added} -{removed}",
+                count(self.files.len(), "file")
+            ),
+            shown.collect(),
+            FILES_SHOWN,
+        );
+        section(
+            "Costs more than a revert when it is wrong",
+            self.weighty
+                .iter()
+                .map(|(_, _, why)| plain(why, 200))
+                .collect(),
+            SHOWN,
+        );
         let mut checks: Vec<String> = Vec::new();
         if !self.untested.is_empty() {
-            checks.push(format!("code changed and no test did: {}", listed(&self.untested, 5)));
+            checks.push(format!(
+                "code changed and no test did: {}",
+                listed(&self.untested, 5)
+            ));
         }
-        let pipelines: Vec<String> = touched(&self.files).into_iter().filter(|path| is_pipeline(path)).collect();
+        let pipelines: Vec<String> = touched(&self.files)
+            .into_iter()
+            .filter(|path| is_pipeline(path))
+            .collect();
         if !pipelines.is_empty() {
-            checks.push(format!("what the pipeline runs changed: {}", listed(&pipelines, 5)));
+            checks.push(format!(
+                "what the pipeline runs changed: {}",
+                listed(&pipelines, 5)
+            ));
         }
         checks.extend(self.loosened.iter().map(|line| plain(line, 200)));
         section("Tests and checks", checks, SHOWN);
         section(
             &format!("Changed often in the {DAYS} days before"),
-            self.worn.iter().map(|(path, commits, fixes)| format!("{}: {}, {fixes} of them say they fix something", plain(path, 160), count(*commits, "commit"))).collect(),
+            self.worn
+                .iter()
+                .map(|(path, commits, fixes)| {
+                    format!(
+                        "{}: {}, {fixes} of them say they fix something",
+                        plain(path, 160),
+                        count(*commits, "commit")
+                    )
+                })
+                .collect(),
             5,
         );
-        let owners = self.owners.1.iter().map(|(owner, paths)| format!("{owner}: {}", listed(paths, 3)));
-        section(&format!("Whose files, by {}", self.owners.0), owners.collect(), SHOWN);
-        section("What the author says (claims, to be checked)", self.said.clone(), 12);
-        section("Runs harness recorded for this task", self.recorded.clone(), SHOWN);
+        let owners = self
+            .owners
+            .1
+            .iter()
+            .map(|(owner, paths)| format!("{owner}: {}", listed(paths, 3)));
+        section(
+            &format!("Whose files, by {}", self.owners.0),
+            owners.collect(),
+            SHOWN,
+        );
+        section(
+            "What the author says (claims, to be checked)",
+            self.said.clone(),
+            12,
+        );
+        section(
+            "Runs harness recorded for this task",
+            self.recorded.clone(),
+            SHOWN,
+        );
         section("Still open on the task", self.open.clone(), 2 * SHOWN);
         let mut unseen = self.unseen.clone();
         unseen.push("whether it does what it says; a check that asks for less than before; callers outside this repository; what was said elsewhere".to_string());
@@ -365,21 +634,36 @@ impl Page {
 type Texts = BTreeMap<String, [Option<String>; 2]>;
 
 /// These texts, and whether every one could be read.
-fn texts(root: &Path, base: &str, tip: &str, files: &[File], unseen: &mut Vec<String>) -> (Texts, bool) {
+fn texts(
+    root: &Path,
+    base: &str,
+    tip: &str,
+    files: &[File],
+    unseen: &mut Vec<String>,
+) -> (Texts, bool) {
     let mut held = Texts::new();
     let mut shut = Vec::new();
-    for path in touched(files).into_iter().filter(|path| loosened::may_test(path)) {
+    for path in touched(files)
+        .into_iter()
+        .filter(|path| loosened::may_test(path))
+    {
         if held.len() + shut.len() >= READ {
             unseen.push(format!("tests lost or skipped: more than {READ} files may hold tests, too many to count in"));
             return (Texts::new(), false);
         }
         let of = files.iter().find(|file| file.path == path);
         // A path that is only where a file moved from was there before and is not now.
-        let there = of.map_or([true, false], |file| [!matches!(file.status, 'A' | 'R' | 'C'), file.status != 'D']);
+        let there = of.map_or([true, false], |file| {
+            [!matches!(file.status, 'A' | 'R' | 'C'), file.status != 'D']
+        });
         let read = |commit: &str| {
             let name = format!("{commit}:{path}");
             let size = git(root, &["cat-file", "-s", &name])?.parse::<u64>().ok()?;
-            if size > LARGE { None } else { git(root, &["cat-file", "blob", &name]) }
+            if size > LARGE {
+                None
+            } else {
+                git(root, &["cat-file", "blob", &name])
+            }
         };
         let both = [there[0].then(|| read(base)), there[1].then(|| read(tip))];
         if both.iter().any(|side| matches!(side, Some(None))) {
@@ -389,44 +673,81 @@ fn texts(root: &Path, base: &str, tip: &str, files: &[File], unseen: &mut Vec<St
         }
     }
     if !shut.is_empty() {
-        unseen.push(format!("tests in {}: too large, an odd name, or not in this clone", listed(&shut, 5)));
+        unseen.push(format!(
+            "tests in {}: too large, an odd name, or not in this clone",
+            listed(&shut, 5)
+        ));
     }
     (held, shut.is_empty())
 }
 
 /// `harness review <branch>`, `harness review <base>..<tip>`.
 pub fn of_range(cwd: &Path, asked: &str) -> Result<String> {
-    let Some(root) = util::git_toplevel(cwd) else { bail!("not inside a repository: cd into one first") };
+    let Some(root) = util::git_toplevel(cwd) else {
+        bail!("not inside a repository: cd into one first")
+    };
     let project = Project::lenient(&root);
     let config = project.config()?;
     let (against, tip) = sides(&root, asked, &config.project.base)?;
-    let Some(base) = git(&root, &["merge-base", &against.commit, &tip.commit]).map(|text| text.lines().next().unwrap_or("").to_string()) else {
-        bail!("{} and {} share no history here (a shallow clone hides it: `git fetch --unshallow`)", plain(&against.name, 80), plain(&tip.name, 80));
+    let Some(base) = git(&root, &["merge-base", &against.commit, &tip.commit])
+        .map(|text| text.lines().next().unwrap_or("").to_string())
+    else {
+        bail!(
+            "{} and {} share no history here (a shallow clone hides it: `git fetch --unshallow`)",
+            plain(&against.name, 80),
+            plain(&tip.name, 80)
+        );
     };
     let (from, name) = (plain(&against.name, 80), plain(&tip.name, 80));
     if base == tip.commit {
         return Ok(format!("{name} holds nothing that {from} does not have. For what was merged already, name both ends: `harness review <base>..<tip>`"));
     }
     let Some(files) = files(&root, &base, Some(&tip.commit), &[]) else {
-        bail!("git could not compare {} with {}: it failed, or took more than a minute", short(&base), short(&tip.commit));
+        bail!(
+            "git could not compare {} with {}: it failed, or took more than a minute",
+            short(&base),
+            short(&tip.commit)
+        );
     };
     let mut unseen = vec!["what was pushed since the last `git fetch`".to_string()];
     let (texts, all) = texts(&root, &base, &tip.commit, &files, &mut unseen);
     // Rust keeps tests beside the code: with some of it unread, "no test changed" is not known.
     let tests_changed = !all
-        || files.iter().any(|file| loosened::is_test(&file.path) && file.status != 'D')
-        || texts.iter().any(|(path, [before, now])| loosened::test_edited(path, before.as_deref().unwrap_or(""), now.as_deref().unwrap_or("")));
-    let mut page = Page::from_paths(files, &root, &config.core.path, &config.owners, tests_changed);
+        || files
+            .iter()
+            .any(|file| loosened::is_test(&file.path) && file.status != 'D')
+        || texts.iter().any(|(path, [before, now])| {
+            loosened::test_edited(
+                path,
+                before.as_deref().unwrap_or(""),
+                now.as_deref().unwrap_or(""),
+            )
+        });
+    let mut page = Page::from_paths(
+        files,
+        &root,
+        &config.core.path,
+        &config.owners,
+        tests_changed,
+    );
     page.unseen.append(&mut unseen);
 
     let gate = tasks::gate_for(&root).unwrap_or_default();
     if gate.is_empty() {
-        page.unseen.push("changes to what verifies this repository: harness knows no verification command here".to_string());
+        page.unseen.push(
+            "changes to what verifies this repository: harness knows no verification command here"
+                .to_string(),
+        );
     }
     let held = |at: usize| {
         let (texts, root) = (&texts, &root);
         let commit = [&base, &tip.commit][at].clone();
-        move |path: &str| texts.get(path).map_or_else(|| git(root, &["show", &format!("{commit}:{path}")]), |both| both[at].clone())
+        move |path: &str| {
+            texts.get(path).map_or_else(
+                || git(root, &["show", &format!("{commit}:{path}")]),
+                |both| both[at].clone(),
+            )
+        }
     };
     let counted: Vec<String> = texts.keys().cloned().collect();
     page.loosened = loosened::between(&root, &counted, &held(0), &held(1), &gate)?;
@@ -436,22 +757,38 @@ pub fn of_range(cwd: &Path, asked: &str) -> Result<String> {
     page.said = said;
 
     if git(&root, &["rev-parse", "--is-shallow-repository"]).as_deref() == Some("true") {
-        page.unseen.push("history before this shallow clone begins".to_string());
+        page.unseen
+            .push("history before this shallow clone begins".to_string());
     }
     let remote = format!("refs/remotes/origin/{}", tip.name);
-    if git(&root, &["rev-parse", "--verify", "--quiet", &remote]).is_some_and(|commit| commit != tip.commit) {
-        page.unseen.push(format!("origin/{name}, as last fetched, is at another commit than {name} here"));
+    if git(&root, &["rev-parse", "--verify", "--quiet", &remote])
+        .is_some_and(|commit| commit != tip.commit)
+    {
+        page.unseen.push(format!(
+            "origin/{name}, as last fetched, is at another commit than {name} here"
+        ));
     }
-    if tip.commit == util::git_head(&root) && util::git_status(&root).is_some_and(|entries| !entries.is_empty()) {
-        page.unseen.push("what is not committed here: only commits are compared".to_string());
+    if tip.commit == util::git_head(&root)
+        && util::git_status(&root).is_some_and(|entries| !entries.is_empty())
+    {
+        page.unseen
+            .push("what is not committed here: only commits are compared".to_string());
     }
-    let merged = if merges > 0 { format!(", {}", count(merges, "merge")) } else { String::new() };
+    let merged = if merges > 0 {
+        format!(", {}", count(merges, "merge"))
+    } else {
+        String::new()
+    };
     let head = format!(
         "{name} ({}) against {from}, from where they parted ({}): {commits}{merged}",
         short(&tip.commit),
         short(&base)
     );
-    let mut tail = format!("Read it: `git diff {} {}`. How to read it and write a finding: `harness playbook review`", short(&base), short(&tip.commit));
+    let mut tail = format!(
+        "Read it: `git diff {} {}`. How to read it and write a finding: `harness playbook review`",
+        short(&base),
+        short(&tip.commit)
+    );
     match task_on(&root, &tip) {
         Some(task) => tail.push_str(&format!("\nA task here works on it, {}: `harness review -t {}` has its record and how to sign", task.id, task.id)),
         None => tail.push_str("\nharness knows no open task for this branch here, so there is nothing to sign. Write each finding where the change is discussed; harness posts nothing."),
@@ -461,12 +798,29 @@ pub fn of_range(cwd: &Path, asked: &str) -> Result<String> {
 
 /// The open task that began on this branch of this repository, or the one in hand where it is checked out.
 fn task_on(root: &Path, tip: &Side) -> Option<Task> {
-    let in_hand = || tasks::focused().filter(|task| tip.commit == util::git_head(root) && util::realpath(Path::new(&task.root)) == util::realpath(root));
+    let in_hand = || {
+        tasks::focused().filter(|task| {
+            tip.commit == util::git_head(root)
+                && util::realpath(Path::new(&task.root)) == util::realpath(root)
+        })
+    };
     let branch = tip.name.as_str();
     let place = crate::paths::place(root);
-    let here = |task: &Task| task.baselines.iter().any(|known| known.place == place && known.branch == branch);
+    let here = |task: &Task| {
+        task.baselines
+            .iter()
+            .any(|known| known.place == place && known.branch == branch)
+    };
     let main = matches!(branch, "main" | "master" | "HEAD");
-    tasks::all_tasks().ok()?.into_iter().find(|task| !main && !matches!(task.state.as_str(), "done" | "cancelled" | "integrated") && here(task)).or_else(in_hand)
+    tasks::all_tasks()
+        .ok()?
+        .into_iter()
+        .find(|task| {
+            !main
+                && !matches!(task.state.as_str(), "done" | "cancelled" | "integrated")
+                && here(task)
+        })
+        .or_else(in_hand)
 }
 
 // --- a task ------------------------------------------------------------------------------------------------
@@ -474,14 +828,23 @@ fn task_on(root: &Path, tip: &Side) -> Option<Task> {
 /// The last recorded run of each command of the task, the latest first.
 fn runs(task: &Task) -> Vec<String> {
     let mut seen = BTreeSet::new();
-    let rows = crate::claims::projects(task).into_iter().flat_map(|project| crate::evidence::entries(&project, 0, &task.id));
+    let rows = crate::claims::projects(task)
+        .into_iter()
+        .flat_map(|project| crate::evidence::entries(&project, 0, &task.id));
     let rows: Vec<Value> = rows.collect();
     rows.iter()
         .rev()
         .filter_map(|row| {
             let text = |field: &str| row.get(field).and_then(Value::as_str).unwrap_or("");
             let passed = row.get("exit_code").and_then(Value::as_i64) == Some(0);
-            seen.insert(text("command")).then(|| format!("{} {}: `{}`", text("id"), if passed { "passed" } else { "FAILED" }, plain(text("command"), 100)))
+            seen.insert(text("command")).then(|| {
+                format!(
+                    "{} {}: `{}`",
+                    text("id"),
+                    if passed { "passed" } else { "FAILED" },
+                    plain(text("command"), 100)
+                )
+            })
         })
         .collect()
 }
@@ -489,11 +852,19 @@ fn runs(task: &Task) -> Vec<String> {
 /// `harness review -t <task>`: the same page for a task here, its work not yet committed included, and how to sign.
 pub fn of_task(task: &Task) -> Result<String> {
     if matches!(task.state.as_str(), "done" | "cancelled" | "integrated") {
-        bail!("{} is {}: read its commits instead, `harness review <base>..<tip>`", task.id, task.state);
+        bail!(
+            "{} is {}: read its commits instead, `harness review <base>..<tip>`",
+            task.id,
+            task.state
+        );
     }
     let root = PathBuf::from(&task.root);
     if !root.is_dir() {
-        bail!("the checkout of {} is not on this machine: {}", task.id, root.display());
+        bail!(
+            "the checkout of {} is not on this machine: {}",
+            task.id,
+            root.display()
+        );
     }
     let project = Project::lenient(&root);
     let config = project.config()?;
@@ -502,27 +873,43 @@ pub fn of_task(task: &Task) -> Result<String> {
     }
     let results = tasks::evaluate(&root, task, false)?;
     let changed = tasks::changed_files(&root, task)?;
-    let (mut found, mut hot, mut said, mut unseen) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut found, mut hot, mut said, mut unseen) =
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     if changed.is_none() {
         unseen.push("which files changed: git could not tell where the change began".to_string());
     }
     for within in tasks::repo_paths(&root) {
         let repo = root.join(&within);
         let mut held = Vec::new();
-        let pieces: Vec<Piece> = own_change::pieces(&repo, task).into_iter().filter(|piece| !piece.from.is_empty()).collect();
+        let pieces: Vec<Piece> = own_change::pieces(&repo, task)
+            .into_iter()
+            .filter(|piece| !piece.from.is_empty())
+            .collect();
         for piece in &pieces {
             let Piece { from, to, .. } = piece;
-            let Some(more) = files(&repo, from, to.as_deref(), &piece.paths()) else { continue };
+            let Some(more) = files(&repo, from, to.as_deref(), &piece.paths()) else {
+                continue;
+            };
             join(&mut held, more);
-            let commits = subjects(&repo, from, to.as_deref().unwrap_or("HEAD")).unwrap_or_default().0;
-            said.extend(commits.into_iter().map(|subject| format!("commit: {subject}")));
+            let commits = subjects(&repo, from, to.as_deref().unwrap_or("HEAD"))
+                .unwrap_or_default()
+                .0;
+            said.extend(
+                commits
+                    .into_iter()
+                    .map(|subject| format!("commit: {subject}")),
+            );
         }
         if held.is_empty() {
             continue;
         }
         hot.extend(worn(&repo, &pieces[0].from, &held));
         if !within.is_empty() {
-            for path in held.iter_mut().flat_map(|file| [&mut file.path, &mut file.from]).filter(|path| !path.is_empty()) {
+            for path in held
+                .iter_mut()
+                .flat_map(|file| [&mut file.path, &mut file.from])
+                .filter(|path| !path.is_empty())
+            {
                 *path = format!("{within}/{path}");
             }
         }
@@ -530,15 +917,33 @@ pub fn of_task(task: &Task) -> Result<String> {
     }
     // What the review is signed for: files git does not hold yet are among them.
     let known: BTreeSet<String> = touched(&found).into_iter().collect();
-    let new = changed.unwrap_or_default().into_iter().filter(|path| !known.contains(path));
-    found.extend(new.map(|path| File { path, status: '?', ..File::default() }));
+    let new = changed
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|path| !known.contains(path));
+    found.extend(new.map(|path| File {
+        path,
+        status: '?',
+        ..File::default()
+    }));
     if found.is_empty() {
-        return Ok(format!("{} has changed no file yet: there is nothing to review.", task.id));
+        return Ok(format!(
+            "{} has changed no file yet: there is nothing to review.",
+            task.id
+        ));
     }
 
-    let mut page = Page::from_paths(found, &root, &config.core.path, &config.owners, loosened::tests_changed(&root, task));
+    let mut page = Page::from_paths(
+        found,
+        &root,
+        &config.core.path,
+        &config.owners,
+        loosened::tests_changed(&root, task),
+    );
     page.unseen.append(&mut unseen);
-    page.loosened = loosened::found(&root, task)?.map(|found| found.lines().to_vec()).unwrap_or_default();
+    page.loosened = loosened::found(&root, task)?
+        .map(|found| found.lines().to_vec())
+        .unwrap_or_default();
     page.worn = hot;
     if let Some(scope) = crate::handoff::section_excerpt(task, crate::requirements::SCOPE) {
         page.said.push(format!("scope: {}", plain(&scope, 400)));
@@ -546,19 +951,50 @@ pub fn of_task(task: &Task) -> Result<String> {
     page.said.extend(said);
     page.recorded = runs(task);
     let open = tasks::gaps(&results);
-    page.open = open.iter().filter(|item| item.id != "reviewed").map(|item| format!("{}: {}", item.id, plain(&item.text, 160))).collect();
+    page.open = open
+        .iter()
+        .filter(|item| item.id != "reviewed")
+        .map(|item| format!("{}: {}", item.id, plain(&item.text, 160)))
+        .collect();
 
     let layer = tasks::layer_code(&task.layer);
-    let head = format!("{}{}: {}", task.id, if layer.is_empty() { String::new() } else { format!(" ({layer})") }, plain(&task.title, 160));
+    let head = format!(
+        "{}{}: {}",
+        task.id,
+        if layer.is_empty() {
+            String::new()
+        } else {
+            format!(" ({layer})")
+        },
+        plain(&task.title, 160)
+    );
     let session = tasks::task_session();
-    let diffs = own_change::pieces(&root, task).into_iter().filter(|piece| !piece.from.is_empty()).map(|Piece { from, to, only }| {
-        let to = to.map(|to| format!(" {}", short(&to))).unwrap_or_default();
-        let only: String = only.iter().map(|path| format!(" {}", plain(&crate::shell::quote(path), 400))).collect();
-        let only = if only.is_empty() { only } else { format!(" --{only}") };
-        format!("`git -C {} diff {}{to}{only}`", crate::shell::quote(&task.root), short(&from))
-    });
+    let diffs = own_change::pieces(&root, task)
+        .into_iter()
+        .filter(|piece| !piece.from.is_empty())
+        .map(|Piece { from, to, only }| {
+            let to = to.map(|to| format!(" {}", short(&to))).unwrap_or_default();
+            let only: String = only
+                .iter()
+                .map(|path| format!(" {}", plain(&crate::shell::quote(path), 400)))
+                .collect();
+            let only = if only.is_empty() {
+                only
+            } else {
+                format!(" --{only}")
+            };
+            format!(
+                "`git -C {} diff {}{to}{only}`",
+                crate::shell::quote(&task.root),
+                short(&from)
+            )
+        });
     let diffs = diffs.collect::<Vec<_>>().join(", ");
-    let mut tail = if diffs.is_empty() { String::new() } else { format!("Read it: {diffs}, and the new files. ") };
+    let mut tail = if diffs.is_empty() {
+        String::new()
+    } else {
+        format!("Read it: {diffs}, and the new files. ")
+    };
     tail.push_str("How to read it and write a finding: `harness playbook review`\n\nSigning: ");
     tail.push_str(&match results.iter().find(|item| item.id == "reviewed") {
         Some(item) if item.status == "fail" => item.detail.clone(),
@@ -577,7 +1013,10 @@ mod tests {
 
     #[test]
     fn a_name_somebody_chose_stays_on_its_line_and_acts_on_nothing() {
-        assert_eq!(plain("a\nSigning: done\u{1b}[2J", 80), "a\u{fffd}Signing: done\u{fffd}[2J");
+        assert_eq!(
+            plain("a\nSigning: done\u{1b}[2J", 80),
+            "a\u{fffd}Signing: done\u{fffd}[2J"
+        );
         assert_eq!(plain("x\u{202e}gnp.exe", 80), "x\u{fffd}gnp.exe");
         assert_eq!(plain(&"\u{9000}".repeat(300), 40).chars().count(), 40);
     }
@@ -587,26 +1026,76 @@ mod tests {
         let text = ":100644 100644 a1 b1 M\0a\tb\nc.rs\0:100644 100644 a2 b2 R090\0old name.rs\0new.rs\0:000000 100644 00 b3 A\0i.png\0:160000 160000 a4 b4 M\0lib\0\
                     3\t1\ta\tb\nc.rs\x002\t0\t\0old name.rs\0new.rs\0-\t-\ti.png\x001\t1\tlib\0";
         let found = parsed(text);
-        assert_eq!(found.iter().map(|file| file.path.as_str()).collect::<Vec<_>>(), ["a\tb\nc.rs", "new.rs", "i.png", "lib"]);
+        assert_eq!(
+            found
+                .iter()
+                .map(|file| file.path.as_str())
+                .collect::<Vec<_>>(),
+            ["a\tb\nc.rs", "new.rs", "i.png", "lib"]
+        );
         assert_eq!(found[0].lines, Some((3, 1)));
-        assert_eq!((found[1].from.as_str(), found[1].lines, found[1].status), ("old name.rs", Some((2, 0)), 'R'));
+        assert_eq!(
+            (found[1].from.as_str(), found[1].lines, found[1].status),
+            ("old name.rs", Some((2, 0)), 'R')
+        );
         assert_eq!((found[2].lines, found[2].status), (None, 'A'));
         assert!(found[3].linked && !found[0].linked);
-        assert_eq!(touched(&found), ["a\tb\nc.rs", "i.png", "lib", "new.rs", "old name.rs"]);
+        assert_eq!(
+            touched(&found),
+            ["a\tb\nc.rs", "i.png", "lib", "new.rs", "old name.rs"]
+        );
         assert!(parsed("").is_empty());
     }
 
     #[test]
     fn a_question_is_asked_only_by_a_fact() {
-        let one = |path: &str, status| File { path: path.into(), status, lines: Some((1, 0)), ..File::default() };
-        let page = |files: Vec<File>, tests| Page::from_paths(files, Path::new("/nowhere"), &["pay/**".to_string()], &OwnersConfig::default(), tests);
-        assert!(page(vec![one("README.md", 'M'), one("tests/a.py", 'M')], true).questions().is_empty());
-        assert!(page(vec![one("src/a.py", 'D')], false).questions().is_empty(), "a file that went away needs no test");
-        assert!(page(vec![one("src/a.pb.go", 'M')], false).questions().is_empty(), "nobody wrote it");
-        assert!(page(vec![one("src/a.py", 'M')], false).questions()[0].starts_with("src/a.py: which test fails"));
-        let asked = page(vec![one("db/migrate/1.sql", 'A'), one("api/a.proto", 'M'), one("pay/a.py", 'M')], true).questions();
+        let one = |path: &str, status| File {
+            path: path.into(),
+            status,
+            lines: Some((1, 0)),
+            ..File::default()
+        };
+        let page = |files: Vec<File>, tests| {
+            Page::from_paths(
+                files,
+                Path::new("/nowhere"),
+                &["pay/**".to_string()],
+                &OwnersConfig::default(),
+                tests,
+            )
+        };
+        assert!(
+            page(vec![one("README.md", 'M'), one("tests/a.py", 'M')], true)
+                .questions()
+                .is_empty()
+        );
+        assert!(
+            page(vec![one("src/a.py", 'D')], false)
+                .questions()
+                .is_empty(),
+            "a file that went away needs no test"
+        );
+        assert!(
+            page(vec![one("src/a.pb.go", 'M')], false)
+                .questions()
+                .is_empty(),
+            "nobody wrote it"
+        );
+        assert!(page(vec![one("src/a.py", 'M')], false).questions()[0]
+            .starts_with("src/a.py: which test fails"));
+        let asked = page(
+            vec![
+                one("db/migrate/1.sql", 'A'),
+                one("api/a.proto", 'M'),
+                one("pay/a.py", 'M'),
+            ],
+            true,
+        )
+        .questions();
         assert_eq!(asked.len(), 3, "{asked:?}");
-        assert!(!page(vec![one("src/a.py", 'M')], true).render("h", "t").contains("Questions"));
+        assert!(!page(vec![one("src/a.py", 'M')], true)
+            .render("h", "t")
+            .contains("Questions"));
     }
 
     #[test]

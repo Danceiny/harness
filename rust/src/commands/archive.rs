@@ -48,7 +48,9 @@ pub fn cmd_archive_check(args: &Args) -> Result<i32> {
             }
             say(&format!("  title: {}", record.title));
         }
-        None => say(&format!("No EKB record for {task_id} (see tasks/{task_id}/ekb.json)")),
+        None => say(&format!(
+            "No EKB record for {task_id} (see tasks/{task_id}/ekb.json)"
+        )),
     }
     Ok(EXIT_OK)
 }

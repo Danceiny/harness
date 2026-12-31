@@ -9,7 +9,9 @@ struct World(PathBuf);
 
 impl World {
     fn new(name: &str) -> Self {
-        let world = World(std::env::temp_dir().join(format!("harness-review-{name}-{}", std::process::id())));
+        let world = World(
+            std::env::temp_dir().join(format!("harness-review-{name}-{}", std::process::id())),
+        );
         std::fs::create_dir_all(world.0.join("repo")).unwrap();
         world.git(&["init", "-q", "-b", "main"]);
         world
@@ -30,8 +32,20 @@ impl World {
     }
 
     fn told(&self, session: &str, args: &[&str]) -> (String, Option<i32>) {
-        let out = self.command(env!("CARGO_BIN_EXE_harness"), args).env("CLAUDECODE", "1").env("HARNESS_SESSION", session).output().unwrap();
-        (format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)), out.status.code())
+        let out = self
+            .command(env!("CARGO_BIN_EXE_harness"), args)
+            .env("CLAUDECODE", "1")
+            .env("HARNESS_SESSION", session)
+            .output()
+            .unwrap();
+        (
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            ),
+            out.status.code(),
+        )
     }
 
     fn run(&self, session: &str, args: &[&str]) -> String {
@@ -41,9 +55,23 @@ impl World {
     }
 
     fn git(&self, args: &[&str]) -> String {
-        let own = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"];
-        let out = self.command("git", &[&own[..], args].concat()).output().unwrap();
-        assert!(out.status.success(), "{args:?}\n{}", String::from_utf8_lossy(&out.stderr));
+        let own = [
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+        ];
+        let out = self
+            .command("git", &[&own[..], args].concat())
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     }
 
@@ -74,7 +102,10 @@ fn a_colleagues_branch_is_read_from_git_alone() {
     let gate = format!("#!/bin/sh\ntouch {}\n", marker.display());
     world.write("Makefile", "verify:\n\t@sh check.sh\n");
     world.write("check.sh", &gate);
-    world.write(".harness/project.toml", "[project]\nid = \"demo\"\n[gates]\nverify = \"make verify\"\n");
+    world.write(
+        ".harness/project.toml",
+        "[project]\nid = \"demo\"\n[gates]\nverify = \"make verify\"\n",
+    );
     world.write("CODEOWNERS", "/src/ @org/pay\n/db/ @org/data\n");
     world.write("tests/test_a.py", TWO);
     world.write("src/moved.py", "one\ntwo\nthree\nfour\nfive\nsix\n");
@@ -83,8 +114,16 @@ fn a_colleagues_branch_is_read_from_git_alone() {
         world.commit("Fix the refund bug");
     }
     // A diff program in the repository's own settings must not run.
-    world.git(&["config", "diff.external", &format!("touch {}", marker.display())]);
-    world.git(&["config", "diff.own.textconv", &format!("touch {};cat", marker.display())]);
+    world.git(&[
+        "config",
+        "diff.external",
+        &format!("touch {}", marker.display()),
+    ]);
+    world.git(&[
+        "config",
+        "diff.own.textconv",
+        &format!("touch {};cat", marker.display()),
+    ]);
 
     world.git(&["checkout", "-q", "-b", "refund"]);
     world.write(".gitattributes", "*.py diff=own\n");
@@ -104,7 +143,10 @@ fn a_colleagues_branch_is_read_from_git_alone() {
     // As it arrives from somebody else: known only as origin's.
     world.git(&["update-ref", "refs/remotes/origin/refund", &tip]);
     world.git(&["branch", "-q", "-D", "refund"]);
-    let before = (world.git(&["status", "--porcelain"]), world.git(&["rev-parse", "HEAD"]));
+    let before = (
+        world.git(&["status", "--porcelain"]),
+        world.git(&["rev-parse", "HEAD"]),
+    );
 
     let page = world.run("", &["review", "refund"]);
     for expected in [
@@ -128,13 +170,28 @@ fn a_colleagues_branch_is_read_from_git_alone() {
     ] {
         assert!(page.contains(expected), "{expected}\n{page}");
     }
-    assert!(!page.contains("other.py") && !page.contains('\u{1b}') && !page.contains("\nSigning"), "{page}");
-    assert!(!page.contains("t@example.invalid"), "nothing about who wrote it\n{page}");
+    assert!(
+        !page.contains("other.py") && !page.contains('\u{1b}') && !page.contains("\nSigning"),
+        "{page}"
+    );
+    assert!(
+        !page.contains("t@example.invalid"),
+        "nothing about who wrote it\n{page}"
+    );
     assert!(!marker.exists(), "something of the repository was run");
-    assert_eq!(before, (world.git(&["status", "--porcelain"]), world.git(&["rev-parse", "HEAD"])));
+    assert_eq!(
+        before,
+        (
+            world.git(&["status", "--porcelain"]),
+            world.git(&["rev-parse", "HEAD"])
+        )
+    );
     // A range says the same, whichever dots it has.
     let range = world.run("", &["review", &format!("main..{tip}")]);
-    assert!(range.contains("What changed: 8 files,") && !range.contains("other.py"), "{range}");
+    assert!(
+        range.contains("What changed: 8 files,") && !range.contains("other.py"),
+        "{range}"
+    );
 }
 
 #[test]
@@ -148,22 +205,45 @@ fn a_change_that_calls_for_nothing_gets_no_question() {
     world.commit("Say what it is");
     // Out of the box: no `harness init`, no engineer.
     let page = world.run("", &["review"]);
-    assert!(page.contains("What changed: 1 file, +1 -0\n- README.md"), "{page}");
-    for silent in ["Questions", "Costs more", "Tests and checks", "Whose files", "Changed often"] {
+    assert!(
+        page.contains("What changed: 1 file, +1 -0\n- README.md"),
+        "{page}"
+    );
+    for silent in [
+        "Questions",
+        "Costs more",
+        "Tests and checks",
+        "Whose files",
+        "Changed often",
+    ] {
         assert!(!page.contains(silent), "{silent}\n{page}");
     }
-    assert!(page.contains("harness knows no verification command here"), "{page}");
+    assert!(
+        page.contains("harness knows no verification command here"),
+        "{page}"
+    );
     let same = world.run("", &["review", "main"]);
-    assert!(same.contains("main holds nothing that main does not have"), "{same}");
+    assert!(
+        same.contains("main holds nothing that main does not have"),
+        "{same}"
+    );
 
     // Code with a test asks nothing about tests; code alone does.
     world.write("src/a.py", "x = 2\n");
     world.commit("Two");
-    assert!(world.run("", &["review"]).contains("code changed and no test did: src/a.py"));
-    world.write("tests/test_a.py", format!("{TWO}\ndef test_c():\n    assert h()\n"));
+    assert!(world
+        .run("", &["review"])
+        .contains("code changed and no test did: src/a.py"));
+    world.write(
+        "tests/test_a.py",
+        format!("{TWO}\ndef test_c():\n    assert h()\n"),
+    );
     world.commit("Test two");
     let page = world.run("", &["review"]);
-    assert!(!page.contains("no test did") && !page.contains("Questions"), "{page}");
+    assert!(
+        !page.contains("no test did") && !page.contains("Questions"),
+        "{page}"
+    );
 }
 
 #[test]
@@ -173,13 +253,29 @@ fn a_name_that_is_no_commit_is_refused_and_does_nothing() {
     world.commit("Begin");
     let harm = world.0.join("harm");
     let output = format!("--output={}", harm.display());
-    for odd in ["nope", "main..nope", "nope...main", "a b", "^main", "-x", &output, "main..--output=x", "HEAD^{tree}", "$(touch x)", "main\u{1b}[2J", ".."] {
+    for odd in [
+        "nope",
+        "main..nope",
+        "nope...main",
+        "a b",
+        "^main",
+        "-x",
+        &output,
+        "main..--output=x",
+        "HEAD^{tree}",
+        "$(touch x)",
+        "main\u{1b}[2J",
+        "..",
+    ] {
         let (said, code) = world.told("", &["review", "--", odd]);
         if odd == ".." {
             assert!(code == Some(0) && said.contains("holds nothing"), "{said}");
             continue;
         }
-        assert!(code == Some(1) && said.contains("is no commit, branch or tag here"), "{odd}: {code:?} {said}");
+        assert!(
+            code == Some(1) && said.contains("is no commit, branch or tag here"),
+            "{odd}: {code:?} {said}"
+        );
         assert!(!said.contains('\u{1b}'));
     }
     assert!(!harm.exists());
@@ -190,7 +286,10 @@ fn a_name_that_is_no_commit_is_refused_and_does_nothing() {
     world.git(&["checkout", "-q", "--orphan", "alone"]);
     world.commit("Alone");
     let (said, code) = world.told("", &["review", "alone"]);
-    assert!(code == Some(1) && said.contains("share no history"), "{said}");
+    assert!(
+        code == Some(1) && said.contains("share no history"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -202,7 +301,11 @@ fn a_task_ends_with_how_to_sign_and_its_own_session_still_cannot() {
     world.run("worker", &["init", "--verify", "true", "--id", "demo"]);
     world.commit("Adopt harness");
     let said = world.run("worker", &["task", "new", "Keep refunds"]);
-    let task = said.split(|c: char| !c.is_ascii_alphanumeric() && c != '-').find(|word| word.starts_with("T-")).unwrap().to_string();
+    let task = said
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .find(|word| word.starts_with("T-"))
+        .unwrap()
+        .to_string();
     let empty = world.run("reviewer", &["review", "-t", &task]);
     assert!(empty.contains("nothing to review"), "{empty}");
 
@@ -210,30 +313,83 @@ fn a_task_ends_with_how_to_sign_and_its_own_session_still_cannot() {
     world.write("db/migrate/1_refund.sql", "create table refund;\n");
     world.run("worker", &["prove", "--", "true"]);
     let page = world.run("reviewer", &["review", "-t", &task]);
-    assert!(page.starts_with(&format!("{task}: Keep refunds\n")), "{page}");
-    for expected in ["db/migrate/1_refund.sql (no lines shown, new)", "changes the structure of data", "Runs harness recorded", "passed: `true`", "Still open on the task\n- acceptance", "\n\nSigning: ", "harness dod add \"<finding>\" -t "] {
+    assert!(
+        page.starts_with(&format!("{task}: Keep refunds\n")),
+        "{page}"
+    );
+    for expected in [
+        "db/migrate/1_refund.sql (no lines shown, new)",
+        "changes the structure of data",
+        "Runs harness recorded",
+        "passed: `true`",
+        "Still open on the task\n- acceptance",
+        "\n\nSigning: ",
+        "harness dod add \"<finding>\" -t ",
+    ] {
         assert!(page.contains(expected), "{expected}\n{page}");
     }
-    let digest = page.split("--review ").nth(1).unwrap().split(' ').next().unwrap().to_string();
-    let sign = ["dod", "attest", "reviewed", "-t", &task, "--review", &digest, "--evidence", "read the diff for locks"];
+    let digest = page
+        .split("--review ")
+        .nth(1)
+        .unwrap()
+        .split(' ')
+        .next()
+        .unwrap()
+        .to_string();
+    let sign = [
+        "dod",
+        "attest",
+        "reviewed",
+        "-t",
+        &task,
+        "--review",
+        &digest,
+        "--evidence",
+        "read the diff for locks",
+    ];
     let own = world.run("worker", &["review", "-t", &task]);
-    assert!(own.contains("This session did the work, so it cannot sign."), "{own}");
+    assert!(
+        own.contains("This session did the work, so it cannot sign."),
+        "{own}"
+    );
     let (said, code) = world.told("worker", &sign);
-    assert!(code != Some(0) && said.contains("cannot also be the one that looks"), "{said}");
+    assert!(
+        code != Some(0) && said.contains("cannot also be the one that looks"),
+        "{said}"
+    );
 
     // Reading the page signs nothing; a later edit makes the signature stale, as before.
-    assert!(world.run("reviewer", &["review", "-t", &task]).contains(&digest));
+    assert!(world
+        .run("reviewer", &["review", "-t", &task])
+        .contains(&digest));
     world.run("reviewer", &sign);
-    assert!(world.run("reviewer", &["review", "-t", &task]).contains("nothing to sign, read: read the diff for locks"));
+    assert!(world
+        .run("reviewer", &["review", "-t", &task])
+        .contains("nothing to sign, read: read the diff for locks"));
     world.write("db/migrate/1_refund.sql", "create table refund (id int);\n");
-    assert!(world.run("reviewer", &["review", "-t", &task]).contains("it changed after it was read"));
-    world.run("reviewer", &["dod", "add", "The refund is not locked", "-t", &task]);
-    assert!(world.run("reviewer", &["review", "-t", &task]).contains("The refund is not locked"));
+    assert!(world
+        .run("reviewer", &["review", "-t", &task])
+        .contains("it changed after it was read"));
+    world.run(
+        "reviewer",
+        &["dod", "add", "The refund is not locked", "-t", &task],
+    );
+    assert!(world
+        .run("reviewer", &["review", "-t", &task])
+        .contains("The refund is not locked"));
 
     // The branch leads to the task.
     let said = world.run("worker", &["task", "new", "Another"]);
-    let another = said.split(|c: char| !c.is_ascii_alphanumeric() && c != '-').find(|word| word.starts_with("T-")).unwrap().to_string();
+    let another = said
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .find(|word| word.starts_with("T-"))
+        .unwrap()
+        .to_string();
     world.commit("Keep them");
     let page = world.run("reviewer", &["review", "keep"]);
-    assert!(page.contains("db/migrate/1_refund.sql (+1 -0, new)") && page.contains(&format!("`harness review -t {another}` has its record")), "{page}");
+    assert!(
+        page.contains("db/migrate/1_refund.sql (+1 -0, new)")
+            && page.contains(&format!("`harness review -t {another}` has its record")),
+        "{page}"
+    );
 }

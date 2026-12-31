@@ -138,7 +138,10 @@ fn run_input_command(root: &Path, command: &str) -> (String, State) {
     let (code, out, _err) = captured.text();
     let token = format!("command\0{command}");
     if code == 0 {
-        (token, State::Known(util::digest(&format!("{code}\0{out}"), 24)))
+        (
+            token,
+            State::Known(util::digest(&format!("{code}\0{out}"), 24)),
+        )
     } else {
         (token, State::Unknown)
     }
@@ -176,7 +179,10 @@ fn env_input(name: &str) -> (String, State) {
         return (token, State::Ignored);
     }
     match std::env::var(name) {
-        Ok(value) => (token, State::Known(format!("set\0{}", util::digest(&value, 24)))),
+        Ok(value) => (
+            token,
+            State::Known(format!("set\0{}", util::digest(&value, 24))),
+        ),
         Err(_) => (token, State::Known("unset".to_string())),
     }
 }
@@ -269,13 +275,20 @@ fn claim_from(value: &Value) -> Option<ClaimInfo> {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string(),
-        timeout_s: value.get("timeout_s").and_then(Value::as_f64).unwrap_or(1800.0),
+        timeout_s: value
+            .get("timeout_s")
+            .and_then(Value::as_f64)
+            .unwrap_or(1800.0),
         label: value
             .get("label")
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string(),
-        item: value.get("item").and_then(Value::as_str).unwrap_or("").to_string(),
+        item: value
+            .get("item")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string(),
     })
 }
 
@@ -360,10 +373,16 @@ pub enum Joined {
 
 /// The evidence receipt a producer wrote for `sealed` in the verdict cache on disk.
 pub fn receipt_on_disk(state_dir: &Path, sealed: &str) -> Option<(String, String)> {
-    let value = util::read_json(&state_dir.join("dod-cache.json")).ok().flatten()?;
+    let value = util::read_json(&state_dir.join("dod-cache.json"))
+        .ok()
+        .flatten()?;
     let hit = value.get(sealed)?;
     let evidence = hit.get("evidence")?.as_str()?.to_string();
-    let at = hit.get("at").and_then(Value::as_str).unwrap_or("").to_string();
+    let at = hit
+        .get("at")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     (!evidence.is_empty()).then_some((evidence, at))
 }
 
@@ -413,9 +432,7 @@ pub fn join(
     let started_waiting = Instant::now();
     let deadline = started_waiting + limit;
     let me = std::process::id();
-    let receipt = |sealed: &str| {
-        receipt_on_disk(state_dir, sealed).or_else(|| known.clone())
-    };
+    let receipt = |sealed: &str| receipt_on_disk(state_dir, sealed).or_else(|| known.clone());
     // Before taking the claim, a receipt from an earlier run counts only when the caller's own
     // cache view still trusts it (`allow_cached`). While waiting on a live producer, whatever
     // receipt lands on disk is that producer's pass.
@@ -454,7 +471,11 @@ pub fn join(
                     return Ok(Joined::Reused {
                         evidence,
                         at,
-                        waited_s: if joined { started_waiting.elapsed().as_secs_f64() } else { 0.0 },
+                        waited_s: if joined {
+                            started_waiting.elapsed().as_secs_f64()
+                        } else {
+                            0.0
+                        },
                         joined,
                     });
                 }
@@ -469,10 +490,10 @@ pub fn join(
                 note_waiter(state_dir, sealed, me);
                 let waited = loop {
                     if let Some((evidence, at)) = receipt(sealed) {
-                    return Ok(Joined::Reused {
-                        evidence,
-                        at,
-                        waited_s: started_waiting.elapsed().as_secs_f64(),
+                        return Ok(Joined::Reused {
+                            evidence,
+                            at,
+                            waited_s: started_waiting.elapsed().as_secs_f64(),
                             joined: true,
                         });
                     }
@@ -668,7 +689,11 @@ pub fn avoided(
             let samples = samples_of(entry);
             let p95 = p95_of(&samples);
             let hits = entry.get("hits").and_then(Value::as_u64).unwrap_or(0) + 1;
-            let runs = entry.get("avoided_runs").and_then(Value::as_u64).unwrap_or(0) + 1;
+            let runs = entry
+                .get("avoided_runs")
+                .and_then(Value::as_u64)
+                .unwrap_or(0)
+                + 1;
             let before = entry.get("avoided_s").and_then(Value::as_f64);
             let after = match (p95, before) {
                 (Some(p95), Some(before)) => Some(before + p95),
@@ -683,12 +708,23 @@ pub fn avoided(
             };
             entry["last_evidence"] = json!(evidence);
             if by_join {
-                entry["joined"] = json!(entry.get("joined").and_then(Value::as_u64).unwrap_or(0) + 1);
+                entry["joined"] =
+                    json!(entry.get("joined").and_then(Value::as_u64).unwrap_or(0) + 1);
             }
-            if !command.is_empty() && !entry.get("command").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
+            if !command.is_empty()
+                && !entry
+                    .get("command")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty())
+            {
                 entry["command"] = json!(util::one_line(command, 160));
             }
-            if !part.is_empty() && !entry.get("part").and_then(Value::as_str).is_some_and(|s| !s.is_empty()) {
+            if !part.is_empty()
+                && !entry
+                    .get("part")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.is_empty())
+            {
                 entry["part"] = json!(part);
             }
             suffix = suffix_of(&samples, hits, after);
@@ -708,14 +744,20 @@ fn prune_costs(book: &mut Map<String, Value>) {
         .iter()
         .map(|(key, entry)| {
             let hits = entry.get("hits").and_then(Value::as_u64).unwrap_or(0);
-            let runs = entry.get("avoided_runs").and_then(Value::as_u64).unwrap_or(0);
+            let runs = entry
+                .get("avoided_runs")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             let total = hits + runs + samples_of(entry).len() as u64;
             (total, key.clone())
         })
         .collect();
     ranked.sort_by(|a, b| b.cmp(a));
-    let keep: std::collections::HashSet<String> =
-        ranked.into_iter().take(COST_KEYS).map(|(_, key)| key).collect();
+    let keep: std::collections::HashSet<String> = ranked
+        .into_iter()
+        .take(COST_KEYS)
+        .map(|(_, key)| key)
+        .collect();
     book.retain(|key, _| keep.contains(key));
 }
 
@@ -723,7 +765,12 @@ fn prune_costs(book: &mut Map<String, Value>) {
 pub fn usual_cost(state_dir: &Path, command: &str) -> Option<f64> {
     let book = util::read_json(&costs_path(state_dir)).ok().flatten()?;
     let named = json!(util::one_line(command, 160));
-    let mut took: Vec<f64> = book.as_object()?.values().filter(|entry| entry["command"] == named).flat_map(samples_of).collect();
+    let mut took: Vec<f64> = book
+        .as_object()?
+        .values()
+        .filter(|entry| entry["command"] == named)
+        .flat_map(samples_of)
+        .collect();
     took.sort_by(f64::total_cmp);
     took.get(took.len() / 2).copied()
 }
@@ -739,14 +786,25 @@ pub fn costs_rows(state_dir: &Path) -> Result<Vec<Value>> {
         let samples = samples_of(entry);
         let p95 = p95_of(&samples);
         let hits = entry.get("hits").and_then(Value::as_u64).unwrap_or(0);
-        let avoided_runs = entry.get("avoided_runs").and_then(Value::as_u64).unwrap_or(0);
+        let avoided_runs = entry
+            .get("avoided_runs")
+            .and_then(Value::as_u64)
+            .unwrap_or(0);
         let avoided_s = entry.get("avoided_s").and_then(Value::as_f64);
         let mut row = Map::new();
         row.insert("key".to_string(), json!(key));
-        if let Some(command) = entry.get("command").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if let Some(command) = entry
+            .get("command")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
             row.insert("command".to_string(), json!(command));
         }
-        if let Some(part) = entry.get("part").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        if let Some(part) = entry
+            .get("part")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
             row.insert("part".to_string(), json!(part));
         }
         row.insert("n".to_string(), json!(samples.len()));
@@ -755,7 +813,10 @@ pub fn costs_rows(state_dir: &Path) -> Result<Vec<Value>> {
             None => row.insert("p95_s".to_string(), Value::Null),
         };
         if p95.is_none() {
-            row.insert("unknown".to_string(), json!(format!("n<{COST_MIN_SAMPLES}")));
+            row.insert(
+                "unknown".to_string(),
+                json!(format!("n<{COST_MIN_SAMPLES}")),
+            );
         }
         row.insert("hits".to_string(), json!(hits));
         row.insert("avoided_runs".to_string(), json!(avoided_runs));
@@ -775,7 +836,12 @@ pub fn costs_rows(state_dir: &Path) -> Result<Vec<Value>> {
         rows.push(Value::Object(row));
     }
     rows.sort_by(|a, b| {
-        let key = |row: &Value| row.get("key").and_then(Value::as_str).unwrap_or("").to_string();
+        let key = |row: &Value| {
+            row.get("key")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
         key(a).cmp(&key(b))
     });
     Ok(rows)
@@ -817,16 +883,25 @@ mod tests {
             claim_live(&claim_from(&claim).unwrap(), now)
         };
         assert!(live(&lineage::start_of(pid).unwrap(), now));
-        assert!(live("", now), "an older harness did not say when its process started");
+        assert!(
+            live("", now),
+            "an older harness did not say when its process started"
+        );
         assert!(!live("1.000000", now));
-        assert!(!live("", now - chrono::Duration::days(20_000)), "that process came after the claim");
+        assert!(
+            !live("", now - chrono::Duration::days(20_000)),
+            "that process came after the claim"
+        );
 
         // And this is what a claim says of the process that makes it.
         let dir = util::TempDir::new("harness-claim-").unwrap();
         let joined = join(dir.path(), "key", 60.0, "label", "item", None, false).unwrap();
         assert!(matches!(joined, Joined::Producer(_)));
         let start = lineage::start_of(std::process::id()).unwrap();
-        assert_eq!(current_claim(dir.path(), "key").unwrap().process_start, start);
+        assert_eq!(
+            current_claim(dir.path(), "key").unwrap().process_start,
+            start
+        );
     }
 
     #[test]
@@ -1005,7 +1080,9 @@ mod tests {
 
         // No git is started in the uninitialised directory: git there would resolve to the parent
         // and rescan its whole tree. Its token is stable across passes.
-        let asked = crate::testutil::asked_of_git_dirs(home.env(), &root, || assert_eq!(inputs(&root, None), before));
+        let asked = crate::testutil::asked_of_git_dirs(home.env(), &root, || {
+            assert_eq!(inputs(&root, None), before)
+        });
         let idle_dir = root.join("idle/sub");
         assert!(
             asked.iter().all(|(dir, _)| Path::new(dir) != idle_dir),
@@ -1027,7 +1104,10 @@ mod tests {
         );
         assert_eq!(code, 0, "submodule update --init: {error}");
         let initialised = inputs(&root, None);
-        assert_ne!(initialised, before, "an initialised submodule has its own dirt digest");
+        assert_ne!(
+            initialised, before,
+            "an initialised submodule has its own dirt digest"
+        );
 
         // A dirty initialised submodule changes the key and forces a miss; reverting returns to the
         // clean key and hits.
@@ -1035,7 +1115,11 @@ mod tests {
         let dirty = inputs(&root, None);
         assert_ne!(dirty, initialised, "a dirty submodule must change the key");
         std::fs::write(root.join("ready/sub/lib.txt"), "one\n").unwrap();
-        assert_eq!(inputs(&root, None), initialised, "reverting returns to the clean key");
+        assert_eq!(
+            inputs(&root, None),
+            initialised,
+            "reverting returns to the clean key"
+        );
         drop(home);
     }
 }

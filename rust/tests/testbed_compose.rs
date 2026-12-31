@@ -16,7 +16,8 @@ struct World {
 
 impl World {
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("harness-compose-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("harness-compose-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("search/.harness/providers")).unwrap();
         let dir = dir.canonicalize().unwrap();
@@ -32,7 +33,8 @@ impl World {
             world.docker().display()
         );
         std::fs::write(world.repo().join(".harness/providers/lane.toml"), manifest).unwrap();
-        let mut contract = std::fs::read_to_string(world.repo().join(".harness/project.toml")).unwrap();
+        let mut contract =
+            std::fs::read_to_string(world.repo().join(".harness/project.toml")).unwrap();
         contract.push_str(
             "\n[[dod.item]]\nid = \"in-lane\"\ntext = \"Search answers in the task's lane\"\nrun = \"true\"\nprovider = \"lane\"\n\
              [dod.item.env]\n\"code.*\" = { bound = \"task\" }\n\"route.lane\" = { isolate = \"task\" }\n",
@@ -63,7 +65,11 @@ impl World {
             .output()
             .unwrap();
         let out = String::from_utf8_lossy(&output.stdout).into_owned();
-        assert!(output.status.success(), "{script}\n{out}\n{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success(),
+            "{script}\n{out}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
         out
     }
 
@@ -91,9 +97,18 @@ impl World {
     }
 
     fn check(&self, task: &str) -> Value {
-        let out = self.sh(&format!("\"$HARNESS\" dod check --task {task} --json || true"));
-        let report: Value = serde_json::from_str(&out).unwrap_or_else(|_| panic!("not JSON: {out}"));
-        report["results"].as_array().unwrap().iter().find(|item| item["id"] == "in-lane").cloned().unwrap()
+        let out = self.sh(&format!(
+            "\"$HARNESS\" dod check --task {task} --json || true"
+        ));
+        let report: Value =
+            serde_json::from_str(&out).unwrap_or_else(|_| panic!("not JSON: {out}"));
+        report["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["id"] == "in-lane")
+            .cloned()
+            .unwrap()
     }
 }
 
@@ -105,7 +120,10 @@ fn task_id(dir: &Path) -> String {
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&found.stdout);
-    let line = text.lines().rfind(|line| line.contains("T-demo-")).unwrap_or_default();
+    let line = text
+        .lines()
+        .rfind(|line| line.contains("T-demo-"))
+        .unwrap_or_default();
     line.rsplit('/').next().unwrap_or_default().to_string()
 }
 
@@ -137,7 +155,10 @@ fn a_check_bound_to_the_task_runs_only_when_its_compose_project_runs_the_task_s_
     world.project_runs("T-someone-else", &now[..7]);
     let foreign = world.check(&task);
     assert_eq!(foreign["status"], "fail", "{foreign}");
-    assert!(foreign["detail"].as_str().unwrap().contains("route.lane"), "{foreign}");
+    assert!(
+        foreign["detail"].as_str().unwrap().contains("route.lane"),
+        "{foreign}"
+    );
 }
 
 #[test]
@@ -149,7 +170,8 @@ fn the_compose_bridge_reaches_l3_and_is_read_through_testbed() {
     let read = world.sh("\"$HARNESS\" testbed identify lane --instance t42");
     assert!(read.contains("code.search=abc1234"), "{read}");
     assert!(read.contains("route.lane=t42 (task T-x)"), "{read}");
-    let named = world.sh("\"$HARNESS\" testbed identify lane --instance t42 --key config.search.RANKING");
+    let named =
+        world.sh("\"$HARNESS\" testbed identify lane --instance t42 --key config.search.RANKING");
     assert!(named.contains("config.search.RANKING=relevance"), "{named}");
     let conformed = world.sh("\"$HARNESS\" testbed conform lane || true");
     assert!(conformed.contains("L3 passed"), "{conformed}");
@@ -165,9 +187,13 @@ fn the_compose_bridge_reaches_l3_and_is_read_through_testbed() {
 fn a_daemon_that_does_not_answer_is_unavailable_through_the_binary() {
     let world = World::new("down");
     world.project_runs("T-x", "abc1234");
-    let mut docker: Value = serde_json::from_str(&std::fs::read_to_string(world.docker()).unwrap()).unwrap();
+    let mut docker: Value =
+        serde_json::from_str(&std::fs::read_to_string(world.docker()).unwrap()).unwrap();
     docker["daemon"] = json!("stopped");
     std::fs::write(world.docker(), docker.to_string()).unwrap();
     let said = world.sh("\"$HARNESS\" testbed discover lane 2>&1 || true");
-    assert!(said.contains("Cannot connect to the Docker daemon"), "{said}");
+    assert!(
+        said.contains("Cannot connect to the Docker daemon"),
+        "{said}"
+    );
 }

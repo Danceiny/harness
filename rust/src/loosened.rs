@@ -15,12 +15,12 @@ use std::sync::OnceLock;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use crate::bail;
 use crate::paths::Project;
 use crate::scripts;
 use crate::shell;
 use crate::tasks::{self, Task};
 use crate::tripwires::Context;
-use crate::bail;
 use crate::util::{self, Result, TempDir};
 
 /// The Definition-of-Done item. It is there only when something was loosened.
@@ -29,8 +29,9 @@ pub const TEXT: &str = "What verifies this work was not loosened unseen";
 
 /// Entry points that call each other are followed this far.
 const LEVELS: usize = 6;
-const INTERPRETERS: [&str; 9] =
-    ["python", "python3", "node", "deno", "ruby", "perl", "php", "tsx", "ts-node"];
+const INTERPRETERS: [&str; 9] = [
+    "python", "python3", "node", "deno", "ruby", "perl", "php", "tsx", "ts-node",
+];
 
 /// Somebody other than the agent that did the work looked at this change of the checks.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -53,7 +54,12 @@ impl Found {
     }
 
     pub fn ask(&self) -> String {
-        let mut out = self.lines.iter().take(8).map(|line| format!("- {line}")).collect::<Vec<_>>();
+        let mut out = self
+            .lines
+            .iter()
+            .take(8)
+            .map(|line| format!("- {line}"))
+            .collect::<Vec<_>>();
         if self.lines.len() > 8 {
             out.push(format!("- and {} more", self.lines.len() - 8));
         }
@@ -105,7 +111,12 @@ fn repositories(root: &Path, task: &Task) -> Vec<Changed> {
         let base = crate::core::ancestor(&repo, &base);
         let files = changed(&repo, &base);
         if !files.is_empty() {
-            out.push(Changed { repo, path, base, files });
+            out.push(Changed {
+                repo,
+                path,
+                base,
+                files,
+            });
         }
     }
     out
@@ -135,7 +146,11 @@ pub fn may_test(file: &str) -> bool {
 }
 
 /// The lines the change adds, each with its file. A line that only moved is not among them.
-pub fn added_lines(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+pub fn added_lines(
+    root: &Path,
+    task: &Task,
+    wanted: impl Fn(&str) -> bool,
+) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for one in repositories(root, task) {
         let mut added = Vec::new();
@@ -146,7 +161,10 @@ pub fn added_lines(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> V
             let before = before[file].as_deref().unwrap_or_default();
             had.extend(before.lines().map(|line| line.trim().to_string()));
             let now = held_now(&one.repo, file).unwrap_or_default();
-            added.extend(now.lines().map(|line| (one.label(file), line.trim().to_string())));
+            added.extend(
+                now.lines()
+                    .map(|line| (one.label(file), line.trim().to_string())),
+            );
         }
         added.retain(|(_, line)| !line.is_empty() && !had.contains(line));
         out.extend(added);
@@ -155,11 +173,19 @@ pub fn added_lines(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> V
 }
 
 /// The changed files `wanted` names, each as it was before the task (None: it is new) and as it is now.
-pub fn edited(root: &Path, task: &Task, wanted: impl Fn(&str) -> bool) -> Vec<(String, Option<String>, String)> {
+pub fn edited(
+    root: &Path,
+    task: &Task,
+    wanted: impl Fn(&str) -> bool,
+) -> Vec<(String, Option<String>, String)> {
     let mut out = Vec::new();
     for one in repositories(root, task) {
         let files = one.files.iter().filter(|file| wanted(file));
-        out.extend(both(&one.repo, &one.base, files).into_iter().map(|(file, before, now)| (one.label(&file), before, now)));
+        out.extend(
+            both(&one.repo, &one.base, files)
+                .into_iter()
+                .map(|(file, before, now)| (one.label(&file), before, now)),
+        );
     }
     out
 }
@@ -171,10 +197,18 @@ pub fn edited_since(repo: &Path, base: &str) -> Vec<(String, Option<String>, Str
 }
 
 /// Those of `files` that are there now, each as it stood at `base` and as it is.
-fn both<'a>(repo: &Path, base: &str, files: impl Iterator<Item = &'a String>) -> Vec<(String, Option<String>, String)> {
-    let now: Vec<(&String, String)> = files.filter_map(|file| Some((file, held_now(repo, file)?))).collect();
+fn both<'a>(
+    repo: &Path,
+    base: &str,
+    files: impl Iterator<Item = &'a String>,
+) -> Vec<(String, Option<String>, String)> {
+    let now: Vec<(&String, String)> = files
+        .filter_map(|file| Some((file, held_now(repo, file)?)))
+        .collect();
     let mut before = all_held_at(repo, base, now.iter().map(|(file, _)| *file));
-    now.into_iter().map(|(file, now)| (file.clone(), before.remove(file).flatten(), now)).collect()
+    now.into_iter()
+        .map(|(file, now)| (file.clone(), before.remove(file).flatten(), now))
+        .collect()
 }
 
 pub fn is_test(path: &str) -> bool {
@@ -189,21 +223,37 @@ pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
         let gate = tasks::gate_for(&one.repo)?;
         let (low, high) = crate::contract::risk(&Project::new(&one.repo));
         // The gate and the risk levels ask for the same few makefiles, there or not: they are read with the tests.
-        let makefiles: Vec<String> = scripts::MAKEFILES.iter().chain(&["package.json"]).map(|name| name.to_string()).collect();
-        let files = one.files.iter().filter(|file| may_test(file)).chain(&makefiles);
+        let makefiles: Vec<String> = scripts::MAKEFILES
+            .iter()
+            .chain(&["package.json"])
+            .map(|name| name.to_string())
+            .collect();
+        let files = one
+            .files
+            .iter()
+            .filter(|file| may_test(file))
+            .chain(&makefiles);
         let read = RefCell::new(all_held_at(&one.repo, &one.base, files));
-        let before = |file: &str| read.borrow_mut().entry(file.to_string()).or_insert_with(|| util::git_file_at(&one.repo, &one.base, file)).clone();
+        let before = |file: &str| {
+            read.borrow_mut()
+                .entry(file.to_string())
+                .or_insert_with(|| util::git_file_at(&one.repo, &one.base, file))
+                .clone()
+        };
         for command in std::iter::once(&gate).chain(&low.run).chain(&high.run) {
             for (name, now) in gate_changes(&one.repo, &before, None, command)? {
                 let changed = format!(": {} changed", one.label(&name));
                 // The gate and a risk level often share a makefile: one change is one thing to look at.
                 if !lines.iter().any(|known: &String| known.ends_with(&changed)) {
-                    lines.push(format!("the gate `{command}` does not run what it ran{changed}"));
+                    lines.push(format!(
+                        "the gate `{command}` does not run what it ran{changed}"
+                    ));
                 }
                 seen.push_str(&now);
             }
         }
-        for (file, line, now) in fewer_tests(&one.files, &before, &|file| held_now(&one.repo, file)) {
+        for (file, line, now) in fewer_tests(&one.files, &before, &|file| held_now(&one.repo, file))
+        {
             lines.push(format!("{}: {line}", one.label(&file)));
             seen.push_str(&now);
         }
@@ -216,7 +266,13 @@ pub fn found(root: &Path, task: &Task) -> Result<Option<Found>> {
 }
 
 /// Record that somebody else looked. `human`: this process is the human, at their own terminal.
-pub fn look(task: &mut Task, project: &Project, evidence: &str, digest: &str, human: bool) -> Result<()> {
+pub fn look(
+    task: &mut Task,
+    project: &Project,
+    evidence: &str,
+    digest: &str,
+    human: bool,
+) -> Result<()> {
     let root = std::path::PathBuf::from(&task.root);
     let Some(found) = found(&root, task)? else {
         bail!("nothing that verifies this work was loosened: there is nothing to look at");
@@ -238,7 +294,12 @@ pub fn look(task: &mut Task, project: &Project, evidence: &str, digest: &str, hu
 }
 
 /// Who looked, when it was not the session that did the work: the human, or another session.
-pub fn somebody_else(task: &Task, project: &Project, evidence: &str, human: bool) -> Result<String> {
+pub fn somebody_else(
+    task: &Task,
+    project: &Project,
+    evidence: &str,
+    human: bool,
+) -> Result<String> {
     Ok(if human {
         "the human".to_string()
     } else if let Some(quoted) = crate::claims::human_word(evidence, task, project)? {
@@ -269,26 +330,45 @@ pub fn somebody_else(task: &Task, project: &Project, evidence: &str, human: bool
 fn changed(repo: &Path, base: &str) -> Vec<String> {
     let mut files = BTreeSet::new();
     for args in [
-        vec!["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--relative", base],
+        vec![
+            "diff",
+            "--name-only",
+            "-z",
+            "--no-renames",
+            "--no-ext-diff",
+            "--relative",
+            base,
+        ],
         vec!["ls-files", "-z", "--others", "--exclude-standard"],
     ] {
         let (code, out, _) = util::git_ask(repo, &args);
         if code == 0 {
-            files.extend(out.split('\0').filter(|path| !path.is_empty()).map(String::from));
+            files.extend(
+                out.split('\0')
+                    .filter(|path| !path.is_empty())
+                    .map(String::from),
+            );
         }
     }
     files.into_iter().collect()
 }
 
 /// Each of `files` as `base` holds it, through one git where that can be.
-pub(crate) fn all_held_at<'a>(repo: &Path, base: &str, files: impl Iterator<Item = &'a String>) -> HashMap<String, Option<String>> {
+pub(crate) fn all_held_at<'a>(
+    repo: &Path,
+    base: &str,
+    files: impl Iterator<Item = &'a String>,
+) -> HashMap<String, Option<String>> {
     let files: Vec<&str> = files.map(String::as_str).collect();
     let read = util::git_files_at(repo, base, &files);
     let held = |file: &str| match &read {
         Some(read) => read.get(file).cloned(),
         None => util::git_file_at(repo, base, file),
     };
-    files.iter().map(|file| (file.to_string(), held(file))).collect()
+    files
+        .iter()
+        .map(|file| (file.to_string(), held(file)))
+        .collect()
 }
 
 fn held_now(repo: &Path, file: &str) -> Option<String> {
@@ -301,10 +381,24 @@ pub type Held<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// What a change between two commits loosened: [`found`] for one that is nobody's task here and is not
 /// checked out. `files` are the ones to count tests in; `command` is the gate, empty when none is known.
-pub fn between(repo: &Path, files: &[String], before: Held, now: Held, command: &str) -> Result<Vec<String>> {
+pub fn between(
+    repo: &Path,
+    files: &[String],
+    before: Held,
+    now: Held,
+    command: &str,
+) -> Result<Vec<String>> {
     let gate = gate_changes(repo, before, Some(now), command)?;
-    let gate = gate.into_iter().map(|(name, _)| format!("the gate `{command}` does not run what it ran: {name} changed"));
-    Ok(gate.chain(fewer_tests(files, before, now).into_iter().map(|(file, line, _)| format!("{file}: {line}"))).collect())
+    let gate = gate
+        .into_iter()
+        .map(|(name, _)| format!("the gate `{command}` does not run what it ran: {name} changed"));
+    Ok(gate
+        .chain(
+            fewer_tests(files, before, now)
+                .into_iter()
+                .map(|(file, line, _)| format!("{file}: {line}")),
+        )
+        .collect())
 }
 
 // --- what the gate runs ----------------------------------------------------------------------------------
@@ -330,13 +424,22 @@ fn follow(
         if !segment.remote.is_empty() {
             continue;
         }
-        let directory = if segment.cwd.is_empty() { directory } else { &segment.cwd };
+        let directory = if segment.cwd.is_empty() {
+            directory
+        } else {
+            &segment.cwd
+        };
         let inside = |path: &str| {
             let path = shell::join_path(directory, path);
-            Path::new(&path).strip_prefix(root).map(|path| path.to_string_lossy().into_owned()).ok()
+            Path::new(&path)
+                .strip_prefix(root)
+                .map(|path| path.to_string_lossy().into_owned())
+                .ok()
         };
         if let Some((name, text, next)) = scripts::read(&segment, directory, context) {
-            let at = Path::new(directory).strip_prefix(root).unwrap_or(Path::new(""));
+            let at = Path::new(directory)
+                .strip_prefix(root)
+                .unwrap_or(Path::new(""));
             let name = match inside(&name) {
                 Some(file) if Path::new(root).join(&file).is_file() => file,
                 _ if at.as_os_str().is_empty() => format!("`{name}`"),
@@ -349,9 +452,16 @@ fn follow(
         }
         // Not a script this can follow; its text still decides what the gate says.
         let file = if INTERPRETERS.contains(&segment.name()) {
-            segment.args().iter().find(|word| !word.starts_with('-')).cloned()
+            segment
+                .args()
+                .iter()
+                .find(|word| !word.starts_with('-'))
+                .cloned()
         } else {
-            segment.program.contains('/').then(|| segment.program.clone())
+            segment
+                .program
+                .contains('/')
+                .then(|| segment.program.clone())
         };
         if let Some(file) = file {
             if let Some(text) = scripts::text_of(&shell::join_path(directory, &file), context) {
@@ -379,18 +489,30 @@ fn meaning(text: &str) -> String {
 /// The files reached in the working tree are laid out as they stood before, and the command is followed there. A
 /// file only the old gate reached is not among them, and need not be: whatever stopped calling it
 /// changed too, and is.
-fn gate_changes(repo: &Path, before: Held, after: Option<Held>, command: &str) -> Result<Vec<(String, String)>> {
+fn gate_changes(
+    repo: &Path,
+    before: Held,
+    after: Option<Held>,
+    command: &str,
+) -> Result<Vec<(String, String)>> {
     if command.is_empty() {
         return Ok(Vec::new());
     }
     let now = runs(repo, command);
-    let mut files: BTreeSet<String> =
-        now.keys().filter(|name| !name.starts_with('`')).cloned().collect();
+    let mut files: BTreeSet<String> = now
+        .keys()
+        .filter(|name| !name.starts_with('`'))
+        .cloned()
+        .collect();
     // A makefile or package.json may sit wherever the gate went, and may not be there any more.
     let mut directories: BTreeSet<String> = BTreeSet::from([String::new()]);
     for segment in shell::parse(command, "", None) {
         directories.insert(segment.cwd.clone());
-        if let Some(at) = segment.args().iter().position(|word| word == "-C" || word == "--directory") {
+        if let Some(at) = segment
+            .args()
+            .iter()
+            .position(|word| word == "-C" || word == "--directory")
+        {
             directories.extend(segment.args().get(at + 1).cloned());
         }
     }
@@ -407,7 +529,10 @@ fn gate_changes(repo: &Path, before: Held, after: Option<Held>, command: &str) -
             }
         }
     }
-    for directory in directories.iter().filter(|path| !path.starts_with('/') && !path.contains("..")) {
+    for directory in directories
+        .iter()
+        .filter(|path| !path.starts_with('/') && !path.contains(".."))
+    {
         for name in scripts::MAKEFILES.iter().chain(&["package.json"]) {
             files.insert(match directory.trim_matches('/') {
                 "" => name.to_string(),
@@ -491,7 +616,10 @@ fn count(text: &str) -> [i64; 3] {
         if line.starts_with("//") || line.starts_with('*') || line.starts_with("# ") {
             continue;
         }
-        for (slot, pattern) in [&marks.case, &marks.assertion, &marks.skip].into_iter().enumerate() {
+        for (slot, pattern) in [&marks.case, &marks.assertion, &marks.skip]
+            .into_iter()
+            .enumerate()
+        {
             found[slot] += i64::from(pattern.is_match(line));
         }
     }
@@ -509,7 +637,14 @@ fn fewer_tests(changed: &[String], before: Held, now: Held) -> Vec<(String, Stri
         let now_tests = tested(file, now.as_deref().unwrap_or_default());
         let before = before(file);
         let old = count(tested(file, before.as_deref().unwrap_or_default()));
-        files.push((file.clone(), before.is_none(), old, count(now_tests), now.is_none(), now_tests.to_string()));
+        files.push((
+            file.clone(),
+            before.is_none(),
+            old,
+            count(now_tests),
+            now.is_none(),
+            now_tests.to_string(),
+        ));
     }
     let lost = files.iter().any(|(_, _, old, new, ..)| new[0] < old[0]);
     for (_, added, old, new, ..) in &mut files {
@@ -533,7 +668,15 @@ fn fewer_tests(changed: &[String], before: Held, now: Held) -> Vec<(String, Stri
                 .map(|slot| format!("{} {}, was {}", new[slot], names[slot], old[slot]))
                 .collect();
             (!said.is_empty()).then(|| {
-                (file, format!("{}{}", if gone { "deleted — " } else { "" }, said.join("; ")), text)
+                (
+                    file,
+                    format!(
+                        "{}{}",
+                        if gone { "deleted — " } else { "" },
+                        said.join("; ")
+                    ),
+                    text,
+                )
             })
         })
         .collect()
@@ -556,7 +699,17 @@ mod tests {
         testutil::git(root, &["git", "add", "-A"]);
         testutil::git(
             root,
-            &["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "-m", "work"],
+            &[
+                "git",
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@example.invalid",
+                "commit",
+                "-q",
+                "-m",
+                "work",
+            ],
         );
     }
 
@@ -567,17 +720,37 @@ mod tests {
         home.set_more("HARNESS_SESSION", "worker");
         let root = home.dir.path().join("repo");
         testutil::repository(&root);
-        write(&root, ".harness/project.toml", &format!("[project]\nid = \"demo\"\n[gates]\nverify = \"{gate}\"\n"));
+        write(
+            &root,
+            ".harness/project.toml",
+            &format!("[project]\nid = \"demo\"\n[gates]\nverify = \"{gate}\"\n"),
+        );
         for (file, text) in files {
             write(&root, file, text);
         }
         commit(&root);
-        let task = tasks::create(&root, None, "Ship it", "", "", None, true, &[], &[], &[], None).unwrap();
+        let task = tasks::create(
+            &root,
+            None,
+            "Ship it",
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            None,
+        )
+        .unwrap();
         (home, root, task)
     }
 
     fn lines(root: &Path, task: &Task) -> Vec<String> {
-        found(root, task).unwrap().map(|found| found.lines).unwrap_or_default()
+        found(root, task)
+            .unwrap()
+            .map(|found| found.lines)
+            .unwrap_or_default()
     }
 
     /// How many times `work` starts git, counted by a git put first in `PATH`.
@@ -585,9 +758,16 @@ mod tests {
         let (tools, log) = (home.dir.path().join("tools"), home.dir.path().join("gits"));
         let path = std::env::var("PATH").unwrap();
         std::fs::create_dir_all(&tools).unwrap();
-        let script = format!("#!/bin/sh\necho 1 >> '{}'\nPATH='{path}' exec git \"$@\"\n", log.display());
+        let script = format!(
+            "#!/bin/sh\necho 1 >> '{}'\nPATH='{path}' exec git \"$@\"\n",
+            log.display()
+        );
         std::fs::write(tools.join("git"), script).unwrap();
-        std::fs::set_permissions(tools.join("git"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(
+            tools.join("git"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
         std::fs::write(&log, "").unwrap();
         home.set_more("PATH", &format!("{}:{path}", tools.display()));
         work();
@@ -598,12 +778,18 @@ mod tests {
     #[test]
     fn a_long_change_starts_no_more_git_than_a_short_one() {
         let names: Vec<String> = (0..12).map(|at| format!("tests/test_{at}.py")).collect();
-        let mut files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "def test_a():\n    assert 1\n")).collect();
+        let mut files: Vec<(&str, &str)> = names
+            .iter()
+            .map(|name| (name.as_str(), "def test_a():\n    assert 1\n"))
+            .collect();
         files.extend([("Makefile", MAKE), ("scripts/test.sh", "pytest\n")]);
         let (mut home, root, task) = world("loosened-gits-", "make verify", &files);
         let look = || {
             assert!(tests_changed(&root, &task));
-            assert!(!edited(&root, &task, |_| true).is_empty() && !added_lines(&root, &task, |_| true).is_empty());
+            assert!(
+                !edited(&root, &task, |_| true).is_empty()
+                    && !added_lines(&root, &task, |_| true).is_empty()
+            );
             assert!(!edited_since(&root, "HEAD").is_empty());
             assert!(found(&root, &task).unwrap().is_none());
         };
@@ -614,15 +800,22 @@ mod tests {
         }
         let long = gits(&mut home, look);
         assert!(long > 0, "the git that counts did not run");
-        assert!(long <= short, "{long} for {} files, {short} for one", names.len());
+        assert!(
+            long <= short,
+            "{long} for {} files, {short} for one",
+            names.len()
+        );
     }
 
     const MAKE: &str = "build:\n\techo built\nverify:\n\t@sh scripts/test.sh\n";
 
     #[test]
     fn emptying_the_script_behind_the_gate_is_seen_committed_or_not() {
-        let (_home, root, task) =
-            world("loose-script-", "make verify", &[("Makefile", MAKE), ("scripts/test.sh", "exit 1\n")]);
+        let (_home, root, task) = world(
+            "loose-script-",
+            "make verify",
+            &[("Makefile", MAKE), ("scripts/test.sh", "exit 1\n")],
+        );
         assert!(lines(&root, &task).is_empty());
         write(&root, "scripts/test.sh", "exit 0\n");
         assert!(lines(&root, &task)[0].contains("scripts/test.sh changed"));
@@ -632,29 +825,58 @@ mod tests {
 
     #[test]
     fn only_what_the_gate_runs_counts() {
-        let (_home, root, task) =
-            world("loose-make-", "make verify", &[("Makefile", MAKE), ("scripts/test.sh", "# old\nrun\n")]);
-        write(&root, "Makefile", &MAKE.replace("echo built", "echo built twice"));
+        let (_home, root, task) = world(
+            "loose-make-",
+            "make verify",
+            &[("Makefile", MAKE), ("scripts/test.sh", "# old\nrun\n")],
+        );
+        write(
+            &root,
+            "Makefile",
+            &MAKE.replace("echo built", "echo built twice"),
+        );
         write(&root, "scripts/test.sh", "# new words\n\nrun\n");
-        assert!(lines(&root, &task).is_empty(), "another target and a comment decide nothing");
+        assert!(
+            lines(&root, &task).is_empty(),
+            "another target and a comment decide nothing"
+        );
         write(&root, "Makefile", "verify:\n\t@true\n");
-        assert_eq!(lines(&root, &task).len(), 1, "the target no longer calls the script");
+        assert_eq!(
+            lines(&root, &task).len(),
+            1,
+            "the target no longer calls the script"
+        );
         write(&root, "Makefile", MAKE);
         write(&root, "GNUmakefile", "verify:\n\t@true\n");
-        assert!(!lines(&root, &task).is_empty(), "a makefile that make reads first");
+        assert!(
+            !lines(&root, &task).is_empty(),
+            "a makefile that make reads first"
+        );
     }
 
     #[test]
     fn a_package_script_an_interpreter_and_a_subdirectory_are_followed() {
-        let package = |test: &str| format!("{{\"scripts\": {{\"test\": \"{test}\", \"dev\": \"vite\"}}}}");
+        let package =
+            |test: &str| format!("{{\"scripts\": {{\"test\": \"{test}\", \"dev\": \"vite\"}}}}");
         let (_home, root, task) = world(
             "loose-npm-",
             "cd web && npm test && python3 ../check.py",
-            &[("web/package.json", &package("jest")), ("check.py", "assert ok()\n")],
+            &[
+                ("web/package.json", &package("jest")),
+                ("check.py", "assert ok()\n"),
+            ],
         );
-        write(&root, "web/package.json", &package("jest").replace("vite", "vite --host"));
+        write(
+            &root,
+            "web/package.json",
+            &package("jest").replace("vite", "vite --host"),
+        );
         assert!(lines(&root, &task).is_empty());
-        write(&root, "web/package.json", &package("jest --passWithNoTests"));
+        write(
+            &root,
+            "web/package.json",
+            &package("jest --passWithNoTests"),
+        );
         assert_eq!(lines(&root, &task).len(), 1);
         write(&root, "check.py", "pass\n");
         assert_eq!(lines(&root, &task).len(), 2);
@@ -665,24 +887,47 @@ mod tests {
     #[test]
     fn lost_and_skipped_tests_are_seen_and_new_or_moved_ones_are_not() {
         let (_home, root, task) = world("loose-tests-", "pytest", &[("tests/test_a.py", TWO)]);
-        write(&root, "tests/test_a.py", &format!("{TWO}\ndef test_c():\n    assert h()\n"));
-        write(&root, "tests/test_new.py", "@pytest.mark.skipif(MAC)\ndef test_d():\n    assert True\n");
+        write(
+            &root,
+            "tests/test_a.py",
+            &format!("{TWO}\ndef test_c():\n    assert h()\n"),
+        );
+        write(
+            &root,
+            "tests/test_new.py",
+            "@pytest.mark.skipif(MAC)\ndef test_d():\n    assert True\n",
+        );
         assert!(lines(&root, &task).is_empty(), "more tests ask nothing");
 
         std::fs::remove_file(root.join("tests/test_a.py")).unwrap();
         write(&root, "tests/test_new.py", TWO);
         assert!(lines(&root, &task).is_empty(), "the tests moved");
 
-        write(&root, "tests/test_new.py", &format!("@pytest.mark.skip\n{TWO}"));
-        assert!(lines(&root, &task)[0].contains("tests/test_new.py: 1 skipped"), "moved, and skipped on the way");
+        write(
+            &root,
+            "tests/test_new.py",
+            &format!("@pytest.mark.skip\n{TWO}"),
+        );
+        assert!(
+            lines(&root, &task)[0].contains("tests/test_new.py: 1 skipped"),
+            "moved, and skipped on the way"
+        );
 
         std::fs::remove_file(root.join("tests/test_new.py")).unwrap();
         assert!(lines(&root, &task)[0].contains("tests/test_a.py: deleted — 0 tests, was 2"));
 
-        write(&root, "tests/test_a.py", &TWO.replace("    assert g() == 2", "    pass"));
+        write(
+            &root,
+            "tests/test_a.py",
+            &TWO.replace("    assert g() == 2", "    pass"),
+        );
         assert!(lines(&root, &task)[0].contains("1 assertions, was 2"));
 
-        write(&root, "tests/test_a.py", &format!("@pytest.mark.skip\n{TWO}"));
+        write(
+            &root,
+            "tests/test_a.py",
+            &format!("@pytest.mark.skip\n{TWO}"),
+        );
         assert!(lines(&root, &task)[0].contains("1 skipped or narrowed tests, was 0"));
     }
 
@@ -691,8 +936,15 @@ mod tests {
         let before = "fn f() { assert!(ready()); }\n#[cfg(test)]\nmod tests {\n    #[test]\n    fn a() { assert_eq!(1, f()); }\n}\n";
         let (_home, root, task) = world("loose-rust-", "cargo test", &[("src/a.rs", before)]);
         write(&root, "src/a.rs", &before.replace("assert!(ready()); ", ""));
-        assert!(lines(&root, &task).is_empty(), "the product's own assertion is not a test");
-        write(&root, "src/a.rs", &before.replace("#[test]", "#[test]\n    #[ignore]"));
+        assert!(
+            lines(&root, &task).is_empty(),
+            "the product's own assertion is not a test"
+        );
+        write(
+            &root,
+            "src/a.rs",
+            &before.replace("#[test]", "#[test]\n    #[ignore]"),
+        );
         assert_eq!(lines(&root, &task).len(), 1);
     }
 
@@ -726,12 +978,17 @@ mod tests {
 
     #[test]
     fn the_session_that_did_it_cannot_be_the_one_that_looks() {
-        let (mut home, root, mut task) =
-            world("loose-look-", "make verify", &[("Makefile", MAKE), ("scripts/test.sh", "exit 1\n")]);
+        let (mut home, root, mut task) = world(
+            "loose-look-",
+            "make verify",
+            &[("Makefile", MAKE), ("scripts/test.sh", "exit 1\n")],
+        );
         let project = Project::new(&root);
         let verdict = |task: &Task| {
             let all = tasks::evaluate(&root, task, false).unwrap();
-            all.into_iter().find(|item| item.id == ITEM).map(|item| item.status)
+            all.into_iter()
+                .find(|item| item.id == ITEM)
+                .map(|item| item.status)
         };
         assert_eq!(verdict(&task), None, "nothing loosened, nothing shown");
         write(&root, "scripts/test.sh", "exit 0\n");
@@ -746,12 +1003,22 @@ mod tests {
         look(&mut task, &project, "read the diff", &digest, false).unwrap();
         assert_eq!(verdict(&task).as_deref(), Some("pass"));
         write(&root, "scripts/test.sh", "exit 0 # again\n");
-        assert_eq!(verdict(&task).as_deref(), Some("fail"), "a later edit is looked at again");
+        assert_eq!(
+            verdict(&task).as_deref(),
+            Some("fail"),
+            "a later edit is looked at again"
+        );
 
         home.set_more("HARNESS_SESSION", "worker");
         let digest = found(&root, &task).unwrap().unwrap().digest;
-        let said = crate::inbox::add(&project, "yes, drop that check", "worker", "prompt").unwrap().unwrap();
+        let said = crate::inbox::add(&project, "yes, drop that check", "worker", "prompt")
+            .unwrap()
+            .unwrap();
         look(&mut task, &project, &said.id, &digest, false).unwrap();
-        assert!(task.checks_review.unwrap().evidence.contains("yes, drop that check"));
+        assert!(task
+            .checks_review
+            .unwrap()
+            .evidence
+            .contains("yes, drop that check"));
     }
 }

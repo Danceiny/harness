@@ -17,13 +17,13 @@ pub mod peer;
 pub mod poteto;
 pub mod project;
 mod relations;
+pub(crate) mod resource;
 pub mod route;
 pub mod secret;
-pub mod team;
-pub mod testbed;
-mod test_report;
-pub(crate) mod resource;
 pub mod session;
+pub mod team;
+mod test_report;
+pub mod testbed;
 pub mod work;
 pub mod worker;
 
@@ -45,10 +45,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         return work::dispatch(name, args);
     }
     // What a command reads and writes, it finds by the name of the checkout.
-    let first_id = name == "init"
-        && !args.opt("id").is_empty()
-        && !args.flag("accept")
-        && !args.flag("force");
+    let first_id =
+        name == "init" && !args.opt("id").is_empty() && !args.flag("accept") && !args.flag("force");
     if let Err(error) = crate::projects::settled_for(first_id) {
         return Some(Err(error));
     }
@@ -253,10 +251,10 @@ pub fn not_an_agent(action: &str) -> Result<()> {
 /// serves — each arm's paths and the function it calls.
 #[cfg(test)]
 pub(crate) struct Scanned {
-pub(crate) file: &'static str,
-pub(crate) text: &'static str,
-/// Each dispatch arm: the paths it serves and the function it calls.
-pub(crate) served: Vec<(Vec<String>, String)>,
+    pub(crate) file: &'static str,
+    pub(crate) text: &'static str,
+    /// Each dispatch arm: the paths it serves and the function it calls.
+    pub(crate) served: Vec<(Vec<String>, String)>,
 }
 
 #[cfg(test)]
@@ -285,8 +283,9 @@ pub(crate) fn scan() -> Vec<Scanned> {
         ("work.rs", include_str!("work.rs")),
         ("worker.rs", include_str!("worker.rs")),
     ];
+    // rustfmt wraps a long arm as `=> { cmd_… }`; the scan has to read that form too.
     let served = Regex::new(
-        r#"((?:"[a-z][a-z -]*"\s*\|\s*)*"[a-z][a-z -]*")\s*=>\s*(?:Some\()?\s*(cmd_\w+)"#,
+        r#"((?:"[a-z][a-z -]*"\s*\|\s*)*"[a-z][a-z -]*")\s*=>\s*(?:\{\s*)?(?:Some\()?\s*(cmd_\w+)"#,
     )
     .unwrap();
     let quoted = Regex::new(r#""([^"]+)""#).unwrap();
@@ -306,11 +305,7 @@ pub(crate) fn scan() -> Vec<Scanned> {
                     Some((paths, found.get(2)?.as_str().to_string()))
                 })
                 .collect();
-            Scanned {
-                file,
-                text,
-                served,
-            }
+            Scanned { file, text, served }
         })
         .collect()
 }
@@ -352,7 +347,29 @@ mod tests {
                 }
             }
         }
-        assert!(counted >= 90, "the scan found only {counted} paths; it is reading the wrong text");
+        assert!(
+            counted >= 90,
+            "the scan found only {counted} paths; it is reading the wrong text"
+        );
+    }
+
+    /// rustfmt wraps a long dispatch arm onto the next line. The scan still has to see it.
+    #[test]
+    fn a_dispatch_arm_rustfmt_wrapped_is_still_read() {
+        let poteto = scan()
+            .into_iter()
+            .find(|scanned| scanned.file == "poteto.rs")
+            .expect("poteto.rs is scanned");
+        let found = poteto.served.iter().any(|(paths, function)| {
+            function == "cmd_hypothesis"
+                && paths.iter().any(|path| path == "hypothesis list")
+                && paths.iter().any(|path| path == "hypothesis refute")
+        });
+        assert!(
+            found,
+            "poteto.rs dispatches hypothesis, but the scan did not read the wrapped arm: {:?}",
+            poteto.served
+        );
     }
 
     /// Every option a command reads is one its grammar defines, by the name the Python gave it
@@ -364,7 +381,8 @@ mod tests {
     fn every_option_a_command_reads_is_one_its_grammar_defines() {
         use fancy_regex::Regex;
         let starts = Regex::new(r"(?m)^(?:pub(?:\(crate\))? )?fn (\w+)\(([^\n]*)").unwrap();
-        let reads = Regex::new(r#"args\.(?:opt|flag|list|number|given)\("([A-Za-z0-9_]+)"\)"#).unwrap();
+        let reads =
+            Regex::new(r#"args\.(?:opt|flag|list|number|given)\("([A-Za-z0-9_]+)"\)"#).unwrap();
         let mut checked = 0;
         let mut problems: Vec<String> = Vec::new();
         for scanned in scan() {
@@ -374,7 +392,9 @@ mod tests {
             let mut opens: Vec<(usize, String, bool)> = Vec::new();
             for found in starts.captures_iter(text).flatten() {
                 let whole = found.get(0).expect("a whole match");
-                let takes = found.get(2).map_or(false, |line| line.as_str().contains("args: &Args"));
+                let takes = found
+                    .get(2)
+                    .map_or(false, |line| line.as_str().contains("args: &Args"));
                 opens.push((whole.start(), found[1].to_string(), takes));
             }
             let end_of = |at: usize| opens.get(at + 1).map_or(text.len(), |next| next.0);
@@ -406,7 +426,9 @@ mod tests {
             }
             for (paths, function) in &scanned.served {
                 let Some(at) = opens.iter().position(|(_, name, _)| name == function) else {
-                    problems.push(format!("{file}: dispatch names {function}, which is not there"));
+                    problems.push(format!(
+                        "{file}: dispatch names {function}, which is not there"
+                    ));
                     continue;
                 };
                 let shown = paths.join(" | ");
@@ -414,7 +436,8 @@ mod tests {
                 for path in paths {
                     match crate::cli::destinations(path) {
                         Some(found) => names.extend(found),
-                        None => problems.push(format!("{file}: {path} is served but not in the grammar")),
+                        None => problems
+                            .push(format!("{file}: {path} is served but not in the grammar")),
                     }
                 }
                 let has = |name: &str| names.iter().any(|known| *known == name);

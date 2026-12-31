@@ -387,7 +387,8 @@ rustc 输出规则和二进制文件头都匹配的单链接可执行文件。�
 每个打开 stdio MCP 服务的会话都会为一条连接起一个子进程。客户端崩溃或重连时没有停掉旧服务端，
 旧服务端就留了下来；一个 Codex 父进程下曾出现过 21 个 `kimi-cu` 实例（#637）。`harness resource mcp`
 跨进程列出每个存活的 stdio 实例及其 RSS、CPU、父进程、stdio 持有者、归属和判断依据，并隐藏敏感参数。
-扫描是显式的：任何 hook 都不会跑它（`ps` 和 `lsof` 比 hook 的时间预算慢得多）。
+扫描是显式的：任何 hook 都不会跑它（`ps` 和 `lsof` 比 hook 的时间预算慢得多）。在 macOS 上，扫描等待
+`lsof` 的时间和等待 `ps` 一样长：机器空闲时五秒，机器繁忙时按 `HARNESS_PATIENCE`。
 
 ```sh
 harness resource mcp

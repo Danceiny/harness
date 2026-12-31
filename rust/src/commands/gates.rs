@@ -23,16 +23,13 @@ use crate::asks;
 use crate::audit;
 use crate::auth::{self, Outcome};
 use crate::bail;
-use crate::cli::Args;
-use crate::commands::{
-    maybe_project, project, say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK,
-};
-use crate::economics;
 use crate::catalogue;
+use crate::cli::Args;
+use crate::commands::{maybe_project, project, say, EXIT_ERROR, EXIT_NOT_DONE, EXIT_OK};
 use crate::config::{self, Approval, AuthConfig};
+use crate::economics;
 use crate::evidence::{self, CommandSpec};
 use crate::footprint::{Meter, Reading, Tally};
-use crate::rsi;
 use crate::hooks;
 use crate::inbox;
 use crate::integrations;
@@ -40,6 +37,7 @@ use crate::journal;
 use crate::leases::{self, Due};
 use crate::paths::{self, Project};
 use crate::retro;
+use crate::rsi;
 use crate::seal::{self, Standing};
 use crate::shell;
 use crate::snapshot;
@@ -142,7 +140,9 @@ fn decide(
     always: bool,
     named: &str,
 ) -> Result<Outcome> {
-    auth::decide_checked(request_id, approve, via, once, note, always, "", named, None)
+    auth::decide_checked(
+        request_id, approve, via, once, note, always, "", named, None,
+    )
 }
 
 // --- authorization ----------------------------------------------------------------------------
@@ -190,7 +190,12 @@ fn approver_text(request: &Value) -> String {
 fn say_json(schema: &str, fields: Vec<(&str, Value)>) -> Result<i32> {
     let mut all = vec![("schema", Value::String(schema.to_string()))];
     all.extend(fields);
-    say(&auth::python_json(&util::object(all), false, false, Some(2)));
+    say(&auth::python_json(
+        &util::object(all),
+        false,
+        false,
+        Some(2),
+    ));
     Ok(EXIT_OK)
 }
 
@@ -211,9 +216,15 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
     )?;
     // What waits is a list of questions; everything asked is a record, and a record leaves nothing out.
     if args.flag("json") {
-        let requests =
-            if args.flag("all") { listed.iter().map(snapshot::request).collect() } else { snapshot::questions(listed) };
-        return say_json(snapshot::REQUESTS, vec![("requests", Value::Array(requests))]);
+        let requests = if args.flag("all") {
+            listed.iter().map(snapshot::request).collect()
+        } else {
+            snapshot::questions(listed)
+        };
+        return say_json(
+            snapshot::REQUESTS,
+            vec![("requests", Value::Array(requests))],
+        );
     }
     if listed.is_empty() {
         say(&format!(
@@ -222,7 +233,10 @@ pub fn cmd_auth_list(args: &Args) -> Result<i32> {
         ));
     }
     let shown = if args.flag("all") {
-        listed.into_iter().map(|request| (request, Vec::new())).collect()
+        listed
+            .into_iter()
+            .map(|request| (request, Vec::new()))
+            .collect()
     } else {
         auth::questions(listed)
     };
@@ -269,7 +283,9 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
             paths::checkout(&project.root)
         }
         Some(_) => {
-            return Err(HarnessError::refused("Codex decision has no valid checkout"));
+            return Err(HarnessError::refused(
+                "Codex decision has no valid checkout",
+            ));
         }
     };
     let mut action = json!({
@@ -287,7 +303,12 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
         action["plan"] = json!(auth::plan_lines(request));
     }
     let contract = request["origin"] == "contract";
-    if contract && matches!(request["state"].as_str(), Some("pending" | "approved" | "denied")) {
+    if contract
+        && matches!(
+            request["state"].as_str(),
+            Some("pending" | "approved" | "denied")
+        )
+    {
         let root = paths::checkout_root(project, &checkout)
             .ok_or_else(|| HarnessError::refused("Cannot locate the requesting checkout"))?;
         // The recorded one-line summary may be truncated. Bind the full changes.
@@ -349,17 +370,23 @@ fn codex_card(request: &Value, project: &Project) -> Result<Value> {
     if request["state"] == "approved" {
         card["expires"] = json!(auth::approval_deadline(request));
     }
-    if (contract || intercepted) && matches!(unavailable, Some("channel_not_registered" | "outside_trusted_host"))
+    if (contract || intercepted)
+        && matches!(
+            unavailable,
+            Some("channel_not_registered" | "outside_trusted_host")
+        )
         && !auth::red(request)
     {
         if let Some(warning) = crate::integrations::codex_prompt_warning() {
             card["guidance"] = json!(warning);
             // The chat entry is not open when Codex's prompt submission is untrusted; say so.
-            if let Some(entry) = card["entries"].as_array_mut().and_then(|entries| {
-                entries.iter_mut().find(|entry| entry["via"] == "chat")
-            }) {
+            if let Some(entry) = card["entries"]
+                .as_array_mut()
+                .and_then(|entries| entries.iter_mut().find(|entry| entry["via"] == "chat"))
+            {
                 entry["available"] = json!(false);
-                entry["reason"] = json!("Codex hook trust is missing: review /hooks before replying in chat");
+                entry["reason"] =
+                    json!("Codex hook trust is missing: review /hooks before replying in chat");
             }
             return Ok(card);
         }
@@ -383,7 +410,11 @@ fn intercepted_command(request: &Value) -> bool {
 }
 
 /// Why no registered Codex host may present this request, or `None` when one may.
-fn host_unavailable(request: &Value, config: &AuthConfig, intercepted: bool) -> Option<&'static str> {
+fn host_unavailable(
+    request: &Value,
+    config: &AuthConfig,
+    intercepted: bool,
+) -> Option<&'static str> {
     if request["state"] != "pending" {
         return None;
     }
@@ -575,7 +606,10 @@ fn list_exit(card: &Value) -> i32 {
 fn cmd_auth_codex_list(args: &Args) -> Result<i32> {
     let id = args.first("");
     let here_opt = maybe_project();
-    let here = here_opt.as_ref().map(|project| auth::project_key(Some(project))).unwrap_or_default();
+    let here = here_opt
+        .as_ref()
+        .map(|project| auth::project_key(Some(project)))
+        .unwrap_or_default();
     let record = if id.is_empty() {
         auth::record_list()?
     } else {
@@ -593,15 +627,22 @@ fn cmd_auth_codex_reply_list(args: &Args) -> Result<i32> {
     let list_id = args.first("");
     let answer = args.opt("answer");
     let (number, choice) = answer.split_once('=').ok_or_else(|| {
-        HarnessError::refused("an answer names one option of the list: <number>=approve or <number>=deny")
+        HarnessError::refused(
+            "an answer names one option of the list: <number>=approve or <number>=deny",
+        )
     })?;
-    let number: u64 = number.trim().parse().map_err(|_| {
-        HarnessError::refused(format!("{answer} is not an option of the list"))
-    })?;
+    let number: u64 = number
+        .trim()
+        .parse()
+        .map_err(|_| HarnessError::refused(format!("{answer} is not an option of the list")))?;
     let approve = match choice.trim() {
         "approve" => true,
         "deny" => false,
-        other => return Err(HarnessError::refused(format!("{other} is neither approve nor deny"))),
+        other => {
+            return Err(HarnessError::refused(format!(
+                "{other} is neither approve nor deny"
+            )))
+        }
     };
     let record = auth::list(&list_id)?;
     let option = record["options"]
@@ -617,10 +658,18 @@ fn cmd_auth_codex_reply_list(args: &Args) -> Result<i32> {
         ));
     }
     let result = auth::answer_list_item(
-        &list_id, number, args.opt("binding"), approve, &via, args.opt("target"),
+        &list_id,
+        number,
+        args.opt("binding"),
+        approve,
+        &via,
+        args.opt("target"),
     );
     let here_opt = maybe_project();
-    let here = here_opt.as_ref().map(|project| auth::project_key(Some(project))).unwrap_or_default();
+    let here = here_opt
+        .as_ref()
+        .map(|project| auth::project_key(Some(project)))
+        .unwrap_or_default();
     let card = list_card(&auth::list(&list_id)?, &here)?;
     // A concurrent delivery may already have resolved the option: then the receipt is the answer.
     let state = card["options"]
@@ -775,7 +824,10 @@ fn cmd_auth_codex(args: &Args) -> Result<i32> {
 pub fn cmd_auth_show(args: &Args) -> Result<i32> {
     let request = auth::get_request(&args.first(""))?;
     if args.flag("json") {
-        say_json(snapshot::REQUEST, vec![("request", snapshot::request(&request))])?;
+        say_json(
+            snapshot::REQUEST,
+            vec![("request", snapshot::request(&request))],
+        )?;
         return Ok(auth::exit_code(&text_of(&request, "state")));
     }
     say(&request_within(&request, usize::MAX));
@@ -786,7 +838,10 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
         if task.is_empty() {
             String::new()
         } else if !text_of(&request, "assistance").is_empty() {
-            format!("  assistance: {}", crate::team::features::receiver::describe(&crate::paths::home(), &task))
+            format!(
+                "  assistance: {}",
+                crate::team::features::receiver::describe(&crate::paths::home(), &task)
+            )
         } else {
             format!("  task: {}", tasks::named_reference(&task))
         }
@@ -799,7 +854,10 @@ pub fn cmd_auth_show(args: &Args) -> Result<i32> {
     if !command.is_empty() {
         say(&format!("Command: {}", command));
     }
-    for line in auth::plan_lines(&request).into_iter().chain(auth::in_full(&request)) {
+    for line in auth::plan_lines(&request)
+        .into_iter()
+        .chain(auth::in_full(&request))
+    {
         say(&line);
     }
     say(&format!(
@@ -855,7 +913,11 @@ fn plan_help(request: &Value) {
         ));
         say("  first say what it affects and how it is undone:");
     } else {
-        say(&format!("{} {}", request_line(request), crate::hooks::plan_first(request)));
+        say(&format!(
+            "{} {}",
+            request_line(request),
+            crate::hooks::plan_first(request)
+        ));
     }
     say(&format!("  {}", crate::hooks::plan_command(request)));
 }
@@ -864,13 +926,17 @@ pub(crate) fn approval_route(answer: &str) {
     if crate::hooks::chat_unavailable().is_none() {
         if std::env::var_os("CODEX_THREAD_ID").is_some() {
             if let Some(warning) = crate::integrations::codex_prompt_warning() {
-                say(&format!("  Use a registered approval form if available. {warning}"));
+                say(&format!(
+                    "  Use a registered approval form if available. {warning}"
+                ));
                 return;
             }
         }
         say(&format!("  Use a registered approval form if available. Otherwise the human sends this line alone in chat without backticks: {answer}"));
     } else {
-        say(&format!("  Chat unavailable. The human can run `harness auth {answer}` in their own terminal."));
+        say(&format!(
+            "  Chat unavailable. The human can run `harness auth {answer}` in their own terminal."
+        ));
     }
 }
 
@@ -902,7 +968,11 @@ fn report_wait(request: &Value) -> i32 {
     let state = text_of(request, "state");
     match state.as_str() {
         auth::NEEDS_PLAN => plan_help(request),
-        "approved" => say(&format!("Approved: {}. {}", id, auth::retry_guidance(request))),
+        "approved" => say(&format!(
+            "Approved: {}. {}",
+            id,
+            auth::retry_guidance(request)
+        )),
         "denied" | "unconfirmed" => say(&format!(
             "Denied: {}. Do not do it; take another route.",
             id
@@ -1059,13 +1129,20 @@ fn wait_for(id: &str, asked: &str) -> Result<i32> {
     let project = maybe_project();
     let left = crate::waits::left(project.as_ref(), &auth::get_request(id)?)?;
     let zero = util::time_delta(0)?;
-    let asked = if asked.is_empty() { left } else { util::parse_duration(asked)?.max(zero) };
+    let asked = if asked.is_empty() {
+        left
+    } else {
+        util::parse_duration(asked)?.max(zero)
+    };
     let capped = asked > left && !auth::agent_origin().is_empty();
     let span = if capped { left } else { asked };
     let request = auth::wait(id, span.to_std().unwrap_or_default(), 2.0)?;
     let code = report_wait(&request);
     if capped && text_of(&request, "state") == auth::PENDING {
-        say(&format!("The time to wait is over. {}", crate::waits::way_out(id)));
+        say(&format!(
+            "The time to wait is over. {}",
+            crate::waits::way_out(id)
+        ));
     }
     Ok(code)
 }
@@ -1131,7 +1208,11 @@ pub fn cmd_auth_plan(args: &Args) -> Result<i32> {
     }
     let rehearsal = match args.opt("rehearsal").trim() {
         "" => None,
-        run => Some(crate::far::rehearsal(project.as_ref(), &auth::get_request(&args.first(""))?, run)?),
+        run => Some(crate::far::rehearsal(
+            project.as_ref(),
+            &auth::get_request(&args.first(""))?,
+            run,
+        )?),
     };
     let request = auth::plan(
         project.as_ref(),
@@ -1158,7 +1239,9 @@ fn as_shown(args: &Args) -> Result<Option<Value>> {
         return Ok(None);
     }
     let request = auth::get_request(&args.first(""))?;
-    if text_of(&request, "state") != auth::PENDING || snapshot::request(&request)["digest"] != digest {
+    if text_of(&request, "state") != auth::PENDING
+        || snapshot::request(&request)["digest"] != digest
+    {
         return Err(HarnessError::refused(
             "the request is not the one that was shown any more; read it again",
         ));
@@ -1170,7 +1253,9 @@ fn as_shown(args: &Args) -> Result<Option<Value>> {
 /// script, button labels, channel name, or stdin response participates in enrollment.
 pub fn enable_desktop_channel() -> Result<()> {
     if crate::commands::is_agent() || !auth::agent_origin().is_empty() {
-        return Err(HarnessError::refused("only the person using this Mac can enable Desktop"));
+        return Err(HarnessError::refused(
+            "only the person using this Mac can enable Desktop",
+        ));
     }
     #[cfg(target_os = "macos")]
     {
@@ -1190,7 +1275,9 @@ pub fn enable_desktop_channel() -> Result<()> {
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]
-    Err(HarnessError::refused("native enrollment currently requires macOS"))
+    Err(HarnessError::refused(
+        "native enrollment currently requires macOS",
+    ))
 }
 
 /// Who may pass on the human's answers. Only their own terminal says so: a channel cannot vouch for
@@ -1200,7 +1287,11 @@ pub fn cmd_auth_channel(args: &Args) -> Result<i32> {
         return Err(HarnessError::refused("run this in your own terminal"));
     }
     let name = args.first("").trim().to_string();
-    if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
         bail!("a channel's name is letters, digits, - and _");
     }
     let mut names = config::load_engineer()?.auth.channels;
@@ -1227,7 +1318,9 @@ pub fn cmd_auth_approve(args: &Args) -> Result<i32> {
     let reconsider = args.flag("reconsider");
     let shown = if reconsider {
         if via != "tty" || args.flag("always") || !args.opt("shown").is_empty() {
-            return Err(HarnessError::refused("reconsider only in your own terminal, without --always or --shown"));
+            return Err(HarnessError::refused(
+                "reconsider only in your own terminal, without --always or --shown",
+            ));
         }
         let old = auth::get_request(&args.first(""))?;
         if old["state"] != "denied" || args.positionals.get(1).is_none() {
@@ -1324,7 +1417,10 @@ pub fn cmd_auth_grants(_args: &Args) -> Result<i32> {
         let reach = if !policy.honours(grant) {
             "not honoured: a red line asks every time".to_string()
         } else if auth::for_incident(grant) {
-            format!("exactly this, only while an incident is declared ({})", auth::reach(grant))
+            format!(
+                "exactly this, only while an incident is declared ({})",
+                auth::reach(grant)
+            )
         } else {
             auth::reach(grant)
         };
@@ -1421,7 +1517,15 @@ pub fn cmd_auth_grant(args: &Args) -> Result<i32> {
                 "--like copies what one request asked for; it takes no scenario, --scope or --project"
             );
         }
-        auth::add_grant_for("", "", "", args.opt("note"), &expires, like, args.flag("incident"))?
+        auth::add_grant_for(
+            "",
+            "",
+            "",
+            args.opt("note"),
+            &expires,
+            like,
+            args.flag("incident"),
+        )?
     } else {
         let scenario = args.opt("scenario");
         if scenario.is_empty() {
@@ -1547,15 +1651,26 @@ fn shlex_split(text: &str) -> Vec<String> {
 /// `harness auth packs list|show|apply`: scenario rule packs (issue #233). Listing and showing
 /// write nothing; applying is the human's decision and only tightens `.harness/project.toml`.
 pub fn cmd_auth_packs(args: &Args) -> Result<i32> {
-    let action = args.positionals.first().cloned().unwrap_or_else(|| "list".to_string());
+    let action = args
+        .positionals
+        .first()
+        .cloned()
+        .unwrap_or_else(|| "list".to_string());
     match action.as_str() {
         "list" | "" => {
             let project = maybe_project();
             let root = project.as_ref().map(|project| project.root.clone());
-            let suggestions = root.as_deref().map(crate::packs::recommend).unwrap_or_default();
+            let suggestions = root
+                .as_deref()
+                .map(crate::packs::recommend)
+                .unwrap_or_default();
             say("Rule packs (readable TOML of [[auth.rule]]; nothing is enabled until you run `harness auth packs apply <name>` yourself in your own terminal):");
             for pack in crate::packs::all() {
-                let red = pack.rules.iter().filter(|rule| rule.level == auth::RED).count();
+                let red = pack
+                    .rules
+                    .iter()
+                    .filter(|rule| rule.level == auth::RED)
+                    .count();
                 say(&format!(
                     "  {:<9} {} rule(s), {} red line(s) — {}",
                     pack.name,
@@ -1577,7 +1692,11 @@ pub fn cmd_auth_packs(args: &Args) -> Result<i32> {
                 bail!(
                     "no rule pack named {} (have: {})",
                     if name.is_empty() { "''" } else { name.as_str() },
-                    crate::packs::PACKS.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
+                    crate::packs::PACKS
+                        .iter()
+                        .map(|(name, _)| *name)
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 );
             };
             say(&text.trim_end().to_string());
@@ -1825,8 +1944,12 @@ fn workspace_of(task: Option<&Task>, project: &Project) -> PathBuf {
 
 pub fn cmd_verify(args: &Args) -> Result<i32> {
     let part = args.given("part");
-    if part.is_some() && (args.flag("whole") || args.flag("publishable") || !args.opt("workspace").is_empty()) {
-        bail!("--part is for local development only, without --whole, --workspace or --publishable");
+    if part.is_some()
+        && (args.flag("whole") || args.flag("publishable") || !args.opt("workspace").is_empty())
+    {
+        bail!(
+            "--part is for local development only, without --whole, --workspace or --publishable"
+        );
     }
     if let Some(workspace) = args.given("workspace").filter(|name| !name.is_empty()) {
         let task = args.given("task").filter(|task| !task.is_empty());
@@ -1862,7 +1985,10 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
         match tasks::push_command(&root) {
             Ok(command) => say(&format!("  to publish it: {command}")),
             Err(why) => {
-                say(&format!("  verified, and cannot be published: {}", why.message));
+                say(&format!(
+                    "  verified, and cannot be published: {}",
+                    why.message
+                ));
                 code = EXIT_NOT_DONE;
             }
         }
@@ -1872,7 +1998,9 @@ pub fn cmd_verify(args: &Args) -> Result<i32> {
         .ok()
         .and_then(|config| config.gates.parts().err())
     {
-        say(&format!("  the whole gate ran, no part of it is used: {why}"));
+        say(&format!(
+            "  the whole gate ran, no part of it is used: {why}"
+        ));
     }
     Ok(code)
 }
@@ -1884,7 +2012,11 @@ fn say_verdict(result: &tasks::ItemResult) -> i32 {
     } else {
         format!("[{}] ", result.evidence)
     };
-    let label = if result.id.starts_with("development:") { "check" } else { "verify" };
+    let label = if result.id.starts_with("development:") {
+        "check"
+    } else {
+        "verify"
+    };
     say(&format!(
         "{} {label} {}{}",
         mark_of(&result.status),
@@ -1943,7 +2075,14 @@ pub fn cmd_prove(args: &Args) -> Result<i32> {
         let label = args.opt("label");
         return Ok(run_checks(&checks, jobs, |spec| {
             tasks::prove_with_output(
-                &Project::new(root), spec, label, &task_id, timeout, &[], &under_test, false,
+                &Project::new(root),
+                spec,
+                label,
+                &task_id,
+                timeout,
+                &[],
+                &under_test,
+                false,
             )
         }));
     }
@@ -1980,9 +2119,12 @@ fn run_checks(
         for _ in 0..jobs.min(checks.len()) {
             scope.spawn(|| loop {
                 let index = next.fetch_add(1, Ordering::Relaxed);
-                let Some(command) = checks.get(index) else { break };
+                let Some(command) = checks.get(index) else {
+                    break;
+                };
                 let result = run(&CommandSpec::Shell(command.clone()));
-                send.send((index, result)).expect("receiver lives until all checks finish");
+                send.send((index, result))
+                    .expect("receiver lives until all checks finish");
             });
         }
     });
@@ -2045,14 +2187,25 @@ fn say_evidence_row(project: Option<&str>, entry: &Value) {
 
 /// Show a record whose `meta.json` cannot be read, or whose directory is gone, when the chain says
 /// it was sealed: altered, with the files that differ or the line that is missing.
-fn say_unreadable(directory: &Path, engineer: Option<&str>, _id: &str, wrong: &[String], as_json: bool) -> Result<i32> {
+fn say_unreadable(
+    directory: &Path,
+    engineer: Option<&str>,
+    _id: &str,
+    wrong: &[String],
+    as_json: bool,
+) -> Result<i32> {
     if as_json {
         say_json(
             snapshot::EVIDENCE,
             vec![
                 ("evidence", Value::Null),
                 ("integrity", json!({"state": "altered", "problems": wrong})),
-                ("recorded_by", engineer.map(|name| Value::String(name.to_string())).unwrap_or(Value::Null)),
+                (
+                    "recorded_by",
+                    engineer
+                        .map(|name| Value::String(name.to_string()))
+                        .unwrap_or(Value::Null),
+                ),
                 ("output", Value::Null),
                 ("output_complete", Value::Bool(false)),
             ],
@@ -2064,7 +2217,9 @@ fn say_unreadable(directory: &Path, engineer: Option<&str>, _id: &str, wrong: &[
         say(&format!("  {one}"));
     }
     if let Some(name) = engineer {
-        say(&format!("recorded by: {name} (another engineer on this machine — read-only)"));
+        say(&format!(
+            "recorded by: {name} (another engineer on this machine — read-only)"
+        ));
     }
     say(&format!("kept in: {}", directory.display()));
     Ok(EXIT_NOT_DONE)
@@ -2094,7 +2249,10 @@ pub fn cmd_evidence_list(args: &Args) -> Result<i32> {
             rows.drain(..rows.len() - limit);
         }
         if args.flag("json") {
-            return say_json(snapshot::EVIDENCE_LIST, vec![("evidence", Value::Array(rows))]);
+            return say_json(
+                snapshot::EVIDENCE_LIST,
+                vec![("evidence", Value::Array(rows))],
+            );
         }
         if rows.is_empty() {
             say("No evidence recorded yet. `harness verify` and `harness prove -- <command>` record it.");
@@ -2203,17 +2361,34 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
                 }
                 if let Err(why) = std::fs::read_to_string(directory.join("meta.json"))
                     .map_err(|error| error.to_string())
-                    .and_then(|text| serde_json::from_str::<Value>(&text).map_err(|error| error.to_string()))
+                    .and_then(|text| {
+                        serde_json::from_str::<Value>(&text).map_err(|error| error.to_string())
+                    })
                 {
-                    wrong.push(format!("meta.json cannot be read ({})", util::one_line(&why, 200)));
+                    wrong.push(format!(
+                        "meta.json cannot be read ({})",
+                        util::one_line(&why, 200)
+                    ));
                 }
                 if wrong.is_empty() {
                     return Err(error);
                 }
-                return say_unreadable(&directory, engineer.as_deref(), &id, &wrong, args.flag("json"));
+                return say_unreadable(
+                    &directory,
+                    engineer.as_deref(),
+                    &id,
+                    &wrong,
+                    args.flag("json"),
+                );
             }
             if let Some(why) = seal::sealed_record(&paths::evidence_dir(&store_id), &id) {
-                return say_unreadable(&paths::evidence_dir(&store_id).join(&id), None, &id, &[why], args.flag("json"));
+                return say_unreadable(
+                    &paths::evidence_dir(&store_id).join(&id),
+                    None,
+                    &id,
+                    &[why],
+                    args.flag("json"),
+                );
             }
             return Err(error);
         }
@@ -2226,7 +2401,8 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
         _ => EXIT_OK,
     };
     if args.flag("json") {
-        let record = serde_json::to_value(meta).map_err(|error| HarnessError::new(error.to_string()))?;
+        let record =
+            serde_json::to_value(meta).map_err(|error| HarnessError::new(error.to_string()))?;
         let log = Path::new(&meta.path.clone().unwrap_or_default()).join("output.log");
         let output = if args.flag("log") {
             std::fs::read(&log)
@@ -2259,7 +2435,11 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
                 ("integrity", integrity),
                 (
                     "recorded_by",
-                    found.engineer.clone().map(Value::String).unwrap_or(Value::Null),
+                    found
+                        .engineer
+                        .clone()
+                        .map(Value::String)
+                        .unwrap_or(Value::Null),
                 ),
                 ("output", output),
                 ("output_complete", Value::Bool(args.flag("log"))),
@@ -2305,7 +2485,11 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
     if let Some(record) = &meta.testbed {
         say(&format!("environment: {}", record.spec));
         if !record.provider.is_empty() {
-            let instance = if record.instance.is_empty() { String::new() } else { format!(", instance {}", record.instance) };
+            let instance = if record.instance.is_empty() {
+                String::new()
+            } else {
+                format!(", instance {}", record.instance)
+            };
             say(&format!("provider: {}{instance}", record.provider));
         }
         for (key, value) in &record.cell {
@@ -2321,14 +2505,26 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
                 say("validated: nothing it read changed during the run");
             }
             for drift in &validation.drifted {
-                say(&format!("changed during the run: {} {} → {}", drift.key, drift.before, drift.after));
+                say(&format!(
+                    "changed during the run: {} {} → {}",
+                    drift.key, drift.before, drift.after
+                ));
             }
             if !validation.unversioned.is_empty() {
-                say(&format!("no version, compared by value: {}", validation.unversioned.join(", ")));
+                say(&format!(
+                    "no version, compared by value: {}",
+                    validation.unversioned.join(", ")
+                ));
             }
         }
         for window in &record.windows {
-            let verdict = if window.satisfied { "seen" } else if window.timed_out { "not yet" } else { "failed" };
+            let verdict = if window.satisfied {
+                "seen"
+            } else if window.timed_out {
+                "not yet"
+            } else {
+                "failed"
+            };
             say(&format!(
                 "window: {} within {}s — {verdict}, {} samples",
                 window.until,
@@ -2347,7 +2543,11 @@ pub fn cmd_evidence_show(args: &Args) -> Result<i32> {
         Standing::Omitted => match &meta.log_omitted {
             Some(omitted) => say(&format!(
                 "raw output not carried ({}): log sha256 {} ({} byte(s)) — omitted, not verified",
-                if omitted.reason.is_empty() { "bundle exported without logs" } else { &omitted.reason },
+                if omitted.reason.is_empty() {
+                    "bundle exported without logs"
+                } else {
+                    &omitted.reason
+                },
                 omitted.sha256,
                 omitted.size
             )),
@@ -2411,7 +2611,11 @@ pub fn cmd_evidence_mirror(args: &Args) -> Result<i32> {
                     ("problems", json!(problems)),
                 ],
             )?;
-            return Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE });
+            return Ok(if problems.is_empty() {
+                EXIT_OK
+            } else {
+                EXIT_NOT_DONE
+            });
         }
         for problem in &problems {
             say(&format!("ALTERED in mirror: {problem}"));
@@ -2420,7 +2624,11 @@ pub fn cmd_evidence_mirror(args: &Args) -> Result<i32> {
             "{checked} mirrored record(s) checked; {} problem(s)",
             problems.len()
         ));
-        return Ok(if problems.is_empty() { EXIT_OK } else { EXIT_NOT_DONE });
+        return Ok(if problems.is_empty() {
+            EXIT_OK
+        } else {
+            EXIT_NOT_DONE
+        });
     }
     if args.flag("flush") {
         if target.is_empty() {
@@ -2439,7 +2647,9 @@ pub fn cmd_evidence_mirror(args: &Args) -> Result<i32> {
                 ],
             )?;
         } else {
-            say(&format!("mirrored {sent} queued record(s); {left} still pending"));
+            say(&format!(
+                "mirrored {sent} queued record(s); {left} still pending"
+            ));
         }
         return Ok(if left == 0 { EXIT_OK } else { EXIT_NOT_DONE });
     }
@@ -2456,7 +2666,9 @@ pub fn cmd_evidence_mirror(args: &Args) -> Result<i32> {
         } else if target.is_empty() {
             say("Mirroring is off. Set [mirror] target in engineer.toml, or pass --to.");
         } else {
-            say(&format!("mirror target: {target}; {pending} record(s) queued"));
+            say(&format!(
+                "mirror target: {target}; {pending} record(s) queued"
+            ));
         }
         return Ok(EXIT_OK);
     }
@@ -2492,7 +2704,9 @@ pub fn cmd_evidence_mirror(args: &Args) -> Result<i32> {
     } else if ok {
         say(&format!("mirrored {id} to {target} ({note})"));
     } else {
-        say(&format!("mirror failed for {id}: {note} (queued; the local record is untouched)"));
+        say(&format!(
+            "mirror failed for {id}: {note} (queued; the local record is untouched)"
+        ));
     }
     Ok(if ok { EXIT_OK } else { EXIT_NOT_DONE })
 }
@@ -2514,7 +2728,9 @@ pub fn cmd_tools(args: &Args) -> Result<i32> {
                 })
             })
             .collect();
-        say(&util::json_text(&json!({"operations": list, "problems": problems}))?);
+        say(&util::json_text(
+            &json!({"operations": list, "problems": problems}),
+        )?);
         return Ok(EXIT_OK);
     }
     for problem in &problems {
@@ -2527,31 +2743,55 @@ pub fn cmd_tools(args: &Args) -> Result<i32> {
         say("  about = \"Deploy the current commit to staging\"");
         return Ok(EXIT_OK);
     }
-    let width = found.keys().map(|name| name.chars().count()).max().unwrap_or(0);
+    let width = found
+        .keys()
+        .map(|name| name.chars().count())
+        .max()
+        .unwrap_or(0);
     for (name, entry) in &found {
         let tool = &entry.tool;
-        let about = if tool.about.is_empty() { &tool.run } else { &tool.about };
+        let about = if tool.about.is_empty() {
+            &tool.run
+        } else {
+            &tool.about
+        };
         let mut notes = String::new();
         if !tool.kind.is_empty() {
             notes.push_str(&format!(" [{}]", tool.kind));
         }
         if !entry.needs.is_empty() {
-            notes.push_str(&format!(" [needs approval: {}]", entry.scenarios().join(", ")));
+            notes.push_str(&format!(
+                " [needs approval: {}]",
+                entry.scenarios().join(", ")
+            ));
         }
         if entry.source != catalogue::PROJECT {
             notes.push_str(&format!(" [{}]", entry.source));
         }
         if !entry.hides.is_empty() {
-            notes.push_str(&format!(" [instead of the {}'s]", entry.hides.join("'s and the ")));
+            notes.push_str(&format!(
+                " [instead of the {}'s]",
+                entry.hides.join("'s and the ")
+            ));
         }
         say(&format!("{name:<width$}  {about}{notes}"));
-        let args = if tool.args.is_empty() { String::new() } else { format!(" {}", tool.args) };
+        let args = if tool.args.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", tool.args)
+        };
         say(&format!("{:<width$}  $ {}{args}", "", tool.run));
         if !tool.dry_run.is_empty() {
-            say(&format!("{:<width$}  rehearse: harness x --dry-run {name}", ""));
+            say(&format!(
+                "{:<width$}  rehearse: harness x --dry-run {name}",
+                ""
+            ));
         }
         if !tool.rollback.is_empty() {
-            say(&format!("{:<width$}  undo: harness x {}", "", tool.rollback));
+            say(&format!(
+                "{:<width$}  undo: harness x {}",
+                "", tool.rollback
+            ));
         }
         for warning in &entry.warnings {
             say(&format!("{:<width$}  ! {warning}", ""));
@@ -2576,11 +2816,24 @@ pub(crate) fn asks_at_the_keyboard() -> bool {
 /// request is filed; a yes is spent only once all of them have one, so approving them one by one
 /// never asks for ever. Each request is `(scenario, scope, what, command, rule)`. Empty when the check
 /// may go ahead now; otherwise one line per request still waiting, saying how the person answers.
-pub(crate) fn authorized_quietly(project: &Project, requests: &[[String; 5]], focus: &str) -> Result<Vec<String>> {
+pub(crate) fn authorized_quietly(
+    project: &Project,
+    requests: &[[String; 5]],
+    focus: &str,
+) -> Result<Vec<String>> {
     let mut waiting = Vec::new();
     for [scenario, scope, what, command, rule] in requests {
-        let (request, status) =
-            auth::file_unspent(Some(project), scenario, scope, what, command, rule, "declared", focus, &session())?;
+        let (request, status) = auth::file_unspent(
+            Some(project),
+            scenario,
+            scope,
+            what,
+            command,
+            rule,
+            "declared",
+            focus,
+            &session(),
+        )?;
         if status == auth::PENDING || status == auth::NEEDS_PLAN {
             waiting.push(format!(
                 "{} ({} / {}): the person answers `harness auth {}`",
@@ -2593,7 +2846,17 @@ pub(crate) fn authorized_quietly(project: &Project, requests: &[[String; 5]], fo
     }
     if waiting.is_empty() {
         for [scenario, scope, what, command, rule] in requests {
-            file_request(Some(project), scenario, scope, what, command, rule, "declared", focus, &session())?;
+            file_request(
+                Some(project),
+                scenario,
+                scope,
+                what,
+                command,
+                rule,
+                "declared",
+                focus,
+                &session(),
+            )?;
         }
     }
     Ok(waiting)
@@ -2626,7 +2889,11 @@ pub(crate) fn ask_for_operation(
             let shared = text_of(&request, "scenario") == auth::SHARED_CHANGE;
             say(&format!(
                 "{} ({} / {}): {}",
-                if shared { "Other people use this" } else { "This cannot be undone" },
+                if shared {
+                    "Other people use this"
+                } else {
+                    "This cannot be undone"
+                },
                 text_of(&request, "scenario"),
                 text_of(&request, "scope"),
                 command
@@ -2703,7 +2970,11 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
     if extra.first().map(String::as_str) == Some("--") {
         extra.remove(0);
     }
-    let mut command = if rehearsal { tool.dry_run.clone() } else { tool.run.clone() };
+    let mut command = if rehearsal {
+        tool.dry_run.clone()
+    } else {
+        tool.run.clone()
+    };
     for part in &extra {
         command.push(' ');
         command.push_str(&shell::quote(part));
@@ -2713,11 +2984,34 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
     let input = json!({"command": command});
     // Run by its name, an operation asks for what it declares below; its tripwires are for the command typed directly.
     // Its rehearsal is let through by those tripwires, or asks like any command.
-    let at_the_gate = if rehearsal { format!("rehearse:{name}") } else { catalogue::called(&name) };
-    let seen = auth::inspect(Some(&project), &at_the_gate, &command, "", Some(&input), &root, None);
+    let at_the_gate = if rehearsal {
+        format!("rehearse:{name}")
+    } else {
+        catalogue::called(&name)
+    };
+    let seen = auth::inspect(
+        Some(&project),
+        &at_the_gate,
+        &command,
+        "",
+        Some(&input),
+        &root,
+        None,
+    );
     if seen.action == auth::DENY || rehearsal || entry.needs.is_empty() {
         let decision = auth::gate(
-            Some(&project), &at_the_gate, &command, "", &session(), &focus, "", false, Some(&input), &root, None, Some(seen),
+            Some(&project),
+            &at_the_gate,
+            &command,
+            "",
+            &session(),
+            &focus,
+            "",
+            false,
+            Some(&input),
+            &root,
+            None,
+            Some(seen),
         )?;
         if decision.action == auth::DENY {
             say(&format!("Not run: {}", decision.reason));
@@ -2728,23 +3022,48 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
             return Ok(auth::EXIT_ASK);
         }
     } else {
-        let what = util::one_line(if tool.about.is_empty() { &command } else { &tool.about }, 200);
-        let mut requires: Vec<(Approval, String)> =
-            entry.needs.iter().map(|need| (need.clone(), format!("tool:{name}"))).collect();
+        let what = util::one_line(
+            if tool.about.is_empty() {
+                &command
+            } else {
+                &tool.about
+            },
+            200,
+        );
+        let mut requires: Vec<(Approval, String)> = entry
+            .needs
+            .iter()
+            .map(|need| (need.clone(), format!("tool:{name}")))
+            .collect();
         // A milder declaration does not hide what the command is known to do.
         let policy = auth::load_policy(Some(&project), false);
         let told = |need: &Approval| {
-            need.scenario == seen.scenario && policy.level_of(&need.scenario, "", &need.scope) == seen.level
+            need.scenario == seen.scenario
+                && policy.level_of(&need.scenario, "", &need.scope) == seen.level
         };
         if seen.action == auth::ASK && !entry.needs.iter().any(told) {
-            requires.push((Approval { scenario: seen.scenario, scope: seen.scope }, seen.rule));
+            requires.push((
+                Approval {
+                    scenario: seen.scenario,
+                    scope: seen.scope,
+                },
+                seen.rule,
+            ));
         }
         if requires.len() > 1 && !asks_at_the_keyboard() {
             // All the questions at once, and no yes spent until every one of them is there.
             let mut waiting = false;
             for (Approval { scenario, scope }, rule) in &requires {
                 let (request, status) = auth::file_unspent(
-                    Some(&project), scenario, scope, &what, &command, rule, "declared", &focus, &session(),
+                    Some(&project),
+                    scenario,
+                    scope,
+                    &what,
+                    &command,
+                    rule,
+                    "declared",
+                    &focus,
+                    &session(),
                 )?;
                 if status == auth::PENDING || status == auth::NEEDS_PLAN {
                     approval_help(&request);
@@ -2756,12 +3075,24 @@ pub fn cmd_x(args: &Args) -> Result<i32> {
             }
         }
         for (Approval { scenario, scope }, rule) in &requires {
-            if let Some(code) = ask_for_operation(Some(&project), scenario, scope, &what, &command, rule, &focus)? {
+            if let Some(code) = ask_for_operation(
+                Some(&project),
+                scenario,
+                scope,
+                &what,
+                &command,
+                rule,
+                &focus,
+            )? {
                 return Ok(code);
             }
         }
     }
-    let timeout = tool.rest.get("timeout_minutes").and_then(Value::as_f64).map(|minutes| minutes * 60.0);
+    let timeout = tool
+        .rest
+        .get("timeout_minutes")
+        .and_then(Value::as_f64)
+        .map(|minutes| minutes * 60.0);
     let meta = evidence::run_recorded(
         &project,
         &CommandSpec::Shell(command),
@@ -2824,10 +3155,15 @@ fn report_facts(
     };
     facts.record.extend(crate::requirements::waiting(task));
     let mut stats = Vec::new();
-    for piece in crate::own_change::raw_pieces(&project.root, task).iter().filter(|piece| !piece.from.is_empty()) {
+    for piece in crate::own_change::raw_pieces(&project.root, task)
+        .iter()
+        .filter(|piece| !piece.from.is_empty())
+    {
         let reference = format!("{}...{}", piece.from, piece.to.as_deref().unwrap_or("HEAD"));
         let paths = piece.paths();
-        let words = ["diff", "--shortstat", &reference, "--"].into_iter().chain(paths.iter().map(String::as_str));
+        let words = ["diff", "--shortstat", &reference, "--"]
+            .into_iter()
+            .chain(paths.iter().map(String::as_str));
         let (code, stat, _err) = util::git(&project.root, &words.collect::<Vec<_>>());
         if code == 0 && !stat.trim().is_empty() {
             stats.push(stat.trim().to_string());
@@ -2844,7 +3180,11 @@ fn report_lint(args: &Args, cfg: &config::ReportConfig, asked: &[&'static str]) 
         files.push("-".to_string());
     }
     if asked.len() > 1 && asked.len() != files.len() {
-        bail!("--for names {} readers for {} file(s): name one for each file, in the same order", asked.len(), files.len());
+        bail!(
+            "--for names {} readers for {} file(s): name one for each file, in the same order",
+            asked.len(),
+            files.len()
+        );
     }
     let task = if args.flag("pr") {
         None
@@ -2859,17 +3199,28 @@ fn report_lint(args: &Args, cfg: &config::ReportConfig, asked: &[&'static str]) 
     for (at, file) in files.iter().enumerate() {
         let text = if file == "-" {
             let mut raw = String::new();
-            std::io::stdin().read_to_string(&mut raw).map_err(|error| HarnessError::new(error.to_string()))?;
+            std::io::stdin()
+                .read_to_string(&mut raw)
+                .map_err(|error| HarnessError::new(error.to_string()))?;
             raw
         } else {
-            std::fs::read_to_string(file).map_err(|error| HarnessError::new(format!("{}: {}", file, error)))?
+            std::fs::read_to_string(file)
+                .map_err(|error| HarnessError::new(format!("{}: {}", file, error)))?
         };
         if args.flag("pr") {
-            found.extend(crate::report::lint_measurements(&text).into_iter().map(|problem| format!("{file}: {problem}")));
+            found.extend(
+                crate::report::lint_measurements(&text)
+                    .into_iter()
+                    .map(|problem| format!("{file}: {problem}")),
+            );
             continue;
         }
         let addressed = crate::readers::addressed(&text);
-        let named = asked.get(at).or(asked.first()).copied().or(addressed.map(|(reader, _)| reader));
+        let named = asked
+            .get(at)
+            .or(asked.first())
+            .copied()
+            .or(addressed.map(|(reader, _)| reader));
         let text = addressed.map_or(text.clone(), |(_, rest)| rest.to_string());
         let reader = named.or(usual.map(|(reader, _)| reader));
         let mut problems = match reader {
@@ -2880,23 +3231,42 @@ fn report_lint(args: &Args, cfg: &config::ReportConfig, asked: &[&'static str]) 
         if let (false, None, Some((reader, from))) = (problems.is_empty(), named, usual) {
             problems.push(crate::readers::whose(reader, from));
         }
-        let before = if files.len() > 1 { format!("{file}: ") } else { String::new() };
-        found.extend(problems.into_iter().map(|problem| format!("{before}{problem}")));
+        let before = if files.len() > 1 {
+            format!("{file}: ")
+        } else {
+            String::new()
+        };
+        found.extend(
+            problems
+                .into_iter()
+                .map(|problem| format!("{before}{problem}")),
+        );
         versions.push((file.clone(), text));
     }
     if versions.len() > 1 {
-        let open = task.as_ref().map(|task| open_items(task)).transpose()?.unwrap_or_default();
+        let open = task
+            .as_ref()
+            .map(|task| open_items(task))
+            .transpose()?
+            .unwrap_or_default();
         found.extend(crate::readers::compare(&versions, &open));
         if let Some(project) = maybe_project() {
             for (file, text) in &versions {
-                for id in crate::readers::runs(text).into_iter().filter(|id| evidence::locate(&project, id).is_none()) {
-                    found.push(format!("{file} cites {id}, and no such run is on record here"));
+                for id in crate::readers::runs(text)
+                    .into_iter()
+                    .filter(|id| evidence::locate(&project, id).is_none())
+                {
+                    found.push(format!(
+                        "{file} cites {id}, and no such run is on record here"
+                    ));
                 }
             }
         }
     }
     if !found.is_empty() {
-        found.iter().for_each(|problem| say(&format!("- {problem}")));
+        found
+            .iter()
+            .for_each(|problem| say(&format!("- {problem}")));
         return Ok(EXIT_NOT_DONE);
     }
     if args.flag("pr") {
@@ -2913,7 +3283,11 @@ fn report_lint(args: &Args, cfg: &config::ReportConfig, asked: &[&'static str]) 
 /// The task's own acceptance items that are not met, by what is on record: nothing is run.
 fn open_items(task: &Task) -> Result<Vec<(String, String)>> {
     let results = tasks::evaluate(Path::new(&task.root), task, false)?;
-    Ok(tasks::gaps(&results).into_iter().filter(|item| task.dod.iter().any(|own| own.id == item.id)).map(|item| (item.id.clone(), item.text.clone())).collect())
+    Ok(tasks::gaps(&results)
+        .into_iter()
+        .filter(|item| task.dod.iter().any(|own| own.id == item.id))
+        .map(|item| (item.id.clone(), item.text.clone()))
+        .collect())
 }
 
 pub fn cmd_report(args: &Args) -> Result<i32> {
@@ -2950,7 +3324,11 @@ pub fn cmd_report(args: &Args) -> Result<i32> {
         asked
     } else {
         let task = task_ref(args).ok();
-        crate::readers::of(task.as_ref(), &cfg).map(|(reader, _)| reader).or(position).into_iter().collect()
+        crate::readers::of(task.as_ref(), &cfg)
+            .map(|(reader, _)| reader)
+            .or(position)
+            .into_iter()
+            .collect()
     };
     if readers.is_empty() {
         say("Who reads it decides what goes in. `harness report --for <audience>`:");
@@ -2995,7 +3373,10 @@ pub fn cmd_lesson_add(args: &Args) -> Result<i32> {
     let text = args.positionals.join(" ").trim().to_string();
     let (lesson, recurred) = crate::memory::learn(&text, &project_id, args.opt("same"), &focus)?;
     if recurred {
-        say(&format!("{} came back (seen {} times).", lesson.id, lesson.count));
+        say(&format!(
+            "{} came back (seen {} times).",
+            lesson.id, lesson.count
+        ));
         for step in lesson.advice() {
             say(&format!("  {step}"));
         }
@@ -3036,8 +3417,15 @@ pub fn cmd_lesson_list(args: &Args) -> Result<i32> {
         } else {
             format!("seen {}×", lesson.count)
         };
-        let from = lesson.from.as_ref().map(|from| format!(" (from {}, shown by {})", from.engineer, from.run)).unwrap_or_default();
-        say(&format!("{:<5} {:<16} {}{from}", lesson.id, state, lesson.text));
+        let from = lesson
+            .from
+            .as_ref()
+            .map(|from| format!(" (from {}, shown by {})", from.engineer, from.run))
+            .unwrap_or_default();
+        say(&format!(
+            "{:<5} {:<16} {}{from}",
+            lesson.id, state, lesson.text
+        ));
     }
     Ok(EXIT_OK)
 }
@@ -3065,8 +3453,15 @@ pub fn cmd_lesson_promote(args: &Args) -> Result<i32> {
 
 pub fn cmd_lesson_share(args: &Args) -> Result<i32> {
     let by = super::work::human_word(args)?;
-    let project = maybe_project().unwrap_or_else(|| Project::new(std::env::current_dir().unwrap_or_else(|_| ".".into())));
-    for line in crate::share::share(&project, &args.first(""), args.opt("to"), args.opt("run"), &by)? {
+    let project = maybe_project()
+        .unwrap_or_else(|| Project::new(std::env::current_dir().unwrap_or_else(|_| ".".into())));
+    for line in crate::share::share(
+        &project,
+        &args.first(""),
+        args.opt("to"),
+        args.opt("run"),
+        &by,
+    )? {
         say(&line);
     }
     Ok(EXIT_OK)
@@ -3102,19 +3497,27 @@ pub fn cmd_growth(args: &Args) -> Result<i32> {
     if args.opt("out").is_empty() {
         say(&page);
     } else {
-        say(&format!("Written to {}, readable by you alone.", crate::growth::write(args.opt("out"), &page)?.display()));
+        say(&format!(
+            "Written to {}, readable by you alone.",
+            crate::growth::write(args.opt("out"), &page)?.display()
+        ));
     }
     Ok(EXIT_OK)
 }
 
 pub fn cmd_estimate(args: &Args) -> Result<i32> {
-    say(&crate::estimate::page(args.number("days").map_or(crate::estimate::DAYS, |days| days as i64))?);
+    say(&crate::estimate::page(
+        args.number("days")
+            .map_or(crate::estimate::DAYS, |days| days as i64),
+    )?);
     Ok(EXIT_OK)
 }
 
 pub fn cmd_retro(args: &Args) -> Result<i32> {
     if !args.opt("task").is_empty() {
-        say(&crate::lifecycle::retro(&tasks::resolve(args.opt("task"))?)?);
+        say(&crate::lifecycle::retro(&tasks::resolve(
+            args.opt("task"),
+        )?)?);
         return Ok(EXIT_OK);
     }
     let days = args.number("days").unwrap_or(7.0) as i64;
@@ -3144,7 +3547,11 @@ pub fn cmd_record(args: &Args) -> Result<i32> {
     let filter = args.opt("project");
     let report = crate::record::report(
         period,
-        if filter.is_empty() { None } else { Some(filter) },
+        if filter.is_empty() {
+            None
+        } else {
+            Some(filter)
+        },
         util::now(),
     )?;
     if args.flag("json") {
@@ -3204,16 +3611,34 @@ pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
     }
     let project = project()?;
     let checked = rsi::check_any(Path::new(&dir), args.opt("manifest"))?;
-    let baseline = args.given("baseline").filter(|path| !path.is_empty()).map(Path::new);
-    let reverify = args.given("reverify").filter(|path| !path.is_empty()).map(Path::new);
+    let baseline = args
+        .given("baseline")
+        .filter(|path| !path.is_empty())
+        .map(Path::new);
+    let reverify = args
+        .given("reverify")
+        .filter(|path| !path.is_empty())
+        .map(Path::new);
     let gate = rsi::StoreGate {
-        store: args.given("store").filter(|path| !path.is_empty()).map(Path::new),
+        store: args
+            .given("store")
+            .filter(|path| !path.is_empty())
+            .map(Path::new),
         require_independent: args.flag("require_independent_store"),
     };
     let report = rsi::adopt_checked(&project, &checked, baseline, reverify, &gate)?;
     if args.flag("json") {
-        say(&auth::python_json(&adopt_json(&report), false, false, Some(2)));
-        return Ok(if report.needs_owner { EXIT_NOT_DONE } else { EXIT_OK });
+        say(&auth::python_json(
+            &adopt_json(&report),
+            false,
+            false,
+            Some(2),
+        ));
+        return Ok(if report.needs_owner {
+            EXIT_NOT_DONE
+        } else {
+            EXIT_OK
+        });
     }
     say(&format!("adopted prep for {}", report.candidate_id));
     for step in &report.steps {
@@ -3234,8 +3659,14 @@ pub fn cmd_rsi_adopt(args: &Args) -> Result<i32> {
 /// it rests on, down to the kind of store that held the measurement up.
 fn adopt_json(report: &rsi::AdoptReport) -> Value {
     let mut out = serde_json::Map::new();
-    out.insert("schema".to_string(), Value::String(rsi::ADOPT_SCHEMA.to_string()));
-    out.insert("candidate".to_string(), Value::String(report.candidate_id.clone()));
+    out.insert(
+        "schema".to_string(),
+        Value::String(rsi::ADOPT_SCHEMA.to_string()),
+    );
+    out.insert(
+        "candidate".to_string(),
+        Value::String(report.candidate_id.clone()),
+    );
     out.insert("needs_owner".to_string(), Value::Bool(report.needs_owner));
     out.insert(
         "steps".to_string(),
@@ -3286,9 +3717,15 @@ pub fn cmd_rsi_sample(args: &Args) -> Result<i32> {
         bail!("usage: harness rsi sample <dir>");
     }
     let report = rsi::make_sample(Path::new(&dir))?;
-    say(&format!("sample source candidate in {}", report.dir.display()));
+    say(&format!(
+        "sample source candidate in {}",
+        report.dir.display()
+    ));
     say(&format!("  repo: {}", report.repo.display()));
-    say(&format!("  candidate worktree: {}", report.worktree.display()));
+    say(&format!(
+        "  candidate worktree: {}",
+        report.worktree.display()
+    ));
     say(&format!("  manifest: {}", report.manifest.display()));
     say(&format!(
         "  base={} candidate={} diff={} round_sha256={}",
@@ -3330,8 +3767,16 @@ pub fn cmd_rsi_rollback(args: &Args) -> Result<i32> {
     say(&format!(
         "base tree {} / reverted tree {} — {}",
         report.base_tree,
-        if report.reverted_tree.is_empty() { "(none)" } else { &report.reverted_tree },
-        if report.restored { "restored (identical)" } else { "NOT restored" }
+        if report.reverted_tree.is_empty() {
+            "(none)"
+        } else {
+            &report.reverted_tree
+        },
+        if report.restored {
+            "restored (identical)"
+        } else {
+            "NOT restored"
+        }
     ));
     if !report.base_ref_unchanged {
         bail!(
@@ -3341,7 +3786,10 @@ pub fn cmd_rsi_rollback(args: &Args) -> Result<i32> {
         );
     }
     if !report.restored {
-        say(&format!("rollback did not restore the base tree: {}", report.problem));
+        say(&format!(
+            "rollback did not restore the base tree: {}",
+            report.problem
+        ));
         return Ok(EXIT_NOT_DONE);
     }
     Ok(EXIT_OK)
@@ -3388,14 +3836,11 @@ pub fn cmd_rsi_seeds(args: &Args) -> Result<i32> {
     if args.flag("verify") {
         let repo = crate::rsi_seeds::locate_repo(args.opt("repo"), &dir, &cwd)?;
         let target = if args.opt("target_dir").is_empty() {
-            crate::paths::home()
-                .join("scratch")
-                .join("rsi-seed-target")
+            crate::paths::home().join("scratch").join("rsi-seed-target")
         } else {
             paths::expand_user(args.opt("target_dir"))
         };
-        let outcomes =
-            crate::rsi_seeds::verify_catalog(&repo, &dir, args.opt("only"), &target)?;
+        let outcomes = crate::rsi_seeds::verify_catalog(&repo, &dir, args.opt("only"), &target)?;
         for outcome in &outcomes {
             say(&outcome.line());
             if !outcome.holds() {
@@ -3494,7 +3939,11 @@ pub fn cmd_rsi_compare(args: &Args) -> Result<i32> {
                 "  arm {}: binary {} ({})",
                 arm.label,
                 arm.binary,
-                if arm.variant.is_empty() { "no variant note" } else { &arm.variant }
+                if arm.variant.is_empty() {
+                    "no variant note"
+                } else {
+                    &arm.variant
+                }
             ));
         }
         for comparison in &plan.comparisons {
@@ -3524,14 +3973,18 @@ pub fn cmd_rsi_compare(args: &Args) -> Result<i32> {
     )?;
     say(&format!("report: {}", out.join("report.json").display()));
     if args.flag("json") {
-        say(&auth::python_json(&report.to_json()?, false, false, Some(2)));
+        say(&auth::python_json(
+            &report.to_json()?,
+            false,
+            false,
+            Some(2),
+        ));
     } else {
         for line in report.render_lines() {
             say(&line);
         }
     }
     Ok(if report.ok() { EXIT_OK } else { EXIT_NOT_DONE })
-
 }
 
 /// `harness rsi reverify <dir> --spec <holdout.json>`: independent reverification of a source
@@ -3546,7 +3999,10 @@ pub fn cmd_rsi_reverify(args: &Args) -> Result<i32> {
     if spec.is_empty() {
         bail!("rsi reverify needs the verifier's holdout spec: --spec <holdout.json>");
     }
-    let repeats = args.number("repeats").map(|n| n.max(0.0) as usize).unwrap_or(0);
+    let repeats = args
+        .number("repeats")
+        .map(|n| n.max(0.0) as usize)
+        .unwrap_or(0);
     let options = crate::rsi_reverify::ReverifyOptions {
         repeats,
         out_dir: args.opt("out").to_string(),
@@ -3581,7 +4037,12 @@ pub fn cmd_economics(args: &Args) -> Result<i32> {
     if let Some(layer) = args.given("layer").filter(|layer| !layer.is_empty()) {
         let scored = economics::layer_score(layer, None)?;
         if args.flag("json") {
-            say(&auth::python_json(&scored.to_json()?, false, false, Some(2)));
+            say(&auth::python_json(
+                &scored.to_json()?,
+                false,
+                false,
+                Some(2),
+            ));
         } else {
             for line in scored.render_lines() {
                 say(&line);
@@ -3596,7 +4057,12 @@ pub fn cmd_economics(args: &Args) -> Result<i32> {
     let task = task_ref(args)?;
     let scored = economics::score(&task, None)?;
     if args.flag("json") {
-        say(&auth::python_json(&scored.to_json()?, false, false, Some(2)));
+        say(&auth::python_json(
+            &scored.to_json()?,
+            false,
+            false,
+            Some(2),
+        ));
     } else {
         for line in scored.render_lines() {
             say(&line);
@@ -3610,22 +4076,31 @@ pub fn cmd_economics(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_economics_usage(args: &Args) -> Result<i32> {
-    let project = maybe_project().ok_or_else(|| HarnessError::new("not inside a project: usage is read by project"))?;
+    let project = maybe_project()
+        .ok_or_else(|| HarnessError::new("not inside a project: usage is read by project"))?;
     let days = args.number("days").unwrap_or(30.0) as i64;
-    let only = if args.opt("task").is_empty() { String::new() } else { task_ref(args)?.id };
+    let only = if args.opt("task").is_empty() {
+        String::new()
+    } else {
+        task_ref(args)?.id
+    };
     let prices = match args.opt("pricing") {
         "" => None,
         file => {
-            let text = std::fs::read_to_string(file).map_err(|error| HarnessError::new(format!("{file}: {error}")))?;
+            let text = std::fs::read_to_string(file)
+                .map_err(|error| HarnessError::new(format!("{file}: {error}")))?;
             Some(economics::ledger::parse_pricing(&text, file)?)
         }
     };
     let report = crate::usage::report(&project, days, &only, prices.as_ref())?;
     if args.flag("json") {
-        let value = serde_json::to_value(&report).map_err(|error| HarnessError::new(error.to_string()))?;
+        let value =
+            serde_json::to_value(&report).map_err(|error| HarnessError::new(error.to_string()))?;
         say(&auth::python_json(&value, false, false, Some(2)));
     } else {
-        crate::usage::render(&report).iter().for_each(|line| say(line));
+        crate::usage::render(&report)
+            .iter()
+            .for_each(|line| say(line));
     }
     Ok(EXIT_OK)
 }
@@ -3736,7 +4211,10 @@ fn reserve_event_from_args(args: &Args) -> Result<economics::ledger::Event> {
 }
 
 /// The settle flags applied over an event base (from `--event` JSON or an empty event).
-fn apply_settle_flags(args: &Args, base: economics::ledger::Event) -> Result<economics::ledger::Event> {
+fn apply_settle_flags(
+    args: &Args,
+    base: economics::ledger::Event,
+) -> Result<economics::ledger::Event> {
     let mut event = base;
     apply_identity_flags(args, &mut event);
     if let Some(value) = args.given("event_id").filter(|v| !v.is_empty()) {
@@ -3765,7 +4243,10 @@ fn apply_settle_flags(args: &Args, base: economics::ledger::Event) -> Result<eco
         event.usage = None;
         event.usage_unknown = true;
     }
-    if let Some(text) = args.given("actual_cost").filter(|text| !text.trim().is_empty()) {
+    if let Some(text) = args
+        .given("actual_cost")
+        .filter(|text| !text.trim().is_empty())
+    {
         event.actual_cost_micro = Some(usd_micro(text, "--actual-cost")?);
     }
     Ok(event)
@@ -3804,7 +4285,12 @@ pub fn cmd_economics_round(args: &Args) -> Result<i32> {
             })
             .collect::<Result<Vec<_>>>()?;
         if args.flag("json") {
-            say(&auth::python_json(&Value::Array(budgets), false, false, Some(2)));
+            say(&auth::python_json(
+                &Value::Array(budgets),
+                false,
+                false,
+                Some(2),
+            ));
         } else if budgets.is_empty() {
             say("No rounds yet. Start one: `harness economics round --id round-1 --tokens <n> --cost <usd>`");
         } else {
@@ -3841,8 +4327,8 @@ pub fn cmd_economics_round(args: &Args) -> Result<i32> {
         }
         let budget = economics::ledger::load_budget(id)?;
         if args.flag("json") {
-            let value =
-                serde_json::to_value(&budget).map_err(|error| HarnessError::new(error.to_string()))?;
+            let value = serde_json::to_value(&budget)
+                .map_err(|error| HarnessError::new(error.to_string()))?;
             say(&auth::python_json(&value, false, false, Some(2)));
         } else {
             for line in economics::ledger::budget_lines(&budget) {
@@ -3853,11 +4339,9 @@ pub fn cmd_economics_round(args: &Args) -> Result<i32> {
     }
     let token_cap = match tokens_given {
         Some(text) => {
-            let n: i64 = text
-                .trim()
-                .replace('_', "")
-                .parse()
-                .map_err(|_| HarnessError::new(format!("--tokens: {:?} is not a whole number", text)))?;
+            let n: i64 = text.trim().replace('_', "").parse().map_err(|_| {
+                HarnessError::new(format!("--tokens: {:?} is not a whole number", text))
+            })?;
             if n <= 0 {
                 bail!("--tokens must be positive: a cap of zero dispatches nothing (omit it for no token cap)");
             }
@@ -3868,9 +4352,9 @@ pub fn cmd_economics_round(args: &Args) -> Result<i32> {
     let cost_usd = match cost_given {
         Some(text) => {
             let raw = text.trim().trim_start_matches('$').replace('_', "");
-            let value: f64 = raw
-                .parse()
-                .map_err(|_| HarnessError::new(format!("--cost: {:?} is not an amount in USD", text)))?;
+            let value: f64 = raw.parse().map_err(|_| {
+                HarnessError::new(format!("--cost: {:?} is not an amount in USD", text))
+            })?;
             if !(value > 0.0) || !value.is_finite() {
                 bail!("--cost must be positive: a ceiling of zero dispatches nothing (omit it for no cost cap)");
             }
@@ -3912,7 +4396,8 @@ pub fn cmd_economics_reserve(args: &Args) -> Result<i32> {
 
 fn emit_reserve(outcome: &economics::ledger::ReserveOutcome, json: bool) -> Result<()> {
     if json {
-        let value = serde_json::to_value(outcome).map_err(|error| HarnessError::new(error.to_string()))?;
+        let value =
+            serde_json::to_value(outcome).map_err(|error| HarnessError::new(error.to_string()))?;
         say(&auth::python_json(&value, false, false, Some(2)));
     } else {
         for line in outcome.render_lines() {
@@ -3948,7 +4433,8 @@ pub fn cmd_economics_settle(args: &Args) -> Result<i32> {
 
 fn emit_settle(outcome: &economics::ledger::SettleOutcome, json: bool) -> Result<()> {
     if json {
-        let value = serde_json::to_value(outcome).map_err(|error| HarnessError::new(error.to_string()))?;
+        let value =
+            serde_json::to_value(outcome).map_err(|error| HarnessError::new(error.to_string()))?;
         say(&auth::python_json(&value, false, false, Some(2)));
     } else {
         for line in outcome.render_lines() {
@@ -3959,13 +4445,23 @@ fn emit_settle(outcome: &economics::ledger::SettleOutcome, json: bool) -> Result
 }
 
 pub fn cmd_economics_release(args: &Args) -> Result<i32> {
-    let outcome = economics::ledger::release(args.opt("round"), args.opt("target"), args.opt("reason"), None)?;
+    let outcome = economics::ledger::release(
+        args.opt("round"),
+        args.opt("target"),
+        args.opt("reason"),
+        None,
+    )?;
     emit_settle(&outcome, args.flag("json"))?;
     Ok(if outcome.ok { EXIT_OK } else { EXIT_NOT_DONE })
 }
 
 pub fn cmd_economics_void(args: &Args) -> Result<i32> {
-    let outcome = economics::ledger::void(args.opt("round"), args.opt("target"), args.opt("reason"), None)?;
+    let outcome = economics::ledger::void(
+        args.opt("round"),
+        args.opt("target"),
+        args.opt("reason"),
+        None,
+    )?;
     emit_settle(&outcome, args.flag("json"))?;
     Ok(if outcome.ok { EXIT_OK } else { EXIT_NOT_DONE })
 }
@@ -3986,13 +4482,22 @@ pub fn cmd_economics_reconcile(args: &Args) -> Result<i32> {
         economics::ledger::reconcile_with_effective(round, &effective)?
     };
     if args.flag("json") {
-        say(&auth::python_json(&report.to_json()?, false, false, Some(2)));
+        say(&auth::python_json(
+            &report.to_json()?,
+            false,
+            false,
+            Some(2),
+        ));
     } else {
         for line in report.render_lines() {
             say(&line);
         }
     }
-    Ok(if report.over_budget { EXIT_NOT_DONE } else { EXIT_OK })
+    Ok(if report.over_budget {
+        EXIT_NOT_DONE
+    } else {
+        EXIT_OK
+    })
 }
 
 // --- leases and reclamation ------------------------------------------------------------------------
@@ -4080,7 +4585,11 @@ pub fn cmd_lease_list(args: &Args) -> Result<i32> {
         if lease.auto {
             say(&format!(
                 "    registered by a hook{}; given back when session {} is over",
-                if lease.note.is_empty() { String::new() } else { format!(" ({})", lease.note) },
+                if lease.note.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", lease.note)
+                },
                 lease.session
             ));
         }
@@ -4120,7 +4629,9 @@ fn cut_off_writes() -> Vec<(PathBuf, u64)> {
     let look = |directory: &PathBuf| {
         let (mut below, mut left) = (Vec::new(), Vec::new());
         for entry in std::fs::read_dir(directory).into_iter().flatten().flatten() {
-            let Ok(kind) = entry.file_type() else { continue };
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
             let path = entry.path();
             if kind.is_dir() {
                 if path != evidence && (*directory != engineers || path == home) {
@@ -4128,7 +4639,11 @@ fn cut_off_writes() -> Vec<(PathBuf, u64)> {
                 }
                 continue;
             }
-            let writer = entry.file_name().to_str().and_then(util::writer_of).filter(|_| kind.is_file());
+            let writer = entry
+                .file_name()
+                .to_str()
+                .and_then(util::writer_of)
+                .filter(|_| kind.is_file());
             if writer.is_none_or(crate::lineage::alive) {
                 continue;
             }
@@ -4144,9 +4659,13 @@ fn cut_off_writes() -> Vec<(PathBuf, u64)> {
     while !level.is_empty() {
         let looks: Vec<_> = std::thread::scope(|scope| {
             let shares = level.chunks(level.len().div_ceil(8));
-            let readers: Vec<_> =
-                shares.map(|share| scope.spawn(|| share.iter().map(&look).collect::<Vec<_>>())).collect();
-            readers.into_iter().flat_map(|reader| reader.join().expect("reading a directory does not panic")).collect()
+            let readers: Vec<_> = shares
+                .map(|share| scope.spawn(|| share.iter().map(&look).collect::<Vec<_>>()))
+                .collect();
+            readers
+                .into_iter()
+                .flat_map(|reader| reader.join().expect("reading a directory does not panic"))
+                .collect()
         });
         level.clear();
         for (below, left) in looks {
@@ -4256,7 +4775,11 @@ fn unleased_worktrees(root: &Path) -> Vec<Unleased> {
         }
         let gone = !path.is_dir();
         found.push(Unleased {
-            size: if gone { None } else { Some(util::dir_size(&path)) },
+            size: if gone {
+                None
+            } else {
+                Some(util::dir_size(&path))
+            },
             // The common case says so in harness's own words. git's `prunable` reason is taken only
             // for a record it calls stale while the directory is still there, which is rare and has
             // no other explanation to give; its wording is git's, and changes between gits.
@@ -4288,7 +4811,11 @@ fn say_unleased(found: &[Unleased]) {
     say(&format!(
         "{} {} of this repository {} outside every lease{}. gc does not touch {}:",
         found.len(),
-        if found.len() == 1 { "worktree" } else { "worktrees" },
+        if found.len() == 1 {
+            "worktree"
+        } else {
+            "worktrees"
+        },
         if found.len() == 1 { "is" } else { "are" },
         // A stale record holds nothing; a "0 B" on the headline would read as a measurement.
         if total == 0 {
@@ -4342,7 +4869,9 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     }
     // Cores take two looks at the processes. Finding out what is due, and what would be refused, takes time, and
     // that goes between the two.
-    let processes = leases::all_leases(project.as_ref(), &task)?.iter().any(|lease| lease.kind == "process");
+    let processes = leases::all_leases(project.as_ref(), &task)?
+        .iter()
+        .any(|lease| lease.kind == "process");
     let meter = processes.then(Meter::begin);
     let seen = leases::Processes::default();
     let due = leases::due(project.as_ref(), &task, args.flag("release_all"), &seen)?;
@@ -4356,7 +4885,10 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         Vec::new()
     };
     let stale = |going: &[PathBuf]| {
-        crate::sessions::stale(project.as_ref().map(|project| project.id()).as_deref(), going)
+        crate::sessions::stale(
+            project.as_ref().map(|project| project.id()).as_deref(),
+            going,
+        )
     };
     let mut sessions = if task.is_empty() {
         let going: Vec<PathBuf> = expired.iter().map(|(day, _)| day.clone()).collect();
@@ -4366,12 +4898,20 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     };
     // The survey is about the checkout gc stands in, which `--all` widens the leases of but does
     // not move. `--task` narrows what is reclaimed, not what the repository holds.
-    let elsewhere = if args.flag("all") { maybe_project() } else { None };
+    let elsewhere = if args.flag("all") {
+        maybe_project()
+    } else {
+        None
+    };
     let unleased = match standing_checkout(project.as_ref().or(elsewhere.as_ref())) {
         Some(root) => unleased_worktrees(&root),
         None => Vec::new(),
     };
-    let cut_off = if task.is_empty() { cut_off_writes() } else { Vec::new() };
+    let cut_off = if task.is_empty() {
+        cut_off_writes()
+    } else {
+        Vec::new()
+    };
     if due.is_empty() && expired.is_empty() && sessions.is_empty() && cut_off.is_empty() {
         // Say what was looked at, not that the machine is clean. `gc` reclaims leases, evidence, session
         // records and what writes that were cut off left behind, and nothing else: a temp tree or a
@@ -4387,11 +4927,21 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         }
         say("A process, a container or a scratch tree nobody registered it still cannot see.");
         say_unleased(&unleased);
-        return Ok(if unseen.is_some() { EXIT_ERROR } else { EXIT_OK });
+        return Ok(if unseen.is_some() {
+            EXIT_ERROR
+        } else {
+            EXIT_OK
+        });
     }
     let running: Vec<u32> = due.iter().filter_map(running_pid).collect();
-    let refused = if args.flag("dry_run") { leases::refusals(&due) } else { Vec::new() };
-    let used = meter.filter(|_| !running.is_empty()).map(|meter| meter.read(&running));
+    let refused = if args.flag("dry_run") {
+        leases::refusals(&due)
+    } else {
+        Vec::new()
+    };
+    let used = meter
+        .filter(|_| !running.is_empty())
+        .map(|meter| meter.read(&running));
     let mut freed = Tally::default();
     let mut failures = 0;
     if args.flag("dry_run") {
@@ -4450,7 +5000,12 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         sessions.retain(|path| still.contains(path));
     }
     if !sessions.is_empty() {
-        let size = || sessions.iter().map(|path| util::dir_size(path)).sum::<u64>();
+        let size = || {
+            sessions
+                .iter()
+                .map(|path| util::dir_size(path))
+                .sum::<u64>()
+        };
         let before = size();
         if args.flag("dry_run") {
             freed.disk += before;
@@ -4481,12 +5036,20 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
         freed.disk += size;
         say(&format!(
             "{} {} file(s) of writes that were cut off ({})",
-            if args.flag("dry_run") { "would delete" } else { "deleted" },
+            if args.flag("dry_run") {
+                "would delete"
+            } else {
+                "deleted"
+            },
             deleted,
             util::human_size(size)
         ));
     }
-    say(&freed.sentence(if args.flag("dry_run") { "Would reclaim" } else { "Reclaimed" }));
+    say(&freed.sentence(if args.flag("dry_run") {
+        "Would reclaim"
+    } else {
+        "Reclaimed"
+    }));
     if !args.flag("dry_run") {
         let mut fields = vec![
             ("freed", json!(freed.disk)),
@@ -4505,12 +5068,18 @@ pub fn cmd_gc(args: &Args) -> Result<i32> {
     }
     // Last, so that what gc did and what it only looked at are never read as one list.
     say_unleased(&unleased);
-    Ok(if failures != 0 || unseen.is_some() { EXIT_ERROR } else { EXIT_OK })
+    Ok(if failures != 0 || unseen.is_some() {
+        EXIT_ERROR
+    } else {
+        EXIT_OK
+    })
 }
 
 /// The process a lease holds, when it runs.
 fn running_pid((lease, info, _): &Due) -> Option<u32> {
-    (lease.kind == "process" && info.alive).then(|| lease.reference.parse().ok()).flatten()
+    (lease.kind == "process" && info.alive)
+        .then(|| lease.reference.parse().ok())
+        .flatten()
 }
 
 /// The dry run: a line for each lease that is due, and what would be given back. What the release would refuse
@@ -4522,7 +5091,10 @@ fn would_release(due: &[Due], refused: Vec<Option<String>>, used: Option<&Readin
     for (one, stays) in due.iter().zip(refused) {
         let (lease, info, reason) = one;
         if let Some(why) = stays {
-            say(&format!("would keep {} {} {}: {}", lease.id, lease.kind, lease.reference, why));
+            say(&format!(
+                "would keep {} {} {}: {}",
+                lease.id, lease.kind, lease.reference, why
+            ));
             continue;
         }
         say(&format!(
@@ -4539,8 +5111,16 @@ fn would_release(due: &[Due], refused: Vec<Option<String>>, used: Option<&Readin
         out += used.sum(pids);
     }
     // One inside another goes with it.
-    let inside = |path: &Path| path.ancestors().skip(1).any(|above| paths.contains_key(above));
-    out.disk += paths.iter().filter(|(path, _)| !inside(path)).map(|(_, size)| size).sum::<u64>();
+    let inside = |path: &Path| {
+        path.ancestors()
+            .skip(1)
+            .any(|above| paths.contains_key(above))
+    };
+    out.disk += paths
+        .iter()
+        .filter(|(path, _)| !inside(path))
+        .map(|(_, size)| size)
+        .sum::<u64>();
     out
 }
 
@@ -4625,7 +5205,12 @@ pub fn cmd_self(args: &Args) -> Result<i32> {
         }
         ("vouch", _) => {
             let by = super::work::human_word(args)?;
-            for line in crate::trial::vouch(installed.as_ref().is_some_and(crate::update::Install::is_release), &by)? {
+            for line in crate::trial::vouch(
+                installed
+                    .as_ref()
+                    .is_some_and(crate::update::Install::is_release),
+                &by,
+            )? {
                 say(&line);
             }
             Ok(EXIT_OK)
@@ -4727,7 +5312,9 @@ fn say_sent_ask(task: &str, sent: &asks::Ask) {
     }
     if record.channel == "engineer" && record.reference.starts_with('@') {
         crate::commands::team::nudge();
-        if let Some(state) = crate::team::features::ask_delivery(&crate::paths::home(), task, &sent.id) {
+        if let Some(state) =
+            crate::team::features::ask_delivery(&crate::paths::home(), task, &sent.id)
+        {
             say(&format!("  delivery: {state}"));
         }
     }
@@ -4764,12 +5351,25 @@ pub fn cmd_ask_send(args: &Args) -> Result<i32> {
         }
     }
     if channel == "engineer" && where_to.trim().starts_with('@') {
-        let drafts: Vec<_> = asks::load(&task)?.into_iter()
-            .filter(|a| a.status == asks::DRAFT && (id.is_empty() || a.id == id)).collect();
+        let drafts: Vec<_> = asks::load(&task)?
+            .into_iter()
+            .filter(|a| a.status == asks::DRAFT && (id.is_empty() || a.id == id))
+            .collect();
         if !drafts.is_empty() {
-            let details = drafts.iter().map(|d| d.what.as_str()).collect::<Vec<_>>().join(" / ");
+            let details = drafts
+                .iter()
+                .map(|d| d.what.as_str())
+                .collect::<Vec<_>>()
+                .join(" / ");
             let mark = serde_json::json!([task, target, drafts]).to_string();
-            let what = format!("Send {} to {where_to} {target}: {details}", if target.is_empty() { "ask" } else { "assistance request" });
+            let what = format!(
+                "Send {} to {where_to} {target}: {details}",
+                if target.is_empty() {
+                    "ask"
+                } else {
+                    "assistance request"
+                }
+            );
             if let Some(code) = crate::commands::team::authorized(where_to, &what, &mark)? {
                 return Ok(code);
             }
@@ -4827,7 +5427,10 @@ pub fn cmd_ask_reschedule(args: &Args) -> Result<i32> {
         ask.by.as_deref().unwrap_or("as soon as possible")
     ));
     if !args.opt("note").trim().is_empty() {
-        say(&format!("  note: {}", util::one_line(args.opt("note"), 160)));
+        say(&format!(
+            "  note: {}",
+            util::one_line(args.opt("note"), 160)
+        ));
     }
     Ok(EXIT_OK)
 }
@@ -4840,9 +5443,16 @@ pub fn cmd_ask_reply(args: &Args) -> Result<i32> {
         bail!("--commit requires --resolved");
     }
     let resolved = args.flag("resolved").then_some(args.opt("commit"));
-    if let Some(ask) = asks::peer_pending().into_iter().find(|a| a.id == id && a.who.starts_with('@')) {
+    if let Some(ask) = asks::peer_pending()
+        .into_iter()
+        .find(|a| a.id == id && a.who.starts_with('@'))
+    {
         let mark = serde_json::json!([id, what, resolved]).to_string();
-        let message = format!("Reply to {} about {id} {}: {what}", ask.who, resolved.unwrap_or(""));
+        let message = format!(
+            "Reply to {} about {id} {}: {what}",
+            ask.who,
+            resolved.unwrap_or("")
+        );
         if let Some(code) = crate::commands::team::authorized(&ask.who, &message, &mark)? {
             return Ok(code);
         }
@@ -4883,7 +5493,11 @@ pub fn cmd_ask_withdraw(args: &Args) -> Result<i32> {
         .get("withdrawn_why")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    if gone.sent.as_ref().is_some_and(|sent| sent.reference.starts_with('@')) {
+    if gone
+        .sent
+        .as_ref()
+        .is_some_and(|sent| sent.reference.starts_with('@'))
+    {
         crate::commands::team::nudge();
     }
     say(&format!("Withdrawn {} — {}", id, why));
@@ -4902,8 +5516,14 @@ pub fn cmd_ask_board(args: &Args) -> Result<i32> {
         for line in asks::render(&task.id, ask).lines().skip(1) {
             say(line);
         }
-        if ask.sent.as_ref().is_some_and(|sent| sent.channel == "engineer" && sent.reference.starts_with('@')) {
-            if let Some(state) = crate::team::features::ask_delivery(&crate::paths::home(), &task.id, &ask.id) {
+        if ask
+            .sent
+            .as_ref()
+            .is_some_and(|sent| sent.channel == "engineer" && sent.reference.starts_with('@'))
+        {
+            if let Some(state) =
+                crate::team::features::ask_delivery(&crate::paths::home(), &task.id, &ask.id)
+            {
                 say(&format!("  delivery: {state}"));
             }
         }
@@ -5025,18 +5645,28 @@ pub fn cmd_tool_check(_args: &Args) -> Result<i32> {
 pub fn cmd_bootstrap(args: &Args) -> Result<i32> {
     let root = std::env::current_dir().map_err(|error| HarnessError::new(error.to_string()))?;
     if args.flag("environments") {
-        say(&crate::bootstrap::render_environments(&crate::bootstrap::find_environments(&root)));
+        say(&crate::bootstrap::render_environments(
+            &crate::bootstrap::find_environments(&root),
+        ));
         return Ok(EXIT_OK);
     }
     if args.flag("linters") {
         let project = crate::paths::Project::new(&root);
-        let items = project.config().map(|config| config.dod.item.clone()).unwrap_or_default();
-        let commands: Vec<String> = std::iter::once(crate::tasks::gate_for(&root)?).chain(items.into_iter().map(|item| item.run)).collect();
+        let items = project
+            .config()
+            .map(|config| config.dod.item.clone())
+            .unwrap_or_default();
+        let commands: Vec<String> = std::iter::once(crate::tasks::gate_for(&root)?)
+            .chain(items.into_iter().map(|item| item.run))
+            .collect();
         say(&crate::linters::render(&root, &commands));
         return Ok(EXIT_OK);
     }
     if args.flag("boundaries") {
-        let owners = crate::paths::Project::new(&root).config().map(|config| config.owners.clone()).unwrap_or_default();
+        let owners = crate::paths::Project::new(&root)
+            .config()
+            .map(|config| config.owners.clone())
+            .unwrap_or_default();
         say(&crate::boundaries::render(&root, &owners));
         return Ok(EXIT_OK);
     }
@@ -5212,7 +5842,17 @@ mod tests {
             r"\bharness \d+\.\d+\.\d+\b",
             r"\bPython \d+\.\d+\.\d+\b",
         ];
-        let replaces = ["<ID:$2>", "@<PLACE>", "#<FP>", "<DUR>", "${1}<DUR>", "(<SHA>)", "<GB>", "harness <VER>", "Python <VER>"];
+        let replaces = [
+            "<ID:$2>",
+            "@<PLACE>",
+            "#<FP>",
+            "<DUR>",
+            "${1}<DUR>",
+            "(<SHA>)",
+            "<GB>",
+            "harness <VER>",
+            "Python <VER>",
+        ];
         for (pattern, replacement) in rules.iter().zip(replaces.iter()) {
             out = regex(pattern).replace_all(&out, *replacement).into_owned();
         }
@@ -5285,7 +5925,11 @@ mod tests {
         let repo = base.path().join("proj");
         testutil::repository(&repo);
         // As the recorder's: the remote is a directory beside the checkout.
-        let origin = base.path().join("origin.git").to_string_lossy().into_owned();
+        let origin = base
+            .path()
+            .join("origin.git")
+            .to_string_lossy()
+            .into_owned();
         let added = std::process::Command::new("git")
             .args(["remote", "add", "origin", &origin])
             .current_dir(&repo)
@@ -5333,10 +5977,18 @@ mod tests {
             {
                 let target = seat_path(path, &seat, &engineer_home);
                 fs::create_dir_all(target.parent().expect("the file's directory")).unwrap();
-                fs::write(&target, substitute(content.as_str().unwrap_or(""), &seat, &engineer_home))
-                    .unwrap_or_else(|error| panic!("{}: {}: {}", id, path, error));
+                fs::write(
+                    &target,
+                    substitute(content.as_str().unwrap_or(""), &seat, &engineer_home),
+                )
+                .unwrap_or_else(|error| panic!("{}: {}: {}", id, path, error));
             }
-            for script in case.get("setup").and_then(Value::as_array).into_iter().flatten() {
+            for script in case
+                .get("setup")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
                 let script = substitute(script.as_str().unwrap_or(""), &seat, &engineer_home);
                 let status = std::process::Command::new("/bin/sh")
                     .arg("-c")
@@ -5378,10 +6030,7 @@ mod tests {
                 });
                 let want = &expected["cases"][&id]["expect"][0];
                 if got != *want {
-                    failures.push(format!(
-                        "FAIL {}\n  want {}\n  got  {}",
-                        id, want, got
-                    ));
+                    failures.push(format!("FAIL {}\n  want {}\n  got  {}", id, want, got));
                 }
                 checked += 1;
             }
@@ -5508,7 +6157,15 @@ mod command_tests {
             let remote = tree.path().join("remote.git");
             testutil::git(
                 tree.path(),
-                &["git", "init", "-q", "--bare", "-b", "main", remote.to_str().unwrap()],
+                &[
+                    "git",
+                    "init",
+                    "-q",
+                    "--bare",
+                    "-b",
+                    "main",
+                    remote.to_str().unwrap(),
+                ],
             );
             testutil::git(
                 &repo,
@@ -5521,8 +6178,13 @@ mod command_tests {
                 ..Identity::default()
             };
             machine::create(machine::DEFAULT_NAME, &identity, false).unwrap();
-            config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["test"]))
-                .unwrap();
+            config::set_value(
+                &paths::engineer_config(),
+                "auth",
+                "channels",
+                &json!(["test"]),
+            )
+            .unwrap();
             config::forget();
             // Adopting the repository, the way `harness init --verify "test -f app.txt" --id demo` did.
             fs::create_dir_all(repo.join(".harness")).unwrap();
@@ -5623,7 +6285,13 @@ mod command_tests {
         }
 
         /// Run a command with the process working directory at `at`, then back at the sandbox repo.
-        fn run_in(&mut self, at: &Path, path: &str, words: &[&str], env: &[(&str, &str)]) -> Outcome {
+        fn run_in(
+            &mut self,
+            at: &Path,
+            path: &str,
+            words: &[&str],
+            env: &[(&str, &str)],
+        ) -> Outcome {
             std::env::set_current_dir(at).unwrap();
             let outcome = self.run(path, words, env);
             std::env::set_current_dir(&self.repo).unwrap();
@@ -5635,7 +6303,15 @@ mod command_tests {
             let wt = self.tree.path().join(name);
             testutil::git(
                 &self.repo,
-                &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", name],
+                &[
+                    "git",
+                    "worktree",
+                    "add",
+                    "-q",
+                    wt.to_str().unwrap(),
+                    "-b",
+                    name,
+                ],
             );
             util::realpath(&wt)
         }
@@ -5670,8 +6346,20 @@ mod command_tests {
         }
 
         fn new_task(&self, title: &str, dod: &[&str]) -> Task {
-            tasks::create(&self.repo, None, title, "", "", None, true, dod, &[], &[], None)
-                .unwrap()
+            tasks::create(
+                &self.repo,
+                None,
+                title,
+                "",
+                "",
+                None,
+                true,
+                dod,
+                &[],
+                &[],
+                None,
+            )
+            .unwrap()
         }
 
         fn commit(&self, message: &str) {
@@ -5708,7 +6396,13 @@ mod command_tests {
         let asked = sandbox
             .run(
                 "auth request",
-                &["auth", "request", "publish", "--what", "Publish 1.0 to the registry"],
+                &[
+                    "auth",
+                    "request",
+                    "publish",
+                    "--what",
+                    "Publish 1.0 to the registry",
+                ],
                 &[],
             )
             .ends_with("auth request publish", auth::EXIT_ASK)
@@ -5735,11 +6429,19 @@ mod command_tests {
             .ok("auth check", &["--", "make", "test"])
             .says("allow — nothing irreversible detected: no approval needed");
         sandbox
-            .run("auth check", &["--", "git", "push", "--force", "origin", "main"], &[])
+            .run(
+                "auth check",
+                &["--", "git", "push", "--force", "origin", "main"],
+                &[],
+            )
             .ends_with("auth check force push", auth::EXIT_ASK)
             .says("data-loss");
         sandbox
-            .run("auth check", &["--", "harness", "auth", "approve", "R-1"], &[])
+            .run(
+                "auth check",
+                &["--", "harness", "auth", "approve", "R-1"],
+                &[],
+            )
             .ends_with("auth check self approve", auth::EXIT_DENY);
         assert!(auth::pending(None).unwrap().is_empty(), "nothing was filed");
     }
@@ -5780,7 +6482,10 @@ mod command_tests {
             .says("PASS");
         let entries = evidence::entries(&sandbox.project(), 0, "");
         assert_eq!(
-            entries.last().and_then(|entry| entry.get("label")).and_then(Value::as_str),
+            entries
+                .last()
+                .and_then(|entry| entry.get("label"))
+                .and_then(Value::as_str),
             Some("x-say-hi")
         );
         sandbox
@@ -5818,17 +6523,20 @@ mod command_tests {
         let request = auth::plan_if_needed(request["id"].as_str().unwrap());
         assert_eq!(request["scenario"].as_str(), Some("data-loss"));
         assert!(
-            request["scope"].as_str().unwrap().starts_with("shared-cache"),
+            request["scope"]
+                .as_str()
+                .unwrap()
+                .starts_with("shared-cache"),
             "scope is {}",
             request["scope"]
         );
         sandbox
-            .human("auth approve", &[request["id"].as_str().unwrap(), "shared-cache"])
+            .human(
+                "auth approve",
+                &[request["id"].as_str().unwrap(), "shared-cache"],
+            )
             .ends_with("auth approve", EXIT_OK);
-        sandbox
-            .ok("x", &["wipe-cache"])
-            .says("wiping")
-            .says("PASS");
+        sandbox.ok("x", &["wipe-cache"]).says("wiping").says("PASS");
     }
 
     /// `rotate`, declared by the engineer and again by the repository.
@@ -5848,7 +6556,10 @@ mod command_tests {
     #[test]
     fn a_repository_entry_cannot_lift_the_approval_the_engineer_asked_for() {
         for (tag, engineer) in [
-            ("gates-ops-lift-", "run = \"echo old\"\nscenario = \"data-loss\""),
+            (
+                "gates-ops-lift-",
+                "run = \"echo old\"\nscenario = \"data-loss\"",
+            ),
             // The engineer may name the requirement alone, for whatever the repository runs.
             ("gates-ops-lift-bare-", "scenario = \"data-loss\""),
         ] {
@@ -5893,7 +6604,10 @@ mod command_tests {
         let asked = auth::unanswered(None).unwrap();
         assert_eq!(asked.len(), 2, "both questions at once: {asked:?}");
         let id_of = |scenario: &str| {
-            let request = asked.iter().find(|one| one["scenario"] == scenario).unwrap();
+            let request = asked
+                .iter()
+                .find(|one| one["scenario"] == scenario)
+                .unwrap();
             request["id"].as_str().unwrap().to_string()
         };
         let (red, shared) = (id_of("data-loss"), id_of("shared-change"));
@@ -5935,7 +6649,9 @@ mod command_tests {
             .run("x", &["wipe-cache"], &[])
             .ends_with("x wipe-cache", auth::EXIT_ASK);
         assert!(!outcome.out.contains("PASS"), "it ran: {}", outcome.out);
-        sandbox.human("init", &["--accept"]).ends_with("init", EXIT_OK);
+        sandbox
+            .human("init", &["--accept"])
+            .ends_with("init", EXIT_OK);
         sandbox.ok("x", &["wipe-cache"]).says("wiping").says("PASS");
     }
 
@@ -5958,16 +6674,28 @@ mod command_tests {
         sandbox
             .ok(
                 "lease add",
-                &["lease", "add", "path", scratch.to_str().unwrap(), "--task", &task.id],
+                &[
+                    "lease",
+                    "add",
+                    "path",
+                    scratch.to_str().unwrap(),
+                    "--task",
+                    &task.id,
+                ],
             )
             .says("holds path");
         let listed = sandbox.ok("lease list", &["lease", "list"]);
-        assert!(listed.out.contains(scratch.to_str().unwrap()), "{}", listed.out);
-        let outcome = sandbox.ok(
-            "gc",
-            &["gc", "--task", &task.id, "--dry-run"],
+        assert!(
+            listed.out.contains(scratch.to_str().unwrap()),
+            "{}",
+            listed.out
         );
-        assert!(outcome.out.contains(scratch.to_str().unwrap()), "{}", outcome.out);
+        let outcome = sandbox.ok("gc", &["gc", "--task", &task.id, "--dry-run"]);
+        assert!(
+            outcome.out.contains(scratch.to_str().unwrap()),
+            "{}",
+            outcome.out
+        );
         assert!(scratch.exists(), "dry run removed nothing");
         assert!(outcome.out.contains("would release"));
     }
@@ -6025,7 +6753,11 @@ mod command_tests {
             &[],
         );
         assert_eq!(refused.code, EXIT_ERROR);
-        assert!(refused.err.contains("env must be a name"), "{}", refused.err);
+        assert!(
+            refused.err.contains("env must be a name"),
+            "{}",
+            refused.err
+        );
     }
 
     #[test]
@@ -6044,9 +6776,7 @@ mod command_tests {
             .says("FAIL  leases")
             .says(&format!("`harness gc --task {}`", task.id));
         added.says(&format!(" for {}", task.id));
-        sandbox
-            .ok("gc", &["--task", "load-test"])
-            .says("released");
+        sandbox.ok("gc", &["--task", "load-test"]).says("released");
         assert!(!scratch.exists(), "it was given back");
         sandbox.run("dod check", &check, &[]).says("PASS  leases");
     }
@@ -6113,7 +6843,9 @@ mod command_tests {
                 ],
             )
             .says("holds process");
-        sandbox.ok("gc", &["gc", "--task", &task.id]).says("released");
+        sandbox
+            .ok("gc", &["gc", "--task", &task.id])
+            .says("released");
         let until = std::time::Instant::now() + util::HANGS;
         while server.try_wait().unwrap().is_none() && std::time::Instant::now() < until {
             std::thread::sleep(std::time::Duration::from_millis(50));
@@ -6142,24 +6874,54 @@ mod command_tests {
         let scratch = sandbox.tree.path().join("scratch-data");
         fs::create_dir_all(scratch.join("inner")).unwrap();
         fs::write(scratch.join("inner/data"), [0; 5000]).unwrap();
-        let mut server = std::process::Command::new("sleep").arg("3600").spawn().unwrap();
+        let mut server = std::process::Command::new("sleep")
+            .arg("3600")
+            .spawn()
+            .unwrap();
         let pid = server.id().to_string();
         let (outer, inner) = (scratch.to_str().unwrap(), scratch.join("inner"));
         let workspace = sandbox.repo.to_str().unwrap().to_string(); // never deleted
-        for (kind, what) in [("process", pid.as_str()), ("path", outer), ("path", inner.to_str().unwrap()), ("path", &workspace)] {
-            sandbox.ok("lease add", &["lease", "add", kind, what, "--task", &task.id]);
+        for (kind, what) in [
+            ("process", pid.as_str()),
+            ("path", outer),
+            ("path", inner.to_str().unwrap()),
+            ("path", &workspace),
+        ] {
+            sandbox.ok(
+                "lease add",
+                &["lease", "add", kind, what, "--task", &task.id],
+            );
         }
         let dry = sandbox.ok("gc", &["gc", "--task", &task.id, "--dry-run"]);
         let done = sandbox.run("gc", &["gc", "--task", &task.id], &[]);
         let _ = server.kill();
         server.wait().unwrap();
         // The inner folder goes with the outer one and counts once; what gc keeps is not in the sum.
-        assert!(last_line(&dry).starts_with("Would reclaim 4.9 KB of disk and ") && last_line(&dry).ends_with("B of memory."), "{}", dry.out);
-        assert!(dry.out.lines().any(|line| line.starts_with("would keep ") && line.contains("not deleted: it is a root directory")), "{}", dry.out);
-        assert!(last_line(&done).starts_with("Reclaimed 4.9 KB of disk and ") && last_line(&done).ends_with("B of memory."), "{}", done.out);
+        assert!(
+            last_line(&dry).starts_with("Would reclaim 4.9 KB of disk and ")
+                && last_line(&dry).ends_with("B of memory."),
+            "{}",
+            dry.out
+        );
+        assert!(
+            dry.out.lines().any(|line| line.starts_with("would keep ")
+                && line.contains("not deleted: it is a root directory")),
+            "{}",
+            dry.out
+        );
+        assert!(
+            last_line(&done).starts_with("Reclaimed 4.9 KB of disk and ")
+                && last_line(&done).ends_with("B of memory."),
+            "{}",
+            done.out
+        );
         assert_eq!(done.code, EXIT_ERROR, "it kept one");
         let logged = journal::tail(1, &["gc"], "").remove(0);
-        assert_eq!((&logged["freed"], &logged["cores"]), (&json!(5000), &json!(0.0)), "{logged}");
+        assert_eq!(
+            (&logged["freed"], &logged["cores"]),
+            (&json!(5000), &json!(0.0)),
+            "{logged}"
+        );
         assert!(logged["memory"].as_u64() > Some(0), "{logged}");
     }
 
@@ -6167,17 +6929,36 @@ mod command_tests {
     fn gc_says_when_it_could_not_measure_what_it_gave_back() {
         let mut sandbox = Sandbox::new("gates-gc-unmeasured-");
         let said = |sandbox: &mut Sandbox| {
-            sandbox.ok("lease add", &["lease", "add", "other", "database", "--cleanup", "true"]);
-            let dry = last_line(&sandbox.ok("gc", &["gc", "--release-all", "--dry-run"])).to_string();
-            (dry, last_line(&sandbox.ok("gc", &["gc", "--release-all"])).to_string())
+            sandbox.ok(
+                "lease add",
+                &["lease", "add", "other", "database", "--cleanup", "true"],
+            );
+            let dry =
+                last_line(&sandbox.ok("gc", &["gc", "--release-all", "--dry-run"])).to_string();
+            (
+                dry,
+                last_line(&sandbox.ok("gc", &["gc", "--release-all"])).to_string(),
+            )
         };
         let nothing = "what is listed above; how much that is could not be measured.";
-        assert_eq!(said(&mut sandbox), (format!("Would reclaim {nothing}"), format!("Reclaimed {nothing}")));
+        assert_eq!(
+            said(&mut sandbox),
+            (
+                format!("Would reclaim {nothing}"),
+                format!("Reclaimed {nothing}")
+            )
+        );
         let scratch = sandbox.tree.path().join("scratch-data");
         fs::write(&scratch, [0; 100]).unwrap();
-        sandbox.ok("lease add", &["lease", "add", "path", scratch.to_str().unwrap()]);
+        sandbox.ok(
+            "lease add",
+            &["lease", "add", "path", scratch.to_str().unwrap()],
+        );
         let part = "at least 100 B of disk.";
-        assert_eq!(said(&mut sandbox), (format!("Would reclaim {part}"), format!("Reclaimed {part}")));
+        assert_eq!(
+            said(&mut sandbox),
+            (format!("Would reclaim {part}"), format!("Reclaimed {part}"))
+        );
     }
 
     #[test]
@@ -6188,10 +6969,25 @@ mod command_tests {
         let status = || {
             let task = crate::tasks::load(&made.id).unwrap();
             let items = crate::tasks::evaluate(&project.root, &task, false).unwrap();
-            items.into_iter().find(|item| item.id == "leases").unwrap().status
+            items
+                .into_iter()
+                .find(|item| item.id == "leases")
+                .unwrap()
+                .status
         };
         let id = "e".repeat(64);
-        leases::add_found(&project, "container", &id, &made.id, "", "S1", "", None, None).unwrap();
+        leases::add_found(
+            &project,
+            "container",
+            &id,
+            &made.id,
+            "",
+            "S1",
+            "",
+            None,
+            None,
+        )
+        .unwrap();
         assert_eq!(status(), "pass");
         leases::add(Some(&project), "container", &id, "", &made.id, "", "").unwrap();
         assert_eq!(status(), "fail", "one held on purpose does");
@@ -6212,7 +7008,16 @@ mod command_tests {
         let forgotten = sandbox.sibling_worktree("forgotten");
         // One held on purpose. A registered worktree is accounted for and must not be named again.
         let held = sandbox.sibling_worktree("held");
-        leases::add(Some(&project), "worktree", held.to_str().unwrap(), "30d", "", "", "").unwrap();
+        leases::add(
+            Some(&project),
+            "worktree",
+            held.to_str().unwrap(),
+            "30d",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
         // One whose directory is gone and whose record git still keeps: `git worktree prune`.
         let stale = sandbox.sibling_worktree("stale");
         // The path each one goes by in git's own book, which is the path `gc` prints and the one
@@ -6260,8 +7065,12 @@ mod command_tests {
         let mut sandbox = Sandbox::new("gates-gc-govern-");
         sandbox.at("2026-01-01T00:00:00Z");
         sandbox.ok("verify", &["verify"]).says("PASS");
-        sandbox.human("govern", &["enable"]).ends_with("govern enable", EXIT_OK);
-        sandbox.human("govern", &["pause"]).ends_with("govern pause", EXIT_OK);
+        sandbox
+            .human("govern", &["enable"])
+            .ends_with("govern enable", EXIT_OK);
+        sandbox
+            .human("govern", &["pause"])
+            .ends_with("govern pause", EXIT_OK);
         sandbox.at("2027-01-01T00:00:00Z");
         for option in [&["--dry-run"][..], &["--all"], &[]] {
             sandbox.ok("gc", option).says("retention-preview");
@@ -6272,7 +7081,9 @@ mod command_tests {
     #[test]
     fn governance_archives_only_private_snapshots_and_restores_their_bytes() {
         let mut sandbox = Sandbox::new("gates-govern-archive-");
-        sandbox.human("govern", &["enable"]).ends_with("govern enable", EXIT_OK);
+        sandbox
+            .human("govern", &["enable"])
+            .ends_with("govern enable", EXIT_OK);
         let host = sandbox.tree.path().join("original.jsonl");
         let sessions = paths::evidence_dir("demo").join("2001-01-01/sessions");
         fs::create_dir_all(&sessions).unwrap();
@@ -6282,10 +7093,14 @@ mod command_tests {
         fs::write(&host, &content).unwrap();
         fs::write(&copy, &content).unwrap();
         fs::hard_link(&host, &linked).unwrap();
-        sandbox.ok("govern", &["retention-archive", "--json"]).says("archived");
+        sandbox
+            .ok("govern", &["retention-archive", "--json"])
+            .says("archived");
         assert!(copy.with_extension("jsonl.gz").is_file() && !copy.exists());
         assert!(linked.is_file());
-        sandbox.ok("govern", &["retention-restore"]).says("restored");
+        sandbox
+            .ok("govern", &["retention-restore"])
+            .says("restored");
         assert_eq!(fs::read(copy).unwrap(), content);
         assert_eq!(fs::read(host).unwrap(), content);
     }
@@ -6308,9 +7123,7 @@ mod command_tests {
             .unwrap()
             .to_string();
         sandbox.at("2026-04-05T00:00:00Z"); // 94 days later: inside the 100-day floor
-        sandbox
-            .ok("gc", &["gc"])
-            .says("Nothing to reclaim");
+        sandbox.ok("gc", &["gc"]).says("Nothing to reclaim");
         assert!(
             evidence::locate(&sandbox.project(), &evidence_id).is_some(),
             "94 days is inside the hundred-day floor"
@@ -6411,7 +7224,10 @@ mod command_tests {
             "by default only the end of the output is printed:\n{}",
             shown.out
         );
-        let full = sandbox.ok("evidence show", &["evidence", "show", &evidence_id, "--log"]);
+        let full = sandbox.ok(
+            "evidence show",
+            &["evidence", "show", &evidence_id, "--log"],
+        );
         assert!(full.out.contains("\n17\n"), "{}", full.out);
     }
 
@@ -6422,18 +7238,21 @@ mod command_tests {
         let mut sandbox = Sandbox::new("gates-ev-argv-");
         let script = sandbox.tree.path().join("red-then-green.sh");
         fs::write(&script, "#!/bin/sh\necho -q inner-flag\n").unwrap();
-        let printed = sandbox.ok(
-            "prove",
-            &["prove", "--", "sh", script.to_str().unwrap()],
-        );
+        let printed = sandbox.ok("prove", &["prove", "--", "sh", script.to_str().unwrap()]);
         let evidence_id = run_id(&printed.out);
         let shown = sandbox.ok("evidence show", &["evidence", "show", &evidence_id]);
         assert!(
-            shown.out.lines().any(|line| line == "argv: echo -q inner-flag"),
+            shown
+                .out
+                .lines()
+                .any(|line| line == "argv: echo -q inner-flag"),
             "the inner argv is printed as its words: {}",
             shown.out
         );
-        let as_json = sandbox.ok("evidence show", &["evidence", "show", &evidence_id, "--json"]);
+        let as_json = sandbox.ok(
+            "evidence show",
+            &["evidence", "show", &evidence_id, "--json"],
+        );
         let record: Value = serde_json::from_str(&as_json.out).unwrap();
         assert_eq!(
             record["evidence"]["argv"],
@@ -6451,10 +7270,16 @@ mod command_tests {
             plain_shown.out
         );
         let plain_json: Value = serde_json::from_str(
-            &sandbox.ok("evidence show", &["evidence", "show", &plain, "--json"]).out,
+            &sandbox
+                .ok("evidence show", &["evidence", "show", &plain, "--json"])
+                .out,
         )
         .unwrap();
-        assert!(plain_json["evidence"].get("argv").is_none(), "{}", plain_json);
+        assert!(
+            plain_json["evidence"].get("argv").is_none(),
+            "{}",
+            plain_json
+        );
     }
 
     #[test]
@@ -6463,7 +7288,11 @@ mod command_tests {
         sandbox
             .ok(
                 "lesson add",
-                &["lesson", "add", "Forgot to regenerate the API docs after changing a handler"],
+                &[
+                    "lesson",
+                    "add",
+                    "Forgot to regenerate the API docs after changing a handler",
+                ],
             )
             .says("L-1 noted");
         sandbox
@@ -6510,15 +7339,25 @@ mod command_tests {
         fs::write(sandbox.repo.join("retry.txt"), "try again\n").unwrap();
         sandbox.commit("work");
         let results = tasks::evaluate(&sandbox.repo, &task, true).unwrap();
-        tasks::close(&sandbox.repo, &mut task, "Retries added and proven", &results)
-            .unwrap();
+        tasks::close(
+            &sandbox.repo,
+            &mut task,
+            "Retries added and proven",
+            &results,
+        )
+        .unwrap();
         let outcome = sandbox.ok("retro", &["retro"]);
         for expected in [
             "Tasks: 1 opened, 1 done",
             "Stop gate: 1 refusal(s)",
             "Verification: 1 recorded run(s), 0 failed",
         ] {
-            assert!(outcome.out.contains(expected), "missing {:?} in\n{}", expected, outcome.out);
+            assert!(
+                outcome.out.contains(expected),
+                "missing {:?} in\n{}",
+                expected,
+                outcome.out
+            );
         }
     }
 
@@ -6547,13 +7386,23 @@ mod command_tests {
         let outcome = sandbox.ok("record", &["record", "--period", "7d", "--project", "demo"]);
         assert!(outcome.out.contains("Project demo"), "{}", outcome.out);
         assert!(outcome.out.contains("not comparable"), "{}", outcome.out);
-        assert!(outcome.out.contains("2 — not comparable"), "{}", outcome.out);
-        let json = sandbox.ok("record", &["record", "--period", "7d", "--project", "demo", "--json"]);
+        assert!(
+            outcome.out.contains("2 — not comparable"),
+            "{}",
+            outcome.out
+        );
+        let json = sandbox.ok(
+            "record",
+            &["record", "--period", "7d", "--project", "demo", "--json"],
+        );
         let parsed: Value = serde_json::from_str(json.out.trim()).unwrap();
         assert_eq!(parsed["min_closed_tasks"], 3);
         assert_eq!(parsed["projects"][0]["project"], "demo");
         assert_eq!(parsed["projects"][0]["comparable"], false);
-        assert_eq!(parsed["projects"][0]["current"]["counts"]["closed_tasks"], 2);
+        assert_eq!(
+            parsed["projects"][0]["current"]["counts"]["closed_tasks"],
+            2
+        );
         // A bad period is refused clearly.
         let bad = sandbox.run("record", &["record", "--period", "soon"], &[]);
         assert_ne!(bad.code, 0);
@@ -6566,11 +7415,9 @@ mod command_tests {
     fn desktop_prompt_rejects_hidden_or_unrelated_actions() {
         let mut a = json!({"origin":"declared","scenario":"publish","what":"Push branch X"});
         let head = "a".repeat(40);
-        assert!(
-            publication_prompt(&a, &head)
-                .unwrap()
-                .contains("Push branch X")
-        );
+        assert!(publication_prompt(&a, &head)
+            .unwrap()
+            .contains("Push branch X"));
         assert!(publication_prompt(&a, "HEAD").is_err());
         for text in ["", "push\nmore", "push\u{202e}abc", &"a".repeat(301)] {
             a["what"] = json!(text);
@@ -6584,24 +7431,39 @@ mod command_tests {
     #[test]
     fn codex_contract_is_bound_to_the_filing_checkout_and_live_terms() {
         let mut s = Sandbox::new("codex-contract-");
-        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["codex"])).unwrap();
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "channels",
+            &json!(["codex"]),
+        )
+        .unwrap();
         let host = [("HARNESS_HUMAN_CHANNEL", "codex")];
         let sibling = s.sibling_worktree("change");
         let path = sibling.join(".harness/project.toml");
         crate::contract::review(&Project::new(&sibling), "", "").unwrap();
         let base = fs::read_to_string(&path).unwrap();
-        let changed = format!("{base}\n[[gates.part]]\nid = \"docs\"\nrun = \"make docs-check\"\nreads = [\"**\"]\n");
+        let changed = format!(
+            "{base}\n[[gates.part]]\nid = \"docs\"\nrun = \"make docs-check\"\nreads = [\"**\"]\n"
+        );
         fs::write(&path, &changed).unwrap();
         let verdict = crate::contract::review(&Project::new(&sibling), "", "").unwrap();
         assert_eq!(verdict["state"], "pending", "{verdict}");
         let id = verdict["request"].as_str().unwrap();
-        let out = s.run("auth codex", &[id], &host).ends_with("contract card", 3).says("host_choice");
+        let out = s
+            .run("auth codex", &[id], &host)
+            .ends_with("contract card", 3)
+            .says("host_choice");
         let card: Value = serde_json::from_str(&out.out).unwrap();
         let binding = card["binding"].as_str().unwrap();
         assert_eq!(card["action"]["checkout"], paths::checkout(&sibling));
-        assert!(card["action"]["changes"].to_string().contains("make docs-check"));
+        assert!(card["action"]["changes"]
+            .to_string()
+            .contains("make docs-check"));
         assert!(card.get("chat").is_none());
-        let chat = s.run("auth codex", &[id], &[]).ends_with("in-chat fallback", 3);
+        let chat = s
+            .run("auth codex", &[id], &[])
+            .ends_with("in-chat fallback", 3);
         let chat: Value = serde_json::from_str(&chat.out).unwrap();
         assert_eq!(chat["chat"]["approve"], format!("approve {id} once"));
         assert_eq!(chat["chat"]["deny"], format!("deny {id}"));
@@ -6610,20 +7472,36 @@ mod command_tests {
         bad["command"] = json!("unrelated");
         assert!(codex_card(&bad, &s.project()).is_err());
         bad["origin"] = json!("hook");
-        assert_eq!(codex_card(&bad, &s.project()).unwrap()["unavailable"], "unsupported_origin");
+        assert_eq!(
+            codex_card(&bad, &s.project()).unwrap()["unavailable"],
+            "unsupported_origin"
+        );
         let yes = [id, "approve", "--binding", binding];
         assert_ne!(s.run("auth codex-reply", &yes, &[]).code, 0);
-        assert_ne!(s.run("auth codex-reply", &yes, &[host[0], ("HARNESS_DELEGATED", "1")]).code, 0);
+        assert_ne!(
+            s.run(
+                "auth codex-reply",
+                &yes,
+                &[host[0], ("HARNESS_DELEGATED", "1")]
+            )
+            .code,
+            0
+        );
         fs::write(&path, changed.replace("make docs-check", "other gate")).unwrap();
         assert_ne!(s.run("auth codex-reply", &yes, &host).code, 0);
         assert_eq!(auth::get_request(id).unwrap()["state"], "pending");
         fs::write(&path, changed).unwrap();
-        let receipt = s.run("auth codex-reply", &yes, &host).ends_with("contract answer", 0);
+        let receipt = s
+            .run("auth codex-reply", &yes, &host)
+            .ends_with("contract answer", 0);
         let receipt: Value = serde_json::from_str(&receipt.out).unwrap();
         assert_eq!(receipt["binding"], binding);
         assert_eq!(receipt["via"], "channel:codex");
         assert_eq!(receipt["once"], true);
-        assert_eq!(crate::contract::review(&Project::new(&sibling), "", "").unwrap()["state"], "ok");
+        assert_eq!(
+            crate::contract::review(&Project::new(&sibling), "", "").unwrap()["state"],
+            "ok"
+        );
         assert_eq!(auth::get_request(id).unwrap()["state"], "used");
         assert!(auth::grants(Some(&s.project())).unwrap().is_empty());
     }
@@ -6633,16 +7511,39 @@ mod command_tests {
         let mut s = Sandbox::new("codex-intercept-");
         let command = "gh pr merge 1 --squash";
         let (mut request, _) = auth::file_request(
-            Some(&s.project()), "shared-change", "pull-request-merge:acme/shop",
-            command, command, "shared-change.pull-request-merge", "tripwire", "", "", "", "", "",
-        ).unwrap();
-        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["codex"])).unwrap();
+            Some(&s.project()),
+            "shared-change",
+            "pull-request-merge:acme/shop",
+            command,
+            command,
+            "shared-change.pull-request-merge",
+            "tripwire",
+            "",
+            "",
+            "",
+            "",
+            "",
+        )
+        .unwrap();
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "channels",
+            &json!(["codex"]),
+        )
+        .unwrap();
         let id = text_of(&request, "id");
         let host = [("HARNESS_HUMAN_CHANNEL", "codex")];
-        s.run("auth codex", &[&id], &host).ends_with("intercepted", 3).says("host_choice").says(command);
+        s.run("auth codex", &[&id], &host)
+            .ends_with("intercepted", 3)
+            .says("host_choice")
+            .says(command);
         for clipped in ["", "gh pr merge 2", "gh pr merge…"] {
             request["command"] = json!(clipped);
-            assert_eq!(codex_card(&request, &s.project()).unwrap()["unavailable"], "unsupported_origin");
+            assert_eq!(
+                codex_card(&request, &s.project()).unwrap()["unavailable"],
+                "unsupported_origin"
+            );
         }
     }
 
@@ -6656,9 +7557,13 @@ mod command_tests {
         )
         .ends_with("request", 3);
         let request = auth::unanswered(None).unwrap().remove(0);
-        s.run("auth codex", &[request["id"].as_str().unwrap()], &[("HARNESS_HUMAN_CHANNEL", "codex")])
-            .ends_with("no plan, nothing to choose", 3)
-            .says("\"next\":\"plan\"");
+        s.run(
+            "auth codex",
+            &[request["id"].as_str().unwrap()],
+            &[("HARNESS_HUMAN_CHANNEL", "codex")],
+        )
+        .ends_with("no plan, nothing to choose", 3)
+        .says("\"next\":\"plan\"");
         let request = auth::plan_if_needed(request["id"].as_str().unwrap());
         let id = request["id"].as_str().unwrap();
         s.run("auth codex", &[id], &[])
@@ -6778,7 +7683,10 @@ mod command_tests {
             json!(paths::checkout(&sibling)),
             "the request records the filing worktree"
         );
-        assert_eq!(request["project"], json!(auth::project_key(Some(&s.project()))));
+        assert_eq!(
+            request["project"],
+            json!(auth::project_key(Some(&s.project())))
+        );
         // The host is pinned to the main checkout: the card is the sibling's request, with the
         // sibling's checkout in the bound action.
         let out = s
@@ -6800,15 +7708,31 @@ mod command_tests {
             &["publish", "--what", "Draft PR from another repository"],
             &[],
         );
-        assert_eq!(foreign.code, auth::EXIT_ASK, "{} {}", foreign.out, foreign.err);
+        assert_eq!(
+            foreign.code,
+            auth::EXIT_ASK,
+            "{} {}",
+            foreign.out,
+            foreign.err
+        );
         let foreign_id = foreign
             .out
             .split(|c: char| c.is_whitespace() || c == '`')
             .find(|word| word.starts_with("R-"))
             .expect("the foreign request id")
             .to_string();
-        let refused = s.run("auth codex", &[&foreign_id], &[("HARNESS_HUMAN_CHANNEL", "codex")]);
-        assert_eq!(refused.code, auth::EXIT_DENY, "{} {}", refused.out, refused.err);
+        let refused = s.run(
+            "auth codex",
+            &[&foreign_id],
+            &[("HARNESS_HUMAN_CHANNEL", "codex")],
+        );
+        assert_eq!(
+            refused.code,
+            auth::EXIT_DENY,
+            "{} {}",
+            refused.out,
+            refused.err
+        );
         assert!(
             refused.err.contains("another project"),
             "stderr: {}",
@@ -6875,15 +7799,22 @@ mod command_tests {
             .ends_with("spent", 4)
             .says("used");
         // The main checkout's own request still works as before.
-        s.run("auth request", &["publish", "--what", "Draft PR from main"], &[])
-            .ends_with("request", 3);
+        s.run(
+            "auth request",
+            &["publish", "--what", "Draft PR from main"],
+            &[],
+        )
+        .ends_with("request", 3);
         let main_request = auth::unanswered(Some(&s.project()))
             .unwrap()
             .into_iter()
             .find(|request| request["checkout"] == json!(paths::checkout(&s.repo)))
             .expect("the main checkout's request");
         let main_card = codex_card(&main_request, &s.project()).unwrap();
-        assert_eq!(main_card["action"]["checkout"], json!(paths::checkout(&s.repo)));
+        assert_eq!(
+            main_card["action"]["checkout"],
+            json!(paths::checkout(&s.repo))
+        );
         assert_eq!(
             main_card["binding"],
             util::digest(&main_card["action"].to_string(), 64)
@@ -6897,12 +7828,26 @@ mod command_tests {
             fs::create_dir_all(root.join(".harness")).unwrap();
             let text = format!("[project]\nid = \"demo\"\n\n[gates]\nverify = \"{verify}\"\n");
             fs::write(root.join(".harness/project.toml"), text).unwrap();
-            crate::contract::review(&Project::new(root), "", "").unwrap()["request"].as_str().unwrap().to_string()
+            crate::contract::review(&Project::new(root), "", "").unwrap()["request"]
+                .as_str()
+                .unwrap()
+                .to_string()
         };
         let mut roots = vec![s.repo.clone()];
         for name in ["second", "third"] {
             let root = s.repo.parent().unwrap().join(name);
-            testutil::git(&s.repo, &["git", "worktree", "add", "-q", root.to_str().unwrap(), "-b", name]);
+            testutil::git(
+                &s.repo,
+                &[
+                    "git",
+                    "worktree",
+                    "add",
+                    "-q",
+                    root.to_str().unwrap(),
+                    "-b",
+                    name,
+                ],
+            );
             roots.push(root);
         }
         for root in &roots {
@@ -6912,7 +7857,8 @@ mod command_tests {
         let early = snapshot::board().unwrap()["requests"][0].clone();
         asked.push(gate(&roots[2], "true"));
         let once = "; asked by 3 checkouts, one answer settles it";
-        let reach = "only this change to the contract, in every checkout that waits with this question";
+        let reach =
+            "only this change to the contract, in every checkout that waits with this question";
 
         // One request is shown with every word it asks, and with what a yes reaches.
         s.run("auth show", &[&asked[0]], &[])
@@ -6921,33 +7867,69 @@ mod command_tests {
             .says("one answer settles it for every checkout that waits with this same question");
         let list = s.run("auth list", &[], &[]);
         assert_eq!(list.out.matches("R-").count(), 1, "{}", list.out);
-        assert!(list.out.contains(&format!("covers {reach}{once}")), "{}", list.out);
+        assert!(
+            list.out.contains(&format!("covers {reach}{once}")),
+            "{}",
+            list.out
+        );
         let every = s.run("auth list", &["--all"], &[]);
-        assert!(asked.iter().all(|id| every.out.contains(id)) && !every.out.contains(once), "{}", every.out);
+        assert!(
+            asked.iter().all(|id| every.out.contains(id)) && !every.out.contains(once),
+            "{}",
+            every.out
+        );
         let project = s.project();
         let brief = crate::brief::session_brief(&project, "startup").unwrap();
-        assert!(brief.contains(&format!("({}) [owner-decision{once}]", asked[0])), "{brief}");
+        assert!(
+            brief.contains(&format!("({}) [owner-decision{once}]", asked[0])),
+            "{brief}"
+        );
         assert!(!brief.contains(&asked[1]), "{brief}");
         let line = crate::brief::prompt_line(&project, None, &[], false, "").unwrap();
         assert!(line.contains(once) && !line.contains(&asked[1]), "{line}");
         // The panel takes this project's questions from the board's to say how many wait elsewhere.
         let listed = |s: &mut Sandbox, args: &[&str]| -> Vec<Value> {
             let out = s.run("auth list", args, &[]).out;
-            serde_json::from_str::<Value>(&out).unwrap()["requests"].as_array().unwrap().clone()
+            serde_json::from_str::<Value>(&out).unwrap()["requests"]
+                .as_array()
+                .unwrap()
+                .clone()
         };
-        let cards = snapshot::board().unwrap()["requests"].as_array().unwrap().clone();
-        assert_eq!((cards.len(), cards[0]["also"].as_array().unwrap().len()), (1, 2));
+        let cards = snapshot::board().unwrap()["requests"]
+            .as_array()
+            .unwrap()
+            .clone();
+        assert_eq!(
+            (cards.len(), cards[0]["also"].as_array().unwrap().len()),
+            (1, 2)
+        );
         assert_eq!(listed(&mut s, &["--json"]), cards);
         assert_eq!(listed(&mut s, &["--all", "--json"]).len(), 3);
 
         // A screen that was read when two asked still counts: a third with the same question is no news.
-        let (digest, desk) = (early["digest"].as_str().unwrap(), [("HARNESS_HUMAN_CHANNEL", "desktop")]);
-        assert!(early["reason"].as_str().unwrap().contains("one answer settles it for every checkout that waits"));
-        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["test", "desktop"])).unwrap();
-        s.run("auth approve", &[&asked[0], "--once", "--shown", digest], &desk)
-            .ends_with("auth approve", EXIT_OK)
-            .says(&format!("It covers {reach} (scope contract#"))
-            .says("The same question from 2 other checkouts is settled with it.");
+        let (digest, desk) = (
+            early["digest"].as_str().unwrap(),
+            [("HARNESS_HUMAN_CHANNEL", "desktop")],
+        );
+        assert!(early["reason"]
+            .as_str()
+            .unwrap()
+            .contains("one answer settles it for every checkout that waits"));
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "channels",
+            &json!(["test", "desktop"]),
+        )
+        .unwrap();
+        s.run(
+            "auth approve",
+            &[&asked[0], "--once", "--shown", digest],
+            &desk,
+        )
+        .ends_with("auth approve", EXIT_OK)
+        .says(&format!("It covers {reach} (scope contract#"))
+        .says("The same question from 2 other checkouts is settled with it.");
         assert!(auth::pending(None).unwrap().is_empty());
         for (root, id) in roots.iter().zip(&asked) {
             assert_eq!(gate(root, "true"), "", "nothing is open any more");
@@ -6959,34 +7941,61 @@ mod command_tests {
     fn an_answer_on_a_screen_counts_only_for_what_the_screen_showed() {
         let mut s = Sandbox::new("shown-");
         let desk = [("HARNESS_HUMAN_CHANNEL", "desktop")];
-        s.run("auth request", &["publish", "--what", "Publish 1.0", "--scope", "shop"], &[])
-            .ends_with("auth request", auth::EXIT_ASK);
+        s.run(
+            "auth request",
+            &["publish", "--what", "Publish 1.0", "--scope", "shop"],
+            &[],
+        )
+        .ends_with("auth request", auth::EXIT_ASK);
         let id = text_of(&auth::unanswered(Some(&s.project())).unwrap()[0], "id");
-        let digest = |id: &str| text_of(&snapshot::request(&auth::get_request(id).unwrap()), "digest");
+        let digest = |id: &str| {
+            text_of(
+                &snapshot::request(&auth::get_request(id).unwrap()),
+                "digest",
+            )
+        };
 
         // No plan yet: a screen has nothing to show, whoever is asking.
         let early = digest(&id);
         s.human("auth approve", &[&id, "shop", "--shown", &early])
             .ends_with("no plan", 4);
 
-        s.run("auth plan", &[&id, "--impact", "Readers get 1.0", "--rollback", "Yank it"], &[])
-            .ends_with("auth plan", auth::EXIT_ASK);
+        s.run(
+            "auth plan",
+            &[&id, "--impact", "Readers get 1.0", "--rollback", "Yank it"],
+            &[],
+        )
+        .ends_with("auth plan", auth::EXIT_ASK);
         let now = digest(&id);
         assert_ne!(early, now, "the plan is part of what is shown");
-        s.run("auth approve", &[&id, "shop", "--once", "--shown", &now], &desk)
-            .ends_with("a channel nobody registered", 4);
+        s.run(
+            "auth approve",
+            &[&id, "shop", "--once", "--shown", &now],
+            &desk,
+        )
+        .ends_with("a channel nobody registered", 4);
         s.run("auth channel", &["desktop"], &desk)
             .ends_with("registering itself", 4);
         s.human("auth channel", &["desktop"])
             .ends_with("one channel vouching for another", 4);
-        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["test", "desktop"])).unwrap();
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "channels",
+            &json!(["test", "desktop"]),
+        )
+        .unwrap();
 
         for path in ["auth approve", "auth deny"] {
             s.run(path, &[&id, "--shown", &early], &desk)
                 .ends_with("another screen", 4);
         }
         // A red line still needs its target, and an agent's process still is not the human.
-        assert_ne!(s.run("auth approve", &[&id, "--once", "--shown", &now], &desk).code, EXIT_OK);
+        assert_ne!(
+            s.run("auth approve", &[&id, "--once", "--shown", &now], &desk)
+                .code,
+            EXIT_OK
+        );
         s.run(
             "auth approve",
             &[&id, "shop", "--once", "--shown", &now],
@@ -6995,8 +8004,12 @@ mod command_tests {
         .ends_with("an agent", 4);
         assert_eq!(auth::get_request(&id).unwrap()["state"], "pending");
 
-        s.run("auth approve", &[&id, "shop", "--once", "--shown", &now], &desk)
-            .ends_with("the human", EXIT_OK);
+        s.run(
+            "auth approve",
+            &[&id, "shop", "--once", "--shown", &now],
+            &desk,
+        )
+        .ends_with("the human", EXIT_OK);
         let answered = auth::get_request(&id).unwrap();
         assert_eq!(answered["state"], "approved");
         assert_eq!(answered["via"], "channel:desktop");
@@ -7046,10 +8059,19 @@ mod command_tests {
         let mut s = Sandbox::new("codex-list-");
         // Two repositories: this one, and another place with the same project id.
         let other = s.other_repo();
-        s.run("auth request", &["owner-decision", "--what", "Rename the button"], &[])
-            .ends_with("request", 3);
-        s.run_in(&other, "auth request", &["owner-decision", "--what", "Change the heading"], &[])
-            .ends_with("request", 3);
+        s.run(
+            "auth request",
+            &["owner-decision", "--what", "Rename the button"],
+            &[],
+        )
+        .ends_with("request", 3);
+        s.run_in(
+            &other,
+            "auth request",
+            &["owner-decision", "--what", "Change the heading"],
+            &[],
+        )
+        .ends_with("request", 3);
         // Nothing registered: no host button is open, and the closed reason is told on the first read.
         let out = s.run("auth codex-list", &[], &[]).ends_with("list", 3);
         let card: Value = serde_json::from_str(&out.out).unwrap();
@@ -7070,10 +8092,19 @@ mod command_tests {
             }
         }
         // Registered host: both options are offered, each bound to its own stored action.
-        config::set_value(&paths::engineer_config(), "auth", "channels", &json!(["codex"]))
-            .unwrap();
+        config::set_value(
+            &paths::engineer_config(),
+            "auth",
+            "channels",
+            &json!(["codex"]),
+        )
+        .unwrap();
         let out = s
-            .run("auth codex-list", &[], &[("HARNESS_HUMAN_CHANNEL", "codex")])
+            .run(
+                "auth codex-list",
+                &[],
+                &[("HARNESS_HUMAN_CHANNEL", "codex")],
+            )
             .ends_with("list", 3);
         let card: Value = serde_json::from_str(&out.out).unwrap();
         let list_id = card["list"].as_str().unwrap().to_string();
@@ -7090,12 +8121,21 @@ mod command_tests {
             &[("HARNESS_HUMAN_CHANNEL", "codex")],
         )
         .ends_with("stale", 4);
-        assert_eq!(auth::get_request(first["id"].as_str().unwrap()).unwrap()["state"], "pending");
+        assert_eq!(
+            auth::get_request(first["id"].as_str().unwrap()).unwrap()["state"],
+            "pending"
+        );
         // A reply from any other channel, or from an agent session, is refused.
         assert_ne!(
             s.run(
                 "auth codex-reply-list",
-                &[&list_id, "--answer", "1=approve", "--binding", &first_binding],
+                &[
+                    &list_id,
+                    "--answer",
+                    "1=approve",
+                    "--binding",
+                    &first_binding
+                ],
                 &[],
             )
             .code,
@@ -7104,8 +8144,17 @@ mod command_tests {
         assert_ne!(
             s.run(
                 "auth codex-reply-list",
-                &[&list_id, "--answer", "1=approve", "--binding", &first_binding],
-                &[("HARNESS_HUMAN_CHANNEL", "codex"), ("HARNESS_DELEGATED", "1")],
+                &[
+                    &list_id,
+                    "--answer",
+                    "1=approve",
+                    "--binding",
+                    &first_binding
+                ],
+                &[
+                    ("HARNESS_HUMAN_CHANNEL", "codex"),
+                    ("HARNESS_DELEGATED", "1")
+                ],
             )
             .code,
             0
@@ -7114,7 +8163,13 @@ mod command_tests {
         let out = s
             .run(
                 "auth codex-reply-list",
-                &[&list_id, "--answer", "1=approve", "--binding", &first_binding],
+                &[
+                    &list_id,
+                    "--answer",
+                    "1=approve",
+                    "--binding",
+                    &first_binding,
+                ],
                 &[("HARNESS_HUMAN_CHANNEL", "codex")],
             )
             .ends_with("approved", 0);
@@ -7125,23 +8180,44 @@ mod command_tests {
         assert_eq!(receipt["unhandled"].as_array().unwrap().len(), 1);
         assert_eq!(receipt["unhandled"][0]["number"], 2);
         // A second answer to the approved option is answered by the receipt, never replayed.
-        let again = s
-            .run(
-                "auth codex-reply-list",
-                &[&list_id, "--answer", "1=approve", "--binding", &first_binding],
-                &[("HARNESS_HUMAN_CHANNEL", "codex")],
-            );
-        assert_eq!(auth::get_request(first["id"].as_str().unwrap()).unwrap()["state"], "approved");
-        assert!(again.code == 0 || again.code == 4, "{} {}", again.code, again.out);
+        let again = s.run(
+            "auth codex-reply-list",
+            &[
+                &list_id,
+                "--answer",
+                "1=approve",
+                "--binding",
+                &first_binding,
+            ],
+            &[("HARNESS_HUMAN_CHANNEL", "codex")],
+        );
+        assert_eq!(
+            auth::get_request(first["id"].as_str().unwrap()).unwrap()["state"],
+            "approved"
+        );
+        assert!(
+            again.code == 0 || again.code == 4,
+            "{} {}",
+            again.code,
+            again.out
+        );
         // Deny the other; reading the list again shows both outcomes, each for itself.
         let second = options[1].clone();
         s.run(
             "auth codex-reply-list",
-            &[&list_id, "--answer", "2=deny", "--binding", second["binding"].as_str().unwrap()],
+            &[
+                &list_id,
+                "--answer",
+                "2=deny",
+                "--binding",
+                second["binding"].as_str().unwrap(),
+            ],
             &[("HARNESS_HUMAN_CHANNEL", "codex")],
         )
         .ends_with("denied", 4);
-        let out = s.run("auth codex-list", &[&list_id], &[]).ends_with("read", 0);
+        let out = s
+            .run("auth codex-list", &[&list_id], &[])
+            .ends_with("read", 0);
         let back: Value = serde_json::from_str(&out.out).unwrap();
         assert_eq!(back["options"][0]["state"], "approved");
         assert_eq!(back["options"][1]["state"], "denied");
@@ -7159,7 +8235,13 @@ mod command_tests {
         sandbox
             .run(
                 "auth request",
-                &["auth", "request", "publish", "--what", "Publish 1.0 to the registry"],
+                &[
+                    "auth",
+                    "request",
+                    "publish",
+                    "--what",
+                    "Publish 1.0 to the registry",
+                ],
                 &[],
             )
             .ends_with("auth request", auth::EXIT_ASK);
@@ -7184,7 +8266,13 @@ mod command_tests {
         sandbox
             .run(
                 "auth request",
-                &["auth", "request", "publish", "--what", "Publish 1.0 to the registry"],
+                &[
+                    "auth",
+                    "request",
+                    "publish",
+                    "--what",
+                    "Publish 1.0 to the registry",
+                ],
                 &[],
             )
             .ends_with("auth request", auth::EXIT_ASK);
@@ -7199,7 +8287,11 @@ mod command_tests {
         sandbox
             .run(
                 "auth withdraw",
-                &[&id, "--why", "Pushed a new branch instead of rewriting main"],
+                &[
+                    &id,
+                    "--why",
+                    "Pushed a new branch instead of rewriting main",
+                ],
                 &[],
             )
             .ends_with("withdraw", EXIT_OK)
@@ -7216,8 +8308,11 @@ mod command_tests {
         let mut sandbox = Sandbox::new("gates-no-count-");
         sandbox.policy("[defaults]\nauto_after = 0\n");
         let listing = sandbox.ok("auth policy", &["auth", "policy"]);
-        assert!(listing.out.lines().any(|line| line.trim_start().starts_with("shared-change ")
-            && line.contains("auto_after=0, approvals do not accumulate")));
+        assert!(listing
+            .out
+            .lines()
+            .any(|line| line.trim_start().starts_with("shared-change ")
+                && line.contains("auto_after=0, approvals do not accumulate")));
     }
 
     #[test]
@@ -7306,7 +8401,8 @@ mod command_tests {
         )
         .unwrap();
         let second_id = text_of(&second, "id");
-        s.human("auth approve", &[&second_id]).ends_with("auth approve", EXIT_OK);
+        s.human("auth approve", &[&second_id])
+            .ends_with("auth approve", EXIT_OK);
         // The third approval makes the standing grant; it names the repository.
         let (third, _) = auth::file_request(
             Some(&s.project()),
@@ -7328,14 +8424,18 @@ mod command_tests {
             .human("auth approve", &[&third_id])
             .ends_with("auth approve", EXIT_OK);
         assert!(
-            approved.out.contains("It covers every pull request merged into acme/shop"),
+            approved
+                .out
+                .contains("It covers every pull request merged into acme/shop"),
             "the grant confirmation names the repository: {}",
             approved.out
         );
         // `harness auth grants` says what it covers too.
         let listing = s.ok("auth grants", &["auth", "grants"]);
         assert!(
-            listing.out.contains("every pull request merged into acme/shop"),
+            listing
+                .out
+                .contains("every pull request merged into acme/shop"),
             "{}",
             listing.out
         );
@@ -7343,7 +8443,9 @@ mod command_tests {
         auth::add_grant("external-message", "email", &key, "", "", "").unwrap();
         let listing = s.ok("auth grants", &["auth", "grants"]);
         assert!(
-            listing.out.contains("every email, to any recipient, in this project"),
+            listing
+                .out
+                .contains("every email, to any recipient, in this project"),
             "{}",
             listing.out
         );
@@ -7386,8 +8488,9 @@ mod command_tests {
         let pending_id = text_of(&pending, "id");
         let listed = s.ok("auth list", &["auth", "list"]);
         assert!(
-            listed.out.contains(&format!("({pending_id}) [pending] external-message/sms:+15555550100"))
-                && listed.out.contains("covers any text to +15555550100"),
+            listed.out.contains(&format!(
+                "({pending_id}) [pending] external-message/sms:+15555550100"
+            )) && listed.out.contains("covers any text to +15555550100"),
             "{}",
             listed.out
         );
@@ -7416,7 +8519,10 @@ mod command_tests {
                     &task.id,
                 ],
             )
-            .says(&format!("{} needs something from the platform team:", task.id))
+            .says(&format!(
+                "{} needs something from the platform team:",
+                task.id
+            ))
             .says("what: Ask for the staging token")
             .says("Written as draft");
         assert!(added.out.contains("Q-"), "{}", added.out);
@@ -7458,7 +8564,14 @@ mod command_tests {
         sandbox
             .ok(
                 "ask answer",
-                &["ask", "answer", &ask_id, "Minted and messaged", "--task", &task.id],
+                &[
+                    "ask",
+                    "answer",
+                    &ask_id,
+                    "Minted and messaged",
+                    "--task",
+                    &task.id,
+                ],
             )
             .says(&format!("Answered {} — Minted and messaged", ask_id));
         let board = sandbox.ok("ask board", &["ask", "board"]);
@@ -7476,7 +8589,11 @@ mod command_tests {
         // On the command line a missing `what` or `--who` is clap's usage error, before any
         // command runs; the kernel keeps the same rule for whoever calls it.
         sandbox
-            .run("ask add", &["ask", "add", "--who", "someone", "--task", &task.id], &[])
+            .run(
+                "ask add",
+                &["ask", "add", "--who", "someone", "--task", &task.id],
+                &[],
+            )
             .ends_with("ask add without what", 2)
             .refuses_with("required");
         sandbox
@@ -7508,7 +8625,15 @@ mod command_tests {
             let added = sandbox
                 .ok(
                     "ask add",
-                    &["ask", "add", "Open the firewall", "--who", "netops", "--task", &task.id],
+                    &[
+                        "ask",
+                        "add",
+                        "Open the firewall",
+                        "--who",
+                        "netops",
+                        "--task",
+                        &task.id,
+                    ],
                 )
                 .says("Written as draft");
             let ask = asks::load(&task.id).unwrap().remove(0);
@@ -7518,7 +8643,15 @@ mod command_tests {
         sandbox
             .run(
                 "ask send",
-                &["ask", "send", &ask_id, "--channel", "pigeon", "--task", &task.id],
+                &[
+                    "ask",
+                    "send",
+                    &ask_id,
+                    "--channel",
+                    "pigeon",
+                    "--task",
+                    &task.id,
+                ],
                 &[],
             )
             .ends_with("ask send bad channel", EXIT_ERROR)
@@ -7526,7 +8659,9 @@ mod command_tests {
         sandbox
             .run(
                 "ask withdraw",
-                &["ask", "withdraw", &ask_id, "--why", "short", "--task", &task.id],
+                &[
+                    "ask", "withdraw", &ask_id, "--why", "short", "--task", &task.id,
+                ],
                 &[],
             )
             .ends_with("withdraw short", EXIT_ERROR)
@@ -7534,7 +8669,15 @@ mod command_tests {
         sandbox
             .run(
                 "ask withdraw",
-                &["ask", "withdraw", &ask_id, "--why", "The firewall rule already existed", "--task", &task.id],
+                &[
+                    "ask",
+                    "withdraw",
+                    &ask_id,
+                    "--why",
+                    "The firewall rule already existed",
+                    "--task",
+                    &task.id,
+                ],
                 &[],
             )
             .ends_with("withdraw", EXIT_OK)
@@ -7549,7 +8692,15 @@ mod command_tests {
             sandbox
                 .ok(
                     "ask add",
-                    &["ask", "add", what, "--who", "the platform team", "--task", &task.id],
+                    &[
+                        "ask",
+                        "add",
+                        what,
+                        "--who",
+                        "the platform team",
+                        "--task",
+                        &task.id,
+                    ],
                 )
                 .says("Written as draft");
         }
@@ -7582,7 +8733,10 @@ mod command_tests {
             assert!(sent.out.contains(&format!("{id} [asked]")), "{}", sent.out);
         }
         assert!(
-            asks::load(&task.id).unwrap().iter().all(|ask| ask.status == asks::ASKED),
+            asks::load(&task.id)
+                .unwrap()
+                .iter()
+                .all(|ask| ask.status == asks::ASKED),
             "every draft was sent"
         );
         // Again with nothing left to send: said plainly, exit 0.
@@ -7596,8 +8750,18 @@ mod command_tests {
             .says(&format!("No draft asks on {} — nothing to send.", task.id));
         // A bad channel is refused before anything is sent, even in a batch.
         let other = sandbox.new_task("Another task", &["x"]);
-        sandbox
-            .ok("ask add", &["ask", "add", "Something", "--who", "someone", "--task", &other.id]);
+        sandbox.ok(
+            "ask add",
+            &[
+                "ask",
+                "add",
+                "Something",
+                "--who",
+                "someone",
+                "--task",
+                &other.id,
+            ],
+        );
         sandbox
             .run(
                 "ask send",
@@ -7630,11 +8794,25 @@ mod command_tests {
         let id = asks::load(&task.id).unwrap().remove(0).id;
         sandbox.ok(
             "ask send",
-            &["ask", "send", &id, "--channel", "other", "--where", "the channel", "--task", &task.id],
+            &[
+                "ask",
+                "send",
+                &id,
+                "--channel",
+                "other",
+                "--where",
+                "the channel",
+                "--task",
+                &task.id,
+            ],
         );
         // Neither a note nor a new date is refused.
         sandbox
-            .run("ask followup", &["ask", "followup", &id, "--task", &task.id], &[])
+            .run(
+                "ask followup",
+                &["ask", "followup", &id, "--task", &task.id],
+                &[],
+            )
             .ends_with("ask followup empty", EXIT_ERROR)
             .refuses_with("follow-up says who you contacted");
         sandbox.at("2026-12-18T13:00:00Z");
@@ -7662,7 +8840,15 @@ mod command_tests {
         sandbox
             .run(
                 "ask reschedule",
-                &["ask", "reschedule", &id, "--by", "2026-12-18T09:00:00Z", "--task", &task.id],
+                &[
+                    "ask",
+                    "reschedule",
+                    &id,
+                    "--by",
+                    "2026-12-18T09:00:00Z",
+                    "--task",
+                    &task.id,
+                ],
                 &[],
             )
             .ends_with("ask reschedule past", EXIT_ERROR)
@@ -7670,20 +8856,52 @@ mod command_tests {
         sandbox
             .ok(
                 "ask reschedule",
-                &["ask", "reschedule", &id, "--by", "2d", "--note", "they promised Monday", "--task", &task.id],
+                &[
+                    "ask",
+                    "reschedule",
+                    &id,
+                    "--by",
+                    "2d",
+                    "--note",
+                    "they promised Monday",
+                    "--task",
+                    &task.id,
+                ],
             )
-            .says(&format!("Rescheduled {} — needed by 2026-12-20T13:00:00Z", id));
+            .says(&format!(
+                "Rescheduled {} — needed by 2026-12-20T13:00:00Z",
+                id
+            ));
         let moved = asks::load(&task.id).unwrap().remove(0);
         assert_eq!(moved.by.as_deref(), Some("2026-12-20T13:00:00Z"));
         assert!(moved.reminded_by.is_empty());
         // A follow-up on a draft is refused: it is for a sent ask.
         let other = sandbox.new_task("Another task", &["x"]);
-        sandbox.ok("ask add", &["ask", "add", "Something", "--who", "someone", "--task", &other.id]);
+        sandbox.ok(
+            "ask add",
+            &[
+                "ask",
+                "add",
+                "Something",
+                "--who",
+                "someone",
+                "--task",
+                &other.id,
+            ],
+        );
         let draft = asks::load(&other.id).unwrap().remove(0).id;
         sandbox
             .run(
                 "ask followup",
-                &["ask", "followup", &draft, "--note", "called them", "--task", &other.id],
+                &[
+                    "ask",
+                    "followup",
+                    &draft,
+                    "--note",
+                    "called them",
+                    "--task",
+                    &other.id,
+                ],
                 &[],
             )
             .ends_with("ask followup draft", EXIT_ERROR)
@@ -7703,7 +8921,10 @@ mod command_tests {
             )
             .ends_with("the failing run", 1);
         fs::write(sandbox.repo.join("machine-ready"), "ready\n").unwrap();
-        sandbox.ok("prove", &["prove", "--", "sh", "-c", "test -f machine-ready"]);
+        sandbox.ok(
+            "prove",
+            &["prove", "--", "sh", "-c", "test -f machine-ready"],
+        );
         let fixes = tools::hand_fixes(&task);
         assert_eq!(fixes.len(), 1, "one failed then passed on the same commit");
         let fix = &fixes[0];
@@ -7720,7 +8941,9 @@ mod command_tests {
         let without = Args::new("tool note");
         let error = cmd_tool_note(&without).unwrap_err();
         assert_eq!(error.exit_code, EXIT_ERROR);
-        assert!(error.message.contains("say what changed between the two runs"));
+        assert!(error
+            .message
+            .contains("say what changed between the two runs"));
         sandbox
             .run(
                 "tool note",
@@ -7737,7 +8960,10 @@ mod command_tests {
                 &[],
             )
             .ends_with("tool note", EXIT_OK)
-            .says(&format!("Noted {} → {} on {}", fix.failed, fix.passed, task.id));
+            .says(&format!(
+                "Noted {} → {} on {}",
+                fix.failed, fix.passed, task.id
+            ));
         let task = tasks::load(&task.id).unwrap();
         assert_eq!(
             tools::problems(&task),
@@ -7759,7 +8985,10 @@ mod command_tests {
             )
             .ends_with("the failing run", 1);
         fs::write(sandbox.repo.join("machine-ready"), "ready\n").unwrap();
-        sandbox.ok("prove", &["prove", "--", "sh", "-c", "test -f machine-ready"]);
+        sandbox.ok(
+            "prove",
+            &["prove", "--", "sh", "-c", "test -f machine-ready"],
+        );
         let fix = &tools::hand_fixes(&task)[0];
 
         // Touching the manifest alone does not answer the gate; a tool change naming both runs does.
@@ -7769,23 +8998,22 @@ mod command_tests {
             1,
             "a touched manifest alone is not an answer"
         );
-        let missing = sandbox
-            .run(
-                "tool change",
-                &[
-                    "tool",
-                    "change",
-                    "--failed",
-                    &fix.failed,
-                    "--passed",
-                    &fix.passed,
-                    "--what",
-                    "the manifest now names the toolchain",
-                    "--task",
-                    &task.id,
-                ],
-                &[],
-            );
+        let missing = sandbox.run(
+            "tool change",
+            &[
+                "tool",
+                "change",
+                "--failed",
+                &fix.failed,
+                "--passed",
+                &fix.passed,
+                "--what",
+                "the manifest now names the toolchain",
+                "--task",
+                &task.id,
+            ],
+            &[],
+        );
         assert_eq!(missing.code, EXIT_OK, "{}", missing.err);
         let task = tasks::load(&task.id).unwrap();
         assert_eq!(
@@ -7832,14 +9060,22 @@ mod command_tests {
         );
         assert_eq!(declared.code, EXIT_OK, "{}", declared.err);
         assert!(
-            declared.out.contains("Declared the toolchain `harness-no-such-command-xyz` in .harness/tools.toml"),
+            declared.out.contains(
+                "Declared the toolchain `harness-no-such-command-xyz` in .harness/tools.toml"
+            ),
             "{}",
             declared.out
         );
         let manifest = fs::read_to_string(sandbox.repo.join(".harness/tools.toml")).unwrap();
-        assert!(manifest.contains("name = \"harness-no-such-command-xyz\""), "{manifest}");
         assert!(
-            manifest.contains(&format!("learned_from = [\"{}\", \"{}\"]", fix.failed, fix.passed)),
+            manifest.contains("name = \"harness-no-such-command-xyz\""),
+            "{manifest}"
+        );
+        assert!(
+            manifest.contains(&format!(
+                "learned_from = [\"{}\", \"{}\"]",
+                fix.failed, fix.passed
+            )),
             "{manifest}"
         );
         // The generated check script names what the machine lacks.
@@ -7912,14 +9148,36 @@ mod command_tests {
     #[test]
     fn a_provider_is_listed_identified_and_measured_against_the_protocol() {
         let mut sandbox = testbed_sandbox("gates-testbed-cli-", "");
-        sandbox.ok("testbed list", &["testbed", "list"]).says("fake").says("route, code");
-        sandbox.ok("testbed discover", &["testbed", "discover", "fake"]).says("instance a").says("instance b");
         sandbox
-            .ok("testbed identify", &["testbed", "identify", "fake", "--instance", "b", "--key", "route.lane"])
+            .ok("testbed list", &["testbed", "list"])
+            .says("fake")
+            .says("route, code");
+        sandbox
+            .ok("testbed discover", &["testbed", "discover", "fake"])
+            .says("instance a")
+            .says("instance b");
+        sandbox
+            .ok(
+                "testbed identify",
+                &[
+                    "testbed",
+                    "identify",
+                    "fake",
+                    "--instance",
+                    "b",
+                    "--key",
+                    "route.lane",
+                ],
+            )
             .says("route.lane=lane-b (version 1)");
-        sandbox.ok("testbed conform", &["testbed", "conform", "fake"]).says("L4 passed").says("fake reaches L4");
+        sandbox
+            .ok("testbed conform", &["testbed", "conform", "fake"])
+            .says("L4 passed")
+            .says("fake reaches L4");
         let task = sandbox.new_task("on the fake", &[]);
-        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("nothing claimed, nothing to undo");
+        sandbox
+            .ok("testbed ledger", &["testbed", "ledger", "--task", &task.id])
+            .says("nothing claimed, nothing to undo");
         sandbox
             .run("testbed identify", &["testbed", "identify", "nowhere"], &[])
             .ends_with("no such provider", EXIT_ERROR)
@@ -7935,7 +9193,11 @@ mod command_tests {
                      [dod.item.env]\n\"code.search\" = \"search-v1\"\n";
         let mut sandbox = testbed_sandbox("gates-testbed-item-", items);
         let task = sandbox.new_task("in the lane", &[]);
-        let checked = sandbox.run("dod check", &["dod", "check", "--task", &task.id, "--json"], &[]);
+        let checked = sandbox.run(
+            "dod check",
+            &["dod", "check", "--task", &task.id, "--json"],
+            &[],
+        );
         let verdicts: Value = serde_json::from_str(&checked.out).unwrap_or(Value::Null);
         let find = |id: &str| {
             verdicts
@@ -7957,7 +9219,13 @@ mod command_tests {
             .says("window: order seen within 5s — seen");
         let moved = find("moved");
         assert_eq!(moved["status"], "fail", "{moved}");
-        assert!(moved["detail"].as_str().unwrap().contains("void: code.search search-v1@1 → search-v1@7"), "{moved}");
+        assert!(
+            moved["detail"]
+                .as_str()
+                .unwrap()
+                .contains("void: code.search search-v1@1 → search-v1@7"),
+            "{moved}"
+        );
     }
 
     #[test]
@@ -7967,37 +9235,109 @@ mod command_tests {
                      [dod.item.env]\n\"route.lane\" = \"lane-a\"\n";
         let mut sandbox = testbed_sandbox("gates-testbed-party-", items);
         let other = sandbox.new_task("someone else", &[]);
-        sandbox.run("testbed claim", &["testbed", "claim", "fake", "tablet", "--task", &other.id], &[]).ends_with("asks", auth::EXIT_ASK);
+        sandbox
+            .run(
+                "testbed claim",
+                &["testbed", "claim", "fake", "tablet", "--task", &other.id],
+                &[],
+            )
+            .ends_with("asks", auth::EXIT_ASK);
         approve_everything();
-        sandbox.ok("testbed claim", &["testbed", "claim", "fake", "tablet", "--task", &other.id]).says("claimed tablet");
+        sandbox
+            .ok(
+                "testbed claim",
+                &["testbed", "claim", "fake", "tablet", "--task", &other.id],
+            )
+            .says("claimed tablet");
         let task = sandbox.new_task("to every device", &[]);
         let item = |sandbox: &mut Sandbox| -> Value {
-            let checked = sandbox.run("dod check", &["dod", "check", "--task", &task.id, "--json"], &[]);
+            let checked = sandbox.run(
+                "dod check",
+                &["dod", "check", "--task", &task.id, "--json"],
+                &[],
+            );
             let all: Value = serde_json::from_str(&checked.out).expect("json");
-            all.as_array().or_else(|| all.get("results").and_then(Value::as_array)).expect("a list of verdicts").iter().find(|item| item["id"] == "delivered").cloned().expect("the item")
+            all.as_array()
+                .or_else(|| all.get("results").and_then(Value::as_array))
+                .expect("a list of verdicts")
+                .iter()
+                .find(|item| item["id"] == "delivered")
+                .cloned()
+                .expect("the item")
         };
-        assert!(item(&mut sandbox)["detail"].as_str().unwrap().starts_with("waiting for authorization"));
+        assert!(item(&mut sandbox)["detail"]
+            .as_str()
+            .unwrap()
+            .starts_with("waiting for authorization"));
         approve_everything();
         let blocked = item(&mut sandbox);
         assert_eq!(blocked["status"], "fail", "{blocked}");
         let detail = blocked["detail"].as_str().unwrap();
-        assert!(detail.contains("tablet: held") && detail.contains("not run"), "{detail}");
+        assert!(
+            detail.contains("tablet: held") && detail.contains("not run"),
+            "{detail}"
+        );
         assert_eq!(blocked["evidence"], "", "nothing ran");
-        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("nothing claimed, nothing to undo");
-        sandbox.run("testbed claim", &["testbed", "claim", "fake", "phone-old", "phone-new", "--task", &other.id], &[]);
+        sandbox
+            .ok("testbed ledger", &["testbed", "ledger", "--task", &task.id])
+            .says("nothing claimed, nothing to undo");
+        sandbox.run(
+            "testbed claim",
+            &[
+                "testbed",
+                "claim",
+                "fake",
+                "phone-old",
+                "phone-new",
+                "--task",
+                &other.id,
+            ],
+            &[],
+        );
         approve_everything();
         sandbox
-            .ok("testbed claim", &["testbed", "claim", "fake", "phone-old", "phone-new", "--task", &other.id])
+            .ok(
+                "testbed claim",
+                &[
+                    "testbed",
+                    "claim",
+                    "fake",
+                    "phone-old",
+                    "phone-new",
+                    "--task",
+                    &other.id,
+                ],
+            )
             .says("claimed phone-old")
             .says("claimed phone-new");
-        sandbox.ok("testbed unclaim", &["testbed", "unclaim", "fake", "phone-old", "phone-new", "tablet", "--task", &other.id]);
+        sandbox.ok(
+            "testbed unclaim",
+            &[
+                "testbed",
+                "unclaim",
+                "fake",
+                "phone-old",
+                "phone-new",
+                "tablet",
+                "--task",
+                &other.id,
+            ],
+        );
 
         item(&mut sandbox);
         approve_everything();
         let passed = item(&mut sandbox);
         assert_eq!(passed["status"], "pass", "{passed}");
-        assert!(passed["detail"].as_str().unwrap().contains("0 undone, 3 given back"), "{passed}");
-        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("nothing claimed, nothing to undo");
+        assert!(
+            passed["detail"]
+                .as_str()
+                .unwrap()
+                .contains("0 undone, 3 given back"),
+            "{passed}"
+        );
+        sandbox
+            .ok("testbed ledger", &["testbed", "ledger", "--task", &task.id])
+            .says("nothing claimed, nothing to undo");
     }
 
     #[test]
@@ -8008,30 +9348,81 @@ mod command_tests {
         let mut sandbox = testbed_sandbox("gates-testbed-act-", items);
         let task = sandbox.new_task("an order", &[]);
         let item = |sandbox: &mut Sandbox| -> Value {
-            let checked = sandbox.run("dod check", &["dod", "check", "--task", &task.id, "--json"], &[]);
+            let checked = sandbox.run(
+                "dod check",
+                &["dod", "check", "--task", &task.id, "--json"],
+                &[],
+            );
             let all: Value = serde_json::from_str(&checked.out).expect("json");
-            all.as_array().or_else(|| all.get("results").and_then(Value::as_array)).expect("a list of verdicts").iter().find(|item| item["id"] == "ordered").cloned().expect("the item")
+            all.as_array()
+                .or_else(|| all.get("results").and_then(Value::as_array))
+                .expect("a list of verdicts")
+                .iter()
+                .find(|item| item["id"] == "ordered")
+                .cloned()
+                .expect("the item")
         };
         let waiting = item(&mut sandbox);
         assert_eq!(waiting["status"], "fail", "{waiting}");
-        assert!(waiting["detail"].as_str().unwrap().starts_with("waiting for authorization"), "{waiting}");
-        assert!(waiting["detail"].as_str().unwrap().contains("not run"), "{waiting}");
-        assert_eq!(auth::unanswered(None).unwrap().len(), 3, "prepare, act and compensate are asked about at once");
-        assert_eq!(sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).out.contains("nothing claimed"), true);
+        assert!(
+            waiting["detail"]
+                .as_str()
+                .unwrap()
+                .starts_with("waiting for authorization"),
+            "{waiting}"
+        );
+        assert!(
+            waiting["detail"].as_str().unwrap().contains("not run"),
+            "{waiting}"
+        );
+        assert_eq!(
+            auth::unanswered(None).unwrap().len(),
+            3,
+            "prepare, act and compensate are asked about at once"
+        );
+        assert_eq!(
+            sandbox
+                .ok("testbed ledger", &["testbed", "ledger", "--task", &task.id])
+                .out
+                .contains("nothing claimed"),
+            true
+        );
 
         approve_everything();
         let failed = item(&mut sandbox);
         assert_eq!(failed["status"], "fail", "{failed}");
         let detail = failed["detail"].as_str().unwrap();
-        assert!(detail.contains("2 undone, 0 given back"), "the run failed and both were undone: {detail}");
+        assert!(
+            detail.contains("2 undone, 0 given back"),
+            "the run failed and both were undone: {detail}"
+        );
         assert_ne!(failed["evidence"], "", "the run happened");
-        sandbox.ok("testbed ledger", &["testbed", "ledger", "--task", &task.id]).says("an order placed");
         sandbox
-            .ok("testbed identify", &["testbed", "identify", "fake", "--instance", "a", "--key", "route.lane"])
+            .ok("testbed ledger", &["testbed", "ledger", "--task", &task.id])
+            .says("an order placed");
+        sandbox
+            .ok(
+                "testbed identify",
+                &[
+                    "testbed",
+                    "identify",
+                    "fake",
+                    "--instance",
+                    "a",
+                    "--key",
+                    "route.lane",
+                ],
+            )
             .says("route.lane=lane-a");
 
         let again = item(&mut sandbox);
-        assert!(again["detail"].as_str().unwrap().starts_with("waiting for authorization"), "a yes is spent by the run it allowed: {again}");
+        assert!(
+            again["detail"]
+                .as_str()
+                .unwrap()
+                .starts_with("waiting for authorization"),
+            "a yes is spent by the run it allowed: {again}"
+        );
     }
 
     #[test]
@@ -8045,18 +9436,34 @@ mod command_tests {
         let mut sandbox = testbed_sandbox("gates-testbed-resolve-", items);
         fs::write(sandbox.repo.join("supplier"), "real\n").unwrap();
         fs::create_dir_all(sandbox.repo.join(".harness/providers/state")).unwrap();
-        fs::write(sandbox.repo.join(".harness/providers/state/needs_human"), "identity.account\n").unwrap();
-        let started = sandbox.ok("task new", &["task", "new", "Book on the sandbox", "--dod", "booked"]);
+        fs::write(
+            sandbox.repo.join(".harness/providers/state/needs_human"),
+            "identity.account\n",
+        )
+        .unwrap();
+        let started = sandbox.ok(
+            "task new",
+            &["task", "new", "Book on the sandbox", "--dod", "booked"],
+        );
         started
             .says("environment: on-lane — ready: route.lane=lane-a; 1 more checked when it runs")
             .says("environment: supplier — ext.supplier=sandbox wanted, found ext.supplier=real (read by `cat supplier`)")
             .says("environment: account — needs addon on the account from supplier manager: an ask is drafted")
             .says("reads them again");
-        sandbox.ok("ask list", &["ask", "list"]).says("addon on the account (for account)");
+        sandbox
+            .ok("ask list", &["ask", "list"])
+            .says("addon on the account (for account)");
         fs::write(sandbox.repo.join("supplier"), "sandbox\n").unwrap();
-        sandbox.run("testbed resolve", &["testbed", "resolve"], &[]).ends_with("one gap left", EXIT_ERROR).says("ready supplier");
+        sandbox
+            .run("testbed resolve", &["testbed", "resolve"], &[])
+            .ends_with("one gap left", EXIT_ERROR)
+            .says("ready supplier");
         let asks = sandbox.ok("ask list", &["ask", "list"]).out;
-        assert_eq!(asks.matches("addon on the account").count(), 1, "asked once: {asks}");
+        assert_eq!(
+            asks.matches("addon on the account").count(),
+            1,
+            "asked once: {asks}"
+        );
     }
 
     fn approve_everything() {
@@ -8070,13 +9477,35 @@ mod command_tests {
         let mut sandbox = Sandbox::new("gates-under-test-");
         let task = sandbox.new_task("works on revision B", &[]);
         sandbox
-            .ok("dod add", &["dod", "add", "passes on hardware B", "--on", "hw=B", "--task", &task.id])
+            .ok(
+                "dod add",
+                &[
+                    "dod",
+                    "add",
+                    "passes on hardware B",
+                    "--on",
+                    "hw=B",
+                    "--task",
+                    &task.id,
+                ],
+            )
             .says("on hw=B: attest it with a passing run");
 
         fs::write(sandbox.repo.join("rev"), "A\n").unwrap();
         let on_a = sandbox.ok(
             "prove",
-            &["prove", "--on-read", "hw=cat rev", "--task", &task.id, "--", "grep", "-q", ".", "rev"],
+            &[
+                "prove",
+                "--on-read",
+                "hw=cat rev",
+                "--task",
+                &task.id,
+                "--",
+                "grep",
+                "-q",
+                ".",
+                "rev",
+            ],
         );
         let on_a = run_id(&on_a.says("on hw=A").out);
         // The task names no layer, so the run is cited with the words that show the item (#433);
@@ -8084,28 +9513,67 @@ mod command_tests {
         sandbox
             .run(
                 "dod attest",
-                &["dod", "attest", "D1", "--evidence", &format!("{on_a}: the board"), "--quote", "grep -q . rev", "--task", &task.id],
+                &[
+                    "dod",
+                    "attest",
+                    "D1",
+                    "--evidence",
+                    &format!("{on_a}: the board"),
+                    "--quote",
+                    "grep -q . rev",
+                    "--task",
+                    &task.id,
+                ],
                 &[],
             )
             .ends_with("attest on A", EXIT_ERROR)
-            .refuses_with(&format!("hw=B wanted; {on_a} ran on hw=A (read by `cat rev`)"));
+            .refuses_with(&format!(
+                "hw=B wanted; {on_a} ran on hw=A (read by `cat rev`)"
+            ));
 
         fs::write(sandbox.repo.join("rev"), "B\n").unwrap();
         let on_b = sandbox.ok(
             "prove",
-            &["prove", "--on-read", "hw=cat rev", "--on", "bench=lab-1", "--task", &task.id, "--", "grep", "-q", ".", "rev"],
+            &[
+                "prove",
+                "--on-read",
+                "hw=cat rev",
+                "--on",
+                "bench=lab-1",
+                "--task",
+                &task.id,
+                "--",
+                "grep",
+                "-q",
+                ".",
+                "rev",
+            ],
         );
         let on_b = run_id(&on_b.says("on bench=lab-1, hw=B").out);
         sandbox.ok(
             "dod attest",
-            &["dod", "attest", "D1", "--evidence", &format!("{on_b}: the board"), "--quote", "grep -q . rev", "--task", &task.id],
+            &[
+                "dod",
+                "attest",
+                "D1",
+                "--evidence",
+                &format!("{on_b}: the board"),
+                "--quote",
+                "grep -q . rev",
+                "--task",
+                &task.id,
+            ],
         );
         sandbox
             .ok("evidence show", &["evidence", "show", &on_b])
             .says("on: bench=lab-1 (declared, not read)")
             .says("on: hw=B (read by `cat rev`)");
         sandbox
-            .run("dod check", &["dod", "check", "--no-run", "--task", &task.id], &[])
+            .run(
+                "dod check",
+                &["dod", "check", "--no-run", "--task", &task.id],
+                &[],
+            )
             .says("attested (on hw=B)");
     }
 
@@ -8114,28 +9582,87 @@ mod command_tests {
         let mut sandbox = Sandbox::new("gates-under-test-refused-");
         let task = sandbox.new_task("refusals", &[]);
         sandbox
-            .run("prove", &["prove", "--on-read", "hw=false", "--", "test", "-f", "app.txt"], &[])
+            .run(
+                "prove",
+                &[
+                    "prove",
+                    "--on-read",
+                    "hw=false",
+                    "--",
+                    "test",
+                    "-f",
+                    "app.txt",
+                ],
+                &[],
+            )
             .ends_with("unreadable", EXIT_ERROR)
             .refuses_with("cannot read hw: `false` failed");
         sandbox
-            .run("prove", &["prove", "--on-read", "hw=true", "--", "test", "-f", "app.txt"], &[])
+            .run(
+                "prove",
+                &[
+                    "prove",
+                    "--on-read",
+                    "hw=true",
+                    "--",
+                    "test",
+                    "-f",
+                    "app.txt",
+                ],
+                &[],
+            )
             .ends_with("prints nothing", EXIT_ERROR)
             .refuses_with("printed nothing");
         sandbox
-            .run("prove", &["prove", "--on", "hw=A", "--on-read", "hw=echo B", "--", "test", "-f", "app.txt"], &[])
+            .run(
+                "prove",
+                &[
+                    "prove",
+                    "--on",
+                    "hw=A",
+                    "--on-read",
+                    "hw=echo B",
+                    "--",
+                    "test",
+                    "-f",
+                    "app.txt",
+                ],
+                &[],
+            )
             .ends_with("twice", EXIT_ERROR)
             .refuses_with("hw is given twice");
         sandbox
-            .run("prove", &["prove", "--on", "hw", "--", "test", "-f", "app.txt"], &[])
+            .run(
+                "prove",
+                &["prove", "--on", "hw", "--", "test", "-f", "app.txt"],
+                &[],
+            )
             .ends_with("no value", EXIT_ERROR)
             .refuses_with("is not KEY=VALUE");
         sandbox
-            .run("dod add", &["dod", "add", "x", "--on", "hw=B", "--check", "test -f app.txt", "--task", &task.id], &[])
+            .run(
+                "dod add",
+                &[
+                    "dod",
+                    "add",
+                    "x",
+                    "--on",
+                    "hw=B",
+                    "--check",
+                    "test -f app.txt",
+                    "--task",
+                    &task.id,
+                ],
+                &[],
+            )
             .ends_with("check and on", EXIT_ERROR)
             .refuses_with("drop --check");
         // The gate runs through the same path, and a run that names nothing reads as it always did.
         sandbox
-            .ok("prove", &["prove", "--on", "env=ci", "--", "test -f app.txt"])
+            .ok(
+                "prove",
+                &["prove", "--on", "env=ci", "--", "test -f app.txt"],
+            )
             .says("on env=ci");
         let plain = run_id(&sandbox.ok("prove", &["prove", "--", "test", "-d", "."]).out);
         let shown = sandbox.ok("evidence show", &["evidence", "show", &plain, "--json"]);
@@ -8172,7 +9699,12 @@ mod command_tests {
     fn rsi_sample_takes_a_relative_directory() {
         let mut sandbox = Sandbox::new("gates-rsi-relative-");
         let at = sandbox.tree.path().to_path_buf();
-        let made = sandbox.run_in(&at, "rsi sample", &["rsi", "sample", "./relative-sample"], &[]);
+        let made = sandbox.run_in(
+            &at,
+            "rsi sample",
+            &["rsi", "sample", "./relative-sample"],
+            &[],
+        );
         assert_eq!(made.code, EXIT_OK, "{}\n{}", made.out, made.err);
         let sample = at.join("relative-sample");
         sandbox
@@ -8196,21 +9728,23 @@ mod command_tests {
         let candidate_repo = sample_dir.join("repo");
         let main_sample_before = util::git_head(&candidate_repo);
         let candidate_before = util::git_head(&sample_dir.join("candidate"));
-        assert_ne!(main_sample_before, candidate_before, "sample has base and candidate commits");
+        assert_ne!(
+            main_sample_before, candidate_before,
+            "sample has base and candidate commits"
+        );
 
-        sandbox
-            .ok(
-                "task new",
-                &[
-                    "task",
-                    "new",
-                    "Review the sample RSI candidate",
-                    "--due",
-                    "2h",
-                    "--dod",
-                    "PR draft reviewed",
-                ],
-            );
+        sandbox.ok(
+            "task new",
+            &[
+                "task",
+                "new",
+                "Review the sample RSI candidate",
+                "--due",
+                "2h",
+                "--dod",
+                "PR draft reviewed",
+            ],
+        );
         // Without an independent reverification report the owner-decision ask is refused, and the
         // refusal names the report it looked for.
         sandbox
@@ -8225,8 +9759,14 @@ mod command_tests {
         let binding = crate::rsi_reverify::Binding {
             candidate_id: "cand_sample_v1".to_string(),
             base_sha: manifest["source"]["base_sha"].as_str().unwrap().to_string(),
-            candidate_sha: manifest["source"]["candidate_sha"].as_str().unwrap().to_string(),
-            diff_sha256: manifest["source"]["diff_sha256"].as_str().unwrap().to_string(),
+            candidate_sha: manifest["source"]["candidate_sha"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+            diff_sha256: manifest["source"]["diff_sha256"]
+                .as_str()
+                .unwrap()
+                .to_string(),
             fold: "fold-a".to_string(),
         };
         // The verifier's runs are real: engineer `owl` keeps one record per point per arm per
@@ -8252,9 +9792,17 @@ mod command_tests {
             .says("independent reverification")
             .says("evidence backing: 8 kept run(s)")
             .says("owner decision still required — harness did not write the base branch and did not merge");
-        assert_eq!(util::git_head(&candidate_repo), main_sample_before, "adopt did not write main");
+        assert_eq!(
+            util::git_head(&candidate_repo),
+            main_sample_before,
+            "adopt did not write main"
+        );
         assert_ne!(
-            util::git(&candidate_repo, &["merge-base", "--is-ancestor", &candidate_before, "main"]).0,
+            util::git(
+                &candidate_repo,
+                &["merge-base", "--is-ancestor", &candidate_before, "main"]
+            )
+            .0,
             0,
             "adopt did not merge the candidate"
         );
@@ -8269,7 +9817,10 @@ mod command_tests {
         assert!(text.contains(&main_sample_before), "{text}");
         assert!(text.contains(&candidate_before), "{text}");
         assert!(text.contains("harness rsi rollback"), "{text}");
-        assert!(text.contains("harness does not push, merge or adopt"), "{text}");
+        assert!(
+            text.contains("harness does not push, merge or adopt"),
+            "{text}"
+        );
         let printed = sandbox.ok("rsi pr", &["rsi", "pr", &sample]);
         printed.says("# RSI candidate cand_sample_v1");
 
@@ -8278,7 +9829,11 @@ mod command_tests {
             .says("rollback demo for cand_sample_v1")
             .says("restored (identical)")
             .says("base branch main stayed at");
-        assert_eq!(util::git_head(&candidate_repo), main_sample_before, "rollback left main alone");
+        assert_eq!(
+            util::git_head(&candidate_repo),
+            main_sample_before,
+            "rollback left main alone"
+        );
         assert_eq!(
             util::git_head(&sample_dir.join("candidate")),
             candidate_before,
@@ -8287,7 +9842,8 @@ mod command_tests {
 
         // Tamper with the manifest: an auto-adopt request and an out-of-scope path are refused.
         let manifest_path = sample_dir.join("manifest.json");
-        let original: Value = serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
+        let original: Value =
+            serde_json::from_str(&fs::read_to_string(&manifest_path).unwrap()).unwrap();
         let mut auto = original.clone();
         auto["auto_adopt"] = json!(true);
         fs::write(&manifest_path, serde_json::to_string_pretty(&auto).unwrap()).unwrap();
@@ -8297,19 +9853,31 @@ mod command_tests {
             .refuses_with("auto_adopt");
         let mut scope = original.clone();
         scope["source"]["allowed_paths"] = json!(["docs/**"]);
-        fs::write(&manifest_path, serde_json::to_string_pretty(&scope).unwrap()).unwrap();
+        fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&scope).unwrap(),
+        )
+        .unwrap();
         sandbox
             .run("rsi check", &["rsi", "check", &sample], &[])
             .ends_with("rsi check", EXIT_ERROR)
             .refuses_with("outside the allowed scope");
         let mut drift = original.clone();
         drift["source"]["base_sha"] = json!("0".repeat(40));
-        fs::write(&manifest_path, serde_json::to_string_pretty(&drift).unwrap()).unwrap();
+        fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&drift).unwrap(),
+        )
+        .unwrap();
         sandbox
             .run("rsi check", &["rsi", "check", &sample], &[])
             .ends_with("rsi check", EXIT_ERROR)
             .refuses_with("baseline drift");
-        fs::write(&manifest_path, serde_json::to_string_pretty(&original).unwrap()).unwrap();
+        fs::write(
+            &manifest_path,
+            serde_json::to_string_pretty(&original).unwrap(),
+        )
+        .unwrap();
         sandbox.ok("rsi check", &["rsi", "check", &sample]);
     }
 
@@ -8365,9 +9933,7 @@ mod command_tests {
         sandbox
             .ok("tool check", &["tool", "check"])
             .says(".harness/tools is as .harness/tools.toml generates it.");
-        sandbox
-            .ok("verify", &["verify"])
-            .says("PASS verify [E-");
+        sandbox.ok("verify", &["verify"]).says("PASS verify [E-");
         sandbox
             .ok("prove", &["prove", "--", "./.harness/tools/test"])
             .says("PASS");
@@ -8376,11 +9942,7 @@ mod command_tests {
             .says("verify — make test")
             .says("./.harness/tools/test");
         sandbox
-            .run(
-                "delegate",
-                &["delegate", "--dry-run", "do something"],
-                &[],
-            )
+            .run("delegate", &["delegate", "--dry-run", "do something"], &[])
             .ends_with("delegate", EXIT_ERROR)
             .refuses_with("has no .harness/project.toml yet");
     }
@@ -8425,15 +9987,33 @@ mod command_tests {
             util::DEFAULT_MODE,
         )
         .unwrap();
-        let outcome = sandbox.run("economics score", &["economics", "score", "--layer", "P7"], &[]);
+        let outcome = sandbox.run(
+            "economics score",
+            &["economics", "score", "--layer", "P7"],
+            &[],
+        );
         assert!(
-            outcome.out.contains("Economics layer — P7 system — 2 task(s)"),
+            outcome
+                .out
+                .contains("Economics layer — P7 system — 2 task(s)"),
             "{}",
             outcome.out
         );
-        assert!(outcome.out.contains("owners: default, grace"), "{}", outcome.out);
-        assert!(outcome.out.contains("T-grace-20261218-route"), "{}", outcome.out);
-        assert_eq!(outcome.code, EXIT_NOT_DONE, "open tasks are not done: {}", outcome.out);
+        assert!(
+            outcome.out.contains("owners: default, grace"),
+            "{}",
+            outcome.out
+        );
+        assert!(
+            outcome.out.contains("T-grace-20261218-route"),
+            "{}",
+            outcome.out
+        );
+        assert_eq!(
+            outcome.code, EXIT_NOT_DONE,
+            "open tasks are not done: {}",
+            outcome.out
+        );
         let json = sandbox.run(
             "economics score",
             &["economics", "score", "--layer", "system", "--json"],
@@ -8449,11 +10029,7 @@ mod command_tests {
         );
         // Without `--layer`, `economics score` still scores the task in hand.
         let plain = sandbox.run("economics score", &["economics", "score"], &[]);
-        assert!(
-            plain.out.contains("Economics — "),
-            "{}",
-            plain.out
-        );
+        assert!(plain.out.contains("Economics — "), "{}", plain.out);
         assert!(!plain.out.contains("Economics layer"), "{}", plain.out);
     }
     #[test]
@@ -8464,7 +10040,15 @@ mod command_tests {
         let wt = sandbox.tree.path().join("sibling");
         testutil::git(
             &sandbox.repo,
-            &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", "sibling"],
+            &[
+                "git",
+                "worktree",
+                "add",
+                "-q",
+                wt.to_str().unwrap(),
+                "-b",
+                "sibling",
+            ],
         );
         let wt = util::realpath(&wt);
         let _cwd = CwdGuard(std::env::current_dir().unwrap());
@@ -8485,7 +10069,10 @@ mod command_tests {
             "the sibling has no task in hand, so verify is recorded against none: {last}"
         );
         let main_focused = tasks::focused_in(&sandbox.repo).unwrap();
-        assert_eq!(main_focused.id, task.id, "the main checkout keeps its task in hand");
+        assert_eq!(
+            main_focused.id, task.id,
+            "the main checkout keeps its task in hand"
+        );
     }
 
     #[test]
@@ -8493,14 +10080,30 @@ mod command_tests {
         let mut sandbox = Sandbox::new("gates-econ-round-");
         // Start a capped round: 100k tokens, $10.00; split 50/10/40.
         sandbox
-            .ok("economics round", &["economics", "round", "--id", "round-1", "--tokens", "100000", "--cost", "10"])
+            .ok(
+                "economics round",
+                &[
+                    "economics",
+                    "round",
+                    "--id",
+                    "round-1",
+                    "--tokens",
+                    "100000",
+                    "--cost",
+                    "10",
+                ],
+            )
             .says("Round round-1")
             .says("rsi    50%")
             .says("seller 10%")
             .says("org    40%");
         // A round cannot be overwritten.
         sandbox
-            .run("economics round", &["economics", "round", "--id", "round-1", "--tokens", "5"], &[])
+            .run(
+                "economics round",
+                &["economics", "round", "--id", "round-1", "--tokens", "5"],
+                &[],
+            )
             .ends_with("economics round again", EXIT_ERROR);
 
         // Reserve two parallel rsi calls: both holds count before either settles.
@@ -8508,8 +10111,22 @@ mod command_tests {
             .ok(
                 "economics reserve",
                 &[
-                    "economics", "reserve", "--round", "round-1", "--call", "c1", "--run", "run-1",
-                    "--candidate", "cand-1", "--model", "sonnet", "--session", "rsi", "--tokens", "20000",
+                    "economics",
+                    "reserve",
+                    "--round",
+                    "round-1",
+                    "--call",
+                    "c1",
+                    "--run",
+                    "run-1",
+                    "--candidate",
+                    "cand-1",
+                    "--model",
+                    "sonnet",
+                    "--session",
+                    "rsi",
+                    "--tokens",
+                    "20000",
                 ],
             )
             .says("RESERVED R-c1");
@@ -8517,8 +10134,22 @@ mod command_tests {
             .ok(
                 "economics reserve",
                 &[
-                    "economics", "reserve", "--round", "round-1", "--call", "c2", "--run", "run-1",
-                    "--candidate", "cand-2", "--model", "sonnet", "--session", "rsi", "--tokens", "20000",
+                    "economics",
+                    "reserve",
+                    "--round",
+                    "round-1",
+                    "--call",
+                    "c2",
+                    "--run",
+                    "run-1",
+                    "--candidate",
+                    "cand-2",
+                    "--model",
+                    "sonnet",
+                    "--session",
+                    "rsi",
+                    "--tokens",
+                    "20000",
                 ],
             )
             .says("RESERVED R-c2");
@@ -8527,8 +10158,22 @@ mod command_tests {
             .run(
                 "economics reserve",
                 &[
-                    "economics", "reserve", "--round", "round-1", "--call", "c3", "--run", "run-1",
-                    "--candidate", "cand-3", "--model", "sonnet", "--session", "rsi", "--tokens", "20000",
+                    "economics",
+                    "reserve",
+                    "--round",
+                    "round-1",
+                    "--call",
+                    "c3",
+                    "--run",
+                    "run-1",
+                    "--candidate",
+                    "cand-3",
+                    "--model",
+                    "sonnet",
+                    "--session",
+                    "rsi",
+                    "--tokens",
+                    "20000",
                 ],
                 &[],
             )
@@ -8538,7 +10183,18 @@ mod command_tests {
         sandbox
             .run(
                 "economics settle",
-                &["economics", "settle", "--round", "round-1", "--call", "ghost", "--input", "10", "--output", "1"],
+                &[
+                    "economics",
+                    "settle",
+                    "--round",
+                    "round-1",
+                    "--call",
+                    "ghost",
+                    "--input",
+                    "10",
+                    "--output",
+                    "1",
+                ],
                 &[],
             )
             .ends_with("economics settle ghost", EXIT_NOT_DONE)
@@ -8550,8 +10206,22 @@ mod command_tests {
             .ok(
                 "economics settle",
                 &[
-                    "economics", "settle", "--round", "round-1", "--call", "c1", "--input", "10000",
-                    "--output", "2000", "--cache-read", "5000", "--attempt", "1", "--event-id", "e1",
+                    "economics",
+                    "settle",
+                    "--round",
+                    "round-1",
+                    "--call",
+                    "c1",
+                    "--input",
+                    "10000",
+                    "--output",
+                    "2000",
+                    "--cache-read",
+                    "5000",
+                    "--attempt",
+                    "1",
+                    "--event-id",
+                    "e1",
                 ],
             )
             .says("SETTLED c1")
@@ -8560,16 +10230,44 @@ mod command_tests {
             .ok(
                 "economics settle",
                 &[
-                    "economics", "settle", "--round", "round-1", "--call", "c1", "--input", "10000",
-                    "--output", "2000", "--cache-read", "5000", "--attempt", "1", "--event-id", "e1",
+                    "economics",
+                    "settle",
+                    "--round",
+                    "round-1",
+                    "--call",
+                    "c1",
+                    "--input",
+                    "10000",
+                    "--output",
+                    "2000",
+                    "--cache-read",
+                    "5000",
+                    "--attempt",
+                    "1",
+                    "--event-id",
+                    "e1",
                 ],
             )
             .says("folded into the one charge");
         let retry = sandbox.ok(
             "economics settle",
             &[
-                "economics", "settle", "--round", "round-1", "--call", "c1", "--input", "12000",
-                "--output", "3000", "--cache-read", "5000", "--attempt", "2", "--event-id", "e2",
+                "economics",
+                "settle",
+                "--round",
+                "round-1",
+                "--call",
+                "c1",
+                "--input",
+                "12000",
+                "--output",
+                "3000",
+                "--cache-read",
+                "5000",
+                "--attempt",
+                "2",
+                "--event-id",
+                "e2",
             ],
         );
         retry.says("kept the larger");
@@ -8578,15 +10276,37 @@ mod command_tests {
         sandbox
             .ok(
                 "economics settle",
-                &["economics", "settle", "--round", "round-1", "--call", "c2", "--usage-unknown", "--event-id", "e-lost"],
+                &[
+                    "economics",
+                    "settle",
+                    "--round",
+                    "round-1",
+                    "--call",
+                    "c2",
+                    "--usage-unknown",
+                    "--event-id",
+                    "e-lost",
+                ],
             )
             .says("usage unknown");
         sandbox
             .run(
                 "economics reserve",
                 &[
-                    "economics", "reserve", "--round", "round-1", "--call", "org-1", "--run", "run-2",
-                    "--model", "haiku", "--session", "org", "--tokens", "1000",
+                    "economics",
+                    "reserve",
+                    "--round",
+                    "round-1",
+                    "--call",
+                    "org-1",
+                    "--run",
+                    "run-2",
+                    "--model",
+                    "haiku",
+                    "--session",
+                    "org",
+                    "--tokens",
+                    "1000",
                 ],
                 &[],
             )
@@ -8597,7 +10317,14 @@ mod command_tests {
         sandbox
             .ok(
                 "economics reconcile",
-                &["economics", "reconcile", "--round", "round-1", "--effective", "run-1:cand-1"],
+                &[
+                    "economics",
+                    "reconcile",
+                    "--round",
+                    "round-1",
+                    "--effective",
+                    "run-1:cand-1",
+                ],
             )
             .says("Dedupe: 4 raw event(s) → 2 unique call(s), 1 duplicate event(s), 1 retr(y/ies)")
             .says("Unknown: 1 call(s)")
@@ -8611,7 +10338,15 @@ mod command_tests {
         // The JSON form parses and agrees.
         let json = sandbox.ok(
             "economics reconcile",
-            &["economics", "reconcile", "--round", "round-1", "--effective", "run-1:cand-1", "--json"],
+            &[
+                "economics",
+                "reconcile",
+                "--round",
+                "round-1",
+                "--effective",
+                "run-1:cand-1",
+                "--json",
+            ],
         );
         let value: Value = serde_json::from_str(json.out.trim()).expect("reconcile JSON");
         assert_eq!(value["round"], "round-1");
@@ -8623,25 +10358,66 @@ mod command_tests {
 
         // Void the unknown call: the hold is gone and org can dispatch again.
         sandbox
-            .ok("economics void", &["economics", "void", "--round", "round-1", "--target", "c2", "--reason", "lost response"])
+            .ok(
+                "economics void",
+                &[
+                    "economics",
+                    "void",
+                    "--round",
+                    "round-1",
+                    "--target",
+                    "c2",
+                    "--reason",
+                    "lost response",
+                ],
+            )
             .says("VOIDED");
         sandbox
             .ok(
                 "economics reserve",
                 &[
-                    "economics", "reserve", "--round", "round-1", "--call", "org-1", "--run", "run-2",
-                    "--model", "haiku", "--session", "org", "--tokens", "1000",
+                    "economics",
+                    "reserve",
+                    "--round",
+                    "round-1",
+                    "--call",
+                    "org-1",
+                    "--run",
+                    "run-2",
+                    "--model",
+                    "haiku",
+                    "--session",
+                    "org",
+                    "--tokens",
+                    "1000",
                 ],
             )
             .says("RESERVED R-org-1");
         // Release the hold: nothing charged.
         sandbox
-            .ok("economics release", &["economics", "release", "--round", "round-1", "--target", "org-1", "--reason", "cancelled"])
+            .ok(
+                "economics release",
+                &[
+                    "economics",
+                    "release",
+                    "--round",
+                    "round-1",
+                    "--target",
+                    "org-1",
+                    "--reason",
+                    "cancelled",
+                ],
+            )
             .says("RELEASED");
 
         // Offline replay: an uncapped round only replays; events are deduped, unknown listed apart,
         // and nothing is written to the ledger.
-        sandbox.ok("economics round", &["economics", "round", "--id", "replay-1", "--uncapped"]).says("Uncapped: replay-only");
+        sandbox
+            .ok(
+                "economics round",
+                &["economics", "round", "--id", "replay-1", "--uncapped"],
+            )
+            .says("Uncapped: replay-only");
         sandbox
             .ok(
                 "economics reconcile",
@@ -8665,8 +10441,18 @@ mod command_tests {
             .run(
                 "economics reserve",
                 &[
-                    "economics", "reserve", "--round", "replay-1", "--call", "z", "--model", "sonnet",
-                    "--session", "rsi", "--tokens", "10",
+                    "economics",
+                    "reserve",
+                    "--round",
+                    "replay-1",
+                    "--call",
+                    "z",
+                    "--model",
+                    "sonnet",
+                    "--session",
+                    "rsi",
+                    "--tokens",
+                    "10",
                 ],
                 &[],
             )
@@ -8682,7 +10468,19 @@ mod command_tests {
     #[test]
     fn the_economics_round_sample_example_replays_to_the_50_10_40_settlement() {
         let mut sandbox = Sandbox::new("gates-econ-sample-");
-        sandbox.ok("economics round", &["economics", "round", "--id", "demo", "--tokens", "200000", "--cost", "4"]);
+        sandbox.ok(
+            "economics round",
+            &[
+                "economics",
+                "round",
+                "--id",
+                "demo",
+                "--tokens",
+                "200000",
+                "--cost",
+                "4",
+            ],
+        );
         let sample = Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
@@ -8693,10 +10491,19 @@ mod command_tests {
             .ok(
                 "economics reconcile",
                 &[
-                    "economics", "reconcile", "--round", "demo", "--offline", "--events", &sample,
-                    "--effective", "rsi-run-1:cand-1",
-                    "--effective", "seller-run-1:cand-3",
-                    "--effective", "mainline:org-run-1",
+                    "economics",
+                    "reconcile",
+                    "--round",
+                    "demo",
+                    "--offline",
+                    "--events",
+                    &sample,
+                    "--effective",
+                    "rsi-run-1:cand-1",
+                    "--effective",
+                    "seller-run-1:cand-3",
+                    "--effective",
+                    "mainline:org-run-1",
                 ],
             )
             .says("Round demo — offline")
@@ -8716,7 +10523,10 @@ mod command_tests {
         // The replay wrote nothing into the round.
         let dir = sandbox.home.engineer().join("rounds/demo");
         assert!(dir.join("budget.json").is_file());
-        assert!(!dir.join("calls.jsonl").exists(), "offline replay writes no ledger");
+        assert!(
+            !dir.join("calls.jsonl").exists(),
+            "offline replay writes no ledger"
+        );
     }
 
     #[test]
@@ -8724,10 +10534,28 @@ mod command_tests {
         let mut sandbox = Sandbox::new("gates-altered-");
         let task = sandbox.new_task("Check item", &[]);
         sandbox
-            .ok("dod add", &["dod", "add", "app exists", "--check", "test -f app.txt", "--task", &task.id])
+            .ok(
+                "dod add",
+                &[
+                    "dod",
+                    "add",
+                    "app exists",
+                    "--check",
+                    "test -f app.txt",
+                    "--task",
+                    &task.id,
+                ],
+            )
             .says("D1");
-        sandbox.ok("checkpoint", &["checkpoint", "-m", "ready", "--task", &task.id]);
-        let checked = sandbox.run("dod check", &["dod", "check", "--json", "--task", &task.id], &[]);
+        sandbox.ok(
+            "checkpoint",
+            &["checkpoint", "-m", "ready", "--task", &task.id],
+        );
+        let checked = sandbox.run(
+            "dod check",
+            &["dod", "check", "--json", "--task", &task.id],
+            &[],
+        );
         assert_eq!(checked.code, 0, "{}", checked.out);
         let payload: Value = serde_json::from_str(&checked.out).unwrap();
         let id = payload["results"]
@@ -8745,19 +10573,30 @@ mod command_tests {
         let original_log = fs::read(directory.join("output.log")).unwrap();
         fs::write(directory.join("meta.json"), "{broken").unwrap();
         let shown = sandbox.run("evidence show", &["evidence", "show", &id], &[]);
-        shown.ends_with("evidence show", EXIT_NOT_DONE)
+        shown
+            .ends_with("evidence show", EXIT_NOT_DONE)
             .says("ALTERED since it was recorded")
             .says("meta.json was changed")
             .says("meta.json cannot be read");
         sandbox
-            .run("dod check", &["dod", "check", "--no-run", "--task", &task.id], &[])
+            .run(
+                "dod check",
+                &["dod", "check", "--no-run", "--task", &task.id],
+                &[],
+            )
             .ends_with("dod check", EXIT_NOT_DONE)
             .says("meta.json cannot be read");
         sandbox
-            .run("dod check", &["dod", "check", "--no-run", "--task", &task.id], &[])
+            .run(
+                "dod check",
+                &["dod", "check", "--no-run", "--task", &task.id],
+                &[],
+            )
             .says("meta.json was changed");
         let as_json = sandbox.run("evidence show", &["evidence", "show", &id, "--json"], &[]);
-        as_json.ends_with("evidence show --json", EXIT_NOT_DONE).says("\"state\": \"altered\"");
+        as_json
+            .ends_with("evidence show --json", EXIT_NOT_DONE)
+            .says("\"state\": \"altered\"");
 
         // The directory is gone while the chain still holds its digests.
         fs::remove_dir_all(&directory).unwrap();
@@ -8766,7 +10605,11 @@ mod command_tests {
             .ends_with("evidence show", EXIT_NOT_DONE)
             .says("seals.jsonl holds digests");
         sandbox
-            .run("dod check", &["dod", "check", "--no-run", "--task", &task.id], &[])
+            .run(
+                "dod check",
+                &["dod", "check", "--no-run", "--task", &task.id],
+                &[],
+            )
             .ends_with("dod check", EXIT_NOT_DONE)
             .says("holds digests for 2 file(s), and the record is gone or unreadable");
 
@@ -8774,7 +10617,9 @@ mod command_tests {
         fs::create_dir_all(&directory).unwrap();
         fs::write(directory.join("meta.json"), &original).unwrap();
         fs::write(directory.join("output.log"), &original_log).unwrap();
-        sandbox.ok("evidence show", &["evidence", "show", &id]).says("unchanged since it was recorded");
+        sandbox
+            .ok("evidence show", &["evidence", "show", &id])
+            .says("unchanged since it was recorded");
     }
 
     #[test]
@@ -8786,9 +10631,15 @@ mod command_tests {
             .unwrap()
             .to_string();
         let directory = evidence::locate(&sandbox.project(), &id).unwrap();
-        let mut meta: Value = serde_json::from_str(&fs::read_to_string(directory.join("meta.json")).unwrap()).unwrap();
+        let mut meta: Value =
+            serde_json::from_str(&fs::read_to_string(directory.join("meta.json")).unwrap())
+                .unwrap();
         meta.as_object_mut().unwrap().remove("sealed");
-        fs::write(directory.join("meta.json"), serde_json::to_string_pretty(&meta).unwrap()).unwrap();
+        fs::write(
+            directory.join("meta.json"),
+            serde_json::to_string_pretty(&meta).unwrap(),
+        )
+        .unwrap();
         let seals = paths::evidence_dir(&sandbox.project().id()).join("seals.jsonl");
         let kept: Vec<String> = fs::read_to_string(&seals)
             .unwrap()
@@ -8805,7 +10656,17 @@ mod command_tests {
     #[test]
     fn evidence_mirror_redacts_queues_and_verifies_a_local_copy() {
         let mut sandbox = Sandbox::new("gates-mirror-");
-        sandbox.ok("prove", &["prove", "--label", "secret", "--", "echo", "token=sk-abcdefghijklmnop1234 phone=13800000000"]);
+        sandbox.ok(
+            "prove",
+            &[
+                "prove",
+                "--label",
+                "secret",
+                "--",
+                "echo",
+                "token=sk-abcdefghijklmnop1234 phone=13800000000",
+            ],
+        );
         let id = evidence::entries(&sandbox.project(), 0, "").last().unwrap()["id"]
             .as_str()
             .unwrap()
@@ -8813,40 +10674,79 @@ mod command_tests {
         let mirror = TempDir::new("gates-mirror-dir-").unwrap();
         let target = format!("dir:{}", mirror.path().display());
         sandbox
-            .ok("evidence mirror", &["evidence", "mirror", &id, "--to", &target])
+            .ok(
+                "evidence mirror",
+                &["evidence", "mirror", &id, "--to", &target],
+            )
             .says("mirrored");
         let copy = mirror.path().join("demo").join("2026-12-18").join(&id);
         let log = fs::read_to_string(copy.join("output.log")).unwrap();
         assert!(!log.contains("sk-abcdefghijklmnop1234"), "{log}");
         assert!(!log.contains("13800000000"), "{log}");
         assert!(log.contains("[redacted:api-key]"), "{log}");
-        let manifest: Value = serde_json::from_str(&fs::read_to_string(copy.join("MIRROR.json")).unwrap()).unwrap();
-        assert!(manifest["redacted"].as_array().unwrap().contains(&Value::String("output.log".into())));
+        let manifest: Value =
+            serde_json::from_str(&fs::read_to_string(copy.join("MIRROR.json")).unwrap()).unwrap();
+        assert!(manifest["redacted"]
+            .as_array()
+            .unwrap()
+            .contains(&Value::String("output.log".into())));
         assert!(!manifest["seal"].as_str().unwrap().is_empty());
         sandbox
-            .ok("evidence mirror", &["evidence", "mirror", "--verify", "--to", &target])
+            .ok(
+                "evidence mirror",
+                &["evidence", "mirror", "--verify", "--to", &target],
+            )
             .says("1 mirrored record(s) checked; 0 problem(s)");
         fs::write(copy.join("output.log"), "rewritten\n").unwrap();
         sandbox
-            .run("evidence mirror", &["evidence", "mirror", "--verify", "--to", &target], &[])
+            .run(
+                "evidence mirror",
+                &["evidence", "mirror", "--verify", "--to", &target],
+                &[],
+            )
             .ends_with("evidence mirror --verify", EXIT_NOT_DONE)
             .says("output.log was changed");
 
         // A failing target queues the record; the local one is untouched; flush sends it later.
-        let local = fs::read_to_string(evidence::locate(&sandbox.project(), &id).unwrap().join("output.log")).unwrap();
+        let local = fs::read_to_string(
+            evidence::locate(&sandbox.project(), &id)
+                .unwrap()
+                .join("output.log"),
+        )
+        .unwrap();
         sandbox
-            .run("evidence mirror", &["evidence", "mirror", &id, "--to", "false"], &[])
+            .run(
+                "evidence mirror",
+                &["evidence", "mirror", &id, "--to", "false"],
+                &[],
+            )
             .ends_with("evidence mirror", EXIT_NOT_DONE)
             .says("queued; the local record is untouched");
-        assert_eq!(fs::read_to_string(evidence::locate(&sandbox.project(), &id).unwrap().join("output.log")).unwrap(), local);
-        sandbox.ok("evidence show", &["evidence", "show", &id]).says("unchanged since it was recorded");
+        assert_eq!(
+            fs::read_to_string(
+                evidence::locate(&sandbox.project(), &id)
+                    .unwrap()
+                    .join("output.log")
+            )
+            .unwrap(),
+            local
+        );
+        sandbox
+            .ok("evidence show", &["evidence", "show", &id])
+            .says("unchanged since it was recorded");
         let later = TempDir::new("gates-mirror-later-").unwrap();
         let later_target = format!("dir:{}", later.path().display());
         sandbox
-            .ok("evidence mirror", &["evidence", "mirror", "--flush", "--to", &later_target])
+            .ok(
+                "evidence mirror",
+                &["evidence", "mirror", "--flush", "--to", &later_target],
+            )
             .says("mirrored 1 queued record(s); 0 still pending");
         sandbox
-            .ok("evidence mirror", &["evidence", "mirror", "--verify", "--to", &later_target])
+            .ok(
+                "evidence mirror",
+                &["evidence", "mirror", "--verify", "--to", &later_target],
+            )
             .says("1 mirrored record(s) checked; 0 problem(s)");
     }
 }

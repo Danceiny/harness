@@ -198,13 +198,23 @@ fn level_of(name: &str) -> Option<&'static str> {
     if lower.contains("end-to-end") || lower.contains("endtoend") {
         return Some("e2e");
     }
-    if has(&["e2e", "acceptance", "smoke", "ui", "browser", "playwright", "cypress"]) {
+    if has(&[
+        "e2e",
+        "acceptance",
+        "smoke",
+        "ui",
+        "browser",
+        "playwright",
+        "cypress",
+    ]) {
         return Some("e2e");
     }
     if has(&["api", "contract", "contracts", "http"]) {
         return Some("api");
     }
-    if has(&["integration", "integ", "int", "it", "db"]) && has(&["test", "tests", "integration", "integ"]) {
+    if has(&["integration", "integ", "int", "it", "db"])
+        && has(&["test", "tests", "integration", "integ"])
+    {
         return Some("integration");
     }
     if has(&["integration"]) {
@@ -238,7 +248,12 @@ fn package_scripts(root: &Path) -> (String, Vec<String>) {
     }
     let names = scripts
         .iter()
-        .filter(|(_, body)| !body.as_str().unwrap_or_default().contains("no test specified"))
+        .filter(|(_, body)| {
+            !body
+                .as_str()
+                .unwrap_or_default()
+                .contains("no test specified")
+        })
         .map(|(name, _)| name.clone())
         .collect();
     (runner.to_string(), names)
@@ -277,8 +292,23 @@ fn compose_services(text: &str) -> Vec<String> {
 
 /// Directories of fixtures, golden files or recorded contracts, up to three levels down.
 fn fixture_dirs(root: &Path) -> Vec<String> {
-    const NAMES: [&str; 6] = ["testdata", "fixtures", "__fixtures__", "golden", "pacts", "cassettes"];
-    const SKIP: [&str; 7] = [".git", "node_modules", "target", "vendor", "dist", "build", ".harness"];
+    const NAMES: [&str; 6] = [
+        "testdata",
+        "fixtures",
+        "__fixtures__",
+        "golden",
+        "pacts",
+        "cassettes",
+    ];
+    const SKIP: [&str; 7] = [
+        ".git",
+        "node_modules",
+        "target",
+        "vendor",
+        "dist",
+        "build",
+        ".harness",
+    ];
     fn walk(root: &Path, dir: &Path, depth: usize, found: &mut Vec<String>) {
         let Ok(entries) = fs::read_dir(dir) else {
             return;
@@ -313,7 +343,10 @@ pub fn find_environments(root: &Path) -> Vec<Found> {
         found.push(Found {
             kind: "gate",
             what: gate.clone(),
-            source: why.trim_start_matches("Detected: ").trim_end_matches('.').to_string(),
+            source: why
+                .trim_start_matches("Detected: ")
+                .trim_end_matches('.')
+                .to_string(),
         });
     }
     let mut seen = std::collections::HashSet::new();
@@ -352,7 +385,11 @@ pub fn find_environments(root: &Path) -> Vec<Found> {
         for extension in ["ts", "js", "mjs", "cjs"] {
             let name = format!("{}.{}", stem, extension);
             if root.join(&name).is_file() {
-                found.push(Found { kind: "e2e", what: name, source: what.to_string() });
+                found.push(Found {
+                    kind: "e2e",
+                    what: name,
+                    source: what.to_string(),
+                });
             }
         }
     }
@@ -380,7 +417,8 @@ pub fn find_environments(root: &Path) -> Vec<Found> {
             found.push(Found {
                 kind: "integration",
                 what: name.to_string(),
-                source: "depends on Testcontainers: tests start real dependencies in containers".to_string(),
+                source: "depends on Testcontainers: tests start real dependencies in containers"
+                    .to_string(),
             });
         }
     }
@@ -392,7 +430,11 @@ pub fn find_environments(root: &Path) -> Vec<Found> {
             .filter(|name| name.ends_with(".yml") || name.ends_with(".yaml"))
             .collect();
         names.sort();
-        pipelines.extend(names.into_iter().map(|name| format!(".github/workflows/{}", name)));
+        pipelines.extend(
+            names
+                .into_iter()
+                .map(|name| format!(".github/workflows/{}", name)),
+        );
     }
     for name in [
         ".gitlab-ci.yml",
@@ -408,12 +450,19 @@ pub fn find_environments(root: &Path) -> Vec<Found> {
     }
     for pipeline in pipelines {
         let text = fs::read_to_string(root.join(&pipeline)).unwrap_or_default();
-        let source = if text.lines().any(|line| line.trim_start().starts_with("services:")) {
+        let source = if text
+            .lines()
+            .any(|line| line.trim_start().starts_with("services:"))
+        {
             "a CI pipeline that starts service containers: the one environment that is run on every change"
         } else {
             "a CI pipeline: the one environment that is run on every change"
         };
-        found.push(Found { kind: "ci", what: pipeline, source: source.to_string() });
+        found.push(Found {
+            kind: "ci",
+            what: pipeline,
+            source: source.to_string(),
+        });
     }
     let mut composes: Vec<String> = Vec::new();
     if let Ok(entries) = fs::read_dir(root) {
@@ -429,13 +478,18 @@ pub fn find_environments(root: &Path) -> Vec<Found> {
         composes.extend(names);
     }
     for compose in composes {
-        let services = compose_services(&fs::read_to_string(root.join(&compose)).unwrap_or_default());
+        let services =
+            compose_services(&fs::read_to_string(root.join(&compose)).unwrap_or_default());
         let source = if services.is_empty() {
             "a compose file".to_string()
         } else {
             format!("a compose file that starts {}", services.join(", "))
         };
-        found.push(Found { kind: "services", what: compose, source });
+        found.push(Found {
+            kind: "services",
+            what: compose,
+            source,
+        });
     }
     for dir in fixture_dirs(root) {
         found.push(Found {
@@ -450,7 +504,9 @@ pub fn find_environments(root: &Path) -> Vec<Found> {
 /// The rungs nothing in the repository names. A gate that is itself a test command is the unit level.
 pub(crate) fn missing_levels(found: &[Found]) -> Vec<&'static str> {
     let named = |level: &str| {
-        found.iter().any(|entry| entry.kind == level || (entry.kind == "gate" && level_of(&entry.what) == Some(level)))
+        found.iter().any(|entry| {
+            entry.kind == level || (entry.kind == "gate" && level_of(&entry.what) == Some(level))
+        })
     };
     LEVELS.into_iter().filter(|level| !named(level)).collect()
 }
@@ -473,8 +529,15 @@ fn draft_checks(found: &[Found]) -> String {
     let mut out = Vec::new();
     for level in LEVELS {
         let mut entries: Vec<&Found> = found.iter().filter(|entry| entry.kind == level).collect();
-        entries.sort_by_key(|entry| (command_of(entry).is_empty(), entry.what != command_of(entry)));
-        let Some((first, others)) = entries.split_first() else { continue };
+        entries.sort_by_key(|entry| {
+            (
+                command_of(entry).is_empty(),
+                entry.what != command_of(entry),
+            )
+        });
+        let Some((first, others)) = entries.split_first() else {
+            continue;
+        };
         let command = command_of(first);
         out.push(format!("# Found: {} ({}).", first.what, first.source));
         for other in others {
@@ -484,16 +547,28 @@ fn draft_checks(found: &[Found]) -> String {
         out.push("# [[dod.item]]".to_string());
         out.push(format!("# id = \"{level}\""));
         out.push(format!("# level = \"{level}\""));
-        out.push(format!("# run = {}", text(if command.is_empty() { "<the command that runs them>" } else { &command })));
+        out.push(format!(
+            "# run = {}",
+            text(if command.is_empty() {
+                "<the command that runs them>"
+            } else {
+                &command
+            })
+        ));
         out.push("# when = [\"<the paths it protects>/**\"]".to_string());
         out.push(String::new());
     }
     if out.is_empty() {
         return String::new();
     }
-    out.insert(0, "# Drafts from the names of scripts: run one, then remove the # to require it.".to_string());
+    out.insert(
+        0,
+        "# Drafts from the names of scripts: run one, then remove the # to require it.".to_string(),
+    );
     out.push("# Where a mistake costs most, ask for a level: a change there is not done on unit tests alone.".to_string());
-    out.push("# [risk.high]\n# path = [\"<such paths>/**\"]\n# level = \"integration\"".to_string());
+    out.push(
+        "# [risk.high]\n# path = [\"<such paths>/**\"]\n# level = \"integration\"".to_string(),
+    );
     out.join("\n")
 }
 
@@ -501,8 +576,15 @@ fn draft_checks(found: &[Found]) -> String {
 pub(crate) fn initial_checks(found: &[Found], missing: &[&str]) -> String {
     let mut checks = draft_checks(found);
     if !missing.is_empty() {
-        let example = if checks.is_empty() { config::EXAMPLE_CHECK } else { "" };
-        checks = format!("{checks}{example}\n# No script or configuration names these test levels: {}.", missing.join(", "));
+        let example = if checks.is_empty() {
+            config::EXAMPLE_CHECK
+        } else {
+            ""
+        };
+        checks = format!(
+            "{checks}{example}\n# No script or configuration names these test levels: {}.",
+            missing.join(", ")
+        );
     }
     checks
 }
@@ -511,14 +593,26 @@ pub(crate) fn initial_checks(found: &[Found], missing: &[&str]) -> String {
 /// the method is.
 pub fn render_environments(found: &[Found]) -> String {
     let mut lines = vec![
-        "Where this repository says claims can be checked (read from its files; nothing was run):".to_string(),
+        "Where this repository says claims can be checked (read from its files; nothing was run):"
+            .to_string(),
     ];
     if found.is_empty() {
         lines.push("  nothing found".to_string());
     }
-    let width = found.iter().map(|entry| entry.what.chars().count()).max().unwrap_or(0).min(40);
+    let width = found
+        .iter()
+        .map(|entry| entry.what.chars().count())
+        .max()
+        .unwrap_or(0)
+        .min(40);
     for entry in found {
-        lines.push(format!("  {:<12} {:<width$}  {}", entry.kind, entry.what, entry.source, width = width));
+        lines.push(format!(
+            "  {:<12} {:<width$}  {}",
+            entry.kind,
+            entry.what,
+            entry.source,
+            width = width
+        ));
     }
     let missing = missing_levels(found);
     if !missing.is_empty() {
@@ -610,17 +704,32 @@ pub fn init(
         }
     ));
 
-    let drafted: Vec<&str> = LEVELS.into_iter().filter(|level| found.iter().any(|entry| entry.kind == *level)).collect();
+    let drafted: Vec<&str> = LEVELS
+        .into_iter()
+        .filter(|level| found.iter().any(|entry| entry.kind == *level))
+        .collect();
     if !drafted.is_empty() {
-        let unnamed = if missing.is_empty() { String::new() } else { format!("; nothing here names {}", missing.join(", ")) };
-        done.push(format!("test levels drafted as comments, for you to check: {}{unnamed}", drafted.join(", ")));
+        let unnamed = if missing.is_empty() {
+            String::new()
+        } else {
+            format!("; nothing here names {}", missing.join(", "))
+        };
+        done.push(format!(
+            "test levels drafted as comments, for you to check: {}{unnamed}",
+            drafted.join(", ")
+        ));
     }
 
     if let Some(file) = crate::boundaries::ownership_file(&project.root) {
-        done.push(format!("owners: {file} can be drafted into areas with `harness bootstrap --boundaries`"));
+        done.push(format!(
+            "owners: {file} can be drafted into areas with `harness bootstrap --boundaries`"
+        ));
     }
     for tool in crate::boundaries::tools(&project.root) {
-        done.push(format!("architecture: {} is configured; `harness bootstrap --boundaries` drafts its check", tool.name));
+        done.push(format!(
+            "architecture: {} is configured; `harness bootstrap --boundaries` drafts its check",
+            tool.name
+        ));
     }
 
     for linter in crate::linters::unused(&project.root, std::slice::from_ref(&command)) {
@@ -802,7 +911,10 @@ mod tests {
     // --- environments ---------------------------------------------------------------------------------------
 
     fn kinds(found: &[Found]) -> Vec<(&'static str, String)> {
-        found.iter().map(|entry| (entry.kind, entry.what.clone())).collect()
+        found
+            .iter()
+            .map(|entry| (entry.kind, entry.what.clone()))
+            .collect()
     }
 
     #[test]
@@ -869,7 +981,10 @@ mod tests {
                 std::fs::write(root.join(file), text).unwrap();
             }
             let said = init(&root, "", "", "", false, false).unwrap().join("\n");
-            (std::fs::read_to_string(root.join(".harness/project.toml")).unwrap(), said)
+            (
+                std::fs::read_to_string(root.join(".harness/project.toml")).unwrap(),
+                said,
+            )
         };
         let four = "{\"test\": \"jest\", \"test:integration\": \"a\", \"test:api\": \"b\", \"test:e2e\": \"c\"}";
         let (text, said) = written("four", four, &[("playwright.config.ts", "")]);
@@ -878,27 +993,75 @@ mod tests {
              # id = \"integration\"\n# level = \"integration\"\n# run = \"npm run test:integration\"\n# when = "
         ), "{text}");
         assert!(text.contains("# Also: playwright.config.ts (a Playwright configuration).\n# [[dod.item]]\n# id = \"e2e\""), "{text}");
-        assert!(!text.contains("names these test levels") && !text.contains("api-tests"), "{text}");
-        assert!(said.contains("test levels drafted as comments, for you to check: integration, api, e2e"), "{said}");
+        assert!(
+            !text.contains("names these test levels") && !text.contains("api-tests"),
+            "{text}"
+        );
+        assert!(
+            said.contains(
+                "test levels drafted as comments, for you to check: integration, api, e2e"
+            ),
+            "{said}"
+        );
         // Nothing is switched on, and each draft works once its # is gone.
         let config: config::ProjectConfig = toml::from_str(&text).unwrap();
         assert!(config.dod.item.is_empty() && !config.risk.high.declared());
-        let on: String = text.lines().filter_map(|line| line.strip_prefix("# ")).filter(|line| line.starts_with("[[dod") || line.contains(" = ")).take(15).map(|line| format!("{line}\n")).collect();
+        let on: String = text
+            .lines()
+            .filter_map(|line| line.strip_prefix("# "))
+            .filter(|line| line.starts_with("[[dod") || line.contains(" = "))
+            .take(15)
+            .map(|line| format!("{line}\n"))
+            .collect();
         let config: config::ProjectConfig = toml::from_str(&on).unwrap();
-        assert_eq!(config.dod.item.iter().map(|item| item.level.as_str()).collect::<Vec<_>>(), ["integration", "api", "e2e"]);
+        assert_eq!(
+            config
+                .dod
+                .item
+                .iter()
+                .map(|item| item.level.as_str())
+                .collect::<Vec<_>>(),
+            ["integration", "api", "e2e"]
+        );
 
         let (text, said) = written("one", "{\"verify\": \"jest\"}", &[]);
-        let before = config::project_toml(&crate::paths::derive_project_id(&home.dir.path().join("one")), "one", "npm run verify", &detect_gate(&home.dir.path().join("one")).1, "");
-        let missing = "# No script or configuration names these test levels: unit, integration, api, e2e.\n";
-        assert_eq!(text.replacen(missing, "", 1), before, "one command: the file it always was, and what is missing");
-        assert!(text.contains(missing) && !said.contains("test levels"), "{said}");
+        let before = config::project_toml(
+            &crate::paths::derive_project_id(&home.dir.path().join("one")),
+            "one",
+            "npm run verify",
+            &detect_gate(&home.dir.path().join("one")).1,
+            "",
+        );
+        let missing =
+            "# No script or configuration names these test levels: unit, integration, api, e2e.\n";
+        assert_eq!(
+            text.replacen(missing, "", 1),
+            before,
+            "one command: the file it always was, and what is missing"
+        );
+        assert!(
+            text.contains(missing) && !said.contains("test levels"),
+            "{said}"
+        );
         // A configuration without a script gets the command that usually runs it; one nobody can guess is left open.
         let found = [
-            Found { kind: "integration", what: "go.mod".into(), source: "depends on Testcontainers: x".into() },
-            Found { kind: "e2e", what: "cypress.config.ts".into(), source: "a Cypress configuration".into() },
+            Found {
+                kind: "integration",
+                what: "go.mod".into(),
+                source: "depends on Testcontainers: x".into(),
+            },
+            Found {
+                kind: "e2e",
+                what: "cypress.config.ts".into(),
+                source: "a Cypress configuration".into(),
+            },
         ];
         let text = draft_checks(&found);
-        assert!(text.contains("# run = \"<the command that runs them>\"") && text.contains("# run = \"npx cypress run\""), "{text}");
+        assert!(
+            text.contains("# run = \"<the command that runs them>\"")
+                && text.contains("# run = \"npx cypress run\""),
+            "{text}"
+        );
     }
 
     #[test]
@@ -932,7 +1095,11 @@ mod tests {
         );
         let text = render_environments(&found);
         assert!(text.contains("starts service containers"), "{}", text);
-        assert!(text.contains("a compose file that starts db, cache"), "{}", text);
+        assert!(
+            text.contains("a compose file that starts db, cache"),
+            "{}",
+            text
+        );
         assert!(text.contains("Nothing here names: api, e2e."), "{}", text);
     }
 
@@ -941,7 +1108,11 @@ mod tests {
         let dir = tree(&[("README.md", "hello\n")]);
         let text = render_environments(&find_environments(dir.path()));
         assert!(text.contains("  nothing found"), "{}", text);
-        assert!(text.contains("Nothing here names: unit, integration, api, e2e."), "{}", text);
+        assert!(
+            text.contains("Nothing here names: unit, integration, api, e2e."),
+            "{}",
+            text
+        );
     }
 
     // --- init -----------------------------------------------------------------------------------------------

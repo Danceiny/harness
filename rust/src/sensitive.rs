@@ -337,9 +337,14 @@ fn overlaps(one: &Range<usize>, other: &Range<usize>) -> bool {
 /// Where in `text` the listed kinds are, in order and apart from each other: for a caller that takes them out
 /// instead of refusing. Of a private key it is the first line; base64 is not looked into.
 pub fn spans(text: &str) -> Vec<Range<usize>> {
-    let mut found: Vec<Range<usize>> = shapes_in(text).into_iter().map(|(_, _, span)| span).collect();
+    let mut found: Vec<Range<usize>> = shapes_in(text)
+        .into_iter()
+        .map(|(_, _, span)| span)
+        .collect();
     let tokens = runs(text).filter(|run| high_entropy_token(&text[run.clone()]));
-    let apart: Vec<Range<usize>> = tokens.filter(|run| !found.iter().any(|span| overlaps(run, span))).collect();
+    let apart: Vec<Range<usize>> = tokens
+        .filter(|run| !found.iter().any(|span| overlaps(run, span)))
+        .collect();
     found.extend(apart);
     found.sort_by_key(|span| (span.start, std::cmp::Reverse(span.end)));
     found.dedup_by(|later, kept| {
@@ -445,24 +450,28 @@ mod tests {
             ("+8613800000000", "cn-phone", "13800000000"),
             ("id 11010519491231002X", "cn-id", "11010519491231002X"),
             ("-----BEGIN RSA PRIVATE KEY-----", "private-key", "BEGIN"),
-            ("key AKIAIOSFODNN7EXAMPLE here", "aws-access-key", "AKIAIOSFODNN7EXAMPLE"),
+            (
+                "key AKIAIOSFODNN7EXAMPLE here",
+                "aws-access-key",
+                "AKIAIOSFODNN7EXAMPLE",
+            ),
             (
                 "sk-ant-THIS-MUST-NEVER-BE-PRINTED-0123456789",
                 "api-key",
                 "sk-ant",
             ),
-            (
-                "sk_live_0123456789abcdefghij",
-                "stripe-key",
-                "sk_live",
-            ),
+            ("sk_live_0123456789abcdefghij", "stripe-key", "sk_live"),
             (
                 "ghp_0123456789abcdefghijklmnopqrstuvwx",
                 "github-token",
                 "ghp_",
             ),
             ("xoxb-1234567890-abcdef", "slack-token", "xoxb-"),
-            ("AIzaSyA1234567890abcdefghijklmnopqrstuv", "google-api-key", "AIza"),
+            (
+                "AIzaSyA1234567890abcdefghijklmnopqrstuv",
+                "google-api-key",
+                "AIza",
+            ),
             (
                 "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijklmnop",
                 "jwt",
@@ -487,7 +496,9 @@ mod tests {
                     "the finding must not carry the value: {shown}"
                 );
             }
-            assert!(findings.iter().all(|f| f.id.starts_with("S-") && f.id.len() == 14));
+            assert!(findings
+                .iter()
+                .all(|f| f.id.starts_with("S-") && f.id.len() == 14));
         }
     }
 
@@ -517,7 +528,11 @@ mod tests {
         // `13800000000` in base64.
         let findings = scan("echo MTM4MDAwMDAwMDA=");
         assert_eq!(patterns_of(&findings), ["cn-phone"], "{findings:?}");
-        assert!(findings[0].place.ends_with(" line 1 (base64)"), "{}", findings[0].place);
+        assert!(
+            findings[0].place.ends_with(" line 1 (base64)"),
+            "{}",
+            findings[0].place
+        );
 
         // The base64 of an ordinary sentence is read as that sentence, not as a random token.
         let sentence = crate::bundle::base64_encode(b"the quick brown fox jumps over the lazy dog");
@@ -526,7 +541,10 @@ mod tests {
         let key = crate::bundle::base64_encode(b"sk-ant-0123456789abcdefghijklmnop");
         let findings = scan(&key);
         assert!(patterns_of(&findings).contains(&"api-key"), "{findings:?}");
-        assert!(findings[0].place.ends_with(" line 1 (base64)"), "{findings:?}");
+        assert!(
+            findings[0].place.ends_with(" line 1 (base64)"),
+            "{findings:?}"
+        );
     }
 
     #[test]
@@ -538,7 +556,10 @@ mod tests {
         let mut findings = Vec::new();
         scan_value("task", &value, &mut findings);
         assert_eq!(
-            findings.iter().map(|f| f.place.as_str()).collect::<Vec<_>>(),
+            findings
+                .iter()
+                .map(|f| f.place.as_str())
+                .collect::<Vec<_>>(),
             ["task.title line 1", "task.dod[1].check line 1"],
             "{findings:?}"
         );

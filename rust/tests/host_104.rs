@@ -22,7 +22,8 @@ fn the_host104_tests_and_the_replay_hold() {
     let script = root.join("experiments/host-104/replay.sh");
     let mut cmd = Command::new("sh");
     cmd.arg(&script).current_dir(&root);
-    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null").env("GIT_CONFIG_NOSYSTEM", "1");
+    cmd.env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1");
     cmd.env("PATH", std::env::var("PATH").unwrap_or_default());
     cmd.env("HARNESS_BIN", env!("CARGO_BIN_EXE_harness"));
     let output = cmd.output().expect("sh runs");
@@ -56,9 +57,18 @@ fn the_host104_tests_and_the_replay_hold() {
         last.starts_with("host104-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=23/23"), "unexpected test count: {last}");
-    assert!(last.contains("unclaimed_listeners=0"), "unexpected listeners: {last}");
-    assert!(last.contains("idle_after=0"), "unexpected idle count: {last}");
+    assert!(
+        last.contains("tests=23/23"),
+        "unexpected test count: {last}"
+    );
+    assert!(
+        last.contains("unclaimed_listeners=0"),
+        "unexpected listeners: {last}"
+    );
+    assert!(
+        last.contains("idle_after=0"),
+        "unexpected idle count: {last}"
+    );
     assert!(stdout.contains("ok - measured build:"), "{stdout}");
     assert!(stdout.contains("unknown - real Vite"), "{stdout}");
 }

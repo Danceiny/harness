@@ -210,13 +210,18 @@ pub fn cmd_drive(args: &Args) -> Result<i32> {
 
 /// The tasks named on the command line; an error names the one that does not resolve.
 fn named_tasks(args: &Args) -> Result<Vec<tasks::Task>> {
-    args.list("tasks").iter().map(|name| tasks::resolve(name)).collect()
+    args.list("tasks")
+        .iter()
+        .map(|name| tasks::resolve(name))
+        .collect()
 }
 
 /// The lanes belong to the front session: a worker inside one does not start, end or count others.
 fn front_session() -> Result<Project> {
     if crate::commands::is_agent() {
-        return Err(HarnessError::refused("this session is a worker itself: only the front session starts lanes and manages them"));
+        return Err(HarnessError::refused(
+            "this session is a worker itself: only the front session starts lanes and manages them",
+        ));
     }
     contracted_project()
 }
@@ -238,12 +243,16 @@ fn each_task(tasks: &[tasks::Task], act: impl Fn(&tasks::Task) -> Result<String>
 
 fn cmd_lane_resume(args: &Args) -> Result<i32> {
     let project = front_session()?;
-    Ok(each_task(&named_tasks(args)?, |task| lanes::resume(&project, task)))
+    Ok(each_task(&named_tasks(args)?, |task| {
+        lanes::resume(&project, task)
+    }))
 }
 
 fn cmd_lane_drop(args: &Args) -> Result<i32> {
     front_session()?;
-    Ok(each_task(&named_tasks(args)?, |task| lanes::drop_lane(&task.id)))
+    Ok(each_task(&named_tasks(args)?, |task| {
+        lanes::drop_lane(&task.id)
+    }))
 }
 
 fn cmd_lane_limit(args: &Args) -> Result<i32> {
@@ -256,7 +265,9 @@ fn cmd_lane_limit(args: &Args) -> Result<i32> {
         })?),
     };
     lanes::set_limit(&project, most, &crate::commands::work::human_word(args)?)?;
-    say(&format!("Lanes at once: {wanted}. Lanes already at work go on."));
+    say(&format!(
+        "Lanes at once: {wanted}. Lanes already at work go on."
+    ));
     Ok(EXIT_OK)
 }
 
@@ -350,7 +361,8 @@ fn cmd_lane_list(args: &Args) -> Result<i32> {
                 })
             })
             .collect();
-        say(&serde_json::to_string_pretty(&rows).map_err(|error| HarnessError::new(error.to_string()))?);
+        say(&serde_json::to_string_pretty(&rows)
+            .map_err(|error| HarnessError::new(error.to_string()))?);
         return Ok(EXIT_OK);
     }
     if found.is_empty() {
@@ -367,7 +379,10 @@ fn cmd_lane_list(args: &Args) -> Result<i32> {
 
 fn cmd_lane_wait(args: &Args) -> Result<i32> {
     let project = crate::commands::adopted_project()?;
-    let limit = args.number("timeout").filter(|minutes| *minutes > 0.0).map(|minutes| Duration::from_secs_f64(minutes * 60.0));
+    let limit = args
+        .number("timeout")
+        .filter(|minutes| *minutes > 0.0)
+        .map(|minutes| Duration::from_secs_f64(minutes * 60.0));
     let news = lanes::wait(&project.root, limit)?;
     for line in &news {
         say(line);
@@ -386,7 +401,9 @@ fn cmd_lane_stop(args: &Args) -> Result<i32> {
     }
     for lane in lanes::all()? {
         let chosen = if args.flag("all") {
-            front_lanes(false)?.iter().any(|mine| mine.task == lane.task)
+            front_lanes(false)?
+                .iter()
+                .any(|mine| mine.task == lane.task)
         } else {
             named.iter().any(|task| task.id == lane.task)
         };
@@ -403,7 +420,11 @@ fn cmd_lane_run(args: &Args) -> Result<i32> {
         std::env::remove_var(name);
     }
     let at = lanes::run(args.opt("task"), &mut |line| say(line))?;
-    Ok(if at.word == "done" { EXIT_OK } else { EXIT_NOT_DONE })
+    Ok(if at.word == "done" {
+        EXIT_OK
+    } else {
+        EXIT_NOT_DONE
+    })
 }
 
 fn cmd_schedule(args: &Args) -> Result<i32> {
@@ -436,9 +457,9 @@ mod tests {
     use super::*;
     use crate::commands::{capture, Capture};
     use crate::paths::{self, Project};
-    use serde_json::Value;
     use crate::testutil::{self, Home};
     use crate::util::TempDir;
+    use serde_json::Value;
     use std::fs;
 
     /// A scratch machine and repository, adopted as `demo`, with the flash tier running a scripted
@@ -635,7 +656,8 @@ mod tests {
         let (result, cell) = run_in(&world, || cmd_route(&args("route", &[], &["reviewer"])));
         assert_eq!(result.unwrap(), 0);
         assert!(
-            out_of(&cell).starts_with("reviewer → flagship tier → claude / opus  (runner not on PATH)\n"),
+            out_of(&cell)
+                .starts_with("reviewer → flagship tier → claude / opus  (runner not on PATH)\n"),
             "{}",
             out_of(&cell)
         );
@@ -691,11 +713,7 @@ mod tests {
         });
         let error = result.unwrap_err();
         assert_eq!(error.exit_code, 1);
-        assert!(
-            error.message.contains("[runners.dsh]"),
-            "{}",
-            error.message
-        );
+        assert!(error.message.contains("[runners.dsh]"), "{}", error.message);
     }
 
     #[test]
@@ -736,12 +754,7 @@ mod tests {
     #[test]
     fn test_a_dry_run_shows_the_work_order_and_starts_nothing() {
         let world = World::new("cmd-route-dry-");
-        let task = world.new_task(
-            "Add retry",
-            "No double charges",
-            "3h",
-            &["Retries proven"],
-        );
+        let task = world.new_task("Add retry", "No double charges", "3h", &["Retries proven"]);
         let (result, cell) = run_in(&world, || {
             cmd_delegate(&args(
                 "delegate",
@@ -778,7 +791,10 @@ mod tests {
             assert!(out.contains(expected), "{expected} missing from\n{out}");
         }
         assert!(
-            !out.split_once("WORK ORDER").unwrap().1.contains(&world.agent.to_string_lossy().to_string()),
+            !out.split_once("WORK ORDER")
+                .unwrap()
+                .1
+                .contains(&world.agent.to_string_lossy().to_string()),
             "the order does not name the runner: {out}"
         );
     }
@@ -791,10 +807,7 @@ mod tests {
         let (result, cell) = run_in(&world, || {
             cmd_delegate(&args(
                 "delegate",
-                &[
-                    ("role", Value::from("coder")),
-                    ("quiet", Value::Bool(true)),
-                ],
+                &[("role", Value::from("coder")), ("quiet", Value::Bool(true))],
                 &["Write retry.py"],
             ))
         });
@@ -811,7 +824,11 @@ mod tests {
                 .unwrap_or(true),
             "the mark must not leak into the caller's session"
         );
-        assert_eq!(out.lines().next(), Some(""), "the receipt is set off by a blank line");
+        assert_eq!(
+            out.lines().next(),
+            Some(""),
+            "the receipt is set off by a blank line"
+        );
         assert!(out.contains("RESULT: done\nCHANGED: retry.py"), "{out}");
         assert!(
             out.ends_with(
@@ -842,7 +859,10 @@ mod tests {
         assert!(out.contains("a claim, not a proof"), "{out}");
         let entries = evidence::entries(&world.project(), 50, &task.id);
         assert_eq!(
-            entries.last().and_then(|entry| entry.get("label")).and_then(Value::as_str),
+            entries
+                .last()
+                .and_then(|entry| entry.get("label"))
+                .and_then(Value::as_str),
             Some("delegate-tester")
         );
     }
@@ -956,7 +976,13 @@ mod tests {
             .lines()
             .find(|line| line.starts_with("Transcripts: "))
             .unwrap_or_else(|| panic!("the passes are named by their evidence: {out}"));
-        assert_eq!(transcripts.trim_start_matches("Transcripts: ").split(", ").count(), 2);
+        assert_eq!(
+            transcripts
+                .trim_start_matches("Transcripts: ")
+                .split(", ")
+                .count(),
+            2
+        );
         assert_eq!(world.count(), 2);
         assert_eq!(tasks::load(&task.id).unwrap().state, "done");
     }

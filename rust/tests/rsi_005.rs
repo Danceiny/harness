@@ -74,7 +74,10 @@ fn the_rsi005_loop_state_machine_tests_hold() {
         "not every RSI-005 loop test passed: {summary}\n{stdout}"
     );
     let passed: usize = passed.parse().unwrap_or(0);
-    assert!(passed >= 12, "expected at least 12 loop tests, got {passed}:\n{stdout}");
+    assert!(
+        passed >= 12,
+        "expected at least 12 loop tests, got {passed}:\n{stdout}"
+    );
     for name in [
         "test_resume_after_interruption_no_double_charge_or_submission",
         "test_resume_after_reserve_crash_settles_once",
@@ -115,5 +118,8 @@ fn the_shipped_demonstration_artifacts_hold() {
         output.status.success(),
         "experiments/rsi-005/tests/check_results.py failed:\n{stdout}\n{stderr}"
     );
-    assert!(stdout.contains("results checks:"), "no summary in:\n{stdout}");
+    assert!(
+        stdout.contains("results checks:"),
+        "no summary in:\n{stdout}"
+    );
 }

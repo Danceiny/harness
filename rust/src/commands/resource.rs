@@ -70,7 +70,12 @@ fn cmd_costs(args: &Args) -> Result<i32> {
         return Ok(super::EXIT_OK);
     }
     for row in &rows {
-        let text = |key: &str| row.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+        let text = |key: &str| {
+            row.get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
         let number = |key: &str| row.get(key).and_then(Value::as_u64).unwrap_or(0);
         let name = if text("part").is_empty() {
             text("key")
@@ -82,12 +87,18 @@ fn cmd_costs(args: &Args) -> Result<i32> {
         let p95 = match row.get("p95_s").and_then(Value::as_f64) {
             Some(p95) => format!("p95 {p95:.1}s"),
             None => {
-                format!("p95 unknown (n={n}<{})", crate::verif_cache::COST_MIN_SAMPLES)
+                format!(
+                    "p95 unknown (n={n}<{})",
+                    crate::verif_cache::COST_MIN_SAMPLES
+                )
             }
         };
         let avoided = match row.get("avoided_s").and_then(Value::as_f64) {
             Some(total) => format!("avoided {} runs ≈ {:.1}s", number("avoided_runs"), total),
-            None => format!("avoided {} runs (saved seconds unknown: no p95 yet)", number("avoided_runs")),
+            None => format!(
+                "avoided {} runs (saved seconds unknown: no p95 yet)",
+                number("avoided_runs")
+            ),
         };
         let about = if command.is_empty() {
             String::new()
@@ -866,7 +877,10 @@ pub(crate) fn schedule_capacity(slots: usize, preview: bool) -> Result<(usize, S
             p["level"].as_str().unwrap_or("unknown").to_owned()
         }
     };
-    let ceiling = Plan { slots: slots.min(cfg.slots), jobs: 1 };
+    let ceiling = Plan {
+        slots: slots.min(cfg.slots),
+        jobs: 1,
+    };
     let cap = match level.as_str() {
         "ok" | "elevated" => heavy_limit(sample_plan(ceiling).slots, &level),
         _ => 0,
@@ -1026,7 +1040,9 @@ fn compare_waiters(a: &Value, b: &Value, now_ms: u64, aging_per_sec: f64) -> std
 /// that was killed, and one that looks alive for ever is ahead of every later job for ever.
 fn still_in_line(waiter: &Value) -> bool {
     let pid = waiter["pid"].as_u64().unwrap_or(0) as u32;
-    let since = waiter["since_ms"].as_i64().and_then(chrono::DateTime::from_timestamp_millis);
+    let since = waiter["since_ms"]
+        .as_i64()
+        .and_then(chrono::DateTime::from_timestamp_millis);
     lineage::is_still(pid, waiter["process_start"].as_str().unwrap_or(""), since)
 }
 
@@ -1685,11 +1701,8 @@ fn cmd_prune(args: &Args) -> Result<i32> {
 
 fn cmd_archive(args: &Args) -> Result<i32> {
     let project = super::project()?;
-    let rows = crate::transcript_archive::migrate(
-        &project,
-        args.flag("apply"),
-        args.flag("restore"),
-    )?;
+    let rows =
+        crate::transcript_archive::migrate(&project, args.flag("apply"), args.flag("restore"))?;
     say(&json!({"entries":rows}).to_string());
     Ok(0)
 }
@@ -1733,7 +1746,9 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
                 "refusing tracked outputs or unknown git state",
             ));
         }
-        let mut modes = ["cold-deps", "cold-tests", "cold-project"].into_iter().filter(|mode| args.flag(mode));
+        let mut modes = ["cold-deps", "cold-tests", "cold-project"]
+            .into_iter()
+            .filter(|mode| args.flag(mode));
         if let Some(mode) = modes.next() {
             if modes.next().is_some() {
                 return Err(HarnessError::new("select only one cold cleanup mode"));
@@ -2027,7 +2042,9 @@ mod queue_tests {
         let path = queue_path(line.dir.path());
         let ahead = |more: Value| {
             let mut job = json!({"pid": std::os::unix::process::parent_id(), "priority": "normal", "slots": 1});
-            job.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            job.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
             util::write_json(&path, &json!({"holders": {}, "waiters": [job]}), 0o600).unwrap();
         };
         // The second is a record of an older harness, from before the process that has the number now.
@@ -2036,16 +2053,25 @@ mod queue_tests {
             json!({"since_ms": 1}),
         ] {
             ahead(gone.clone());
-            assert_eq!(queue_snapshot(line.dir.path(), &line.cfg).unwrap().0, Vec::<Value>::new(), "{gone}");
+            assert_eq!(
+                queue_snapshot(line.dir.path(), &line.cfg).unwrap().0,
+                Vec::<Value>::new(),
+                "{gone}"
+            );
             ahead(gone.clone());
-            let (_, slot, _, _) = line.wait(&mut |_| panic!("it waits for a job that is gone: {gone}")).unwrap();
+            let (_, slot, _, _) = line
+                .wait(&mut |_| panic!("it waits for a job that is gone: {gone}"))
+                .unwrap();
             unlock(&slot);
             assert_eq!(line.queue()["waiters"], json!([]));
         }
         // One that is still there keeps its place.
         let start = lineage::start_of(std::os::unix::process::parent_id()).unwrap();
         ahead(json!({"since_ms": 1, "process_start": start}));
-        assert_eq!(queue_snapshot(line.dir.path(), &line.cfg).unwrap().0.len(), 1);
+        assert_eq!(
+            queue_snapshot(line.dir.path(), &line.cfg).unwrap().0.len(),
+            1
+        );
     }
 
     #[test]

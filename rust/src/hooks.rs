@@ -329,7 +329,11 @@ fn host_timeout(agent: &str, event: &str) -> Duration {
         .ok()
         .and_then(|seconds| Duration::try_from_secs_f64(seconds).ok())
         // Ignore a malformed override rather than panicking before the hook can answer.
-        .filter(|host| !host.is_zero() && host.checked_mul(4).is_some() && Instant::now().checked_add(*host).is_some())
+        .filter(|host| {
+            !host.is_zero()
+                && host.checked_mul(4).is_some()
+                && Instant::now().checked_add(*host).is_some()
+        })
     {
         return host;
     }
@@ -404,16 +408,19 @@ const OUT_OF_TIME: &str = "harness ran out of time before it could check this, a
                             shows it.";
 
 /// What an event that gates nothing says when it ran out of time.
-const OUT_OF_TIME_NOTE: &str = "This hook ran out of time: what it would have recorded or added here was \
+const OUT_OF_TIME_NOTE: &str =
+    "This hook ran out of time: what it would have recorded or added here was \
                                 not recorded. `harness doctor` shows it.";
 
 /// What is added to a refusal the hook made before it ran out of time: the refusal stands, and what was
 /// not read is said.
-const OUT_OF_TIME_TOO: &str = "harness ran out of time as well, before it had read everything: what it \
+const OUT_OF_TIME_TOO: &str =
+    "harness ran out of time as well, before it had read everything: what it \
                                did not read was not checked.";
 
 /// The error the stop gate is given when its own check ran out of time.
-const OUT_OF_TIME_ERROR: &str = "harness ran out of time before it could check whether you may stop";
+const OUT_OF_TIME_ERROR: &str =
+    "harness ran out of time before it could check whether you may stop";
 
 /// Whether a hook that ran out of time must refuse this event rather than pass.
 ///
@@ -480,7 +487,10 @@ fn out_of_time_spent(run: &mut Run, alone: bool, spent: Option<(Duration, Durati
 /// Say more about a refusal that stands, in the dialect it was said in.
 fn add_to_refusal(run: &mut Run, more: &str) {
     if let Some(told) = run.zc.as_mut() {
-        let at = if told.pointer("/hookSpecificOutput/permissionDecisionReason").is_some() {
+        let at = if told
+            .pointer("/hookSpecificOutput/permissionDecisionReason")
+            .is_some()
+        {
             "/hookSpecificOutput/permissionDecisionReason"
         } else {
             "/reason"
@@ -698,7 +708,10 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
     if matches!(run.event.as_str(), "stop" | "session-end") {
         meter(&mut run);
     }
-    if matches!(run.event.as_str(), "session-start" | "prompt" | "stop" | "session-end") {
+    if matches!(
+        run.event.as_str(),
+        "session-start" | "prompt" | "stop" | "session-end"
+    ) {
         let root = run.project.as_ref().map(|project| project.root.clone());
         quiet("reclaim", || crate::reclaim::kick(root.as_deref()));
     }
@@ -707,7 +720,8 @@ fn invoke(event_name: &str, agent_name: &str, raw: &str) -> Option<Outcome> {
             run.say(&format!("{MARK} {notice}"));
         }
     }
-    if matches!(run.event.as_str(), "session-start" | "prompt") && !run.delegated() && !run.driven() {
+    if matches!(run.event.as_str(), "session-start" | "prompt") && !run.delegated() && !run.driven()
+    {
         if let Some(project) = run.project.as_ref() {
             for line in quiet("lanes", || crate::lanes::news(&project.root)).unwrap_or_default() {
                 run.say(&format!("{MARK} Lane {line}. Tell the human."));
@@ -783,7 +797,9 @@ fn meter(run: &mut Run) {
         let Some(call) = meter::read_codex_post_model(&run.payload) else {
             return;
         };
-        let pass = quiet("economics.meter", || meter::settle_call(&binding, &call, None));
+        let pass = quiet("economics.meter", || {
+            meter::settle_call(&binding, &call, None)
+        });
         if let Some(pass) = pass {
             metered(run, &binding.round, &pass);
         }
@@ -954,7 +970,11 @@ pub fn normalize_borrowed_payload(payload: Value) -> Value {
     {
         out.insert("tool_name".to_string(), Value::from(tool));
     }
-    if let Some(input) = data.get("input").cloned().or_else(|| data.get("tool_input").cloned()) {
+    if let Some(input) = data
+        .get("input")
+        .cloned()
+        .or_else(|| data.get("tool_input").cloned())
+    {
         out.insert("tool_input".to_string(), input);
     }
     if let Some(response) = data
@@ -987,7 +1007,9 @@ fn map_adapter_agent(name: &str) -> String {
         "gemini-cli" | "gemini_cli" | "google-gemini" => "gemini".to_string(),
         "opencode" | "opencode-ai" => "opencode".to_string(),
         "copilot" | "github-copilot" | "github_copilot" | "copilot-cli" => "copilot".to_string(),
-        "antigravity" | "google-antigravity" | "antigravity-cli" | "agy" => "antigravity".to_string(),
+        "antigravity" | "google-antigravity" | "antigravity-cli" | "agy" => {
+            "antigravity".to_string()
+        }
         "claude-code" | "claude_code" => "claude".to_string(),
         "codex" | "openai-codex" | "codex-cli" => "codex".to_string(),
         other if !other.is_empty() => other.to_string(),
@@ -1049,8 +1071,16 @@ fn alias_camel_payload(payload: Value) -> Value {
             out.insert("tool_name".to_string(), Value::from(mapped));
         }
     }
-    if out.get("prompt").and_then(Value::as_str).unwrap_or("").is_empty() {
-        if let Some(prompt) = object.get("userPrompt").cloned().or_else(|| object.get("prompt").cloned())
+    if out
+        .get("prompt")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .is_empty()
+    {
+        if let Some(prompt) = object
+            .get("userPrompt")
+            .cloned()
+            .or_else(|| object.get("prompt").cloned())
         {
             out.insert("prompt".to_string(), prompt);
         }
@@ -1360,11 +1390,7 @@ fn write_session_state(project: &Project, session: &str, state: &mut SessionStat
     state.seen = util::iso(util::now());
     let value =
         serde_json::to_value(&*state).map_err(|error| HarnessError::new(error.to_string()))?;
-    util::write_json(
-        &session_file(project, session),
-        &value,
-        util::DEFAULT_MODE,
-    )
+    util::write_json(&session_file(project, session), &value, util::DEFAULT_MODE)
 }
 
 /// Mark `task_id` (or `"*"` for all tasks in this checkout) as detached for `session` only.
@@ -1434,7 +1460,9 @@ fn session_start(run: &mut Run) -> Result<()> {
     // (<https://code.claude.com/docs/en/claude-directory>). Anywhere else it is a script that the person exported
     // themself, and other tools hand that on as they find it.
     let env_file = std::env::var("CLAUDE_ENV_FILE").unwrap_or_default();
-    let of_the_session = Path::new(&env_file).iter().any(|part| part == "session-env");
+    let of_the_session = Path::new(&env_file)
+        .iter()
+        .any(|part| part == "session-env");
     if of_the_session && !run.session.is_empty() {
         let line = format!("export HARNESS_SESSION={}\n", session_name(&run.session));
         let _ = fs::OpenOptions::new()
@@ -1645,7 +1673,11 @@ fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String
         }
         // A copied Markdown example is still a quotation. Explain the syntax without
         // ever passing the unquoted content to the decision path.
-        if let Some(line) = raw.trim().strip_prefix('`').and_then(|s| s.strip_suffix('`')) {
+        if let Some(line) = raw
+            .trim()
+            .strip_prefix('`')
+            .and_then(|s| s.strip_suffix('`'))
+        {
             if !line.contains(['\n', '\r', '`']) && auth::chat_decisions(line).1 {
                 notes.push(chat_unavailable().unwrap_or_else(|| {
                     "No decision recorded. Tell the human to send the line alone as plain text without backticks if they intended to answer.".to_string()
@@ -1714,10 +1746,8 @@ fn apply_chat_decisions(run: &Run, raw: &str, text: &str, notes: &mut Vec<String
                                     auth::reach(&outcome.grant)
                                 );
                             }
-                            if let Some(emergency) = outcome
-                                .request
-                                .get("emergency")
-                                .and_then(Value::as_str)
+                            if let Some(emergency) =
+                                outcome.request.get("emergency").and_then(Value::as_str)
                             {
                                 note += &format!(
                                     " It is an emergency exception during a change freeze, \
@@ -1776,7 +1806,11 @@ fn prompt(run: &mut Run) -> Result<()> {
     let mut notes: Vec<String> = Vec::new();
     let mut record: Option<Message> = None;
     if !own && !text.is_empty() {
-        if let Some(project) = run.project.as_ref().filter(|_| !run.delegated() && !refused) {
+        if let Some(project) = run
+            .project
+            .as_ref()
+            .filter(|_| !run.delegated() && !refused)
+        {
             let prior = load_session(run);
             if prior.stop.prompted.is_empty() && !run.session.is_empty() {
                 if let Some(advice) = crate::distillation::advice(project) {
@@ -1784,9 +1818,17 @@ fn prompt(run: &mut Run) -> Result<()> {
                 }
             }
             crate::distillation::capture(
-                project, &run.agent, &run.session,
-                || session_task(run, &prior).ok().flatten().map_or_else(String::new, |t| t.id),
-                &run.payload, "prompt",
+                project,
+                &run.agent,
+                &run.session,
+                || {
+                    session_task(run, &prior)
+                        .ok()
+                        .flatten()
+                        .map_or_else(String::new, |t| t.id)
+                },
+                &run.payload,
+                "prompt",
             );
         }
         let applied = apply_chat_decisions(run, &raw_text, &text, &mut notes);
@@ -1801,7 +1843,10 @@ fn prompt(run: &mut Run) -> Result<()> {
         )?;
         if let Some(mut added) = added {
             if applied {
-                inbox::triage_answer(run.project.as_ref().expect("the project is found"), &added.id)?;
+                inbox::triage_answer(
+                    run.project.as_ref().expect("the project is found"),
+                    &added.id,
+                )?;
                 // What the client's context says is no rule to look for: this message is an answer, and it is filed.
                 added.rule_candidate = false;
             }
@@ -1837,7 +1882,9 @@ fn prompt(run: &mut Run) -> Result<()> {
             }
         }
     }
-    let ran_out = quiet("waits", || crate::waits::ran_out(run.project.as_ref().expect("the project is found")));
+    let ran_out = quiet("waits", || {
+        crate::waits::ran_out(run.project.as_ref().expect("the project is found"))
+    });
     notes.extend(ran_out.unwrap_or_default());
     notes.extend(quiet("checks", || too_long_to_check(run, task.as_ref())).flatten());
     if let Ok(moved) = crate::order::moved(task.as_ref().map_or("", |task| task.id.as_str())) {
@@ -1849,7 +1896,10 @@ fn prompt(run: &mut Run) -> Result<()> {
         state.turn_message = record.as_ref().map(|m| m.id.clone()).unwrap_or_default();
         state.turn_queue = requests_queue(&text);
         state.reply = None;
-        state.turn_task = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
+        state.turn_task = task
+            .as_ref()
+            .map(|task| task.id.clone())
+            .unwrap_or_default();
         state.stop = StopState {
             prompted: spoke,
             ..StopState::default()
@@ -2332,7 +2382,10 @@ fn refuse_until_answered(
             ),
             format!(
                 "Request {} (scenario {}, scope {}) {}",
-                ident, decision.scenario, decision.scope, plan_first(request)
+                ident,
+                decision.scenario,
+                decision.scope,
+                plan_first(request)
             ),
         ];
         lines.extend(decision.facts.iter().map(|fact| format!("  {}", fact)));
@@ -2545,15 +2598,18 @@ fn observe_edit(run: &Run, task: &Task, tool: &str, path: &str, before: bool) {
     if run.delegated() || !matches!(tool, "Write" | "Edit") {
         return;
     }
-    let _ = crate::task_writes::observe(crate::task_writes::Edit {
-        task,
-        session: &run.session,
-        cwd: Path::new(&run.cwd),
-        id: &run.text("tool_use_id"),
-        tool,
-        path,
-        input: &run.payload["tool_input"],
-    }, before);
+    let _ = crate::task_writes::observe(
+        crate::task_writes::Edit {
+            task,
+            session: &run.session,
+            cwd: Path::new(&run.cwd),
+            id: &run.text("tool_use_id"),
+            tool,
+            path,
+            input: &run.payload["tool_input"],
+        },
+        before,
+    );
 }
 
 fn post_tool(run: &mut Run) -> Result<()> {
@@ -2563,7 +2619,9 @@ fn post_tool(run: &mut Run) -> Result<()> {
     let tool_use_id = run.text("tool_use_id");
     // What the retried action did, recorded on the request whose approval it spent. The result
     // is separate from the approval and the use, and never read as a new approval.
-    quiet("housekeeping", || auth::note_action_result(&tool_use_id, true));
+    quiet("housekeeping", || {
+        auth::note_action_result(&tool_use_id, true)
+    });
     let outcome = quiet("housekeeping", || auth::confirm_native(&tool_use_id));
     let outcome = outcome.flatten();
     if let Some(outcome) = outcome {
@@ -2612,7 +2670,12 @@ fn post_tool(run: &mut Run) -> Result<()> {
                 return Ok(None);
             }
             let task = session_task(run, &state)?;
-            note_route_success(&mut state, &tool, run.payload.get("tool_input"), task.as_ref());
+            note_route_success(
+                &mut state,
+                &tool,
+                run.payload.get("tool_input"),
+                task.as_ref(),
+            );
             Ok(route_after_success(run, &cfg, &mut state, task.as_ref()))
         })
         .flatten()
@@ -2678,7 +2741,12 @@ fn post_tool(run: &mut Run) -> Result<()> {
     if !run.delegated() && matches!(tool.as_str(), "AskUserQuestion" | "AskQuestion") {
         if let Some(project) = &run.project {
             crate::distillation::capture(
-                project, &run.agent, &run.session, || state.turn_task.clone(), &run.payload, "structured",
+                project,
+                &run.agent,
+                &run.session,
+                || state.turn_task.clone(),
+                &run.payload,
+                "structured",
             );
         }
         if let Some(answer) = extract_ask_user_answers(&run.payload) {
@@ -2699,10 +2767,16 @@ fn post_tool(run: &mut Run) -> Result<()> {
 /// The least checks need more time than is left: the human hears it now, with what they can decide, once per
 /// deadline.
 fn too_long_to_check(run: &Run, task: Option<&Task>) -> Result<Option<String>> {
-    let (Some(project), Some(task)) = (run.project.as_ref(), task.filter(|task| task.state == "active")) else {
+    let (Some(project), Some(task)) = (
+        run.project.as_ref(),
+        task.filter(|task| task.state == "active"),
+    ) else {
         return Ok(None);
     };
-    let Some(left) = clock_status(Some(brief::times_of(task)))?.remaining.filter(|left| left.num_seconds() > 0) else {
+    let Some(left) = clock_status(Some(brief::times_of(task)))?
+        .remaining
+        .filter(|left| left.num_seconds() > 0)
+    else {
         return Ok(None);
     };
     let Some(takes) = tasks::least_over(&project.root, task, left.num_seconds() as f64)? else {
@@ -2786,7 +2860,8 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
             && !state.is_detached(&task.id)
     };
     let moved = || {
-        crate::moves::taken_from(&root, &tasks::normalize_session(&run.session)).filter(|task| !state.is_detached(&task.id))
+        crate::moves::taken_from(&root, &tasks::normalize_session(&run.session))
+            .filter(|task| !state.is_detached(&task.id))
     };
     let task = brief::task_in_hand_in(&root);
     if let Some(task) = task {
@@ -2929,8 +3004,7 @@ fn next_in_queue(
         .filter(|other| {
             tasks::in_checkout(other, root)
                 && !state.is_detached(&other.id)
-                && (other.state == "queued"
-                    || (other.state == "paused" && other.hold.is_none()))
+                && (other.state == "queued" || (other.state == "paused" && other.hold.is_none()))
                 && queue.eligible(other, &all)
         })
         .cloned()
@@ -3076,7 +3150,8 @@ fn stop(run: &mut Run) -> Result<()> {
     // human. Check before the active-task branch, including blocked and taskless turns.
     let project = run.project.as_ref().expect("adopted above");
     // A list of what is still to do is work to carry on with (#494, #41), with or without a task.
-    let exempt = (task.is_none() && !state.detached.is_empty()) || run.text("permission_mode") == "plan";
+    let exempt =
+        (task.is_none() && !state.detached.is_empty()) || run.text("permission_mode") == "plan";
     // A task paused with somebody's word is out of focus and off the session claim; this session's
     // own hold still answers the challenges below as a paused task, never as a task in hand (#494).
     let paused = if task.is_none() {
@@ -3114,7 +3189,10 @@ fn stop(run: &mut Run) -> Result<()> {
                 "claims.leftovers",
                 run.project.as_ref(),
                 vec![
-                    ("task", Value::String(task.as_ref().map(|t| t.id.clone()).unwrap_or_default())),
+                    (
+                        "task",
+                        Value::String(task.as_ref().map(|t| t.id.clone()).unwrap_or_default()),
+                    ),
                     ("count", Value::from(todo.open)),
                 ],
             );
@@ -3175,9 +3253,12 @@ fn stop(run: &mut Run) -> Result<()> {
         });
     // Defer the active-task reminder once for a host-confirmed planning question.
     // Delivery, ownership, triage and existing refusals remain in force.
-    let choice = asking && !state.stop.plan_question && run.text("permission_mode") == "plan"
+    let choice = asking
+        && !state.stop.plan_question
+        && run.text("permission_mode") == "plan"
         && task.as_ref().is_some_and(crate::plan::registered)
-        && crate::claims::claims(message).is_empty() && reasons.is_empty();
+        && crate::claims::claims(message).is_empty()
+        && reasons.is_empty();
 
     if task
         .as_ref()
@@ -3216,7 +3297,11 @@ fn stop(run: &mut Run) -> Result<()> {
                 crate::clock::line(Some(brief::times_of(task)), None)?
             )];
             // Work held to what others did in another checkout looks just like this.
-            lines.extend(run.project.as_ref().and_then(|project| crate::moves::hint(task, &project.root)));
+            lines.extend(
+                run.project
+                    .as_ref()
+                    .and_then(|project| crate::moves::hint(task, &project.root)),
+            );
             for item in open_items.iter().take(8) {
                 if item.id == core::ITEM {
                     lines.push(format!("- {} {} —", item.id, item.text));
@@ -3394,11 +3479,15 @@ fn stop(run: &mut Run) -> Result<()> {
                             );
                         } else {
                             state.stop.no_task_blocks = 1;
-                            let unsupported = crate::claims::project_claim_problems(&claimed, project);
+                            let unsupported =
+                                crate::claims::project_claim_problems(&claimed, project);
                             if !left_over {
                                 marks.push(format!("no-task:{}", util::digest(message, 8)));
                             }
-                            let mut text = if let Some(id) = state.stop.todos.as_ref()
+                            let mut text = if let Some(id) = state
+                                .stop
+                                .todos
+                                .as_ref()
                                 .map(|gap| &gap.linked)
                                 .filter(|id| !id.is_empty())
                             {
@@ -3498,7 +3587,10 @@ fn stop(run: &mut Run) -> Result<()> {
     if reasons.is_empty() {
         if let Some(review) = review_reply(run, &cfg, task.as_ref()) {
             if !state.turn.is_empty() {
-                state.reply.get_or_insert_with(ReplyCounts::default).observe(&review);
+                state
+                    .reply
+                    .get_or_insert_with(ReplyCounts::default)
+                    .observe(&review);
             }
             if !review.blocking.is_empty() {
                 state.stop.lint_blocks += 1;
@@ -3611,11 +3703,17 @@ fn refuse_stop(
     }
     save_session(run, state)?;
     if stalled {
-        let why = format!("stopped {} times against the same open items", stop_state.same);
+        let why = format!(
+            "stopped {} times against the same open items",
+            stop_state.same
+        );
         return stall(run, task, &sorted, &why);
     }
     if stop_state.refused > turn_limit {
-        let why = format!("stopped {} times in one turn; still open", stop_state.refused);
+        let why = format!(
+            "stopped {} times in one turn; still open",
+            stop_state.refused
+        );
         return stall(run, task, &sorted, &why);
     }
     let mut fields = vec![
@@ -3678,7 +3776,9 @@ fn keep_usage(run: &Run) -> Result<()> {
     let project = project_at(&run.cwd);
     settled(&run.cwd, &project)?;
     match crate::economics::meter::read_codex_post_model(&run.payload) {
-        Some(call) if project.initialized() && !run.session.is_empty() => crate::usage::keep_call(&project, &run.session, &call),
+        Some(call) if project.initialized() && !run.session.is_empty() => {
+            crate::usage::keep_call(&project, &run.session, &call)
+        }
         _ => Ok(()),
     }
 }
@@ -3699,27 +3799,44 @@ fn turn_over(run: &Run) -> Result<()> {
     }
     let reply = state.reply.take();
     save_session(run, &mut state)?;
-    let message = run.payload.get("last_assistant_message").and_then(Value::as_str);
+    let message = run
+        .payload
+        .get("last_assistant_message")
+        .and_then(Value::as_str);
     if let Some(project) = run.project.as_ref() {
         crate::distillation::capture(
-            project, &run.agent, &run.session, || task.clone(), &run.payload, "answer",
+            project,
+            &run.agent,
+            &run.session,
+            || task.clone(),
+            &run.payload,
+            "answer",
         );
         crate::followup::delivered(
-            project, &run.agent, &run.session, &task, message.unwrap_or_default(),
+            project,
+            &run.agent,
+            &run.session,
+            &task,
+            message.unwrap_or_default(),
         );
     }
-    let took = (util::now() - util::parse_iso(&prompted)?).num_seconds().max(0);
+    let took = (util::now() - util::parse_iso(&prompted)?)
+        .num_seconds()
+        .max(0);
     let mut fields = vec![
         ("duration_s", Value::from(took)),
         ("session", Value::from(session_name(&run.session))),
         ("task", Value::from(task)),
     ];
     if let Some(counts) = reply {
-        fields.push(("reply", json!({
-            "checks": counts.checks, "style_only": counts.style_only, "blocks": counts.blocks,
-            "final_width": message.map(report::width),
-            "repeated_width": message.and_then(report::repeated_width),
-        })));
+        fields.push((
+            "reply",
+            json!({
+                "checks": counts.checks, "style_only": counts.style_only, "blocks": counts.blocks,
+                "final_width": message.map(report::width),
+                "repeated_width": message.and_then(report::repeated_width),
+            }),
+        ));
     }
     journal::log("turn", run.project.as_ref(), fields);
     Ok(())
@@ -3731,7 +3848,11 @@ fn turn_over(run: &Run) -> Result<()> {
 /// it is harness running a check: any other may be a server that never ends, and waiting for one
 /// would be a way around the gate.
 fn background_waits(run: &Run) -> String {
-    let Some(work) = run.payload.get("background_tasks").and_then(Value::as_array) else {
+    let Some(work) = run
+        .payload
+        .get("background_tasks")
+        .and_then(Value::as_array)
+    else {
         return String::new();
     };
     let mut ids: Vec<&str> = Vec::new();
@@ -3823,17 +3944,34 @@ struct ReplyReview {
 
 impl ReplyReview {
     fn feedback(self) -> String {
-        let ids_only = self.blocking.iter().all(|f| matches!(f, report::Finding::Identifier(_)));
-        let messages = self.blocking.into_iter().map(report::Finding::message).collect::<Vec<_>>();
+        let ids_only = self
+            .blocking
+            .iter()
+            .all(|f| matches!(f, report::Finding::Identifier(_)));
+        let messages = self
+            .blocking
+            .into_iter()
+            .map(report::Finding::message)
+            .collect::<Vec<_>>();
         if ids_only {
             return messages.join("\n");
         }
-        let whose = self.reader.map(|(reader, from)| format!("\n{}", crate::readers::whose(reader, from))).unwrap_or_default();
-        format!("Revise the reply before stopping:\n- {}{whose}", messages.join("\n- "))
+        let whose = self
+            .reader
+            .map(|(reader, from)| format!("\n{}", crate::readers::whose(reader, from)))
+            .unwrap_or_default();
+        format!(
+            "Revise the reply before stopping:\n- {}{whose}",
+            messages.join("\n- ")
+        )
     }
 }
 
-fn review_reply(run: &Run, cfg: &config::EngineerConfig, task: Option<&Task>) -> Option<ReplyReview> {
+fn review_reply(
+    run: &Run,
+    cfg: &config::EngineerConfig,
+    task: Option<&Task>,
+) -> Option<ReplyReview> {
     let rules = &cfg.report;
     if !rules.enforce_on_stop {
         return None;
@@ -3847,25 +3985,34 @@ fn review_text(message: &str, rules: &config::ReportConfig, task: Option<&Task>)
     let named = addressed.map(|(reader, _)| (reader, "the message's first line"));
     let message = addressed.map_or(message, |(_, rest)| rest);
     let reader = named.or_else(|| crate::readers::of(task, rules));
-    let explicit = named.is_some() || task.is_some_and(|t| !t.reader.is_empty() && t.reader != crate::readers::ANY);
+    let explicit = named.is_some()
+        || task.is_some_and(|t| !t.reader.is_empty() && t.reader != crate::readers::ANY);
     let threshold = match reader {
         Some((name, _)) => crate::readers::judged_from(name, rules),
         None if rules.lint_over_chars != 0 => rules.lint_over_chars,
         None => 800,
     };
     let mut findings = if report::width(message) as i64 <= threshold {
-        report::identifier_problems(message).into_iter().map(report::Finding::Identifier).collect()
+        report::identifier_problems(message)
+            .into_iter()
+            .map(report::Finding::Identifier)
+            .collect()
     } else if let Some((name, _)) = reader {
         crate::readers::findings(message, rules, name)
     } else {
         report::findings(message, rules, None)
     };
     // Compute the counterfactual before filtering. Explicit reports always keep their contract.
-    let style_only = !explicit && !findings.is_empty() && findings.iter().all(report::Finding::presentation);
+    let style_only =
+        !explicit && !findings.is_empty() && findings.iter().all(report::Finding::presentation);
     if !explicit && rules.advisory_reply_style {
         findings.retain(|f| !f.presentation());
     }
-    ReplyReview { blocking: findings, style_only, reader }
+    ReplyReview {
+        blocking: findings,
+        style_only,
+        reader,
+    }
 }
 
 fn pre_compact(run: &mut Run) -> Result<()> {
@@ -3962,9 +4109,23 @@ fn session_end(run: &mut Run) -> Result<()> {
         }
         let mut subagents = Vec::new();
         for file in crate::usage::subagent_files(Path::new(&transcript)) {
-            let agent = file.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-            let name = format!("{}-{agent}", session_name(if run.session.is_empty() { "session" } else { &run.session }));
-            if let Ok(path) = evidence::keep_file(run.project.as_ref().expect("the project is found"), &file, &name)? {
+            let agent = file
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let name = format!(
+                "{}-{agent}",
+                session_name(if run.session.is_empty() {
+                    "session"
+                } else {
+                    &run.session
+                })
+            );
+            if let Ok(path) = evidence::keep_file(
+                run.project.as_ref().expect("the project is found"),
+                &file,
+                &name,
+            )? {
                 subagents.push(path);
             }
         }
@@ -3978,10 +4139,14 @@ fn session_end(run: &mut Run) -> Result<()> {
         state.kept = kept.clone();
     }
     save_session(run, &mut state)?;
-    if !run.delegated() { crate::governance::idle(); }
+    if !run.delegated() {
+        crate::governance::idle();
+    }
     if std::env::var("HARNESS_MIGRATE_TRANSCRIPTS").as_deref() == Ok("1") {
         if let Some(project) = run.project.as_ref() {
-            quiet("archive", || crate::transcript_archive::migrate_next(project));
+            quiet("archive", || {
+                crate::transcript_archive::migrate_next(project)
+            });
         }
     }
     let mut fields = vec![
@@ -4001,8 +4166,14 @@ fn session_end(run: &mut Run) -> Result<()> {
 fn call_note(run: &Run) -> PathBuf {
     let number = run.text("tool_use_id");
     // Of two calls alike that have no number, both began when the later one did.
-    let call = if number.is_empty() { run.payload["tool_input"].to_string() } else { number };
-    paths::home().join("calls").join(util::digest(&format!("{} {call}", run.session), 16))
+    let call = if number.is_empty() {
+        run.payload["tool_input"].to_string()
+    } else {
+        number
+    };
+    paths::home()
+        .join("calls")
+        .join(util::digest(&format!("{} {call}", run.session), 16))
 }
 
 /// Note that a command begins now, if it may make what [`crate::reclaim::note_command`] then has to know the age of.
@@ -4013,12 +4184,21 @@ fn note_call(run: &Run) -> Result<()> {
     if !may || !crate::reclaim::makes(&auth::read(&command, &run.cwd)) {
         return Ok(());
     }
-    util::atomic_write(&call_note(run), &session_name(&run.session), util::PRIVATE_MODE)?;
+    util::atomic_write(
+        &call_note(run),
+        &session_name(&run.session),
+        util::PRIVATE_MODE,
+    )?;
     let outlived = |entry: &fs::DirEntry| {
         let written = entry.metadata().and_then(|meta| meta.modified()).ok();
-        written.and_then(|at| at.elapsed().ok()).is_some_and(|age| age > CALL_NOTE_KEPT)
+        written
+            .and_then(|at| at.elapsed().ok())
+            .is_some_and(|age| age > CALL_NOTE_KEPT)
     };
-    for entry in fs::read_dir(paths::home().join("calls"))?.flatten().filter(outlived) {
+    for entry in fs::read_dir(paths::home().join("calls"))?
+        .flatten()
+        .filter(outlived)
+    {
         let _ = fs::remove_file(entry.path());
     }
     Ok(())
@@ -4027,11 +4207,15 @@ fn note_call(run: &Run) -> Result<()> {
 /// When the command that just returned began: what was there by then, somebody else made. None when no hook saw it
 /// begin.
 fn call_began(run: &Run) -> Option<util::Moment> {
-    let noted = fs::metadata(call_note(run)).and_then(|note| note.modified()).ok()?;
+    let noted = fs::metadata(call_note(run))
+        .and_then(|note| note.modified())
+        .ok()?;
     let _ = fs::remove_file(call_note(run));
     // After the note the tool may have waited for the human to allow the call, and they may have been at work
     // meanwhile. Claude Code says how long the command took without that.
-    let took = run.payload["duration_ms"].as_u64().map(Duration::from_millis);
+    let took = run.payload["duration_ms"]
+        .as_u64()
+        .map(Duration::from_millis);
     let allowed = took.and_then(|took| SystemTime::now().checked_sub(took + POST_TOOL_LATE));
     allowed.max(Some(noted)).map(util::Moment::from)
 }
@@ -4040,7 +4224,10 @@ fn call_began(run: &Run) -> Option<util::Moment> {
 fn note_started(run: &Run, state: &SessionState, tool: &str) -> Result<Option<String>> {
     let input = run.payload.get("tool_input").cloned();
     let (command, _) = auth::tool_fields(input.as_ref());
-    if command.is_empty() || run.session.is_empty() || matches!(tool, "Write" | "Edit" | "write_file") {
+    if command.is_empty()
+        || run.session.is_empty()
+        || matches!(tool, "Write" | "Edit" | "write_file")
+    {
         return Ok(None);
     }
     let background = run.payload["tool_input"]["run_in_background"] == Value::Bool(true);
@@ -4053,13 +4240,20 @@ fn note_started(run: &Run, state: &SessionState, tool: &str) -> Result<Option<St
     };
     let response = &run.payload["tool_response"];
     // Claude Code hands over all that was printed in `stdout`; another tool may keep the errors apart.
-    let output = [response["stdout"].as_str().or(response.as_str()), response["stderr"].as_str()];
+    let output = [
+        response["stdout"].as_str().or(response.as_str()),
+        response["stderr"].as_str(),
+    ];
     let output = output.map(Option::unwrap_or_default).join("\n");
     let segments = auth::read(&command, &run.cwd);
     // Where the process table takes a program to read, only a command that can leave something is worth it;
     // the end of the turn finds the rest.
     let look = !cfg!(target_os = "macos") || background || command.contains('&');
-    let made = if look { crate::reclaim::note_processes(&owner, background) } else { Ok(Vec::new()) };
+    let made = if look {
+        crate::reclaim::note_processes(&owner, background)
+    } else {
+        Ok(Vec::new())
+    };
     let (more, unknown) = crate::reclaim::note_command(&owner, &segments, &output, run.began)?;
     let mut made = made?; // only now: what the command names is known without a look at the processes
     made.extend(more);
@@ -4221,7 +4415,10 @@ fn command_digest(normalized: &str) -> String {
 /// The first words of a command for a note, from the already-redacted normalized command. If any
 /// sensitive shape is still found by the scanner, the label is withheld altogether.
 fn command_label(normalized: &str) -> String {
-    let command = normalized.split_once('\0').map(|(_, rest)| rest).unwrap_or(normalized);
+    let command = normalized
+        .split_once('\0')
+        .map(|(_, rest)| rest)
+        .unwrap_or(normalized);
     let mut findings = Vec::new();
     crate::sensitive::scan_text("command", command, &mut findings);
     if !findings.is_empty() {
@@ -4235,7 +4432,13 @@ fn command_label(normalized: &str) -> String {
 fn is_edit_tool(tool: &str) -> bool {
     matches!(
         tool,
-        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" | "write_file" | "edit_file" | "apply_patch"
+        "Write"
+            | "Edit"
+            | "MultiEdit"
+            | "NotebookEdit"
+            | "write_file"
+            | "edit_file"
+            | "apply_patch"
     )
 }
 
@@ -4244,9 +4447,15 @@ fn is_edit_tool(tool: &str) -> bool {
 fn last_checkpoint_of(task: &Task) -> Option<(util::Moment, String)> {
     let text = fs::read_to_string(crate::handoff::path_for(task)).ok()?;
     for line in crate::handoff::log_entries(&text).iter().rev() {
-        let Some(rest) = line.strip_prefix("- ") else { continue };
-        let Some((at, note)) = rest.split_once(' ') else { continue };
-        let Ok(moment) = util::parse_iso(at) else { continue };
+        let Some(rest) = line.strip_prefix("- ") else {
+            continue;
+        };
+        let Some((at, note)) = rest.split_once(' ') else {
+            continue;
+        };
+        let Ok(moment) = util::parse_iso(at) else {
+            continue;
+        };
         if note.trim().is_empty() || note.trim() == "created" {
             continue;
         }
@@ -4269,7 +4478,10 @@ fn checkpoint_interval(cfg: &config::RouteConfig, left_seconds: i64) -> i64 {
 /// when it never started) when no checkpoint was written yet. `None` without a deadline, or when
 /// neither time parses.
 fn time_baseline(task: &Task) -> Option<(util::Moment, i64, String)> {
-    let deadline_text = task.deadline.as_deref().filter(|text| !text.trim().is_empty())?;
+    let deadline_text = task
+        .deadline
+        .as_deref()
+        .filter(|text| !text.trim().is_empty())?;
     let deadline = util::parse_iso(deadline_text).ok()?;
     let (at, _) = match last_checkpoint_of(task) {
         Some(found) => found,
@@ -4291,13 +4503,21 @@ fn time_baseline(task: &Task) -> Option<(util::Moment, i64, String)> {
 
 /// The route checkpoint note for a stretch of work with no checkpoint, if one is due. One note
 /// per checkpoint (or task start when no checkpoint exists yet); a checkpoint resets it.
-fn time_hint(cfg: &config::RouteConfig, state: &mut SessionState, task: &Task, now: util::Moment) -> Option<String> {
+fn time_hint(
+    cfg: &config::RouteConfig,
+    state: &mut SessionState,
+    task: &Task,
+    now: util::Moment,
+) -> Option<String> {
     if !cfg.enabled {
         return None;
     }
     let (at, left, deadline) = time_baseline(task)?;
     let since_text = util::iso(at);
-    if state.route.since != since_text || state.route.left != left || state.route.deadline != deadline {
+    if state.route.since != since_text
+        || state.route.left != left
+        || state.route.deadline != deadline
+    {
         state.route.since = since_text;
         state.route.left = left;
         state.route.deadline = deadline;
@@ -4340,7 +4560,11 @@ fn failure_hint(cfg: &config::RouteConfig, route: &RouteState, label: &str) -> O
     if route.count < limit || route.noted {
         return None;
     }
-    let named = if label.is_empty() { "a command".to_string() } else { format!("`{}`", label) };
+    let named = if label.is_empty() {
+        "a command".to_string()
+    } else {
+        format!("`{}`", label)
+    };
     Some(format!(
         "{named} failed {} times in a row with no file edit in between. Before trying it again, \
          write one line: `harness checkpoint -m \"continue|park <branch>: <goal> · <where this \
@@ -4359,14 +4583,22 @@ fn checkpoint_text(task: Option<&Task>) -> String {
 /// Record a successful tool call: a checkpoint written since the last failure clears the failure
 /// run; an edit marks the tree changed; a pass of the same command clears its run. Leaves the
 /// state untouched when there is no run to track.
-fn note_route_success(state: &mut SessionState, tool: &str, tool_input: Option<&Value>, task: Option<&Task>) {
+fn note_route_success(
+    state: &mut SessionState,
+    tool: &str,
+    tool_input: Option<&Value>,
+    task: Option<&Task>,
+) {
     let task_id = task.map(|task| task.id.as_str()).unwrap_or("");
     let has_run = !state.route.command.is_empty() || state.route.dirty || state.route.count > 0;
     if !has_run {
         return;
     }
     if state.route.task != task_id {
-        state.route = RouteState { task: task_id.to_string(), ..RouteState::default() };
+        state.route = RouteState {
+            task: task_id.to_string(),
+            ..RouteState::default()
+        };
         return;
     }
     let cp = checkpoint_text(task);
@@ -4401,7 +4633,10 @@ fn note_route_failure(
     label: &str,
 ) -> RouteState {
     if state.route.task != task_id {
-        state.route = RouteState { task: task_id.to_string(), ..RouteState::default() };
+        state.route = RouteState {
+            task: task_id.to_string(),
+            ..RouteState::default()
+        };
     }
     let route = &mut state.route;
     if normalized.is_empty() {
@@ -4438,11 +4673,17 @@ fn route_after_failure(
         return None;
     }
     let now = util::now();
-    let task_id = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
+    let task_id = task
+        .as_ref()
+        .map(|task| task.id.clone())
+        .unwrap_or_default();
     // A checkpoint written since the last failure resets the failure run as well as the time trigger.
     let cp = checkpoint_text(task);
     if state.route.task != task_id {
-        state.route = RouteState { task: task_id.clone(), ..RouteState::default() };
+        state.route = RouteState {
+            task: task_id.clone(),
+            ..RouteState::default()
+        };
     }
     if !cp.is_empty() && state.route.checkpoint != cp {
         state.route.command.clear();
@@ -4485,7 +4726,12 @@ fn route_after_failure(
 }
 
 /// The time note a successful post-tool call may produce. One per checkpoint.
-fn route_after_success(run: &Run, cfg: &config::RouteConfig, state: &mut SessionState, task: Option<&Task>) -> Option<String> {
+fn route_after_success(
+    run: &Run,
+    cfg: &config::RouteConfig,
+    state: &mut SessionState,
+    task: Option<&Task>,
+) -> Option<String> {
     if !cfg.enabled {
         return None;
     }
@@ -4509,7 +4755,9 @@ fn post_tool_failure(run: &mut Run) -> Result<()> {
     let project = adopted(run);
     run.project = Some(project);
     let tool_use_id = run.text("tool_use_id");
-    quiet("housekeeping", || auth::note_action_result(&tool_use_id, false));
+    quiet("housekeeping", || {
+        auth::note_action_result(&tool_use_id, false)
+    });
     let tool = run.text("tool_name");
     let error_text = run
         .payload
@@ -4572,7 +4820,11 @@ fn ran_far(run: &Run) -> Result<Option<String>> {
 fn how_it_ended(payload: &Value) -> (i32, bool, String) {
     static EXIT: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
     let mut said = String::new();
-    for from in [&payload["error"], &payload["message"], &payload["tool_response"]] {
+    for from in [
+        &payload["error"],
+        &payload["message"],
+        &payload["tool_response"],
+    ] {
         match from {
             Value::String(text) => said.push_str(text),
             Value::Object(_) => {
@@ -4587,15 +4839,24 @@ fn how_it_ended(payload: &Value) -> (i32, bool, String) {
         }
     }
     let response = &payload["tool_response"];
-    let given = ["exit_code", "exitCode"].iter().find_map(|key| response[*key].as_i64().or(response["metadata"][*key].as_i64()));
+    let given = ["exit_code", "exitCode"].iter().find_map(|key| {
+        response[*key]
+            .as_i64()
+            .or(response["metadata"][*key].as_i64())
+    });
     let read = || {
-        EXIT.get_or_init(|| regex::Regex::new(r"(?mi)^(?:.*\b)?exit(?:ed with)? code:? (\d+)").expect("an exit code in words"))
-            .captures(&said)
-            .and_then(|found| found[1].parse().ok())
+        EXIT.get_or_init(|| {
+            regex::Regex::new(r"(?mi)^(?:.*\b)?exit(?:ed with)? code:? (\d+)")
+                .expect("an exit code in words")
+        })
+        .captures(&said)
+        .and_then(|found| found[1].parse().ok())
     };
     let cut = truthy(response.get("interrupted"))
         || truthy(payload.get("is_interrupt"))
-        || said.lines().any(|line| line.starts_with("Command timed out"));
+        || said
+            .lines()
+            .any(|line| line.starts_with("Command timed out"));
     (given.or_else(read).unwrap_or(0) as i32, cut, said)
 }
 
@@ -4668,7 +4929,10 @@ mod tests {
         let mut home = crate::testutil::Home::new("hooks-layerfs-");
         let computer = crate::layerfs::fake::Computer::new();
         home.set_more("PATH", &computer.path());
-        let (mounted, repo) = (computer.dir.path().join("m"), computer.dir.path().join("m/repo"));
+        let (mounted, repo) = (
+            computer.dir.path().join("m"),
+            computer.dir.path().join("m/repo"),
+        );
         crate::testutil::repository(&repo);
         computer.mount(&[(&mounted, "shop/api", "a")]);
         let mut task = super::Task {
@@ -4676,9 +4940,15 @@ mod tests {
             workspace: crate::tasks::workspace_of(&mounted),
             ..super::Task::default()
         };
-        assert!(super::task_in_scope(&task, &repo, &repo), "a repository under the task's root");
+        assert!(
+            super::task_in_scope(&task, &repo, &repo),
+            "a repository under the task's root"
+        );
         task.workspace = "another".into();
-        assert!(!super::task_in_scope(&task, &repo, &repo), "another Branch was mounted there");
+        assert!(
+            !super::task_in_scope(&task, &repo, &repo),
+            "another Branch was mounted there"
+        );
     }
 
     use std::fs;
@@ -4769,7 +5039,15 @@ mod tests {
             if !wt.exists() {
                 testutil::git(
                     &self.repo(),
-                    &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", "sibling"],
+                    &[
+                        "git",
+                        "worktree",
+                        "add",
+                        "-q",
+                        wt.to_str().unwrap(),
+                        "-b",
+                        "sibling",
+                    ],
                 );
             }
             wt
@@ -5009,8 +5287,17 @@ mod tests {
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(&file, "export MINE=1\n").unwrap();
             let path = file.to_string_lossy().into_owned();
-            world.hook_as("session-start", json!({"source": "startup"}), agent, &[("CLAUDE_ENV_FILE", &path)]);
-            assert_eq!(fs::read_to_string(&file).unwrap(), format!("export MINE=1\n{written}"), "{agent}: {path}");
+            world.hook_as(
+                "session-start",
+                json!({"source": "startup"}),
+                agent,
+                &[("CLAUDE_ENV_FILE", &path)],
+            );
+            assert_eq!(
+                fs::read_to_string(&file).unwrap(),
+                format!("export MINE=1\n{written}"),
+                "{agent}: {path}"
+            );
         }
     }
 
@@ -5360,13 +5647,19 @@ mod tests {
         };
         let bash = |command: &str| json!({"tool_name": "Bash", "tool_input": {"command": command}, "tool_use_id": "t1"});
 
-        for command in [exact.to_string(), format!("{exact} --force"), format!("sudo bash -c '{exact}'")] {
+        for command in [
+            exact.to_string(),
+            format!("{exact} --force"),
+            format!("sudo bash -c '{exact}'"),
+        ] {
             let said = run(bash(&command));
             assert!(said.contains("cannot be published"), "{command}: {said}");
             assert!(said.contains("did not pass, or there is none"), "{said}");
         }
-        let said = run(json!({"tool_name": "mcp__layerfs__branch_publish", "tool_use_id": "t1",
-            "tool_input": {"project": "shop/api", "branch": "b", "at": "c1", "expected": "m1"}}));
+        let said = run(
+            json!({"tool_name": "mcp__layerfs__branch_publish", "tool_use_id": "t1",
+            "tool_input": {"project": "shop/api", "branch": "b", "at": "c1", "expected": "m1"}}),
+        );
         assert!(said.contains("cannot be published"), "{said}");
         let said = run(bash(&format!("LAYERFS_ROOT=/elsewhere {exact}")));
         assert!(said.contains("another LAYERFS_ROOT"), "{said}");
@@ -5376,7 +5669,13 @@ mod tests {
         assert_eq!(run(bash("layerfs workspace exec box:b 'make test'")), "");
 
         std::fs::write(computer.dir.path().join("there/dep"), "").unwrap();
-        assert_eq!(crate::tasks::verify_workspace("box:b", None, false).unwrap().0.status, "pass");
+        assert_eq!(
+            crate::tasks::verify_workspace("box:b", None, false)
+                .unwrap()
+                .0
+                .status,
+            "pass"
+        );
         // Verified: what is left is the human's yes, for the Commit that was verified and nothing looser.
         let said = run(bash("layerfs branch publish shop/api b"));
         assert!(said.contains(exact), "{said}");
@@ -5385,13 +5684,25 @@ mod tests {
         assert!(said.contains("R-"), "it is asked about: {said}");
         let said = run(bash("layerfs store remove shop"));
         assert!(said.contains("whole history"), "{said}");
-        let said = run(json!({"tool_name": "mcp__layerfs__workspace_exec", "tool_use_id": "t1",
-            "tool_input": {"workspace": "box:b", "command": "git push --force", "cwd": "web"}}));
-        assert!(said.contains("R-"), "its branch cannot be seen from here: {said}");
-        assert_eq!(run(json!({"tool_name": "mcp__layerfs__workspace_exec", "tool_use_id": "t1",
-            "tool_input": {"workspace": "box:b", "command": "make test"}})), "");
-        let said = run(json!({"tool_name": "mcp__layerfs__project_delete", "tool_use_id": "t1",
-            "tool_input": {"project": "shop/api"}}));
+        let said = run(
+            json!({"tool_name": "mcp__layerfs__workspace_exec", "tool_use_id": "t1",
+            "tool_input": {"workspace": "box:b", "command": "git push --force", "cwd": "web"}}),
+        );
+        assert!(
+            said.contains("R-"),
+            "its branch cannot be seen from here: {said}"
+        );
+        assert_eq!(
+            run(
+                json!({"tool_name": "mcp__layerfs__workspace_exec", "tool_use_id": "t1",
+            "tool_input": {"workspace": "box:b", "command": "make test"}})
+            ),
+            ""
+        );
+        let said = run(
+            json!({"tool_name": "mcp__layerfs__project_delete", "tool_use_id": "t1",
+            "tool_input": {"project": "shop/api"}}),
+        );
         assert!(said.contains("whole history"), "{said}");
     }
 
@@ -5400,14 +5711,27 @@ mod tests {
         let mut world = world();
         let repo = world.repo();
         let git = |dir: &Path, args: &[&str]| {
-            let who = ["git", "-c", "user.name=test", "-c", "user.email=test@example.invalid"];
+            let who = [
+                "git",
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.invalid",
+            ];
             testutil::git(dir, &[&who[..], args].concat());
         };
         let origin = world.dir.path().join("origin.git");
-        git(world.dir.path(), &["init", "-q", "--bare", "-b", "main", "origin.git"]);
-        git(&repo, &["remote", "add", "origin", &origin.to_string_lossy()]);
+        git(
+            world.dir.path(),
+            &["init", "-q", "--bare", "-b", "main", "origin.git"],
+        );
+        git(
+            &repo,
+            &["remote", "add", "origin", &origin.to_string_lossy()],
+        );
         let contract = repo.join(".harness/project.toml");
-        let stated = |verify: &str| format!("[project]\nid = \"repo\"\n\n[gates]\nverify = \"{verify}\"\n");
+        let stated =
+            |verify: &str| format!("[project]\nid = \"repo\"\n\n[gates]\nverify = \"{verify}\"\n");
         let commit = |message: &str| {
             git(&repo, &["add", "-A"]);
             git(&repo, &["commit", "-qm", message]);
@@ -5424,18 +5748,31 @@ mod tests {
 
         fs::write(&contract, "[project]\nid = \"repo\"\n").unwrap();
         commit("no gate");
-        assert_eq!(run("git push origin main"), "", "nothing says how to verify it");
+        assert_eq!(
+            run("git push origin main"),
+            "",
+            "nothing says how to verify it"
+        );
 
         fs::write(&contract, stated("test -f good")).unwrap();
         fs::write(repo.join("good"), "").unwrap();
         let first = commit("a gate");
-        for command in ["git push origin main", "git push", "git push origin HEAD:main", "git push --all origin",
-                        &format!("bash -c '{}'", exact(&first))] {
+        for command in [
+            "git push origin main",
+            "git push",
+            "git push origin HEAD:main",
+            "git push --all origin",
+            &format!("bash -c '{}'", exact(&first)),
+        ] {
             let said = run(command);
             assert!(said.contains("cannot be pushed to"), "{command}: {said}");
         }
         assert!(run(&exact(&first)).contains("run `harness verify` there"));
-        assert_eq!(run("git push origin HEAD:topic"), "", "a branch nobody protects");
+        assert_eq!(
+            run("git push origin HEAD:topic"),
+            "",
+            "a branch nobody protects"
+        );
         assert_eq!(run("git push --dry-run origin main"), "");
 
         // A pass is about the files as they were; what is not in the commit is not published by it.
@@ -5444,7 +5781,10 @@ mod tests {
         assert_eq!(run(&exact(&first)), "");
         assert_eq!(run(&exact(&first[..12])), "");
         let said = run("git commit --allow-empty -qm more && git push origin main");
-        assert!(said.contains(&exact(&first)), "the commit to push is named: {said}");
+        assert!(
+            said.contains(&exact(&first)),
+            "the commit to push is named: {said}"
+        );
         fs::write(repo.join("left-out"), "").unwrap();
         assert_eq!(verify(), "pass");
         assert!(run(&exact(&first)).contains("uncommitted: left-out"));
@@ -5453,7 +5793,10 @@ mod tests {
         // What the remote has already is no question.
         git(&repo, &["push", "-q", "origin", "main"]);
         assert_eq!(run("git push origin main"), "");
-        assert!(crate::tasks::push_command(&repo).unwrap_err().message.contains("nothing to push"));
+        assert!(crate::tasks::push_command(&repo)
+            .unwrap_err()
+            .message
+            .contains("nothing to push"));
 
         fs::remove_file(repo.join("good")).unwrap();
         let broken = commit("breaks it");
@@ -5483,7 +5826,10 @@ mod tests {
 
         // Rewriting main stays the red line's question.
         let said = run(&format!("git push --force origin {first}:main"));
-        assert!(said.contains("R-") && !said.contains("cannot be pushed"), "{said}");
+        assert!(
+            said.contains("R-") && !said.contains("cannot be pushed"),
+            "{said}"
+        );
     }
 
     #[test]
@@ -5496,7 +5842,10 @@ mod tests {
             &[],
         );
         let request = planned_id();
-        world.hook("prompt", json!({"prompt": format!("approve {} main", request)}));
+        world.hook(
+            "prompt",
+            json!({"prompt": format!("approve {} main", request)}),
+        );
         let project = Project::new(world.repo());
         let message = inbox::messages(&project).last().cloned().expect("logged");
         assert_eq!(message.kind, "decision");
@@ -5520,7 +5869,11 @@ mod tests {
         let request = planned_id();
         for answer in [format!("approve {request} main"), format!("deny {request}")] {
             let quoted = world.hook("prompt", json!({"prompt": format!("`{answer}`\n")}));
-            assert!(quoted.stdout.contains("without backticks"), "{}", quoted.stdout);
+            assert!(
+                quoted.stdout.contains("without backticks"),
+                "{}",
+                quoted.stdout
+            );
             assert_eq!(auth::get_request(&request).unwrap()["state"], auth::PENDING);
         }
         for other in ["`hello`".to_string(), format!("Example:\n`deny {request}`")] {
@@ -5553,7 +5906,8 @@ mod tests {
             said.stdout
         );
         assert!(
-            said.stdout.contains("\"and after that also rename the service\"")
+            said.stdout
+                .contains("\"and after that also rename the service\"")
                 && said.stdout.contains("in their own terminal"),
             "what stood beside it, and the way that works whoever wrote it: {}",
             said.stdout
@@ -5572,19 +5926,38 @@ mod tests {
             &[],
         );
         let request = planned_id();
-        let notice = format!("<system-reminder>\n{}\n</system-reminder>", "long ".repeat(200));
+        let notice = format!(
+            "<system-reminder>\n{}\n</system-reminder>",
+            "long ".repeat(200)
+        );
         for (words, shown) in [
             ("main", "\"main\" and notices the agent tool added"),
-            ("main only if the tests pass", "\"main only if the tests pass\" and notices the agent tool added"),
+            (
+                "main only if the tests pass",
+                "\"main only if the tests pass\" and notices the agent tool added",
+            ),
         ] {
-            let said = world.hook("prompt", json!({"prompt": format!("{notice}\napprove {request} {words}\n{notice}")}));
-            assert!(said.stdout.contains(shown) && said.stdout.contains("in their own terminal"), "{}", said.stdout);
+            let said = world.hook(
+                "prompt",
+                json!({"prompt": format!("{notice}\napprove {request} {words}\n{notice}")}),
+            );
+            assert!(
+                said.stdout.contains(shown) && said.stdout.contains("in their own terminal"),
+                "{}",
+                said.stdout
+            );
             let stored = auth::get_request(&request).unwrap();
             assert_eq!(stored.get("state").and_then(Value::as_str), Some("pending"));
         }
-        world.hook("prompt", json!({"prompt": format!("{notice}\napprove {request} main")}));
+        world.hook(
+            "prompt",
+            json!({"prompt": format!("{notice}\napprove {request} main")}),
+        );
         let stored = auth::get_request(&request).unwrap();
-        assert_eq!(stored.get("state").and_then(Value::as_str), Some("approved"));
+        assert_eq!(
+            stored.get("state").and_then(Value::as_str),
+            Some("approved")
+        );
     }
 
     /// #404: the human typed the answer and nothing else; their chat client added its context.
@@ -5599,9 +5972,15 @@ mod tests {
         );
         let request = planned_id();
         let context = "<environment_context>\n<cwd>/work</cwd>\n</environment_context>";
-        world.hook("prompt", json!({"prompt": format!("{context}\n\napprove {request} main")}));
+        world.hook(
+            "prompt",
+            json!({"prompt": format!("{context}\n\napprove {request} main")}),
+        );
         let stored = auth::get_request(&request).unwrap();
-        assert_eq!(stored.get("state").and_then(Value::as_str), Some("approved"));
+        assert_eq!(
+            stored.get("state").and_then(Value::as_str),
+            Some("approved")
+        );
         let project = Project::new(world.repo());
         assert_eq!(inbox::untriaged(&project, None).len(), 0);
     }
@@ -5628,7 +6007,11 @@ mod tests {
         let request = planned_id();
         let context = orca_in_front_of(&request);
         let state = |request: &str| {
-            auth::get_request(request).unwrap().get("state").and_then(Value::as_str).map(str::to_string)
+            auth::get_request(request)
+                .unwrap()
+                .get("state")
+                .and_then(Value::as_str)
+                .map(str::to_string)
         };
         // What the item says is not the human's word, and the human's own word is all of it.
         for prompt in [
@@ -5637,15 +6020,32 @@ mod tests {
             format!("{context}\n\nwhat does this mean?\napprove {request} main"),
         ] {
             let said = world.hook("prompt", json!({"prompt": prompt}));
-            assert!(said.stdout.contains("counts only as a message of its own"), "{}", said.stdout);
-            assert_eq!(state(&request).as_deref(), Some("pending"), "{}", said.stdout);
+            assert!(
+                said.stdout.contains("counts only as a message of its own"),
+                "{}",
+                said.stdout
+            );
+            assert_eq!(
+                state(&request).as_deref(),
+                Some("pending"),
+                "{}",
+                said.stdout
+            );
         }
         // Orca's own words read as a project rule ("before acting … a PR's state and checks"); an answer is filed all the same.
         let prompt = format!("{context}\n\napprove {request} main");
         assert!(crate::rule_intake::candidate(&prompt));
         let said = world.hook("prompt", json!({"prompt": prompt}));
-        assert!(said.stdout.contains("The human approved"), "{}", said.stdout);
-        assert!(!said.stdout.contains("Possible project rule"), "the answer is no rule to look for: {}", said.stdout);
+        assert!(
+            said.stdout.contains("The human approved"),
+            "{}",
+            said.stdout
+        );
+        assert!(
+            !said.stdout.contains("Possible project rule"),
+            "the answer is no rule to look for: {}",
+            said.stdout
+        );
         assert_eq!(state(&request).as_deref(), Some("approved"));
         let project = Project::new(world.repo());
         let message = inbox::messages(&project).last().cloned().expect("logged");
@@ -5662,7 +6062,10 @@ mod tests {
             &[],
         );
         let request = planned_id();
-        let said = world.hook("prompt", json!({"prompt": format!("{}\n\ndeny {request}", orca_in_front_of(&request))}));
+        let said = world.hook(
+            "prompt",
+            json!({"prompt": format!("{}\n\ndeny {request}", orca_in_front_of(&request))}),
+        );
         assert!(said.stdout.contains("The human denied"), "{}", said.stdout);
         let stored = auth::get_request(&request).unwrap();
         assert_eq!(stored.get("state").and_then(Value::as_str), Some("denied"));
@@ -5712,14 +6115,28 @@ mod tests {
         );
         let request = planned_id();
         let said = world.hook("prompt", json!({"prompt": "1. 允许\n2. 允许"}));
-        assert!(said.stdout.contains("numbered reply names no list"), "{}", said.stdout);
+        assert!(
+            said.stdout.contains("numbered reply names no list"),
+            "{}",
+            said.stdout
+        );
         assert_eq!(auth::get_request(&request).unwrap()["state"], "pending");
         // The same numbers inside a longer message, or a list that names a request, are not the refusal.
-        let ordinary = world.hook("prompt", json!({"prompt": "1. 允许\nand check the docs too"}));
-        assert!(!ordinary.stdout.contains("numbered reply names no list"), "{}", ordinary.stdout);
+        let ordinary = world.hook(
+            "prompt",
+            json!({"prompt": "1. 允许\nand check the docs too"}),
+        );
+        assert!(
+            !ordinary.stdout.contains("numbered reply names no list"),
+            "{}",
+            ordinary.stdout
+        );
         assert_eq!(auth::get_request(&request).unwrap()["state"], "pending");
         // The plain single answer keeps its #404/#446 meaning: alone, it approves.
-        world.hook("prompt", json!({"prompt": format!("approve {} main", request)}));
+        world.hook(
+            "prompt",
+            json!({"prompt": format!("approve {} main", request)}),
+        );
         assert_eq!(auth::get_request(&request).unwrap()["state"], "approved");
     }
 
@@ -5735,8 +6152,15 @@ mod tests {
             &[],
         );
         let request = planned_id();
-        let prompt = world.hook("prompt", json!({"prompt": format!("approve {} main", request)}));
-        assert!(prompt.stdout.contains("approved") || prompt.stdout.contains("expired"), "{}", prompt.stdout);
+        let prompt = world.hook(
+            "prompt",
+            json!({"prompt": format!("approve {} main", request)}),
+        );
+        assert!(
+            prompt.stdout.contains("approved") || prompt.stdout.contains("expired"),
+            "{}",
+            prompt.stdout
+        );
         assert_eq!(auth::get_request(&request).unwrap()["state"], "approved");
         // The retried call is the same tool call that asked; it consumes the approval.
         let event = json!({"tool_name": "Bash", "tool_input": {"command": "git push --force origin main"},
@@ -5752,7 +6176,10 @@ mod tests {
         assert_eq!(done["result"]["ok"], json!(false));
         // A later success of the same id never overwrites it.
         world.hook("post-tool", event.clone());
-        assert_eq!(auth::get_request(&request).unwrap()["result"]["ok"], json!(false));
+        assert_eq!(
+            auth::get_request(&request).unwrap()["result"]["ok"],
+            json!(false)
+        );
     }
 
     // --- the stop gate -----------------------------------------------------------------------------------
@@ -5826,14 +6253,21 @@ mod tests {
         let mut world = world();
         let id = world.make_task("Design a change", "", &["Test both cases"], &[]);
         let mut task = tasks::load(&id).unwrap();
-        task.rest.insert("plan".into(), json!({"task_id":id,"rev":"missing"}));
+        task.rest
+            .insert("plan".into(), json!({"task_id":id,"rev":"missing"}));
         tasks::save(&mut task).unwrap();
-        let question = ":::question_for_user{}\n### Which behavior?\n1. Keep the exception\n2. Reject it\n:::";
+        let question =
+            ":::question_for_user{}\n### Which behavior?\n1. Keep the exception\n2. Reject it\n:::";
         let event = json!({"permission_mode":"plan", "last_assistant_message":question});
         let first = world.hook("stop", event.clone());
         assert_eq!(first.code, 0, "{}", first.stderr);
         assert_eq!(world.hook("stop", event).code, 2);
-        assert_eq!(world.hook("stop", json!({"last_assistant_message":question})).code, 2);
+        assert_eq!(
+            world
+                .hook("stop", json!({"last_assistant_message":question}))
+                .code,
+            2
+        );
     }
 
     #[test]
@@ -5842,14 +6276,24 @@ mod tests {
         world.make_task_queued("Other work", &["Checked"]);
         let question = ":::question_for_user{recommend=1}\n### 如何执行？\n1. 自动\n2. 先审阅\n:::";
         let rule = "Example Studio 需要用户批准计划后才进入执行";
-        for text in [format!("{rule}，另一款工具允许自动执行。\n{question}"), question.to_string()] {
+        for text in [
+            format!("{rule}，另一款工具允许自动执行。\n{question}"),
+            question.to_string(),
+        ] {
             let reply = world.hook("stop", json!({"last_assistant_message":text}));
             assert_eq!(reply.code, 0, "{}", reply.stderr);
         }
-        for text in [format!("{rule}，我还在等你批准。\n{question}"), question.to_string()] {
+        for text in [
+            format!("{rule}，我还在等你批准。\n{question}"),
+            question.to_string(),
+        ] {
             let reply = world.hook("stop", json!({"last_assistant_message":text}));
             assert_eq!(reply.code, 2);
-            assert!(reply.stderr.contains("No matching pending request"), "{}", reply.stderr);
+            assert!(
+                reply.stderr.contains("No matching pending request"),
+                "{}",
+                reply.stderr
+            );
         }
     }
 
@@ -6061,8 +6505,16 @@ mod tests {
         let message = json!({"last_assistant_message": "一句话：已全部完成。\n\n**遗留**\n- 等下一班发布车部署后关单"});
         let outcome = world.hook("stop", message.clone());
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
-        assert!(outcome.stderr.contains("harness task new"), "{}", outcome.stderr);
-        assert!(outcome.stderr.contains("no task is in hand"), "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("harness task new"),
+            "{}",
+            outcome.stderr
+        );
+        assert!(
+            outcome.stderr.contains("no task is in hand"),
+            "{}",
+            outcome.stderr
+        );
         assert!(
             outcome.stderr.contains("等下一班发布车部署后关单"),
             "the leftover is quoted back: {}",
@@ -6076,8 +6528,16 @@ mod tests {
         // The claim is counted the second time; the open item still holds (#494).
         let again = world.hook("stop", message);
         assert_eq!(again.code, 2, "{}", again.stderr);
-        assert!(!again.stderr.contains("no task is in hand"), "{}", again.stderr);
-        assert!(again.stderr.contains("等下一班发布车部署后关单"), "{}", again.stderr);
+        assert!(
+            !again.stderr.contains("no task is in hand"),
+            "{}",
+            again.stderr
+        );
+        assert!(
+            again.stderr.contains("等下一班发布车部署后关单"),
+            "{}",
+            again.stderr
+        );
         let counted = journal::tail(20, &["claims.no_task"], "");
         assert_eq!(counted.len(), 1, "{counted:#?}");
     }
@@ -6110,7 +6570,12 @@ mod tests {
         world.hook("session-start", json!({"source": "startup"}));
         let task_id = world.make_task("Add retry", "", &["Retries proven"], &[]);
         let mut task = tasks::load(&task_id).unwrap();
-        tasks::dod_attest(&mut task, "D1", "integration test passes against the sandbox").unwrap();
+        tasks::dod_attest(
+            &mut task,
+            "D1",
+            "integration test passes against the sandbox",
+        )
+        .unwrap();
         crate::handoff::checkpoint(&task, "done the thing").unwrap();
         let root = world.repo();
         let results = tasks::evaluate(&root, &task, true).unwrap();
@@ -6134,7 +6599,9 @@ mod tests {
             with_leftovers.stderr
         );
         assert!(
-            with_leftovers.stderr.contains("Deploy on the next release train"),
+            with_leftovers
+                .stderr
+                .contains("Deploy on the next release train"),
             "{}",
             with_leftovers.stderr
         );
@@ -6165,7 +6632,11 @@ mod tests {
         let message = json!({"last_assistant_message": format!("All tests pass ({}).", run.id)});
         let outcome = world.hook("stop", message);
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
-        assert!(outcome.stderr.contains("harness task new"), "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("harness task new"),
+            "{}",
+            outcome.stderr
+        );
         assert!(
             !outcome.stderr.contains("no run stands behind"),
             "the cited run is real and passing: {}",
@@ -6204,20 +6675,32 @@ mod tests {
             outcome.stderr
         );
         assert!(
-            outcome.stderr.contains("需随下一班发布车部署并留收据后才能关单"),
+            outcome
+                .stderr
+                .contains("需随下一班发布车部署并留收据后才能关单"),
             "{}",
             outcome.stderr
         );
         assert!(
-            outcome.stderr.contains(&format!("harness task block --task {task}")),
+            outcome
+                .stderr
+                .contains(&format!("harness task block --task {task}")),
             "the refusal says on which task to block: {}",
             outcome.stderr
         );
-        assert!(outcome.stderr.contains("harness dod add"), "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("harness dod add"),
+            "{}",
+            outcome.stderr
+        );
         // The same words again: still held, and counted.
         let again = world.hook("stop", message);
         assert_eq!(again.code, 2, "{}", again.stderr);
-        assert!(again.stderr.contains("列出了还没做完的事项"), "{}", again.stderr);
+        assert!(
+            again.stderr.contains("列出了还没做完的事项"),
+            "{}",
+            again.stderr
+        );
         let counted = journal::tail(20, &["claims.leftovers"], "");
         assert_eq!(counted.len(), 1, "{counted:#?}");
     }
@@ -6251,8 +6734,12 @@ mod tests {
         )
         .unwrap();
         assert!(!ask.id.is_empty());
-        tasks::block(&mut task, "Waiting for the next release train", "the release train")
-            .unwrap();
+        tasks::block(
+            &mut task,
+            "Waiting for the next release train",
+            "the release train",
+        )
+        .unwrap();
         let ask = crate::asks::add(
             &task.id,
             "the release train",
@@ -6274,7 +6761,11 @@ mod tests {
         )
         .unwrap();
         let outcome = world.hook("stop", message.clone());
-        assert_eq!(outcome.code, 2, "a block says why only the human can: {}", outcome.stderr);
+        assert_eq!(
+            outcome.code, 2,
+            "a block says why only the human can: {}",
+            outcome.stderr
+        );
         tasks::block_with_ask(
             &mut task,
             "Waiting for the next release train",
@@ -6322,11 +6813,25 @@ mod tests {
         let first = world.hook("stop", list);
         assert_eq!(first.code, 2, "{}", first.stderr);
         assert!(first.stderr.contains("现在就去做"), "{}", first.stderr);
-        assert!(first.stderr.contains("部署账单修复到测试站"), "{}", first.stderr);
-        let rephrased = world.hook("stop", json!({"stop_hook_active": true, "last_assistant_message": "先这样。"}));
+        assert!(
+            first.stderr.contains("部署账单修复到测试站"),
+            "{}",
+            first.stderr
+        );
+        let rephrased = world.hook(
+            "stop",
+            json!({"stop_hook_active": true, "last_assistant_message": "先这样。"}),
+        );
         assert_eq!(rephrased.code, 2, "{}", rephrased.stderr);
-        assert!(rephrased.stderr.contains("2 项待办"), "{}", rephrased.stderr);
-        let fake = world.hook("stop", json!({"last_assistant_message": "检查记录 E-20260101-ffffff"}));
+        assert!(
+            rephrased.stderr.contains("2 项待办"),
+            "{}",
+            rephrased.stderr
+        );
+        let fake = world.hook(
+            "stop",
+            json!({"last_assistant_message": "检查记录 E-20260101-ffffff"}),
+        );
         assert_eq!(fake.code, 2, "{}", fake.stderr);
         let run = crate::evidence::run_recorded(
             &project,
@@ -6339,7 +6844,10 @@ mod tests {
             Some(&world.repo()),
         )
         .unwrap();
-        let result = world.hook("stop", json!({"last_assistant_message": format!("检查记录 {}", run.id)}));
+        let result = world.hook(
+            "stop",
+            json!({"last_assistant_message": format!("检查记录 {}", run.id)}),
+        );
         assert_eq!(result.code, 0, "{}", result.stderr);
     }
 
@@ -6348,7 +6856,12 @@ mod tests {
     /// step. Returns the paused record.
     fn pause_in_hand(world: &mut World, session: &str) -> Task {
         let task = tasks::focused_in(&world.repo()).expect("a task is in hand");
-        crate::handoff::checkpoint_with_next(&task, "state noted", Some("add the retry when the vendor answers")).unwrap();
+        crate::handoff::checkpoint_with_next(
+            &task,
+            "state noted",
+            Some("add the retry when the vendor answers"),
+        )
+        .unwrap();
         world.home.set_more("HARNESS_SESSION", session);
         world.home.set_more("HARNESS_HUMAN_CHANNEL", "test");
         let args = crate::cli::Args {
@@ -6369,8 +6882,14 @@ mod tests {
         let paused = tasks::load(&task.id).unwrap();
         assert_eq!(paused.state, "paused");
         assert!(paused.hold.is_some(), "the human's pause carries a hold");
-        assert!(tasks::get_focus_in(&world.repo()).is_empty(), "the pause cleared focus");
-        assert!(paused.session.is_empty(), "the pause cleared the session claim");
+        assert!(
+            tasks::get_focus_in(&world.repo()).is_empty(),
+            "the pause cleared focus"
+        );
+        assert!(
+            paused.session.is_empty(),
+            "the pause cleared the session claim"
+        );
         paused
     }
 
@@ -6386,10 +6905,15 @@ mod tests {
         assert_eq!(tasks::load(&id).unwrap().session, "S-work");
 
         // Before the pause: an active task in hand with a TODO list is refused by the challenge.
-        let list = json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        let list =
+            json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"});
         let active = world.hook("stop", list.clone());
         assert_eq!(active.code, 2, "{}", active.stderr);
-        assert!(active.stderr.contains("lists what is still left"), "{}", active.stderr);
+        assert!(
+            active.stderr.contains("lists what is still left"),
+            "{}",
+            active.stderr
+        );
 
         // A person pauses the task at their terminal (no HARNESS_SESSION): the claim tells the gate
         // which session was working on it.
@@ -6404,24 +6928,44 @@ mod tests {
         });
         let released = world.hook("stop", same_turn);
         assert_eq!(released.code, 0, "{}", released.stderr);
-        assert!(!released.stderr.contains("lists what is still left"), "{}", released.stderr);
-        assert!(!released.stderr.contains("no task is in hand"), "{}", released.stderr);
+        assert!(
+            !released.stderr.contains("lists what is still left"),
+            "{}",
+            released.stderr
+        );
+        assert!(
+            !released.stderr.contains("no task is in hand"),
+            "{}",
+            released.stderr
+        );
 
         // A fresh turn in the same session: still let go, with or without a list.
-        world.hook("prompt", json!({"session_id": "S-work", "prompt": "what happened to the retry?"}));
+        world.hook(
+            "prompt",
+            json!({"session_id": "S-work", "prompt": "what happened to the retry?"}),
+        );
         inbox::triage(&Project::new(world.repo()), "M-1", "other", "", "").unwrap();
-        let next = world.hook("stop", json!({
-            "session_id": "S-work",
-            "last_assistant_message": "先这样，任务已暂停。"
-        }));
+        let next = world.hook(
+            "stop",
+            json!({
+                "session_id": "S-work",
+                "last_assistant_message": "先这样，任务已暂停。"
+            }),
+        );
         assert_eq!(next.code, 0, "{}", next.stderr);
-        let list_again = world.hook("stop", json!({
-            "session_id": "S-work",
-            "last_assistant_message": "TODO:\n- Rerun the suite"
-        }));
+        let list_again = world.hook(
+            "stop",
+            json!({
+                "session_id": "S-work",
+                "last_assistant_message": "TODO:\n- Rerun the suite"
+            }),
+        );
         assert_eq!(list_again.code, 0, "{}", list_again.stderr);
         // A paused task is never offered as a task in hand: the same session's brief says so.
-        let brief = world.hook("prompt", json!({"session_id": "S-work", "prompt": "anything to do?"}));
+        let brief = world.hook(
+            "prompt",
+            json!({"session_id": "S-work", "prompt": "anything to do?"}),
+        );
         inbox::triage(&Project::new(world.repo()), "M-2", "other", "", "").unwrap();
         assert!(brief.stdout.contains("no task in hand"), "{}", brief.stdout);
     }
@@ -6438,36 +6982,73 @@ mod tests {
         assert_eq!(paused.paused_session, "S-work");
 
         // Another session in the same checkout is still held: it did not pause anything.
-        let other = world.hook("stop", json!({
-            "session_id": "S-other",
-            "last_assistant_message": "TODO:\n- Rerun the suite"
-        }));
+        let other = world.hook(
+            "stop",
+            json!({
+                "session_id": "S-other",
+                "last_assistant_message": "TODO:\n- Rerun the suite"
+            }),
+        );
         assert_eq!(other.code, 2, "{}", other.stderr);
-        assert!(other.stderr.contains("lists what is still left"), "{}", other.stderr);
+        assert!(
+            other.stderr.contains("lists what is still left"),
+            "{}",
+            other.stderr
+        );
 
         // And the session that paused it is let go.
-        let mine = world.hook("stop", json!({
-            "session_id": "S-work",
-            "last_assistant_message": "TODO:\n- Rerun the suite"
-        }));
+        let mine = world.hook(
+            "stop",
+            json!({
+                "session_id": "S-work",
+                "last_assistant_message": "TODO:\n- Rerun the suite"
+            }),
+        );
         assert_eq!(mine.code, 0, "{}", mine.stderr);
 
         // A session that started a turn on another task is not answered by a stale pause either.
         world.home.set_more("HARNESS_SESSION", "S-work");
         let second = tasks::create(
-            &world.repo(), None, "Follow up", "", "2h", None, true,
-            &["Followed up"], &[], &[], Some(true),
+            &world.repo(),
+            None,
+            "Follow up",
+            "",
+            "2h",
+            None,
+            true,
+            &["Followed up"],
+            &[],
+            &[],
+            Some(true),
         )
         .unwrap();
         world.home.set_more("HARNESS_SESSION", "");
-        world.hook("prompt", json!({"session_id": "S-work", "prompt": "do the next one"}));
-        let on_second = world.hook("stop", json!({
-            "session_id": "S-work",
-            "last_assistant_message": "TODO:\n- Rerun the suite"
-        }));
-        assert_eq!(on_second.code, 2, "the new active task holds it: {}", on_second.stderr);
-        assert!(on_second.stderr.contains("lists what is still left"), "{}", on_second.stderr);
-        assert!(on_second.stderr.contains(&second.id), "the refusal names the task in hand: {}", on_second.stderr);
+        world.hook(
+            "prompt",
+            json!({"session_id": "S-work", "prompt": "do the next one"}),
+        );
+        let on_second = world.hook(
+            "stop",
+            json!({
+                "session_id": "S-work",
+                "last_assistant_message": "TODO:\n- Rerun the suite"
+            }),
+        );
+        assert_eq!(
+            on_second.code, 2,
+            "the new active task holds it: {}",
+            on_second.stderr
+        );
+        assert!(
+            on_second.stderr.contains("lists what is still left"),
+            "{}",
+            on_second.stderr
+        );
+        assert!(
+            on_second.stderr.contains(&second.id),
+            "the refusal names the task in hand: {}",
+            on_second.stderr
+        );
         let _ = (id, second.id);
     }
 
@@ -6480,28 +7061,50 @@ mod tests {
         no_queue(&world);
         let id = world.make_task("Add retry", "2h", &["Retries proven"], &[]);
         assert_eq!(tasks::load(&id).unwrap().session, "");
-        world.hook("prompt", json!({"session_id": "S-work", "prompt": "status?"}));
+        world.hook(
+            "prompt",
+            json!({"session_id": "S-work", "prompt": "status?"}),
+        );
         inbox::triage(&Project::new(world.repo()), "M-1", "other", "", "").unwrap();
         let paused = pause_in_hand(&mut world, "");
-        assert_eq!(paused.paused_session, "", "no session was running the pause nor claiming the task");
+        assert_eq!(
+            paused.paused_session, "",
+            "no session was running the pause nor claiming the task"
+        );
 
         // A stop in a session that did not work on it is refused: the pause names nobody yet.
         let stranger = world.hook("stop", json!({"session_id": "S-stranger", "last_assistant_message": "TODO:\n- Rerun the suite"}));
         assert_eq!(stranger.code, 2, "{}", stranger.stderr);
-        assert_eq!(tasks::load(&id).unwrap().paused_session, "", "a stranger's stop does not claim the pause");
+        assert_eq!(
+            tasks::load(&id).unwrap().paused_session,
+            "",
+            "a stranger's stop does not claim the pause"
+        );
 
         // The turn began on the paused task: its stop is let go and records the session.
-        let mine = world.hook("stop", json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}));
+        let mine = world.hook(
+            "stop",
+            json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}),
+        );
         assert_eq!(mine.code, 0, "{}", mine.stderr);
         assert_eq!(tasks::load(&id).unwrap().paused_session, "S-work");
         // Now the stranger stays held, and the working session's later turns are let go too.
-        world.hook("prompt", json!({"session_id": "S-stranger", "prompt": "anything?"}));
+        world.hook(
+            "prompt",
+            json!({"session_id": "S-stranger", "prompt": "anything?"}),
+        );
         inbox::triage(&Project::new(world.repo()), "M-2", "other", "", "").unwrap();
         let stranger_again = world.hook("stop", json!({"session_id": "S-stranger", "last_assistant_message": "TODO:\n- Rerun the suite"}));
         assert_eq!(stranger_again.code, 2, "{}", stranger_again.stderr);
-        world.hook("prompt", json!({"session_id": "S-work", "prompt": "and now?"}));
+        world.hook(
+            "prompt",
+            json!({"session_id": "S-work", "prompt": "and now?"}),
+        );
         inbox::triage(&Project::new(world.repo()), "M-3", "other", "", "").unwrap();
-        let mine_again = world.hook("stop", json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}));
+        let mine_again = world.hook(
+            "stop",
+            json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}),
+        );
         assert_eq!(mine_again.code, 0, "{}", mine_again.stderr);
     }
 
@@ -6514,39 +7117,97 @@ mod tests {
         let worktree = world.worktree();
         world.home.set_more("HARNESS_SESSION", "S-work");
         let other = tasks::create(
-            &worktree, None, "Sibling retry", "", "2h", None, true,
-            &["Proven"], &[], &[], Some(true),
+            &worktree,
+            None,
+            "Sibling retry",
+            "",
+            "2h",
+            None,
+            true,
+            &["Proven"],
+            &[],
+            &[],
+            Some(true),
         )
         .unwrap();
         world.home.set_more("HARNESS_SESSION", "");
         let task = tasks::load(&other.id).unwrap();
-        crate::handoff::checkpoint_with_next(&task, "state noted", Some("resume the sibling work")).unwrap();
+        crate::handoff::checkpoint_with_next(&task, "state noted", Some("resume the sibling work"))
+            .unwrap();
         let mut paused = task.clone();
         let mut hold = Map::new();
         hold.insert("by".to_string(), Value::String("human".to_string()));
         tasks::set_state(&mut paused, "paused", "not this week", Some(hold)).unwrap();
         assert_eq!(tasks::load(&other.id).unwrap().paused_session, "S-work");
-        let here = world.hook("stop", json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}));
-        assert_eq!(here.code, 2, "a pause in another checkout is not in scope here: {}", here.stderr);
-        assert!(here.stderr.contains("lists what is still left"), "{}", here.stderr);
+        let here = world.hook(
+            "stop",
+            json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}),
+        );
+        assert_eq!(
+            here.code, 2,
+            "a pause in another checkout is not in scope here: {}",
+            here.stderr
+        );
+        assert!(
+            here.stderr.contains("lists what is still left"),
+            "{}",
+            here.stderr
+        );
         // In its own checkout the same session is let go.
-        let there = world.hook_in(&worktree, "stop", json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}));
+        let there = world.hook_in(
+            &worktree,
+            "stop",
+            json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}),
+        );
         assert_eq!(there.code, 0, "{}", there.stderr);
 
         // A paused task without a hold (focus moved to another task, handed on) is no exemption: the
         // same session starting a fresh turn is held by whatever is actually in hand.
         let root = world.repo();
-        let a = tasks::create(&root, None, "First", "", "2h", None, true, &["A"], &[], &[], Some(true)).unwrap();
+        let a = tasks::create(
+            &root,
+            None,
+            "First",
+            "",
+            "2h",
+            None,
+            true,
+            &["A"],
+            &[],
+            &[],
+            Some(true),
+        )
+        .unwrap();
         assert_eq!(tasks::load(&a.id).unwrap().state, "active");
         world.home.set_more("HARNESS_SESSION", "S-work");
-        let b = tasks::create(&root, None, "Second", "", "2h", None, true, &["B"], &[], &[], Some(true)).unwrap();
+        let b = tasks::create(
+            &root,
+            None,
+            "Second",
+            "",
+            "2h",
+            None,
+            true,
+            &["B"],
+            &[],
+            &[],
+            Some(true),
+        )
+        .unwrap();
         world.home.set_more("HARNESS_SESSION", "");
         assert_eq!(tasks::load(&a.id).unwrap().state, "paused");
         assert!(tasks::load(&a.id).unwrap().hold.is_none());
         assert_eq!(tasks::load(&a.id).unwrap().paused_session, "");
         assert_eq!(tasks::load(&b.id).unwrap().state, "active");
-        let held = world.hook("stop", json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}));
-        assert_eq!(held.code, 2, "the active task in hand still holds: {}", held.stderr);
+        let held = world.hook(
+            "stop",
+            json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}),
+        );
+        assert_eq!(
+            held.code, 2,
+            "the active task in hand still holds: {}",
+            held.stderr
+        );
     }
 
     #[test]
@@ -6565,7 +7226,10 @@ mod tests {
             assert_eq!(outcome.code, code, "{session}: {}", outcome.stderr);
         }
         // The other session's prompt still says "no task in hand": a paused task is not injected.
-        let brief = world.hook("prompt", json!({"session_id": "S-b", "prompt": "[harness] ping"}));
+        let brief = world.hook(
+            "prompt",
+            json!({"session_id": "S-b", "prompt": "[harness] ping"}),
+        );
         assert!(brief.stdout.contains("no task in hand"), "{}", brief.stdout);
     }
 
@@ -6575,30 +7239,69 @@ mod tests {
         let repo = world.repo();
         let project = Project::new(&repo);
         let tree = world.dir.path().join("branch");
-        testutil::git(&repo, &["git", "worktree", "add", "--quiet", "--detach", tree.to_str().unwrap()]);
+        testutil::git(
+            &repo,
+            &[
+                "git",
+                "worktree",
+                "add",
+                "--quiet",
+                "--detach",
+                tree.to_str().unwrap(),
+            ],
+        );
         assert!(tree.join(".harness/project.toml").is_file());
         let task = tasks::create(
-            &tree, None, "Review the change", "", "1h", None, true,
-            &["Read the receipt"], &[], &[], Some(true),
-        ).unwrap();
+            &tree,
+            None,
+            "Review the change",
+            "",
+            "1h",
+            None,
+            true,
+            &["Read the receipt"],
+            &[],
+            &[],
+            Some(true),
+        )
+        .unwrap();
         world.home.set_more("HARNESS_NOW", "2026-12-18T10:10:00Z");
         let check = |id: &str, cmd: &str| {
             crate::evidence::run_recorded(
-                &project, &crate::evidence::CommandSpec::Shell(cmd.into()), "", id,
-                None, &[], false, Some(&repo),
-            ).unwrap().id
+                &project,
+                &crate::evidence::CommandSpec::Shell(cmd.into()),
+                "",
+                id,
+                None,
+                &[],
+                false,
+                Some(&repo),
+            )
+            .unwrap()
+            .id
         };
         let old = check(&task.id, "test -d .");
         world.home.set_more("HARNESS_NOW", "2026-12-18T10:11:00Z");
-        for (n, case) in ["wrong-task", "unbound", "failed", "old", "valid"].iter().enumerate() {
+        for (n, case) in ["wrong-task", "unbound", "failed", "old", "valid"]
+            .iter()
+            .enumerate()
+        {
             let event = json!({"session_id":case,"prompt":format!("Review the report {n}")});
             world.hook("prompt", event);
-            inbox::triage(&project, &format!("M-{}", n+1), "change", &task.id, "").unwrap();
+            inbox::triage(&project, &format!("M-{}", n + 1), "change", &task.id, "").unwrap();
             let first = world.hook("stop", json!({"session_id":case,
                 "last_assistant_message":"Tests pass.\n\nTODO\n1. Check the PR\n2. Check the list\n3. Check scope"}));
             assert_eq!(first.code, 2, "{}", first.stderr);
-            assert!(first.stderr.contains(&format!("prove --task {}",task.id)), "{}", first.stderr);
-            assert!(!first.stderr.contains("harness task new"), "{}", first.stderr);
+            assert!(
+                first.stderr.contains(&format!("prove --task {}", task.id)),
+                "{}",
+                first.stderr
+            );
+            assert!(
+                !first.stderr.contains("harness task new"),
+                "{}",
+                first.stderr
+            );
             let receipt = match *case {
                 "wrong-task" => check("T-other", "test -d ."),
                 "unbound" => check("", "test -d ."),
@@ -6606,9 +7309,17 @@ mod tests {
                 "old" => old.clone(),
                 _ => check(&task.id, "test -d ."),
             };
-            let retry = world.hook("stop", json!({"session_id":case, "stop_hook_active":true,
-                "last_assistant_message": format!("Check receipt {receipt}")}));
-            assert_eq!(retry.code, if *case == "valid" { 0 } else { 2 }, "{case}: {}", retry.stderr);
+            let retry = world.hook(
+                "stop",
+                json!({"session_id":case, "stop_hook_active":true,
+                "last_assistant_message": format!("Check receipt {receipt}")}),
+            );
+            assert_eq!(
+                retry.code,
+                if *case == "valid" { 0 } else { 2 },
+                "{case}: {}",
+                retry.stderr
+            );
         }
         assert_eq!(tasks::get_focus_in(&tree), task.id);
         assert!(tasks::get_focus_in(&repo).is_empty());
@@ -6622,16 +7333,25 @@ mod tests {
             let held = world.hook("stop", list.clone());
             assert_eq!(held.code, 2, "{}", held.stderr);
         }
-        assert_eq!(world.hook("stop", list.clone()).code, 0, "the stall limit still applies");
+        assert_eq!(
+            world.hook("stop", list.clone()).code,
+            0,
+            "the stall limit still applies"
+        );
         let planning = json!({"session_id": "S2", "permission_mode": "plan", "last_assistant_message": "TODO:\n- Rerun the suite"});
         assert_eq!(world.hook("stop", planning).code, 0);
         let project = Project::new(world.repo());
-        world.hook("prompt", json!({"session_id": "S3", "prompt": "stop for now"}));
+        world.hook(
+            "prompt",
+            json!({"session_id": "S3", "prompt": "stop for now"}),
+        );
         inbox::triage(&project, "M-1", "stop", "", "").unwrap();
-        let stopped = json!({"session_id": "S3", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        let stopped =
+            json!({"session_id": "S3", "last_assistant_message": "TODO:\n- Rerun the suite"});
         assert_eq!(world.hook("stop", stopped).code, 0);
         detach_session(&project, "S4", "*").unwrap();
-        let detached = json!({"session_id": "S4", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        let detached =
+            json!({"session_id": "S4", "last_assistant_message": "TODO:\n- Rerun the suite"});
         assert_eq!(world.hook("stop", detached).code, 0);
     }
 
@@ -6643,17 +7363,38 @@ mod tests {
         let second = world.make_task_queued("Wait for the window", &["Deployed"]);
         let say = |text: String| json!({"last_assistant_message": text});
         // A queued task that could start now accounts for nothing.
-        let queued = world.hook("stop", say(format!("TODO:\n- Decide the deletion ({first})")));
+        let queued = world.hook(
+            "stop",
+            say(format!("TODO:\n- Decide the deletion ({first})")),
+        );
         assert_eq!(queued.code, 2, "{}", queued.stderr);
         block_on_human(&first);
-        let twice = world.hook("stop", say(format!("TODO:\n- Decide the deletion ({first})\n- Deploy the fix ({first})")));
-        assert_eq!(twice.code, 2, "one record covers one item: {}", twice.stderr);
+        let twice = world.hook(
+            "stop",
+            say(format!(
+                "TODO:\n- Decide the deletion ({first})\n- Deploy the fix ({first})"
+            )),
+        );
+        assert_eq!(
+            twice.code, 2,
+            "one record covers one item: {}",
+            twice.stderr
+        );
         assert!(twice.stderr.contains("Deploy the fix"), "{}", twice.stderr);
-        assert!(!twice.stderr.contains("Decide the deletion"), "{}", twice.stderr);
+        assert!(
+            !twice.stderr.contains("Decide the deletion"),
+            "{}",
+            twice.stderr
+        );
         let mut waiting = tasks::load(&second).unwrap();
         waiting.needs = vec![first.clone()];
         tasks::save(&mut waiting).unwrap();
-        let both = world.hook("stop", say(format!("TODO:\n- Decide the deletion ({first})\n- Deploy the fix ({second})")));
+        let both = world.hook(
+            "stop",
+            say(format!(
+                "TODO:\n- Decide the deletion ({first})\n- Deploy the fix ({second})"
+            )),
+        );
         assert_eq!(both.code, 0, "{}", both.stderr);
     }
 
@@ -6663,10 +7404,16 @@ mod tests {
         no_queue(&world);
         let id = world.make_task("Ship the fix", "", &["Shipped"], &[]);
         block_on_human(&id);
-        let two = world.hook("stop", json!({"last_assistant_message": "TODO:\n- Ship the fix\n- Rerun the suite"}));
+        let two = world.hook(
+            "stop",
+            json!({"last_assistant_message": "TODO:\n- Ship the fix\n- Rerun the suite"}),
+        );
         assert_eq!(two.code, 2, "{}", two.stderr);
         assert!(two.stderr.contains("harness task fork"), "{}", two.stderr);
-        let one = world.hook("stop", json!({"last_assistant_message": "TODO:\n- Ship the fix"}));
+        let one = world.hook(
+            "stop",
+            json!({"last_assistant_message": "TODO:\n- Ship the fix"}),
+        );
         assert_eq!(one.code, 0, "{}", one.stderr);
     }
 
@@ -6675,17 +7422,49 @@ mod tests {
         let mut world = world();
         let repo = world.repo();
         let tree = world.dir.path().join("sibling");
-        testutil::git(&repo, &["git", "worktree", "add", "--quiet", "--detach", tree.to_str().unwrap()]);
+        testutil::git(
+            &repo,
+            &[
+                "git",
+                "worktree",
+                "add",
+                "--quiet",
+                "--detach",
+                tree.to_str().unwrap(),
+            ],
+        );
         let task = tasks::create(
-            &tree, None, "Review the actions", "", "1h", None, true,
-            &["Review separately"], &[], &[], Some(true),
-        ).unwrap();
+            &tree,
+            None,
+            "Review the actions",
+            "",
+            "1h",
+            None,
+            true,
+            &["Review separately"],
+            &[],
+            &[],
+            Some(true),
+        )
+        .unwrap();
         let project = Project::new(&repo);
         let source = Project::new(&tree);
         let request = |p: &Project, key: &str, owner: &str, session: &str| {
             let (r, _) = auth::file_request(
-                Some(p), "owner-decision", key, key, "", "", "manual", owner, session, "", "", "",
-            ).unwrap();
+                Some(p),
+                "owner-decision",
+                key,
+                key,
+                "",
+                "",
+                "manual",
+                owner,
+                session,
+                "",
+                "",
+                "",
+            )
+            .unwrap();
             r["id"].as_str().unwrap().to_string()
         };
         let merge = request(&source, "merge", &task.id, "");
@@ -6694,9 +7473,15 @@ mod tests {
         let withdrawn = request(&source, "withdrawn", &task.id, "");
         auth::withdraw(&withdrawn, "The proposed operation was cancelled").unwrap();
         let cases = [
-            ("wrong-checkout", request(&project, "other-tree", &task.id, "")),
+            (
+                "wrong-checkout",
+                request(&project, "other-tree", &task.id, ""),
+            ),
             ("wrong-task", request(&source, "other", "T-other", "")),
-            ("wrong-session", request(&source, "another", &task.id, "someone-else")),
+            (
+                "wrong-session",
+                request(&source, "another", &task.id, "someone-else"),
+            ),
             ("repeated", merge.clone()),
             ("withdrawn", withdrawn),
             ("unknown", "R-20000101-ffffff".to_string()),
@@ -6707,12 +7492,19 @@ mod tests {
             ("valid", index),
         ];
         for (n, (sid, last)) in cases.iter().enumerate() {
-            world.hook("prompt", json!({"session_id":sid, "prompt":format!("Check the rollout {n}")}));
-            inbox::triage(&project, &format!("M-{}", n+1), "change", &task.id, "").unwrap();
+            world.hook(
+                "prompt",
+                json!({"session_id":sid, "prompt":format!("Check the rollout {n}")}),
+            );
+            inbox::triage(&project, &format!("M-{}", n + 1), "change", &task.id, "").unwrap();
             let first = world.hook("stop", json!({"session_id":sid,
                 "last_assistant_message":"TODO\n1. Merge the PR\n2. Install it\n3. Start the index"}));
             assert_eq!(first.code, 2, "{}", first.stderr);
-            let verb = if *sid == "claim" { "已合并" } else { "合并" };
+            let verb = if *sid == "claim" {
+                "已合并"
+            } else {
+                "合并"
+            };
             let reply = format!("**三项操作需要授权，均为 TODO。**\n\n1. {verb} PR（{merge}）。\n2. 本机安装（{install}）。\n3. 建立索引（{last}）。");
             let reply = match *sid {
                 "dropped" => reply.lines().take(4).collect::<Vec<_>>().join("\n"),
@@ -6720,12 +7512,24 @@ mod tests {
                 "extra" => format!("{reply}\n另外需要授权（R-20000101-abcdef）。"),
                 _ => reply,
             };
-            let retry = world.hook("stop", json!({"session_id":sid, "stop_hook_active":true,
-                "last_assistant_message":reply}));
-            assert_eq!(retry.code, if *sid == "valid" { 0 } else { 2 }, "{sid}: {}", retry.stderr);
+            let retry = world.hook(
+                "stop",
+                json!({"session_id":sid, "stop_hook_active":true,
+                "last_assistant_message":reply}),
+            );
+            assert_eq!(
+                retry.code,
+                if *sid == "valid" { 0 } else { 2 },
+                "{sid}: {}",
+                retry.stderr
+            );
             if !matches!(*sid, "claim" | "valid" | "dropped" | "extra" | "delegate") {
                 assert!(retry.stderr.contains("建立索引"), "{sid}: {}", retry.stderr);
-                assert!(!retry.stderr.contains("本机安装"), "{sid}: {}", retry.stderr);
+                assert!(
+                    !retry.stderr.contains("本机安装"),
+                    "{sid}: {}",
+                    retry.stderr
+                );
             }
         }
     }
@@ -6735,12 +7539,26 @@ mod tests {
         let mut world = world();
         let project = Project::new(world.repo());
         let (request, _) = auth::file_request(
-            Some(&project), "owner-decision", "scope", "choose a region", "", "", "manual", "", "S1", "", "", "",
+            Some(&project),
+            "owner-decision",
+            "scope",
+            "choose a region",
+            "",
+            "",
+            "manual",
+            "",
+            "S1",
+            "",
+            "",
+            "",
         )
         .unwrap();
         let id = request["id"].as_str().unwrap();
         let text = format!("TODO:\n- Choose a region ({id})");
-        let other = world.hook("stop", json!({"session_id": "S2", "last_assistant_message": text}));
+        let other = world.hook(
+            "stop",
+            json!({"session_id": "S2", "last_assistant_message": text}),
+        );
         assert_eq!(other.code, 2, "{}", other.stderr);
         let mine = world.hook("stop", json!({"last_assistant_message": text}));
         assert_eq!(mine.code, 0, "{}", mine.stderr);
@@ -6750,10 +7568,21 @@ mod tests {
     fn closing_a_task_opened_for_the_todos_answers_the_challenge() {
         let mut world = world();
         let id = world.make_task("Finish the list", "", &["Finished"], &[]);
-        assert_eq!(world.hook("stop", json!({"last_assistant_message": "TODO:\n- Rerun the suite"})).code, 2);
+        assert_eq!(
+            world
+                .hook(
+                    "stop",
+                    json!({"last_assistant_message": "TODO:\n- Rerun the suite"})
+                )
+                .code,
+            2
+        );
         let mut task = tasks::load(&id).unwrap();
         tasks::set_state(&mut task, "done", "finished", None).unwrap();
-        let after = world.hook("stop", json!({"last_assistant_message": "That was the list."}));
+        let after = world.hook(
+            "stop",
+            json!({"last_assistant_message": "That was the list."}),
+        );
         assert_eq!(after.code, 0, "{}", after.stderr);
     }
 
@@ -6769,15 +7598,15 @@ mod tests {
             "{}",
             refused.message
         );
-        assert!(refused.message.contains("--from M-1"), "{}", refused.message);
+        assert!(
+            refused.message.contains("--from M-1"),
+            "{}",
+            refused.message
+        );
         assert_eq!(crate::inbox::get(&project, "M-1").unwrap().kind, "");
         let outcome = world.hook("stop", json!({}));
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
-        assert!(
-            outcome.stderr.contains("not triaged"),
-            "{}",
-            outcome.stderr
-        );
+        assert!(outcome.stderr.contains("not triaged"), "{}", outcome.stderr);
         // Creating the task from the message links it, and the stop opens.
         let task = tasks::create(
             &world.repo(),
@@ -6795,12 +7624,12 @@ mod tests {
         .unwrap();
         crate::inbox::triage(&project, "M-1", "task", &task.id, "").unwrap();
         let closed = world.hook("stop", json!({}));
-        assert_eq!(closed.code, 2, "the task's DoD is still open: {}", closed.stderr);
-        assert!(
-            !closed.stderr.contains("not triaged"),
-            "{}",
+        assert_eq!(
+            closed.code, 2,
+            "the task's DoD is still open: {}",
             closed.stderr
         );
+        assert!(!closed.stderr.contains("not triaged"), "{}", closed.stderr);
     }
 
     #[test]
@@ -6941,7 +7770,15 @@ mod tests {
         )
         .unwrap();
         // An unrelated ask, sent, releases nothing.
-        let chair = crate::asks::add(&task.id, "A chair for the review", "facilities", "", "", None).unwrap();
+        let chair = crate::asks::add(
+            &task.id,
+            "A chair for the review",
+            "facilities",
+            "",
+            "",
+            None,
+        )
+        .unwrap();
         crate::asks::send(&task.id, &chair.id, "human", "", "").unwrap();
         let outcome = world.hook("stop", json!({}));
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
@@ -7041,7 +7878,9 @@ mod tests {
         let new_date = world.hook("stop", json!({}));
         assert_eq!(new_date.code, 2, "{}", new_date.stderr);
         assert!(
-            new_date.stderr.contains("was needed by 2026-12-20T13:00:00Z"),
+            new_date
+                .stderr
+                .contains("was needed by 2026-12-20T13:00:00Z"),
             "{}",
             new_date.stderr
         );
@@ -7109,7 +7948,10 @@ mod tests {
             "severity exposure",
             &[
                 ("severity", Value::String("exposure".to_string())),
-                ("severity_evidence", Value::String("known default JWT secret".to_string())),
+                (
+                    "severity_evidence",
+                    Value::String("known default JWT secret".to_string()),
+                ),
             ],
         )
         .unwrap();
@@ -7137,7 +7979,11 @@ mod tests {
         );
         // The nagging wall counts like any other: the same gap, no work in between, ends in a stall.
         let codes: Vec<i32> = (0..3).map(|_| world.hook("stop", json!({})).code).collect();
-        assert_eq!(codes, [2, 2, 0], "three refusals of this wall, then the stall release");
+        assert_eq!(
+            codes,
+            [2, 2, 0],
+            "three refusals of this wall, then the stall release"
+        );
         let stalled = journal::tail(20, &["stop.stall"], "");
         assert_eq!(stalled.len(), 1, "{stalled:#?}");
         assert_eq!(tasks::load(&task_id).unwrap().state, "blocked");
@@ -7150,7 +7996,10 @@ mod tests {
             "severity exposure",
             &[
                 ("severity", Value::String("exposure".to_string())),
-                ("severity_evidence", Value::String("known default JWT secret".to_string())),
+                (
+                    "severity_evidence",
+                    Value::String("known default JWT secret".to_string()),
+                ),
             ],
         )
         .unwrap();
@@ -7220,14 +8069,19 @@ mod tests {
             "severity exposure",
             &[
                 ("severity", Value::String("exposure".to_string())),
-                ("severity_evidence", Value::String("known default JWT secret".to_string())),
+                (
+                    "severity_evidence",
+                    Value::String("known default JWT secret".to_string()),
+                ),
             ],
         )
         .unwrap();
         let outcome = exposed.hook("stop", json!({}));
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
         assert!(
-            outcome.stderr.contains("--tried \"<path already tried inside your authority>\" --why-human"),
+            outcome
+                .stderr
+                .contains("--tried \"<path already tried inside your authority>\" --why-human"),
             "{}",
             outcome.stderr
         );
@@ -7270,7 +8124,11 @@ mod tests {
         // Before the expiry the waiver stands: the stop is not refused for the item.
         world.advance("2026-12-18T11:59:59Z");
         let before = world.hook("stop", json!({}));
-        assert!(!before.stderr.contains("waiver expired"), "{}", before.stderr);
+        assert!(
+            !before.stderr.contains("waiver expired"),
+            "{}",
+            before.stderr
+        );
         assert_eq!(
             tasks::all_tasks()
                 .unwrap()
@@ -7310,7 +8168,11 @@ mod tests {
         let mut fixed = tasks::load(&task_id).unwrap();
         tasks::dod_attest(&mut fixed, "D1", "key rotated, see rotation log").unwrap();
         let passed = world.hook("stop", json!({}));
-        assert!(!passed.stderr.contains("waiver expired"), "{}", passed.stderr);
+        assert!(
+            !passed.stderr.contains("waiver expired"),
+            "{}",
+            passed.stderr
+        );
     }
 
     #[test]
@@ -7496,19 +8358,44 @@ mod tests {
         world.make_task_queued("Unrelated operation", &["Verify it"]);
         let pr = "[sample #12](https://github.com/example/sample/pull/12)";
         for (i, (prompt, answer, blocked)) in [
-            ("讨论下目前的进度", format!("{pr} 已合并，这是上次实验的起点。"), false),
-            ("What did we learn?", format!("{pr} was merged. Here is the lesson."), false),
+            (
+                "讨论下目前的进度",
+                format!("{pr} 已合并，这是上次实验的起点。"),
+                false,
+            ),
+            (
+                "What did we learn?",
+                format!("{pr} was merged. Here is the lesson."),
+                false,
+            ),
             ("本轮进度如何？", format!("本次 {pr} 已合并。"), true),
-            ("Any updates?", format!("{pr} was merged. I merged another PR."), true),
-        ].iter().enumerate() {
+            (
+                "Any updates?",
+                format!("{pr} was merged. I merged another PR."),
+                true,
+            ),
+        ]
+        .iter()
+        .enumerate()
+        {
             let event = json!({"session_id":"discussion", "prompt":prompt});
             let reply = world.hook_as("prompt", event, "codex", &[]);
             assert_eq!(reply.code, 0, "{}", reply.stderr);
             inbox::triage(&project, &format!("M-{}", i + 1), "question", "", "").unwrap();
             let event = json!({"session_id":"discussion", "last_assistant_message":answer});
             let stop = world.hook_as("stop", event, "codex", &[]);
-            assert_eq!(stop.code, if *blocked { 2 } else { 0 }, "{answer}: {}", stop.stderr);
-            assert_eq!(stop.stderr.contains("harness task new"), *blocked, "{}", stop.stderr);
+            assert_eq!(
+                stop.code,
+                if *blocked { 2 } else { 0 },
+                "{answer}: {}",
+                stop.stderr
+            );
+            assert_eq!(
+                stop.stderr.contains("harness task new"),
+                *blocked,
+                "{}",
+                stop.stderr
+            );
             assert!(tasks::get_focus_in(&world.repo()).is_empty());
         }
     }
@@ -7524,7 +8411,8 @@ mod tests {
             assert_eq!(reply.code, 0, "{}", reply.stderr);
         };
         let stop = |world: &mut World, session: &str| {
-            let event = json!({"session_id":session, "last_assistant_message":"Here is the report."});
+            let event =
+                json!({"session_id":session, "last_assistant_message":"Here is the report."});
             world.hook_as("stop", event, "codex", &[])
         };
         assert_eq!(stop(&mut world, "no-prompt").code, 0);
@@ -7539,7 +8427,11 @@ mod tests {
         assert_eq!(stop(&mut world, "S2").code, 0);
         let next = stop(&mut world, "S1");
         assert_eq!(next.code, 2, "{}", next.stderr);
-        assert!(next.stderr.contains("Unrelated operation"), "{}", next.stderr);
+        assert!(
+            next.stderr.contains("Unrelated operation"),
+            "{}",
+            next.stderr
+        );
         assert_eq!(stop(&mut world, "S1").code, 0);
         ask(&mut world, "S1", "Describe the queue.");
         crate::inbox::triage(&project, "M-3", "question", "", "").unwrap();
@@ -7590,7 +8482,10 @@ mod tests {
         // Nothing is in hand: taking the next needs no word.
         let mut next = tasks::load(&second).unwrap();
         assert!(tasks::focus(&mut next, "").is_ok());
-        assert_eq!(tasks::focused_in(&world.repo()).map(|task| task.id), Some(second.clone()));
+        assert_eq!(
+            tasks::focused_in(&world.repo()).map(|task| task.id),
+            Some(second.clone())
+        );
     }
 
     // --- one task in hand per checkout: two linked worktrees of one repository ----------------
@@ -7601,7 +8496,11 @@ mod tests {
         let wt = world.worktree();
         let task = world.make_task("Add retry", "", &["Retries proven"], &[]);
         let held = world.hook("stop", json!({}));
-        assert_eq!(held.code, 2, "the main checkout is held by its own task: {}", held.stderr);
+        assert_eq!(
+            held.code, 2,
+            "the main checkout is held by its own task: {}",
+            held.stderr
+        );
         assert!(held.stderr.contains(&task), "{}", held.stderr);
         let free = world.hook_in(&wt, "stop", json!({}));
         assert_eq!(
@@ -7671,10 +8570,22 @@ mod tests {
                 .to_string()
         };
         let main_brief = world.hook("session-start", json!({"source": "startup"}));
-        assert!(in_hand(&main_brief.stdout).contains(&main_task), "{}", main_brief.stdout);
-        assert!(!in_hand(&main_brief.stdout).contains(&sibling), "{}", main_brief.stdout);
+        assert!(
+            in_hand(&main_brief.stdout).contains(&main_task),
+            "{}",
+            main_brief.stdout
+        );
+        assert!(
+            !in_hand(&main_brief.stdout).contains(&sibling),
+            "{}",
+            main_brief.stdout
+        );
         let sibling_brief = world.hook_in(&wt, "session-start", json!({"source": "startup"}));
-        assert!(in_hand(&sibling_brief.stdout).contains(&sibling), "{}", sibling_brief.stdout);
+        assert!(
+            in_hand(&sibling_brief.stdout).contains(&sibling),
+            "{}",
+            sibling_brief.stdout
+        );
         assert!(
             !in_hand(&sibling_brief.stdout).contains(&main_task),
             "{}",
@@ -7909,7 +8820,10 @@ mod tests {
 
     #[test]
     fn reply_style_is_advisory_unless_a_report_is_requested() {
-        let mut rules = config::ReportConfig { lint_over_chars: 1, ..Default::default() };
+        let mut rules = config::ReportConfig {
+            lint_over_chars: 1,
+            ..Default::default()
+        };
         let plain = "An introduction:\n\nHere is the answer.";
         let default_review = review_text(plain, &rules, None);
         assert!(default_review.style_only && default_review.feedback().contains("bold"));
@@ -7921,11 +8835,20 @@ mod tests {
         let id = review_text("E-20261228-abcdef", &rules, None);
         assert!(!id.style_only && id.feedback().contains("Explain what"));
         rules.audience = "lead".into();
-        let mut task = Task { reader: "lead".into(), ..Default::default() };
-        assert!(review_text(plain, &rules, Some(&task)).feedback().contains("Ask"));
+        let mut task = Task {
+            reader: "lead".into(),
+            ..Default::default()
+        };
+        assert!(review_text(plain, &rules, Some(&task))
+            .feedback()
+            .contains("Ask"));
         task.reader = "any".into();
         assert!(review_text(plain, &rules, Some(&task)).blocking.is_empty());
-        assert!(review_text("For: lead\nAn introduction:", &rules, Some(&task)).feedback().contains("Ask"));
+        assert!(
+            review_text("For: lead\nAn introduction:", &rules, Some(&task))
+                .feedback()
+                .contains("Ask")
+        );
         rules.advisory_reply_style = false;
         let old = review_text(plain, &rules, None);
         assert!(old.style_only && old.feedback().contains("bold"));
@@ -7943,10 +8866,13 @@ mod tests {
         let ok = world.hook("stop", json!({"last_assistant_message": revised}));
         assert_eq!(ok.code, 0, "{}", ok.stderr);
         let turns = journal::tail(1, &["turn"], "");
-        assert_eq!(turns[0]["reply"], json!({
-            "checks":2, "style_only":1, "blocks":1, "final_width":revised.len(),
-            "repeated_width":0
-        }));
+        assert_eq!(
+            turns[0]["reply"],
+            json!({
+                "checks":2, "style_only":1, "blocks":1, "final_width":revised.len(),
+                "repeated_width":0
+            })
+        );
     }
 
     #[test]
@@ -7954,21 +8880,31 @@ mod tests {
         let mut world = world();
         let file = world.engineer_toml();
         let settings = fs::read_to_string(&file).unwrap();
-        fs::write(file, format!("{settings}\n[report]\nadvisory_reply_style = true\n")).unwrap();
+        fs::write(
+            file,
+            format!("{settings}\n[report]\nadvisory_reply_style = true\n"),
+        )
+        .unwrap();
         config::forget();
         let paragraph = "A paragraph describing the proposed choice.";
         let reply = vec![paragraph; 24].join("\n\n");
         world.hook("prompt", json!({"prompt": "[harness] explain"}));
-        let blocked = world.hook("stop", json!({"last_assistant_message":"E-20261228-abcdef"}));
+        let blocked = world.hook(
+            "stop",
+            json!({"last_assistant_message":"E-20261228-abcdef"}),
+        );
         assert_eq!(blocked.code, 2, "{}", blocked.stderr);
         let ok = world.hook("stop", json!({"last_assistant_message":reply}));
         assert_eq!(ok.code, 0, "{}", ok.stderr);
         let turns = journal::tail(4, &["turn"], "");
         assert_eq!(turns.len(), 1, "{turns:?}");
-        assert_eq!(turns[0]["reply"], json!({
-            "checks":2, "style_only":1, "blocks":1, "final_width":reply.len(),
-            "repeated_width":23*paragraph.len()
-        }));
+        assert_eq!(
+            turns[0]["reply"],
+            json!({
+                "checks":2, "style_only":1, "blocks":1, "final_width":reply.len(),
+                "repeated_width":23*paragraph.len()
+            })
+        );
         assert!(!turns[0].to_string().contains(paragraph));
         world.hook("prompt", json!({"prompt":"[harness] next"}));
         world.hook("stop", json!({}));
@@ -8178,15 +9114,35 @@ mod tests {
         let task = world.make_task("Check import", "3h", &["Existing rows survive"], &[]);
         let project = Project::new(world.repo());
         let first = world.hook("prompt", json!({"prompt": "怎么还会覆盖原有记录？"}));
-        assert!(first.stdout.contains("challenged assumption"), "{}", first.stdout);
+        assert!(
+            first.stdout.contains("challenged assumption"),
+            "{}",
+            first.stdout
+        );
         assert_eq!(inbox::untriaged(&project, None).len(), 1);
-        let ordinary = world.hook("prompt", json!({"prompt": "有人要求临时借用其他任务的空闲泳道，检查是否可行。"}));
+        let ordinary = world.hook(
+            "prompt",
+            json!({"prompt": "有人要求临时借用其他任务的空闲泳道，检查是否可行。"}),
+        );
         assert!(!ordinary.stdout.contains("challenged assumption"));
         assert!(!ordinary.stdout.contains("Task feedback ("));
-        inbox::triage_scoped(&project, "M-1", "feedback", &task, "Keep existing rows", "task", &[]).unwrap();
+        inbox::triage_scoped(
+            &project,
+            "M-1",
+            "feedback",
+            &task,
+            "Keep existing rows",
+            "task",
+            &[],
+        )
+        .unwrap();
         for event in ["prompt", "session-start"] {
             let next = world.hook(event, json!({"prompt":"Continue", "source":"resume"}));
-            assert!(next.stdout.contains("Keep existing rows"), "{}", next.stdout);
+            assert!(
+                next.stdout.contains("Keep existing rows"),
+                "{}",
+                next.stdout
+            );
             assert!(!next.stdout.contains("怎么还会覆盖"));
         }
         inbox::triage(&project, "M-2", "change", &task, "New requirement").unwrap();
@@ -8212,22 +9168,22 @@ mod tests {
             world.hook_as("pre-tool", push, "codex", &[])
         };
         for (outcome, step) in [(&first, &plan), (&second, &approve)] {
-        assert_eq!(outcome.code, 2);
-        for expected in [
-            "Not run",
-            "cannot be undone",
-            &request,
-            step,
-            "data-loss",
-            "Do not rephrase the command",
-        ] {
-            assert!(
-                outcome.stderr.contains(expected),
-                "{} missing from\n{}",
-                expected,
-                outcome.stderr
-            );
-        }
+            assert_eq!(outcome.code, 2);
+            for expected in [
+                "Not run",
+                "cannot be undone",
+                &request,
+                step,
+                "data-loss",
+                "Do not rephrase the command",
+            ] {
+                assert!(
+                    outcome.stderr.contains(expected),
+                    "{} missing from\n{}",
+                    expected,
+                    outcome.stderr
+                );
+            }
         }
         assert!(!first.stderr.contains(&approve), "{}", first.stderr);
     }
@@ -8238,13 +9194,29 @@ mod tests {
         let merge = json!({"tool_name": "Bash", "tool_input": {"command": "gh pr merge 123 -R example/example --squash"}});
         let first = world.hook_as("pre-tool", merge.clone(), "codex", &[]);
         let id = request_id();
-        assert!(first.stderr.contains("registered approval form"), "{}", first.stderr);
-        assert!(first.stderr.contains(&format!("without backticks: approve {id}")));
+        assert!(
+            first.stderr.contains("registered approval form"),
+            "{}",
+            first.stderr
+        );
+        assert!(first
+            .stderr
+            .contains(&format!("without backticks: approve {id}")));
         assert!(!first.stderr.contains("harness auth approve"));
-        fs::write(world.engineer_toml(), "[engineer]\nid = \"ada-test\"\n[auth]\nchat_approval = false\n").unwrap();
+        fs::write(
+            world.engineer_toml(),
+            "[engineer]\nid = \"ada-test\"\n[auth]\nchat_approval = false\n",
+        )
+        .unwrap();
         config::forget();
         let disabled = world.hook_as("pre-tool", merge, "codex", &[]);
-        assert!(disabled.stderr.contains(&format!("harness auth approve {id}")), "{}", disabled.stderr);
+        assert!(
+            disabled
+                .stderr
+                .contains(&format!("harness auth approve {id}")),
+            "{}",
+            disabled.stderr
+        );
         assert!(!disabled.stderr.contains("alone in chat"));
     }
 
@@ -8317,7 +9289,11 @@ mod tests {
                 outcome.stdout
             );
             let said = format!("{}{}", outcome.stdout, outcome.stderr);
-            assert!(said.contains(&format!("harness auth plan {}", request_id())), "{}", said);
+            assert!(
+                said.contains(&format!("harness auth plan {}", request_id())),
+                "{}",
+                said
+            );
         }
     }
 
@@ -8557,10 +9533,26 @@ mod tests {
         assert_eq!(world.hook("post-tool-failure", payload.clone()).stdout, "");
         let third = world.hook("post-tool-failure", payload.clone());
         assert_eq!(third.code, 0, "a note never refuses: {}", third.stderr);
-        assert!(third.stdout.contains("harness checkpoint -m"), "{}", third.stdout);
-        assert!(third.stdout.contains("make test"), "names the command: {}", third.stdout);
-        assert!(third.stdout.contains("3 times in a row"), "{}", third.stdout);
-        assert!(third.stdout.contains("PostToolUseFailure"), "one JSON object: {}", third.stdout);
+        assert!(
+            third.stdout.contains("harness checkpoint -m"),
+            "{}",
+            third.stdout
+        );
+        assert!(
+            third.stdout.contains("make test"),
+            "names the command: {}",
+            third.stdout
+        );
+        assert!(
+            third.stdout.contains("3 times in a row"),
+            "{}",
+            third.stdout
+        );
+        assert!(
+            third.stdout.contains("PostToolUseFailure"),
+            "one JSON object: {}",
+            third.stdout
+        );
         let _ = &task;
         // One note per run: the fourth failure says nothing new.
         let fourth = world.hook("post-tool-failure", payload.clone());
@@ -8581,7 +9573,11 @@ mod tests {
         for _ in 0..4 {
             world.hook("post-tool", edit.clone());
             let outcome = world.hook("post-tool-failure", fail.clone());
-            assert!(!outcome.stdout.contains("harness checkpoint"), "no note after an edit: {}", outcome.stdout);
+            assert!(
+                !outcome.stdout.contains("harness checkpoint"),
+                "no note after an edit: {}",
+                outcome.stdout
+            );
         }
         assert!(journal::tail(20, &["route.hint"], "").is_empty());
     }
@@ -8591,18 +9587,27 @@ mod tests {
     fn a_pass_or_a_checkpoint_resets_the_failure_run() {
         let mut world = world();
         world.make_task("Add retry", "3h", &["Retries proven"], &[]);
-        let fail = json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "error": "exit 1"});
+        let fail =
+            json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "error": "exit 1"});
         let pass = json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "tool_response": {"stdout": "ok"}});
         world.hook("post-tool-failure", fail.clone());
         world.hook("post-tool-failure", fail.clone());
         world.hook("post-tool", pass.clone());
-        assert_eq!(world.hook("post-tool-failure", fail.clone()).stdout, "", "a pass resets");
+        assert_eq!(
+            world.hook("post-tool-failure", fail.clone()).stdout,
+            "",
+            "a pass resets"
+        );
         // Two more failures, then a checkpoint resets the count again.
         world.hook("post-tool-failure", fail.clone());
         let mut task = tasks::load(&tasks::focused_in(&world.repo()).unwrap().id).unwrap();
         crate::handoff::checkpoint(&mut task, "continue: widened to the retry path").unwrap();
         let after = world.hook("post-tool-failure", fail.clone());
-        assert!(!after.stdout.contains("harness checkpoint"), "a checkpoint resets: {}", after.stdout);
+        assert!(
+            !after.stdout.contains("harness checkpoint"),
+            "a checkpoint resets: {}",
+            after.stdout
+        );
     }
 
     /// The failure event records a normalized command digest, never the command text; equal
@@ -8619,10 +9624,16 @@ mod tests {
         let first = records[0]["command_digest"].as_str().unwrap_or("");
         let second = records[1]["command_digest"].as_str().unwrap_or("");
         assert_eq!(first.len(), 16, "{first}");
-        assert_eq!(first, second, "whitespace-normalized equal commands share one digest");
+        assert_eq!(
+            first, second,
+            "whitespace-normalized equal commands share one digest"
+        );
         let whole = serde_json::to_string(&records).unwrap();
         assert!(!whole.contains(secret), "no secret in the journal: {whole}");
-        assert!(!whole.contains("Bearer"), "no command text in the journal: {whole}");
+        assert!(
+            !whole.contains("Bearer"),
+            "no command text in the journal: {whole}"
+        );
     }
 
     /// 40 minutes on one branch with 2 hours left at the last checkpoint: one note, and a
@@ -8640,16 +9651,32 @@ mod tests {
         // 40 minutes in: a note, once.
         short.advance("2026-12-18T10:40:00Z");
         let due = short.hook("post-tool", ok.clone());
-        assert!(due.stdout.contains("harness checkpoint -m"), "{}", due.stdout);
-        assert!(due.stdout.contains("since the last checkpoint"), "{}", due.stdout);
+        assert!(
+            due.stdout.contains("harness checkpoint -m"),
+            "{}",
+            due.stdout
+        );
+        assert!(
+            due.stdout.contains("since the last checkpoint"),
+            "{}",
+            due.stdout
+        );
         let again = short.hook("post-tool", ok.clone());
-        assert_eq!(again.stdout, "", "one note per checkpoint: {}", again.stdout);
+        assert_eq!(
+            again.stdout, "",
+            "one note per checkpoint: {}",
+            again.stdout
+        );
         // A checkpoint resets the timer: 20 minutes later nothing new fires.
         short.advance("2026-12-18T10:41:00Z");
         let mut task = tasks::load(&tasks::focused_in(&short.repo()).unwrap().id).unwrap();
         crate::handoff::checkpoint(&mut task, "continue: retry written, testing").unwrap();
         short.advance("2026-12-18T11:00:00Z");
-        assert_eq!(short.hook("post-tool", ok).stdout, "", "a checkpoint resets the timer");
+        assert_eq!(
+            short.hook("post-tool", ok).stdout,
+            "",
+            "a checkpoint resets the timer"
+        );
     }
 
     /// 40 minutes on one branch with 3 days left at the checkpoint: no note.
@@ -8680,12 +9707,17 @@ mod tests {
     #[test]
     fn without_a_task_repeated_failures_still_note_and_time_never_fires_alone() {
         let mut world = world();
-        let fail = json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "error": "exit 1"});
+        let fail =
+            json!({"tool_name": "Bash", "tool_input": {"command": "make test"}, "error": "exit 1"});
         world.hook("post-tool-failure", fail.clone());
         world.hook("post-tool-failure", fail.clone());
         world.advance("2026-12-20T10:00:00Z");
         let third = world.hook("post-tool-failure", fail);
-        assert!(third.stdout.contains("harness checkpoint -m"), "{}", third.stdout);
+        assert!(
+            third.stdout.contains("harness checkpoint -m"),
+            "{}",
+            third.stdout
+        );
         let ok = json!({"tool_name": "Bash", "tool_input": {"command": "ls"}, "tool_response": {"stdout": ""}});
         world.advance("2026-12-21T10:00:00Z");
         assert_eq!(world.hook("post-tool", ok).stdout, "");
@@ -8698,7 +9730,10 @@ mod tests {
     #[test]
     fn the_route_counter_adds_less_than_fifty_milliseconds_to_the_failure_hook() {
         let cpu_ms = || -> f64 {
-            let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+            let mut ts = libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            };
             // SAFETY: `ts` is a valid out-pointer for the call.
             unsafe { libc::clock_gettime(libc::CLOCK_PROCESS_CPUTIME_ID, &mut ts) };
             ts.tv_sec as f64 * 1000.0 + ts.tv_nsec as f64 / 1e6
@@ -8730,7 +9765,12 @@ mod tests {
         let off = timed(false);
         let p95 = |samples: &[f64]| samples[(samples.len() * 95 / 100).min(samples.len() - 1)];
         let added = (p95(&on) - p95(&off)).max(0.0);
-        assert!(added < 50.0, "route counter added {added:.2} ms of CPU at p95 (on {:.2} ms, off {:.2} ms)", p95(&on), p95(&off));
+        assert!(
+            added < 50.0,
+            "route counter added {added:.2} ms of CPU at p95 (on {:.2} ms, off {:.2} ms)",
+            p95(&on),
+            p95(&off)
+        );
     }
 
     // --- compaction and the end of a session -------------------------------------------------------------
@@ -8762,13 +9802,30 @@ mod tests {
         let mut world = world();
         world.make_task("Add retry", "3h", &["Retries proven"], &[]);
         for (event, native, input, said) in [
-            ("session-start", "SessionStart", json!({"source": "startup"}), "Add retry"),
-            ("prompt", "UserPromptSubmit", json!({"prompt": "Please add a retry"}), "M-1"),
+            (
+                "session-start",
+                "SessionStart",
+                json!({"source": "startup"}),
+                "Add retry",
+            ),
+            (
+                "prompt",
+                "UserPromptSubmit",
+                json!({"prompt": "Please add a retry"}),
+                "M-1",
+            ),
         ] {
             let outcome = world.hook_as(event, input, "codex", &[]);
-            let value: Value = serde_json::from_str(&outcome.stdout).unwrap_or_else(|_| panic!("{}", outcome.stdout));
+            let value: Value = serde_json::from_str(&outcome.stdout)
+                .unwrap_or_else(|_| panic!("{}", outcome.stdout));
             assert_eq!(value["hookSpecificOutput"]["hookEventName"], native);
-            assert!(value["hookSpecificOutput"]["additionalContext"].as_str().unwrap().contains(said), "{value}");
+            assert!(
+                value["hookSpecificOutput"]["additionalContext"]
+                    .as_str()
+                    .unwrap()
+                    .contains(said),
+                "{value}"
+            );
         }
     }
 
@@ -9045,7 +10102,11 @@ mod tests {
             .unwrap();
             fs::create_dir_all(repo.join("src")).unwrap();
             let file = repo.join("src/order.go");
-            fs::write(&file, "package order\n\nfunc price() float64 {\n\treturn 1\n}\n").unwrap();
+            fs::write(
+                &file,
+                "package order\n\nfunc price() float64 {\n\treturn 1\n}\n",
+            )
+            .unwrap();
             testutil::git(&repo, &["git", "add", "-A"]);
             testutil::git(
                 &repo,
@@ -9084,9 +10145,23 @@ mod tests {
             &[],
         );
         assert_eq!(outcome.code, 2, "{}", outcome.stderr);
-        assert!(outcome.stderr.contains("Not run: Something other people use is changed"), "{}", outcome.stderr);
-        assert!(outcome.stderr.contains("pull-request-merge:acme/shop"), "{}", outcome.stderr);
-        assert!(!outcome.stderr.contains("cannot be undone"), "{}", outcome.stderr);
+        assert!(
+            outcome
+                .stderr
+                .contains("Not run: Something other people use is changed"),
+            "{}",
+            outcome.stderr
+        );
+        assert!(
+            outcome.stderr.contains("pull-request-merge:acme/shop"),
+            "{}",
+            outcome.stderr
+        );
+        assert!(
+            !outcome.stderr.contains("cannot be undone"),
+            "{}",
+            outcome.stderr
+        );
     }
 
     #[test]
@@ -9101,7 +10176,11 @@ mod tests {
             }, "tool_use_id": "t1"}),
         );
         assert_eq!(
-            (ordinary.code, ordinary.stdout.as_str(), ordinary.stderr.as_str()),
+            (
+                ordinary.code,
+                ordinary.stdout.as_str(),
+                ordinary.stderr.as_str()
+            ),
             (0, "", "")
         );
         let edit = world.supplier_call(&file);
@@ -9138,7 +10217,12 @@ mod tests {
         // The human says yes: the same edit goes through — once.
         auth::decide(&ident, true, "terminal", false, "", false, "").unwrap();
         let allowed = world.hook("pre-tool", edit.clone());
-        assert_eq!((allowed.code, allowed.stderr.as_str()), (0, ""), "{}", allowed.stderr);
+        assert_eq!(
+            (allowed.code, allowed.stderr.as_str()),
+            (0, ""),
+            "{}",
+            allowed.stderr
+        );
         assert_eq!(
             world.hook("pre-tool", edit.clone()).code,
             2,
@@ -9217,7 +10301,8 @@ mod tests {
             again.stderr
         );
         // The human already said so in this chat: triaged as a decision for the task, naming the file.
-        let project = paths::find_project(Some(&world.repo())).expect("the repository is a project");
+        let project =
+            paths::find_project(Some(&world.repo())).expect("the repository is a project");
         let message = inbox::add(&project, "go ahead, add the supplier call", "", "")
             .unwrap()
             .expect("a human message");
@@ -9232,7 +10317,9 @@ mod tests {
         .unwrap();
         let answered = world.hook("stop", json!({}));
         assert!(
-            !answered.stderr.contains("changes what a core path depends on"),
+            !answered
+                .stderr
+                .contains("changes what a core path depends on"),
             "{}",
             answered.stderr
         );
@@ -9243,7 +10330,12 @@ mod tests {
     #[test]
     fn unadopted_directory_never_injects_tasks_or_blocks_stop() {
         let mut world = world();
-        let task_a = world.make_task("work that lives in repo a", "2h", &["something in repo a"], &[]);
+        let task_a = world.make_task(
+            "work that lives in repo a",
+            "2h",
+            &["something in repo a"],
+            &[],
+        );
         // Another repository without .harness/project.toml (and a plain directory outside git).
         let repo_b = world.dir.path().join("unadopted-b");
         testutil::repository(&repo_b);
@@ -9251,7 +10343,11 @@ mod tests {
         fs::create_dir_all(&plain).unwrap();
 
         for dir in [&repo_b, &plain] {
-            let start = world.hook_in(dir, "session-start", json!({"source": "startup", "session_id": "s-b"}));
+            let start = world.hook_in(
+                dir,
+                "session-start",
+                json!({"source": "startup", "session_id": "s-b"}),
+            );
             assert_eq!(start.code, 0);
             assert!(
                 start.stdout.contains("has not adopted harness"),
@@ -9275,7 +10371,10 @@ mod tests {
                 "prompt",
                 json!({"prompt": "An unrelated question", "session_id": "s-b"}),
             );
-            assert_eq!((prompt.code, prompt.stdout.as_str(), prompt.stderr.as_str()), (0, "", ""));
+            assert_eq!(
+                (prompt.code, prompt.stdout.as_str(), prompt.stderr.as_str()),
+                (0, "", "")
+            );
             assert!(
                 inbox::messages(&Project::new(dir)).is_empty(),
                 "unadopted dir must not log prompts into inbox"
@@ -9313,16 +10412,26 @@ mod tests {
             "prompt",
             json!({"prompt": "status?", "session_id": "S-worker"}),
         );
-        assert!(owner_prompt.stdout.contains(&task), "{}", owner_prompt.stdout);
+        assert!(
+            owner_prompt.stdout.contains(&task),
+            "{}",
+            owner_prompt.stdout
+        );
 
         // Another session in the SAME checkout is not held by S-worker's task and does not get it injected.
         let other_start = world.hook(
             "session-start",
             json!({"source": "startup", "session_id": "S-other"}),
         );
-        assert!(other_start.stdout.contains("No task in hand"), "{}", other_start.stdout);
         assert!(
-            !other_start.stdout.contains(&format!("Task in hand: {task}")),
+            other_start.stdout.contains("No task in hand"),
+            "{}",
+            other_start.stdout
+        );
+        assert!(
+            !other_start
+                .stdout
+                .contains(&format!("Task in hand: {task}")),
             "{}",
             other_start.stdout
         );
@@ -9330,8 +10439,16 @@ mod tests {
             "prompt",
             json!({"prompt": "[harness] ping", "session_id": "S-other"}),
         );
-        assert!(other_prompt.stdout.contains("no task in hand"), "{}", other_prompt.stdout);
-        assert!(!other_prompt.stdout.contains(&task), "{}", other_prompt.stdout);
+        assert!(
+            other_prompt.stdout.contains("no task in hand"),
+            "{}",
+            other_prompt.stdout
+        );
+        assert!(
+            !other_prompt.stdout.contains(&task),
+            "{}",
+            other_prompt.stdout
+        );
         let other_stop = world.hook("stop", json!({"session_id": "S-other"}));
         assert_eq!(
             (other_stop.code, other_stop.stderr.as_str()),
@@ -9350,7 +10467,12 @@ mod tests {
         assert_eq!(tasks::load(&task).unwrap().session, "");
 
         // Before detach, S-bystander is held.
-        assert_eq!(world.hook("stop", json!({"session_id": "S-bystander"})).code, 2);
+        assert_eq!(
+            world
+                .hook("stop", json!({"session_id": "S-bystander"}))
+                .code,
+            2
+        );
 
         // Detach S-bystander only.
         let project = Project::new(world.repo());
@@ -9362,8 +10484,16 @@ mod tests {
 
         // S-bystander can stop cleanly (no task block, no queue nudge) and sees no task in hand.
         let free = world.hook("stop", json!({"session_id": "S-bystander"}));
-        assert_eq!((free.code, free.stderr.as_str()), (0, ""), "{}", free.stderr);
-        let line = world.hook("prompt", json!({"prompt": "[harness] check", "session_id": "S-bystander"}));
+        assert_eq!(
+            (free.code, free.stderr.as_str()),
+            (0, ""),
+            "{}",
+            free.stderr
+        );
+        let line = world.hook(
+            "prompt",
+            json!({"prompt": "[harness] check", "session_id": "S-bystander"}),
+        );
         assert!(line.stdout.contains("no task in hand"), "{}", line.stdout);
 
         // The real worker session S-owner is still held by the task.
@@ -9373,7 +10503,12 @@ mod tests {
 
         // Re-attaching S-bystander restores enforcement for S-bystander.
         attach_session(&project, "S-bystander", &task).unwrap();
-        assert_eq!(world.hook("stop", json!({"session_id": "S-bystander"})).code, 2);
+        assert_eq!(
+            world
+                .hook("stop", json!({"session_id": "S-bystander"}))
+                .code,
+            2
+        );
     }
 
     #[test]
@@ -9447,7 +10582,11 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         );
         assert_eq!(outcome.code, 0);
         assert!(outcome.stdout.contains("M-1"), "{}", outcome.stdout);
-        assert!(outcome.stdout.contains("harness inbox triage M-1"), "{}", outcome.stdout);
+        assert!(
+            outcome.stdout.contains("harness inbox triage M-1"),
+            "{}",
+            outcome.stdout
+        );
         let msgs = inbox::messages(&project);
         assert_eq!(msgs.len(), 1);
         assert_eq!(msgs[0].id, "M-1");
@@ -9502,7 +10641,11 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
                     .code,
             );
         }
-        assert_eq!(codes, [2, 2, 0], "three refusals in all, then the human hears");
+        assert_eq!(
+            codes,
+            [2, 2, 0],
+            "three refusals in all, then the human hears"
+        );
         assert_eq!(tasks::load(&task).unwrap().state, "stalled");
         let events = world.sink_events(&sink);
         assert_eq!(events.len(), 1, "one notice: {events:?}");
@@ -9526,7 +10669,11 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
     fn a_broken_project_file_holds_a_continued_turn_too_but_never_forever() {
         let mut world = world();
         world.make_task("Add retry", "2h", &["Retries proven"], &[]);
-        fs::write(world.repo().join(".harness/project.toml"), "[gates\nverify = \n").unwrap();
+        fs::write(
+            world.repo().join(".harness/project.toml"),
+            "[gates\nverify = \n",
+        )
+        .unwrap();
         config::forget();
         let codes: Vec<i32> = (0..4)
             .map(|_| world.hook("stop", json!({"stop_hook_active": true})).code)
@@ -9546,7 +10693,11 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
             let task = tasks::focused_in(&world.repo()).unwrap();
             let mut task = tasks::load(&task.id).unwrap();
             tasks::dod_add(&mut task, &format!("Also {round}"), "", &[]).unwrap();
-            codes.push(world.hook("stop", json!({"stop_hook_active": round > 0})).code);
+            codes.push(
+                world
+                    .hook("stop", json!({"stop_hook_active": round > 0}))
+                    .code,
+            );
         }
         assert_eq!(codes[..12], [2; 12]);
         assert_eq!(codes[12], 0, "the thirteenth ends the turn");
@@ -9565,7 +10716,11 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         let agent = stop("a1", "subagent", "", waiting);
         assert_eq!(world.hook("stop", agent.clone()).code, 0);
         assert_eq!(tasks::load(&task).unwrap().state, "active");
-        assert_eq!(world.hook("stop", agent).code, 2, "the same wait counts once");
+        assert_eq!(
+            world.hook("stop", agent).code,
+            2,
+            "the same wait counts once"
+        );
         let gate = stop("b1", "shell", "harness verify", waiting);
         assert_eq!(world.hook("stop", gate).code, 0);
         // A server that never ends wakes nobody, and a finished claim is not a wait.
@@ -9597,7 +10752,10 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
 
     fn add_tree(world: &World, name: &str) {
         let path = format!("../{name}");
-        testutil::git(&world.repo(), &["git", "worktree", "add", "-q", "-b", name, &path]);
+        testutil::git(
+            &world.repo(),
+            &["git", "worktree", "add", "-q", "-b", name, &path],
+        );
         tick();
     }
 
@@ -9610,7 +10768,10 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
     /// What is given back when the session ends, by the last part of its name.
     fn taken() -> Vec<String> {
         let leases = crate::leases::all_leases(None, "").unwrap();
-        leases.iter().map(|lease| lease.reference.rsplit('/').next().unwrap().to_string()).collect()
+        leases
+            .iter()
+            .map(|lease| lease.reference.rsplit('/').next().unwrap().to_string())
+            .collect()
     }
 
     /// `git worktree add` fails when the worktree is there, and the line it stands in may go on as if it had made it.
@@ -9620,7 +10781,11 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         add_tree(&world, "hers");
         world.hook("pre-tool", adds("t1", "hers"));
         let said = world.hook("post-tool", adds("t1", "hers")).stdout;
-        assert!(taken().is_empty() && said.contains("cannot tell whether this session made the worktree"), "{said}");
+        assert!(
+            taken().is_empty()
+                && said.contains("cannot tell whether this session made the worktree"),
+            "{said}"
+        );
         // Nor is one she made before she answered a question, which is no message.
         add_tree(&world, "asked");
         let asked = json!({
@@ -9648,19 +10813,44 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         let mut world = at_work();
         let ago = |path: PathBuf, minutes: u64| {
             let at = SystemTime::now() - Duration::from_secs(60 * minutes);
-            fs::File::options().write(true).open(path).unwrap().set_modified(at).unwrap();
+            fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(at)
+                .unwrap();
         };
-        for (name, took) in [("hers", json!(1_000)), ("its", json!(1_800_000)), ("either", Value::Null)] {
+        for (name, took) in [
+            ("hers", json!(1_000)),
+            ("its", json!(1_800_000)),
+            ("either", Value::Null),
+        ] {
             let mut call = adds(name, name);
             world.hook("pre-tool", call.clone());
             let note = fs::read_dir(paths::home().join("calls")).unwrap().flatten();
-            ago(note.map(|entry| entry.path()).max_by_key(|path| fs::metadata(path).unwrap().modified().unwrap()).unwrap(), 60);
+            ago(
+                note.map(|entry| entry.path())
+                    .max_by_key(|path| fs::metadata(path).unwrap().modified().unwrap())
+                    .unwrap(),
+                60,
+            );
             add_tree(&world, name);
-            ago(world.repo().join(".git/worktrees").join(name).join("commondir"), 20);
+            ago(
+                world
+                    .repo()
+                    .join(".git/worktrees")
+                    .join(name)
+                    .join("commondir"),
+                20,
+            );
             call["duration_ms"] = took;
             world.hook("post-tool", call);
         }
-        assert_eq!(taken(), ["its", "either"], "where the tool does not say how long it took, the wait counts too");
+        assert_eq!(
+            taken(),
+            ["its", "either"],
+            "where the tool does not say how long it took, the wait counts too"
+        );
     }
 
     /// Two sessions may try for the same one at the same moment, and the one that git refuses returns first.
@@ -9671,21 +10861,39 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
             let mut call = adds(name, name);
             world.hook("pre-tool", call.clone());
             add_tree(&world, name);
-            call[if event == "post-tool" { "tool_response" } else { "error" }] = answer;
+            call[if event == "post-tool" {
+                "tool_response"
+            } else {
+                "error"
+            }] = answer;
             (world.hook(event, call).stdout, taken())
         };
         let there = "Preparing worktree (checking out 'main')\nfatal: '../x' already exists";
-        let (said, taken) = ran("failed", "post-tool-failure", json!(format!("Exit code 128\n{there}")));
+        let (said, taken) = ran(
+            "failed",
+            "post-tool-failure",
+            json!(format!("Exit code 128\n{there}")),
+        );
         assert!(taken.is_empty() && !said.contains("failed"), "{said}");
         // The line goes on after that, and succeeds.
         let hidden = json!({"stdout": format!("{there}\na.txt")});
-        for (name, answer) in [("hidden", hidden), ("apart", json!({"stdout": "a.txt", "stderr": there}))] {
+        for (name, answer) in [
+            ("hidden", hidden),
+            ("apart", json!({"stdout": "a.txt", "stderr": there})),
+        ] {
             let (said, taken) = ran(name, "post-tool", answer);
-            assert!(taken.is_empty() && said.contains("cannot tell whether this session made the worktree"), "{said}");
+            assert!(
+                taken.is_empty()
+                    && said.contains("cannot tell whether this session made the worktree"),
+                "{said}"
+            );
         }
         // Git refused at first, and made one after all.
         let made = "fatal: a branch named 'x' already exists\nPreparing worktree (checking out 'x')\nHEAD is now at 1a2b3c4 one";
-        assert_eq!(ran("made", "post-tool", json!({"stdout": made})).1, ["made"]);
+        assert_eq!(
+            ran("made", "post-tool", json!({"stdout": made})).1,
+            ["made"]
+        );
     }
 
     /// `find . -type f` finds the worktree's own `.git` too, and what is then rewritten looks new.
@@ -9703,7 +10911,12 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
     #[test]
     fn nothing_is_the_sessions_when_no_hook_saw_the_command_begin() {
         let mut world = at_work();
-        let calls = || fs::read_dir(paths::home().join("calls")).into_iter().flatten().count();
+        let calls = || {
+            fs::read_dir(paths::home().join("calls"))
+                .into_iter()
+                .flatten()
+                .count()
+        };
         add_tree(&world, "its");
         let said = world.hook("post-tool", adds("t1", "its")).stdout;
         assert!(taken().is_empty() && said.contains("cannot tell"), "{said}");
@@ -9723,8 +10936,18 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         world.hook("pre-tool", adds("orphan", "unfinished"));
         assert_eq!(calls(), 1);
         let old = SystemTime::now() - Duration::from_secs(8 * 86_400);
-        let note = fs::read_dir(paths::home().join("calls")).unwrap().next().unwrap().unwrap().path();
-        fs::File::options().write(true).open(&note).unwrap().set_modified(old).unwrap();
+        let note = fs::read_dir(paths::home().join("calls"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        fs::File::options()
+            .write(true)
+            .open(&note)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
         world.hook("pre-tool", adds("t2", "more"));
         assert!(!note.exists() && calls() == 1);
     }
@@ -9735,7 +10958,10 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         use std::os::unix::fs::PermissionsExt;
         let mut world = at_work();
         // A `docker` with one compose project, whose containers and the times they were made are lines of a file.
-        let (docker, book) = (world.dir.path().join("docker"), world.dir.path().join("containers"));
+        let (docker, book) = (
+            world.dir.path().join("docker"),
+            world.dir.path().join("containers"),
+        );
         let script = format!(
             "#!/bin/sh\nif [ \"$1\" = inspect ]; then sed \"s|$| $PWD|\" '{0}'; else cut -d' ' -f1 '{0}'; fi\n",
             book.display()
@@ -9833,8 +11059,10 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         let errors = recorded();
         assert_eq!(errors.len(), 3, "{errors:?}");
         assert!(
-            errors.iter().all(|error| error.starts_with("HarnessTimeout:")
-                && error.contains("9.0s of the tool's 15.0s")),
+            errors
+                .iter()
+                .all(|error| error.starts_with("HarnessTimeout:")
+                    && error.contains("9.0s of the tool's 15.0s")),
             "{errors:?}"
         );
     }
@@ -9897,7 +11125,9 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         let told: Value = serde_json::from_str(stop.stdout.trim()).expect("one JSON object");
         assert_eq!(told["decision"], "block");
         assert!(
-            told["reason"].as_str().is_some_and(|reason| reason.contains("ran out of time")),
+            told["reason"]
+                .as_str()
+                .is_some_and(|reason| reason.contains("ran out of time")),
             "{told}"
         );
     }
@@ -9907,10 +11137,18 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         let _home = Home::new("hooks-late-verdict-");
         let mut run = bare("pre-tool", "claude");
         run.refuse("[harness] Not run: this cannot be undone");
-        out_of_time_spent(&mut run, false, Some((Duration::from_secs(9), Duration::from_secs(15))));
+        out_of_time_spent(
+            &mut run,
+            false,
+            Some((Duration::from_secs(9), Duration::from_secs(15))),
+        );
         let outcome = finish(run);
         assert_eq!(outcome.code, BLOCK);
-        assert!(outcome.stderr.contains("this cannot be undone"), "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("this cannot be undone"),
+            "{}",
+            outcome.stderr
+        );
         // What it did not read is said too.
         assert!(
             outcome.stderr.contains("ran out of time as well")
@@ -9919,7 +11157,9 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
             outcome.stderr
         );
         // It is on record all the same.
-        assert!(recorded().iter().any(|error| error.starts_with("HarnessTimeout:")));
+        assert!(recorded()
+            .iter()
+            .any(|error| error.starts_with("HarnessTimeout:")));
     }
 
     #[test]
@@ -9929,10 +11169,18 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
         when_broken(&mut run, "another harness process holds auth.json.lock");
         // `when_broken` found nothing to refuse on the built-in wires, and said nothing.
         assert_eq!(run.code, 0);
-        out_of_time_spent(&mut run, false, Some((Duration::from_secs(9), Duration::from_secs(15))));
+        out_of_time_spent(
+            &mut run,
+            false,
+            Some((Duration::from_secs(9), Duration::from_secs(15))),
+        );
         let outcome = finish(run);
         assert_eq!(outcome.code, BLOCK, "{}", outcome.stderr);
-        assert!(outcome.stderr.contains("ran out of time"), "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("ran out of time"),
+            "{}",
+            outcome.stderr
+        );
     }
 
     #[test]
@@ -9974,10 +11222,16 @@ command \"make verify\" completed (exit code 0)</summary>\n</task-notification>"
             json!({"tool_name": "Bash", "tool_input": {"command": "git push origin main"}}),
         );
         assert_eq!(outcome.code, BLOCK, "{}", outcome.stderr);
-        assert!(outcome.stderr.contains("ran out of time"), "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains("ran out of time"),
+            "{}",
+            outcome.stderr
+        );
         assert!(outcome.stdout.is_empty(), "{}", outcome.stdout);
         assert!(
-            recorded().iter().any(|error| error.starts_with("HarnessTimeout:")),
+            recorded()
+                .iter()
+                .any(|error| error.starts_with("HarnessTimeout:")),
             "{:?}",
             recorded()
         );

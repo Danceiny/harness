@@ -140,7 +140,11 @@ pub(crate) fn read_kept(path: &Path) -> Result<String> {
     let mut kept = path.to_string_lossy().into_owned();
     resolve_kept(&mut kept);
     let path = Path::new(&kept);
-    let data = if kept.ends_with(".gz") { read(path, true)? } else { fs::read(path)? };
+    let data = if kept.ends_with(".gz") {
+        read(path, true)?
+    } else {
+        fs::read(path)?
+    };
     Ok(String::from_utf8_lossy(&data).into_owned())
 }
 fn redirect(id: &str, raw: &Path, from: &Path, to: &Path) -> Result<()> {
@@ -391,14 +395,18 @@ mod tests {
         symlink(&source, dir.join("symlink.jsonl")).unwrap();
         fs::write(root.join("index.jsonl"), &original).unwrap();
         home.set_more("HARNESS_ARCHIVE_TRANSCRIPTS", "0");
-        let live = crate::evidence::keep_file(&project, &source, "live.jsonl").unwrap().unwrap();
+        let live = crate::evidence::keep_file(&project, &source, "live.jsonl")
+            .unwrap()
+            .unwrap();
         assert!(live.ends_with("live.jsonl"));
         let rows = migrate(&project, true, false).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["action"], "skip");
         assert!(regular(Path::new(&live)));
         std::env::remove_var("HARNESS_ARCHIVE_TRANSCRIPTS");
-        let kept = crate::evidence::keep_file(&project, &source, "compressed.jsonl").unwrap().unwrap();
+        let kept = crate::evidence::keep_file(&project, &source, "compressed.jsonl")
+            .unwrap()
+            .unwrap();
         assert!(kept.ends_with(".jsonl.gz"));
         fs::write(&source, b"later").unwrap();
         assert_eq!(read(Path::new(&kept), true).unwrap(), original);

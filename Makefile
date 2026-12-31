@@ -21,9 +21,9 @@ test: verify ## the same as verify
 rust-test: ## the Rust binary: unit tests, the golden corpus, the documentation, the formatter
 	sh scripts/rust-test.sh
 
-# The `fmt` part on its own, for when that is the part you are fixing. A ratchet, not a sweep: red
-# only for a file that is unformatted and not already in `scripts/fmt-debt.txt`.
-fmt-check: ## the formatter alone: no file may be unformatted unless scripts/fmt-debt.txt says so
+# The `fmt` part on its own, for when that is the part you are fixing. Red for any unformatted
+# file that is not named in `scripts/fmt-debt.txt` (the list is empty).
+fmt-check: ## the formatter alone: no unformatted file unless scripts/fmt-debt.txt names it
 	sh scripts/fmt-check.sh
 
 # `harness verify` runs this alone while only docs/ and the *.md files beside this one changed. A new

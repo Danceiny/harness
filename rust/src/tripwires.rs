@@ -131,9 +131,11 @@ impl<'a> Context<'a> {
     }
 
     pub fn cannot_tell(&self, what: &str, segment: &Segment) {
-        self.unread
-            .borrow_mut()
-            .push(format!("{}: {}", what, util::one_line(&segment.text(), 120)));
+        self.unread.borrow_mut().push(format!(
+            "{}: {}",
+            what,
+            util::one_line(&segment.text(), 120)
+        ));
     }
 
     /// The place a command acts on, as part of its identity: the same words elsewhere are another action.
@@ -181,7 +183,11 @@ impl<'a> Context<'a> {
         if let Some(found) = self.git_cache.borrow().get(&key) {
             return found.clone();
         }
-        let at = util::realpath(Path::new(if directory.is_empty() { "." } else { directory }));
+        let at = util::realpath(Path::new(if directory.is_empty() {
+            "."
+        } else {
+            directory
+        }));
         let captured = util::git_ask_within(&at, args, GIT_ANSWERS);
         let value = if captured.code == 0 {
             Some(String::from_utf8_lossy(&captured.out).trim().to_string())
@@ -403,12 +409,16 @@ pub(crate) fn pushed(segment: &Segment, context: &Context) -> Vec<Pushed> {
             removed: false,
             directory,
             source: String::new(),
-            remote: positional.first().cloned().unwrap_or_else(|| "origin".to_string()),
+            remote: positional
+                .first()
+                .cloned()
+                .unwrap_or_else(|| "origin".to_string()),
         }];
     }
 
     let current = || -> String {
-        let elsewhere = directory.starts_with(crate::layerfs::WORKSPACES) && !Path::new(&directory).is_dir();
+        let elsewhere =
+            directory.starts_with(crate::layerfs::WORKSPACES) && !Path::new(&directory).is_dir();
         if !segment.remote.is_empty() || directory.is_empty() || elsewhere {
             return "?".to_string(); // another machine, or a directory the line does not name: assume the worst
         }
@@ -483,7 +493,11 @@ pub(crate) fn pushed(segment: &Segment, context: &Context) -> Vec<Pushed> {
 fn rewritten(push: &Pushed, context: &Context) -> (String, String) {
     let git = |args: &[&str]| context.git(&push.directory, args);
     if push.name == "*" {
-        let refs = git(&["for-each-ref", "refs/heads", "--format=%(objectname) %(refname)"]);
+        let refs = git(&[
+            "for-each-ref",
+            "refs/heads",
+            "--format=%(objectname) %(refname)",
+        ]);
         return (util::digest(&refs, 16), String::new());
     }
     if push.name == "?" {
@@ -495,27 +509,36 @@ fn rewritten(push: &Pushed, context: &Context) -> (String, String) {
     let new = if push.removed {
         String::new()
     } else {
-        git(&["rev-parse", "-q", "--verify", &format!("{}^{{commit}}", push.source)])
+        git(&[
+            "rev-parse",
+            "-q",
+            "--verify",
+            &format!("{}^{{commit}}", push.source),
+        ])
     };
     let content = format!("{}:{}:{}", place, old, new);
     if old.is_empty() {
-        return (content, format!("{place}: its commits are not known in this checkout"));
+        return (
+            content,
+            format!("{place}: its commits are not known in this checkout"),
+        );
     }
-    let list = |range: &str| {
-        util::one_line(
-            &git(&["log", "--format=%h %s;", "-5", range]),
-            300,
-        )
-    };
+    let list = |range: &str| util::one_line(&git(&["log", "--format=%h %s;", "-5", range]), 300);
     let facts = if push.removed {
-        format!("{place} is deleted; when last fetched it was at {}", list(&old).split(';').next().unwrap_or(""))
+        format!(
+            "{place} is deleted; when last fetched it was at {}",
+            list(&old).split(';').next().unwrap_or("")
+        )
     } else if new.is_empty() {
         format!("{place}: what would replace it cannot be read")
     } else {
         let lost = format!("{new}..{old}");
         match git(&["rev-list", "--count", &lost]).as_str() {
             "0" => format!("{place}: no commit is lost, going by the last fetch"),
-            count => format!("{place} loses {count} commit(s), going by the last fetch: {}", list(&lost).trim_end_matches(';')),
+            count => format!(
+                "{place} loses {count} commit(s), going by the last fetch: {}",
+                list(&lost).trim_end_matches(';')
+            ),
         }
     };
     (content, facts)
@@ -744,20 +767,34 @@ fn rewrites(text: &str) -> bool {
     static NARROWED: OnceLock<Regex> = OnceLock::new();
     let altered = ALTERED
         .get_or_init(|| Regex::new(r"(?i)\balter\s+table\s[^;]*").expect("alter table pattern"));
-    let dropped = DROPPED.get_or_init(|| {
-        Regex::new(r"(?i)\bdrop\s+([\w`]+)").expect("drop pattern")
-    });
+    let dropped =
+        DROPPED.get_or_init(|| Regex::new(r"(?i)\bdrop\s+([\w`]+)").expect("drop pattern"));
     let updated = UPDATED.get_or_init(|| {
-        Regex::new(r#"(?i)\bupdate\s+(?:only\s+)?[\w`".\[\]]+\s+set\s[^;]*"#).expect("update pattern")
+        Regex::new(r#"(?i)\bupdate\s+(?:only\s+)?[\w`".\[\]]+\s+set\s[^;]*"#)
+            .expect("update pattern")
     });
-    let narrowed = NARROWED.get_or_init(|| Regex::new(r"(?i)\b(?:where|limit)\b").expect("where pattern"));
+    let narrowed =
+        NARROWED.get_or_init(|| Regex::new(r"(?i)\b(?:where|limit)\b").expect("where pattern"));
     // A constraint, an index or a default can be put back as it was.
-    let kept = ["constraint", "index", "key", "foreign", "primary", "check", "default", "not", "identity", "expression"];
+    let kept = [
+        "constraint",
+        "index",
+        "key",
+        "foreign",
+        "primary",
+        "check",
+        "default",
+        "not",
+        "identity",
+        "expression",
+    ];
     altered
         .find_iter(text)
         .flat_map(|statement| dropped.captures_iter(statement.as_str()))
         .any(|found| !kept.contains(&found[1].to_lowercase().as_str()))
-        || updated.find_iter(text).any(|found| !narrowed.is_match(found.as_str()))
+        || updated
+            .find_iter(text)
+            .any(|found| !narrowed.is_match(found.as_str()))
 }
 
 fn flushes() -> &'static Regex {
@@ -978,8 +1015,12 @@ pub fn sql_destructive(segment: &Segment, _context: &Context) -> Option<Hit> {
         || destroys_data(&text)
     {
         // The command shows its own SQL; what comes from a file it does not.
-        let sent = (!basis.is_empty())
-            .then(|| format!("the file sent to it says: {}", util::one_line(&basis.replace('\0', " "), 300)));
+        let sent = (!basis.is_empty()).then(|| {
+            format!(
+                "the file sent to it says: {}",
+                util::one_line(&basis.replace('\0', " "), 300)
+            )
+        });
         let mut hit = Hit::new(target, basis);
         hit.facts.extend(sent);
         return Some(hit);
@@ -1579,15 +1620,28 @@ mod tests {
         let bin = dir.path().join("bin");
         std::fs::create_dir_all(&bin).expect("scratch bin");
         std::fs::write(bin.join("git"), "#!/bin/sh\nexec sleep 600\n").expect("a git that hangs");
-        std::fs::set_permissions(bin.join("git"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).expect("chmod");
-        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap_or_default());
+        std::fs::set_permissions(
+            bin.join("git"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .expect("chmod");
+        let path = format!(
+            "{}:{}",
+            bin.display(),
+            std::env::var("PATH").unwrap_or_default()
+        );
         env.set_more("HARNESS_NOW", "");
         env.set_more("PATH", &path);
         let _limits = testutil::in_time_only(&env);
         let context = Context::new(&dir_string, "", Vec::new());
         for command in ["git push --force", "git push --force origin HEAD"] {
-            let hit = git_force_push(parse(command, &format!("{dir_string}/repo"), None).last().unwrap(), &context)
-                .unwrap_or_else(|| panic!("{command} went through"));
+            let hit = git_force_push(
+                parse(command, &format!("{dir_string}/repo"), None)
+                    .last()
+                    .unwrap(),
+                &context,
+            )
+            .unwrap_or_else(|| panic!("{command} went through"));
             assert_eq!(hit.target, "current-branch", "{command}");
         }
         // A named push to a branch this engineer does not list: only the remote's default branch could
@@ -1598,9 +1652,16 @@ mod tests {
             named.is_protected("trunk", &format!("{dir_string}/repo")),
             "a branch git says nothing about is protected until it does"
         );
-        let tags = parse("git push upstream --tags", &format!("{dir_string}/repo"), None);
+        let tags = parse(
+            "git push upstream --tags",
+            &format!("{dir_string}/repo"),
+            None,
+        );
         assert!(environments::foreign_push(tags.last().unwrap(), &context).is_none());
-        assert_eq!(context.unread.take(), ["whose repository this pushes to: git push upstream --tags"]);
+        assert_eq!(
+            context.unread.take(),
+            ["whose repository this pushes to: git push upstream --tags"]
+        );
     }
 
     #[test]

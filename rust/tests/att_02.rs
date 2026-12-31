@@ -128,7 +128,10 @@ fn the_att02_replay_runs_end_to_end() {
         "urgent_latency_mean_s=288",
         "rollback_ok=true",
     ] {
-        assert!(last.contains(expected), "missing {expected} in: {last}\n{stdout}");
+        assert!(
+            last.contains(expected),
+            "missing {expected} in: {last}\n{stdout}"
+        );
     }
     assert!(
         last.contains("tests=33/33"),

@@ -473,7 +473,8 @@ fn read_records(dir: &Path) -> Result<Vec<Record>> {
 }
 
 fn append_record(dir: &Path, record: &Record) -> Result<()> {
-    let value = serde_json::to_value(record).map_err(|error| HarnessError::new(error.to_string()))?;
+    let value =
+        serde_json::to_value(record).map_err(|error| HarnessError::new(error.to_string()))?;
     let line = util::json_line(&value)?;
     util::append_text(&dir.join("calls.jsonl"), &line)
 }
@@ -487,38 +488,39 @@ pub fn fold(records: &[Record]) -> Vec<CallState> {
     let mut index: BTreeMap<String, usize> = BTreeMap::new();
     let mut events_by_call: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
 
-    let slot = |calls: &mut Vec<CallState>, index: &mut BTreeMap<String, usize>, call_id: &str| -> usize {
-        match index.get(call_id) {
-            Some(&at) => at,
-            None => {
-                index.insert(call_id.to_string(), calls.len());
-                calls.push(CallState {
-                    call_id: call_id.to_string(),
-                    run: String::new(),
-                    candidate: String::new(),
-                    mainline: String::new(),
-                    model: String::new(),
-                    session: String::new(),
-                    status: String::new(),
-                    reservation: String::new(),
-                    estimate_tokens: 0,
-                    estimate_cost_micro: 0,
-                    usage: None,
-                    usage_unknown: false,
-                    cost_kind: String::new(),
-                    cost_micro: None,
-                    pricing_version: String::new(),
-                    event_id: String::new(),
-                    attempts: 0,
-                    late: false,
-                    owner_pid: 0,
-                    at: String::new(),
-                    findings: Vec::new(),
-                });
-                calls.len() - 1
+    let slot =
+        |calls: &mut Vec<CallState>, index: &mut BTreeMap<String, usize>, call_id: &str| -> usize {
+            match index.get(call_id) {
+                Some(&at) => at,
+                None => {
+                    index.insert(call_id.to_string(), calls.len());
+                    calls.push(CallState {
+                        call_id: call_id.to_string(),
+                        run: String::new(),
+                        candidate: String::new(),
+                        mainline: String::new(),
+                        model: String::new(),
+                        session: String::new(),
+                        status: String::new(),
+                        reservation: String::new(),
+                        estimate_tokens: 0,
+                        estimate_cost_micro: 0,
+                        usage: None,
+                        usage_unknown: false,
+                        cost_kind: String::new(),
+                        cost_micro: None,
+                        pricing_version: String::new(),
+                        event_id: String::new(),
+                        attempts: 0,
+                        late: false,
+                        owner_pid: 0,
+                        at: String::new(),
+                        findings: Vec::new(),
+                    });
+                    calls.len() - 1
+                }
             }
-        }
-    };
+        };
 
     for record in records {
         match record {
@@ -563,11 +565,14 @@ pub fn fold(records: &[Record]) -> Vec<CallState> {
                 if !settlement.reservation.is_empty() {
                     entry.reservation = settlement.reservation.clone();
                 }
-                entry.estimate_cost_micro = entry.estimate_cost_micro.max(settlement.estimate_micro);
+                entry.estimate_cost_micro =
+                    entry.estimate_cost_micro.max(settlement.estimate_micro);
                 entry.estimate_tokens = entry.estimate_tokens.max(settlement.estimate_tokens);
                 let was_settled = entry.status == "settled";
                 if was_settled {
-                    if is_late || (entry.cost_kind == COST_UNKNOWN && settlement.cost_kind != COST_UNKNOWN) {
+                    if is_late
+                        || (entry.cost_kind == COST_UNKNOWN && settlement.cost_kind != COST_UNKNOWN)
+                    {
                         // A late or priced event completes an unknown settlement: it replaces the
                         // unknowns; the call is still billed once.
                         if settlement.usage.is_some() {
@@ -587,14 +592,16 @@ pub fn fold(records: &[Record]) -> Vec<CallState> {
                     }
                     let old_total = entry.usage.as_ref().map(Usage::total).unwrap_or(-1);
                     let new_total = settlement.usage.as_ref().map(Usage::total).unwrap_or(-1);
-                    let upgrade_cost = settlement.cost_kind == COST_ACTUAL && entry.cost_kind != COST_ACTUAL;
+                    let upgrade_cost =
+                        settlement.cost_kind == COST_ACTUAL && entry.cost_kind != COST_ACTUAL;
                     if new_total > old_total {
                         entry.findings.push(format!(
                             "retry event {} settled a larger figure; kept the larger, billed once",
                             settlement.event_id
                         ));
                         entry.usage = settlement.usage.clone();
-                        entry.usage_unknown = settlement.usage_unknown && settlement.usage.is_none();
+                        entry.usage_unknown =
+                            settlement.usage_unknown && settlement.usage.is_none();
                         entry.cost_kind = settlement.cost_kind.clone();
                         entry.cost_micro = settlement.cost_micro;
                         entry.event_id = settlement.event_id.clone();
@@ -682,7 +689,14 @@ pub fn fold(records: &[Record]) -> Vec<CallState> {
     calls
 }
 
-fn fill_meta(entry: &mut CallState, run: &str, candidate: &str, mainline: &str, model: &str, session: &str) {
+fn fill_meta(
+    entry: &mut CallState,
+    run: &str,
+    candidate: &str,
+    mainline: &str,
+    model: &str,
+    session: &str,
+) {
     if entry.run.is_empty() {
         entry.run = run.to_string();
     }
@@ -747,7 +761,9 @@ pub fn check_room(
     // more is dispatched until it is known (late-settled) or voided.
     let unknowns: Vec<&CallState> = calls
         .iter()
-        .filter(|call| call.settled() && (call.usage_unknown || call.usage.is_none() || call.cost_unknown()))
+        .filter(|call| {
+            call.settled() && (call.usage_unknown || call.usage.is_none() || call.cost_unknown())
+        })
         .collect();
     if !unknowns.is_empty() {
         let names: Vec<String> = unknowns
@@ -944,7 +960,10 @@ fn reserve_bounds(
         },
     };
     if estimate_cost_micro <= 0 {
-        return Err((INVALID_REQUEST, "the cost upper bound must be positive".to_string()));
+        return Err((
+            INVALID_REQUEST,
+            "the cost upper bound must be positive".to_string(),
+        ));
     }
     if estimate_tokens > MAX_RESERVE_TOKENS || estimate_cost_micro > MAX_RESERVE_COST_MICRO {
         return Err((
@@ -1003,7 +1022,8 @@ fn reserve_in(
     };
     if let Some(existing) = calls.iter().find(|call| {
         matches!(call.status.as_str(), "reserved" | "settled")
-            && (call.call_id == event.call_id || (!call.reservation.is_empty() && call.reservation == reservation_id))
+            && (call.call_id == event.call_id
+                || (!call.reservation.is_empty() && call.reservation == reservation_id))
     }) {
         let already = if existing.settled() {
             ALREADY_SETTLED
@@ -1034,9 +1054,13 @@ fn reserve_in(
             })
         }
     };
-    if let Err((reason, detail)) =
-        check_room(budget, &calls, &event.session, estimate_tokens, estimate_cost_micro)
-    {
+    if let Err((reason, detail)) = check_room(
+        budget,
+        &calls,
+        &event.session,
+        estimate_tokens,
+        estimate_cost_micro,
+    ) {
         return Ok(ReserveOutcome {
             ok: false,
             reservation: None,
@@ -1065,7 +1089,11 @@ fn reserve_in(
         ok: true,
         reservation: Some(reservation),
         reason: if write { "reserved" } else { "would_reserve" }.to_string(),
-        detail: if write { String::new() } else { "dry run: nothing was written".to_string() },
+        detail: if write {
+            String::new()
+        } else {
+            "dry run: nothing was written".to_string()
+        },
         replay_only: false,
     })
 }
@@ -1076,7 +1104,14 @@ pub fn reserve(round: &str, event: &Event, moment: Option<Moment>) -> Result<Res
     let budget = load_budget(round)?;
     let pricing = load_pricing_in(&dir)?;
     let _guard = util::locked(&dir.join("calls.jsonl"), util::LOCK_TIMEOUT)?;
-    reserve_in(&dir, &budget, &pricing, event, moment.unwrap_or_else(util::now), true)
+    reserve_in(
+        &dir,
+        &budget,
+        &pricing,
+        event,
+        moment.unwrap_or_else(util::now),
+        true,
+    )
 }
 
 /// Evaluate a reservation against the round's budget without writing anything (`reserve --no-write`):
@@ -1085,7 +1120,14 @@ pub fn reserve_dry(round: &str, event: &Event, moment: Option<Moment>) -> Result
     let dir = round_dir(round)?;
     let budget = load_budget(round)?;
     let pricing = load_pricing_in(&dir)?;
-    reserve_in(&dir, &budget, &pricing, event, moment.unwrap_or_else(util::now), false)
+    reserve_in(
+        &dir,
+        &budget,
+        &pricing,
+        event,
+        moment.unwrap_or_else(util::now),
+        false,
+    )
 }
 
 /// Build a settlement from an event: actual cost when the provider reported it, estimate from the
@@ -1186,10 +1228,18 @@ fn over_committed(budget: &Budget, calls: &[CallState]) -> bool {
     let tokens: i64 = calls.iter().map(CallState::committed_tokens).sum();
     let cost: i64 = calls.iter().map(CallState::committed_cost_micro).sum();
     budget.token_cap.is_some_and(|cap| tokens > cap)
-        || budget.cost_ceiling_micro.is_some_and(|ceiling| cost > ceiling)
+        || budget
+            .cost_ceiling_micro
+            .is_some_and(|ceiling| cost > ceiling)
 }
 
-fn outcome_after(dir: &Path, budget: &Budget, call_id: &str, settlement: Option<Settlement>, reason: &str) -> Result<SettleOutcome> {
+fn outcome_after(
+    dir: &Path,
+    budget: &Budget,
+    call_id: &str,
+    settlement: Option<Settlement>,
+    reason: &str,
+) -> Result<SettleOutcome> {
     let calls = fold(&read_records(dir)?);
     Ok(SettleOutcome {
         ok: true,
@@ -1215,11 +1265,20 @@ pub fn settle(round: &str, event: &Event, moment: Option<Moment>) -> Result<Sett
     settle_in(&dir, &budget, &pricing, event, moment)
 }
 
-fn settle_in(dir: &Path, budget: &Budget, pricing: &Pricing, event: &Event, moment: Moment) -> Result<SettleOutcome> {
+fn settle_in(
+    dir: &Path,
+    budget: &Budget,
+    pricing: &Pricing,
+    event: &Event,
+    moment: Moment,
+) -> Result<SettleOutcome> {
     if !budget.capped {
         return Ok(SettleOutcome::refused(
             REPLAY_ONLY,
-            format!("round {} has no declared cap — it is replay-only", budget.id),
+            format!(
+                "round {} has no declared cap — it is replay-only",
+                budget.id
+            ),
             None,
             true,
         ));
@@ -1244,7 +1303,11 @@ fn settle_in(dir: &Path, budget: &Budget, pricing: &Pricing, event: &Event, mome
     }
     let call = match call {
         None => {
-            let named = if event.call_id.is_empty() { &event.reservation } else { &event.call_id };
+            let named = if event.call_id.is_empty() {
+                &event.reservation
+            } else {
+                &event.call_id
+            };
             return Ok(SettleOutcome::refused(
                 "no_reservation",
                 format!(
@@ -1260,15 +1323,18 @@ fn settle_in(dir: &Path, budget: &Budget, pricing: &Pricing, event: &Event, mome
         Some(call) => {
             return Ok(SettleOutcome::refused(
                 "no_reservation",
-                format!("call {} is {} and holds no chargeable reservation", call.call_id, call.status),
+                format!(
+                    "call {} is {} and holds no chargeable reservation",
+                    call.call_id, call.status
+                ),
                 Some(call.clone()),
                 false,
             ));
         }
     };
     let was_settled = call.settled();
-    let was_unknown = was_settled
-        && (call.usage_unknown || call.usage.is_none() || call.cost_unknown());
+    let was_unknown =
+        was_settled && (call.usage_unknown || call.usage.is_none() || call.cost_unknown());
     let same_event = !event.event_id.is_empty() && event.event_id == call.event_id;
     let mut settlement = settlement_of(pricing, Some(&call), &event, moment, false)?;
     if was_settled {
@@ -1278,15 +1344,16 @@ fn settle_in(dir: &Path, budget: &Budget, pricing: &Pricing, event: &Event, mome
         settlement.late = was_unknown && brings_known && !same_event;
     }
     append_record(dir, &Record::Settle(settlement.clone()))?;
-    let reason = if was_unknown && (settlement.cost_kind != COST_UNKNOWN || settlement.usage.is_some()) {
-        "late_settled"
-    } else if was_settled && same_event {
-        "duplicate"
-    } else if was_settled {
-        "deduped"
-    } else {
-        "settled"
-    };
+    let reason =
+        if was_unknown && (settlement.cost_kind != COST_UNKNOWN || settlement.usage.is_some()) {
+            "late_settled"
+        } else if was_settled && same_event {
+            "duplicate"
+        } else if was_settled {
+            "deduped"
+        } else {
+            "settled"
+        };
     outcome_after(dir, budget, &call.call_id, Some(settlement), reason)
 }
 
@@ -1296,7 +1363,12 @@ fn settle_in(dir: &Path, budget: &Budget, pricing: &Pricing, event: &Event, mome
 /// never reserved gets its hold first: the known usage and its price, or `hold` (tokens, micro-USD)
 /// when the usage or the price is unknown — never zero. An event already in the ledger for the call
 /// writes nothing (`duplicate`); a larger figure for a settled call is folded in by [`settle`]'s rules.
-pub fn observe(round: &str, event: &Event, hold: (i64, i64), moment: Option<Moment>) -> Result<SettleOutcome> {
+pub fn observe(
+    round: &str,
+    event: &Event,
+    hold: (i64, i64),
+    moment: Option<Moment>,
+) -> Result<SettleOutcome> {
     let dir = round_dir(round)?;
     let budget = load_budget(round)?;
     let pricing = load_pricing_in(&dir)?;
@@ -1305,7 +1377,10 @@ pub fn observe(round: &str, event: &Event, hold: (i64, i64), moment: Option<Mome
     if !budget.capped {
         return Ok(SettleOutcome::refused(
             REPLAY_ONLY,
-            format!("round {} has no declared cap — it is replay-only", budget.id),
+            format!(
+                "round {} has no declared cap — it is replay-only",
+                budget.id
+            ),
             None,
             true,
         ));
@@ -1320,7 +1395,10 @@ pub fn observe(round: &str, event: &Event, hold: (i64, i64), moment: Option<Mome
         return Ok(SettleOutcome {
             ok: true,
             reason: "duplicate".to_string(),
-            detail: format!("event {} is already in the ledger; nothing written", event.event_id),
+            detail: format!(
+                "event {} is already in the ledger; nothing written",
+                event.event_id
+            ),
             settlement: None,
             budget_exceeded: over_committed(&budget, &calls),
             call: call.cloned(),
@@ -1356,10 +1434,18 @@ pub fn observe(round: &str, event: &Event, hold: (i64, i64), moment: Option<Mome
 }
 
 /// Give a reservation up: the call will not happen, nothing is charged.
-pub fn release(round: &str, target: &str, reason: &str, moment: Option<Moment>) -> Result<SettleOutcome> {
+pub fn release(
+    round: &str,
+    target: &str,
+    reason: &str,
+    moment: Option<Moment>,
+) -> Result<SettleOutcome> {
     recon_action(round, target, moment, |call, at| {
         if !call.reserved() {
-            return Err(format!("{} on call {} is {}, not reserved", target, call.call_id, call.status));
+            return Err(format!(
+                "{} on call {} is {}, not reserved",
+                target, call.call_id, call.status
+            ));
         }
         Ok((
             Record::Release(Release {
@@ -1375,10 +1461,16 @@ pub fn release(round: &str, target: &str, reason: &str, moment: Option<Moment>) 
 
 /// Void a held reservation or an unknown settlement: it no longer counts against the cap. A known
 /// settled call is history and is not voided.
-pub fn void(round: &str, target: &str, reason: &str, moment: Option<Moment>) -> Result<SettleOutcome> {
+pub fn void(
+    round: &str,
+    target: &str,
+    reason: &str,
+    moment: Option<Moment>,
+) -> Result<SettleOutcome> {
     recon_action(round, target, moment, |call, at| {
         let voidable = call.reserved()
-            || (call.settled() && (call.usage_unknown || call.usage.is_none() || call.cost_unknown()));
+            || (call.settled()
+                && (call.usage_unknown || call.usage.is_none() || call.cost_unknown()));
         if !voidable {
             return Err(format!(
                 "{} is {} — only a held reservation or a settlement with unknown usage can be voided",
@@ -1409,7 +1501,10 @@ fn recon_action(
     if !budget.capped {
         return Ok(SettleOutcome::refused(
             REPLAY_ONLY,
-            format!("round {} has no declared cap — it is replay-only", budget.id),
+            format!(
+                "round {} has no declared cap — it is replay-only",
+                budget.id
+            ),
             None,
             true,
         ));
@@ -1433,7 +1528,12 @@ fn recon_action(
     let (record, reason) = match build(&call, util::iso(moment)) {
         Ok(built) => built,
         Err(detail) => {
-            return Ok(SettleOutcome::refused("not_held", detail, Some(call), false));
+            return Ok(SettleOutcome::refused(
+                "not_held",
+                detail,
+                Some(call),
+                false,
+            ));
         }
     };
     append_record(&dir, &record)?;
@@ -1572,7 +1672,9 @@ impl Reconcile {
                 (None, None) => "no cap (replay-only)".to_string(),
                 (tokens, cost) => format!(
                     "cap {} tokens / {}",
-                    tokens.map(|t| t.to_string()).unwrap_or_else(|| "none".into()),
+                    tokens
+                        .map(|t| t.to_string())
+                        .unwrap_or_else(|| "none".into()),
                     cost.map(usd).unwrap_or_else(|| "none".into())
                 ),
             }
@@ -1762,7 +1864,10 @@ fn build_reconcile(
     // with no calls yet, e.g. a change that cost nothing).
     let mut order: Vec<String> = Vec::new();
     let mut rows: BTreeMap<String, DeliveryCost> = BTreeMap::new();
-    for call in calls.iter().filter(|c| matches!(c.status.as_str(), "settled" | "reserved")) {
+    for call in calls
+        .iter()
+        .filter(|c| matches!(c.status.as_str(), "settled" | "reserved"))
+    {
         let key = delivery_key(call);
         if !rows.contains_key(&key) {
             order.push(key.clone());
@@ -1844,11 +1949,12 @@ fn build_reconcile(
         .filter_map(|key| rows.remove(&key))
         .collect();
     for row in &mut deliveries {
-        row.cost_per_effective_micro = if row.effective && row.unknown_cost_calls == 0 && row.unknown_usage_calls == 0 {
-            Some(row.actual_cost_micro + row.estimated_cost_micro)
-        } else {
-            None
-        };
+        row.cost_per_effective_micro =
+            if row.effective && row.unknown_cost_calls == 0 && row.unknown_usage_calls == 0 {
+                Some(row.actual_cost_micro + row.estimated_cost_micro)
+            } else {
+                None
+            };
     }
     let effective_deliveries = deliveries.iter().filter(|d| d.effective).count() as i64;
     // A delivery whose calls all have unknown usage or cost is not called zero-delivery: it may
@@ -1856,10 +1962,7 @@ fn build_reconcile(
     let zero_delivery: Vec<String> = deliveries
         .iter()
         .filter(|d| {
-            !d.effective
-                && d.calls > 0
-                && d.unknown_usage_calls == 0
-                && d.unknown_cost_calls == 0
+            !d.effective && d.calls > 0 && d.unknown_usage_calls == 0 && d.unknown_cost_calls == 0
         })
         .map(|d| d.delivery.clone())
         .collect();
@@ -1930,7 +2033,9 @@ fn build_reconcile(
                         row.unknown_usage_calls += 1;
                     }
                     match call.known_cost_micro() {
-                        Some(cost) if call.cost_kind == COST_ACTUAL => row.actual_cost_micro += cost,
+                        Some(cost) if call.cost_kind == COST_ACTUAL => {
+                            row.actual_cost_micro += cost
+                        }
                         Some(cost) => row.estimated_cost_micro += cost,
                         None => row.unknown_cost_calls += 1,
                     }
@@ -1951,7 +2056,8 @@ fn build_reconcile(
             }
         }
         row.effective_deliveries = effective_keys.len() as i64;
-        row.cost_per_effective_micro = if row.effective_deliveries > 0 && !session_effective_unknown {
+        row.cost_per_effective_micro = if row.effective_deliveries > 0 && !session_effective_unknown
+        {
             Some(session_effective_cost / row.effective_deliveries)
         } else {
             None
@@ -1961,12 +2067,13 @@ fn build_reconcile(
 
     let unknown: Vec<UnknownCall> = calls
         .iter()
-        .filter(|c| {
-            c.settled() && (c.usage_unknown || c.usage.is_none() || c.cost_unknown())
-        })
+        .filter(|c| c.settled() && (c.usage_unknown || c.usage.is_none() || c.cost_unknown()))
         .map(|c| {
             let reason = if c.cost_kind == COST_UNKNOWN && c.usage.is_some() && !c.usage_unknown {
-                format!("no price for model {:?} under pricing {}", c.model, c.pricing_version)
+                format!(
+                    "no price for model {:?} under pricing {}",
+                    c.model, c.pricing_version
+                )
             } else {
                 format!("usage unknown (settled {})", c.at)
             };
@@ -1985,7 +2092,9 @@ fn build_reconcile(
         .collect();
 
     let over_budget = budget.token_cap.is_some_and(|cap| committed_tokens > cap)
-        || budget.cost_ceiling_micro.is_some_and(|ceiling| committed_cost_micro > ceiling);
+        || budget
+            .cost_ceiling_micro
+            .is_some_and(|ceiling| committed_cost_micro > ceiling);
     Reconcile {
         round: round.to_string(),
         mode: mode.to_string(),
@@ -2043,17 +2152,21 @@ pub fn replay(
             kept.push(event.clone());
         } else {
             dedupe.duplicate_events += 1;
-            dedupe
-                .findings
-                .push(format!("duplicate event {} ignored (call {})", event.event_id, event.call_id));
+            dedupe.findings.push(format!(
+                "duplicate event {} ignored (call {})",
+                event.event_id, event.call_id
+            ));
         }
     }
     let mut records: Vec<Record> = Vec::new();
     let mut per_call: BTreeMap<String, i64> = BTreeMap::new();
     for event in &kept {
         *per_call.entry(event.call_id.clone()).or_default() += 1;
-        let previous = fold(&records).into_iter().find(|c| c.call_id == event.call_id);
-        let Ok(settlement) = settlement_of(pricing, previous.as_ref(), event, util::now(), false) else {
+        let previous = fold(&records)
+            .into_iter()
+            .find(|c| c.call_id == event.call_id);
+        let Ok(settlement) = settlement_of(pricing, previous.as_ref(), event, util::now(), false)
+        else {
             continue;
         };
         // Replayed events settle directly: the first settles the call, later ones are folded into
@@ -2091,7 +2204,11 @@ pub fn reconcile_in(home: &Path, round: &str) -> Result<Reconcile> {
     reconcile_in_with_effective(home, round, &[])
 }
 
-fn reconcile_in_with_effective(home: &Path, round: &str, extra_effective: &[String]) -> Result<Reconcile> {
+fn reconcile_in_with_effective(
+    home: &Path,
+    round: &str,
+    extra_effective: &[String],
+) -> Result<Reconcile> {
     let dir = round_dir_in(home, round)?;
     let budget = load_budget_in(home, round)?;
     let records = read_records(&dir)?;
@@ -2112,7 +2229,10 @@ fn reconcile_in_with_effective(home: &Path, round: &str, extra_effective: &[Stri
         }
     }
     let unique_calls = distinct_events.len() as i64;
-    let distinct = distinct_events.values().map(|ids| ids.len() as i64).sum::<i64>();
+    let distinct = distinct_events
+        .values()
+        .map(|ids| ids.len() as i64)
+        .sum::<i64>();
     let mut dedupe = Dedupe {
         raw_events: settle_records,
         unique_calls,
@@ -2133,7 +2253,9 @@ fn reconcile_in_with_effective(home: &Path, round: &str, extra_effective: &[Stri
     for delivery in extra_effective {
         effective.insert(delivery.clone());
     }
-    Ok(build_reconcile(round, "ledger", &budget, dedupe, calls, &effective))
+    Ok(build_reconcile(
+        round, "ledger", &budget, dedupe, calls, &effective,
+    ))
 }
 
 fn effective_from_file(dir: &Path) -> BTreeSet<String> {
@@ -2247,13 +2369,22 @@ pub fn budget_lines(budget: &Budget) -> Vec<String> {
     )];
     lines.push(format!(
         "Caps: {} token(s) · {}",
-        budget.token_cap.map(|t| t.to_string()).unwrap_or_else(|| "none".into()),
-        budget.cost_ceiling_micro.map(usd).unwrap_or_else(|| "none".into())
+        budget
+            .token_cap
+            .map(|t| t.to_string())
+            .unwrap_or_else(|| "none".into()),
+        budget
+            .cost_ceiling_micro
+            .map(usd)
+            .unwrap_or_else(|| "none".into())
     ));
     for (session, share) in &budget.split {
         lines.push(format!(
             "  {session:<6} {share}% → {} token(s) / {}",
-            budget.token_cap.map(|cap| (cap * share / 100).to_string()).unwrap_or_else(|| "none".into()),
+            budget
+                .token_cap
+                .map(|cap| (cap * share / 100).to_string())
+                .unwrap_or_else(|| "none".into()),
             budget
                 .cost_ceiling_micro
                 .map(|cap| usd(cap * share / 100))
@@ -2346,7 +2477,12 @@ impl SettleOutcome {
 
 /// Replay events offline: read-only over the round's budget, pricing and effective deliveries;
 /// dispatches nothing and writes nothing.
-pub fn replay_events_text(round: &str, text: &str, what: &str, extra_effective: &[String]) -> Result<Reconcile> {
+pub fn replay_events_text(
+    round: &str,
+    text: &str,
+    what: &str,
+    extra_effective: &[String],
+) -> Result<Reconcile> {
     let dir = round_dir(round)?;
     let budget = load_budget(round)?;
     let pricing = load_pricing_in(&dir)?;

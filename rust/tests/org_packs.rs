@@ -74,7 +74,11 @@ fn list_extends(raw: &str) -> Vec<String> {
         .trim_start_matches('[')
         .trim_end_matches(']')
         .split(',')
-        .map(|part| part.trim().trim_matches(|c| c == '\'' || c == '"').to_string())
+        .map(|part| {
+            part.trim()
+                .trim_matches(|c| c == '\'' || c == '"')
+                .to_string()
+        })
         .filter(|part| !part.is_empty())
         .collect()
 }
@@ -156,7 +160,9 @@ fn problems_in(draft: &Path) -> Vec<String> {
         let want = match kind {
             "domain" => {
                 if !matches!(scope, Some("shared") | Some("custom")) {
-                    problems.push(format!("pack {pid}: domain scope {scope:?} not shared|custom"));
+                    problems.push(format!(
+                        "pack {pid}: domain scope {scope:?} not shared|custom"
+                    ));
                     continue;
                 }
                 format!("domains/{}/{pid}", scope.unwrap())
@@ -207,11 +213,15 @@ fn problems_in(draft: &Path) -> Vec<String> {
             problems.push(format!("pack {pid}: front matter name disagrees with id"));
         }
         if fields.get("kind").map(String::as_str) != Some(kind) {
-            problems.push(format!("pack {pid}: front matter kind disagrees with manifest"));
+            problems.push(format!(
+                "pack {pid}: front matter kind disagrees with manifest"
+            ));
         }
         if kind == "domain" {
             if fields.get("scope").map(String::as_str) != scope {
-                problems.push(format!("pack {pid}: front matter scope disagrees with manifest"));
+                problems.push(format!(
+                    "pack {pid}: front matter scope disagrees with manifest"
+                ));
             }
             let got = list_extends(fields.get("extends").map(String::as_str).unwrap_or("[]"));
             let mut want_ext = extends.clone();
@@ -219,7 +229,9 @@ fn problems_in(draft: &Path) -> Vec<String> {
             want_ext.sort();
             got_ext.sort();
             if scope == Some("custom") && got_ext != want_ext {
-                problems.push(format!("pack {pid}: front matter extends {got:?} != {extends:?}"));
+                problems.push(format!(
+                    "pack {pid}: front matter extends {got:?} != {extends:?}"
+                ));
             }
             if scope == Some("shared") && fields.contains_key("extends") {
                 problems.push(format!("pack {pid}: shared domain carries extends"));
@@ -237,7 +249,9 @@ fn problems_in(draft: &Path) -> Vec<String> {
         let bindings = draft.join(path).join("bindings");
         if bindings.exists() {
             if !(kind == "domain" && scope == Some("custom")) {
-                problems.push(format!("pack {pid}: bindings/ only belongs to a custom domain"));
+                problems.push(format!(
+                    "pack {pid}: bindings/ only belongs to a custom domain"
+                ));
             } else {
                 let entries: Vec<PathBuf> = std::fs::read_dir(&bindings)
                     .expect("bindings/")
@@ -288,7 +302,9 @@ fn problems_in(draft: &Path) -> Vec<String> {
             .and_then(|v| v.as_str())
             .unwrap_or("");
         if rev != "draft" {
-            problems.push(format!("site.project.toml: [packs].rev is {rev:?}; want \"draft\""));
+            problems.push(format!(
+                "site.project.toml: [packs].rev is {rev:?}; want \"draft\""
+            ));
         }
         let remote = site
             .get("packs")
@@ -307,18 +323,31 @@ fn problems_in(draft: &Path) -> Vec<String> {
             .map(|s| strings(s, "ids"))
             .unwrap_or_default();
         if domains.len() > 9 {
-            problems.push(format!("site.project.toml: binds {} domain ids; want <= 9", domains.len()));
+            problems.push(format!(
+                "site.project.toml: binds {} domain ids; want <= 9",
+                domains.len()
+            ));
         }
         for id in &domains {
-            let kind = ids.get(id).and_then(|p| p.get("kind")).and_then(|v| v.as_str());
+            let kind = ids
+                .get(id)
+                .and_then(|p| p.get("kind"))
+                .and_then(|v| v.as_str());
             if kind != Some("domain") {
-                problems.push(format!("site.project.toml: domain id {id:?} is not a domain pack"));
+                problems.push(format!(
+                    "site.project.toml: domain id {id:?} is not a domain pack"
+                ));
             }
         }
         for id in &stacks {
-            let kind = ids.get(id).and_then(|p| p.get("kind")).and_then(|v| v.as_str());
+            let kind = ids
+                .get(id)
+                .and_then(|p| p.get("kind"))
+                .and_then(|v| v.as_str());
             if kind != Some("stack") {
-                problems.push(format!("site.project.toml: stack id {id:?} is not a stack pack"));
+                problems.push(format!(
+                    "site.project.toml: stack id {id:?} is not a stack pack"
+                ));
             }
         }
         let verify = site
@@ -340,10 +369,18 @@ fn problems_in(draft: &Path) -> Vec<String> {
         }
         for item in &items {
             let id = item.get("id").and_then(|v| v.as_str()).unwrap_or("");
-            let has_text = item.get("text").and_then(|v| v.as_str()).is_some_and(|t| !t.is_empty());
-            let has_run = item.get("run").and_then(|v| v.as_str()).is_some_and(|t| !t.is_empty());
+            let has_text = item
+                .get("text")
+                .and_then(|v| v.as_str())
+                .is_some_and(|t| !t.is_empty());
+            let has_run = item
+                .get("run")
+                .and_then(|v| v.as_str())
+                .is_some_and(|t| !t.is_empty());
             if id.is_empty() || !(has_text || has_run) {
-                problems.push(format!("site.project.toml: dod item {id:?} needs id and text or run"));
+                problems.push(format!(
+                    "site.project.toml: dod item {id:?} needs id and text or run"
+                ));
             }
         }
     }
@@ -366,7 +403,10 @@ fn problems_in(draft: &Path) -> Vec<String> {
     if !draft.join("README.md").is_file() {
         problems.push("README.md missing".to_string());
     }
-    problems.into_iter().map(|p| format!("{name}: {p}")).collect()
+    problems
+        .into_iter()
+        .map(|p| format!("{name}: {p}"))
+        .collect()
 }
 
 #[test]
@@ -385,8 +425,15 @@ fn the_two_inputs_share_one_protocol_shape() {
     let found = inputs();
     assert_eq!(found.len(), 2, "two inputs expected: {found:?}");
     let required: BTreeSet<&str> = [
-        "protocol", "company", "goals", "people", "data_scope", "budget",
-        "approval_requirements", "industry_constraints", "existing_assets",
+        "protocol",
+        "company",
+        "goals",
+        "people",
+        "data_scope",
+        "budget",
+        "approval_requirements",
+        "industry_constraints",
+        "existing_assets",
     ]
     .into_iter()
     .collect();
@@ -440,9 +487,15 @@ fn the_drafts_differ_in_seats_acceptance_and_escalation() {
     let b = json_at(&found[1].join("seats.json"));
     let seats = |v: &serde_json::Value| v["seats"].as_array().expect("seats").clone();
     let (sa, sb) = (seats(&a), seats(&b));
-    assert_ne!(sa.len(), sb.len(), "the two drafts should differ in seat count");
+    assert_ne!(
+        sa.len(),
+        sb.len(),
+        "the two drafts should differ in seat count"
+    );
     let roles = |s: &[serde_json::Value]| -> BTreeSet<String> {
-        s.iter().map(|x| x["role"].as_str().unwrap_or("").to_string()).collect()
+        s.iter()
+            .map(|x| x["role"].as_str().unwrap_or("").to_string())
+            .collect()
     };
     assert_ne!(roles(&sa), roles(&sb), "responsibilities should differ");
     let acceptance = |s: &[serde_json::Value]| -> BTreeSet<String> {
@@ -463,13 +516,22 @@ fn the_drafts_differ_in_seats_acceptance_and_escalation() {
     for (draft, seats) in [(&found[0], &sa), (&found[1], &sb)] {
         for seat in seats {
             let id = seat["id"].as_str().unwrap_or("");
-            assert!(!seat["why"].as_str().unwrap_or("").is_empty(), "{id}: why empty");
+            assert!(
+                !seat["why"].as_str().unwrap_or("").is_empty(),
+                "{id}: why empty"
+            );
             if seat["reuses"].as_bool() == Some(true) {
                 let reused = seat["reuses_seat"].as_str().unwrap_or("");
                 assert!(!reused.is_empty(), "{id}: reuses_seat empty");
             }
-            assert!(!seat["acceptance"].as_array().map_or(true, |a| a.is_empty()), "{id}: no acceptance");
-            assert!(!seat["escalation"].as_array().map_or(true, |a| a.is_empty()), "{id}: no escalation");
+            assert!(
+                !seat["acceptance"].as_array().map_or(true, |a| a.is_empty()),
+                "{id}: no acceptance"
+            );
+            assert!(
+                !seat["escalation"].as_array().map_or(true, |a| a.is_empty()),
+                "{id}: no escalation"
+            );
         }
         let _ = draft;
     }
@@ -479,15 +541,27 @@ fn the_drafts_differ_in_seats_acceptance_and_escalation() {
 fn open_questions_cover_every_conflict_the_inputs_state() {
     for draft in drafts() {
         let seats = json_at(&draft.join("seats.json"));
-        let questions = seats["open_questions"].as_array().expect("open_questions").clone();
+        let questions = seats["open_questions"]
+            .as_array()
+            .expect("open_questions")
+            .clone();
         let kinds: BTreeSet<String> = questions
             .iter()
             .map(|q| q["kind"].as_str().unwrap_or("").to_string())
             .collect();
         for q in &questions {
-            assert!(q["question"].as_str().unwrap_or("").ends_with('?'), "question must end with ?: {q}");
-            assert!(!q["who"].as_str().unwrap_or("").is_empty(), "who empty: {q}");
-            assert!(!q["evidence"].as_str().unwrap_or("").is_empty(), "evidence empty: {q}");
+            assert!(
+                q["question"].as_str().unwrap_or("").ends_with('?'),
+                "question must end with ?: {q}"
+            );
+            assert!(
+                !q["who"].as_str().unwrap_or("").is_empty(),
+                "who empty: {q}"
+            );
+            assert!(
+                !q["evidence"].as_str().unwrap_or("").is_empty(),
+                "evidence empty: {q}"
+            );
         }
         assert!(
             kinds.contains("budget_conflict"),
@@ -519,10 +593,20 @@ fn open_questions_cover_every_conflict_the_inputs_state() {
 fn the_drafts_are_not_in_force_and_the_protocol_is_documented() {
     let doc = read(&experiments().join("protocol/input-protocol.md"));
     for field in [
-        "company.id", "goals[]", "people.existing[]", "people.to_hire", "data_scope",
-        "budget", "approval_requirements", "industry_constraints", "existing_assets",
+        "company.id",
+        "goals[]",
+        "people.existing[]",
+        "people.to_hire",
+        "data_scope",
+        "budget",
+        "approval_requirements",
+        "industry_constraints",
+        "existing_assets",
     ] {
-        assert!(doc.contains(field), "input-protocol.md does not name {field}");
+        assert!(
+            doc.contains(field),
+            "input-protocol.md does not name {field}"
+        );
     }
     for draft in drafts() {
         let approval = json_at(&draft.join("approval.json"));
@@ -530,8 +614,16 @@ fn the_drafts_are_not_in_force_and_the_protocol_is_documented() {
         assert_eq!(approval["in_force"], serde_json::Value::Bool(false));
     }
     // This repository's own pin must not have changed: the drafts are not in force here.
-    let own = toml_at(&Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().join(".harness/project.toml"));
-    assert!(own.get("packs").is_none(), "the repository's own project.toml must not pin a draft pack");
+    let own = toml_at(
+        &Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .join(".harness/project.toml"),
+    );
+    assert!(
+        own.get("packs").is_none(),
+        "the repository's own project.toml must not pin a draft pack"
+    );
 }
 
 /// An array of tables that each carry a string `id` (`[[dod.item]]`, `[[gates.part]]`).

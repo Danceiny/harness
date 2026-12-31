@@ -34,7 +34,11 @@ fn agent(dir: &Path, script: &str) -> Output {
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .stdin(Stdio::null());
     let out = command.output().unwrap();
-    assert!(out.status.success(), "{script}\n{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{script}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     out
 }
 
@@ -78,7 +82,8 @@ fn leaves_things(session: &str) -> String {
 
 fn running(dir: &Path) -> bool {
     let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
-    std::fs::read_to_string(format!("/proc/{}/stat", pid.trim())).is_ok_and(|stat| !stat.contains(") Z "))
+    std::fs::read_to_string(format!("/proc/{}/stat", pid.trim()))
+        .is_ok_and(|stat| !stat.contains(") Z "))
 }
 
 fn given_back(dir: &Path) -> bool {
@@ -104,9 +109,17 @@ fn clear(dir: &Path) {
 #[test]
 fn what_a_session_started_is_given_back_when_it_ends() {
     let dir = world("end");
-    let out = agent(&dir, &(leaves_things("S1") + "\"$HARNESS\" lease list; " + &hook("session-end", "S1", ",\"reason\":\"exit\"")));
+    let out = agent(
+        &dir,
+        &(leaves_things("S1")
+            + "\"$HARNESS\" lease list; "
+            + &hook("session-end", "S1", ",\"reason\":\"exit\"")),
+    );
     let said = String::from_utf8_lossy(&out.stdout);
-    assert!(said.contains("Registered: process") && said.contains("registered by a hook (sleep)"), "{said}");
+    assert!(
+        said.contains("Registered: process") && said.contains("registered by a hook (sleep)"),
+        "{said}"
+    );
     assert!(given_back(&dir), "{said}");
     clear(&dir);
 }
@@ -115,7 +128,10 @@ fn what_a_session_started_is_given_back_when_it_ends() {
 fn what_a_crashed_session_started_is_given_back_at_the_next_hook() {
     let dir = world("crash");
     agent(&dir, &leaves_things("S1"));
-    assert!(running(&dir) && dir.join("side").is_dir(), "nothing told harness that the session is over");
+    assert!(
+        running(&dir) && dir.join("side").is_dir(),
+        "nothing told harness that the session is over"
+    );
     agent(&dir, &hook("session-start", "S2", ""));
     assert!(given_back(&dir));
     clear(&dir);
@@ -125,7 +141,12 @@ fn what_a_crashed_session_started_is_given_back_at_the_next_hook() {
 fn the_switch_in_the_configuration_leaves_everything_to_the_human() {
     let dir = world("off");
     agent(&dir, "\"$HARNESS\" doctor >/dev/null; printf '\\n[resources]\\nauto_reclaim = false\\ndisk_percent = 0\\n' >> ../home/engineers/default/engineer.toml");
-    agent(&dir, &(leaves_things("S1") + &hook("session-end", "S1", ",\"reason\":\"exit\"") + "\"$HARNESS\" gc --auto"));
+    agent(
+        &dir,
+        &(leaves_things("S1")
+            + &hook("session-end", "S1", ",\"reason\":\"exit\"")
+            + "\"$HARNESS\" gc --auto"),
+    );
     assert!(running(&dir) && dir.join("side").is_dir());
     let out = agent(&dir, "\"$HARNESS\" gc");
     assert!(given_back(&dir), "{}", String::from_utf8_lossy(&out.stdout));
@@ -162,8 +183,16 @@ fn what_compose_started_in_a_session_is_given_back_and_what_was_there_before_sta
         + &hook("session-end", "S1", ",\"reason\":\"exit\"");
     let out = agent(&dir, &script);
     let said = String::from_utf8_lossy(&out.stdout);
-    assert!(said.contains(&format!("container {}", &new[..12])), "{said}");
-    assert!(said.contains("whether the 1 other container(s) of that compose project are this session's"), "{said}");
+    assert!(
+        said.contains(&format!("container {}", &new[..12])),
+        "{said}"
+    );
+    assert!(
+        said.contains(
+            "whether the 1 other container(s) of that compose project are this session's"
+        ),
+        "{said}"
+    );
     let until = Instant::now() + HANGS;
     while !bin.join("removed").exists() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(50));

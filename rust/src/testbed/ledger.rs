@@ -56,19 +56,29 @@ impl Ledger {
         let Some(value) = util::read_json(&path)? else {
             return Ok(Ledger::default());
         };
-        serde_json::from_value(value)
-            .map_err(|error| HarnessError::new(format!("{} is not a testbed ledger ({})", path.display(), error)))
+        serde_json::from_value(value).map_err(|error| {
+            HarnessError::new(format!(
+                "{} is not a testbed ledger ({})",
+                path.display(),
+                error
+            ))
+        })
     }
 
     /// Write the ledger through a temporary file and a rename.
     pub fn save(&self, task_dir: &Path) -> Result<()> {
-        let value = serde_json::to_value(self).map_err(|error| HarnessError::new(error.to_string()))?;
+        let value =
+            serde_json::to_value(self).map_err(|error| HarnessError::new(error.to_string()))?;
         util::write_json(&task_dir.join(FILE), &value, util::DEFAULT_MODE)
     }
 
     /// The spec keys held under a claim: what [`super::spec::Spec::check`] takes as `claimed`.
     pub fn claimed_keys(&self) -> Vec<String> {
-        let mut keys: Vec<String> = self.claims.iter().flat_map(|held| held.keys.iter().cloned()).collect();
+        let mut keys: Vec<String> = self
+            .claims
+            .iter()
+            .flat_map(|held| held.keys.iter().cloned())
+            .collect();
         keys.sort();
         keys.dedup();
         keys
@@ -76,24 +86,37 @@ impl Ledger {
 
     /// Effects not yet compensated.
     pub fn open_effects(&self) -> Vec<&Open> {
-        self.effects.iter().filter(|open| open.compensated.is_empty()).collect()
+        self.effects
+            .iter()
+            .filter(|open| open.compensated.is_empty())
+            .collect()
     }
 
     /// Why the task may not close: one line per open effect and per claim still held. Empty when
     /// nothing holds it.
     pub fn holds_task(&self) -> Vec<String> {
         let effects = self.open_effects().into_iter().map(|open| {
-            format!("{}: {} ({}) is not undone", open.provider, open.effect.what, open.effect.kind)
+            format!(
+                "{}: {} ({}) is not undone",
+                open.provider, open.effect.what, open.effect.kind
+            )
         });
         let claims = self.claims.iter().map(|held| {
-            format!("{}: {} is still claimed (expires {})", held.provider, held.claim.resource, held.claim.expires)
+            format!(
+                "{}: {} is still claimed (expires {})",
+                held.provider, held.claim.resource, held.claim.expires
+            )
         });
         effects.chain(claims).collect()
     }
 
     /// Record `effect`; an effect with the same provider and id is not added twice.
     pub fn add_effect(&mut self, provider: &str, instance: &str, effect: Effect, at: &str) {
-        if self.effects.iter().any(|open| open.provider == provider && open.effect.id == effect.id) {
+        if self
+            .effects
+            .iter()
+            .any(|open| open.provider == provider && open.effect.id == effect.id)
+        {
             return;
         }
         self.effects.push(Open {
@@ -107,11 +130,9 @@ impl Ledger {
 
     /// Mark the effect `id` of `provider` compensated with `note`. False when there is none open.
     pub fn compensate(&mut self, provider: &str, id: &str, note: &str) -> bool {
-        match self
-            .effects
-            .iter_mut()
-            .find(|open| open.provider == provider && open.effect.id == id && open.compensated.is_empty())
-        {
+        match self.effects.iter_mut().find(|open| {
+            open.provider == provider && open.effect.id == id && open.compensated.is_empty()
+        }) {
             Some(open) => {
                 open.compensated = note.to_string();
                 true
@@ -122,14 +143,17 @@ impl Ledger {
 
     /// Remember a claim; a claim on the same provider and resource replaces the older one.
     pub fn add_claim(&mut self, held: Held) {
-        self.claims.retain(|old| !(old.provider == held.provider && old.claim.resource == held.claim.resource));
+        self.claims.retain(|old| {
+            !(old.provider == held.provider && old.claim.resource == held.claim.resource)
+        });
         self.claims.push(held);
     }
 
     /// Forget the claim on `resource` of `provider`. False when there is none.
     pub fn release(&mut self, provider: &str, resource: &str) -> bool {
         let before = self.claims.len();
-        self.claims.retain(|held| !(held.provider == provider && held.claim.resource == resource));
+        self.claims
+            .retain(|held| !(held.provider == provider && held.claim.resource == resource));
         self.claims.len() != before
     }
 }
@@ -140,14 +164,22 @@ mod tests {
     use crate::util::TempDir;
 
     fn effect(id: &str, what: &str, kind: &str) -> Effect {
-        Effect { id: id.to_string(), what: what.to_string(), kind: kind.to_string() }
+        Effect {
+            id: id.to_string(),
+            what: what.to_string(),
+            kind: kind.to_string(),
+        }
     }
 
     fn held(provider: &str, resource: &str, token: &str, keys: &[&str]) -> Held {
         Held {
             provider: provider.to_string(),
             instance: "i1".to_string(),
-            claim: Claim { resource: resource.to_string(), token: token.to_string(), expires: "2026-12-25T12:00:00Z".to_string() },
+            claim: Claim {
+                resource: resource.to_string(),
+                token: token.to_string(),
+                expires: "2026-12-25T12:00:00Z".to_string(),
+            },
             keys: keys.iter().map(|k| k.to_string()).collect(),
         }
     }
@@ -164,11 +196,18 @@ mod tests {
         let dir = TempDir::new("harness-ledger-").unwrap();
         let mut ledger = Ledger::default();
         ledger.add_claim(held("account", "acct-7", "41", &["identity.account"]));
-        ledger.add_effect("orders", "i1", effect("o-42", "order 42 placed", "real"), "2026-12-25T10:00:00Z");
+        ledger.add_effect(
+            "orders",
+            "i1",
+            effect("o-42", "order 42 placed", "real"),
+            "2026-12-25T10:00:00Z",
+        );
         ledger.save(dir.path()).unwrap();
         assert_eq!(Ledger::load(dir.path()).unwrap(), ledger);
-        let names: Vec<String> =
-            std::fs::read_dir(dir.path()).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
         assert_eq!(names, vec![FILE.to_string()]);
         let text = std::fs::read_to_string(dir.path().join(FILE)).unwrap();
         assert!(text.contains("\n  \"claims\""), "pretty JSON: {text}");
@@ -190,23 +229,48 @@ mod tests {
         let mut ledger = Ledger::default();
         ledger.add_claim(held("a", "r1", "1", &["route.lane", "identity.account"]));
         ledger.add_claim(held("b", "r2", "1", &["identity.account", "data.order"]));
-        assert_eq!(ledger.claimed_keys(), vec!["data.order", "identity.account", "route.lane"]);
+        assert_eq!(
+            ledger.claimed_keys(),
+            vec!["data.order", "identity.account", "route.lane"]
+        );
     }
 
     #[test]
     fn an_effect_is_recorded_once_and_closes_when_compensated() {
         let mut ledger = Ledger::default();
-        ledger.add_effect("orders", "i1", effect("o-42", "order 42 placed", "real"), "t1");
-        ledger.add_effect("orders", "i1", effect("o-42", "order 42 placed again", "real"), "t2");
-        ledger.add_effect("flags", "i1", effect("o-42", "flag x set to on", "undo"), "t3");
+        ledger.add_effect(
+            "orders",
+            "i1",
+            effect("o-42", "order 42 placed", "real"),
+            "t1",
+        );
+        ledger.add_effect(
+            "orders",
+            "i1",
+            effect("o-42", "order 42 placed again", "real"),
+            "t2",
+        );
+        ledger.add_effect(
+            "flags",
+            "i1",
+            effect("o-42", "flag x set to on", "undo"),
+            "t3",
+        );
         assert_eq!(ledger.effects.len(), 2);
         assert_eq!(ledger.effects[0].at, "t1");
         assert_eq!(ledger.open_effects().len(), 2);
         assert!(!ledger.compensate("orders", "nope", "x"));
         assert!(ledger.compensate("orders", "o-42", "refund r-9"));
-        assert!(!ledger.compensate("orders", "o-42", "twice"), "already compensated");
+        assert!(
+            !ledger.compensate("orders", "o-42", "twice"),
+            "already compensated"
+        );
         assert_eq!(ledger.effects[0].compensated, "refund r-9");
-        let open: Vec<&str> = ledger.open_effects().iter().map(|o| o.provider.as_str()).collect();
+        let open: Vec<&str> = ledger
+            .open_effects()
+            .iter()
+            .map(|o| o.provider.as_str())
+            .collect();
         assert_eq!(open, vec!["flags"]);
     }
 
@@ -217,7 +281,16 @@ mod tests {
         ledger.add_claim(held("account", "acct-7", "42", &["identity.account"]));
         ledger.add_claim(held("other", "acct-7", "1", &[]));
         assert_eq!(ledger.claims.len(), 2);
-        assert_eq!(ledger.claims.iter().find(|h| h.provider == "account").unwrap().claim.token, "42");
+        assert_eq!(
+            ledger
+                .claims
+                .iter()
+                .find(|h| h.provider == "account")
+                .unwrap()
+                .claim
+                .token,
+            "42"
+        );
         assert!(!ledger.release("account", "acct-8"));
         assert!(ledger.release("account", "acct-7"));
         assert!(!ledger.release("account", "acct-7"));
@@ -227,8 +300,18 @@ mod tests {
     #[test]
     fn open_effects_and_held_claims_hold_the_task() {
         let mut ledger = Ledger::default();
-        ledger.add_effect("orders", "i1", effect("o-42", "order 42 placed", "real"), "t1");
-        ledger.add_effect("flags", "i1", effect("f-1", "flag x set to on", "undo"), "t1");
+        ledger.add_effect(
+            "orders",
+            "i1",
+            effect("o-42", "order 42 placed", "real"),
+            "t1",
+        );
+        ledger.add_effect(
+            "flags",
+            "i1",
+            effect("f-1", "flag x set to on", "undo"),
+            "t1",
+        );
         ledger.compensate("flags", "f-1", "reset");
         ledger.add_claim(held("account", "acct-7", "41", &[]));
         assert_eq!(

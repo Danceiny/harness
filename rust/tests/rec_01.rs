@@ -84,7 +84,10 @@ fn the_rec01_decision_tests_hold() {
         "test_the_real_samples_hold_no_identifier_and_label_every_event",
         "test_desensitize_keeps_intervals_and_gaps_and_drops_every_identifier",
     ] {
-        assert!(stdout.contains(name), "missing {name} in:\n{stdout}\n{stderr}");
+        assert!(
+            stdout.contains(name),
+            "missing {name} in:\n{stdout}\n{stderr}"
+        );
     }
 }
 
@@ -122,6 +125,9 @@ fn the_rec01_replay_reaches_its_last_line() {
             .split_once('/')
             .unwrap_or_else(|| panic!("{field} is not passed/total in {last:?}"));
         assert_eq!(passed, total, "{field} in {last:?}");
-        assert!(passed.parse::<usize>().unwrap_or(0) > 0, "{field} in {last:?}");
+        assert!(
+            passed.parse::<usize>().unwrap_or(0) > 0,
+            "{field} in {last:?}"
+        );
     }
 }

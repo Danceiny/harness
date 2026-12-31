@@ -119,12 +119,19 @@ pub fn limits(mode: Mode) -> Limits {
         Mode::Deep => (4, 8 * 60, 8 * 60),
         Mode::Open => (2, 2 * 60, 3 * 60),
     };
-    Limits { lanes, wait: TimeDelta::minutes(wait), checks: TimeDelta::minutes(checks) }
+    Limits {
+        lanes,
+        wait: TimeDelta::minutes(wait),
+        checks: TimeDelta::minutes(checks),
+    }
 }
 
 /// The limits of `mode` with the project's own numbers, as the human accepted them.
 pub fn limits_in(project: Option<&Project>, mode: Mode) -> Limits {
-    project.map_or_else(|| limits(mode), |project| crate::contract::limits(project, mode))
+    project.map_or_else(
+        || limits(mode),
+        |project| crate::contract::limits(project, mode),
+    )
 }
 
 /// The share of the time left that checks beyond the least may take, in percent.
@@ -135,14 +142,23 @@ pub const CHECKS_SHARE: i32 = 30;
 pub fn checks_cap(limits: &Limits, remaining: Option<TimeDelta>, spent: TimeDelta) -> TimeDelta {
     match remaining {
         None => limits.checks,
-        Some(left) => limits.checks.min((left.max(TimeDelta::zero()) + spent) * CHECKS_SHARE / 100),
+        Some(left) => limits
+            .checks
+            .min((left.max(TimeDelta::zero()) + spent) * CHECKS_SHARE / 100),
     }
 }
 
 /// The longest span of time that falls in `mode`; deep and open have none.
 pub fn span(mode: Mode) -> Option<TimeDelta> {
-    let mode = if mode == Mode::Overdue { Mode::Blitz } else { mode };
-    BOUNDS.iter().find(|(known, _)| *known == mode).map(|(_, seconds)| TimeDelta::seconds(*seconds))
+    let mode = if mode == Mode::Overdue {
+        Mode::Blitz
+    } else {
+        mode
+    };
+    BOUNDS
+        .iter()
+        .find(|(known, _)| *known == mode)
+        .map(|(_, seconds)| TimeDelta::seconds(*seconds))
 }
 
 pub fn shown(time: TimeDelta) -> String {

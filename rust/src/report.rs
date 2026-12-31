@@ -177,7 +177,10 @@ pub fn who_is(key: &str) -> &'static str {
 /// What a named section of a known audience's report is to say.
 pub fn section_of(key: &str, name: &str) -> Option<&'static str> {
     let label = format!("**{name}** — ");
-    find_audience(key)?.sections.iter().find_map(|section| section.strip_prefix(label.as_str()))
+    find_audience(key)?
+        .sections
+        .iter()
+        .find_map(|section| section.strip_prefix(label.as_str()))
 }
 
 /// The audience a name or alias stands for. Python spells the error's name with `%r`, single quotes.
@@ -348,7 +351,10 @@ fn measurement_problems(section: &[&str], outside: [&[&str]; 2]) -> Vec<String> 
             let columns = [header[0], SCENARIO_COLUMNS[1], SCENARIO_COLUMNS[2]];
             table_problems(&section[start..end], &columns, false, &mut problems);
             let Some(next) = section[end..].iter().position(|line| starts_table(line)) else {
-                if fields.iter().any(|(name, _)| TABLE_COLUMNS.contains(name) || SECTION_NOTES.contains(name)) {
+                if fields
+                    .iter()
+                    .any(|(name, _)| TABLE_COLUMNS.contains(name) || SECTION_NOTES.contains(name))
+                {
                     problems.push("keep measurement fields with a metric table".into());
                 }
                 return problems;
@@ -379,7 +385,12 @@ fn measurement_problems(section: &[&str], outside: [&[&str]; 2]) -> Vec<String> 
         table_problems(&section[start..end], columns, shared_gain, &mut problems);
     } else {
         let claim = [outside[0], section, outside[1]].concat().join("\n");
-        list_problems(&fields, &TABLE_COLUMNS, gain().is_match(&claim), &mut problems);
+        list_problems(
+            &fields,
+            &TABLE_COLUMNS,
+            gain().is_match(&claim),
+            &mut problems,
+        );
     }
     list_problems(&fields, &SECTION_NOTES, false, &mut problems);
     problems
@@ -392,7 +403,9 @@ fn list_problems(
     problems: &mut Vec<String>,
 ) {
     for &field in names {
-        let mut values = fields.iter().filter_map(|&(name, value)| (name == field).then_some(value));
+        let mut values = fields
+            .iter()
+            .filter_map(|&(name, value)| (name == field).then_some(value));
         match (values.next(), values.next()) {
             (Some(value), None) => problems.extend(value_problem(field, value, claims_gain)),
             _ => problems.push(format!("expected one `{field}` line")),
@@ -404,7 +417,9 @@ fn starts_table(line: &str) -> bool {
     !line.starts_with("- ")
         && (line.starts_with('|')
             || (line.contains('|')
-                && table_cells(line).iter().any(|cell| TABLE_COLUMNS.contains(cell))))
+                && table_cells(line)
+                    .iter()
+                    .any(|cell| TABLE_COLUMNS.contains(cell))))
 }
 
 fn table_end(section: &[&str], start: usize) -> usize {
@@ -420,20 +435,25 @@ fn table_problems(lines: &[&str], columns: &[&str], shared_gain: bool, problems:
     if header.len() != columns.len() {
         problems.push(format!(
             "the Before / After table needs {} columns ({}), found {}",
-            columns.len(), columns.join(", "), header.len()
+            columns.len(),
+            columns.join(", "),
+            header.len()
         ));
         return;
     }
     if header != columns {
         problems.push(format!(
             "the Before / After table needs the columns {}, found {}",
-            columns.join(", "), header.join(", ")
+            columns.join(", "),
+            header.join(", ")
         ));
         return;
     }
     let separator = lines.get(1).map_or_else(Vec::new, |line| table_cells(line));
     if separator.len() != columns.len() || !separator.iter().all(|cell| is_alignment(cell)) {
-        problems.push("the Before / After table needs a separator row with one delimiter per column".into());
+        problems.push(
+            "the Before / After table needs a separator row with one delimiter per column".into(),
+        );
         return;
     }
     if lines.len() == 2 {
@@ -445,7 +465,8 @@ fn table_problems(lines: &[&str], columns: &[&str], shared_gain: bool, problems:
         if cells.len() != columns.len() {
             problems.push(format!(
                 "row {row} of the Before / After table has {} cells, expected {}",
-                cells.len(), columns.len()
+                cells.len(),
+                columns.len()
             ));
             continue;
         }
@@ -511,7 +532,9 @@ fn value_problem(field: &str, value: &str, claims_gain: bool) -> Option<String> 
     } else if matches!(field, "Before" | "After") && !value.chars().any(|c| c.is_numeric()) {
         return Some(format!("give the measured number for `{field}`"));
     } else if field == "Evidence" && local().is_match(value) {
-        return Some("include the result and source in the PR alongside any local references".into());
+        return Some(
+            "include the result and source in the PR alongside any local references".into(),
+        );
     }
     None
 }
@@ -565,8 +588,16 @@ pub fn skeletons(names: &[&'static str], facts: Option<&Facts>) -> Result<String
             String::new(),
             "## Shape".to_string(),
         ]);
-        lines.extend(audience.sections.iter().map(|section| format!("- {}", section)));
-        lines.push(format!("Not complete without: {}. If there is nothing, say so.", crate::readers::needs_of(key).join(", ")));
+        lines.extend(
+            audience
+                .sections
+                .iter()
+                .map(|section| format!("- {}", section)),
+        );
+        lines.push(format!(
+            "Not complete without: {}. If there is nothing, say so.",
+            crate::readers::needs_of(key).join(", ")
+        ));
     }
     if let Some(task) = facts.and_then(|facts| facts.task.as_ref()) {
         lines.push(String::new());
@@ -584,7 +615,9 @@ pub fn skeletons(names: &[&'static str], facts: Option<&Facts>) -> Result<String
         if let Some(facts) = facts {
             lines.extend(facts.record.iter().map(|line| format!("- {}", line)));
             for result in &facts.results {
-                let detail = if !result.detail.is_empty() && (result.status != "pass" || result.detail.starts_with("attested")) {
+                let detail = if !result.detail.is_empty()
+                    && (result.status != "pass" || result.detail.starts_with("attested"))
+                {
                     format!(" — {}", util::one_line(&result.detail, 100))
                 } else {
                     String::new()
@@ -809,7 +842,9 @@ pub(crate) fn identifier_problems(text: &str) -> Vec<String> {
                     || after.starts_with(" API");
                 if numeric
                     && (!explicit
-                        || after.trim_start().starts_with(['.', '%', '元', '个', '次', '天', '条', '年']))
+                        || after
+                            .trim_start()
+                            .starts_with(['.', '%', '元', '个', '次', '天', '条', '年']))
                 {
                     continue;
                 }
@@ -987,13 +1022,19 @@ pub(crate) enum Finding {
 
 impl Finding {
     pub(crate) fn presentation(&self) -> bool {
-        matches!(self, Self::MissingHighlight(_) | Self::IntroductoryLead(_) | Self::MissingSection(_))
+        matches!(
+            self,
+            Self::MissingHighlight(_) | Self::IntroductoryLead(_) | Self::MissingSection(_)
+        )
     }
 
     pub(crate) fn message(self) -> String {
         match self {
-            Self::Identifier(s) | Self::MissingHighlight(s) | Self::IntroductoryLead(s)
-            | Self::MissingSection(s) | Self::Required(s) => s,
+            Self::Identifier(s)
+            | Self::MissingHighlight(s)
+            | Self::IntroductoryLead(s)
+            | Self::MissingSection(s)
+            | Self::Required(s) => s,
         }
     }
 }
@@ -1009,11 +1050,15 @@ pub(crate) fn repeated_width(text: &str) -> Option<usize> {
     let prose = strip_fences(text);
     for block in paragraph_breaks().split(&prose) {
         let paragraph = block.trim();
-        if paragraph.chars().take(16).count() < 16 || paragraph.lines().any(|line| {
-            let line = line.trim_start();
-            line.starts_with('#') || line.contains('|') || structured().is_match(line)
-                || rule_line().is_match(line)
-        }) {
+        if paragraph.chars().take(16).count() < 16
+            || paragraph.lines().any(|line| {
+                let line = line.trim_start();
+                line.starts_with('#')
+                    || line.contains('|')
+                    || structured().is_match(line)
+                    || rule_line().is_match(line)
+            })
+        {
             continue;
         }
         if !seen.insert(paragraph) {
@@ -1034,7 +1079,10 @@ pub fn lint(text: &str, cfg: Option<&ReportConfig>, budget: Option<i64>) -> Resu
             &loaded
         }
     };
-    Ok(findings(text, cfg, budget).into_iter().map(Finding::message).collect())
+    Ok(findings(text, cfg, budget)
+        .into_iter()
+        .map(Finding::message)
+        .collect())
 }
 
 pub(crate) fn findings(text: &str, cfg: &ReportConfig, budget: Option<i64>) -> Vec<Finding> {
@@ -1043,7 +1091,11 @@ pub(crate) fn findings(text: &str, cfg: &ReportConfig, budget: Option<i64>) -> V
     if body.is_empty() {
         return vec![Finding::Required("the report is empty".to_string())];
     }
-    problems.extend(identifier_problems(body).into_iter().map(Finding::Identifier));
+    problems.extend(
+        identifier_problems(body)
+            .into_iter()
+            .map(Finding::Identifier),
+    );
     let prose = strip_fences(body);
     let lead = lead_of(&prose);
     let lead_max = if cfg.lead_max_chars != 0 {
@@ -1052,7 +1104,9 @@ pub(crate) fn findings(text: &str, cfg: &ReportConfig, budget: Option<i64>) -> V
         200
     };
     if lead.is_empty() {
-        problems.push(Finding::Required("there is no opening paragraph: start with the conclusion".to_string()));
+        problems.push(Finding::Required(
+            "there is no opening paragraph: start with the conclusion".to_string(),
+        ));
     } else {
         if width(&lead) as i64 > lead_max {
             problems.push(Finding::Required(format!(
@@ -1146,10 +1200,24 @@ mod tests {
     fn repeated_prose_excludes_structure_and_keeps_meaningful_differences() {
         let a = "预发环境已经更新，生产环境仍未更新。";
         let b = "预发环境已经更新，生产环境也已更新。";
-        assert_eq!(repeated_width(&[a, b, a, a].join("\n\n")), Some(2 * width(a)));
-        for item in [format!("> {a}"), format!("1. {a}"), format!("| {a} |"), format!("- {a}"),
-                     format!("~~~\n{a}\n~~~"), format!("# {a}"), "Short.".to_string()] {
-            assert_eq!(repeated_width(&format!("{item}\n\n{item}")), Some(0), "{item}");
+        assert_eq!(
+            repeated_width(&[a, b, a, a].join("\n\n")),
+            Some(2 * width(a))
+        );
+        for item in [
+            format!("> {a}"),
+            format!("1. {a}"),
+            format!("| {a} |"),
+            format!("- {a}"),
+            format!("~~~\n{a}\n~~~"),
+            format!("# {a}"),
+            "Short.".to_string(),
+        ] {
+            assert_eq!(
+                repeated_width(&format!("{item}\n\n{item}")),
+                Some(0),
+                "{item}"
+            );
         }
         assert_eq!(repeated_width(&"x".repeat(65537)), None);
     }
@@ -1675,7 +1743,9 @@ mod tests {
 
     #[test]
     fn the_template_is_the_table_the_lint_reads() {
-        let mut headers = PR_MEASUREMENTS.lines().filter(|line| line.ends_with("After |"));
+        let mut headers = PR_MEASUREMENTS
+            .lines()
+            .filter(|line| line.ends_with("After |"));
         assert_eq!(table_cells(headers.next().unwrap()), SCENARIO_COLUMNS);
         let header = headers.next().unwrap();
         assert_eq!(
@@ -1691,11 +1761,16 @@ mod tests {
         assert_eq!(notes, SECTION_NOTES.to_vec(), "the notes beside the table");
         // Printed, it is a form still to fill in: every field is asked for.
         let problems = lint_measurements(PR_MEASUREMENTS);
-        for field in INLINE_COLUMNS.iter().chain(SCENARIO_COLUMNS.iter()).chain(SECTION_NOTES.iter()) {
+        for field in INLINE_COLUMNS
+            .iter()
+            .chain(SCENARIO_COLUMNS.iter())
+            .chain(SECTION_NOTES.iter())
+        {
             assert!(
                 problems
                     .iter()
-                    .any(|problem| problem.starts_with("Before / After 1: ") && problem.ends_with(&format!("fill in `{field}`"))),
+                    .any(|problem| problem.starts_with("Before / After 1: ")
+                        && problem.ends_with(&format!("fill in `{field}`"))),
                 "{field}: {problems:?}"
             );
         }
@@ -1721,7 +1796,9 @@ mod tests {
             valid.replace("120s", ""),
             valid.replace("45s", "faster"),
             valid.replace("120s", "unavailable"),
-            valid.replace("120s", "unavailable — new workload").replace("45s", "45s, 30% faster"),
+            valid
+                .replace("120s", "unavailable — new workload")
+                .replace("45s", "45s, 30% faster"),
         ] {
             assert!(!lint_measurements(&invalid).is_empty(), "{invalid}");
         }
@@ -1730,8 +1807,13 @@ mod tests {
     #[test]
     fn a_table_missing_a_field_or_its_unit_is_reported() {
         // A cell left empty.
-        let problems = lint_measurements(&body(&format!("{HEAD}\n| median runtime |  | 40 | 25 |\n\n{NOTES}")));
-        assert_eq!(problems, vec!["Before / After 1: row 1: fill in `Unit`".to_string()]);
+        let problems = lint_measurements(&body(&format!(
+            "{HEAD}\n| median runtime |  | 40 | 25 |\n\n{NOTES}"
+        )));
+        assert_eq!(
+            problems,
+            vec!["Before / After 1: row 1: fill in `Unit`".to_string()]
+        );
         // The notes left out altogether.
         let problems = lint_measurements(&body(&format!("{HEAD}\n{ROW}")));
         for note in SECTION_NOTES {
@@ -1786,32 +1868,50 @@ mod tests {
         let problems = lint_measurements(&format!(
             "25% faster overall.\n\n## Before / After\n\n{HEAD}\n{row}\n\n{NOTES}\n"
         ));
-        assert!(problems.contains(&format!("Before / After 1: {no_gain}")), "{problems:?}");
+        assert!(
+            problems.contains(&format!("Before / After 1: {no_gain}")),
+            "{problems:?}"
+        );
         // A gain claimed in the row itself, or in the notes every row shares.
-        let in_row = format!("{HEAD}\n| median runtime | ms | unavailable — 20% faster | 25 |\n\n{NOTES}");
+        let in_row =
+            format!("{HEAD}\n| median runtime | ms | unavailable — 20% faster | 25 |\n\n{NOTES}");
         let in_notes = format!(
             "{HEAD}\n{row}\n\n{}",
             NOTES.replace("warm cache only", "warm cache only, 10% faster overall")
         );
         for section in [in_row, in_notes] {
             let problems = lint_measurements(&body(&section));
-            assert!(problems.contains(&format!("Before / After 1: {no_gain}")), "{section}: {problems:?}");
+            assert!(
+                problems.contains(&format!("Before / After 1: {no_gain}")),
+                "{section}: {problems:?}"
+            );
         }
         // With two comparisons each is judged on its own row: a gain beside a baseline is that row's.
         let two = format!("{HEAD}\n{row}\n| peak memory | MB | 512 | 300, 10% lower |\n\n{NOTES}");
         assert_eq!(lint_measurements(&body(&two)), Vec::<String>::new());
         // No reason at all.
-        let problems = lint_measurements(&body(&format!("{HEAD}\n| median runtime | ms | unavailable | 25 |\n\n{NOTES}")));
-        assert!(problems.contains(&format!("Before / After 1: {no_gain}")), "{problems:?}");
+        let problems = lint_measurements(&body(&format!(
+            "{HEAD}\n| median runtime | ms | unavailable | 25 |\n\n{NOTES}"
+        )));
+        assert!(
+            problems.contains(&format!("Before / After 1: {no_gain}")),
+            "{problems:?}"
+        );
     }
 
     #[test]
     fn evidence_that_only_the_machine_can_open_is_reported_in_either_form() {
         let expected = "Before / After 1: include the result and source in the PR alongside any local references";
         for evidence in ["E-123, E-456", "chat only", "/tmp/run.log", "聊天记录"] {
-            let notes = NOTES.replace("commits abc123 and def456, benchmark output in this PR", evidence);
+            let notes = NOTES.replace(
+                "commits abc123 and def456, benchmark output in this PR",
+                evidence,
+            );
             let table = lint_measurements(&body(&format!("{HEAD}\n{ROW}\n\n{notes}")));
-            assert!(table.contains(&expected.to_string()), "{evidence}: {table:?}");
+            assert!(
+                table.contains(&expected.to_string()),
+                "{evidence}: {table:?}"
+            );
             let list = lint_measurements(&body(&list_section(&notes)));
             assert!(list.contains(&expected.to_string()), "{evidence}: {list:?}");
         }
@@ -1831,7 +1931,11 @@ mod tests {
                 "Before: unavailable — 20% faster",
                 "say why Before is unavailable and make no gain claim",
             ),
-            ("After: 25", "After: faster", "give the measured number for `After`"),
+            (
+                "After: 25",
+                "After: faster",
+                "give the measured number for `After`",
+            ),
         ] {
             let section = list_section(NOTES).replace(from, to);
             let problems = lint_measurements(&body(&section));
@@ -1848,7 +1952,13 @@ mod tests {
         assert_eq!(lint_measurements(&body(&section)), Vec::<String>::new());
         let wide = format!("{HEAD}\n| median runtime | ms | 40 | 25 | extra |\n\n{NOTES}");
         let problems = lint_measurements(&body(&wide));
-        assert!(problems.contains(&"Before / After 1: row 1 of the Before / After table has 5 cells, expected 4".to_string()), "{problems:?}");
+        assert!(
+            problems.contains(
+                &"Before / After 1: row 1 of the Before / After table has 5 cells, expected 4"
+                    .to_string()
+            ),
+            "{problems:?}"
+        );
     }
 
     #[test]
@@ -1859,9 +1969,16 @@ mod tests {
             problems.contains(&"Before / After 1: the table already gives `Metric`: keep the comparison in the table or in a list, not in both".to_string()),
             "{problems:?}"
         );
-        let two_tables = format!("{HEAD}\n{ROW}\n\n{HEAD}\n| peak memory | MB | 512 | 300 |\n\n{NOTES}");
+        let two_tables =
+            format!("{HEAD}\n{ROW}\n\n{HEAD}\n| peak memory | MB | 512 | 300 |\n\n{NOTES}");
         let problems = lint_measurements(&body(&two_tables));
-        assert!(problems.contains(&"Before / After 1: use at most one scenario table followed by one metric table".to_string()), "{problems:?}");
+        assert!(
+            problems.contains(
+                &"Before / After 1: use at most one scenario table followed by one metric table"
+                    .to_string()
+            ),
+            "{problems:?}"
+        );
         assert_eq!(
             lint_measurements("Summary only.\n"),
             vec!["missing ## Before / After (print it with `harness report --pr`)".to_string()]

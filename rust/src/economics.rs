@@ -174,7 +174,12 @@ impl Score {
         if !self.dod_open.is_empty() {
             lines.push(format!(
                 "  DoD open: {}",
-                self.dod_open.iter().take(8).cloned().collect::<Vec<_>>().join(", ")
+                self.dod_open
+                    .iter()
+                    .take(8)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
         lines.push(format!(
@@ -264,10 +269,7 @@ pub fn is_nudge(message: &Message) -> bool {
         return false;
     }
     let lower = text.to_lowercase();
-    if matches!(
-        lower.as_str(),
-        "continue" | "继续" | "go on" | "..." | "…"
-    ) {
+    if matches!(lower.as_str(), "continue" | "继续" | "go on" | "..." | "…") {
         return true;
     }
     message.kind != "decision" && util::display_width(text) < 40
@@ -721,10 +723,7 @@ pub fn diff(before: &Score, after: &Score) -> Diff {
     }
     let reward_regressed = !regressed.is_empty();
     let refuse_reason = if reward_regressed {
-        format!(
-            "reward indicators regressed ({})",
-            regressed.join(", ")
-        )
+        format!("reward indicators regressed ({})", regressed.join(", "))
     } else {
         String::new()
     };
@@ -768,10 +767,7 @@ impl Diff {
             );
         }
         if self.reward_regressed {
-            lines.push(format!(
-                "KEEP REFUSED: {}",
-                self.refuse_reason
-            ));
+            lines.push(format!("KEEP REFUSED: {}", self.refuse_reason));
         } else {
             lines.push("Keep allowed: no reward indicator regressed.".to_string());
         }
@@ -987,8 +983,12 @@ mod tests {
             Some("2026-12-18T09:00:00Z"),
             Some("2026-12-18T08:00:00Z"),
         );
-        let verdict = clock_verdict(&task, at("2026-12-18T08:00:00Z"), TimeDelta::hours(71)).unwrap();
-        assert!(verdict.ok, "three days of work inside a three-day deadline: {verdict:?}");
+        let verdict =
+            clock_verdict(&task, at("2026-12-18T08:00:00Z"), TimeDelta::hours(71)).unwrap();
+        assert!(
+            verdict.ok,
+            "three days of work inside a three-day deadline: {verdict:?}"
+        );
         assert!(!verdict.overdue, "it closed an hour early: {verdict:?}");
     }
 
@@ -999,7 +999,10 @@ mod tests {
         let task = timed("2026-12-15T09:00:00Z", Some("2026-12-18T09:00:00Z"), None);
         let over = clock_verdict(&task, at("2026-12-18T09:00:01Z"), TimeDelta::zero()).unwrap();
         assert!(over.overdue, "{over:?}");
-        assert!(!over.ok, "a task that ran past its deadline is not on time: {over:?}");
+        assert!(
+            !over.ok,
+            "a task that ran past its deadline is not on time: {over:?}"
+        );
         let on_time = clock_verdict(&task, at("2026-12-18T09:00:00Z"), TimeDelta::zero()).unwrap();
         assert!(!on_time.overdue, "{on_time:?}");
         assert!(on_time.ok, "{on_time:?}");
@@ -1010,7 +1013,8 @@ mod tests {
         // Open: `harness clock` asks for a deadline, it does not fail the task. However long the
         // work ran there is nothing to measure it against.
         let task = timed("2026-12-15T09:00:00Z", None, None);
-        let verdict = clock_verdict(&task, at("2027-06-01T00:00:00Z"), TimeDelta::hours(4000)).unwrap();
+        let verdict =
+            clock_verdict(&task, at("2027-06-01T00:00:00Z"), TimeDelta::hours(4000)).unwrap();
         assert_eq!(verdict.budget_mode, Mode::Open);
         assert_eq!(verdict.budget, None, "{verdict:?}");
         assert!(verdict.ok && !verdict.overdue, "{verdict:?}");
@@ -1030,7 +1034,11 @@ mod tests {
         let close = at("2026-12-18T08:00:00Z");
         let a_minute_later = at("2026-12-18T08:01:00Z");
         let a_year_later = at("2027-12-18T08:00:00Z");
-        assert_eq!(judged_at(&task, a_year_later).unwrap(), close, "judged at its close");
+        assert_eq!(
+            judged_at(&task, a_year_later).unwrap(),
+            close,
+            "judged at its close"
+        );
         let first = clock_verdict(&task, judged_at(&task, a_minute_later).unwrap(), work).unwrap();
         let later = clock_verdict(&task, judged_at(&task, a_year_later).unwrap(), work).unwrap();
         assert_eq!(first, later, "a closed task's clock is settled");
@@ -1067,7 +1075,9 @@ mod tests {
         );
         let lines = scored.render_lines();
         assert!(
-            lines.iter().any(|line| line.starts_with(&format!("Clock: {} span", scored.wall.budget_mode))),
+            lines
+                .iter()
+                .any(|line| line.starts_with(&format!("Clock: {} span", scored.wall.budget_mode))),
             "the line names the span the budget came from: {lines:?}"
         );
     }
@@ -1086,7 +1096,11 @@ mod tests {
         task.state = "done".to_string();
         let settled = score(&task, Some(at("2026-12-18T08:01:00Z"))).unwrap();
         let a_year_later = score(&task, Some(at("2027-12-18T08:00:00Z"))).unwrap();
-        assert!(settled.indicators.clock_ok, "it landed on time: {:?}", settled.wall);
+        assert!(
+            settled.indicators.clock_ok,
+            "it landed on time: {:?}",
+            settled.wall
+        );
         assert_eq!(
             settled.wall, a_year_later.wall,
             "a closed task's wall clock is settled, mode and all"
@@ -1105,7 +1119,10 @@ mod tests {
         assert!(scored.indicators.attention_ok);
         assert!(scored.indicators.asks_hygiene_ok);
         assert_eq!(scored.human_attention.decision_budget, DECISION_BUDGET);
-        assert_eq!(scored.session_tax, format!("`harness economics usage -t {}`", world.task.id));
+        assert_eq!(
+            scored.session_tax,
+            format!("`harness economics usage -t {}`", world.task.id)
+        );
         assert_eq!(scored.maintenance_tax, "not metered (ratchet)");
         assert!(scored.brief_line().contains("Economics: R "));
         assert!(scored.brief_line().contains("harness economics score"));
@@ -1172,19 +1189,27 @@ mod tests {
         assert!(delta.allow_keep, "{delta:?}");
         let lines = delta.render_lines();
         assert!(
-            lines.iter().any(|line| line.contains("clock_ok not compared")),
+            lines
+                .iter()
+                .any(|line| line.contains("clock_ok not compared")),
             "the diff says so rather than reading two conventions as one trend: {lines:?}"
         );
         // Another indicator still regresses across the two, so nothing else is let through.
         let mut both = after.clone();
         both.indicators.attention_ok = false;
         let delta = diff(&before, &both);
-        assert!(delta.regressed.contains(&"attention_ok".to_string()), "{delta:?}");
+        assert!(
+            delta.regressed.contains(&"attention_ok".to_string()),
+            "{delta:?}"
+        );
         assert!(!delta.allow_keep, "{delta:?}");
         // Two Scores on the same rule compare exactly as they did.
         let delta = diff(&bare_score("T-a", indicators(true), 0), &after);
         assert!(!delta.clock_not_compared, "{delta:?}");
-        assert!(delta.regressed.contains(&"clock_ok".to_string()), "{delta:?}");
+        assert!(
+            delta.regressed.contains(&"clock_ok".to_string()),
+            "{delta:?}"
+        );
         assert!(!delta.allow_keep, "{delta:?}");
     }
 
@@ -1331,13 +1356,19 @@ mod tests {
         assert_eq!(scored.layer, "system");
         assert_eq!(scored.code, "P7");
         assert_eq!(scored.tasks.len(), 2, "{:?}", scored.tasks);
-        assert_eq!(scored.owners, vec!["default".to_string(), "grace".to_string()]);
+        assert_eq!(
+            scored.owners,
+            vec!["default".to_string(), "grace".to_string()]
+        );
         assert_eq!(scored.open, 2);
         assert_eq!(scored.closed, 0);
         assert!(!scored.indicators.dod_ok, "open tasks are not done");
         assert!(scored.indicators.attention_ok);
         assert!(scored.indicators.asks_hygiene_ok);
-        assert!(scored.indicators.clock_ok, "two hours in, inside the four-hour budget");
+        assert!(
+            scored.indicators.clock_ok,
+            "two hours in, inside the four-hour budget"
+        );
         assert!(
             scored.tasks.iter().any(|row| row.engineer == "grace"),
             "{:?}",
@@ -1346,7 +1377,11 @@ mod tests {
         let lines = scored.render_lines();
         assert!(lines[0].contains("P7 system"), "{lines:?}");
         // Nothing in the other engineer's home was written by scoring.
-        assert!(grace.join("tasks").join(&theirs.id).join("task.json").is_file());
+        assert!(grace
+            .join("tasks")
+            .join(&theirs.id)
+            .join("task.json")
+            .is_file());
         assert!(!grace.join("tasks/index.json").exists());
         // A layer with no task says so instead of pretending to pass.
         let empty = layer_score("platform", Some(util::now())).unwrap();
@@ -1355,6 +1390,10 @@ mod tests {
         let error = layer_score("team", Some(util::now())).unwrap_err();
         assert!(error.message.contains("unknown layer"), "{}", error.message);
         let error = layer_score("", Some(util::now())).unwrap_err();
-        assert!(error.message.contains("name the layer"), "{}", error.message);
+        assert!(
+            error.message.contains("name the layer"),
+            "{}",
+            error.message
+        );
     }
 }

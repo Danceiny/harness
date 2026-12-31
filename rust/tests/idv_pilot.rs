@@ -56,10 +56,19 @@ fn the_public_idv_regression_holds() {
         "experiments/idv/test_pilot.py failed:\n{all}"
     );
     for name in ["test_redeploy", "test_scope", "test_pins", "test_plan"] {
-        assert!(all.contains(name), "missing public regression {name} in:\n{all}");
+        assert!(
+            all.contains(name),
+            "missing public regression {name} in:\n{all}"
+        );
     }
-    assert!(all.contains("Ran 4 tests"), "expected 4 public tests in:\n{all}");
-    assert!(all.contains("OK"), "public regression did not end OK:\n{all}");
+    assert!(
+        all.contains("Ran 4 tests"),
+        "expected 4 public tests in:\n{all}"
+    );
+    assert!(
+        all.contains("OK"),
+        "public regression did not end OK:\n{all}"
+    );
 }
 
 #[test]
@@ -88,7 +97,10 @@ fn the_idv_verifier_tests_hold() {
     let counts = summary.trim_start_matches("idv verifier tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
     let total = total.trim_end_matches(" passed");
-    assert_eq!(passed, total, "not every IDV verifier test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every IDV verifier test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
     assert!(
         passed >= 32,
@@ -143,13 +155,19 @@ fn the_idv_two_round_blind_test_passes() {
         "experiments/idv/verifier/blind.sh failed:\n{stdout}\n{stderr}"
     );
     assert!(stdout.contains("idv-freeze-ok version=v1"), "{stdout}");
-    let last = stdout.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
+    let last = stdout
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
     assert_eq!(
         last, "idv-blind-ok cases=12 rounds=2 hits=24/24",
         "the blind test's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(stdout.contains("repair ok case=H04-wrong-api-revision rechecked=api,quote final=pass"),
-        "the repair scenario must pass:\n{stdout}");
+    assert!(
+        stdout.contains("repair ok case=H04-wrong-api-revision rechecked=api,quote final=pass"),
+        "the repair scenario must pass:\n{stdout}"
+    );
 }
 
 #[test]
@@ -161,7 +179,10 @@ fn the_idv_handoff_replays_between_isolated_directories() {
     let root = root();
     let run = |script: &str, args: &[&str]| {
         let mut cmd = Command::new(&python);
-        cmd.arg("-B").arg(root.join(script)).args(args).current_dir(&root);
+        cmd.arg("-B")
+            .arg(root.join(script))
+            .args(args)
+            .current_dir(&root);
         clean_env(&mut cmd);
         let output = cmd.output().expect("python3 runs");
         let all = format!(
@@ -189,9 +210,16 @@ fn the_idv_handoff_replays_between_isolated_directories() {
     ] {
         assert!(all.contains(name), "missing {name} in:\n{all}");
     }
-    assert!(all.contains("Ran 12 tests"), "expected 12 handoff tests in:\n{all}");
+    assert!(
+        all.contains("Ran 12 tests"),
+        "expected 12 handoff tests in:\n{all}"
+    );
     let all = run("experiments/idv/verifier/handoff_run.py", &["--no-write"]);
-    let last = all.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("");
+    let last = all
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("");
     assert_eq!(
         last, "idv-handoff-ok scenarios=6 matched=6/6 cross_tool=unverified",
         "the handoff's last line must be assertable:\n{all}"

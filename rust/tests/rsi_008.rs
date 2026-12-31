@@ -79,9 +79,15 @@ fn the_rsi008_must_have_checker_tests_hold() {
     }
     let counts = summary.trim_start_matches("rsi008 checker tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
-    assert_eq!(passed, total, "not every RSI-008 checker test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every RSI-008 checker test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
-    assert!(passed >= 11, "expected at least 11 checker tests, got {passed}");
+    assert!(
+        passed >= 11,
+        "expected at least 11 checker tests, got {passed}"
+    );
 }
 
 #[test]
@@ -95,9 +101,15 @@ fn the_rsi008_results_and_frozen_rule_hold() {
     }
     let counts = summary.trim_start_matches("rsi008 tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
-    assert_eq!(passed, total, "not every RSI-008 result test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every RSI-008 result test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
-    assert!(passed >= 8, "expected at least 8 result tests, got {passed}");
+    assert!(
+        passed >= 8,
+        "expected at least 8 result tests, got {passed}"
+    );
 }
 
 #[test]
@@ -111,7 +123,13 @@ fn the_rsi008_round2_offline_bound_holds() {
     }
     let counts = summary.trim_start_matches("rsi008 round2 tests: ").trim();
     let (passed, total) = counts.split_once('/').unwrap_or(("0", "0"));
-    assert_eq!(passed, total, "not every RSI-008 round 2 test passed: {summary}");
+    assert_eq!(
+        passed, total,
+        "not every RSI-008 round 2 test passed: {summary}"
+    );
     let passed: usize = passed.parse().unwrap_or(0);
-    assert!(passed >= 10, "expected at least 10 round 2 tests, got {passed}");
+    assert!(
+        passed >= 10,
+        "expected at least 10 round 2 tests, got {passed}"
+    );
 }

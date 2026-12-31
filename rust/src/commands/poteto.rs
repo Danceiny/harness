@@ -23,7 +23,12 @@ fn resolve_task(args: &Args) -> Result<tasks::Task> {
 
 pub fn cmd_intake(args: &Args) -> Result<i32> {
     let goal = args.first("");
-    let draft = intake::draft(&goal, args.opt("done"), args.opt("evidence"), args.opt("due"))?;
+    let draft = intake::draft(
+        &goal,
+        args.opt("done"),
+        args.opt("evidence"),
+        args.opt("due"),
+    )?;
     say(&intake::render(&draft));
     if args.flag("commit") {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -70,7 +75,12 @@ pub fn cmd_decision_record(args: &Args) -> Result<i32> {
 pub fn cmd_decision_resolve(args: &Args) -> Result<i32> {
     let task = resolve_task(args)?;
     let project = maybe_project();
-    let row = decisions::resolve(project.as_ref(), &task, args.opt("verdict"), args.opt("note"))?;
+    let row = decisions::resolve(
+        project.as_ref(),
+        &task,
+        args.opt("verdict"),
+        args.opt("note"),
+    )?;
     say(&format!("{} {}", row.verdict, row.action));
     Ok(EXIT_OK)
 }
@@ -83,9 +93,8 @@ pub fn cmd_comments_scan(args: &Args) -> Result<i32> {
     if path.is_empty() {
         bail!("name the file, `harness comments scan <file>`, or `--changed`");
     }
-    let source = std::fs::read_to_string(&path).map_err(|error| {
-        crate::util::HarnessError::new(format!("{path}: {error}"))
-    })?;
+    let source = std::fs::read_to_string(&path)
+        .map_err(|error| crate::util::HarnessError::new(format!("{path}: {error}")))?;
     let found = comments::scan(&path, &source)?;
     let total = found.len();
     let found = match args.flag("all") {
@@ -95,7 +104,9 @@ pub fn cmd_comments_scan(args: &Args) -> Result<i32> {
     if found.is_empty() {
         say("comments: clean");
         if total > 0 {
-            say(&format!("{total} already answered in the record; `--all` shows them again."));
+            say(&format!(
+                "{total} already answered in the record; `--all` shows them again."
+            ));
         }
         return Ok(EXIT_OK);
     }
@@ -103,7 +114,10 @@ pub fn cmd_comments_scan(args: &Args) -> Result<i32> {
         say(&comments::shown(&path, finding));
     }
     if total > found.len() {
-        say(&format!("{} more already answered in the record; `--all` shows them too.", total - found.len()));
+        say(&format!(
+            "{} more already answered in the record; `--all` shows them too.",
+            total - found.len()
+        ));
     }
     Ok(EXIT_ERROR)
 }
@@ -111,13 +125,19 @@ pub fn cmd_comments_scan(args: &Args) -> Result<i32> {
 /// The comments this change added, in every file or in `only`. A file nobody can read as text is left out.
 fn scan_changed(only: &str, all: bool) -> Result<i32> {
     let root = project()?.root;
-    let base = crate::paths::Project::new(&root).config().map(|config| config.project.base.clone()).unwrap_or_default();
+    let base = crate::paths::Project::new(&root)
+        .config()
+        .map(|config| config.project.base.clone())
+        .unwrap_or_default();
     let edited = match tasks::focused_in(&root) {
         Some(task) => crate::loosened::edited(&PathBuf::from(&task.root), &task, |_| true),
         None => crate::loosened::edited_since(&root, &crate::util::git_base(&root, &base)),
     };
     let mut lines = Vec::new();
-    for (path, before, now) in edited.iter().filter(|(path, ..)| only.is_empty() || path == only) {
+    for (path, before, now) in edited
+        .iter()
+        .filter(|(path, ..)| only.is_empty() || path == only)
+    {
         let found = comments::scan_added(path, before.as_deref(), now)?;
         let found = match all {
             true => found,
@@ -155,26 +175,35 @@ pub fn cmd_comments_apply(args: &Args) -> Result<i32> {
     }
     let task = comments_task(args)?;
     let by = comments::reviewer(task.as_ref(), comments_human())?;
-    let source = std::fs::read_to_string(&path).map_err(|error| {
-        crate::util::HarnessError::new(format!("{path}: {error}"))
-    })?;
+    let source = std::fs::read_to_string(&path)
+        .map_err(|error| crate::util::HarnessError::new(format!("{path}: {error}")))?;
     let project = maybe_project();
-    let task_id = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
+    let task_id = task
+        .as_ref()
+        .map(|task| task.id.clone())
+        .unwrap_or_default();
     let (next, removed) = comments::apply_line_deletions(&path, &source)?;
     if removed == 0 {
         say("comments: nothing to delete");
         return Ok(EXIT_OK);
     }
-    std::fs::write(&path, next).map_err(|error| {
-        crate::util::HarnessError::new(format!("{path}: {error}"))
-    })?;
+    std::fs::write(&path, next)
+        .map_err(|error| crate::util::HarnessError::new(format!("{path}: {error}")))?;
     let records = comments::record_deleted(&path, &source, project.as_ref(), &by, &task_id)?;
-    say(&format!("comments: removed {removed} line(s) from {path} (by {by})"));
+    say(&format!(
+        "comments: removed {removed} line(s) from {path} (by {by})"
+    ));
     for record in &records {
-        say(&format!("  recorded deleted {}:{}: {}", record.file, record.line, record.text));
+        say(&format!(
+            "  recorded deleted {}:{}: {}",
+            record.file, record.line, record.text
+        ));
     }
     if let Some(project) = project.as_ref() {
-        say(&format!("Record: {}", comments::ledger_path(Some(project)).display()));
+        say(&format!(
+            "Record: {}",
+            comments::ledger_path(Some(project)).display()
+        ));
     }
     Ok(EXIT_OK)
 }
@@ -197,14 +226,24 @@ pub fn cmd_comments_keep(args: &Args) -> Result<i32> {
         bail!("name the file: `harness comments keep <file> <line> --because \"<why>\"`");
     }
     let line = comments_line(args)?;
-    let source = std::fs::read_to_string(&path).map_err(|error| {
-        crate::util::HarnessError::new(format!("{path}: {error}"))
-    })?;
+    let source = std::fs::read_to_string(&path)
+        .map_err(|error| crate::util::HarnessError::new(format!("{path}: {error}")))?;
     let project = maybe_project();
     let task = comments_task(args)?;
     let by = comments::actor(comments_human());
-    let task_id = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
-    let record = comments::keep(&path, &source, line, args.opt("because"), project.as_ref(), &by, &task_id)?;
+    let task_id = task
+        .as_ref()
+        .map(|task| task.id.clone())
+        .unwrap_or_default();
+    let record = comments::keep(
+        &path,
+        &source,
+        line,
+        args.opt("because"),
+        project.as_ref(),
+        &by,
+        &task_id,
+    )?;
     say(&format!("comments: {}", comments::shown_record(&record)));
     Ok(EXIT_OK)
 }
@@ -215,16 +254,32 @@ pub fn cmd_comments_replace(args: &Args) -> Result<i32> {
         bail!("name the file: `harness comments replace <file> <line> --check \"<cmd with {{path}}>\" --bad <file> --good <file>`");
     }
     let line = comments_line(args)?;
-    let source = std::fs::read_to_string(&path).map_err(|error| {
-        crate::util::HarnessError::new(format!("{path}: {error}"))
-    })?;
+    let source = std::fs::read_to_string(&path)
+        .map_err(|error| crate::util::HarnessError::new(format!("{path}: {error}")))?;
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
-    let proof = comments::prove_check(args.opt("check"), &PathBuf::from(args.opt("bad")), &PathBuf::from(args.opt("good")), &cwd)?;
+    let proof = comments::prove_check(
+        args.opt("check"),
+        &PathBuf::from(args.opt("bad")),
+        &PathBuf::from(args.opt("good")),
+        &cwd,
+    )?;
     let project = maybe_project();
     let task = comments_task(args)?;
     let by = comments::actor(comments_human());
-    let task_id = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
-    let record = comments::replace(&path, &source, line, proof, args.opt("because"), project.as_ref(), &by, &task_id)?;
+    let task_id = task
+        .as_ref()
+        .map(|task| task.id.clone())
+        .unwrap_or_default();
+    let record = comments::replace(
+        &path,
+        &source,
+        line,
+        proof,
+        args.opt("because"),
+        project.as_ref(),
+        &by,
+        &task_id,
+    )?;
     say(&format!("comments: {}", comments::shown_record(&record)));
     Ok(EXIT_OK)
 }
@@ -232,7 +287,10 @@ pub fn cmd_comments_replace(args: &Args) -> Result<i32> {
 pub fn cmd_comments_report(args: &Args) -> Result<i32> {
     let project = maybe_project();
     let task = comments_task(args)?;
-    let task_id = task.as_ref().map(|task| task.id.clone()).unwrap_or_default();
+    let task_id = task
+        .as_ref()
+        .map(|task| task.id.clone())
+        .unwrap_or_default();
     let records: Vec<comments::Record> = comments::records(project.as_ref())
         .into_iter()
         .filter(|record| task_id.is_empty() || record.task.is_empty() || record.task == task_id)
@@ -242,14 +300,20 @@ pub fn cmd_comments_report(args: &Args) -> Result<i32> {
             .iter()
             .map(|record| serde_json::to_value(record).unwrap_or(Value::Null))
             .collect();
-        say(&serde_json::to_string_pretty(&Value::Array(payload)).unwrap_or_else(|_| "[]".to_string()));
+        say(&serde_json::to_string_pretty(&Value::Array(payload))
+            .unwrap_or_else(|_| "[]".to_string()));
         return Ok(EXIT_OK);
     }
     if records.is_empty() {
         say("comments: no recorded outcomes");
         return Ok(EXIT_OK);
     }
-    let count = |outcome: &str| records.iter().filter(|record| record.outcome == outcome).count();
+    let count = |outcome: &str| {
+        records
+            .iter()
+            .filter(|record| record.outcome == outcome)
+            .count()
+    };
     for record in &records {
         say(&comments::shown_record(record));
     }
@@ -292,7 +356,8 @@ pub fn cmd_comments_score(args: &Args) -> Result<i32> {
         say(&format!("{stopped} of {missed} missed restatements are stopped by word overlap too: a wider gate cannot reach them."));
     }
     if args.flag("json") {
-        say(&serde_json::to_string_pretty(&comments::score_json(&score)).unwrap_or_else(|_| "{}".to_string()));
+        say(&serde_json::to_string_pretty(&comments::score_json(&score))
+            .unwrap_or_else(|_| "{}".to_string()));
         return Ok(EXIT_OK);
     }
     say(&comments::shown_score(&score));
@@ -340,44 +405,80 @@ pub fn cmd_chain(args: &Args) -> Result<i32> {
         let task = resolve_task(args)?;
         let (said, right) = crate::chain::against(&task, &project()?.root, args.opt("against"))?;
         say(&said);
-        return Ok(if right { EXIT_OK } else { crate::commands::EXIT_NOT_DONE });
+        return Ok(if right {
+            EXIT_OK
+        } else {
+            crate::commands::EXIT_NOT_DONE
+        });
     }
     let task = resolve_task(args)?;
     let Some((drawn, right)) = crate::chain::render(&task) else {
-        crate::bail!("the handoff of {} has no `{}`. What to write: `harness playbook call-chain`", task.id, crate::chain::HEADING);
+        crate::bail!(
+            "the handoff of {} has no `{}`. What to write: `harness playbook call-chain`",
+            task.id,
+            crate::chain::HEADING
+        );
     };
     say(&drawn);
-    Ok(if right { EXIT_OK } else { crate::commands::EXIT_NOT_DONE })
+    Ok(if right {
+        EXIT_OK
+    } else {
+        crate::commands::EXIT_NOT_DONE
+    })
 }
 
 pub fn cmd_timeline(args: &Args) -> Result<i32> {
     let named = !args.first("").is_empty();
-    let task = if named { Some(resolve_task(args)?) } else { None };
+    let task = if named {
+        Some(resolve_task(args)?)
+    } else {
+        None
+    };
     let (since, until) = (args.opt("since"), args.opt("until"));
     let from = match &task {
         _ if !since.is_empty() => crate::timeline::bound(since)?,
         Some(task) => crate::util::parse_iso(&task.created)?,
         None => crate::timeline::bound("1d")?,
     };
-    let to = if until.is_empty() { crate::util::now() } else { crate::timeline::bound(until)? };
+    let to = if until.is_empty() {
+        crate::util::now()
+    } else {
+        crate::timeline::bound(until)?
+    };
     let here = match &task {
         Some(_) => PathBuf::new(),
         None => project()?.root,
     };
-    let asked = crate::timeline::Asked { imports: args.list("import"), zones: args.list("zone"), skews: args.list("skew"), matches: args.list("match") };
-    say(&crate::timeline::draw(&crate::timeline::roots_of(task.as_ref(), &here), from, to, &asked)?);
+    let asked = crate::timeline::Asked {
+        imports: args.list("import"),
+        zones: args.list("zone"),
+        skews: args.list("skew"),
+        matches: args.list("match"),
+    };
+    say(&crate::timeline::draw(
+        &crate::timeline::roots_of(task.as_ref(), &here),
+        from,
+        to,
+        &asked,
+    )?);
     Ok(EXIT_OK)
 }
 
 pub fn cmd_upkeep(_args: &Args) -> Result<i32> {
     // A project file that cannot be read hides neither the lockfiles nor the runs.
     let project = crate::paths::Project::lenient(project()?.root);
-    say(&crate::upkeep::render(&crate::upkeep::look(&project, crate::upkeep::PATIENT)));
+    say(&crate::upkeep::render(&crate::upkeep::look(
+        &project,
+        crate::upkeep::PATIENT,
+    )));
     Ok(EXIT_OK)
 }
 
 pub fn cmd_takeover(args: &Args) -> Result<i32> {
-    say(&crate::takeover::draw(&args.first(""), args.number("days").unwrap_or(365.0) as i64)?);
+    say(&crate::takeover::draw(
+        &args.first(""),
+        args.number("days").unwrap_or(365.0) as i64,
+    )?);
     Ok(EXIT_OK)
 }
 
@@ -385,10 +486,20 @@ pub fn cmd_hypothesis(args: &Args) -> Result<i32> {
     use crate::hypotheses as ledger;
     let task = crate::tasks::resolve(args.opt("task"))?;
     let what = args.positionals.first().map_or("", String::as_str);
-    let settled = |known: ledger::Hypothesis| say(&format!("{} {}: {}", known.id, known.status, known.because));
+    let settled = |known: ledger::Hypothesis| {
+        say(&format!("{} {}: {}", known.id, known.status, known.because))
+    };
     match args.path.rsplit(' ').next().unwrap_or("") {
-        "add" => say(&format!("{} is open", ledger::add(&task, what, args.opt("predicts"))?)),
-        "confirm" => settled(ledger::confirm(&task, what, args.opt("with"), args.opt("without"))?),
+        "add" => say(&format!(
+            "{} is open",
+            ledger::add(&task, what, args.opt("predicts"))?
+        )),
+        "confirm" => settled(ledger::confirm(
+            &task,
+            what,
+            args.opt("with"),
+            args.opt("without"),
+        )?),
         "refute" => settled(ledger::refute(&task, what, args.opt("by"))?),
         _ => say(&ledger::render(&task)),
     }
@@ -464,7 +575,9 @@ pub fn cmd_correct(args: &Args) -> Result<i32> {
 pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
     let run: fn(&Args) -> Result<i32> = match name {
         "intake" => cmd_intake,
-        "decision propose" | "decision choose" | "decision claim" | "decision result" => cmd_business_decision,
+        "decision propose" | "decision choose" | "decision claim" | "decision result" => {
+            cmd_business_decision
+        }
         "decision show" => cmd_decision_show,
         "decision record" => cmd_decision_record,
         "decision resolve" => cmd_decision_resolve,
@@ -480,7 +593,9 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "timeline" => cmd_timeline,
         "upkeep" => cmd_upkeep,
         "takeover" => cmd_takeover,
-        "hypothesis list" | "hypothesis add" | "hypothesis confirm" | "hypothesis refute" => cmd_hypothesis,
+        "hypothesis list" | "hypothesis add" | "hypothesis confirm" | "hypothesis refute" => {
+            cmd_hypothesis
+        }
         "issue generate" | "issue draft" | "issue review" | "issue publish" => cmd_issue,
         "interrogate" => cmd_interrogate,
         "correct" => cmd_correct,

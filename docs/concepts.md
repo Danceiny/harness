@@ -1134,8 +1134,13 @@ it made no worktree (`fatal: …`), or Claude Code says that the command failed.
 **The end of the session gives them back.** The hook starts `harness gc --auto` in the background: it also takes
 processes, containers and worktrees you registered whose time ran out or whose task closed. When a session crashed, its agent
 process is gone, and the next hook of any session does the same. A container is removed with what was written
-inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, or an open task or a process working in
-it; `harness lease list` says why, and it is tried again after an hour. A new file nobody has added counts as such a
+inside it. A worktree stays while it has uncommitted changes, a commit no branch holds, a git lock with a reason, submodule
+work or history that would be lost with it, or an open task or a process working in it; `harness lease list` says
+why, and it is tried again after an hour. A leftover lock — none given, or git's own `initializing` once the tree
+is formed — is unlocked and the same checks run. A clean tree that holds submodules is then removed; git refuses
+that without `--force`, and harness uses `--force` only after those checks, never to override a lock that names a
+reason. The removal is asked of the worktree's own repository, so a recorded root that is gone or that named a
+parent checkout cannot keep it. A new file nobody has added counts as such a
 change, also where your git is set not to show those (`status.showUntrackedFiles = no`). **Content the repository told git to ignore does
 not hold a worktree back, and goes with it**: a `target/`, a `node_modules/` or a `.env` that `.gitignore` names is
 removed along with the rest, and the release says how many such paths went (`worktree removed (2.0 KB, with 1 path git

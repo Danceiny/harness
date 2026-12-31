@@ -36,13 +36,18 @@ enum Family {
 /// How comments are written in this file; None for a file that has none, or one not known here.
 fn family(path: &str) -> Option<Family> {
     let name = path.rsplit('/').next().unwrap_or(path);
-    if matches!(name, "Makefile" | "makefile" | "GNUmakefile" | "Dockerfile" | "Gemfile" | "Rakefile") {
+    if matches!(
+        name,
+        "Makefile" | "makefile" | "GNUmakefile" | "Dockerfile" | "Gemfile" | "Rakefile"
+    ) {
         return Some(Family::Hash);
     }
     match name.rsplit_once('.')?.1.to_lowercase().as_str() {
-        "rs" | "go" | "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts" | "java" | "kt" | "kts" | "scala" | "swift" | "c" | "cc" | "cpp"
-        | "h" | "hpp" | "cs" | "php" | "dart" | "m" | "mm" | "proto" | "gradle" => Some(Family::Slash),
-        "py" | "rb" | "sh" | "bash" | "zsh" | "pl" | "ex" | "exs" | "yml" | "yaml" | "toml" | "tf" | "mk" => Some(Family::Hash),
+        "rs" | "go" | "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts" | "java"
+        | "kt" | "kts" | "scala" | "swift" | "c" | "cc" | "cpp" | "h" | "hpp" | "cs" | "php"
+        | "dart" | "m" | "mm" | "proto" | "gradle" => Some(Family::Slash),
+        "py" | "rb" | "sh" | "bash" | "zsh" | "pl" | "ex" | "exs" | "yml" | "yaml" | "toml"
+        | "tf" | "mk" => Some(Family::Hash),
         "sql" | "lua" | "hs" => Some(Family::Dash),
         _ => None,
     }
@@ -55,9 +60,14 @@ fn yaml_scalar_opener(line: &str) -> bool {
         None => line,
     }
     .trim_end();
-    let token = code.rsplit(|ch: char| ch.is_whitespace()).next().unwrap_or("");
+    let token = code
+        .rsplit(|ch: char| ch.is_whitespace())
+        .next()
+        .unwrap_or("");
     let mut chars = token.chars();
-    let Some(first) = chars.next() else { return false };
+    let Some(first) = chars.next() else {
+        return false;
+    };
     if first != '|' && first != '>' {
         return false;
     }
@@ -90,8 +100,13 @@ fn inside_text(path: &str, family: Family, source: &str) -> BTreeSet<usize> {
         _ => &[],
     };
     let raw = |text: &str| -> Option<String> {
-        let hashes = text.strip_prefix('r')?.chars().take_while(|ch| *ch == '#').count();
-        (hashes > 0 && text[1 + hashes..].starts_with('"')).then(|| format!("\"{}", "#".repeat(hashes)))
+        let hashes = text
+            .strip_prefix('r')?
+            .chars()
+            .take_while(|ch| *ch == '#')
+            .count();
+        (hashes > 0 && text[1 + hashes..].starts_with('"'))
+            .then(|| format!("\"{}", "#".repeat(hashes)))
     };
     let mut out = BTreeSet::new();
     let mut open: Option<(String, bool)> = None;
@@ -121,7 +136,8 @@ fn inside_text(path: &str, family: Family, source: &str) -> BTreeSet<usize> {
         }
         if let Some(end) = &document {
             out.insert(number);
-            let closed = line.trim() == end || (ending == "php" && line.trim().trim_end_matches(';') == end);
+            let closed =
+                line.trim() == end || (ending == "php" && line.trim().trim_end_matches(';') == end);
             if closed {
                 document = None;
             }
@@ -152,7 +168,10 @@ fn inside_text(path: &str, family: Family, source: &str) -> BTreeSet<usize> {
                 }
                 continue;
             }
-            let bare = line[..at].chars().next_back().map_or(true, char::is_whitespace);
+            let bare = line[..at]
+                .chars()
+                .next_back()
+                .map_or(true, char::is_whitespace);
             match family {
                 Family::Slash if rest.starts_with("//") => break,
                 Family::Hash if rest.starts_with('#') && bare => break,
@@ -171,7 +190,14 @@ fn inside_text(path: &str, family: Family, source: &str) -> BTreeSet<usize> {
                 }
                 // A lifetime is not a quote; a character is.
                 if let Some(text) = rest.strip_prefix('\'') {
-                    let width = if text.starts_with('\\') { text[1..].find('\'').map(|end| end + 1) } else { text.chars().next().map(char::len_utf8).filter(|width| text[*width..].starts_with('\'')) };
+                    let width = if text.starts_with('\\') {
+                        text[1..].find('\'').map(|end| end + 1)
+                    } else {
+                        text.chars()
+                            .next()
+                            .map(char::len_utf8)
+                            .filter(|width| text[*width..].starts_with('\''))
+                    };
                     at += width.map_or(1, |width| width + 2);
                     continue;
                 }
@@ -187,15 +213,26 @@ fn inside_text(path: &str, family: Family, source: &str) -> BTreeSet<usize> {
                 continue;
             }
             if ending == "php" && rest.starts_with("<<<") {
-                let word: String = rest[3..].trim_start().trim_start_matches(['\'', '"']).chars().take_while(|ch| ch.is_alphanumeric() || *ch == '_').collect();
+                let word: String = rest[3..]
+                    .trim_start()
+                    .trim_start_matches(['\'', '"'])
+                    .chars()
+                    .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+                    .collect();
                 if word.chars().next().is_some_and(char::is_alphabetic) {
                     document = Some(word);
                     break;
                 }
             }
             if (shell || ending == "rb") && rest.starts_with("<<") && !rest.starts_with("<<<") {
-                let word = rest[2..].trim_start_matches(['-', '~']).trim_start().trim_start_matches(['\'', '"', '\\']);
-                let word: String = word.chars().take_while(|ch| ch.is_alphanumeric() || *ch == '_').collect();
+                let word = rest[2..]
+                    .trim_start_matches(['-', '~'])
+                    .trim_start()
+                    .trim_start_matches(['\'', '"', '\\']);
+                let word: String = word
+                    .chars()
+                    .take_while(|ch| ch.is_alphanumeric() || *ch == '_')
+                    .collect();
                 if word.chars().next().is_some_and(char::is_alphabetic) {
                     document = Some(word);
                     break;
@@ -205,11 +242,16 @@ fn inside_text(path: &str, family: Family, source: &str) -> BTreeSet<usize> {
                 at += 1 + rest[1..].chars().next().map_or(0, char::len_utf8);
                 continue;
             }
-            if yaml && (rest.starts_with('"') || rest.starts_with('\'')) && yaml_scalar_start(&line[..at]) {
+            if yaml
+                && (rest.starts_with('"') || rest.starts_with('\''))
+                && yaml_scalar_start(&line[..at])
+            {
                 let quote = rest.as_bytes()[0];
                 let bytes = rest.as_bytes();
                 let mut end = 1;
-                while end < bytes.len() && (bytes[end] != quote || (quote == b'"' && bytes[end - 1] == b'\\')) {
+                while end < bytes.len()
+                    && (bytes[end] != quote || (quote == b'"' && bytes[end - 1] == b'\\'))
+                {
                     end += 1;
                 }
                 if end < bytes.len() {
@@ -221,7 +263,11 @@ fn inside_text(path: &str, family: Family, source: &str) -> BTreeSet<usize> {
                 continue;
             }
             if let Some(quote) = long.iter().find(|quote| rest.starts_with(**quote)) {
-                open = Some((quote.to_string(), !(*quote == "'" && (shell || family == Family::Dash) || *quote == "`" && ending == "go")));
+                open = Some((
+                    quote.to_string(),
+                    !(*quote == "'" && (shell || family == Family::Dash)
+                        || *quote == "`" && ending == "go"),
+                ));
                 at += quote.len();
                 continue;
             }
@@ -265,7 +311,9 @@ struct Comment {
 /// indentation are one comment; so are lines of one block comment. A comment with a line that gives
 /// a reason, or that carries on from the line above, stays one comment and is judged as a whole.
 fn read(path: &str, source: &str) -> Vec<Comment> {
-    let Some(family) = family(path) else { return Vec::new() };
+    let Some(family) = family(path) else {
+        return Vec::new();
+    };
     let text = inside_text(path, family, source);
     let mark = match family {
         Family::Slash => "//",
@@ -274,7 +322,10 @@ fn read(path: &str, source: &str) -> Vec<Comment> {
     };
     let documents = |line: &str| match family {
         // `//export F`, `//go:build`, `//nolint`: written without a space, and read by a tool.
-        Family::Slash => ["///", "//!"].iter().any(|start| line.starts_with(start)) || line[2..].starts_with(|ch: char| ch.is_ascii_lowercase()),
+        Family::Slash => {
+            ["///", "//!"].iter().any(|start| line.starts_with(start))
+                || line[2..].starts_with(|ch: char| ch.is_ascii_lowercase())
+        }
         Family::Hash => ["#!", "#:"].iter().any(|start| line.starts_with(start)),
         Family::Dash => line.starts_with("---"),
     };
@@ -295,7 +346,12 @@ fn read(path: &str, source: &str) -> Vec<Comment> {
             }
             let (body, after) = body.split_once("*/").unwrap_or((&body, ""));
             if !line.starts_with("/**") && after.trim().is_empty() {
-                out.push(Comment { line: first + 1, end: at, text: body.trim().to_string(), whole_lines: false });
+                out.push(Comment {
+                    line: first + 1,
+                    end: at,
+                    text: body.trim().to_string(),
+                    whole_lines: false,
+                });
             }
             continue;
         }
@@ -305,7 +361,11 @@ fn read(path: &str, source: &str) -> Vec<Comment> {
         let body = line.trim_start_matches(mark).trim();
         // A blank comment line (`#`, `//`) between two lines joins them: a reason on the far side of
         // the gap belongs to the same comment.
-        if body.is_empty() && out.last().is_some_and(|comment| comment.whole_lines && comment.end == first) {
+        if body.is_empty()
+            && out
+                .last()
+                .is_some_and(|comment| comment.whole_lines && comment.end == first)
+        {
             if let Some(comment) = out.last_mut() {
                 comment.end = first + 1;
             }
@@ -313,12 +373,20 @@ fn read(path: &str, source: &str) -> Vec<Comment> {
         }
         // Neighbouring whole-line comments are one comment, whatever their indentation: a reason on
         // a continuation line belongs to the line it explains. A block comment is its own unit.
-        match out.last_mut().filter(|comment| comment.whole_lines && comment.end == first) {
+        match out
+            .last_mut()
+            .filter(|comment| comment.whole_lines && comment.end == first)
+        {
             Some(comment) => {
                 comment.text = format!("{} {body}", comment.text).trim().to_string();
                 comment.end = first + 1;
             }
-            None => out.push(Comment { line: first + 1, end: first + 1, text: body.to_string(), whole_lines: true }),
+            None => out.push(Comment {
+                line: first + 1,
+                end: first + 1,
+                text: body.to_string(),
+                whole_lines: true,
+            }),
         }
     }
     out
@@ -329,8 +397,38 @@ fn read(path: &str, source: &str) -> Vec<Comment> {
 fn gives_reason(text: &str) -> bool {
     let lower = text.to_lowercase();
     let trimmed = lower.trim_start();
-    let clauses = ["why", "because", "since ", "so that", "so the", "otherwise", "unless ", "until ", "must not", "do not", "don't", "never ", "note:", "safety:", "invariant:", "hack:", "workaround", "see #", "see http", "http://", "https://", "reason:", "caveat", "warning:", "todo:", "fixme:"];
-    if clauses.iter().any(|word| trimmed.starts_with(word) || lower.contains(&format!(" {word}"))) {
+    let clauses = [
+        "why",
+        "because",
+        "since ",
+        "so that",
+        "so the",
+        "otherwise",
+        "unless ",
+        "until ",
+        "must not",
+        "do not",
+        "don't",
+        "never ",
+        "note:",
+        "safety:",
+        "invariant:",
+        "hack:",
+        "workaround",
+        "see #",
+        "see http",
+        "http://",
+        "https://",
+        "reason:",
+        "caveat",
+        "warning:",
+        "todo:",
+        "fixme:",
+    ];
+    if clauses
+        .iter()
+        .any(|word| trimmed.starts_with(word) || lower.contains(&format!(" {word}")))
+    {
         return true;
     }
     text.contains("--") || text.contains("==") || text.contains("->") || text.contains('…')
@@ -345,7 +443,10 @@ fn words(text: &str) -> Vec<String> {
             parts.push(String::new());
         }
         if ch.is_alphanumeric() {
-            parts.last_mut().expect("there is a part").extend(ch.to_lowercase());
+            parts
+                .last_mut()
+                .expect("there is a part")
+                .extend(ch.to_lowercase());
         }
         before = ch;
     }
@@ -367,8 +468,10 @@ const ARTICLES: &str = "a an the this that these those of to for in into on at a
 
 /// The words that point at a thing the statement below holds: a comment that names one is telling
 /// that statement what to do, not labelling the lines under it.
-const DETERMINERS: [&str; 14] =
-    ["the", "a", "an", "this", "that", "these", "those", "its", "their", "our", "all", "each", "every", "both"];
+const DETERMINERS: [&str; 14] = [
+    "the", "a", "an", "this", "that", "these", "those", "its", "their", "our", "all", "each",
+    "every", "both",
+];
 
 /// The names of a statement, each as the set of its parts: `approval_refusal` is one name of two
 /// parts, `counter` one name of one. A comment names a thing of the statement when it says every
@@ -422,7 +525,9 @@ fn outside_strings(code: &str) -> String {
 /// The statement below a comment, as far as it continues: following lines while a bracket is open
 /// or the line above ends in a continuation mark; a blank line or another comment ends it.
 fn statement_below(lines: &[&str], start: usize, mark: &str, cap: usize, yaml: bool) -> String {
-    let Some(first) = lines.get(start) else { return String::new() };
+    let Some(first) = lines.get(start) else {
+        return String::new();
+    };
     let mut out = vec![*first];
     let mut depth = 0i32;
     let mut continues = ends_open(first, yaml);
@@ -446,7 +551,8 @@ fn statement_below(lines: &[&str], start: usize, mark: &str, cap: usize, yaml: b
 
 fn ends_open(line: &str, yaml: bool) -> bool {
     let trimmed = line.trim_end();
-    trimmed.ends_with(['\\', ',', '+', '(', '[', '{']) || (yaml && trimmed.ends_with(':') && !trimmed.ends_with("::"))
+    trimmed.ends_with(['\\', ',', '+', '(', '[', '{'])
+        || (yaml && trimmed.ends_with(':') && !trimmed.ends_with("::"))
 }
 
 /// The change in bracket depth across one line, ignoring brackets inside strings and comments.
@@ -507,7 +613,10 @@ fn judge(text: &str, code: &str) -> Judgement {
     if ["todo", "fixme", "xxx"].contains(&bare.as_str()) {
         return Judgement::Suspect("empty marker; turn into a task or delete");
     }
-    if ["--", "==", "**", "##", "~~", "──"].iter().any(|rule| text.contains(rule)) {
+    if ["--", "==", "**", "##", "~~", "──"]
+        .iter()
+        .any(|rule| text.contains(rule))
+    {
         return kept("a drawn rule, not a sentence");
     }
     if bare.ends_with('?') {
@@ -515,17 +624,27 @@ fn judge(text: &str, code: &str) -> Judgement {
     }
     let known = |list: &str| -> BTreeSet<String> { words(list).into_iter().collect() };
     let (articles, verbs) = (known(ARTICLES), known(VERBS));
-    let said: Vec<String> = words(text).into_iter().filter(|word| !articles.contains(word)).collect();
+    let said: Vec<String> = words(text)
+        .into_iter()
+        .filter(|word| !articles.contains(word))
+        .collect();
     // "Creating a stream" stands over what follows; "Create a stream" tells the next line.
     let spoken: Vec<&str> = bare.split_whitespace().collect();
-    let first = spoken.iter().find(|word| !["now", "then", "next", "and"].contains(word)).copied().unwrap_or("");
+    let first = spoken
+        .iter()
+        .find(|word| !["now", "then", "next", "and"].contains(word))
+        .copied()
+        .unwrap_or("");
     if matches!(spoken.get(1).copied().unwrap_or(""), "of" | "with") || words(first).len() != 1 {
         return kept("a noun phrase, a heading over what follows");
     }
     if first.ends_with("ing") {
         return kept("a gerund, a heading over what follows");
     }
-    if !words(first).first().is_some_and(|word| verbs.contains(word)) {
+    if !words(first)
+        .first()
+        .is_some_and(|word| verbs.contains(word))
+    {
         return kept("opens with no verb any statement can be told with");
     }
     // The statement's strings are data it carries, not what it says.
@@ -536,14 +655,20 @@ fn judge(text: &str, code: &str) -> Judgement {
     }
     let spelt = |stem: &String| -> String { spelling(text, stem) };
     if let Some(missing) = rest.iter().find(|word| !held.contains(**word)) {
-        return Judgement::Kept(format!("the statement below does not say {:?}", spelt(missing)));
+        return Judgement::Kept(format!(
+            "the statement below does not say {:?}",
+            spelt(missing)
+        ));
     }
     // Without a determiner the comment points at no thing in particular, so a word it shares with the
     // statement has to be one of the statement's own names and not a piece of a longer one: `counter`
     // in `counter = 1` is the thing set, but "refusals" is only half of `approval_refusal`.
     if !spoken.iter().any(|word| DETERMINERS.contains(word)) {
         let heard: BTreeSet<&String> = said.iter().collect();
-        if !names(&outside_strings(code)).iter().any(|parts| parts.iter().all(|part| heard.contains(part))) {
+        if !names(&outside_strings(code))
+            .iter()
+            .any(|parts| parts.iter().all(|part| heard.contains(part)))
+        {
             return Judgement::Kept(format!(
                 "names no thing of the statement below, only part of one ({}), so it labels the lines under it",
                 rest.iter().map(|word| spelt(word)).collect::<Vec<_>>().join(", ")
@@ -587,7 +712,9 @@ pub fn overlap_misses(text: &str, code: &str) -> Option<String> {
     let said: Vec<String> = spoken
         .into_iter()
         .enumerate()
-        .filter(|(at, word)| !(*at == 0 && *word == opener) && !articles.contains(word) && !verbs.contains(word))
+        .filter(|(at, word)| {
+            !(*at == 0 && *word == opener) && !articles.contains(word) && !verbs.contains(word)
+        })
         .map(|(_, word)| word)
         .collect();
     match said.iter().find(|word| !held.contains(*word)) {
@@ -599,19 +726,31 @@ pub fn overlap_misses(text: &str, code: &str) -> Option<String> {
 
 fn documents_go(text: &str, code: &str) -> bool {
     let first = text.split_whitespace().next().unwrap_or("");
-    ["func ", "type ", "var ", "const ", "package "].iter().any(|word| code.starts_with(word)) || code.starts_with(&format!("{first}("))
+    ["func ", "type ", "var ", "const ", "package "]
+        .iter()
+        .any(|word| code.starts_with(word))
+        || code.starts_with(&format!("{first}("))
 }
 
 /// Every comment of a file with the rule that decided it. `scan` is the suspects of this; `--misses`
 /// reports the gate that kept each comment a reader called a restatement.
 pub fn judgements(path: &str, source: &str) -> Vec<(Finding, Judgement)> {
-    let Some(family) = family(path) else { return Vec::new() };
+    let Some(family) = family(path) else {
+        return Vec::new();
+    };
     let mark = match family {
         Family::Slash => "//",
         Family::Hash => "#",
         Family::Dash => "--",
     };
-    let yaml = matches!(path.rsplit('.').next().unwrap_or("").to_lowercase().as_str(), "yml" | "yaml");
+    let yaml = matches!(
+        path.rsplit('.')
+            .next()
+            .unwrap_or("")
+            .to_lowercase()
+            .as_str(),
+        "yml" | "yaml"
+    );
     let lines: Vec<&str> = source.lines().collect();
     read(path, source)
         .into_iter()
@@ -619,7 +758,8 @@ pub fn judgements(path: &str, source: &str) -> Vec<(Finding, Judgement)> {
             // The statement right below: a blank line between makes the comment a heading.
             let code = statement_below(&lines, comment.end, mark, 12, yaml);
             // In Go what stands over a declaration is its documentation.
-            let judgement = match path.ends_with(".go") && documents_go(&comment.text, code.trim()) {
+            let judgement = match path.ends_with(".go") && documents_go(&comment.text, code.trim())
+            {
                 true => Judgement::Kept("the documentation of a Go declaration".to_string()),
                 false => judge(&comment.text, &code),
             };
@@ -627,7 +767,15 @@ pub fn judgements(path: &str, source: &str) -> Vec<(Finding, Judgement)> {
                 Judgement::Suspect(rule) => format!("{rule} in {path}"),
                 Judgement::Kept(gate) => gate.clone(),
             };
-            (Finding { line: comment.line, end: comment.end, text: comment.text, reason }, judgement)
+            (
+                Finding {
+                    line: comment.line,
+                    end: comment.end,
+                    text: comment.text,
+                    reason,
+                },
+                judgement,
+            )
         })
         .collect()
 }
@@ -646,7 +794,11 @@ pub fn scan_added(path: &str, before: Option<&str>, now: &str) -> Result<Vec<Fin
     let had: BTreeSet<&str> = before.unwrap_or_default().lines().map(str::trim).collect();
     let lines: Vec<&str> = now.lines().collect();
     let mut found = scan(path, now)?;
-    found.retain(|finding| lines[finding.line - 1..finding.end].iter().any(|line| !had.contains(line.trim())));
+    found.retain(|finding| {
+        lines[finding.line - 1..finding.end]
+            .iter()
+            .any(|line| !had.contains(line.trim()))
+    });
     Ok(found)
 }
 
@@ -658,35 +810,57 @@ pub fn scan_added(path: &str, before: Option<&str>, now: &str) -> Result<Vec<Fin
 pub fn unsettled(project: Option<&Project>, path: &str, found: Vec<Finding>) -> Vec<Finding> {
     let settled: BTreeSet<String> = records(project)
         .into_iter()
-        .filter(|record| record.file == path && matches!(record.outcome.as_str(), "kept" | "replaced"))
+        .filter(|record| {
+            record.file == path && matches!(record.outcome.as_str(), "kept" | "replaced")
+        })
         .map(|record| record.digest)
         .collect();
     if settled.is_empty() {
         return found;
     }
-    found.into_iter().filter(|finding| !settled.contains(&digest_of(&finding.text))).collect()
+    found
+        .into_iter()
+        .filter(|finding| !settled.contains(&digest_of(&finding.text)))
+        .collect()
 }
 
 pub fn shown(path: &str, finding: &Finding) -> String {
-    format!("{}:{}: {} ({})", path, finding.line, finding.text, finding.reason)
+    format!(
+        "{}:{}: {} ({})",
+        path, finding.line, finding.text, finding.reason
+    )
 }
 
 /// Fail when any finding exists — for an optional Definition-of-Done item.
 pub fn problems(path: &str, source: &str) -> Result<Vec<String>> {
-    Ok(scan(path, source)?.iter().map(|finding| shown(path, finding)).collect())
+    Ok(scan(path, source)?
+        .iter()
+        .map(|finding| shown(path, finding))
+        .collect())
 }
 
 /// Remove suspect line comments, each one whole. Block comments and those behind code are left alone
 /// (too easy to mangle). Returns (new source, lines removed).
 pub fn apply_line_deletions(path: &str, source: &str) -> Result<(String, usize)> {
-    let whole: BTreeSet<usize> = read(path, source).iter().filter(|comment| comment.whole_lines).map(|comment| comment.line).collect();
-    let kill: BTreeSet<usize> =
-        scan(path, source)?.into_iter().filter(|finding| whole.contains(&finding.line)).flat_map(|finding| finding.line..=finding.end).collect();
+    let whole: BTreeSet<usize> = read(path, source)
+        .iter()
+        .filter(|comment| comment.whole_lines)
+        .map(|comment| comment.line)
+        .collect();
+    let kill: BTreeSet<usize> = scan(path, source)?
+        .into_iter()
+        .filter(|finding| whole.contains(&finding.line))
+        .flat_map(|finding| finding.line..=finding.end)
+        .collect();
     if kill.is_empty() {
         return Ok((source.to_string(), 0));
     }
-    let kept: String =
-        source.split_inclusive('\n').enumerate().filter(|(index, _)| !kill.contains(&(index + 1))).map(|(_, line)| line).collect();
+    let kept: String = source
+        .split_inclusive('\n')
+        .enumerate()
+        .filter(|(index, _)| !kill.contains(&(index + 1)))
+        .map(|(_, line)| line)
+        .collect();
     Ok((kept, kill.len()))
 }
 
@@ -743,7 +917,8 @@ fn digest_of(text: &str) -> String {
 }
 
 fn append_record(project: Option<&Project>, record: &Record) -> Result<()> {
-    let value = serde_json::to_value(record).map_err(|error| HarnessError::new(error.to_string()))?;
+    let value =
+        serde_json::to_value(record).map_err(|error| HarnessError::new(error.to_string()))?;
     util::append_jsonl(&ledger_path(project), &value)?;
     crate::journal::log(
         &format!("comments.{}", record.outcome),
@@ -813,12 +988,24 @@ pub fn actor(human: bool) -> String {
 
 /// The comment that covers `line` (1-based), if any.
 fn comment_at(path: &str, source: &str, line: usize) -> Option<Comment> {
-    read(path, source).into_iter().find(|comment| line >= comment.line && line <= comment.end)
+    read(path, source)
+        .into_iter()
+        .find(|comment| line >= comment.line && line <= comment.end)
 }
 
 /// Record each whole-line suspect of a file as deleted, with the text that was removed.
-pub fn record_deleted(path: &str, source: &str, project: Option<&Project>, by: &str, task: &str) -> Result<Vec<Record>> {
-    let whole: BTreeSet<usize> = read(path, source).iter().filter(|comment| comment.whole_lines).map(|comment| comment.line).collect();
+pub fn record_deleted(
+    path: &str,
+    source: &str,
+    project: Option<&Project>,
+    by: &str,
+    task: &str,
+) -> Result<Vec<Record>> {
+    let whole: BTreeSet<usize> = read(path, source)
+        .iter()
+        .filter(|comment| comment.whole_lines)
+        .map(|comment| comment.line)
+        .collect();
     let mut written = Vec::new();
     for finding in scan(path, source)? {
         if !whole.contains(&finding.line) {
@@ -845,7 +1032,13 @@ pub fn record_deleted(path: &str, source: &str, project: Option<&Project>, by: &
 
 /// Delete the whole-line suspects of a file and record each deleted comment's text. Returns the new
 /// source, the removed line count and the records written.
-pub fn apply_and_record(path: &str, source: &str, project: Option<&Project>, by: &str, task: &str) -> Result<(String, usize, Vec<Record>)> {
+pub fn apply_and_record(
+    path: &str,
+    source: &str,
+    project: Option<&Project>,
+    by: &str,
+    task: &str,
+) -> Result<(String, usize, Vec<Record>)> {
     let (next, removed) = apply_line_deletions(path, source)?;
     if removed == 0 {
         return Ok((next, 0, Vec::new()));
@@ -855,7 +1048,15 @@ pub fn apply_and_record(path: &str, source: &str, project: Option<&Project>, by:
 }
 
 /// Record that a finding was kept, with the reviewer's reason.
-pub fn keep(path: &str, source: &str, line: usize, because: &str, project: Option<&Project>, by: &str, task: &str) -> Result<Record> {
+pub fn keep(
+    path: &str,
+    source: &str,
+    line: usize,
+    because: &str,
+    project: Option<&Project>,
+    by: &str,
+    task: &str,
+) -> Result<Record> {
     let because = because.trim();
     if because.is_empty() {
         bail!("a kept comment needs a reason: --because \"<why it stays>\"");
@@ -903,7 +1104,10 @@ pub fn prove_check(command: &str, bad: &Path, good: &Path, cwd: &Path) -> Result
     let bad_exit = run(bad);
     let good_exit = run(good);
     if bad_exit == 0 {
-        bail!("the check passes on the bad sample {} (exit 0): it does not catch the mistake", bad.display());
+        bail!(
+            "the check passes on the bad sample {} (exit 0): it does not catch the mistake",
+            bad.display()
+        );
     }
     if bad_exit >= 126 {
         bail!("the check could not run on the bad sample (exit {bad_exit})");
@@ -954,7 +1158,10 @@ pub fn replace(
 
 /// One line per recorded outcome.
 pub fn shown_record(record: &Record) -> String {
-    let mut line = format!("{}:{}: {} -> {}", record.file, record.line, record.text, record.outcome);
+    let mut line = format!(
+        "{}:{}: {} -> {}",
+        record.file, record.line, record.text, record.outcome
+    );
     if !record.reason.is_empty() {
         line.push_str(&format!(" ({})", record.reason));
     }
@@ -1042,12 +1249,17 @@ pub fn misses(samples: &[Labelled]) -> Vec<Miss> {
     let mut out = Vec::new();
     for sample in samples {
         let judged = judgements(&sample.path, &sample.source);
-        let flagged = judged.iter().any(|(_, judgement)| matches!(judgement, Judgement::Suspect(_)));
+        let flagged = judged
+            .iter()
+            .any(|(_, judgement)| matches!(judgement, Judgement::Suspect(_)));
         if sample.restatement == flagged {
             continue;
         }
         // The comment that decided it: the one flagged, or the last one read.
-        let at = judged.iter().find(|(_, judgement)| matches!(judgement, Judgement::Suspect(_))).or_else(|| judged.last());
+        let at = judged
+            .iter()
+            .find(|(_, judgement)| matches!(judgement, Judgement::Suspect(_)))
+            .or_else(|| judged.last());
         let (text, gate) = match at {
             Some((finding, judgement)) => (finding.text.clone(), judgement.gate()),
             None => (String::new(), "no comment is read in this file".to_string()),
@@ -1059,13 +1271,29 @@ pub fn misses(samples: &[Labelled]) -> Vec<Miss> {
                 Family::Hash => "#",
                 Family::Dash => "--",
             };
-            let yaml = matches!(sample.path.rsplit('.').next().unwrap_or("").to_lowercase().as_str(), "yml" | "yaml");
-            overlap_misses(&finding.text, &statement_below(&lines, finding.end, mark, 12, yaml))
+            let yaml = matches!(
+                sample
+                    .path
+                    .rsplit('.')
+                    .next()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .as_str(),
+                "yml" | "yaml"
+            );
+            overlap_misses(
+                &finding.text,
+                &statement_below(&lines, finding.end, mark, 12, yaml),
+            )
         });
         out.push(Miss {
             path: sample.path.clone(),
             text,
-            kind: if sample.restatement { "missed" } else { "wrong" },
+            kind: if sample.restatement {
+                "missed"
+            } else {
+                "wrong"
+            },
             gate,
             overlap,
         });
@@ -1088,7 +1316,13 @@ pub fn by_gate(misses: &[Miss]) -> Vec<(String, usize)> {
 /// Score the scanner on labelled samples: flagged restatements are true positives, flagged keeps are
 /// false positives, unflagged restatements are missed.
 pub fn score(samples: &[Labelled]) -> Result<Score> {
-    let mut score = Score { total: samples.len(), tp: 0, fp: 0, fn_: 0, tn: 0 };
+    let mut score = Score {
+        total: samples.len(),
+        tp: 0,
+        fp: 0,
+        fn_: 0,
+        tn: 0,
+    };
     for sample in samples {
         let flagged = !scan(&sample.path, &sample.source)?.is_empty();
         match (sample.restatement, flagged) {
@@ -1103,16 +1337,25 @@ pub fn score(samples: &[Labelled]) -> Result<Score> {
 
 /// Load a labelled sample file: a JSON array of [`Labelled`], or an object with `samples`.
 pub fn load_labelled(path: &Path) -> Result<Vec<Labelled>> {
-    let text = fs::read_to_string(path).map_err(|error| HarnessError::new(format!("{}: {error}", path.display())))?;
-    let value: Value = serde_json::from_str(&text).map_err(|error| HarnessError::new(format!("{}: {error}", path.display())))?;
+    let text = fs::read_to_string(path)
+        .map_err(|error| HarnessError::new(format!("{}: {error}", path.display())))?;
+    let value: Value = serde_json::from_str(&text)
+        .map_err(|error| HarnessError::new(format!("{}: {error}", path.display())))?;
     let list = match &value {
         Value::Array(items) => items.clone(),
-        Value::Object(map) => map.get("samples").and_then(Value::as_array).cloned().unwrap_or_default(),
+        Value::Object(map) => map
+            .get("samples")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
         _ => Vec::new(),
     };
     let samples: Vec<Labelled> = list
         .into_iter()
-        .map(|item| serde_json::from_value(item).map_err(|error| HarnessError::new(format!("{}: {error}", path.display()))))
+        .map(|item| {
+            serde_json::from_value(item)
+                .map_err(|error| HarnessError::new(format!("{}: {error}", path.display())))
+        })
         .collect::<Result<Vec<_>>>()?;
     if samples.is_empty() {
         bail!("{}: no labelled samples", path.display());
@@ -1123,15 +1366,23 @@ pub fn load_labelled(path: &Path) -> Result<Vec<Labelled>> {
 pub fn shown_miss(miss: &Miss) -> String {
     let overlap = match &miss.overlap {
         None => "; word overlap would pass it".to_string(),
-        Some(word) if word.is_empty() => "; word overlap stops it too: it says nothing the statement could hold".to_string(),
+        Some(word) if word.is_empty() => {
+            "; word overlap stops it too: it says nothing the statement could hold".to_string()
+        }
         Some(word) => format!("; word overlap stops it too: the statement does not say {word:?}"),
     };
-    format!("{} {}: {} ({}{})", miss.kind, miss.path, miss.text, miss.gate, overlap)
+    format!(
+        "{} {}: {} ({}{})",
+        miss.kind, miss.path, miss.text, miss.gate, overlap
+    )
 }
 
 /// Of the misses, how many a wider gate could not reach anyway because word overlap stops them too.
 pub fn stopped_by_overlap(misses: &[Miss]) -> usize {
-    misses.iter().filter(|miss| miss.kind == "missed" && miss.overlap.is_some()).count()
+    misses
+        .iter()
+        .filter(|miss| miss.kind == "missed" && miss.overlap.is_some())
+        .count()
 }
 
 pub fn shown_score(score: &Score) -> String {
@@ -1152,7 +1403,11 @@ mod tests {
     use super::*;
 
     fn suspects(path: &str, source: &str) -> Vec<String> {
-        scan(path, source).unwrap().into_iter().map(|finding| finding.text).collect()
+        scan(path, source)
+            .unwrap()
+            .into_iter()
+            .map(|finding| finding.text)
+            .collect()
     }
 
     #[test]
@@ -1185,9 +1440,18 @@ user = load();
     #[test]
     fn a_word_the_code_does_not_have_keeps_the_comment() {
         for (path, source) in [
-            ("a.py", "# Set after 14:00 because the supplier resets at noon\nreset_at = time(14)\n"),
-            ("a.py", "# Set the offset\n# the supplier counts from one\noffset = 1\n"),
-            ("a.py", "# Create the order only once\norder = create_order()\n"),
+            (
+                "a.py",
+                "# Set after 14:00 because the supplier resets at noon\nreset_at = time(14)\n",
+            ),
+            (
+                "a.py",
+                "# Set the offset\n# the supplier counts from one\noffset = 1\n",
+            ),
+            (
+                "a.py",
+                "# Create the order only once\norder = create_order()\n",
+            ),
             ("a.go", "// Update timeout, in seconds\ntimeout = 30\n"),
             ("a.ts", "// 更新订单\norder.update()\n"),
             ("a.py", "# Create users\n\nusers = []\n"),
@@ -1195,33 +1459,64 @@ user = load();
             ("a.rs", "// Creating a stream\nfn create_stream() {}\n"),
             ("a.py", "# For use with users\nusers = []\n"),
             ("a.go", "//export Set\nfunc Set() {}\n"),
-            ("a.go", "// Set sets the counter.\nfunc (c *Counter) Set(n int) {}\n"),
-            ("a.go", "\t// Next returns the next token.\n\tNext() Token\n"),
+            (
+                "a.go",
+                "// Set sets the counter.\nfunc (c *Counter) Set(n int) {}\n",
+            ),
+            (
+                "a.go",
+                "\t// Next returns the next token.\n\tNext() Token\n",
+            ),
             ("a.py", "# Set of users\nusers = set()\n"),
             ("a.py", "# Add users?\nusers.add(user)\n"),
             ("a.py", "# --- add users ---\nusers.add(user)\n"),
             ("a.rs", "/// Returns the order.\nfn order() {}\n"),
-            ("a.js", "// eslint-disable-next-line no-console\nconsole.log(a)\n"),
+            (
+                "a.js",
+                "// eslint-disable-next-line no-console\nconsole.log(a)\n",
+            ),
         ] {
             assert_eq!(suspects(path, source), Vec::<String>::new(), "{source}");
         }
-        assert_eq!(suspects("a.ts", "// Create the refund service\nconst refundService = new RefundService();\n").len(), 1);
-        assert_eq!(suspects("a.sql", "-- Get the orders\nSELECT * FROM orders;\n").len(), 1);
+        assert_eq!(
+            suspects(
+                "a.ts",
+                "// Create the refund service\nconst refundService = new RefundService();\n"
+            )
+            .len(),
+            1
+        );
+        assert_eq!(
+            suspects("a.sql", "-- Get the orders\nSELECT * FROM orders;\n").len(),
+            1
+        );
         assert_eq!(suspects("a.py", "# TODO\nx = 1\n").len(), 1);
     }
 
     #[test]
     fn what_only_looks_like_a_comment_is_not_read() {
         for (path, source) in [
-            ("README.md", "# Create a project\nCreate a project with init.\n"),
-            ("a.py", "text = \"\"\"\n# Update orders\nupdate orders\n\"\"\"\n"),
-            ("a.sh", "cat > x.sh <<'EOF'\n# Update orders\nupdate orders\nEOF\n"),
+            (
+                "README.md",
+                "# Create a project\nCreate a project with init.\n",
+            ),
+            (
+                "a.py",
+                "text = \"\"\"\n# Update orders\nupdate orders\n\"\"\"\n",
+            ),
+            (
+                "a.sh",
+                "cat > x.sh <<'EOF'\n# Update orders\nupdate orders\nEOF\n",
+            ),
             ("a.sh", "awk '\n# Print orders\nprint orders\n'\n"),
             ("a.rs", "let a = r#\"\n// Set counter\ncounter = 1\n\"#;\n"),
             ("a.ts", "const a = `\n// Set counter\ncounter = 1\n`;\n"),
         ] {
             assert_eq!(suspects(path, source), Vec::<String>::new(), "{source}");
-            assert_eq!(apply_line_deletions(path, source).unwrap(), (source.to_string(), 0));
+            assert_eq!(
+                apply_line_deletions(path, source).unwrap(),
+                (source.to_string(), 0)
+            );
         }
         // What stands before does not hide a comment: a character, a lifetime, an apostrophe, a quote in a comment.
         for (path, before) in [
@@ -1242,7 +1537,13 @@ user = load();
     fn only_what_this_change_added_is_looked_at() {
         let old = "# Set counter\ncounter = 1\n";
         let now = format!("{old}# Set offset\noffset = 1\n");
-        let texts = |before| scan_added("a.py", before, &now).unwrap().into_iter().map(|finding| finding.text).collect::<Vec<_>>();
+        let texts = |before| {
+            scan_added("a.py", before, &now)
+                .unwrap()
+                .into_iter()
+                .map(|finding| finding.text)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(texts(Some(old)), ["Set offset"]);
         assert_eq!(texts(None).len(), 2, "a new file is all of it new");
     }
@@ -1265,34 +1566,65 @@ user = load();
         }
         // The same shape with a plain restatement on both lines still goes whole.
         let restatement = "# Create the refund\n# service\nrefund_service = 1\n";
-        assert_eq!(apply_line_deletions("a.py", restatement).unwrap(), ("refund_service = 1\n".to_string(), 2));
+        assert_eq!(
+            apply_line_deletions("a.py", restatement).unwrap(),
+            ("refund_service = 1\n".to_string(), 2)
+        );
     }
 
     #[test]
     fn hash_lines_inside_strings_are_not_comments() {
         // Regression: a `#` line inside a multi-line string or block scalar was read as a comment.
         for (path, source) in [
-            ("a.py", "text = \"\"\"\n# Update orders\nupdate orders\n\"\"\"\n"),
+            (
+                "a.py",
+                "text = \"\"\"\n# Update orders\nupdate orders\n\"\"\"\n",
+            ),
             ("a.py", "s = 'hello \\\n# Update orders\nupdate orders'\n"),
-            ("a.sh", "cat > x.sh <<'EOF'\n# Update orders\nupdate orders\nEOF\n"),
+            (
+                "a.sh",
+                "cat > x.sh <<'EOF'\n# Update orders\nupdate orders\nEOF\n",
+            ),
             ("a.sh", "MSG=\"hello\n# Update orders\nupdate orders\"\n"),
             ("a.sh", "echo \"hello\n# Update orders\nupdate orders\"\n"),
             ("a.yml", "script: |\n  # Update orders\n  update orders\n"),
             ("a.yml", "script: >-\n  # Update orders\n  update orders\n"),
-            ("a.yml", "message: \"hello\n  # Update orders\n  update orders\"\n"),
-            ("a.yml", "message: 'hello\n  # Update orders\n  update orders'\n"),
-            ("a.rb", "s = <<~TEXT\n  # Update orders\n  update orders\nTEXT\n"),
+            (
+                "a.yml",
+                "message: \"hello\n  # Update orders\n  update orders\"\n",
+            ),
+            (
+                "a.yml",
+                "message: 'hello\n  # Update orders\n  update orders'\n",
+            ),
+            (
+                "a.rb",
+                "s = <<~TEXT\n  # Update orders\n  update orders\nTEXT\n",
+            ),
             ("a.rb", "s = \"hello\n# Update orders\nupdate orders\"\n"),
             ("a.rb", "=begin\n# Update orders\nupdate orders\n=end\n"),
             ("a.go", "s := `hello\n// Update orders\nupdate orders`\n"),
             ("a.lua", "local s = [[\n-- Update orders\nupdate orders]]\n"),
-            ("a.php", "$s = <<<EOT\n# Update orders\nupdate orders\nEOT;\n"),
+            (
+                "a.php",
+                "$s = <<<EOT\n# Update orders\nupdate orders\nEOT;\n",
+            ),
             ("a.cs", "var s = @\"\n// Update orders\nupdate orders\";\n"),
-            ("a.java", "String s = \"\"\"\n// Update orders\nupdate orders\"\"\";\n"),
-            ("a.swift", "let s = \"\"\"\n// Update orders\nupdate orders\n\"\"\"\n"),
+            (
+                "a.java",
+                "String s = \"\"\"\n// Update orders\nupdate orders\"\"\";\n",
+            ),
+            (
+                "a.swift",
+                "let s = \"\"\"\n// Update orders\nupdate orders\n\"\"\"\n",
+            ),
         ] {
             assert_eq!(suspects(path, source), Vec::<String>::new(), "{source}");
-            assert_eq!(apply_line_deletions(path, source).unwrap(), (source.to_string(), 0), "{source}");
+            assert_eq!(
+                apply_line_deletions(path, source).unwrap(),
+                (source.to_string(), 0),
+                "{source}"
+            );
         }
         // A real comment right after the string is still read.
         let after = "text = \"\"\"\n# Update orders\nupdate orders\n\"\"\"\n# Update orders\nupdate_orders()\n";
@@ -1302,15 +1634,25 @@ user = load();
     #[test]
     fn markdown_headings_and_headings_over_code_are_skipped() {
         for (path, source) in [
-            ("README.md", "# Create a project\nCreate a project with init.\n"),
+            (
+                "README.md",
+                "# Create a project\nCreate a project with init.\n",
+            ),
             ("docs/guide.md", "# Update orders\nupdate orders\n"),
             ("notes.markdown", "# Set the offset\noffset = 1\n"),
             ("a.py", "# Create users\n\nusers = []\n"),
             ("a.rs", "// Set the offset\n\nfn set_offset() {}\n"),
-            ("a.py", "# Set the offset\n#\n# why: the supplier counts from one\noffset = 1\n"),
+            (
+                "a.py",
+                "# Set the offset\n#\n# why: the supplier counts from one\noffset = 1\n",
+            ),
         ] {
             assert_eq!(suspects(path, source), Vec::<String>::new(), "{source}");
-            assert_eq!(apply_line_deletions(path, source).unwrap(), (source.to_string(), 0), "{source}");
+            assert_eq!(
+                apply_line_deletions(path, source).unwrap(),
+                (source.to_string(), 0),
+                "{source}"
+            );
         }
     }
 
@@ -1328,28 +1670,59 @@ user = load();
         let two = "# Update the orders\n# before the retry\nupdate(orders)\n";
         assert_eq!(suspects("a.py", two), Vec::<String>::new());
         let two_ok = "# Update the orders\n# and the invoices\nupdate(orders, invoices)\n";
-        assert_eq!(suspects("a.py", two_ok), ["Update the orders and the invoices"]);
+        assert_eq!(
+            suspects("a.py", two_ok),
+            ["Update the orders and the invoices"]
+        );
         let two_missing = "# Update the orders\n# and the invoices\nupdate(orders)\n";
-        assert_eq!(suspects("a.py", two_missing), Vec::<String>::new(), "invoices is not in the code");
+        assert_eq!(
+            suspects("a.py", two_missing),
+            Vec::<String>::new(),
+            "invoices is not in the code"
+        );
     }
 
     #[test]
     fn the_author_session_cannot_apply_and_the_human_or_another_session_can() {
         use crate::testutil::Home;
         let mut home = Home::new("comments-reviewer-");
-        let mut task = Task { id: "T-1".to_string(), session: "author".to_string(), ..Task::default() };
+        let mut task = Task {
+            id: "T-1".to_string(),
+            session: "author".to_string(),
+            ..Task::default()
+        };
         // The author's own session is refused, with exit 4.
         home.set_more("HARNESS_SESSION", "author");
         let refused = reviewer(Some(&task), false).unwrap_err();
-        assert_eq!(refused.exit_code, crate::util::EXIT_DENY, "{}", refused.message);
-        assert!(refused.message.contains("cannot also be the one that deletes"), "{}", refused.message);
+        assert_eq!(
+            refused.exit_code,
+            crate::util::EXIT_DENY,
+            "{}",
+            refused.message
+        );
+        assert!(
+            refused
+                .message
+                .contains("cannot also be the one that deletes"),
+            "{}",
+            refused.message
+        );
         // No session, no task, or a task with no recorded author: nobody can be told apart.
         home.set_more("HARNESS_SESSION", "");
-        assert_eq!(reviewer(Some(&task), false).unwrap_err().exit_code, crate::util::EXIT_DENY);
+        assert_eq!(
+            reviewer(Some(&task), false).unwrap_err().exit_code,
+            crate::util::EXIT_DENY
+        );
         home.set_more("HARNESS_SESSION", "reviewer");
-        assert_eq!(reviewer(None, false).unwrap_err().exit_code, crate::util::EXIT_DENY);
+        assert_eq!(
+            reviewer(None, false).unwrap_err().exit_code,
+            crate::util::EXIT_DENY
+        );
         task.session.clear();
-        assert_eq!(reviewer(Some(&task), false).unwrap_err().exit_code, crate::util::EXIT_DENY);
+        assert_eq!(
+            reviewer(Some(&task), false).unwrap_err().exit_code,
+            crate::util::EXIT_DENY
+        );
         // Another session, or the human, may.
         task.session = "author".to_string();
         assert_eq!(reviewer(Some(&task), false).unwrap(), "session reviewer");
@@ -1364,7 +1737,8 @@ user = load();
         let project = Project::new(home.dir.path().join("repo"));
         std::fs::create_dir_all(&project.root).unwrap();
         let source = "// Increment the counter\ncounter += 1;\n// Why: the supplier counts from one\noffset = 1;\n# TODO\nx = 1\n";
-        let (next, removed, written) = apply_and_record("a.rs", source, Some(&project), "session reviewer", "T-1").unwrap();
+        let (next, removed, written) =
+            apply_and_record("a.rs", source, Some(&project), "session reviewer", "T-1").unwrap();
         assert_eq!(removed, 1);
         assert!(!next.contains("Increment"));
         assert_eq!(written.len(), 1);
@@ -1373,8 +1747,26 @@ user = load();
         assert_eq!(written[0].line, 1);
         assert_eq!(written[0].by, "session reviewer");
         // Kept: a reason is required.
-        assert!(keep("a.rs", source, 3, "  ", Some(&project), "session reviewer", "T-1").is_err());
-        let kept = keep("a.rs", source, 3, "gives the reason the supplier counts from one", Some(&project), "session reviewer", "T-1").unwrap();
+        assert!(keep(
+            "a.rs",
+            source,
+            3,
+            "  ",
+            Some(&project),
+            "session reviewer",
+            "T-1"
+        )
+        .is_err());
+        let kept = keep(
+            "a.rs",
+            source,
+            3,
+            "gives the reason the supplier counts from one",
+            Some(&project),
+            "session reviewer",
+            "T-1",
+        )
+        .unwrap();
         assert_eq!(kept.outcome, "kept");
         assert_eq!(kept.text, "Why: the supplier counts from one");
         // Replaced: only with a proof on a bad and a good sample.
@@ -1393,7 +1785,17 @@ user = load();
         let proof = prove_check("! grep -q Increment {path}", &bad, &good, &dir).unwrap();
         assert_ne!(proof.bad_exit, 0);
         assert_eq!(proof.good_exit, 0);
-        let replaced = replace("a.rs", source, 1, proof, "a lint forbids restating comments", Some(&project), "session reviewer", "T-1").unwrap();
+        let replaced = replace(
+            "a.rs",
+            source,
+            1,
+            proof,
+            "a lint forbids restating comments",
+            Some(&project),
+            "session reviewer",
+            "T-1",
+        )
+        .unwrap();
         assert_eq!(replaced.outcome, "replaced");
         assert!(replaced.check.is_some());
         // The ledger holds all three, and the journal saw each outcome.
@@ -1408,11 +1810,28 @@ user = load();
     #[test]
     fn precision_and_recall_are_counted_on_labelled_samples() {
         let samples = vec![
-            Labelled { path: "a.py".to_string(), source: "# Increment the counter\ncounter += 1\n".to_string(), restatement: true },
+            Labelled {
+                path: "a.py".to_string(),
+                source: "# Increment the counter\ncounter += 1\n".to_string(),
+                restatement: true,
+            },
             // A restatement the English verb list does not know: missed, so recall is below 1.
-            Labelled { path: "a.py".to_string(), source: "# 更新订单\norder.update()\n".to_string(), restatement: true },
-            Labelled { path: "a.py".to_string(), source: "# Set the offset\n# because the supplier counts from one\noffset = 1\n".to_string(), restatement: false },
-            Labelled { path: "a.py".to_string(), source: "# Why: the supplier counts from one\noffset = 1\n".to_string(), restatement: false },
+            Labelled {
+                path: "a.py".to_string(),
+                source: "# 更新订单\norder.update()\n".to_string(),
+                restatement: true,
+            },
+            Labelled {
+                path: "a.py".to_string(),
+                source: "# Set the offset\n# because the supplier counts from one\noffset = 1\n"
+                    .to_string(),
+                restatement: false,
+            },
+            Labelled {
+                path: "a.py".to_string(),
+                source: "# Why: the supplier counts from one\noffset = 1\n".to_string(),
+                restatement: false,
+            },
         ];
         let score = score(&samples).unwrap();
         assert_eq!((score.tp, score.fp, score.fn_, score.tn), (1, 0, 1, 2));
@@ -1438,63 +1857,144 @@ user = load();
             assert_eq!(apply_line_deletions(path, source).unwrap(), (source.to_string(), 0), "{source}");
         }
         // A comment that points at a thing of the statement still tells it what to do.
-        assert_eq!(suspects("a.rs", "// Drop the open items.\nlet no_items = full;\n"), ["Drop the open items."]);
+        assert_eq!(
+            suspects("a.rs", "// Drop the open items.\nlet no_items = full;\n"),
+            ["Drop the open items."]
+        );
         // With no determiner it tells the statement only when the statement says its verb too.
-        assert_eq!(suspects("a.py", "# Update orders\nupdate orders()\n"), ["Update orders"]);
+        assert_eq!(
+            suspects("a.py", "# Update orders\nupdate orders()\n"),
+            ["Update orders"]
+        );
         // Saying every part of one of the statement's names is naming its thing; half of one is not.
-        assert_eq!(suspects("a.py", "# set user_offset\nuser_offset = 1\n"), ["set user_offset"]);
-        assert_eq!(suspects("a.py", "# set offset\nuser_offset = 1\n"), Vec::<String>::new());
+        assert_eq!(
+            suspects("a.py", "# set user_offset\nuser_offset = 1\n"),
+            ["set user_offset"]
+        );
+        assert_eq!(
+            suspects("a.py", "# set offset\nuser_offset = 1\n"),
+            Vec::<String>::new()
+        );
     }
 
     #[test]
     fn what_a_string_holds_is_not_what_the_statement_says() {
-        assert_eq!(outside_strings("key(\"--build-flag\")").contains("build"), false);
+        assert_eq!(
+            outside_strings("key(\"--build-flag\")").contains("build"),
+            false
+        );
         assert_eq!(outside_strings("let build = 1;").contains("build"), true);
         // A quote inside a string does not end it early, and a backtick string counts too.
-        assert_eq!(outside_strings("a(\"x \\\" build\")").contains("build"), false);
+        assert_eq!(
+            outside_strings("a(\"x \\\" build\")").contains("build"),
+            false
+        );
         assert_eq!(outside_strings("a(`build`)").contains("build"), false);
     }
 
     #[test]
     fn each_gate_is_named_so_a_miss_says_which_rule_would_have_to_change() {
         let gate = |text: &str, code: &str| judge(text, code).gate();
-        assert_eq!(gate("Increment the counter", "counter += 1;"), "restates the statement below");
-        assert_eq!(gate("Why: the supplier counts from one", "offset = 1;"), "gives a reason, a rule or a link");
-        assert_eq!(gate("Add users?", "users.add(user)"), "a question, not a telling");
-        assert_eq!(gate("## add users", "users.add(user)"), "a drawn rule, not a sentence");
-        assert_eq!(gate("Creating a stream", "fn create_stream() {}"), "a gerund, a heading over what follows");
-        assert_eq!(gate("Set of users", "users = set()"), "a noun phrase, a heading over what follows");
-        assert_eq!(gate("Maximum width for this line", "width = self.width"), "opens with no verb any statement can be told with");
+        assert_eq!(
+            gate("Increment the counter", "counter += 1;"),
+            "restates the statement below"
+        );
+        assert_eq!(
+            gate("Why: the supplier counts from one", "offset = 1;"),
+            "gives a reason, a rule or a link"
+        );
+        assert_eq!(
+            gate("Add users?", "users.add(user)"),
+            "a question, not a telling"
+        );
+        assert_eq!(
+            gate("## add users", "users.add(user)"),
+            "a drawn rule, not a sentence"
+        );
+        assert_eq!(
+            gate("Creating a stream", "fn create_stream() {}"),
+            "a gerund, a heading over what follows"
+        );
+        assert_eq!(
+            gate("Set of users", "users = set()"),
+            "a noun phrase, a heading over what follows"
+        );
+        assert_eq!(
+            gate("Maximum width for this line", "width = self.width"),
+            "opens with no verb any statement can be told with"
+        );
         assert_eq!(
             gate("export refusals", "let approval_refusal = 1;"),
             "names no thing of the statement below, only part of one (refusals), so it labels the lines under it"
         );
         // The same words, where the statement's own name is the whole of it: a restatement.
-        assert_eq!(gate("export refusals", "let refusals = 1;"), "restates the statement below");
-        assert_eq!(gate("Update the orders and the invoices", "update(orders)"), "the statement below does not say \"invoices\"");
-        assert_eq!(gate("TODO", "x = 1"), "empty marker; turn into a task or delete");
+        assert_eq!(
+            gate("export refusals", "let refusals = 1;"),
+            "restates the statement below"
+        );
+        assert_eq!(
+            gate("Update the orders and the invoices", "update(orders)"),
+            "the statement below does not say \"invoices\""
+        );
+        assert_eq!(
+            gate("TODO", "x = 1"),
+            "empty marker; turn into a task or delete"
+        );
     }
 
     #[test]
     fn whether_a_wider_verb_list_could_reach_a_miss_is_asked_of_word_overlap_alone() {
         // The opening word counts as a verb the list already knows: that is what widening it does.
-        assert_eq!(overlap_misses("Maximum width for this line", "width = self.width - len(indent)"), Some("line".to_string()));
-        assert_eq!(overlap_misses("Nope, this line is full", "break"), Some("line".to_string()));
+        assert_eq!(
+            overlap_misses(
+                "Maximum width for this line",
+                "width = self.width - len(indent)"
+            ),
+            Some("line".to_string())
+        );
+        assert_eq!(
+            overlap_misses("Nope, this line is full", "break"),
+            Some("line".to_string())
+        );
         // A stem is reported as the comment spells it, so a reader can find the word in the text.
-        assert_eq!(overlap_misses("Update the invoices", "update(orders)"), Some("invoices".to_string()));
+        assert_eq!(
+            overlap_misses("Update the invoices", "update(orders)"),
+            Some("invoices".to_string())
+        );
         // Overlap would pass this one, so only the gate above it keeps the comment.
-        assert_eq!(overlap_misses("Squeeze the chunk", "chunk = squeeze(chunk)"), None);
+        assert_eq!(
+            overlap_misses("Squeeze the chunk", "chunk = squeeze(chunk)"),
+            None
+        );
         // A comment that says nothing the statement could hold is reported as such.
         assert_eq!(overlap_misses("Set", "x = 1"), Some(String::new()));
         // On the shipped sample every missed restatement is stopped by overlap as well, so more
         // verbs buy no recall: the answer to the page's open question, as a count.
-        let samples = load_labelled(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/comments/labelled.json")).unwrap();
+        let samples = load_labelled(
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/comments/labelled.json"),
+        )
+        .unwrap();
         let found = misses(&samples);
         let missed = found.iter().filter(|miss| miss.kind == "missed").count();
         assert_eq!(missed, 12, "{found:?}");
-        assert_eq!(stopped_by_overlap(&found), missed, "a wider verb gate would reach one of these: {found:?}");
-        assert!(by_gate(&found).iter().any(|(gate, count)| gate.contains("no verb") && *count == 8), "{:?}", by_gate(&found));
-        assert!(shown_miss(&found[0]).contains("word overlap stops it too"), "{}", shown_miss(&found[0]));
+        assert_eq!(
+            stopped_by_overlap(&found),
+            missed,
+            "a wider verb gate would reach one of these: {found:?}"
+        );
+        assert!(
+            by_gate(&found)
+                .iter()
+                .any(|(gate, count)| gate.contains("no verb") && *count == 8),
+            "{:?}",
+            by_gate(&found)
+        );
+        assert!(
+            shown_miss(&found[0]).contains("word overlap stops it too"),
+            "{}",
+            shown_miss(&found[0])
+        );
     }
 
     #[test]
@@ -1507,14 +2007,35 @@ user = load();
 counter += 1;
 ";
         let found = || scan("a.rs", source).unwrap();
-        assert_eq!(unsettled(Some(&project), "a.rs", found()).len(), 1, "nothing is recorded yet");
-        keep("a.rs", source, 1, "the counter is a wire field", Some(&project), "session reviewer", "T-1").unwrap();
-        assert!(unsettled(Some(&project), "a.rs", found()).is_empty(), "a kept comment is answered");
+        assert_eq!(
+            unsettled(Some(&project), "a.rs", found()).len(),
+            1,
+            "nothing is recorded yet"
+        );
+        keep(
+            "a.rs",
+            source,
+            1,
+            "the counter is a wire field",
+            Some(&project),
+            "session reviewer",
+            "T-1",
+        )
+        .unwrap();
+        assert!(
+            unsettled(Some(&project), "a.rs", found()).is_empty(),
+            "a kept comment is answered"
+        );
         // The answer follows the text, not the line, and it does not cover another file.
-        let moved = format!("let a = 1;
-{source}");
+        let moved = format!(
+            "let a = 1;
+{source}"
+        );
         assert!(unsettled(Some(&project), "a.rs", scan("a.rs", &moved).unwrap()).is_empty());
-        assert_eq!(unsettled(Some(&project), "b.rs", scan("b.rs", source).unwrap()).len(), 1);
+        assert_eq!(
+            unsettled(Some(&project), "b.rs", scan("b.rs", source).unwrap()).len(),
+            1
+        );
         // `scan` itself still reports it: only the reviewer's record hides it.
         assert_eq!(found().len(), 1);
     }
@@ -1529,7 +2050,10 @@ counter += 1;
         assert!(next.contains("counter += 1"));
         // A comment of two lines goes whole or stays whole; line endings stay as they were.
         let two = "a = 1\r\n# Create the refund\r\n# service\r\nrefund_service = 1\r\n";
-        assert_eq!(apply_line_deletions("a.py", two).unwrap(), ("a = 1\r\nrefund_service = 1\r\n".to_string(), 2));
+        assert_eq!(
+            apply_line_deletions("a.py", two).unwrap(),
+            ("a = 1\r\nrefund_service = 1\r\n".to_string(), 2)
+        );
         let kept = "# Set the offset\n# because the supplier counts from one\noffset = 1\n";
         assert_eq!(apply_line_deletions("a.py", kept).unwrap().1, 0);
     }

@@ -121,7 +121,11 @@ fn parse(name: &str, text: &str) -> Result<Pack> {
         }
     }
     let mut rules = Vec::new();
-    if let Some(list) = raw.get("auth").and_then(|auth| auth.get("rule")).and_then(Value::as_array) {
+    if let Some(list) = raw
+        .get("auth")
+        .and_then(|auth| auth.get("rule"))
+        .and_then(Value::as_array)
+    {
         for entry in list {
             let id = text_of(entry, "id");
             if id.is_empty() {
@@ -193,7 +197,12 @@ pub fn dev_samples(pack: &str) -> Vec<String> {
     map.get(pack)
         .and_then(|entry| entry.get("dev_allow"))
         .and_then(Value::as_array)
-        .map(|list| list.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -202,14 +211,20 @@ pub fn dev_samples(pack: &str) -> Vec<String> {
 /// as a comment above it. Readable, and the same format the file already uses.
 pub fn render(name: &str) -> Option<String> {
     let pack = get(name)?;
-    let mut out = vec![format!("# harness rule pack: {} — {}", pack.name, pack.title)];
+    let mut out = vec![format!(
+        "# harness rule pack: {} — {}",
+        pack.name, pack.title
+    )];
     for rule in &pack.rules {
         out.push(String::new());
         if !rule.note.is_empty() {
             out.push(format!("# {}", rule.note));
         }
         out.push("[[auth.rule]]".to_string());
-        out.push(format!("id = {}", config::toml_text(&Value::String(rule.id.clone())).unwrap_or_default()));
+        out.push(format!(
+            "id = {}",
+            config::toml_text(&Value::String(rule.id.clone())).unwrap_or_default()
+        ));
         out.push(format!(
             "scenario = {}",
             config::toml_text(&Value::String(rule.scenario.clone())).unwrap_or_default()
@@ -338,25 +353,46 @@ fn exists(root: &Path, name: &str) -> bool {
 /// Every file name at the top of the repository and one level down (except build output), so a
 /// nested app (`apps/web/vercel.json`) is seen too. Stable order.
 fn shallow_files(root: &Path) -> Vec<String> {
-    const SKIP: [&str; 10] = [".git", "node_modules", "target", "dist", "build", ".next", "vendor", "legacy", "tests", "__pycache__"];
+    const SKIP: [&str; 10] = [
+        ".git",
+        "node_modules",
+        "target",
+        "dist",
+        "build",
+        ".next",
+        "vendor",
+        "legacy",
+        "tests",
+        "__pycache__",
+    ];
     let mut found = Vec::new();
     let Ok(entries) = fs::read_dir(root) else {
         return found;
     };
-    let mut names: Vec<_> = entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    let mut names: Vec<_> = entries
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
     names.sort();
     for name in names {
-        if SKIP.contains(&name.as_str()) || name.starts_with('.') && name != ".github" && name != ".harness" {
+        if SKIP.contains(&name.as_str())
+            || name.starts_with('.') && name != ".github" && name != ".harness"
+        {
             continue;
         }
         let path = root.join(&name);
-        let Ok(kind) = fs::metadata(&path) else { continue };
+        let Ok(kind) = fs::metadata(&path) else {
+            continue;
+        };
         if kind.is_dir() {
             if name == ".harness" || name == ".github" {
                 continue;
             }
             if let Ok(children) = fs::read_dir(&path) {
-                let mut inner: Vec<String> = children.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+                let mut inner: Vec<String> = children
+                    .flatten()
+                    .map(|entry| entry.file_name().to_string_lossy().into_owned())
+                    .collect();
                 inner.sort();
                 for child in inner.into_iter().take(200) {
                     found.push(format!("{name}/{child}"));
@@ -412,19 +448,29 @@ pub fn recommend(root: &Path) -> Vec<Suggestion> {
                 evidence.push(name.to_string());
             }
         };
-        for name in ["vercel.json", ".vercel/project.json", "vercel.ts", "vercel.jsonc"] {
+        for name in [
+            "vercel.json",
+            ".vercel/project.json",
+            "vercel.ts",
+            "vercel.jsonc",
+        ] {
             if all_text.split('\n').any(|line| line == name) {
                 hit(name);
             }
         }
-        if all_text.split('\n').any(|line| line == "wrangler.toml" || line == "wrangler.jsonc" || line == "wrangler.json") {
+        if all_text.split('\n').any(|line| {
+            line == "wrangler.toml" || line == "wrangler.jsonc" || line == "wrangler.json"
+        }) {
             for line in all_text.split('\n') {
                 if line == "wrangler.toml" || line == "wrangler.jsonc" || line == "wrangler.json" {
                     hit(line);
                 }
             }
         }
-        if all_text.split('\n').any(|line| line == "supabase/config.toml" || line.ends_with("/config.toml") && line.starts_with("supabase/")) {
+        if all_text.split('\n').any(|line| {
+            line == "supabase/config.toml"
+                || line.ends_with("/config.toml") && line.starts_with("supabase/")
+        }) {
             for line in all_text.split('\n') {
                 if line == "supabase/config.toml" {
                     hit(line);
@@ -479,7 +525,10 @@ pub fn recommend(root: &Path) -> Vec<Suggestion> {
                 hit(name);
             }
         }
-        if all_text.split('\n').any(|line| line == "aliyun/config.json" || line == "aliyun.config.json") {
+        if all_text
+            .split('\n')
+            .any(|line| line == "aliyun/config.json" || line == "aliyun.config.json")
+        {
             hit(".aliyun/config.json");
         }
         if deps_lower.contains("aliyun") || deps_lower.contains("alibabacloud") {
@@ -493,16 +542,28 @@ pub fn recommend(root: &Path) -> Vec<Suggestion> {
                 hit(name);
             }
         }
-        if deps_lower.contains("ossutil") || deps_lower.contains("oss2") || deps_lower.contains("ali-oss") {
+        if deps_lower.contains("ossutil")
+            || deps_lower.contains("oss2")
+            || deps_lower.contains("ali-oss")
+        {
             hit("oss dependency");
         }
-        if deps_lower.contains("lark-cli") || deps_lower.contains("@larksuiteoapi") || deps_lower.contains("larksuite") || deps_lower.contains("lark-oapi") {
+        if deps_lower.contains("lark-cli")
+            || deps_lower.contains("@larksuiteoapi")
+            || deps_lower.contains("larksuite")
+            || deps_lower.contains("lark-oapi")
+        {
             hit("lark dependency");
         }
-        if files.iter().any(|file| file.starts_with(".github/workflows/") || file == ".gitlab-ci.yml") {
+        if files
+            .iter()
+            .any(|file| file.starts_with(".github/workflows/") || file == ".gitlab-ci.yml")
+        {
             let ci = files
                 .iter()
-                .filter(|file| file.starts_with(".github/workflows/") || file.as_str() == ".gitlab-ci.yml")
+                .filter(|file| {
+                    file.starts_with(".github/workflows/") || file.as_str() == ".gitlab-ci.yml"
+                })
                 .map(|file| read(root, file))
                 .collect::<Vec<_>>()
                 .join("\n")
@@ -511,7 +572,10 @@ pub fn recommend(root: &Path) -> Vec<Suggestion> {
                 hit("CI workflow uses aliyun/odpscmd/ossutil/lark-cli");
             }
         }
-        if exists(root, ".lark") || exists(root, "lark.config.json") || exists(root, "lark.config.yaml") {
+        if exists(root, ".lark")
+            || exists(root, "lark.config.json")
+            || exists(root, "lark.config.yaml")
+        {
             hit("lark config");
         }
         if !evidence.is_empty() {
@@ -527,27 +591,52 @@ pub fn recommend(root: &Path) -> Vec<Suggestion> {
                 evidence.push(name.to_string());
             }
         };
-        if files.iter().any(|file| file.to_lowercase().ends_with(".sql")) {
-            let first = files.iter().find(|file| file.to_lowercase().ends_with(".sql")).cloned().unwrap_or_default();
+        if files
+            .iter()
+            .any(|file| file.to_lowercase().ends_with(".sql"))
+        {
+            let first = files
+                .iter()
+                .find(|file| file.to_lowercase().ends_with(".sql"))
+                .cloned()
+                .unwrap_or_default();
             hit(&first);
         }
-        if files.iter().any(|file| file.to_lowercase().ends_with(".sqlproj") || file.to_lowercase().ends_with(".bacpac")) {
+        if files.iter().any(|file| {
+            file.to_lowercase().ends_with(".sqlproj") || file.to_lowercase().ends_with(".bacpac")
+        }) {
             hit("sqlproj");
         }
         for name in [".env", ".env.local", ".env.production"] {
             let content = read(root, name);
-            if content.to_lowercase().contains("database_url=") || content.to_lowercase().contains("mssql://") || content.to_lowercase().contains("sqlserver://") || content.to_lowercase().contains("jdbc:sqlserver") {
+            if content.to_lowercase().contains("database_url=")
+                || content.to_lowercase().contains("mssql://")
+                || content.to_lowercase().contains("sqlserver://")
+                || content.to_lowercase().contains("jdbc:sqlserver")
+            {
                 hit(name);
                 break;
             }
         }
-        if files.iter().any(|file| file.starts_with("migrations/") || file.starts_with("db/migrations/") || file.starts_with("sql/")) {
+        if files.iter().any(|file| {
+            file.starts_with("migrations/")
+                || file.starts_with("db/migrations/")
+                || file.starts_with("sql/")
+        }) {
             hit("migrations/");
         }
-        if deps_lower.contains("pyodbc") || deps_lower.contains("pymssql") || deps_lower.contains("psycopg") || deps_lower.contains("mysql2") || deps_lower.contains("mssql") || deps_lower.contains("pg") && deps_lower.contains("\"pg\"") {
+        if deps_lower.contains("pyodbc")
+            || deps_lower.contains("pymssql")
+            || deps_lower.contains("psycopg")
+            || deps_lower.contains("mysql2")
+            || deps_lower.contains("mssql")
+            || deps_lower.contains("pg") && deps_lower.contains("\"pg\"")
+        {
             hit("database client dependency");
         }
-        if files.iter().any(|file| file == "sqlcmd" || file == "psql" || file == "mysql" || file.ends_with(".sqlcmd")) {
+        if files.iter().any(|file| {
+            file == "sqlcmd" || file == "psql" || file == "mysql" || file.ends_with(".sqlcmd")
+        }) {
             hit("sql scripts");
         }
         if !evidence.is_empty() {
@@ -563,17 +652,37 @@ pub fn recommend(root: &Path) -> Vec<Suggestion> {
                 evidence.push(name.to_string());
             }
         };
-        for name in ["platformio.ini", "sdkconfig", "sdkconfig.defaults", "idf_component.yml", "flash_args", "partitions.csv"] {
-            if files.iter().any(|file| file == name || file.ends_with(&format!("/{name}"))) {
+        for name in [
+            "platformio.ini",
+            "sdkconfig",
+            "sdkconfig.defaults",
+            "idf_component.yml",
+            "flash_args",
+            "partitions.csv",
+        ] {
+            if files
+                .iter()
+                .any(|file| file == name || file.ends_with(&format!("/{name}")))
+            {
                 hit(name);
             }
         }
-        if files.iter().any(|file| file == "CMakeLists.txt" && read(root, "CMakeLists.txt").to_lowercase().contains("idf")) {
+        if files.iter().any(|file| {
+            file == "CMakeLists.txt" && read(root, "CMakeLists.txt").to_lowercase().contains("idf")
+        }) {
             hit("CMakeLists.txt (ESP-IDF)");
         }
         let sources = files
             .iter()
-            .filter(|file| file.ends_with(".sh") || file.ends_with(".py") || file.ends_with(".yaml") || file.ends_with(".yml") || file.ends_with(".json") || file.ends_with(".ini") || file.ends_with(".mk"))
+            .filter(|file| {
+                file.ends_with(".sh")
+                    || file.ends_with(".py")
+                    || file.ends_with(".yaml")
+                    || file.ends_with(".yml")
+                    || file.ends_with(".json")
+                    || file.ends_with(".ini")
+                    || file.ends_with(".mk")
+            })
             .take(120)
             .map(|file| read(root, file))
             .collect::<Vec<_>>()
@@ -591,7 +700,11 @@ pub fn recommend(root: &Path) -> Vec<Suggestion> {
                 hit(shown);
             }
         }
-        if deps_lower.contains("platformio") || deps_lower.contains("esptool") || deps_lower.contains("esp-idf") || deps_lower.contains("boto3") && sources.contains("iot") {
+        if deps_lower.contains("platformio")
+            || deps_lower.contains("esptool")
+            || deps_lower.contains("esp-idf")
+            || deps_lower.contains("boto3") && sources.contains("iot")
+        {
             hit("hardware dependency");
         }
         if !evidence.is_empty() {
@@ -606,11 +719,19 @@ pub fn recommend(root: &Path) -> Vec<Suggestion> {
     let mut suggestions = Vec::new();
     for (name, evidence) in found {
         let Some(pack) = get(&name) else { continue };
-        let present = pack.rules.iter().filter(|rule| in_force.contains(&rule.id)).count();
+        let present = pack
+            .rules
+            .iter()
+            .filter(|rule| in_force.contains(&rule.id))
+            .count();
         if present == pack.rules.len() {
             continue; // every rule is already in the project
         }
-        let red = pack.rules.iter().filter(|rule| rule.level == auth::RED).count();
+        let red = pack
+            .rules
+            .iter()
+            .filter(|rule| rule.level == auth::RED)
+            .count();
         suggestions.push(Suggestion {
             pack: name,
             title: pack.title.clone(),
@@ -647,7 +768,11 @@ pub fn apply(project: &Project, name: &str) -> Result<(Vec<String>, String)> {
         crate::util::HarnessError::new(format!(
             "no rule pack named {} (have: {})",
             name,
-            PACKS.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(", ")
+            PACKS
+                .iter()
+                .map(|(name, _)| *name)
+                .collect::<Vec<_>>()
+                .join(", ")
         ))
     })?;
     if !project.initialized() {
@@ -663,7 +788,12 @@ pub fn apply(project: &Project, name: &str) -> Result<(Vec<String>, String)> {
         .get("auth")
         .and_then(|auth| auth.get("rule"))
         .and_then(Value::as_array)
-        .map(|rules| rules.iter().filter_map(|rule| rule.get("id").and_then(Value::as_str).map(str::to_string)).collect())
+        .map(|rules| {
+            rules
+                .iter()
+                .filter_map(|rule| rule.get("id").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default();
     let added: Vec<String> = pack
         .rules
@@ -672,7 +802,13 @@ pub fn apply(project: &Project, name: &str) -> Result<(Vec<String>, String)> {
         .filter(|id| !present.contains(id))
         .collect();
     if added.is_empty() {
-        return Ok((Vec::new(), format!("{} is already applied: every rule is in .harness/project.toml", pack.name)));
+        return Ok((
+            Vec::new(),
+            format!(
+                "{} is already applied: every rule is in .harness/project.toml",
+                pack.name
+            ),
+        ));
     }
     let rendered = render(&pack.name).unwrap_or_default();
     // Keep every byte the human wrote; add a blank line and the block at the end.
@@ -706,7 +842,13 @@ pub fn apply(project: &Project, name: &str) -> Result<(Vec<String>, String)> {
     config::forget();
     auth::forget();
     let count = added.len();
-    Ok((added, format!("applied {} to .harness/project.toml: {} rule(s) added", pack.name, count)))
+    Ok((
+        added,
+        format!(
+            "applied {} to .harness/project.toml: {} rule(s) added",
+            pack.name, count
+        ),
+    ))
 }
 
 #[cfg(test)]
@@ -724,7 +866,11 @@ mod tests {
                 assert!(!rule.scenario.is_empty(), "{} has no scenario", rule.id);
                 assert!(!rule.command.is_empty(), "{} has no command", rule.id);
                 assert!(!rule.reason.is_empty(), "{} has no reason", rule.id);
-                assert!(!rule.note.is_empty(), "{} has no documentation note", rule.id);
+                assert!(
+                    !rule.note.is_empty(),
+                    "{} has no documentation note",
+                    rule.id
+                );
                 assert!(
                     rule.level.is_empty() || rule.level == "red" || rule.level == "scenario",
                     "{}: level {}",
@@ -743,7 +889,10 @@ mod tests {
             let dev = dev_samples(&pack.name);
             assert!(!dev.is_empty(), "{} has no dev samples", pack.name);
             for rule in &pack.rules {
-                let mine: Vec<&Sample> = list.iter().filter(|sample| sample.rule == rule.id).collect();
+                let mine: Vec<&Sample> = list
+                    .iter()
+                    .filter(|sample| sample.rule == rule.id)
+                    .collect();
                 assert!(
                     mine.iter().any(|sample| sample.decision == "ask"),
                     "{} has no ask sample",
@@ -778,7 +927,11 @@ mod tests {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
-            assert_eq!(rules.len(), get(name).unwrap().rules.len(), "{name}: every rule rendered");
+            assert_eq!(
+                rules.len(),
+                get(name).unwrap().rules.len(),
+                "{name}: every rule rendered"
+            );
         }
     }
 
@@ -789,21 +942,55 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         // A SaaS repository: vercel.json and the stripe package.
         fs::write(root.join("vercel.json"), "{}").unwrap();
-        fs::write(root.join("package.json"), r#"{"dependencies": {"stripe": "^17.0.0"}}"#).unwrap();
-        let before: Vec<_> = fs::read_dir(&root).unwrap().flatten().map(|entry| entry.file_name()).collect();
+        fs::write(
+            root.join("package.json"),
+            r#"{"dependencies": {"stripe": "^17.0.0"}}"#,
+        )
+        .unwrap();
+        let before: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect();
         let found = recommend(&root);
-        assert_eq!(found.iter().map(|s| s.pack.as_str()).collect::<Vec<_>>(), ["saas"]);
-        assert!(found[0].line().contains("harness auth packs apply saas"), "{}", found[0].line());
-        assert!(found[0].line().contains("asks before"), "{}", found[0].line());
-        let after: Vec<_> = fs::read_dir(&root).unwrap().flatten().map(|entry| entry.file_name()).collect();
+        assert_eq!(
+            found.iter().map(|s| s.pack.as_str()).collect::<Vec<_>>(),
+            ["saas"]
+        );
+        assert!(
+            found[0].line().contains("harness auth packs apply saas"),
+            "{}",
+            found[0].line()
+        );
+        assert!(
+            found[0].line().contains("asks before"),
+            "{}",
+            found[0].line()
+        );
+        let after: Vec<_> = fs::read_dir(&root)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.file_name())
+            .collect();
         assert_eq!(before.len(), after.len(), "recommendation writes nothing");
-        assert!(!root.join(".harness").exists(), "recommendation creates no .harness");
+        assert!(
+            !root.join(".harness").exists(),
+            "recommendation creates no .harness"
+        );
 
         // A hardware repository: platformio.ini and an espefuse call in a script.
         let bench = home.dir.path().join("bench");
         fs::create_dir_all(&bench).unwrap();
-        fs::write(bench.join("platformio.ini"), "[env:esp32dev]\nplatform = espressif32\n").unwrap();
-        fs::write(bench.join("flash.sh"), "espefuse.py burn_efuse FLASH_CRYPT_CNT\n").unwrap();
+        fs::write(
+            bench.join("platformio.ini"),
+            "[env:esp32dev]\nplatform = espressif32\n",
+        )
+        .unwrap();
+        fs::write(
+            bench.join("flash.sh"),
+            "espefuse.py burn_efuse FLASH_CRYPT_CNT\n",
+        )
+        .unwrap();
         let found = recommend(&bench);
         assert!(found.iter().any(|s| s.pack == "hardware"), "{found:?}");
 
@@ -811,7 +998,11 @@ mod tests {
         let site = home.dir.path().join("site");
         fs::create_dir_all(&site).unwrap();
         fs::write(site.join("report.sql"), "select 1;\n").unwrap();
-        fs::write(site.join(".env"), "DATABASE_URL=postgres://user:pass@db.example.com/app\n").unwrap();
+        fs::write(
+            site.join(".env"),
+            "DATABASE_URL=postgres://user:pass@db.example.com/app\n",
+        )
+        .unwrap();
         let found = recommend(&site);
         assert!(found.iter().any(|s| s.pack == "on-site"), "{found:?}");
         assert!(!found.iter().any(|s| s.pack == "saas"), "{found:?}");
@@ -834,7 +1025,10 @@ mod tests {
         ] {
             let rule = hardware.rules.iter().find(|rule| rule.id == id).expect(id);
             assert_eq!(rule.level, "red", "{id} is a red line");
-            assert_eq!(rule.scenario, "data-loss", "{id} is in the red data-loss scenario");
+            assert_eq!(
+                rule.scenario, "data-loss",
+                "{id} is in the red data-loss scenario"
+            );
         }
     }
 }

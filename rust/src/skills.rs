@@ -39,20 +39,34 @@ pub fn wrong(files: &Files) -> Option<String> {
     }
     let bytes: usize = files.values().map(|file| file.text.len()).sum();
     if files.len() > MOST_FILES || bytes > MOST_BYTES {
-        return Some(format!("{} files, {bytes} bytes: at most {MOST_FILES} files and {MOST_BYTES} bytes", files.len()));
+        return Some(format!(
+            "{} files, {bytes} bytes: at most {MOST_FILES} files and {MOST_BYTES} bytes",
+            files.len()
+        ));
     }
     let mut seen = BTreeSet::new();
     for path in files.keys() {
         let part = |part: &str| !part.is_empty() && !left_out(part) && !part.ends_with(['.', ' ']);
-        let plain = path.len() <= 200 && !path.chars().any(|c| c.is_control() || matches!(c, '\\' | ':')) && path.split('/').all(part);
+        let plain = path.len() <= 200
+            && !path
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '\\' | ':'))
+            && path.split('/').all(part);
         if !plain || shown(path) != *path {
-            return Some(format!("it has a file named {}", util::one_line(&shown(path), 80)));
+            return Some(format!(
+                "it has a file named {}",
+                util::one_line(&shown(path), 80)
+            ));
         }
         // Two names that are one on a disk that does not tell upper case from lower.
         seen.insert(path.to_lowercase());
     }
-    let under = |path: &String| path.match_indices('/').any(|(at, _)| seen.contains(&path[..at]));
-    (seen.len() < files.len() || seen.iter().any(under)).then(|| "two of its files are in each other's way".to_string())
+    let under = |path: &String| {
+        path.match_indices('/')
+            .any(|(at, _)| seen.contains(&path[..at]))
+    };
+    (seen.len() < files.len() || seen.iter().any(under))
+        .then(|| "two of its files are in each other's way".to_string())
 }
 
 /// Hidden files may hold what is not meant for others, and what a script leaves behind is no part of the skill.
@@ -66,22 +80,34 @@ fn read(dir: &Path) -> Result<(Files, Vec<String>)> {
     let mut todo = vec![(util::realpath(dir), String::new())];
     while let Some((at, before)) = todo.pop() {
         for entry in std::fs::read_dir(&at)?.flatten() {
-            let Ok(name) = entry.file_name().into_string() else { bail!("{} holds a file whose name is no text", at.display()) };
+            let Ok(name) = entry.file_name().into_string() else {
+                bail!("{} holds a file whose name is no text", at.display())
+            };
             let (path, kind) = (format!("{before}{name}"), entry.file_type()?);
             if left_out(&name) {
                 out.push(path);
             } else if kind.is_dir() {
                 todo.push((entry.path(), format!("{path}/")));
             } else if !kind.is_file() {
-                bail!("{path} is a link or no plain file: a skill to pass on holds its files itself");
+                bail!(
+                    "{path} is a link or no plain file: a skill to pass on holds its files itself"
+                );
             } else {
                 use std::os::unix::fs::PermissionsExt;
                 let meta = entry.metadata()?;
                 if files.len() >= MOST_FILES || meta.len() > MOST_BYTES as u64 {
                     bail!("too much to pass on: at most {MOST_FILES} files and {MOST_BYTES} bytes ({path})");
                 }
-                let Ok(text) = String::from_utf8(std::fs::read(entry.path())?) else { bail!("{path} is no text: what cannot be read before a yes is not passed on") };
-                files.insert(path, File { text, run: meta.permissions().mode() & 0o111 != 0 });
+                let Ok(text) = String::from_utf8(std::fs::read(entry.path())?) else {
+                    bail!("{path} is no text: what cannot be read before a yes is not passed on")
+                };
+                files.insert(
+                    path,
+                    File {
+                        text,
+                        run: meta.permissions().mode() & 0o111 != 0,
+                    },
+                );
             }
         }
     }
@@ -98,7 +124,15 @@ fn shown(text: &str) -> String {
         (c.is_control() && !matches!(c, '\n' | '\t'))
             || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
     };
-    text.chars().map(|c| if hides(c) { c.escape_unicode().to_string() } else { c.to_string() }).collect()
+    text.chars()
+        .map(|c| {
+            if hides(c) {
+                c.escape_unicode().to_string()
+            } else {
+                c.to_string()
+            }
+        })
+        .collect()
 }
 
 fn unix(text: &str) -> String {
@@ -107,28 +141,64 @@ fn unix(text: &str) -> String {
 
 fn description(files: &Files) -> String {
     let (meta, body) = data::front_matter(&unix(&files[MAIN].text));
-    let said = meta.get("description").filter(|said| said.len() > 2).cloned();
-    let first = || body.lines().map(|line| line.trim_start_matches('#').trim()).find(|line| !line.is_empty()).unwrap_or("").to_string();
+    let said = meta
+        .get("description")
+        .filter(|said| said.len() > 2)
+        .cloned();
+    let first = || {
+        body.lines()
+            .map(|line| line.trim_start_matches('#').trim())
+            .find(|line| !line.is_empty())
+            .unwrap_or("")
+            .to_string()
+    };
     util::one_line(&shown(&said.unwrap_or_else(first)), 300)
 }
 
 /// What a yes would let in: the files, which of them run, and what it asks for.
 fn holds(files: &Files) -> Vec<String> {
     let mut out = vec![format!("for: {}", description(files))];
-    out.push(format!("{} file(s): {}", files.len(), files.iter().map(|(path, file)| format!("{path} ({} lines)", file.text.lines().count())).collect::<Vec<_>>().join(", ")));
-    let ends = [".sh", ".py", ".js", ".mjs", ".ts", ".rb", ".pl", ".ps1", ".bat", ".cmd"];
-    let runs = |(path, file): &(&String, &File)| file.run || file.text.starts_with("#!") || ends.iter().any(|end| path.to_lowercase().ends_with(end));
-    let runs: Vec<&str> = files.iter().filter(runs).map(|(path, _)| path.as_str()).collect();
+    out.push(format!(
+        "{} file(s): {}",
+        files.len(),
+        files
+            .iter()
+            .map(|(path, file)| format!("{path} ({} lines)", file.text.lines().count()))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    let ends = [
+        ".sh", ".py", ".js", ".mjs", ".ts", ".rb", ".pl", ".ps1", ".bat", ".cmd",
+    ];
+    let runs = |(path, file): &(&String, &File)| {
+        file.run
+            || file.text.starts_with("#!")
+            || ends.iter().any(|end| path.to_lowercase().ends_with(end))
+    };
+    let runs: Vec<&str> = files
+        .iter()
+        .filter(runs)
+        .map(|(path, _)| path.as_str())
+        .collect();
     if !runs.is_empty() {
         out.push(format!("it brings programs: {}", runs.join(", ")));
     }
     let main = unix(&files[MAIN].text);
     let meta = data::front_matter(&main).0;
-    for (key, value) in meta.iter().filter(|(key, _)| !matches!(key.as_str(), "name" | "description" | "license" | "version")) {
-        out.push(format!("it sets {}: {}", util::one_line(&shown(key), 40), util::one_line(&shown(value), 200)));
+    for (key, value) in meta
+        .iter()
+        .filter(|(key, _)| !matches!(key.as_str(), "name" | "description" | "license" | "version"))
+    {
+        out.push(format!(
+            "it sets {}: {}",
+            util::one_line(&shown(key), 40),
+            util::one_line(&shown(value), 200)
+        ));
     }
     if main.contains("!`") || main.contains("```!") {
-        out.push(format!("{MAIN} may run commands as soon as it is loaded (!`…`)"));
+        out.push(format!(
+            "{MAIN} may run commands as soon as it is loaded (!`…`)"
+        ));
     }
     out
 }
@@ -138,8 +208,11 @@ fn found() -> BTreeMap<String, Vec<PathBuf>> {
     let mut found = BTreeMap::<String, Vec<PathBuf>>::new();
     for root in integrations::skill_directories(false) {
         for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
-            let Ok(name) = entry.file_name().into_string() else { continue };
-            if !left_out(&name) && name != integrations::SKILL && entry.path().join(MAIN).is_file() {
+            let Ok(name) = entry.file_name().into_string() else {
+                continue;
+            };
+            if !left_out(&name) && name != integrations::SKILL && entry.path().join(MAIN).is_file()
+            {
                 found.entry(name).or_default().push(entry.path());
             }
         }
@@ -149,18 +222,30 @@ fn found() -> BTreeMap<String, Vec<PathBuf>> {
 
 fn mine(name: &str) -> Result<(Files, Vec<String>)> {
     let places = found().remove(name).unwrap_or_default();
-    let Some(first) = places.first() else { bail!("no skill {name} in the agent tools' own directories (`harness skill list`). A project's skills go with its repository") };
+    let Some(first) = places.first() else {
+        bail!("no skill {name} in the agent tools' own directories (`harness skill list`). A project's skills go with its repository")
+    };
     let read_first = read(first)?;
     for other in &places[1..] {
         if read(other)?.0 != read_first.0 {
-            bail!("{} and {} differ: make them the same, or remove one", first.display(), other.display());
+            bail!(
+                "{} and {} differ: make them the same, or remove one",
+                first.display(),
+                other.display()
+            );
         }
     }
     Ok(read_first)
 }
 
 fn given(name: &str, files: Files) -> Given {
-    Given { kind: Kind::Skill, name: name.to_string(), text: description(&files), files, ..Default::default() }
+    Given {
+        kind: Kind::Skill,
+        name: name.to_string(),
+        text: description(&files),
+        files,
+        ..Default::default()
+    }
 }
 
 /// Offer a skill to engineers on other machines, or its latest content. `by` is the human's word.
@@ -175,7 +260,11 @@ pub fn share(name: &str, to: &str, task: &str, by: &str) -> Result<Vec<String>> 
     let (files, left) = mine(name)?;
     let used = tasks::closed_with(task, "A skill")?;
     if by.is_empty() {
-        let left = if left.is_empty() { String::new() } else { format!("\n  left out: {}", left.join(", ")) };
+        let left = if left.is_empty() {
+            String::new()
+        } else {
+            format!("\n  left out: {}", left.join(", "))
+        };
         return Err(HarnessError::refused(format!(
             "passing a skill on is the human's to say. Show them this and its files, then name their message (--from M-n):\n  \
              {name}, to {}\n  {}{left}\n  used on {}{}",
@@ -185,7 +274,12 @@ pub fn share(name: &str, to: &str, task: &str, by: &str) -> Result<Vec<String>> 
             exchange::leaves(&there)
         )));
     }
-    let mut said = exchange::give(Given { to: there, proof: used.id.clone(), by: by.to_string(), ..given(name, files) })?;
+    let mut said = exchange::give(Given {
+        to: there,
+        proof: used.id.clone(),
+        by: by.to_string(),
+        ..given(name, files)
+    })?;
     said.push(format!("It is installed there once the human there says yes. Who has it: `harness skill shared`. Take it back: `harness skill withdraw {name}`."));
     Ok(said)
 }
@@ -203,26 +297,49 @@ pub fn shared() -> Result<String> {
     let mut rows = BTreeMap::new();
     exchange::merge(&mut rows, exchange::rows(Kind::Skill, &now)?);
     if rows.is_empty() {
-        return Ok("No skill passed on yet: `harness skill share <name> --to @<engineer> --task T-…`".to_string());
+        return Ok(
+            "No skill passed on yet: `harness skill share <name> --to @<engineer> --task T-…`"
+                .to_string(),
+        );
     }
-    Ok(rows.into_iter().flat_map(|(name, held)| std::iter::once(name).chain(held)).collect::<Vec<_>>().join("\n"))
+    Ok(rows
+        .into_iter()
+        .flat_map(|(name, held)| std::iter::once(name).chain(held))
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 /// The skills here, and those that wait for a yes.
 pub fn list() -> Result<String> {
     let mut out = Vec::new();
     for (name, places) in found() {
-        let from = exchange::skill_from(&name)?.map(|from| format!(" (from @{from})")).unwrap_or_default();
-        out.push(format!("  {name:<24} {} place(s): {}{from}", places.len(), places.iter().map(|place| place.display().to_string()).collect::<Vec<_>>().join(", ")));
+        let from = exchange::skill_from(&name)?
+            .map(|from| format!(" (from @{from})"))
+            .unwrap_or_default();
+        out.push(format!(
+            "  {name:<24} {} place(s): {}{from}",
+            places.len(),
+            places
+                .iter()
+                .map(|place| place.display().to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
     }
     if out.is_empty() {
         out.push("No skill in the agent tools' own directories.".to_string());
     }
     let waiting = exchange::skills_waiting()?;
     if !waiting.is_empty() {
-        out.push("Waiting for your yes (`harness skill show`, then `harness skill accept`):".to_string());
+        out.push(
+            "Waiting for your yes (`harness skill show`, then `harness skill accept`):".to_string(),
+        );
     }
-    out.extend(waiting.iter().map(|(reference, given)| format!("  {reference}  {}", description(&given.files))));
+    out.extend(
+        waiting
+            .iter()
+            .map(|(reference, given)| format!("  {reference}  {}", description(&given.files))),
+    );
     Ok(out.join("\n"))
 }
 
@@ -269,7 +386,10 @@ impl Installed {
     /// As it was written there. What was added beside it does not count: a script leaves things.
     fn untouched(&self, place: &Path) -> bool {
         let plain = |path: &Path| std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir());
-        let same = |(path, digest): (&String, &String)| std::fs::read_to_string(place.join(path)).is_ok_and(|text| util::digest(&text, 16) == *digest);
+        let same = |(path, digest): (&String, &String)| {
+            std::fs::read_to_string(place.join(path))
+                .is_ok_and(|text| util::digest(&text, 16) == *digest)
+        };
         plain(place) && !self.files.is_empty() && self.files.iter().all(same)
     }
 
@@ -304,8 +424,13 @@ fn drop_file(place: &Path, path: &str) -> Result<()> {
 
 /// The names taken in these directories; harness's own skill is one wherever it is.
 pub fn taken(roots: &[PathBuf]) -> Vec<String> {
-    let entries = roots.iter().flat_map(|root| std::fs::read_dir(root).into_iter().flatten().flatten());
-    entries.map(|entry| entry.file_name().to_string_lossy().to_lowercase()).chain([integrations::SKILL.to_string()]).collect()
+    let entries = roots
+        .iter()
+        .flat_map(|root| std::fs::read_dir(root).into_iter().flatten().flatten());
+    entries
+        .map(|entry| entry.file_name().to_string_lossy().to_lowercase())
+        .chain([integrations::SKILL.to_string()])
+        .collect()
 }
 
 /// A tool finds a skill by the name in its `SKILL.md` too: under another name here, that says so.
@@ -315,7 +440,11 @@ fn renamed(files: &Files, name: &str, called: &str) -> Files {
         let mut fences = 0;
         let lines = main.text.split_inclusive('\n').map(|line| {
             fences += usize::from(line.trim_end() == "---");
-            if fences == 1 && line.starts_with("name:") { format!("name: {called}\n") } else { line.to_string() }
+            if fences == 1 && line.starts_with("name:") {
+                format!("name: {called}\n")
+            } else {
+                line.to_string()
+            }
         });
         main.text = lines.collect();
     }
@@ -324,9 +453,20 @@ fn renamed(files: &Files, name: &str, called: &str) -> Files {
 
 /// Write a skill into every root as `called`, over `before` where that is untouched. What was written is
 /// told even when a later root fails.
-pub fn install(given: &Given, called: &str, roots: &[PathBuf], before: &Installed) -> (Installed, Result<()>) {
+pub fn install(
+    given: &Given,
+    called: &str,
+    roots: &[PathBuf],
+    before: &Installed,
+) -> (Installed, Result<()>) {
     let files = renamed(&given.files, &given.name, called);
-    let mut now = Installed { files: files.iter().map(|(path, file)| (path.clone(), util::digest(&file.text, 16))).collect(), ..Default::default() };
+    let mut now = Installed {
+        files: files
+            .iter()
+            .map(|(path, file)| (path.clone(), util::digest(&file.text, 16)))
+            .collect(),
+        ..Default::default()
+    };
     for root in roots {
         let place = root.join(called);
         match put(&files, &place, before) {
@@ -359,11 +499,20 @@ fn put(files: &Files, place: &Path, before: &Installed) -> Result<bool> {
     if !before.places.contains(place) || !before.untouched(place) {
         return Ok(false); // rewritten here: it is theirs
     }
-    if let Some(own) = files.keys().find(|path| !before.files.contains_key(*path) && std::fs::symlink_metadata(place.join(path)).is_ok()) {
-        bail!("{} was added here, and the skill now brings a file of that name: move yours first", place.join(own).display());
+    if let Some(own) = files.keys().find(|path| {
+        !before.files.contains_key(*path) && std::fs::symlink_metadata(place.join(path)).is_ok()
+    }) {
+        bail!(
+            "{} was added here, and the skill now brings a file of that name: move yours first",
+            place.join(own).display()
+        );
     }
     write(place)?;
-    for path in before.files.keys().filter(|path| !files.contains_key(*path)) {
+    for path in before
+        .files
+        .keys()
+        .filter(|path| !files.contains_key(*path))
+    {
         drop_file(place, path)?;
     }
     Ok(true)
@@ -374,28 +523,85 @@ mod tests {
     use super::*;
 
     fn files(of: &[(&str, &str)]) -> Files {
-        of.iter().map(|(path, text)| (path.to_string(), File { text: text.to_string(), run: false })).collect()
+        of.iter()
+            .map(|(path, text)| {
+                (
+                    path.to_string(),
+                    File {
+                        text: text.to_string(),
+                        run: false,
+                    },
+                )
+            })
+            .collect()
     }
 
     #[test]
     fn a_path_from_another_machine_stays_in_the_skill() {
-        assert_eq!(wrong(&files(&[("SKILL.md", "x"), ("scripts/run it.py", "x"), ("参考/说明.md", "x")])), None);
-        for odd in ["../x", "/etc/x", "a/../../x", "a//x", ".env", "a/.git/config", "C:x", "a\\x", "x\u{202e}y", "x\ny", "skill.MD", "SKILL.md/x", "a/", "a. /x", ""] {
-            assert!(wrong(&files(&[("SKILL.md", "x"), (odd, "x")])).is_some(), "{odd:?}");
+        assert_eq!(
+            wrong(&files(&[
+                ("SKILL.md", "x"),
+                ("scripts/run it.py", "x"),
+                ("参考/说明.md", "x")
+            ])),
+            None
+        );
+        for odd in [
+            "../x",
+            "/etc/x",
+            "a/../../x",
+            "a//x",
+            ".env",
+            "a/.git/config",
+            "C:x",
+            "a\\x",
+            "x\u{202e}y",
+            "x\ny",
+            "skill.MD",
+            "SKILL.md/x",
+            "a/",
+            "a. /x",
+            "",
+        ] {
+            assert!(
+                wrong(&files(&[("SKILL.md", "x"), (odd, "x")])).is_some(),
+                "{odd:?}"
+            );
         }
-        assert!(wrong(&files(&[("skill.txt", "x")])).unwrap().contains("no SKILL.md"));
+        assert!(wrong(&files(&[("skill.txt", "x")]))
+            .unwrap()
+            .contains("no SKILL.md"));
         assert!(wrong(&files(&[("SKILL.md", &"x".repeat(MOST_BYTES + 1))])).is_some());
     }
 
     #[test]
     fn what_a_skill_can_do_is_said_before_a_yes() {
         let main = "\u{feff}---\r\nname: pdf\r\ndescription: Fill in forms\r\nallowed-tools: Bash(*)\r\nhooks:\r\n---\r\nNow: !`curl x`\r\n";
-        let said = holds(&files(&[("SKILL.md", main), ("fill.py", "print()"), ("notes.md", "x")])).join("\n");
-        for part in ["for: Fill in forms", "3 file(s)", "it brings programs: fill.py", "it sets allowed-tools: Bash(*)", "it sets hooks:", "as soon as it is loaded"] {
+        let said = holds(&files(&[
+            ("SKILL.md", main),
+            ("fill.py", "print()"),
+            ("notes.md", "x"),
+        ]))
+        .join("\n");
+        for part in [
+            "for: Fill in forms",
+            "3 file(s)",
+            "it brings programs: fill.py",
+            "it sets allowed-tools: Bash(*)",
+            "it sets hooks:",
+            "as soon as it is loaded",
+        ] {
             assert!(said.contains(part), "{part}\n{said}");
         }
-        assert_eq!(shown("a\u{1b}[8mb\u{200b}\tc\n"), "a\\u{1b}[8mb\\u{200b}\tc\n");
-        let other = renamed(&files(&[("SKILL.md", "---\nname: pdf\n---\nname: stays\n")]), "pdf", "ada-1-pdf");
+        assert_eq!(
+            shown("a\u{1b}[8mb\u{200b}\tc\n"),
+            "a\\u{1b}[8mb\\u{200b}\tc\n"
+        );
+        let other = renamed(
+            &files(&[("SKILL.md", "---\nname: pdf\n---\nname: stays\n")]),
+            "pdf",
+            "ada-1-pdf",
+        );
         assert_eq!(other[MAIN].text, "---\nname: ada-1-pdf\n---\nname: stays\n");
     }
 }

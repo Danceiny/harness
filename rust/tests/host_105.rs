@@ -62,10 +62,19 @@ fn the_host105_tests_and_the_replay_hold() {
         last.starts_with("host105-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=18/18"), "unexpected test count: {last}");
+    assert!(
+        last.contains("tests=18/18"),
+        "unexpected test count: {last}"
+    );
     assert!(last.contains("misses=3"), "unexpected misses: {last}");
     assert!(last.contains("joined=1"), "expected one joined run: {last}");
-    assert!(last.contains("p95=19.0"), "expected the hand-checked p95: {last}");
+    assert!(
+        last.contains("p95=19.0"),
+        "expected the hand-checked p95: {last}"
+    );
     assert!(stdout.contains("ok - missed runs:"), "{stdout}");
-    assert!(stdout.contains("ok - hand-checked p95 fixture:"), "{stdout}");
+    assert!(
+        stdout.contains("ok - hand-checked p95 fixture:"),
+        "{stdout}"
+    );
 }

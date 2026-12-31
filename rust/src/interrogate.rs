@@ -106,9 +106,7 @@ pub fn render(report: &Report) -> String {
         }
     )];
     if report.none_found {
-        lines.push(
-            "No challenge carried a failing run — that is a legal conclusion.".to_string(),
-        );
+        lines.push("No challenge carried a failing run — that is a legal conclusion.".to_string());
     }
     for finding in &report.findings {
         lines.push(format!(
@@ -131,7 +129,8 @@ fn write_report(task: &Task, report: &Report) -> Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| HarnessError::new(error.to_string()))?;
     }
-    let value = serde_json::to_value(report).map_err(|error| HarnessError::new(error.to_string()))?;
+    let value =
+        serde_json::to_value(report).map_err(|error| HarnessError::new(error.to_string()))?;
     util::write_json(&path, &value, util::PRIVATE_MODE)
 }
 
@@ -203,7 +202,10 @@ pub fn required_for(project: Option<&Project>, task: &Task) -> bool {
     };
     cfg.gates.interrogate_layers.iter().any(|entry| {
         Layer::parse(entry)
-            .map(|configured| configured == task_layer || (configured, task_layer) == (Layer::Platform, Layer::Company))
+            .map(|configured| {
+                configured == task_layer
+                    || (configured, task_layer) == (Layer::Platform, Layer::Company)
+            })
             .unwrap_or(false)
     })
 }
@@ -370,7 +372,10 @@ mod tests {
         assert!(gate_problems_for(Some(&project), &task).is_empty());
 
         task.layer = "company".into();
-        assert!(required_for(Some(&project), &task), "a list that names P9 asks the layer above it too");
+        assert!(
+            required_for(Some(&project), &task),
+            "a list that names P9 asks the layer above it too"
+        );
 
         task.layer = "system".into();
         assert!(required_for(Some(&project), &task));

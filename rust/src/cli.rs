@@ -295,19 +295,16 @@ impl PosSpec {
 
 /// `--task`, as `_task_option` gave it to every task command in the Python.
 fn task_opt() -> ArgSpec {
-    opt("task", "task id or a unique part of it (default: the task in hand)")
-        .with_short('t')
-        .with_value_name("ID")
+    opt(
+        "task",
+        "task id or a unique part of it (default: the task in hand)",
+    )
+    .with_short('t')
+    .with_value_name("ID")
 }
 
 const INBOX_KINDS: &[&str] = &[
-    "task",
-    "change",
-    "question",
-    "decision",
-    "feedback",
-    "stop",
-    "other",
+    "task", "change", "question", "decision", "feedback", "stop", "other",
 ];
 
 const LEASE_KINDS: &[&str] = &["process", "path", "container", "worktree", "other"];
@@ -4058,7 +4055,10 @@ fn tree() -> &'static Command {
             }
             // `harness playbook <name>` is a command of its own beside its actions.
             let prefix = format!("{} ", spec.path);
-            for child in specs().iter().filter(|child| child.path.starts_with(&prefix)) {
+            for child in specs()
+                .iter()
+                .filter(|child| child.path.starts_with(&prefix))
+            {
                 command = command.subcommand(leaf_command(child));
             }
             root = root.subcommand(command);
@@ -4093,10 +4093,19 @@ pub fn command_line_text() -> String {
     }
     // The root takes `-C`/`--cwd` and `--project` by hand before the grammar, and clap's own
     // `--help` and `--version`.
-    let mut own = ["-C", "-V", "-h", "--cwd", "--help", "--version", "--project", "-P"]
-        .iter()
-        .map(|option| option.to_string())
-        .collect::<Vec<_>>();
+    let mut own = [
+        "-C",
+        "-V",
+        "-h",
+        "--cwd",
+        "--help",
+        "--version",
+        "--project",
+        "-P",
+    ]
+    .iter()
+    .map(|option| option.to_string())
+    .collect::<Vec<_>>();
     own.sort();
     lines.insert("harness", own);
     let mut out = String::new();
@@ -4183,7 +4192,9 @@ fn collect(spec: &CmdSpec, matches: &ArgMatches) -> Args {
             Kind::Flag => Value::Bool(matches.get_flag(arg.id)),
             Kind::Value => match matches.get_one::<String>(arg.id) {
                 Some(text) => Value::String(text.clone()),
-                None => arg.default.map_or(Value::Null, |text| Value::String(text.to_string())),
+                None => arg
+                    .default
+                    .map_or(Value::Null, |text| Value::String(text.to_string())),
             },
             Kind::Num => match matches.get_one::<i64>(arg.id) {
                 Some(number) => Value::Number((*number).into()),
@@ -4222,7 +4233,12 @@ fn collect(spec: &CmdSpec, matches: &ArgMatches) -> Args {
                     .unwrap_or_default();
                 args.set(
                     positional.id,
-                    Value::Array(words.iter().map(|word| Value::String(word.clone())).collect()),
+                    Value::Array(
+                        words
+                            .iter()
+                            .map(|word| Value::String(word.clone()))
+                            .collect(),
+                    ),
                 );
                 if given {
                     args.positionals.extend(words);
@@ -4460,7 +4476,10 @@ fn dispatch_main(argv: &mut Vec<String>) -> Outcome {
             // A path no file serves: transitional, while a command is still being ported.
             Outcome {
                 code: EXIT_USAGE,
-                stderr: format!("harness: argument <command>: invalid choice: '{}'\n", args.path),
+                stderr: format!(
+                    "harness: argument <command>: invalid choice: '{}'\n",
+                    args.path
+                ),
                 ..Outcome::default()
             }
         }
@@ -4531,10 +4550,7 @@ fn leading_options(argv: &mut Vec<String>) -> std::result::Result<(), (i32, Stri
             };
             let target = crate::paths::expand_user(&target);
             if let Err(error) = std::env::set_current_dir(&target) {
-                return Err((
-                    EXIT_USAGE,
-                    os_error_text(&error, &target.to_string_lossy()),
-                ));
+                return Err((EXIT_USAGE, os_error_text(&error, &target.to_string_lossy())));
             }
             crate::projects::note_explicit_cwd();
         }
@@ -4571,7 +4587,11 @@ fn is_hook_path(argv: &[String]) -> bool {
 /// must never be taken down by its harness, so a panic is swallowed and reads as done.
 fn hook_entry(rest: &[String]) -> i32 {
     let (event, agent) = hook_args(rest);
-    let event = if event.is_empty() { "auto" } else { event.as_str() };
+    let event = if event.is_empty() {
+        "auto"
+    } else {
+        event.as_str()
+    };
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         crate::hooks::main(event, &agent)
     }))
@@ -4633,7 +4653,11 @@ mod tests {
         assert_eq!(args.opt("task"), "T-9");
         assert_eq!(args.number("timeout"), Some(5.0));
         assert_eq!(args.list("dod"), ["one", "two"]);
-        assert_eq!(args.list("label"), ["builds"], "given once is a list of one");
+        assert_eq!(
+            args.list("label"),
+            ["builds"],
+            "given once is a list of one"
+        );
         assert_eq!(args.positionals, ["cargo", "test"]);
         assert_eq!(args.first(""), "cargo");
     }
@@ -4644,12 +4668,20 @@ mod tests {
     fn defaults_fill_under_argparse_destination_names() {
         let args = parse(&argv(&["task", "new", "Add retry", "--dod", "x"])).unwrap();
         assert_eq!(args.path, "task new");
-        assert_eq!(args.opt("title"), "Add retry", "a positional answers by its dest");
+        assert_eq!(
+            args.opt("title"),
+            "Add retry",
+            "a positional answers by its dest"
+        );
         assert_eq!(args.opt("goal"), "");
         assert_eq!(args.given("goal"), Some(""), "the Python default fills in");
         assert_eq!(args.list("dod"), ["x"]);
         assert!(args.list("check").is_empty());
-        assert_eq!(args.values.get("origin"), Some(&Value::Null), "append's default is None");
+        assert_eq!(
+            args.values.get("origin"),
+            Some(&Value::Null),
+            "append's default is None"
+        );
         assert!(!args.flag("urgent"));
         assert!(!args.flag("not_urgent"));
         assert!(!args.flag("important"));
@@ -4660,14 +4692,24 @@ mod tests {
 
         // `--severity` and `--severity-evidence` reach the command under their destination names.
         let args = parse(&argv(&[
-            "task", "new", "Prod down", "--severity", "incident", "--severity-evidence", "500s since 09:00",
+            "task",
+            "new",
+            "Prod down",
+            "--severity",
+            "incident",
+            "--severity-evidence",
+            "500s since 09:00",
         ]))
         .unwrap();
         assert_eq!(args.opt("severity"), "incident");
         assert_eq!(args.opt("severity_evidence"), "500s since 09:00");
         let args = parse(&argv(&["task", "edit", "--severity", "none"])).unwrap();
         assert_eq!(args.given("severity"), Some("none"));
-        assert_eq!(args.given("severity_evidence"), None, "edit's options carry no default");
+        assert_eq!(
+            args.given("severity_evidence"),
+            None,
+            "edit's options carry no default"
+        );
         let args = parse(&argv(&["task", "edit"])).unwrap();
         assert_eq!(args.given("severity"), None);
         assert_eq!(args.given("severity_evidence"), None);
@@ -4685,14 +4727,27 @@ mod tests {
         assert_eq!(args.values.get("goal"), Some(&json!("bigger")));
 
         let args = parse(&argv(&["task", "edit"])).unwrap();
-        assert_eq!(args.values.get("goal"), Some(&Value::Null), "task edit --goal has no default");
+        assert_eq!(
+            args.values.get("goal"),
+            Some(&Value::Null),
+            "task edit --goal has no default"
+        );
         assert_eq!(args.opt("goal"), "");
     }
 
     #[test]
     fn options_read_their_values_in_every_spelling() {
         let args = parse(&argv(&[
-            "prove", "--label", "probe", "--timeout", "2", "-t", "T-1", "--", "cargo", "test",
+            "prove",
+            "--label",
+            "probe",
+            "--timeout",
+            "2",
+            "-t",
+            "T-1",
+            "--",
+            "cargo",
+            "test",
         ]))
         .unwrap();
         assert_eq!(args.opt("label"), "probe");
@@ -4700,18 +4755,32 @@ mod tests {
         assert_eq!(args.opt("task"), "T-1");
         assert_eq!(args.list("command"), ["cargo", "test"]);
 
-        let args = parse(&argv(&["prove", "--label=spelled", "--timeout=0.5", "cargo"])).unwrap();
+        let args = parse(&argv(&[
+            "prove",
+            "--label=spelled",
+            "--timeout=0.5",
+            "cargo",
+        ]))
+        .unwrap();
         assert_eq!(args.opt("label"), "spelled");
         assert_eq!(args.number("timeout"), Some(0.5));
         assert_eq!(args.positionals, ["cargo"]);
 
         let args = parse(&argv(&["clock", "-tT-7"])).unwrap();
-        assert_eq!(args.opt("task"), "T-7", "a short option takes its value attached");
+        assert_eq!(
+            args.opt("task"),
+            "T-7",
+            "a short option takes its value attached"
+        );
 
         let args = parse(&argv(&["inbox", "list", "--limit", "5"])).unwrap();
         assert_eq!(args.number("limit"), Some(5.0));
         let args = parse(&argv(&["inbox", "list"])).unwrap();
-        assert_eq!(args.number("limit"), Some(30.0), "the Python default fills in");
+        assert_eq!(
+            args.number("limit"),
+            Some(30.0),
+            "the Python default fills in"
+        );
     }
 
     #[test]
@@ -4773,7 +4842,10 @@ mod tests {
             "only the release owner can approve the prod key",
         ]))
         .unwrap();
-        assert_eq!(args.opt("why_human"), "only the release owner can approve the prod key");
+        assert_eq!(
+            args.opt("why_human"),
+            "only the release owner can approve the prod key"
+        );
         assert_eq!(
             args.list("tried"),
             [
@@ -4852,7 +4924,9 @@ mod tests {
     fn test_no_arguments_prints_the_overview() {
         let outcome = main_outcome(&[]);
         assert_eq!(outcome.code, 0);
-        assert!(outcome.stdout.contains("usage: harness [-C <dir>] [--project <id>] <command>"));
+        assert!(outcome
+            .stdout
+            .contains("usage: harness [-C <dir>] [--project <id>] <command>"));
         assert!(outcome.stdout.contains(crate::VERSION));
         assert!(outcome.stderr.is_empty());
     }
@@ -4894,7 +4968,9 @@ mod tests {
         // `-h` only as the first word gives the overview, as Python's main did.
         let outcome = main_outcome(&argv(&["-h"]));
         assert_eq!(outcome.code, 0);
-        assert!(outcome.stdout.contains("usage: harness [-C <dir>] [--project <id>] <command>"));
+        assert!(outcome
+            .stdout
+            .contains("usage: harness [-C <dir>] [--project <id>] <command>"));
     }
 
     #[test]
@@ -4913,7 +4989,10 @@ mod tests {
 
     #[test]
     fn commands_outside_the_plan_are_unknown() {
-        for words in [&["work-order", "write the test"][..], &["tool", "run", "build"][..]] {
+        for words in [
+            &["work-order", "write the test"][..],
+            &["tool", "run", "build"][..],
+        ] {
             let outcome = main_outcome(&argv(words));
             assert_eq!(outcome.code, 2, "{}", words.join(" "));
             assert!(
@@ -4927,7 +5006,15 @@ mod tests {
 
     #[test]
     fn the_restored_0_1_commands_parse_again() {
-        let args = parse(&argv(&["delegate", "--dry-run", "write", "the", "retry", "test"])).unwrap();
+        let args = parse(&argv(&[
+            "delegate",
+            "--dry-run",
+            "write",
+            "the",
+            "retry",
+            "test",
+        ]))
+        .unwrap();
         assert_eq!(args.path, "delegate");
         assert!(args.flag("dry_run"));
         assert_eq!(args.opt("role"), "coder", "the Python default");
@@ -4936,13 +5023,23 @@ mod tests {
         assert_eq!(args.list("instruction"), ["write", "the", "retry", "test"]);
         assert_eq!(args.positionals, ["write", "the", "retry", "test"]);
 
-        let args = parse(&argv(&["drive", "--max-iterations", "3", "-q", "--time-limit", "30m"]))
-            .unwrap();
+        let args = parse(&argv(&[
+            "drive",
+            "--max-iterations",
+            "3",
+            "-q",
+            "--time-limit",
+            "30m",
+        ]))
+        .unwrap();
         assert_eq!(args.number("max_iterations"), Some(3.0));
         assert_eq!(args.opt("time_limit"), "30m");
         assert!(args.flag("quiet"));
 
-        let args = parse(&argv(&["memory", "add", "Prefers", "rust", "--type", "user"])).unwrap();
+        let args = parse(&argv(&[
+            "memory", "add", "Prefers", "rust", "--type", "user",
+        ]))
+        .unwrap();
         assert_eq!(args.path, "memory add");
         assert_eq!(args.list("text"), ["Prefers", "rust"]);
         assert_eq!(args.opt("type"), "user");
@@ -4950,7 +5047,10 @@ mod tests {
         let args = parse(&argv(&["memory", "add", "a note"])).unwrap();
         assert_eq!(args.opt("type"), "project", "the Python default");
 
-        let args = parse(&argv(&["memory", "search", "rust", "deploy", "--limit", "3"])).unwrap();
+        let args = parse(&argv(&[
+            "memory", "search", "rust", "deploy", "--limit", "3",
+        ]))
+        .unwrap();
         assert_eq!(args.positionals, ["rust", "deploy"]);
         assert_eq!(args.number("limit"), Some(3.0));
 
@@ -4964,9 +5064,16 @@ mod tests {
         let args = parse(&argv(&["template"])).unwrap();
         assert_eq!(args.opt("name"), "");
 
-        let args =
-            parse(&argv(&["loopx", "bind", "G-1", "--registry", "x", "--runtime-root", "/r"]))
-                .unwrap();
+        let args = parse(&argv(&[
+            "loopx",
+            "bind",
+            "G-1",
+            "--registry",
+            "x",
+            "--runtime-root",
+            "/r",
+        ]))
+        .unwrap();
         assert_eq!(args.path, "loopx bind");
         assert_eq!(args.opt("goal"), "G-1");
         assert_eq!(args.opt("registry"), "x");
@@ -4982,7 +5089,11 @@ mod tests {
     fn a_dash_c_failure_rescues_a_hook_and_reports_otherwise() {
         let outcome = main_outcome(&argv(&["-C", "/nonexistent-harness-test-dir", "whoami"]));
         assert_eq!(outcome.code, 64, "Python's EXIT_USAGE for a failed prefix");
-        assert!(outcome.stderr.starts_with("harness: [Errno"), "{}", outcome.stderr);
+        assert!(
+            outcome.stderr.starts_with("harness: [Errno"),
+            "{}",
+            outcome.stderr
+        );
         // `-C <bad> hook …` stays silent: a hook must never fail on the prefix.
         for words in [
             &["-C", "/nonexistent-harness-test-dir", "hook", "stop"][..],
@@ -5014,7 +5125,10 @@ mod tests {
         );
         assert_eq!(hook_args(&[]), (String::new(), "auto".to_string()));
         assert!(is_hook_path(&argv(&["hook", "stop"])));
-        assert!(!is_hook_path(&argv(&["hook", "-h"])), "-h goes to the parser");
+        assert!(
+            !is_hook_path(&argv(&["hook", "-h"])),
+            "-h goes to the parser"
+        );
         assert!(!is_hook_path(&argv(&["task", "list"])));
     }
 
@@ -5070,9 +5184,16 @@ mod tests {
         // Recorded from the Python's own parser, never listed by hand.
         let served = served_paths();
         let commands = recorded_python_commands();
-        assert!(commands.len() >= 77, "the list holds only {}", commands.len());
+        assert!(
+            commands.len() >= 77,
+            "the list holds only {}",
+            commands.len()
+        );
         for path in &commands {
-            assert!(spec_of(path).is_some(), "`{path}` is 0.1's but not in the grammar");
+            assert!(
+                spec_of(path).is_some(),
+                "`{path}` is 0.1's but not in the grammar"
+            );
             assert!(
                 served.contains(path),
                 "`{path}` is 0.1's and in the grammar, but no command file dispatches it"
@@ -5087,9 +5208,17 @@ mod tests {
         let leaves: Vec<&str> = specs()
             .iter()
             .map(|spec| spec.path)
-            .filter(|path| !specs().iter().any(|other| other.path.starts_with(&format!("{path} "))))
+            .filter(|path| {
+                !specs()
+                    .iter()
+                    .any(|other| other.path.starts_with(&format!("{path} ")))
+            })
             .collect();
-        assert!(leaves.len() >= 98, "the grammar holds only {} leaves", leaves.len());
+        assert!(
+            leaves.len() >= 98,
+            "the grammar holds only {} leaves",
+            leaves.len()
+        );
         let dead: Vec<&str> = leaves
             .into_iter()
             .filter(|path| !served.contains(*path))
@@ -5177,6 +5306,9 @@ mod tests {
             .filter(|spec| !spec.path.contains(' '))
             .map(|spec| spec.path.split(' ').next().unwrap())
             .collect();
-        assert_eq!(names, top, "the tree lists the grammar's commands in its order");
+        assert_eq!(
+            names, top,
+            "the tree lists the grammar's commands in its order"
+        );
     }
 }

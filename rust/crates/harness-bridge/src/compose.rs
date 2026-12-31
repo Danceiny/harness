@@ -89,12 +89,18 @@ pub fn serve(request: &Value, config: &Config, compose: &mut dyn Compose) -> Val
     let answer = match op.as_str() {
         "discover" => discover(compose),
         "identify" | "observe" => identify(request, compose),
-        "health" => compose.info().map(|()| json!({"ok": true})).map_err(Failure::from),
+        "health" => compose
+            .info()
+            .map(|()| json!({"ok": true}))
+            .map_err(Failure::from),
         "prepare" => prepare(request, config, compose),
         "claim" => claim(request, config, compose),
         "unclaim" => unclaim(request, config, compose),
         "compensate" => compensate(request, config, compose),
-        other => Err(Failure::new("unsupported", format!("the compose bridge does not offer `{other}`"))),
+        other => Err(Failure::new(
+            "unsupported",
+            format!("the compose bridge does not offer `{other}`"),
+        )),
     };
     answer.unwrap_or_else(|failure| {
         let mut out = json!({"ok": false, "code": failure.code, "error": failure.error});
@@ -109,7 +115,9 @@ pub fn serve(request: &Value, config: &Config, compose: &mut dyn Compose) -> Val
 pub fn serve_line(line: &str, config: &Config, compose: &mut dyn Compose) -> String {
     let response = match serde_json::from_str::<Value>(line.trim()) {
         Ok(request) => serve(&request, config, compose),
-        Err(error) => json!({"ok": false, "code": "invalid", "error": format!("not a protocol request: {error}")}),
+        Err(error) => {
+            json!({"ok": false, "code": "invalid", "error": format!("not a protocol request: {error}")})
+        }
     };
     response.to_string()
 }
@@ -124,7 +132,11 @@ struct Failure {
 
 impl Failure {
     fn new(code: &'static str, error: String) -> Self {
-        Failure { code, error, needs_human: None }
+        Failure {
+            code,
+            error,
+            needs_human: None,
+        }
     }
 }
 
@@ -133,7 +145,9 @@ impl From<String> for Failure {
     /// installed too; anything else may succeed later.
     fn from(error: String) -> Self {
         let lower = error.to_lowercase();
-        if lower.contains("permission denied") && (lower.contains("docker daemon socket") || lower.contains("docker.sock")) {
+        if lower.contains("permission denied")
+            && (lower.contains("docker daemon socket") || lower.contains("docker.sock"))
+        {
             return Failure {
                 code: "needs_human",
                 needs_human: Some("access to the Docker socket for this user (the docker group, or Docker Desktop running as them)".to_string()),
@@ -141,26 +155,41 @@ impl From<String> for Failure {
             };
         }
         if lower.contains("not installed") {
-            return Failure { code: "needs_human", needs_human: Some("Docker installed, with the compose plugin".to_string()), error };
+            return Failure {
+                code: "needs_human",
+                needs_human: Some("Docker installed, with the compose plugin".to_string()),
+                error,
+            };
         }
         Failure::new("unavailable", error)
     }
 }
 
 fn text(value: &Value, key: &str) -> String {
-    value.get(key).and_then(Value::as_str).unwrap_or_default().to_string()
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 fn at<'a>(value: &'a Value, path: &[&str]) -> &'a Value {
-    path.iter().fold(value, |value, key| value.get(*key).unwrap_or(&Value::Null))
+    path.iter()
+        .fold(value, |value, key| value.get(*key).unwrap_or(&Value::Null))
 }
 
 fn label<'a>(container: &'a Value, key: &str) -> &'a str {
-    at(container, &["Config", "Labels", key]).as_str().unwrap_or_default()
+    at(container, &["Config", "Labels", key])
+        .as_str()
+        .unwrap_or_default()
 }
 
 fn discover(compose: &mut dyn Compose) -> Result<Value, Failure> {
-    let mut names: Vec<String> = compose.projects()?.into_iter().map(|project| project.name).collect();
+    let mut names: Vec<String> = compose
+        .projects()?
+        .into_iter()
+        .map(|project| project.name)
+        .collect();
     names.sort();
     names.dedup();
     Ok(json!({"ok": true, "instances": names}))
@@ -168,7 +197,10 @@ fn discover(compose: &mut dyn Compose) -> Result<Value, Failure> {
 
 /// The project a request means, with its containers: the one named by `instance`, else the one
 /// whose containers carry the task's label. `None` when there is neither.
-fn project_of(request: &Value, compose: &mut dyn Compose) -> Result<Option<(Project, Vec<Value>)>, Failure> {
+fn project_of(
+    request: &Value,
+    compose: &mut dyn Compose,
+) -> Result<Option<(Project, Vec<Value>)>, Failure> {
     let instance = text(request, "instance");
     let task = text(request, "task");
     if instance.is_empty() && task.is_empty() {
@@ -176,8 +208,16 @@ fn project_of(request: &Value, compose: &mut dyn Compose) -> Result<Option<(Proj
     }
     let projects = compose.projects()?;
     if !instance.is_empty() {
-        let Some(project) = projects.into_iter().find(|project| project.name == instance) else {
-            return Err(Failure::new("not_found", format!("no compose project {instance}: `docker compose ls --all` does not list it")));
+        let Some(project) = projects
+            .into_iter()
+            .find(|project| project.name == instance)
+        else {
+            return Err(Failure::new(
+                "not_found",
+                format!(
+                    "no compose project {instance}: `docker compose ls --all` does not list it"
+                ),
+            ));
         };
         let containers = compose.containers(&project.name)?;
         return Ok(Some((project, containers)));
@@ -185,7 +225,10 @@ fn project_of(request: &Value, compose: &mut dyn Compose) -> Result<Option<(Proj
     let mut found = Vec::new();
     for project in projects {
         let containers = compose.containers(&project.name)?;
-        if containers.iter().any(|container| label(container, TASK_LABEL) == task) {
+        if containers
+            .iter()
+            .any(|container| label(container, TASK_LABEL) == task)
+        {
             found.push((project, containers));
         }
     }
@@ -196,7 +239,11 @@ fn project_of(request: &Value, compose: &mut dyn Compose) -> Result<Option<(Proj
             "invalid",
             format!(
                 "more than one compose project carries {TASK_LABEL}={task}: {}",
-                found.iter().map(|(project, _)| project.name.as_str()).collect::<Vec<_>>().join(", ")
+                found
+                    .iter()
+                    .map(|(project, _)| project.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
         )),
     }
@@ -220,18 +267,33 @@ struct Service {
 fn container_version(container: &Value) -> String {
     let id = at(container, &["Id"]).as_str().unwrap_or_default();
     let short = &id[..id.len().min(12)];
-    let started = at(container, &["State", "StartedAt"]).as_str().unwrap_or_default();
+    let started = at(container, &["State", "StartedAt"])
+        .as_str()
+        .unwrap_or_default();
     if at(container, &["State", "Running"]).as_bool() == Some(true) {
         format!("{short}@{started}")
     } else {
-        format!("{short}@{started}:{}", at(container, &["State", "Status"]).as_str().unwrap_or("stopped"))
+        format!(
+            "{short}@{started}:{}",
+            at(container, &["State", "Status"])
+                .as_str()
+                .unwrap_or("stopped")
+        )
     }
 }
 
 fn commit_of(container: &Value) -> (String, &'static str) {
     match at(container, &["Config", "Labels", COMMIT_LABEL]).as_str() {
         Some(commit) => (commit.to_string(), "label"),
-        None => (tag_of(at(container, &["Config", "Image"]).as_str().unwrap_or_default()).unwrap_or_default(), "image"),
+        None => (
+            tag_of(
+                at(container, &["Config", "Image"])
+                    .as_str()
+                    .unwrap_or_default(),
+            )
+            .unwrap_or_default(),
+            "image",
+        ),
     }
 }
 
@@ -241,32 +303,72 @@ fn services(containers: &[Value]) -> BTreeMap<String, Service> {
     for container in containers {
         let service = label(container, SERVICE_LABEL);
         if !service.is_empty() {
-            grouped.entry(service.to_string()).or_default().push(container);
+            grouped
+                .entry(service.to_string())
+                .or_default()
+                .push(container);
         }
     }
     let mut out = BTreeMap::new();
     for (name, mut replicas) in grouped {
-        replicas.sort_by_key(|container| at(container, &["Name"]).as_str().unwrap_or_default().to_string());
+        replicas.sort_by_key(|container| {
+            at(container, &["Name"])
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        });
         let first = replicas[0];
-        let repo = at(first, &["Config", "Labels", REPO_LABEL]).as_str().map(str::to_string).unwrap_or_else(|| name.clone());
+        let repo = at(first, &["Config", "Labels", REPO_LABEL])
+            .as_str()
+            .map(str::to_string)
+            .unwrap_or_else(|| name.clone());
         let (commit, source) = commit_of(first);
         let not_running: Vec<String> = replicas
             .iter()
             .filter(|container| at(container, &["State", "Running"]).as_bool() != Some(true))
-            .map(|container| at(container, &["State", "Status"]).as_str().unwrap_or("stopped").to_string())
+            .map(|container| {
+                at(container, &["State", "Status"])
+                    .as_str()
+                    .unwrap_or("stopped")
+                    .to_string()
+            })
             .collect();
         let stopped = if not_running.is_empty() {
             None
         } else if not_running.len() == replicas.len() {
             Some(not_running[0].clone())
         } else {
-            Some(format!("{} of {} {}", not_running.len(), replicas.len(), not_running[0]))
+            Some(format!(
+                "{} of {} {}",
+                not_running.len(),
+                replicas.len(),
+                not_running[0]
+            ))
         };
-        let mut differ: Vec<String> = replicas.iter().map(|container| commit_of(container).0).filter(|other| *other != commit).collect();
+        let mut differ: Vec<String> = replicas
+            .iter()
+            .map(|container| commit_of(container).0)
+            .filter(|other| *other != commit)
+            .collect();
         differ.sort();
         differ.dedup();
-        let version = replicas.iter().map(|container| container_version(container)).collect::<Vec<_>>().join(",");
-        out.insert(name, Service { repo, commit, source, stopped, differ, version, first: first.clone() });
+        let version = replicas
+            .iter()
+            .map(|container| container_version(container))
+            .collect::<Vec<_>>()
+            .join(",");
+        out.insert(
+            name,
+            Service {
+                repo,
+                commit,
+                source,
+                stopped,
+                differ,
+                version,
+                first: first.clone(),
+            },
+        );
     }
     out
 }
@@ -283,7 +385,10 @@ fn tag_of(image: &str) -> Option<String> {
 /// The image reference with its tag (or digest) replaced by `tag`.
 fn with_tag(image: &str, tag: &str) -> String {
     let base = image.split('@').next().unwrap_or(image);
-    let (dir, last) = base.rsplit_once('/').map(|(dir, last)| (format!("{dir}/"), last)).unwrap_or((String::new(), base));
+    let (dir, last) = base
+        .rsplit_once('/')
+        .map(|(dir, last)| (format!("{dir}/"), last))
+        .unwrap_or((String::new(), base));
     let name = last.split(':').next().unwrap_or(last);
     format!("{dir}{name}:{tag}")
 }
@@ -293,32 +398,49 @@ fn env_of(container: &Value, var: &str) -> Option<String> {
         .as_array()?
         .iter()
         .filter_map(Value::as_str)
-        .find_map(|pair| pair.split_once('=').filter(|(name, _)| *name == var).map(|(_, value)| value.to_string()))
+        .find_map(|pair| {
+            pair.split_once('=')
+                .filter(|(name, _)| *name == var)
+                .map(|(_, value)| value.to_string())
+        })
 }
 
 /// The value of one field of a service's first container: `image`, `label <name>` or `env <name>`.
 fn field_now(service: &Service, field: &str, name: &str) -> Option<String> {
     match field {
-        "image" => at(&service.first, &["Config", "Image"]).as_str().map(str::to_string),
-        "label" => at(&service.first, &["Config", "Labels", name]).as_str().map(str::to_string),
+        "image" => at(&service.first, &["Config", "Image"])
+            .as_str()
+            .map(str::to_string),
+        "label" => at(&service.first, &["Config", "Labels", name])
+            .as_str()
+            .map(str::to_string),
         _ => env_of(&service.first, name),
     }
 }
 
 fn wanted(keys: &[String], key: &str) -> bool {
     keys.is_empty()
-        || keys.iter().any(|asked| asked == key || asked.strip_suffix('*').is_some_and(|prefix| key.starts_with(prefix)))
+        || keys.iter().any(|asked| {
+            asked == key
+                || asked
+                    .strip_suffix('*')
+                    .is_some_and(|prefix| key.starts_with(prefix))
+        })
 }
 
 /// A short, stable digest of `text` (FNV-1a), for versions made of many parts.
 fn digest(text: &str) -> String {
-    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3));
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    });
     format!("{hash:016x}")
 }
 
 /// `config.<service>.<VAR>`: the service and the variable (a variable name has no dot).
 fn config_key(key: &str) -> Option<(&str, &str)> {
-    key.strip_prefix("config.")?.rsplit_once('.').filter(|(service, var)| !service.is_empty() && !var.is_empty())
+    key.strip_prefix("config.")?
+        .rsplit_once('.')
+        .filter(|(service, var)| !service.is_empty() && !var.is_empty())
 }
 
 /// The facts of one project, for `keys`.
@@ -326,13 +448,27 @@ fn facts_of(project: &Project, containers: &[Value], keys: &[String]) -> Map<Str
     let services = services(containers);
     let mut facts = Map::new();
     if wanted(keys, "route.lane") {
-        let mut owners: Vec<&str> = containers.iter().map(|container| label(container, TASK_LABEL)).filter(|task| !task.is_empty()).collect();
+        let mut owners: Vec<&str> = containers
+            .iter()
+            .map(|container| label(container, TASK_LABEL))
+            .filter(|task| !task.is_empty())
+            .collect();
         owners.sort();
         owners.dedup();
-        let value = if owners.is_empty() { project.name.clone() } else { format!("{} (task {})", project.name, owners.join(", ")) };
-        let versions: Vec<&str> = services.values().map(|service| service.version.as_str()).collect();
+        let value = if owners.is_empty() {
+            project.name.clone()
+        } else {
+            format!("{} (task {})", project.name, owners.join(", "))
+        };
+        let versions: Vec<&str> = services
+            .values()
+            .map(|service| service.version.as_str())
+            .collect();
         let version = digest(&format!("{}|{}", owners.join(","), versions.join("|")));
-        facts.insert("route.lane".to_string(), json!({"value": value, "version": version}));
+        facts.insert(
+            "route.lane".to_string(),
+            json!({"value": value, "version": version}),
+        );
     }
     for service in services.values() {
         let key = format!("code.{}", service.repo);
@@ -341,21 +477,34 @@ fn facts_of(project: &Project, containers: &[Value], keys: &[String]) -> Map<Str
         }
         let value = match &service.stopped {
             Some(status) => format!("not running ({status})"),
-            None if service.commit.is_empty() => format!("(no commit: label {COMMIT_LABEL} or tag the image)"),
-            None if !service.differ.is_empty() => format!("{} (replicas differ: {})", service.commit, service.differ.join(", ")),
+            None if service.commit.is_empty() => {
+                format!("(no commit: label {COMMIT_LABEL} or tag the image)")
+            }
+            None if !service.differ.is_empty() => format!(
+                "{} (replicas differ: {})",
+                service.commit,
+                service.differ.join(", ")
+            ),
             None => service.commit.clone(),
         };
         facts.insert(key, json!({"value": value, "version": service.version}));
     }
     // An environment is read only by its exact key: `config.*` would put secrets into evidence.
     for key in keys {
-        let Some((name, var)) = config_key(key) else { continue };
-        let Some(service) = services.get(name) else { continue };
+        let Some((name, var)) = config_key(key) else {
+            continue;
+        };
+        let Some(service) = services.get(name) else {
+            continue;
+        };
         let value = match &service.stopped {
             Some(status) => format!("not running ({status})"),
             None => env_of(&service.first, var).unwrap_or_else(|| "(unset)".to_string()),
         };
-        facts.insert(key.clone(), json!({"value": value, "version": service.version}));
+        facts.insert(
+            key.clone(),
+            json!({"value": value, "version": service.version}),
+        );
     }
     facts
 }
@@ -364,7 +513,12 @@ fn keys_of(request: &Value) -> Vec<String> {
     request
         .get("keys")
         .and_then(Value::as_array)
-        .map(|keys| keys.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .map(|keys| {
+            keys.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -404,14 +558,20 @@ fn unhex(text: &str) -> Option<String> {
     if text.len() % 2 != 0 {
         return None;
     }
-    let bytes: Option<Vec<u8>> = (0..text.len()).step_by(2).map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok()).collect();
+    let bytes: Option<Vec<u8>> = (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
+        .collect();
     String::from_utf8(bytes?).ok()
 }
 
 // --- State on the laptop's disk: the lock, the override, the claims. -------------------------------
 
 fn state_dir(config: &Config, compose: &mut dyn Compose, project: &Project) -> PathBuf {
-    let root = config.state_root.clone().unwrap_or_else(|| compose.home_of(project));
+    let root = config
+        .state_root
+        .clone()
+        .unwrap_or_else(|| compose.home_of(project));
     root.join(STATE_DIR).join(&project.name)
 }
 
@@ -429,13 +589,19 @@ fn locked<T>(dir: &Path, work: impl FnOnce() -> Result<T, Failure>) -> Result<T,
         match std::fs::create_dir(&lock) {
             Ok(()) => break,
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                let age = std::fs::metadata(&lock).and_then(|meta| meta.modified()).ok().and_then(|at| at.elapsed().ok());
+                let age = std::fs::metadata(&lock)
+                    .and_then(|meta| meta.modified())
+                    .ok()
+                    .and_then(|at| at.elapsed().ok());
                 if age.is_some_and(|age| age.as_secs() > STALE_LOCK_S) {
                     let _ = std::fs::remove_dir(&lock);
                     continue;
                 }
                 if tries >= 1000 {
-                    return Err(Failure::new("unavailable", format!("{} is held by another write; try again", lock.display())));
+                    return Err(Failure::new(
+                        "unavailable",
+                        format!("{} is held by another write; try again", lock.display()),
+                    ));
                 }
                 tries += 1;
                 std::thread::sleep(std::time::Duration::from_millis(10));
@@ -450,7 +616,8 @@ fn locked<T>(dir: &Path, work: impl FnOnce() -> Result<T, Failure>) -> Result<T,
 
 fn read_json(path: &Path) -> Result<Value, Failure> {
     match std::fs::read_to_string(path) {
-        Ok(text) => serde_json::from_str(&text).map_err(|error| Failure::new("internal", format!("{}: {error}", path.display()))),
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|error| Failure::new("internal", format!("{}: {error}", path.display()))),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
         Err(error) => Err(io(path, error)),
     }
@@ -458,13 +625,23 @@ fn read_json(path: &Path) -> Result<Value, Failure> {
 
 /// Write a file whole: a new file beside it, then a rename, so a reader sees the old or the new.
 fn write_json(path: &Path, value: &Value) -> Result<(), Failure> {
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
     let temporary = path.with_extension(format!("{}.{nanos}.new", std::process::id()));
     let written = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temporary)
-        .and_then(|mut file| std::io::Write::write_all(&mut file, serde_json::to_string_pretty(value).unwrap_or_default().as_bytes()))
+        .and_then(|mut file| {
+            std::io::Write::write_all(
+                &mut file,
+                serde_json::to_string_pretty(value)
+                    .unwrap_or_default()
+                    .as_bytes(),
+            )
+        })
         .and_then(|()| std::fs::rename(&temporary, path));
     written.map_err(|error| {
         let _ = std::fs::remove_file(&temporary);
@@ -485,13 +662,26 @@ fn unescape(value: &str) -> String {
 fn override_path(service: &str, field: &str, name: &str) -> Vec<String> {
     match field {
         "image" => vec!["services".into(), service.into(), "image".into()],
-        "label" => vec!["services".into(), service.into(), "labels".into(), name.into()],
-        _ => vec!["services".into(), service.into(), "environment".into(), name.into()],
+        "label" => vec![
+            "services".into(),
+            service.into(),
+            "labels".into(),
+            name.into(),
+        ],
+        _ => vec![
+            "services".into(),
+            service.into(),
+            "environment".into(),
+            name.into(),
+        ],
     }
 }
 
 fn override_get(document: &Value, path: &[String]) -> Option<String> {
-    path.iter().try_fold(document, |value, key| value.get(key.as_str()))?.as_str().map(unescape)
+    path.iter()
+        .try_fold(document, |value, key| value.get(key.as_str()))?
+        .as_str()
+        .map(unescape)
 }
 
 /// Set (or, with `None`, remove) one entry of the override, making the maps on the way.
@@ -522,14 +712,25 @@ fn override_set(document: &mut Value, path: &[String], value: Option<&str>) {
 
 /// Write the override with one entry changed and bring the service up. If `up` fails, the override is
 /// put back as it was: all of it, or none.
-fn apply(compose: &mut dyn Compose, project: &Project, dir: &Path, service: &str, path: &[String], value: Option<&str>) -> Result<(), Failure> {
+fn apply(
+    compose: &mut dyn Compose,
+    project: &Project,
+    dir: &Path,
+    service: &str,
+    path: &[String],
+    value: Option<&str>,
+) -> Result<(), Failure> {
     let file = dir.join("override.yml");
     let before = read_json(&file)?;
     let mut after = before.clone();
     override_set(&mut after, path, value);
     write_json(&file, &after)?;
     if let Err(error) = compose.up(project, &file, service) {
-        let _ = if before.as_object().is_some_and(|map| map.is_empty()) { std::fs::remove_file(&file).map_err(|e| io(&file, e)) } else { write_json(&file, &before) };
+        let _ = if before.as_object().is_some_and(|map| map.is_empty()) {
+            std::fs::remove_file(&file).map_err(|e| io(&file, e))
+        } else {
+            write_json(&file, &before)
+        };
         return Err(Failure::from(error));
     }
     Ok(())
@@ -538,13 +739,22 @@ fn apply(compose: &mut dyn Compose, project: &Project, dir: &Path, service: &str
 fn prepare(request: &Value, config: &Config, compose: &mut dyn Compose) -> Result<Value, Failure> {
     let params = request.get("params").cloned().unwrap_or(Value::Null);
     let Some((project, _)) = project_of(request, compose)? else {
-        return Err(Failure::new("not_found", format!("no compose project: name an instance, or label a project's services {TASK_LABEL}")));
+        return Err(Failure::new(
+            "not_found",
+            format!(
+                "no compose project: name an instance, or label a project's services {TASK_LABEL}"
+            ),
+        ));
     };
     let dir = state_dir(config, compose, &project);
     let expected: BTreeMap<String, String> = request
         .get("if_version")
         .and_then(Value::as_object)
-        .map(|map| map.iter().map(|(key, value)| (key.clone(), value.as_str().unwrap_or_default().to_string())).collect())
+        .map(|map| {
+            map.iter()
+                .map(|(key, value)| (key.clone(), value.as_str().unwrap_or_default().to_string()))
+                .collect()
+        })
         .unwrap_or_default();
     let key = text(&params, "key");
     let value = text(&params, "value");
@@ -553,10 +763,14 @@ fn prepare(request: &Value, config: &Config, compose: &mut dyn Compose) -> Resul
     locked(&dir, || {
         // A write under a claim names its token: a token that is not the claim's now is refused.
         if !resource.is_empty() && !token.is_empty() {
-            let held = claim_of(&read_json(&dir.join("claims.json"))?, &resource).map(|(_, token)| token).unwrap_or_default();
+            let held = claim_of(&read_json(&dir.join("claims.json"))?, &resource)
+                .map(|(_, token)| token)
+                .unwrap_or_default();
             if held != token {
-                return Ok(json!({"ok": false, "code": "conflict", "conflict": {format!("claim.{resource}"): held},
-                    "error": format!("token {token} is not the claim on {resource} (it is {})", if held.is_empty() { "unclaimed" } else { &held })}));
+                return Ok(
+                    json!({"ok": false, "code": "conflict", "conflict": {format!("claim.{resource}"): held},
+                    "error": format!("token {token} is not the claim on {resource} (it is {})", if held.is_empty() { "unclaimed" } else { &held })}),
+                );
             }
         }
         // The versions now, read inside the lock: any that moved is a conflict before anything is written.
@@ -567,7 +781,11 @@ fn prepare(request: &Value, config: &Config, compose: &mut dyn Compose) -> Resul
         }
         let now = facts_of(&project, &containers, &asked);
         for (key, version) in &expected {
-            let current = now.get(key).and_then(|fact| fact.get("version")).and_then(Value::as_str).unwrap_or_default();
+            let current = now
+                .get(key)
+                .and_then(|fact| fact.get("version"))
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if current != version {
                 return Ok(conflict(key, current));
             }
@@ -577,52 +795,99 @@ fn prepare(request: &Value, config: &Config, compose: &mut dyn Compose) -> Resul
         }
         let services = services(&containers);
         let (name, field, var, new) = if let Some(repo) = key.strip_prefix("code.") {
-            let Some((name, service)) = services.iter().find(|(_, service)| service.repo == repo) else {
-                return Ok(json!({"ok": false, "code": "refused", "error": format!("project {} does not run {repo}: adding a service is the compose file's job", project.name)}));
+            let Some((name, service)) = services.iter().find(|(_, service)| service.repo == repo)
+            else {
+                return Ok(
+                    json!({"ok": false, "code": "refused", "error": format!("project {} does not run {repo}: adding a service is the compose file's job", project.name)}),
+                );
             };
             match service.source {
-                "label" => (name.clone(), "label", COMMIT_LABEL.to_string(), value.clone()),
+                "label" => (
+                    name.clone(),
+                    "label",
+                    COMMIT_LABEL.to_string(),
+                    value.clone(),
+                ),
                 _ => {
                     let image = field_now(service, "image", "").unwrap_or_default();
-                    (name.clone(), "image", String::new(), with_tag(&image, &value))
+                    (
+                        name.clone(),
+                        "image",
+                        String::new(),
+                        with_tag(&image, &value),
+                    )
                 }
             }
         } else if let Some((name, var)) = config_key(&key) {
             if !services.contains_key(name) {
-                return Ok(json!({"ok": false, "code": "not_found", "error": format!("project {} has no service {name}", project.name)}));
+                return Ok(
+                    json!({"ok": false, "code": "not_found", "error": format!("project {} has no service {name}", project.name)}),
+                );
             }
             (name.to_string(), "env", var.to_string(), value.clone())
         } else {
-            return Ok(json!({"ok": false, "code": "unsupported", "error": format!("the compose bridge prepares code.<repo> and config.<service>.<VAR>, not {key}")}));
+            return Ok(
+                json!({"ok": false, "code": "unsupported", "error": format!("the compose bridge prepares code.<repo> and config.<service>.<VAR>, not {key}")}),
+            );
         };
         let old = field_now(&services[&name], field, &var);
         let path = override_path(&name, field, &var);
         let was = override_get(&read_json(&dir.join("override.yml"))?, &path);
         apply(compose, &project, &dir, &name, &path, Some(&new))?;
         let undo = json!({"project": project.name, "service": name, "key": key, "field": field, "name": var, "old": old, "new": new, "was": was});
-        let what = format!("{key} in {} set to {value} (was {})", project.name, old.as_deref().unwrap_or("unset"));
-        Ok(json!({"ok": true, "effects": [{"id": format!("{UNDO_PREFIX}{}", hex(&undo.to_string())), "what": what, "kind": "undo"}]}))
+        let what = format!(
+            "{key} in {} set to {value} (was {})",
+            project.name,
+            old.as_deref().unwrap_or("unset")
+        );
+        Ok(
+            json!({"ok": true, "effects": [{"id": format!("{UNDO_PREFIX}{}", hex(&undo.to_string())), "what": what, "kind": "undo"}]}),
+        )
     })
 }
 
-fn compensate(request: &Value, config: &Config, compose: &mut dyn Compose) -> Result<Value, Failure> {
+fn compensate(
+    request: &Value,
+    config: &Config,
+    compose: &mut dyn Compose,
+) -> Result<Value, Failure> {
     let token = text(request, "token");
-    let Some(undo) = token.strip_prefix(UNDO_PREFIX).and_then(unhex).and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
-        return Ok(json!({"ok": false, "code": "not_found", "error": format!("{token} is not an effect of the compose bridge")}));
+    let Some(undo) = token
+        .strip_prefix(UNDO_PREFIX)
+        .and_then(unhex)
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+    else {
+        return Ok(
+            json!({"ok": false, "code": "not_found", "error": format!("{token} is not an effect of the compose bridge")}),
+        );
     };
-    let (project_name, name, key, field, var) = (text(&undo, "project"), text(&undo, "service"), text(&undo, "key"), text(&undo, "field"), text(&undo, "name"));
+    let (project_name, name, key, field, var) = (
+        text(&undo, "project"),
+        text(&undo, "service"),
+        text(&undo, "key"),
+        text(&undo, "field"),
+        text(&undo, "name"),
+    );
     let old = undo.get("old").and_then(Value::as_str).map(str::to_string);
     let new = text(&undo, "new");
     let was = undo.get("was").and_then(Value::as_str).map(str::to_string);
-    let Some(project) = compose.projects()?.into_iter().find(|project| project.name == project_name) else {
-        return Ok(json!({"ok": false, "code": "not_found", "error": format!("no compose project {project_name}: there is nothing to undo in it")}));
+    let Some(project) = compose
+        .projects()?
+        .into_iter()
+        .find(|project| project.name == project_name)
+    else {
+        return Ok(
+            json!({"ok": false, "code": "not_found", "error": format!("no compose project {project_name}: there is nothing to undo in it")}),
+        );
     };
     let dir = state_dir(config, compose, &project);
     locked(&dir, || {
         let containers = compose.containers(&project.name)?;
         let services = services(&containers);
         let Some(service) = services.get(&name) else {
-            return Ok(json!({"ok": false, "code": "not_found", "error": format!("project {project_name} has no service {name} now")}));
+            return Ok(
+                json!({"ok": false, "code": "not_found", "error": format!("project {project_name} has no service {name} now")}),
+            );
         };
         let current = field_now(service, &field, &var);
         if current == old {
@@ -630,40 +895,67 @@ fn compensate(request: &Value, config: &Config, compose: &mut dyn Compose) -> Re
             return Ok(json!({"ok": true}));
         }
         if current.as_deref() != Some(new.as_str()) {
-            return Ok(json!({"ok": false, "code": "conflict", "conflict": {key.clone(): service.version},
+            return Ok(
+                json!({"ok": false, "code": "conflict", "conflict": {key.clone(): service.version},
                 "error": format!("{key} in {project_name} is {} now, not {new}: someone changed it since; undoing would overwrite them",
-                    current.as_deref().unwrap_or("unset"))}));
+                    current.as_deref().unwrap_or("unset"))}),
+            );
         }
-        apply(compose, &project, &dir, &name, &override_path(&name, &field, &var), was.as_deref())?;
+        apply(
+            compose,
+            &project,
+            &dir,
+            &name,
+            &override_path(&name, &field, &var),
+            was.as_deref(),
+        )?;
         Ok(json!({"ok": true}))
     })
 }
 
 fn claim_of(claims: &Value, resource: &str) -> Option<(String, String)> {
     let held = at(claims, &["claims", resource]);
-    Some((held.get("holder")?.as_str()?.to_string(), held.get("token")?.as_str()?.to_string()))
+    Some((
+        held.get("holder")?.as_str()?.to_string(),
+        held.get("token")?.as_str()?.to_string(),
+    ))
 }
 
-fn claims_place(request: &Value, config: &Config, compose: &mut dyn Compose) -> Result<PathBuf, Failure> {
+fn claims_place(
+    request: &Value,
+    config: &Config,
+    compose: &mut dyn Compose,
+) -> Result<PathBuf, Failure> {
     match project_of(request, compose)? {
         Some((project, _)) => Ok(state_dir(config, compose, &project)),
-        None => Err(Failure::new("invalid", "name an instance: claims are kept with a compose project".to_string())),
+        None => Err(Failure::new(
+            "invalid",
+            "name an instance: claims are kept with a compose project".to_string(),
+        )),
     }
 }
 
 fn claim(request: &Value, config: &Config, compose: &mut dyn Compose) -> Result<Value, Failure> {
     let resource = text(request.get("params").unwrap_or(&Value::Null), "resource");
     if resource.is_empty() {
-        return Ok(json!({"ok": false, "code": "invalid", "error": "a claim names params.resource"}));
+        return Ok(
+            json!({"ok": false, "code": "invalid", "error": "a claim names params.resource"}),
+        );
     }
     let dir = claims_place(request, config, compose)?;
     let task = text(request, "task");
-    let holder = if task.is_empty() { "unknown".to_string() } else { task };
+    let holder = if task.is_empty() {
+        "unknown".to_string()
+    } else {
+        task
+    };
     locked(&dir, || {
         let file = dir.join("claims.json");
         let mut claims = read_json(&file)?;
         if let Some((task, _)) = claim_of(&claims, &resource) {
-            return Ok(json!({"ok": false, "code": "held", "error": format!("{resource} is claimed by {task}")}));
+            return Ok(
+                json!({"ok": false, "code": "held", "error": format!("{resource} is claimed by {task}")}),
+            );
         }
         let fence = at(&claims, &["fences", &resource]).as_u64().unwrap_or(0) + 1;
         if !claims.is_object() {
@@ -677,7 +969,9 @@ fn claim(request: &Value, config: &Config, compose: &mut dyn Compose) -> Result<
         claims["fences"][&resource] = json!(fence);
         claims["claims"][&resource] = json!({"holder": holder, "token": fence.to_string()});
         write_json(&file, &claims)?;
-        Ok(json!({"ok": true, "claim": {"resource": resource, "token": fence.to_string(), "expires": ""}}))
+        Ok(
+            json!({"ok": true, "claim": {"resource": resource, "token": fence.to_string(), "expires": ""}}),
+        )
     })
 }
 
@@ -692,7 +986,9 @@ fn unclaim(request: &Value, config: &Config, compose: &mut dyn Compose) -> Resul
             return Ok(json!({"ok": true}));
         };
         if held != token {
-            return Ok(json!({"ok": false, "code": "conflict", "conflict": {format!("claim.{resource}"): held}, "error": format!("token {token} is not the claim on {resource} (it is {held})")}));
+            return Ok(
+                json!({"ok": false, "code": "conflict", "conflict": {format!("claim.{resource}"): held}, "error": format!("token {token} is not the claim on {resource} (it is {held})")}),
+            );
         }
         if let Some(map) = claims.get_mut("claims").and_then(Value::as_object_mut) {
             map.remove(&resource);
@@ -711,24 +1007,41 @@ pub struct DockerCli {
 
 impl DockerCli {
     fn run(&self, args: &[String]) -> Result<String, String> {
-        let output = Command::new(&self.program).args(args).output().map_err(|error| {
-            if error.kind() == std::io::ErrorKind::NotFound {
-                format!("docker is not installed: cannot run {}", self.program)
-            } else {
-                format!("cannot run {}: {error}", self.program)
-            }
-        })?;
+        let output = Command::new(&self.program)
+            .args(args)
+            .output()
+            .map_err(|error| {
+                if error.kind() == std::io::ErrorKind::NotFound {
+                    format!("docker is not installed: cannot run {}", self.program)
+                } else {
+                    format!("cannot run {}: {error}", self.program)
+                }
+            })?;
         if !output.status.success() {
             let said = String::from_utf8_lossy(&output.stderr);
-            let last = said.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or("no message");
-            return Err(format!("{} {}: {last}", self.program, args.first().map(String::as_str).unwrap_or_default()));
+            let last = said
+                .lines()
+                .map(str::trim)
+                .rfind(|line| !line.is_empty())
+                .unwrap_or("no message");
+            return Err(format!(
+                "{} {}: {last}",
+                self.program,
+                args.first().map(String::as_str).unwrap_or_default()
+            ));
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
 
     fn json(&self, args: &[String]) -> Result<Value, String> {
         let out = self.run(args)?;
-        serde_json::from_str(out.trim()).map_err(|error| format!("{} {} printed no JSON: {error}", self.program, args.join(" ")))
+        serde_json::from_str(out.trim()).map_err(|error| {
+            format!(
+                "{} {} printed no JSON: {error}",
+                self.program,
+                args.join(" ")
+            )
+        })
     }
 }
 
@@ -741,7 +1054,11 @@ impl Compose for DockerCli {
         let info = self.json(&strings(&["info", "--format", "{{json .}}"]))?;
         // A client that reaches no daemon still prints its half, with the server's errors.
         match info.get("ServerErrors").and_then(Value::as_array) {
-            Some(errors) if !errors.is_empty() => Err(errors.iter().filter_map(Value::as_str).collect::<Vec<_>>().join("; ")),
+            Some(errors) if !errors.is_empty() => Err(errors
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join("; ")),
             _ => Ok(()),
         }
     }
@@ -753,7 +1070,14 @@ impl Compose for DockerCli {
 
     fn containers(&mut self, project: &str) -> Result<Vec<Value>, String> {
         let filter = format!("label={PROJECT_LABEL}={project}");
-        let ids = self.run(&strings(&["ps", "-a", "-q", "--no-trunc", "--filter", &filter]))?;
+        let ids = self.run(&strings(&[
+            "ps",
+            "-a",
+            "-q",
+            "--no-trunc",
+            "--filter",
+            &filter,
+        ]))?;
         let ids: Vec<String> = ids.split_whitespace().map(str::to_string).collect();
         if ids.is_empty() {
             return Ok(Vec::new());
@@ -794,7 +1118,12 @@ fn projects_of(listed: &Value) -> Vec<Project> {
         .map(|project| Project {
             name: text(project, "Name"),
             status: text(project, "Status"),
-            config_files: text(project, "ConfigFiles").split(',').map(str::trim).filter(|file| !file.is_empty()).map(str::to_string).collect(),
+            config_files: text(project, "ConfigFiles")
+                .split(',')
+                .map(str::trim)
+                .filter(|file| !file.is_empty())
+                .map(str::to_string)
+                .collect(),
         })
         .filter(|project| !project.name.is_empty())
         .collect()
@@ -812,13 +1141,18 @@ pub struct Snapshot {
 
 /// The snapshot at `path`, for a caller that names a file.
 pub fn snapshot(path: &Path) -> Snapshot {
-    Snapshot { path: path.to_path_buf() }
+    Snapshot {
+        path: path.to_path_buf(),
+    }
 }
 
 impl Snapshot {
     fn read(&self) -> Result<Value, String> {
-        let text = std::fs::read_to_string(&self.path).map_err(|error| format!("{}: {error}", self.path.display()))?;
-        let world: Value = serde_json::from_str(&text).map_err(|error| format!("{} is not a docker snapshot: {error}", self.path.display()))?;
+        let text = std::fs::read_to_string(&self.path)
+            .map_err(|error| format!("{}: {error}", self.path.display()))?;
+        let world: Value = serde_json::from_str(&text).map_err(|error| {
+            format!("{} is not a docker snapshot: {error}", self.path.display())
+        })?;
         match text_or(&world, "daemon", "running").as_str() {
             "stopped" => Err("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?".to_string()),
             "denied" => Err("permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock".to_string()),
@@ -830,7 +1164,11 @@ impl Snapshot {
         let lock = self.path.with_extension("json.lock");
         let mut tries = 0;
         loop {
-            match std::fs::OpenOptions::new().write(true).create_new(true).open(&lock) {
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&lock)
+            {
                 Ok(_) => break,
                 Err(_) if tries < 500 => {
                     tries += 1;
@@ -846,14 +1184,21 @@ impl Snapshot {
 
     fn write(&self, world: &Value) -> Result<(), String> {
         let temporary = self.path.with_extension("json.new");
-        std::fs::write(&temporary, serde_json::to_string_pretty(world).unwrap_or_default())
-            .and_then(|()| std::fs::rename(&temporary, &self.path))
-            .map_err(|error| format!("{}: {error}", self.path.display()))
+        std::fs::write(
+            &temporary,
+            serde_json::to_string_pretty(world).unwrap_or_default(),
+        )
+        .and_then(|()| std::fs::rename(&temporary, &self.path))
+        .map_err(|error| format!("{}: {error}", self.path.display()))
     }
 }
 
 fn text_or(value: &Value, key: &str, default: &str) -> String {
-    value.get(key).and_then(Value::as_str).unwrap_or(default).to_string()
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or(default)
+        .to_string()
 }
 
 fn string_map(value: &Value) -> Map<String, Value> {
@@ -871,16 +1216,26 @@ impl Compose for Snapshot {
 
     fn containers(&mut self, project: &str) -> Result<Vec<Value>, String> {
         let world = self.read()?;
-        Ok(world["containers"].as_array().cloned().unwrap_or_default().into_iter().filter(|container| label(container, PROJECT_LABEL) == project).collect())
+        Ok(world["containers"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|container| label(container, PROJECT_LABEL) == project)
+            .collect())
     }
 
     fn home_of(&mut self, _project: &Project) -> PathBuf {
-        self.path.parent().map(Path::to_path_buf).unwrap_or_else(|| PathBuf::from("."))
+        self.path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."))
     }
 
     fn up(&mut self, project: &Project, override_file: &Path, service: &str) -> Result<(), String> {
         let overrides: Value = match std::fs::read_to_string(override_file) {
-            Ok(text) => serde_json::from_str(&text).map_err(|error| format!("{}: {error}", override_file.display()))?,
+            Ok(text) => serde_json::from_str(&text)
+                .map_err(|error| format!("{}: {error}", override_file.display()))?,
             Err(_) => json!({}),
         };
         let mine = at(&overrides, &["services", service]).clone();
@@ -957,8 +1312,15 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("docker.json");
-        let mut stopped = container("t42", "booking", "reg/booking:base222", "b0b0b0b0b0b0aaaa", json!({TASK_LABEL: "T-1"}));
-        stopped["State"] = json!({"Status": "exited", "Running": false, "StartedAt": "2026-12-01T09:00:00Z"});
+        let mut stopped = container(
+            "t42",
+            "booking",
+            "reg/booking:base222",
+            "b0b0b0b0b0b0aaaa",
+            json!({TASK_LABEL: "T-1"}),
+        );
+        stopped["State"] =
+            json!({"Status": "exited", "Running": false, "StartedAt": "2026-12-01T09:00:00Z"});
         let docker = json!({
             "revision": 100,
             "daemon": "running",
@@ -984,7 +1346,8 @@ mod tests {
     }
 
     fn edit(docker: &Snapshot, change: impl FnOnce(&mut Value)) {
-        let mut world: Value = serde_json::from_str(&std::fs::read_to_string(&docker.path).unwrap()).unwrap();
+        let mut world: Value =
+            serde_json::from_str(&std::fs::read_to_string(&docker.path).unwrap()).unwrap();
         change(&mut world);
         std::fs::write(&docker.path, world.to_string()).unwrap();
     }
@@ -993,156 +1356,408 @@ mod tests {
     fn another_protocol_version_or_an_unknown_operation_is_unsupported() {
         let (_dir, mut docker, config) = world("version");
         let later = ask(&mut docker, &config, json!({"v": 2, "op": "identify"}));
-        assert_eq!((later["ok"].clone(), later["code"].clone()), (json!(false), json!("unsupported")));
+        assert_eq!(
+            (later["ok"].clone(), later["code"].clone()),
+            (json!(false), json!("unsupported"))
+        );
         let none = ask(&mut docker, &config, json!({"v": 0, "op": "identify"}));
         assert_eq!(none["code"], "unsupported");
         let unknown = ask(&mut docker, &config, json!({"op": "frobnicate"}));
         assert_eq!(unknown["code"], "unsupported");
-        assert_eq!(ask(&mut docker, &config, json!({"op": "act"}))["code"], "unsupported");
-        let grown = ask(&mut docker, &config, json!({"op": "discover", "x_future": {"a": 1}}));
+        assert_eq!(
+            ask(&mut docker, &config, json!({"op": "act"}))["code"],
+            "unsupported"
+        );
+        let grown = ask(
+            &mut docker,
+            &config,
+            json!({"op": "discover", "x_future": {"a": 1}}),
+        );
         assert_eq!(grown["ok"], true, "a field it does not know is ignored");
     }
 
     #[test]
-    fn projects_are_discovered_and_a_daemon_that_does_not_answer_is_told_apart_from_one_this_user_may_not_reach() {
+    fn projects_are_discovered_and_a_daemon_that_does_not_answer_is_told_apart_from_one_this_user_may_not_reach(
+    ) {
         let (_dir, mut docker, config) = world("discover");
-        assert_eq!(ask(&mut docker, &config, json!({"op": "discover"}))["instances"], json!(["t42", "t43"]));
-        assert_eq!(ask(&mut docker, &config, json!({"op": "health"})), json!({"ok": true}));
-        let unknown = ask(&mut docker, &config, json!({"op": "identify", "instance": "t99"}));
+        assert_eq!(
+            ask(&mut docker, &config, json!({"op": "discover"}))["instances"],
+            json!(["t42", "t43"])
+        );
+        assert_eq!(
+            ask(&mut docker, &config, json!({"op": "health"})),
+            json!({"ok": true})
+        );
+        let unknown = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t99"}),
+        );
         assert_eq!(unknown["code"], "not_found");
         edit(&docker, |world| world["daemon"] = json!("stopped"));
         let down = ask(&mut docker, &config, json!({"op": "health"}));
         assert_eq!(down["code"], "unavailable", "{down}");
-        assert_eq!(ask(&mut docker, &config, json!({"op": "discover"}))["code"], "unavailable");
+        assert_eq!(
+            ask(&mut docker, &config, json!({"op": "discover"}))["code"],
+            "unavailable"
+        );
         edit(&docker, |world| world["daemon"] = json!("denied"));
         let denied = ask(&mut docker, &config, json!({"op": "health"}));
         assert_eq!(denied["code"], "needs_human", "{denied}");
         assert_eq!(denied["needs_human"]["owner"], OWNER);
-        assert!(denied["needs_human"]["what"].as_str().unwrap().contains("Docker socket"), "{denied}");
+        assert!(
+            denied["needs_human"]["what"]
+                .as_str()
+                .unwrap()
+                .contains("Docker socket"),
+            "{denied}"
+        );
     }
 
     #[test]
     fn a_task_s_project_is_found_by_its_label_and_a_stopped_service_reads_as_not_running() {
         let (_dir, mut docker, config) = world("identify");
-        let found = ask(&mut docker, &config, json!({"op": "identify", "task": "T-1"}));
+        let found = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "task": "T-1"}),
+        );
         assert_eq!(found["ok"], true, "{found}");
         assert_eq!(found["instances"], json!(["t42"]));
         assert_eq!(found["facts"]["route.lane"]["value"], "t42 (task T-1)");
         assert_eq!(found["facts"]["code.search"]["value"], "abc1234");
-        assert_eq!(found["facts"]["code.search"]["version"], "a1a1a1a1a1a1@2026-12-01T10:00:00Z");
+        assert_eq!(
+            found["facts"]["code.search"]["version"],
+            "a1a1a1a1a1a1@2026-12-01T10:00:00Z"
+        );
         // Not the commit it ran last: a stopped service runs nothing.
-        assert_eq!(found["facts"]["code.booking"]["value"], "not running (exited)");
-        assert!(found["facts"]["code.booking"]["version"].as_str().unwrap().ends_with(":exited"), "{found}");
+        assert_eq!(
+            found["facts"]["code.booking"]["value"],
+            "not running (exited)"
+        );
+        assert!(
+            found["facts"]["code.booking"]["version"]
+                .as_str()
+                .unwrap()
+                .ends_with(":exited"),
+            "{found}"
+        );
         // The environment is never read whole: it holds secrets.
-        assert!(found["facts"].as_object().unwrap().keys().all(|key| !key.starts_with("config.")), "{found}");
-        let all = ask(&mut docker, &config, json!({"op": "identify", "task": "T-1", "keys": ["config.*"]}));
+        assert!(
+            found["facts"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .all(|key| !key.starts_with("config.")),
+            "{found}"
+        );
+        let all = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "task": "T-1", "keys": ["config.*"]}),
+        );
         assert!(all["facts"].as_object().unwrap().is_empty(), "{all}");
-        let named = ask(&mut docker, &config, json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING", "config.search.NONE", "config.booking.RANKING"]}));
-        assert_eq!(named["facts"]["config.search.RANKING"]["value"], "relevance");
+        let named = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING", "config.search.NONE", "config.booking.RANKING"]}),
+        );
+        assert_eq!(
+            named["facts"]["config.search.RANKING"]["value"],
+            "relevance"
+        );
         assert_eq!(named["facts"]["config.search.NONE"]["value"], "(unset)");
-        assert_eq!(named["facts"]["config.booking.RANKING"]["value"], "not running (exited)");
-        let labelled = ask(&mut docker, &config, json!({"op": "identify", "instance": "t43", "keys": ["code.*"]}));
+        assert_eq!(
+            named["facts"]["config.booking.RANKING"]["value"],
+            "not running (exited)"
+        );
+        let labelled = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t43", "keys": ["code.*"]}),
+        );
         assert_eq!(labelled["facts"]["code.search"]["value"], "def5678");
         assert!(labelled["facts"].get("route.lane").is_none(), "{labelled}");
-        let none = ask(&mut docker, &config, json!({"op": "identify", "task": "T-9"}));
+        let none = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "task": "T-9"}),
+        );
         let value = none["facts"]["route.lane"]["value"].as_str().unwrap();
-        assert!(value.starts_with("none") && !value.contains("T-9"), "{none}");
+        assert!(
+            value.starts_with("none") && !value.contains("T-9"),
+            "{none}"
+        );
     }
 
     #[test]
     fn a_write_at_a_version_that_moved_is_a_conflict_and_changes_nothing() {
         let (dir, mut docker, config) = world("conflict");
-        let read = ask(&mut docker, &config, json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING"]}));
-        let version = read["facts"]["config.search.RANKING"]["version"].as_str().unwrap().to_string();
+        let read = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING"]}),
+        );
+        let version = read["facts"]["config.search.RANKING"]["version"]
+            .as_str()
+            .unwrap()
+            .to_string();
         // Someone recreates the container between the read and the write.
-        edit(&docker, |world| world["containers"][0]["Id"] = json!("d4d4d4d4d4d4ffff"));
-        let stale = ask(&mut docker, &config, json!({"op": "prepare", "instance": "t42",
-            "if_version": {"config.search.RANKING": version}, "params": {"key": "config.search.RANKING", "value": "price"}}));
+        edit(&docker, |world| {
+            world["containers"][0]["Id"] = json!("d4d4d4d4d4d4ffff")
+        });
+        let stale = ask(
+            &mut docker,
+            &config,
+            json!({"op": "prepare", "instance": "t42",
+            "if_version": {"config.search.RANKING": version}, "params": {"key": "config.search.RANKING", "value": "price"}}),
+        );
         assert_eq!(stale["ok"], false, "{stale}");
         assert_eq!(stale["code"], "conflict");
-        assert_eq!(stale["conflict"]["config.search.RANKING"], "d4d4d4d4d4d4@2026-12-01T10:00:00Z");
-        let after = ask(&mut docker, &config, json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING"]}));
-        assert_eq!(after["facts"]["config.search.RANKING"]["value"], "relevance");
-        assert!(!dir.join(STATE_DIR).join("t42/override.yml").exists(), "nothing was written");
-        assert!(!dir.join(STATE_DIR).join("t42/lock").exists(), "the lock is given back");
+        assert_eq!(
+            stale["conflict"]["config.search.RANKING"],
+            "d4d4d4d4d4d4@2026-12-01T10:00:00Z"
+        );
+        let after = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING"]}),
+        );
+        assert_eq!(
+            after["facts"]["config.search.RANKING"]["value"],
+            "relevance"
+        );
+        assert!(
+            !dir.join(STATE_DIR).join("t42/override.yml").exists(),
+            "nothing was written"
+        );
+        assert!(
+            !dir.join(STATE_DIR).join("t42/lock").exists(),
+            "the lock is given back"
+        );
     }
 
     #[test]
     fn a_prepared_value_is_read_back_and_compensated_once() {
         let (dir, mut docker, config) = world("prepare");
-        let read = ask(&mut docker, &config, json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING"]}));
+        let read = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING"]}),
+        );
         let version = read["facts"]["config.search.RANKING"]["version"].clone();
-        let prepared = ask(&mut docker, &config, json!({"op": "prepare", "instance": "t42",
-            "if_version": {"config.search.RANKING": version}, "params": {"key": "config.search.RANKING", "value": "pri$ce"}}));
+        let prepared = ask(
+            &mut docker,
+            &config,
+            json!({"op": "prepare", "instance": "t42",
+            "if_version": {"config.search.RANKING": version}, "params": {"key": "config.search.RANKING", "value": "pri$ce"}}),
+        );
         assert_eq!(prepared["ok"], true, "{prepared}");
         let effect = prepared["effects"][0].clone();
         assert_eq!(effect["kind"], "undo");
-        let written = std::fs::read_to_string(dir.join(STATE_DIR).join("t42/override.yml")).unwrap();
-        assert!(written.contains("pri$$ce"), "compose interpolates $: {written}");
-        let now = ask(&mut docker, &config, json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING", "code.search"]}));
+        let written =
+            std::fs::read_to_string(dir.join(STATE_DIR).join("t42/override.yml")).unwrap();
+        assert!(
+            written.contains("pri$$ce"),
+            "compose interpolates $: {written}"
+        );
+        let now = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING", "code.search"]}),
+        );
         assert_eq!(now["facts"]["config.search.RANKING"]["value"], "pri$ce");
-        assert_ne!(now["facts"]["config.search.RANKING"]["version"], version, "recreated: a new version");
+        assert_ne!(
+            now["facts"]["config.search.RANKING"]["version"], version,
+            "recreated: a new version"
+        );
         assert_eq!(now["facts"]["code.search"]["value"], "abc1234");
         // From another process: the id alone is enough.
         let mut other = snapshot(&docker.path);
-        assert_eq!(serve(&json!({"v": 1, "op": "compensate", "token": effect["id"]}), &config, &mut other), json!({"ok": true}));
-        let back = ask(&mut docker, &config, json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING"]}));
+        assert_eq!(
+            serve(
+                &json!({"v": 1, "op": "compensate", "token": effect["id"]}),
+                &config,
+                &mut other
+            ),
+            json!({"ok": true})
+        );
+        let back = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING"]}),
+        );
         assert_eq!(back["facts"]["config.search.RANKING"]["value"], "relevance");
-        let again = ask(&mut docker, &config, json!({"op": "compensate", "token": effect["id"]}));
-        assert_eq!(again, json!({"ok": true}), "a second compensate changes nothing and reports nothing");
-        let after_again = ask(&mut docker, &config, json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING"]}));
-        assert_eq!(after_again["facts"]["config.search.RANKING"]["version"], back["facts"]["config.search.RANKING"]["version"]);
+        let again = ask(
+            &mut docker,
+            &config,
+            json!({"op": "compensate", "token": effect["id"]}),
+        );
+        assert_eq!(
+            again,
+            json!({"ok": true}),
+            "a second compensate changes nothing and reports nothing"
+        );
+        let after_again = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING"]}),
+        );
+        assert_eq!(
+            after_again["facts"]["config.search.RANKING"]["version"],
+            back["facts"]["config.search.RANKING"]["version"]
+        );
 
         // A commit carried by the image tag: the tag is replaced, and put back.
-        let deployed = ask(&mut docker, &config, json!({"op": "prepare", "instance": "t42", "params": {"key": "code.search", "value": "fff0000"}}));
+        let deployed = ask(
+            &mut docker,
+            &config,
+            json!({"op": "prepare", "instance": "t42", "params": {"key": "code.search", "value": "fff0000"}}),
+        );
         assert_eq!(deployed["ok"], true, "{deployed}");
-        let read = ask(&mut docker, &config, json!({"op": "identify", "instance": "t42", "keys": ["code.search"]}));
+        let read = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t42", "keys": ["code.search"]}),
+        );
         assert_eq!(read["facts"]["code.search"]["value"], "fff0000");
-        assert_eq!(ask(&mut docker, &config, json!({"op": "compensate", "token": deployed["effects"][0]["id"]})), json!({"ok": true}));
-        let read = ask(&mut docker, &config, json!({"op": "identify", "instance": "t42", "keys": ["code.search"]}));
+        assert_eq!(
+            ask(
+                &mut docker,
+                &config,
+                json!({"op": "compensate", "token": deployed["effects"][0]["id"]})
+            ),
+            json!({"ok": true})
+        );
+        let read = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t42", "keys": ["code.search"]}),
+        );
         assert_eq!(read["facts"]["code.search"]["value"], "abc1234");
         // One carried by the label: the label is written.
-        let labelled = ask(&mut docker, &config, json!({"op": "prepare", "instance": "t43", "params": {"key": "code.search", "value": "0123456"}}));
+        let labelled = ask(
+            &mut docker,
+            &config,
+            json!({"op": "prepare", "instance": "t43", "params": {"key": "code.search", "value": "0123456"}}),
+        );
         assert_eq!(labelled["ok"], true, "{labelled}");
-        let read = ask(&mut docker, &config, json!({"op": "identify", "instance": "t43", "keys": ["code.search"]}));
+        let read = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t43", "keys": ["code.search"]}),
+        );
         assert_eq!(read["facts"]["code.search"]["value"], "0123456");
-        let unknown = ask(&mut docker, &config, json!({"op": "compensate", "token": "compose:zz"}));
+        let unknown = ask(
+            &mut docker,
+            &config,
+            json!({"op": "compensate", "token": "compose:zz"}),
+        );
         assert_eq!(unknown["code"], "not_found");
     }
 
     #[test]
     fn an_undo_over_someone_else_s_change_is_refused() {
         let (_dir, mut docker, config) = world("undo-over");
-        let mine = ask(&mut docker, &config, json!({"op": "prepare", "instance": "t42", "params": {"key": "config.search.RANKING", "value": "price"}}));
-        let theirs = ask(&mut docker, &config, json!({"op": "prepare", "instance": "t42", "params": {"key": "config.search.RANKING", "value": "distance"}}));
+        let mine = ask(
+            &mut docker,
+            &config,
+            json!({"op": "prepare", "instance": "t42", "params": {"key": "config.search.RANKING", "value": "price"}}),
+        );
+        let theirs = ask(
+            &mut docker,
+            &config,
+            json!({"op": "prepare", "instance": "t42", "params": {"key": "config.search.RANKING", "value": "distance"}}),
+        );
         assert_eq!(theirs["ok"], true, "{theirs}");
-        let undone = ask(&mut docker, &config, json!({"op": "compensate", "token": mine["effects"][0]["id"]}));
+        let undone = ask(
+            &mut docker,
+            &config,
+            json!({"op": "compensate", "token": mine["effects"][0]["id"]}),
+        );
         assert_eq!(undone["ok"], false);
         assert_eq!(undone["code"], "conflict");
-        assert!(undone["conflict"]["config.search.RANKING"].is_string(), "{undone}");
-        assert!(undone["error"].as_str().unwrap().contains("someone changed it since"), "{undone}");
-        let read = ask(&mut docker, &config, json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING"]}));
-        assert_eq!(read["facts"]["config.search.RANKING"]["value"], "distance", "their change stands");
+        assert!(
+            undone["conflict"]["config.search.RANKING"].is_string(),
+            "{undone}"
+        );
+        assert!(
+            undone["error"]
+                .as_str()
+                .unwrap()
+                .contains("someone changed it since"),
+            "{undone}"
+        );
+        let read = ask(
+            &mut docker,
+            &config,
+            json!({"op": "identify", "instance": "t42", "keys": ["config.search.RANKING"]}),
+        );
+        assert_eq!(
+            read["facts"]["config.search.RANKING"]["value"], "distance",
+            "their change stands"
+        );
     }
 
     #[test]
     fn one_claim_of_a_resource_wins_its_token_grows_and_a_stale_token_is_refused() {
         let (_dir, mut docker, config) = world("claim");
-        let first = ask(&mut docker, &config, json!({"op": "claim", "instance": "t43", "task": "T-2", "params": {"resource": "device-1"}}));
+        let first = ask(
+            &mut docker,
+            &config,
+            json!({"op": "claim", "instance": "t43", "task": "T-2", "params": {"resource": "device-1"}}),
+        );
         assert_eq!(first["claim"]["token"], "1", "{first}");
-        let second = ask(&mut docker, &config, json!({"op": "claim", "instance": "t43", "task": "T-3", "params": {"resource": "device-1"}}));
+        let second = ask(
+            &mut docker,
+            &config,
+            json!({"op": "claim", "instance": "t43", "task": "T-3", "params": {"resource": "device-1"}}),
+        );
         assert_eq!(second["code"], "held");
-        assert!(second["error"].as_str().unwrap().contains("claimed by T-2"), "{second}");
-        let fenced = ask(&mut docker, &config, json!({"op": "prepare", "instance": "t43", "token": "0", "params": {"resource": "device-1"}}));
+        assert!(
+            second["error"].as_str().unwrap().contains("claimed by T-2"),
+            "{second}"
+        );
+        let fenced = ask(
+            &mut docker,
+            &config,
+            json!({"op": "prepare", "instance": "t43", "token": "0", "params": {"resource": "device-1"}}),
+        );
         assert_eq!(fenced["code"], "conflict", "{fenced}");
-        let under = ask(&mut docker, &config, json!({"op": "prepare", "instance": "t43", "token": "1", "params": {"resource": "device-1"}}));
+        let under = ask(
+            &mut docker,
+            &config,
+            json!({"op": "prepare", "instance": "t43", "token": "1", "params": {"resource": "device-1"}}),
+        );
         assert_eq!(under, json!({"ok": true}));
-        let wrong = ask(&mut docker, &config, json!({"op": "unclaim", "instance": "t43", "token": "7", "params": {"resource": "device-1"}}));
+        let wrong = ask(
+            &mut docker,
+            &config,
+            json!({"op": "unclaim", "instance": "t43", "token": "7", "params": {"resource": "device-1"}}),
+        );
         assert_eq!(wrong["code"], "conflict");
-        assert_eq!(ask(&mut docker, &config, json!({"op": "unclaim", "instance": "t43", "token": "1", "params": {"resource": "device-1"}})), json!({"ok": true}));
-        let again = ask(&mut docker, &config, json!({"op": "claim", "instance": "t43", "params": {"resource": "device-1"}}));
-        assert_eq!(again["claim"]["token"], "2", "a fencing token never goes back");
-        let nowhere = ask(&mut docker, &config, json!({"op": "claim", "params": {"resource": "device-1"}}));
+        assert_eq!(
+            ask(
+                &mut docker,
+                &config,
+                json!({"op": "unclaim", "instance": "t43", "token": "1", "params": {"resource": "device-1"}})
+            ),
+            json!({"ok": true})
+        );
+        let again = ask(
+            &mut docker,
+            &config,
+            json!({"op": "claim", "instance": "t43", "params": {"resource": "device-1"}}),
+        );
+        assert_eq!(
+            again["claim"]["token"], "2",
+            "a fencing token never goes back"
+        );
+        let nowhere = ask(
+            &mut docker,
+            &config,
+            json!({"op": "claim", "params": {"resource": "device-1"}}),
+        );
         assert_eq!(nowhere["code"], "invalid");
     }
 
@@ -1159,27 +1774,57 @@ mod tests {
                 })
             })
             .collect();
-        let answers: Vec<Value> = handles.into_iter().map(|handle| handle.join().unwrap()).collect();
-        assert_eq!(answers.iter().filter(|answer| answer["ok"] == true).count(), 1, "{answers:?}");
-        assert!(answers.iter().filter(|answer| answer["ok"] == false).all(|answer| answer["code"] == "held"), "{answers:?}");
+        let answers: Vec<Value> = handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect();
+        assert_eq!(
+            answers.iter().filter(|answer| answer["ok"] == true).count(),
+            1,
+            "{answers:?}"
+        );
+        assert!(
+            answers
+                .iter()
+                .filter(|answer| answer["ok"] == false)
+                .all(|answer| answer["code"] == "held"),
+            "{answers:?}"
+        );
     }
 
     #[test]
     fn state_goes_where_it_is_told_and_an_image_tag_is_read_and_replaced_after_the_registry_port() {
         let (dir, mut docker, _) = world("state");
         let elsewhere = dir.join("elsewhere");
-        let config = Config { state_root: Some(elsewhere.clone()) };
-        let claimed = ask(&mut docker, &config, json!({"op": "claim", "instance": "t42", "params": {"resource": "x"}}));
+        let config = Config {
+            state_root: Some(elsewhere.clone()),
+        };
+        let claimed = ask(
+            &mut docker,
+            &config,
+            json!({"op": "claim", "instance": "t42", "params": {"resource": "x"}}),
+        );
         assert_eq!(claimed["ok"], true, "{claimed}");
         assert!(elsewhere.join(STATE_DIR).join("t42/claims.json").is_file());
-        assert_eq!(tag_of("reg:5000/team/search:abc1234").as_deref(), Some("abc1234"));
+        assert_eq!(
+            tag_of("reg:5000/team/search:abc1234").as_deref(),
+            Some("abc1234")
+        );
         assert_eq!(tag_of("reg:5000/team/search"), None);
         assert_eq!(tag_of("reg/search@sha256:00"), None);
-        assert_eq!(with_tag("reg:5000/team/search:abc1234", "fff"), "reg:5000/team/search:fff");
+        assert_eq!(
+            with_tag("reg:5000/team/search:abc1234", "fff"),
+            "reg:5000/team/search:fff"
+        );
         assert_eq!(with_tag("reg:5000/search", "fff"), "reg:5000/search:fff");
         assert_eq!(with_tag("reg/search@sha256:00", "fff"), "reg/search:fff");
-        let listed = projects_of(&json!([{"Name": "p", "Status": "running(1)", "ConfigFiles": "/a/compose.yml,/a/dev.yml"}]));
-        assert_eq!(listed[0].config_files, vec!["/a/compose.yml".to_string(), "/a/dev.yml".to_string()]);
+        let listed = projects_of(
+            &json!([{"Name": "p", "Status": "running(1)", "ConfigFiles": "/a/compose.yml,/a/dev.yml"}]),
+        );
+        assert_eq!(
+            listed[0].config_files,
+            vec!["/a/compose.yml".to_string(), "/a/dev.yml".to_string()]
+        );
     }
 
     #[test]
@@ -1187,8 +1832,16 @@ mod tests {
         let code = |said: &str| Failure::from(said.to_string()).code;
         assert_eq!(code("Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?"), "unavailable");
         assert_eq!(code("permission denied while trying to connect to the Docker daemon socket at unix:///var/run/docker.sock"), "needs_human");
-        assert_eq!(code("docker is not installed: cannot run docker"), "needs_human");
-        let mut missing = DockerCli { program: "/nonexistent/docker-for-a-test".to_string() };
-        assert_eq!(Failure::from(missing.info().unwrap_err()).code, "needs_human");
+        assert_eq!(
+            code("docker is not installed: cannot run docker"),
+            "needs_human"
+        );
+        let mut missing = DockerCli {
+            program: "/nonexistent/docker-for-a-test".to_string(),
+        };
+        assert_eq!(
+            Failure::from(missing.info().unwrap_err()).code,
+            "needs_human"
+        );
     }
 }

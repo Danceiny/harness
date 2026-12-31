@@ -21,9 +21,9 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::util::{self, Result};
 use crate::bail;
 use crate::shell::Segment;
+use crate::util::{self, Result};
 
 const ASK_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -205,7 +205,11 @@ fn answer(args: &[&str]) -> Result<std::result::Result<Value, Value>> {
     }
     match serde_json::from_str::<Value>(&error) {
         Ok(refusal) if code != 0 && text(&refusal, "error").is_some() => Ok(Err(refusal)),
-        _ => bail!("`layerfs {}`: {}", args.join(" "), util::one_line(&error, 300)),
+        _ => bail!(
+            "`layerfs {}`: {}",
+            args.join(" "),
+            util::one_line(&error, 300)
+        ),
     }
 }
 
@@ -267,7 +271,10 @@ fn unseen_in(workspace: &str, mount: &Path, root: &Path, state: &str) -> Result<
         if own.as_ref().is_some_and(|own| path.starts_with(own)) {
             continue;
         }
-        match repository.as_ref().and_then(|top| path.strip_prefix(top).ok()) {
+        match repository
+            .as_ref()
+            .and_then(|top| path.strip_prefix(top).ok())
+        {
             // Naming the tree, and looking at it, writes here.
             Some(inside) if inside.starts_with(".git") => continue,
             Some(inside) => {
@@ -283,7 +290,11 @@ fn unseen_in(workspace: &str, mount: &Path, root: &Path, state: &str) -> Result<
     };
     let mut seen: Vec<String> = rows
         .into_iter()
-        .filter(|(_, _, inside)| inside.as_ref().is_none_or(|inside| ignored.contains(inside)))
+        .filter(|(_, _, inside)| {
+            inside
+                .as_ref()
+                .is_none_or(|inside| ignored.contains(inside))
+        })
         .map(|(path, change, _)| {
             use std::os::unix::fs::MetadataExt;
             let now = std::fs::symlink_metadata(&path)
@@ -322,7 +333,10 @@ fn ignored(top: &Path, paths: &str) -> Result<std::collections::HashSet<PathBuf>
     // git answers while it reads: written from here, a long list would fill both pipes.
     let writer = std::thread::spawn(move || util::feed(&mut input, paths.as_bytes()));
     let output = child.wait_with_output()?;
-    let written = writer.join().map(|written| written.is_ok()).unwrap_or(false);
+    let written = writer
+        .join()
+        .map(|written| written.is_ok())
+        .unwrap_or(false);
     // 1 is git's "none of them".
     if !written || !matches!(output.status.code(), Some(0 | 1)) {
         bail!("git could not say which changed files it ignores");
@@ -476,7 +490,10 @@ fn contents(project: &str, branch: &str, path: &str, commit: &str) -> Result<Opt
     match answer(&["file", "read", project, branch, path, "--at", commit])? {
         Ok(file) => Ok(Some(file)),
         Err(refusal) if text(&refusal, "error").as_deref() == Some("NotFound") => Ok(None),
-        Err(refusal) => bail!("`layerfs file read {project} {branch} {path}`: {}", said(&refusal)),
+        Err(refusal) => bail!(
+            "`layerfs file read {project} {branch} {path}`: {}",
+            said(&refusal)
+        ),
     }
 }
 
@@ -526,7 +543,11 @@ impl Publish {
     /// `None` when `segment` publishes nothing.
     pub fn of(segment: &Segment) -> Option<Self> {
         let words = segment.args();
-        if segment.name() != "layerfs" || words.len() < 2 || words[0] != "branch" || words[1] != "publish" {
+        if segment.name() != "layerfs"
+            || words.len() < 2
+            || words[0] != "branch"
+            || words[1] != "publish"
+        {
             return None;
         }
         let mut found = Self::default();
@@ -536,7 +557,9 @@ impl Publish {
             .map(|word| crate::shell::expand(word, Some(&segment.variables)));
         while let Some(word) = words.next() {
             let (option, value) = match word.split_once('=') {
-                Some((option, value)) if option.starts_with("--") => (option.to_string(), Some(value.to_string())),
+                Some((option, value)) if option.starts_with("--") => {
+                    (option.to_string(), Some(value.to_string()))
+                }
                 _ => (word.clone(), None),
             };
             match option.as_str() {
@@ -606,7 +629,11 @@ pub fn candidate(project: &str, branch: &str, at: &str) -> Result<Option<Candida
             None => bail!("`layerfs branch get {project} {branch}` named no Commit"),
         }
     };
-    let at = if at.is_empty() { head(branch)? } else { at.to_string() };
+    let at = if at.is_empty() {
+        head(branch)?
+    } else {
+        at.to_string()
+    };
     let about = ask(&["commit", "get", project, &at, "--branch", branch])?;
     let (Some(commit), Some(root)) = (text(&about, "commit"), text(&about, "root")) else {
         bail!("`layerfs commit get {project} {at}` named no Commit and root");
@@ -635,7 +662,14 @@ pub fn candidate(project: &str, branch: &str, at: &str) -> Result<Option<Candida
 /// The command line that runs `command` in the Workspace. `--progress` names the run, for [`stop`].
 pub fn exec(workspace: &str, command: &str) -> Vec<String> {
     util::strings(&[
-        "layerfs", "workspace", "exec", workspace, command, "--progress", "--caller", "harness",
+        "layerfs",
+        "workspace",
+        "exec",
+        workspace,
+        command,
+        "--progress",
+        "--caller",
+        "harness",
     ])
 }
 
@@ -736,7 +770,9 @@ fn kernel_mount(path: &Path) -> Option<Mount> {
     };
     // SAFETY: the kernel ends each name with a NUL inside its field.
     let text = |field: &[libc::c_char]| unsafe {
-        CStr::from_ptr(field.as_ptr()).to_string_lossy().into_owned()
+        CStr::from_ptr(field.as_ptr())
+            .to_string_lossy()
+            .into_owned()
     };
     if text(&found.f_fstypename) != "nfs" || !text(&found.f_mntfromname).starts_with("127.0.0.1:") {
         return None;
@@ -806,8 +842,14 @@ END
 
         /// The Workspace stands on `commit`, its Branch's head, with these uncommitted (path, change).
         pub fn stand(&self, commit: &str, changes: &[(&str, &str)]) {
-            self.say("workspace-status", serde_json::json!({"commit": commit, "branch_head": commit}));
-            self.say("branch-get", serde_json::json!({"commit": commit, "root": format!("root-{commit}")}));
+            self.say(
+                "workspace-status",
+                serde_json::json!({"commit": commit, "branch_head": commit}),
+            );
+            self.say(
+                "branch-get",
+                serde_json::json!({"commit": commit, "root": format!("root-{commit}")}),
+            );
             self.say("main", serde_json::json!({"commit": "m1"}));
             self.say(
                 "commit-get",
@@ -920,7 +962,11 @@ mod tests {
         ] {
             assert_eq!(read(line).as_ref(), Some(&exact), "{line}");
         }
-        assert!(read("layerfs branch publish shop/web work --force").unwrap().force);
+        assert!(
+            read("layerfs branch publish shop/web work --force")
+                .unwrap()
+                .force
+        );
         assert_eq!(read("layerfs branch publish --help"), None);
         assert_eq!(read("layerfs branch merge shop/web work fix"), None);
         assert_eq!(read("echo layerfs branch publish shop/web work"), None);
@@ -931,13 +977,14 @@ mod tests {
         // The root comes from `LAYERFS_ROOT` or the home, read twice below: no other test may change them
         // in between.
         let _env = crate::testutil::Env::none();
-        let row =|path: &str, branch: &str| {
-            serde_json::json!({"path": path, "project": "shop/api", "branch": branch, "workspace": "host:w"})
-        };
+        let row = |path: &str, branch: &str| serde_json::json!({"path": path, "project": "shop/api", "branch": branch, "workspace": "host:w"});
         let answer = |rows: Vec<Value>| serde_json::json!({ "items": rows });
         let at = Path::new("/no/such/mount");
         assert_eq!(
-            named(&answer(vec![row("/no/such/other", "a"), row("/no/such/mount", "b")]), at),
+            named(
+                &answer(vec![row("/no/such/other", "a"), row("/no/such/mount", "b")]),
+                at
+            ),
             Some(Identity::Known {
                 home: root().to_string_lossy().into_owned(),
                 project: "shop/api".into(),
@@ -947,10 +994,19 @@ mod tests {
         );
         assert_eq!(named(&answer(vec![row("/no/such/other", "a")]), at), None);
         assert_eq!(
-            named(&answer(vec![row("/no/such/mount", "a"), row("/no/such/mount", "b")]), at),
+            named(
+                &answer(vec![row("/no/such/mount", "a"), row("/no/such/mount", "b")]),
+                at
+            ),
             None
         );
         assert_eq!(named(&Value::Null, at), None);
-        assert_eq!(named(&answer(vec![serde_json::json!({"path": "/no/such/mount"})]), at), None);
+        assert_eq!(
+            named(
+                &answer(vec![serde_json::json!({"path": "/no/such/mount"})]),
+                at
+            ),
+            None
+        );
     }
 }

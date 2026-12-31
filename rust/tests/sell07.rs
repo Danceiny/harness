@@ -122,7 +122,10 @@ fn the_sell07_dry_run_replays_offline() {
         stdout.contains("next_round=12/40=0.3000 delta=+30.00pp verdict=keep"),
         "next-round summary missing:\n{stdout}"
     );
-    assert!(stdout.contains("sell07-dry-run-ok"), "no ok line:\n{stdout}");
+    assert!(
+        stdout.contains("sell07-dry-run-ok"),
+        "no ok line:\n{stdout}"
+    );
     // The recorded trial built the frozen 0.2.0 (results/trial.log): no recorded deviation.
     assert!(
         stdout.contains("harness_version=0.2.0 deviations=0"),
@@ -146,24 +149,36 @@ fn the_sell07_committed_decision_holds_and_the_candidate_reads_as_an_evolve_entr
     assert_eq!(decision["market_validation"]["purchase_claimed"], false);
 
     let candidate_path = root.join("experiments/sell-07/results/candidate-for-25.json");
-    let candidate: serde_json::Value =
-        serde_json::from_str(&std::fs::read_to_string(&candidate_path).expect("candidate-for-25.json"))
-            .expect("candidate-for-25.json is JSON");
+    let candidate: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&candidate_path).expect("candidate-for-25.json"),
+    )
+    .expect("candidate-for-25.json is JSON");
     assert_eq!(candidate["schema"], "harness.sell.feedback.candidate/v1");
     assert_eq!(candidate["target_queue"], "Danceiny/harness#25");
     assert_eq!(candidate["provenance"], "synthetic");
-    let entry: harness::evolve::queue::Entry = serde_json::from_value(candidate["evolve_entry"].clone())
-        .expect("the candidate's evolve_entry reads as a #25 research-queue Entry");
+    let entry: harness::evolve::queue::Entry =
+        serde_json::from_value(candidate["evolve_entry"].clone())
+            .expect("the candidate's evolve_entry reads as a #25 research-queue Entry");
     assert_eq!(entry.id, candidate["id"].as_str().unwrap_or(""));
     assert_eq!(entry.plan.source_kind, "repeated-failure");
     assert_eq!(entry.plan.impact.value(), Some(18.0));
     assert_eq!(entry.plan.repeat.value(), Some(3.0));
-    assert!(entry.plan.budget_seconds.is_unknown(), "verify time must stay unknown, never 0");
+    assert!(
+        entry.plan.budget_seconds.is_unknown(),
+        "verify time must stay unknown, never 0"
+    );
     assert!(entry.plan.budget_tokens.is_unknown());
     assert!(entry.plan.budget_cost_micro.is_unknown());
-    assert_eq!(entry.score, None, "an unknown factor makes the score unknown");
+    assert_eq!(
+        entry.score, None,
+        "an unknown factor makes the score unknown"
+    );
     assert!(entry.plan.falsification.contains("same metric"));
-    assert!(entry.plan.source.iter().any(|s| s == "sell07:sell07-2026-w48-b"));
+    assert!(entry
+        .plan
+        .source
+        .iter()
+        .any(|s| s == "sell07:sell07-2026-w48-b"));
 
     let remeasure_path = root.join("experiments/sell-07/results/remeasure.json");
     let remeasure: serde_json::Value =
@@ -171,6 +186,9 @@ fn the_sell07_committed_decision_holds_and_the_candidate_reads_as_an_evolve_entr
             .expect("remeasure.json is JSON");
     assert_eq!(remeasure["verdict"], "keep");
     assert_eq!(remeasure["arms"][0]["delta_pp"], 30.0);
-    assert_eq!(remeasure["metric"], "first_qualified_delivery_rate_within_7d");
+    assert_eq!(
+        remeasure["metric"],
+        "first_qualified_delivery_rate_within_7d"
+    );
     assert_eq!(remeasure["market_validation"]["todo"], true);
 }

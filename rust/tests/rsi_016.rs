@@ -37,7 +37,9 @@ fn python() -> Option<String> {
 
 #[test]
 fn the_rsi016_tests_hold() {
-    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let Some(python) = python() else {
         eprintln!("python3 not found on PATH: skipping the RSI-016 tests");
         return;
@@ -84,13 +86,18 @@ fn the_rsi016_tests_hold() {
         "test_all_scenarios_pass",
         "test_real_history_replays_and_keeps_unknowns",
     ] {
-        assert!(stdout.contains(name), "missing RSI-016 test {name} in:\n{stdout}");
+        assert!(
+            stdout.contains(name),
+            "missing RSI-016 test {name} in:\n{stdout}"
+        );
     }
 }
 
 #[test]
 fn the_rsi016_replay_runs_end_to_end() {
-    let _serial = SERIAL.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _serial = SERIAL
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let root = root();
     let script = root.join("experiments/rsi-016/replay.sh");
     let mut cmd = Command::new("sh");
@@ -113,12 +120,30 @@ fn the_rsi016_replay_runs_end_to_end() {
         last.starts_with("rsi016-replay-ok "),
         "the replay's last line must be assertable: {last:?}\n{stdout}"
     );
-    assert!(last.contains("tests=42/42"), "unexpected test count: {last}");
-    assert!(last.contains("decision=keep_original_policy"), "unexpected decision: {last}");
-    assert!(last.contains("control_ok=true"), "control must pass: {last}");
-    assert!(last.contains("scenarios=5"), "unexpected scenario count: {last}");
-    assert!(last.contains("counterexamples=2"), "unexpected counterexample count: {last}");
-    assert!(stdout.contains("ok - decision=keep_original_policy"), "{stdout}");
+    assert!(
+        last.contains("tests=42/42"),
+        "unexpected test count: {last}"
+    );
+    assert!(
+        last.contains("decision=keep_original_policy"),
+        "unexpected decision: {last}"
+    );
+    assert!(
+        last.contains("control_ok=true"),
+        "control must pass: {last}"
+    );
+    assert!(
+        last.contains("scenarios=5"),
+        "unexpected scenario count: {last}"
+    );
+    assert!(
+        last.contains("counterexamples=2"),
+        "unexpected counterexample count: {last}"
+    );
+    assert!(
+        stdout.contains("ok - decision=keep_original_policy"),
+        "{stdout}"
+    );
     assert!(stdout.contains("ok - original on_time=8"), "{stdout}");
     assert!(stdout.contains("ok - deferral on_time=8"), "{stdout}");
 }

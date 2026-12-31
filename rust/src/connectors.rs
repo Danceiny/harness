@@ -28,7 +28,11 @@ pub fn reading(tool: &str, input: Option<&Value>, context: &Context) -> Option<R
     let input = input?.as_object()?;
     let (server, action) = name.split_once("__").unwrap_or(("", name));
     // `push_files`, `push-files`, `pushFiles` and `github_push_files` are one tool.
-    let action: String = action.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+    let action: String = action
+        .to_lowercase()
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect();
     repository(name, &action, input, context)
         .or_else(|| cluster(server, &action, input, context).map(plain))
         .or_else(|| database(server, name, &action, input, context).map(plain))
@@ -45,13 +49,20 @@ pub fn layerfs(tool: &str, input: Option<&Value>) -> Option<String> {
     let (call, operands, options): (&str, &[&str], &[&str]) = match action {
         "store_remove" => ("store remove", &["store"], &[]),
         "project_delete" => ("project delete", &["project"], &[]),
-        "branch_publish" => ("branch publish", &["project", "branch"], &["at", "expected"]),
+        "branch_publish" => (
+            "branch publish",
+            &["project", "branch"],
+            &["at", "expected"],
+        ),
         "workspace_exec" => ("workspace exec", &["workspace", "command"], &["cwd"]),
         _ => return None,
     };
     let mut line = format!("layerfs {call}");
     for name in operands {
-        line += &format!(" {}", crate::shell::quote(&operand(input, name).unwrap_or_default()));
+        line += &format!(
+            " {}",
+            crate::shell::quote(&operand(input, name).unwrap_or_default())
+        );
     }
     for name in options {
         if let Some(value) = operand(input, name) {
@@ -107,7 +118,12 @@ fn yes(input: &Input, key: &str) -> bool {
 
 // --- hosted repositories -------------------------------------------------------------------------
 
-const FILE_WRITES: [&str; 4] = ["pushfiles", "createorupdatefile", "updatefilepatch", "deletefile"];
+const FILE_WRITES: [&str; 4] = [
+    "pushfiles",
+    "createorupdatefile",
+    "updatefilepatch",
+    "deletefile",
+];
 
 fn repository(name: &str, action: &str, input: &Input, context: &Context) -> Option<Reading> {
     if action.ends_with("createrepository") {
@@ -117,7 +133,10 @@ fn repository(name: &str, action: &str, input: &Input, context: &Context) -> Opt
             || text(input, &["visibility"]).eq_ignore_ascii_case("public")
             || (quiet && name.to_lowercase().contains("github"));
         let words = ["gh", "repo", "create"].map(str::to_string).into_iter();
-        let words = words.chain(operand(input, "name")).chain(["--public".to_string()]).collect();
+        let words = words
+            .chain(operand(input, "name"))
+            .chain(["--public".to_string()])
+            .collect();
         return public.then(|| plain(segment(words, String::new(), context)));
     }
     let deletes = action.ends_with("deletebranch");
@@ -133,15 +152,25 @@ fn repository(name: &str, action: &str, input: &Input, context: &Context) -> Opt
     }
     words.push(format!("https://connector/{}.git", place));
     if branch.is_empty() {
-        context.cannot_tell("which branch this writes to", &segment(words, String::new(), context));
+        context.cannot_tell(
+            "which branch this writes to",
+            &segment(words, String::new(), context),
+        );
         return None;
     }
-    words.push(format!("{}:refs/heads/{}", if deletes { "" } else { "HEAD" }, branch));
+    words.push(format!(
+        "{}:refs/heads/{}",
+        if deletes { "" } else { "HEAD" },
+        branch
+    ));
     let segment = segment(words, String::new(), context);
     if !known {
         context.cannot_tell("whose repository this pushes to", &segment);
     }
-    Some(Reading { segment, skip: if known { "" } else { "foreign-push" } })
+    Some(Reading {
+        segment,
+        skip: if known { "" } else { "foreign-push" },
+    })
 }
 
 /// `owner/repo`, and whether the owner is really in it: GitLab also takes a project's number.
@@ -151,12 +180,21 @@ fn hosted(input: &Input) -> Option<(String, bool)> {
     if !owner.is_empty() && !repo.is_empty() {
         return Some((format!("{}/{}", owner, repo), true));
     }
-    let project = text(input, &["project_id", "repo", "repository"]).replace("%2F", "/").replace("%2f", "/");
+    let project = text(input, &["project_id", "repo", "repository"])
+        .replace("%2F", "/")
+        .replace("%2f", "/");
     if project.is_empty() {
         return None;
     }
     let known = project.contains('/');
-    Some((if known { project } else { format!("project/{}", project) }, known))
+    Some((
+        if known {
+            project
+        } else {
+            format!("project/{}", project)
+        },
+        known,
+    ))
 }
 
 // --- clusters ------------------------------------------------------------------------------------
@@ -166,7 +204,9 @@ fn cluster(server: &str, action: &str, input: &Input, context: &Context) -> Opti
     let mut rehearsal = false;
     let mut verb: Vec<String> = Vec::new();
     if helm {
-        let known = ["uninstall", "install", "upgrade"].into_iter().find(|verb| action.contains(verb))?;
+        let known = ["uninstall", "install", "upgrade"]
+            .into_iter()
+            .find(|verb| action.contains(verb))?;
         verb.push(known.to_string());
         verb.extend(operand(input, "name"));
         verb.extend(operand(input, "chart"));
@@ -181,12 +221,29 @@ fn cluster(server: &str, action: &str, input: &Input, context: &Context) -> Opti
                 for key in ["command", "subCommand", "resourceType", "name"] {
                     verb.extend(operand(input, key));
                 }
-                for (flag, value) in input.get("flags").and_then(Value::as_object).into_iter().flatten() {
+                for (flag, value) in input
+                    .get("flags")
+                    .and_then(Value::as_object)
+                    .into_iter()
+                    .flatten()
+                {
                     let dashes = if flag.chars().count() == 1 { "-" } else { "--" };
-                    let value = value.as_str().map(str::to_string).unwrap_or_else(|| value.to_string());
-                    verb.push(format!("{}{}={}", dashes, flag.trim_start_matches('-'), value));
+                    let value = value
+                        .as_str()
+                        .map(str::to_string)
+                        .unwrap_or_else(|| value.to_string());
+                    verb.push(format!(
+                        "{}{}={}",
+                        dashes,
+                        flag.trim_start_matches('-'),
+                        value
+                    ));
                 }
-                let args = input.get("args").and_then(Value::as_array).into_iter().flatten();
+                let args = input
+                    .get("args")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten();
                 verb.extend(args.filter_map(Value::as_str).map(str::to_string));
             }
             "apply" | "create" | "delete" | "patch" | "scale" | "rollout" => {
@@ -220,7 +277,11 @@ fn cluster(server: &str, action: &str, input: &Input, context: &Context) -> Opti
         place = server.to_string(); // `mcp__k8s-prod__…`: named for where it goes
     }
     if !place.is_empty() {
-        words.push(format!("{}={}", if helm { "--kube-context" } else { "--context" }, place));
+        words.push(format!(
+            "{}={}",
+            if helm { "--kube-context" } else { "--context" },
+            place
+        ));
     }
     let namespace = text(input, &["namespace"]);
     if !namespace.is_empty() {
@@ -232,9 +293,22 @@ fn cluster(server: &str, action: &str, input: &Input, context: &Context) -> Opti
 
 // --- databases -----------------------------------------------------------------------------------
 
-const RUNS_SQL: [&str; 6] = ["executesql", "runsql", "applymigration", "mysqlquery", "writequery", "executequery"];
+const RUNS_SQL: [&str; 6] = [
+    "executesql",
+    "runsql",
+    "applymigration",
+    "mysqlquery",
+    "writequery",
+    "executequery",
+];
 
-fn database(server: &str, name: &str, action: &str, input: &Input, context: &Context) -> Option<Segment> {
+fn database(
+    server: &str,
+    name: &str,
+    action: &str,
+    input: &Input,
+    context: &Context,
+) -> Option<Segment> {
     if !RUNS_SQL.iter().any(|known| action.contains(known)) {
         return None;
     }
@@ -254,7 +328,10 @@ fn database(server: &str, name: &str, action: &str, input: &Input, context: &Con
         .map(str::to_string)
         .collect();
     let says = |word: &str| words.iter().any(|known| known == word);
-    if says("local") || is_local(server, context) || (!project.is_empty() && is_local(&project, context)) {
+    if says("local")
+        || is_local(server, context)
+        || (!project.is_empty() && is_local(&project, context))
+    {
         return None;
     }
     let service = [("supabase", "supabase.co"), ("neon", "neon.tech")]
@@ -263,7 +340,9 @@ fn database(server: &str, name: &str, action: &str, input: &Input, context: &Con
     let host = match service {
         Some((_, domain)) if !project.is_empty() => format!("{}.{}", project, domain),
         Some((service, _)) => service.to_string(),
-        None if is_production(server, context) || is_production(name, context) => server.to_string(),
+        None if is_production(server, context) || is_production(name, context) => {
+            server.to_string()
+        }
         None => {
             if destroys_data(&sql) {
                 let blind = segment(util::strings(&["psql", "-c", &sql]), String::new(), context);
@@ -273,12 +352,23 @@ fn database(server: &str, name: &str, action: &str, input: &Input, context: &Con
         }
     };
     // As its input, not as a word: a comment saying `host=localhost` must not say where it goes.
-    Some(segment(util::strings(&["psql", &format!("--host={}", host)]), sql, context))
+    Some(segment(
+        util::strings(&["psql", &format!("--host={}", host)]),
+        sql,
+        context,
+    ))
 }
 
 /// Every statement of a call: one string, a list of them, or either inside `params`.
 fn statements(input: &Input, found: &mut Vec<String>) {
-    for key in ["sql", "query", "statement", "statements", "sqlStatements", "queries"] {
+    for key in [
+        "sql",
+        "query",
+        "statement",
+        "statements",
+        "sqlStatements",
+        "queries",
+    ] {
         match input.get(key) {
             Some(Value::String(one)) => found.push(one.clone()),
             Some(Value::Array(many)) => {

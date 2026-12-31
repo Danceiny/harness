@@ -16,8 +16,8 @@ use serde_json::{json, Map, Value};
 use crate::auth;
 use crate::bail;
 use crate::bootstrap;
-use crate::bundle;
 use crate::brief;
+use crate::bundle;
 use crate::cli::Args;
 use crate::clock;
 use crate::commands::{self, say};
@@ -52,7 +52,13 @@ pub(crate) fn desktop_note(input: &Value) -> Result<Value> {
     let message = field("message");
     let title = field("title");
     let commitment = field("commitment");
-    for (value, max) in [(project, 80), (next, 320), (message, 800), (title, 160), (commitment, 32)] {
+    for (value, max) in [
+        (project, 80),
+        (next, 320),
+        (message, 800),
+        (title, 160),
+        (commitment, 32),
+    ] {
         if value.chars().any(char::is_control) || value.chars().count() > max {
             bail!("Use one line within the field limit.");
         }
@@ -61,10 +67,25 @@ pub(crate) fn desktop_note(input: &Value) -> Result<Value> {
     let task = if capture {
         let root = paths::home().join("desktop-notes");
         std::fs::create_dir_all(&root).map_err(|e| HarnessError::new(e.to_string()))?;
-        tasks::create(&root, Some(&root), title, "", "", None, true, &[], &[], &[], Some(false))?
+        tasks::create(
+            &root,
+            Some(&root),
+            title,
+            "",
+            "",
+            None,
+            true,
+            &[],
+            &[],
+            &[],
+            Some(false),
+        )?
     } else {
         let id = field("task");
-        if !matches!(field("action"), "checkpoint" | "compact") || !id.starts_with("T-") || id.contains(['/', '\\']) {
+        if !matches!(field("action"), "checkpoint" | "compact")
+            || !id.starts_with("T-")
+            || id.contains(['/', '\\'])
+        {
             bail!("Expected a task id.");
         }
         let task = tasks::load(id)?;
@@ -76,14 +97,22 @@ pub(crate) fn desktop_note(input: &Value) -> Result<Value> {
     if field("action") == "compact" {
         let project = Project::new(&task.root);
         let brief = brief::compact_preview(&project, &task)?;
-        return Ok(serde_json::json!({"task":task.id,"path":handoff::path_for(&task),"brief":brief}));
+        return Ok(
+            serde_json::json!({"task":task.id,"path":handoff::path_for(&task),"brief":brief}),
+        );
     }
     if !message.is_empty() || !next.is_empty() {
-        let note = if message.is_empty() { &task.title } else { message };
+        let note = if message.is_empty() {
+            &task.title
+        } else {
+            message
+        };
         handoff::checkpoint_with_next(&task, note, (!next.is_empty()).then_some(next))?;
     }
     if capture || input.get("project").is_some() || input.get("personal").is_some() {
-        let file = paths::home().join("desktop-focus").join(format!("{}.json", task.id));
+        let file = paths::home()
+            .join("desktop-focus")
+            .join(format!("{}.json", task.id));
         let mut focus = util::read_json(&file)?.unwrap_or_else(|| serde_json::json!({}));
         if input.get("project").is_some() {
             focus["project"] = Value::String(project.to_owned());
@@ -248,7 +277,9 @@ pub fn cmd_setup(args: &Args) -> Result<i32> {
         id: args.opt("id").to_string(),
         name: args.opt("name").to_string(),
         role: args.opt("role").to_string(),
-        works_as: crate::position::named(args.opt("works_as"))?.map_or("", |known| known.id).to_string(),
+        works_as: crate::position::named(args.opt("works_as"))?
+            .map_or("", |known| known.id)
+            .to_string(),
         focus: args
             .opt("focus")
             .split(',')
@@ -299,7 +330,10 @@ pub fn cmd_engineer_list(args: &Args) -> Result<i32> {
         let who = config::identity_in(&machine::engineer_home(name))
             .map(|identity| brief::identity_text(identity))
             .unwrap_or_else(|error| {
-                format!("(engineer.toml cannot be read: {})", util::one_line(&error.message, 80))
+                format!(
+                    "(engineer.toml cannot be read: {})",
+                    util::one_line(&error.message, 80)
+                )
             });
         let marked = name == default || (default.is_empty() && names.len() == 1);
         say(&format!(
@@ -327,7 +361,9 @@ pub fn cmd_engineer_add(args: &Args) -> Result<i32> {
         id: args.opt("id").to_string(),
         name: args.opt("name").to_string(),
         role: args.opt("role").to_string(),
-        works_as: crate::position::named(args.opt("works_as"))?.map_or("", |known| known.id).to_string(),
+        works_as: crate::position::named(args.opt("works_as"))?
+            .map_or("", |known| known.id)
+            .to_string(),
         focus: args
             .opt("focus")
             .split(',')
@@ -424,7 +460,9 @@ pub fn cmd_init(args: &Args) -> Result<i32> {
     );
     let past = sessions::opened_by_people(&Project::new(root));
     if past > 0 {
-        say(&format!("From before: {past} past session(s) of this repository, in `harness session list`."));
+        say(&format!(
+            "From before: {past} past session(s) of this repository, in `harness session list`."
+        ));
     }
     Ok(EXIT_OK)
 }
@@ -462,8 +500,7 @@ pub fn cmd_integrate(args: &Args) -> Result<i32> {
     // does not make `integrate` write into that repository: project wiring is for the repository you
     // are in. An explicit `--scope project|local` with no project keeps the original error.
     if matches!(scope.as_str(), "project" | "local")
-        && !crate::projects::explicit_project()
-            .is_some_and(|project| project.initialized())
+        && !crate::projects::explicit_project().is_some_and(|project| project.initialized())
     {
         bail!(
             "run `harness init` in this repository before a --scope {} integration",
@@ -506,7 +543,8 @@ pub fn cmd_doctor(args: &Args) -> Result<i32> {
             "layerfs_cli": doctor::layerfs_available(),
             "resource_reclaim": cfg.resources.auto_reclaim,
             "advance_queue": cfg.stop.advance_queue,
-        }).to_string());
+        })
+        .to_string());
         return Ok(EXIT_OK);
     }
     let result = doctor::run(paths::find_project(None).as_ref());
@@ -594,10 +632,16 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
     let resolved = crate::projects::resolution();
     if let Some(project) = resolved.project.as_ref().filter(|p| p.initialized()) {
         let refreshed = crate::auth::refreshed_requests(Some(project), &[crate::auth::PENDING])?;
-        let unknown: Vec<_> = refreshed.iter().filter(|r| r["merge_unknown"] == true)
-            .filter_map(|r| r["id"].as_str()).collect();
+        let unknown: Vec<_> = refreshed
+            .iter()
+            .filter(|r| r["merge_unknown"] == true)
+            .filter_map(|r| r["id"].as_str())
+            .collect();
         if !unknown.is_empty() {
-            say(&format!("GitHub status unknown, still pending: {}", unknown.join(", ")));
+            say(&format!(
+                "GitHub status unknown, still pending: {}",
+                unknown.join(", ")
+            ));
         }
     }
     match resolved
@@ -605,7 +649,9 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
         .as_ref()
         .filter(|project| project.initialized())
     {
-        None if resolved.project.is_some() && resolved.source != crate::projects::Source::Current => {
+        None if resolved.project.is_some()
+            && resolved.source != crate::projects::Source::Current =>
+        {
             // The working directory is in a repository that has not adopted harness.
             say(&format!(
                 "{} You are {}.",
@@ -692,7 +738,12 @@ pub fn cmd_board(args: &Args) -> Result<i32> {
         if std::env::var("HARNESS_DESKTOP_VIEW").as_deref() == Ok("overview") {
             say(&snapshot::board_view(true)?.to_string());
         } else {
-            say(&auth::python_json(&snapshot::board()?, false, false, Some(2)));
+            say(&auth::python_json(
+                &snapshot::board()?,
+                false,
+                false,
+                Some(2),
+            ));
         }
         return Ok(EXIT_OK);
     }
@@ -709,7 +760,14 @@ pub fn cmd_board(args: &Args) -> Result<i32> {
 
 /// Write `value` as JSON to `out` when given and not a dry run; otherwise preview it. `--json`
 /// selects JSON on stdout, the text preview is the default. Nothing is written without `--out`.
-fn summary_output(out: &str, json: bool, dry_run: bool, value: &Value, preview: &str, wrote: &str) -> Result<i32> {
+fn summary_output(
+    out: &str,
+    json: bool,
+    dry_run: bool,
+    value: &Value,
+    preview: &str,
+    wrote: &str,
+) -> Result<i32> {
     let mut out = out.trim().to_string();
     let mut json = json;
     if out == "-" {
@@ -737,9 +795,15 @@ fn summary_output(out: &str, json: bool, dry_run: bool, value: &Value, preview: 
     if !out.is_empty() && dry_run {
         let path = paths::expand_user(&out);
         if json {
-            eprintln!("harness: dry run: would write {} (nothing written)", path.display());
+            eprintln!(
+                "harness: dry run: would write {} (nothing written)",
+                path.display()
+            );
         } else {
-            say(&format!("Dry run: would write {} (nothing written)", path.display()));
+            say(&format!(
+                "Dry run: would write {} (nothing written)",
+                path.display()
+            ));
         }
     }
     Ok(EXIT_OK)
@@ -749,15 +813,25 @@ pub fn cmd_summary_export(args: &Args) -> Result<i32> {
     let moment = util::now();
     let value = crate::summary::export(Some(moment))?;
     let preview = crate::summary::render_export(&value, moment);
-    let items = value.get("items").and_then(Value::as_array).map_or(0, Vec::len);
+    let items = value
+        .get("items")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
     let waiting: usize = value
         .get("items")
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .map(|item| item.get("pending_decisions").and_then(Value::as_array).map_or(0, Vec::len))
+        .map(|item| {
+            item.get("pending_decisions")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len)
+        })
         .sum::<usize>()
-        + value.get("pending_decisions").and_then(Value::as_array).map_or(0, Vec::len);
+        + value
+            .get("pending_decisions")
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
     let crew = value.get("engineer").cloned().unwrap_or(Value::Null);
     let name = crew.get("name").and_then(Value::as_str).unwrap_or("");
     let id = crew.get("id").and_then(Value::as_str).unwrap_or("");
@@ -765,7 +839,14 @@ pub fn cmd_summary_export(args: &Args) -> Result<i32> {
         "  {name} ({id}): {items} open item(s), {waiting} waiting on a decision; generated {}. No per-person counts, no message bodies.",
         value.get("generated_at").and_then(Value::as_str).unwrap_or("")
     );
-    summary_output(args.opt("out"), args.flag("json"), args.flag("dry_run"), &value, &preview, &wrote)
+    summary_output(
+        args.opt("out"),
+        args.flag("json"),
+        args.flag("dry_run"),
+        &value,
+        &preview,
+        &wrote,
+    )
 }
 
 pub fn cmd_summary_merge(args: &Args) -> Result<i32> {
@@ -782,7 +863,10 @@ pub fn cmd_summary_merge(args: &Args) -> Result<i32> {
     let moment = util::now();
     let value = crate::summary::merge(&files, Some(moment), stale_after)?;
     let preview = crate::summary::render_merge(&value, moment);
-    let sources = value.get("sources").and_then(Value::as_array).map_or(0, Vec::len);
+    let sources = value
+        .get("sources")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
     let stale = value
         .get("sources")
         .and_then(Value::as_array)
@@ -790,12 +874,22 @@ pub fn cmd_summary_merge(args: &Args) -> Result<i32> {
         .flatten()
         .filter(|source| source.get("stale").and_then(Value::as_bool) == Some(true))
         .count();
-    let items = value.get("items").and_then(Value::as_array).map_or(0, Vec::len);
+    let items = value
+        .get("items")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
     let wrote = format!(
         "  merged {sources} source(s) ({stale} stale, not latest), {items} open item(s); generated {}.",
         value.get("generated_at").and_then(Value::as_str).unwrap_or("")
     );
-    summary_output(args.opt("out"), args.flag("json"), args.flag("dry_run"), &value, &preview, &wrote)
+    summary_output(
+        args.opt("out"),
+        args.flag("json"),
+        args.flag("dry_run"),
+        &value,
+        &preview,
+        &wrote,
+    )
 }
 
 // --- tasks -----------------------------------------------------------------------------------
@@ -817,8 +911,13 @@ fn source_session(wanted: &str, title: &str) -> Result<sessions::Session> {
     let session = sessions::find(wanted)?;
     if !sessions::belongs_here(&session) {
         let instead = sessions::task_command(&session, title)
-            .map_or("run this in a checkout of it".to_string(), |command| format!("`{command}`"));
-        bail!("that session belongs to {}, not here: {instead}", session.project);
+            .map_or("run this in a checkout of it".to_string(), |command| {
+                format!("`{command}`")
+            });
+        bail!(
+            "that session belongs to {}, not here: {instead}",
+            session.project
+        );
     }
     Ok(session)
 }
@@ -884,7 +983,9 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let critical_at = if args.opt("critical_at").is_empty() {
         String::new()
     } else {
-        if args.opt("due").trim().is_empty() { bail!("--critical-at requires --due"); }
+        if args.opt("due").trim().is_empty() {
+            bail!("--critical-at requires --due");
+        }
         let end = util::parse_when(args.opt("due"), None)?;
         crate::priority::critical_at(args.opt("critical_at"), Some(end), &why_urgent.text)?
     };
@@ -895,9 +996,10 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         wanted => Some(source_session(wanted, &title)?),
     };
     // What was asked for then, in a line. The record may end up in Git: no secret goes with it.
-    let asked = session.as_ref().filter(|_| args.opt("goal").is_empty()).map(|session| {
-        util::one_line(&sessions::redact::redact(&session.first_request()).0, 300)
-    });
+    let asked = session
+        .as_ref()
+        .filter(|_| args.opt("goal").is_empty())
+        .map(|session| util::one_line(&sessions::redact::redact(&session.first_request()).0, 300));
     let mut task = tasks::create_inner(
         &project.root,
         None,
@@ -934,8 +1036,15 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         },
     )?;
     if let Some(session) = &session {
-        let source = SourceSession { agent: session.text("agent").to_string(), id: session.id() };
-        tasks::amend(&mut task, &format!("from session {}", source.id), &[("from_session", json!(source))])?;
+        let source = SourceSession {
+            agent: session.text("agent").to_string(),
+            id: session.id(),
+        };
+        tasks::amend(
+            &mut task,
+            &format!("from session {}", source.id),
+            &[("from_session", json!(source))],
+        )?;
     }
     crate::hooks::bind_pending(&project, &mut task, expected)?;
     for spec in &task.expected {
@@ -966,8 +1075,17 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         tasks::save(&mut task)?;
     }
     let layer = tasks::normalize_layer(args.opt("layer"))?;
-    let reasons = [("critical_at", &critical_at), ("why_urgent", &why_urgent.text), ("why_important", &why_important.text), ("harm", &harm), ("reader", &reader)];
-    if !layer.is_empty() || !severity.is_empty() || reasons.iter().any(|(_, value)| !value.is_empty()) {
+    let reasons = [
+        ("critical_at", &critical_at),
+        ("why_urgent", &why_urgent.text),
+        ("why_important", &why_important.text),
+        ("harm", &harm),
+        ("reader", &reader),
+    ];
+    if !layer.is_empty()
+        || !severity.is_empty()
+        || reasons.iter().any(|(_, value)| !value.is_empty())
+    {
         let mut fields: Vec<(&str, Value)> = Vec::new();
         let mut what: Vec<String> = Vec::new();
         if !layer.is_empty() {
@@ -976,7 +1094,10 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         }
         if !severity.is_empty() {
             fields.push(("severity", Value::String(severity.clone())));
-            fields.push(("severity_evidence", Value::String(severity_evidence.clone())));
+            fields.push((
+                "severity_evidence",
+                Value::String(severity_evidence.clone()),
+            ));
             what.push(format!("severity {severity}"));
         }
         for (key, value) in reasons.iter().filter(|(_, value)| !value.is_empty()) {
@@ -1009,11 +1130,18 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         say(&format!("  severity: {}", tasks::severity_text(&task)));
     }
     // Without `-t` a command is about the task in hand, and a queued one is not that.
-    let which = if task.state == "active" { String::new() } else { format!(" -t {}", task.id) };
+    let which = if task.state == "active" {
+        String::new()
+    } else {
+        format!(" -t {}", task.id)
+    };
     let why = tasks::why_text(&task, None);
     if !why.is_empty() {
         let say_it = |fields: &str| format!(" — say it: `harness task edit{which} {fields}`");
-        let hint = match why.split_once("no reason given for ").map(|(_, missing)| missing) {
+        let hint = match why
+            .split_once("no reason given for ")
+            .map(|(_, missing)| missing)
+        {
             None => String::new(),
             Some("the task goal") => say_it("--goal \"<for whom, what changes>\""),
             Some("urgent") => say_it("--why-urgent \"<reason>\""),
@@ -1023,7 +1151,10 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     }
     // A reason the cap cut is said at the moment it is written (#460); the record itself stays as
     // it was, so the lost clause is only knowable here.
-    for (flag, reason) in [("--why-urgent", &why_urgent), ("--why-important", &why_important)] {
+    for (flag, reason) in [
+        ("--why-urgent", &why_urgent),
+        ("--why-important", &why_important),
+    ] {
         if let Some(notice) = reason.cut_notice(flag) {
             say(&notice);
         }
@@ -1032,7 +1163,10 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         say(&format!("  from: {}", source.line()));
     }
     if asked.is_some_and(|asked| !asked.is_empty()) {
-        say(&format!("  goal: {} — its first request; `harness task edit --goal \"<why it matters>\"`", task.goal));
+        say(&format!(
+            "  goal: {} — its first request; `harness task edit --goal \"<why it matters>\"`",
+            task.goal
+        ));
     }
     say(&format!(
         "  handoff: {}",
@@ -1067,7 +1201,8 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     for ident in &origin {
         told = crate::reported::hear(&mut task, &inbox::get(&project, ident)?)?.or(told);
     }
-    let told = told.or_else(|| crate::fundamentals::is_fix(&task).then(|| crate::reported::first(&task)));
+    let told =
+        told.or_else(|| crate::fundamentals::is_fix(&task).then(|| crate::reported::first(&task)));
     for line in &told {
         say(&format!("  {line}"));
     }
@@ -1083,7 +1218,10 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         say(&format!("  environment: {} — {}", one.item, one.line));
     }
     if resolved.iter().any(|one| !one.ready) {
-        say(&format!("  `harness testbed resolve -t {}` reads them again", task.id));
+        say(&format!(
+            "  `harness testbed resolve -t {}` reads them again",
+            task.id
+        ));
     }
     let bound = loopx::binding(&project)?;
     let engineer = config::load_engineer()?;
@@ -1113,7 +1251,10 @@ fn say_debts_due(project: &Project, quiet: bool) {
 }
 
 fn say_if_dates_slip(due: &str) {
-    if let Some(line) = Some(due).filter(|due| !due.is_empty()).and_then(|_| crate::estimate::hint()) {
+    if let Some(line) = Some(due)
+        .filter(|due| !due.is_empty())
+        .and_then(|_| crate::estimate::hint())
+    {
         say(&format!("  {line}"));
     }
 }
@@ -1199,8 +1340,7 @@ pub fn cmd_task_recall_bridge(_args: &Args) -> Result<i32> {
         HarnessError::new(format!("task recall bridge expects JSON on stdin: {error}"))
     })?;
     let out = crate::task_recall::handle_bridge(&body)?;
-    let text =
-        serde_json::to_string(&out).map_err(|error| HarnessError::new(error.to_string()))?;
+    let text = serde_json::to_string(&out).map_err(|error| HarnessError::new(error.to_string()))?;
     use std::io::Write;
     std::io::stdout()
         .write_all(text.as_bytes())
@@ -1230,7 +1370,11 @@ pub fn cmd_task_relate(args: &Args) -> Result<i32> {
 pub fn cmd_task_watch(args: &Args) -> Result<i32> {
     let shipped = task_for(args)?;
     let watch = tasks::watch(&shipped, &args.first(""), args.opt("in"))?;
-    say(&format!("{} looks at it, due {}.", watch.named(), watch.deadline.unwrap_or_default()));
+    say(&format!(
+        "{} looks at it, due {}.",
+        watch.named(),
+        watch.deadline.unwrap_or_default()
+    ));
     Ok(EXIT_OK)
 }
 
@@ -1262,7 +1406,11 @@ pub fn cmd_plan(args: &Args) -> Result<i32> {
 
 /// A split task on one page, or what is late and waiting over all of them.
 pub fn cmd_task_plan(args: &Args) -> Result<i32> {
-    say(&if args.flag("all") { crate::breakdown::all_risks()? } else { crate::breakdown::plan(&task_for(args)?)? });
+    say(&if args.flag("all") {
+        crate::breakdown::all_risks()?
+    } else {
+        crate::breakdown::plan(&task_for(args)?)?
+    });
     Ok(EXIT_OK)
 }
 
@@ -1291,7 +1439,16 @@ pub fn cmd_task_needs(args: &Args) -> Result<i32> {
     }
     let against = crate::breakdown::need(&mut task, &other, drop)?;
     crate::priority::refresh(&mut task);
-    say(&format!("{} {} {}.", task.named(), if drop { "no longer waits for" } else { "waits for" }, other.named()));
+    say(&format!(
+        "{} {} {}.",
+        task.named(),
+        if drop {
+            "no longer waits for"
+        } else {
+            "waits for"
+        },
+        other.named()
+    ));
     if let Some(against) = against {
         say(&format!("  The dates do not fit: {against}"));
     }
@@ -1328,7 +1485,11 @@ pub fn cmd_engineer_record(args: &Args) -> Result<i32> {
 pub fn cmd_task_improve(args: &Args) -> Result<i32> {
     let from = task_for(args)?;
     let better = crate::lifecycle::improve(&from, &args.first(""), args.opt("in"))?;
-    say(&format!("{} is due {}.", better.named(), better.deadline.unwrap_or_default()));
+    say(&format!(
+        "{} is due {}.",
+        better.named(),
+        better.deadline.unwrap_or_default()
+    ));
     Ok(EXIT_OK)
 }
 
@@ -1355,29 +1516,67 @@ pub fn cmd_incident(args: &Args) -> Result<i32> {
     } else {
         let ladder = tasks::ladder_for(&project);
         let (severity, fact) = tasks::normalize_severity(&ladder, "incident", args.opt("fact"))?;
-        let done = if args.opt("done").is_empty() { "Users are served normally again, shown by a number" } else { args.opt("done") };
-        let mut task = tasks::create_inner(&project.root, None, &symptom, "", args.opt("due"), Some(true), true, &[done], &[], &[], Some(true), None, |t| {
-            t.severity = severity.clone();
-            t.severity_evidence = fact.clone();
-        })?;
-        tasks::amend(&mut task, "severity incident", &[
-            ("severity", Value::String(severity)),
-            ("severity_evidence", Value::String(fact.clone())),
-        ])?;
+        let done = if args.opt("done").is_empty() {
+            "Users are served normally again, shown by a number"
+        } else {
+            args.opt("done")
+        };
+        let mut task = tasks::create_inner(
+            &project.root,
+            None,
+            &symptom,
+            "",
+            args.opt("due"),
+            Some(true),
+            true,
+            &[done],
+            &[],
+            &[],
+            Some(true),
+            None,
+            |t| {
+                t.severity = severity.clone();
+                t.severity_evidence = fact.clone();
+            },
+        )?;
+        tasks::amend(
+            &mut task,
+            "severity incident",
+            &[
+                ("severity", Value::String(severity)),
+                ("severity_evidence", Value::String(fact.clone())),
+            ],
+        )?;
         crate::priority::refresh(&mut task);
-        let request = auth::declare_incident(Some(&project), &task.id, &format!("{} ({})", symptom, fact), &tasks::current_session())?;
+        let request = auth::declare_incident(
+            Some(&project),
+            &task.id,
+            &format!("{} ({})", symptom, fact),
+            &tasks::current_session(),
+        )?;
         let id = request.get("id").and_then(Value::as_str).unwrap_or("");
         say(&format!("{} is open. The human declares it by sending `approve {}`; until then every step asks as usual.", task.named(), id));
     }
-    let prepared: Vec<Value> = auth::grants(Some(&project))?.into_iter().filter(auth::for_incident).collect();
+    let prepared: Vec<Value> = auth::grants(Some(&project))?
+        .into_iter()
+        .filter(auth::for_incident)
+        .collect();
     say(if prepared.is_empty() {
         "Prepared steps: none. In quiet times the human prepares one from a request it made: `harness auth grant --like <R-id> --incident`."
     } else {
         "Prepared steps, which run without asking once it is declared (red lines never do):"
     });
     for grant in &prepared {
-        let what = ["what", "note"].iter().filter_map(|key| grant.get(*key)?.as_str()).find(|text| !text.is_empty()).unwrap_or("");
-        say(&format!("  {} {}", grant.get("scope").and_then(Value::as_str).unwrap_or(""), what));
+        let what = ["what", "note"]
+            .iter()
+            .filter_map(|key| grant.get(*key)?.as_str())
+            .find(|text| !text.is_empty())
+            .unwrap_or("");
+        say(&format!(
+            "  {} {}",
+            grant.get("scope").and_then(Value::as_str).unwrap_or(""),
+            what
+        ));
     }
     if !symptom.is_empty() {
         say("Now, in this order: save the logs and the running version; stop the harm with a step that can be undone; \
@@ -1411,10 +1610,7 @@ fn merge_suggested_context(
 
 pub fn cmd_task_suggest_context(args: &Args) -> Result<i32> {
     let query = args.first("");
-    let limit: i64 = args
-        .opt("limit")
-        .parse()
-        .unwrap_or(8);
+    let limit: i64 = args.opt("limit").parse().unwrap_or(8);
     let suggestions = tasks::suggest_inquiry_context(&query, limit)?;
     if args.flag("json") {
         let value = serde_json::to_value(&suggestions)
@@ -1491,7 +1687,10 @@ pub fn cmd_task_inquire(args: &Args) -> Result<i32> {
         child.title, child.id, parent.title, parent.id
     ));
     if child.context_tasks.len() > 1 {
-        say(&format!("  context tasks: {}", child.context_tasks.join(", ")));
+        say(&format!(
+            "  context tasks: {}",
+            child.context_tasks.join(", ")
+        ));
     }
     say(&format!(
         "  handoff: {}",
@@ -1504,15 +1703,14 @@ pub fn cmd_task_inquire(args: &Args) -> Result<i32> {
 pub fn cmd_task_writeback(args: &Args) -> Result<i32> {
     let project = cwd_project();
     let mut child = task_for(args)?;
-    let parent_id = child
-        .parent
-        .clone()
-        .ok_or_else(|| HarnessError::new(format!("{} has no parent — writeback applies to forks only", child.id)))?;
+    let parent_id = child.parent.clone().ok_or_else(|| {
+        HarnessError::new(format!(
+            "{} has no parent — writeback applies to forks only",
+            child.id
+        ))
+    })?;
     tasks::writeback_to_parent(&mut child)?;
-    say(&format!(
-        "writeback {} → parent {}",
-        child.id, parent_id
-    ));
+    say(&format!("writeback {} → parent {}", child.id, parent_id));
     say(&format!(
         "  parent handoff: {}",
         project.relative(&handoff::path_for(&tasks::load(&parent_id)?))
@@ -1553,8 +1751,16 @@ pub fn cmd_task_move(args: &Args) -> Result<i32> {
     }
     say(&format!(
         "{} Look at it again here: `harness dod check{}`",
-        if done.held { "It is in hand here now, and nowhere else.".to_string() } else { format!("It is {}, as it was.", task.state) },
-        if done.held { String::new() } else { format!(" -t {}", task.id) }
+        if done.held {
+            "It is in hand here now, and nowhere else.".to_string()
+        } else {
+            format!("It is {}, as it was.", task.state)
+        },
+        if done.held {
+            String::new()
+        } else {
+            format!(" -t {}", task.id)
+        }
     ));
     Ok(EXIT_OK)
 }
@@ -1606,7 +1812,11 @@ pub fn cmd_task_export(args: &Args) -> Result<i32> {
     let to_stdout = out.is_empty() || out == "-";
     let list_inventory = |write: &dyn Fn(&str)| {
         for item in &prepared.inventory {
-            let carried = if item.carried { "carried" } else { "not carried" };
+            let carried = if item.carried {
+                "carried"
+            } else {
+                "not carried"
+            };
             let note = if item.note.is_empty() {
                 String::new()
             } else {
@@ -1761,7 +1971,10 @@ pub fn cmd_task_import(args: &Args) -> Result<i32> {
         say(&format!("  {}", missing.line()));
     }
     say(&format!("  handoff: {}", imported.handoff.display()));
-    if matches!(imported.task.state.as_str(), "done" | "cancelled" | "integrated") {
+    if matches!(
+        imported.task.state.as_str(),
+        "done" | "cancelled" | "integrated"
+    ) {
         say("  closed task: the record is here; `harness task show <id>` reads it.");
     } else {
         say(&format!(
@@ -1782,11 +1995,16 @@ pub fn cmd_task_list(args: &Args) -> Result<i32> {
         .collect();
     crate::order::sort(&mut listed, moment);
     if args.flag("json") {
-        let value = Value::Array(listed.iter().map(|task| {
-            let mut value = json!(task);
-            crate::priority::annotate(&mut value, task, moment);
-            value
-        }).collect());
+        let value = Value::Array(
+            listed
+                .iter()
+                .map(|task| {
+                    let mut value = json!(task);
+                    crate::priority::annotate(&mut value, task, moment);
+                    value
+                })
+                .collect(),
+        );
         say(&auth::python_json(&value, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
@@ -1866,12 +2084,16 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
         let mut value =
             serde_json::to_value(&task).map_err(|error| HarnessError::new(error.to_string()))?;
         crate::priority::annotate(&mut value, &task, util::now());
-        if !context.is_empty() { value["governance"] = json!(context); }
+        if !context.is_empty() {
+            value["governance"] = json!(context);
+        }
         say(&auth::python_json(&value, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
     say(&task.named());
-    for line in context { say(&line); }
+    for line in context {
+        say(&line);
+    }
     for spec in &task.expected {
         say(&format!("Expected: {spec}"));
     }
@@ -1955,8 +2177,15 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
         say(&format!("Why: {why}"));
     }
     if let Some(depth) = &task.depth {
-        let who = if depth.by.is_empty() { "the agent" } else { &depth.by };
-        say(&format!("Verification depth: {} (asked for by {who})", depth.to));
+        let who = if depth.by.is_empty() {
+            "the agent"
+        } else {
+            &depth.by
+        };
+        say(&format!(
+            "Verification depth: {} (asked for by {who})",
+            depth.to
+        ));
     }
     if let Some(escalation) = &task.escalation {
         say(&format!(
@@ -1990,7 +2219,11 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
                     sign.by,
                     sign.channel,
                     sign.at,
-                    if sign.head.is_empty() { String::new() } else { format!(", at {}", sign.head) }
+                    if sign.head.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", at {}", sign.head)
+                    }
                 ),
                 None => format!(" — {} signs it off", item.signer),
             }
@@ -2038,7 +2271,11 @@ pub fn cmd_task_show(args: &Args) -> Result<i32> {
                     sign.by,
                     sign.channel,
                     sign.at,
-                    if sign.head.is_empty() { String::new() } else { format!(", at {}", sign.head) }
+                    if sign.head.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", at {}", sign.head)
+                    }
                 ),
                 None => format!(" — {signer} signs it off"),
             },
@@ -2259,7 +2496,9 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
     if let Some(code) = handoff_put_down_refusal(&task, "Not blocked", true) {
         return Ok(code);
     }
-    tasks::block_with_ask(&mut task, &reason, &need, &recommend, &tried, &why_human, &ask)?;
+    tasks::block_with_ask(
+        &mut task, &reason, &need, &recommend, &tried, &why_human, &ask,
+    )?;
     let mode = clock::status(times_of(&task), None)?.mode;
     let body = if recommend.trim().is_empty() {
         format!("{}\nNeeds: {}", reason, need)
@@ -2281,7 +2520,8 @@ pub fn cmd_task_block(args: &Args) -> Result<i32> {
     if told {
         say(&format!(
             "Blocked {}. The human has been told what is needed: {}",
-            task.named(), need
+            task.named(),
+            need
         ));
     } else {
         say(&format!(
@@ -2314,7 +2554,8 @@ pub fn cmd_task_unblock(args: &Args) -> Result<i32> {
             tasks::set_state(&mut task, "queued", note, None)?;
             say(&format!(
                 "Unblocked {} — queued behind {}, which is in hand.",
-                task.named(), current.named()
+                task.named(),
+                current.named()
             ));
             return Ok(EXIT_OK);
         }
@@ -2365,10 +2606,18 @@ pub fn cmd_task_due(args: &Args) -> Result<i32> {
     let when = args.first("");
     let first = task.deadline.is_none();
     if task.title.starts_with(crate::fundamentals::DEBT) {
-        let by = if args.opt("said").is_empty() { String::new() } else { human_word(args)? };
+        let by = if args.opt("said").is_empty() {
+            String::new()
+        } else {
+            human_word(args)?
+        };
         crate::debt::redate(&mut task, &when, args.opt("why"), &by)?;
     } else if when.to_lowercase() == "none" || when.to_lowercase() == "never" || when == "-" {
-        tasks::amend(&mut task, "deadline removed", &[("deadline", Value::Null), ("critical_at", json!(""))])?;
+        tasks::amend(
+            &mut task,
+            "deadline removed",
+            &[("deadline", Value::Null), ("critical_at", json!(""))],
+        )?;
     } else {
         let end = util::parse_when(&when, Some(util::now()))?;
         let deadline = util::iso(end);
@@ -2395,7 +2644,12 @@ pub fn cmd_task_due(args: &Args) -> Result<i32> {
 /// layer's owner.
 pub fn cmd_task_escalate(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
-    let escalation = tasks::escalate(&mut task, args.opt("layer"), args.opt("why"), args.opt("ask"))?;
+    let escalation = tasks::escalate(
+        &mut task,
+        args.opt("layer"),
+        args.opt("why"),
+        args.opt("ask"),
+    )?;
     say(&format!(
         "Escalated {} to {} {} — {}",
         task.named(),
@@ -2462,7 +2716,9 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
             fields.push((key, Value::String(reason.text)));
         }
     }
-    if args.given("critical_at").is_some() || (!task.critical_at.is_empty() && args.given("why_urgent").is_some()) {
+    if args.given("critical_at").is_some()
+        || (!task.critical_at.is_empty() && args.given("why_urgent").is_some())
+    {
         let critical = crate::priority::critical_at(
             args.given("critical_at").unwrap_or(&task.critical_at),
             tasks::deadline_of(&task),
@@ -2473,17 +2729,27 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
     }
     if let Some(raw) = args.given("harm") {
         let why = args.given("why_urgent").unwrap_or(&task.why_urgent);
-        let evidence = args.given("severity_evidence").unwrap_or(&task.severity_evidence);
+        let evidence = args
+            .given("severity_evidence")
+            .unwrap_or(&task.severity_evidence);
         let harm = tasks::normalize_harm(raw, &[why, evidence])?;
-        what.push(format!("harm {}", if harm.is_empty() { "cleared" } else { &harm }));
+        what.push(format!(
+            "harm {}",
+            if harm.is_empty() { "cleared" } else { &harm }
+        ));
         fields.push(("harm", Value::String(harm)));
     }
     if let Some(raw) = args.given("reader") {
         let reader = crate::readers::named(raw)?;
-        what.push(if reader.is_empty() { "the usual reader".to_string() } else { format!("for {reader}") });
+        what.push(if reader.is_empty() {
+            "the usual reader".to_string()
+        } else {
+            format!("for {reader}")
+        });
         fields.push(("reader", Value::String(reader)));
     }
-    let severity_given = args.given("severity").is_some() || args.given("severity_evidence").is_some();
+    let severity_given =
+        args.given("severity").is_some() || args.given("severity_evidence").is_some();
     if fields.is_empty() && !severity_given {
         return Err(HarnessError::new(
             "nothing to change: pass --title, --goal, --urgent/--not-urgent, \
@@ -2527,7 +2793,11 @@ pub(crate) fn human_word(args: &Args) -> Result<String> {
     let said = args.opt("said");
     if said.is_empty() {
         let here = !commands::is_agent() && !auth::human_channel().is_empty();
-        return Ok(if here { "the human".to_string() } else { String::new() });
+        return Ok(if here {
+            "the human".to_string()
+        } else {
+            String::new()
+        });
     }
     if inbox::get(&cwd_project(), said)?.source == "manual" {
         bail!("{said} is a summary an agent wrote, not the human's own message");
@@ -2558,7 +2828,13 @@ pub fn cmd_task_order(args: &Args) -> Result<i32> {
     }
     let open = crate::order::state(ids, &by)?;
     for (at, task) in open.iter().enumerate() {
-        say(&format!("{}. {} [{} {}]", at + 1, task.named(), task.state, tasks::priority(task, None)));
+        say(&format!(
+            "{}. {} [{} {}]",
+            at + 1,
+            task.named(),
+            task.state,
+            tasks::priority(task, None)
+        ));
     }
     Ok(EXIT_OK)
 }
@@ -2585,7 +2861,10 @@ fn mark(status: &str) -> &'static str {
 fn say_moves(task: &Task) {
     for one in &task.moves {
         for (index, part) in one.parts().iter().enumerate() {
-            say(&format!("  {} {part}", if index == 0 { "moved:" } else { "      " }));
+            say(&format!(
+                "  {} {part}",
+                if index == 0 { "moved:" } else { "      " }
+            ));
         }
     }
 }
@@ -2673,7 +2952,10 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
     say(&format!("Generic (every task): {}", generic.join(", ")));
     let basics = crate::fundamentals::by_layer(&task);
     if !basics.is_empty() {
-        say(&format!("Asked of this task's layer or severity: {}", basics));
+        say(&format!(
+            "Asked of this task's layer or severity: {}",
+            basics
+        ));
     }
     if !extra.is_empty() {
         say(&format!("Project: {}", extra.join(", ")));
@@ -2699,10 +2981,15 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
         let state = tasks::project_sign_state(&task, item_id, extra_item);
         let line = match state {
             tasks::SignState::Valid => match task.project_signs.get(item_id) {
-                Some(sign) => format!("signed off by {} ({} on {}, at {})", signer, sign.by, sign.channel, sign.at),
+                Some(sign) => format!(
+                    "signed off by {} ({} on {}, at {})",
+                    signer, sign.by, sign.channel, sign.at
+                ),
                 None => format!("{signer} signs it off"),
             },
-            tasks::SignState::Invalid(why) => format!("{signer} signs it off — sign-off fallen: {why}"),
+            tasks::SignState::Invalid(why) => {
+                format!("{signer} signs it off — sign-off fallen: {why}")
+            }
             tasks::SignState::Missing => format!("{signer} signs it off — open"),
         };
         say(&format!("  project {} — {}", item_id, line));
@@ -2737,8 +3024,14 @@ pub fn cmd_dod_list(args: &Args) -> Result<i32> {
         ));
     }
     if task.dod.is_empty() {
-        let which = if args.opt("task").is_empty() { String::new() } else { format!(" -t {}", task.id) };
-        say(&format!("  none yet — `harness dod add{which} \"<what must be true>\" [--check \"<command>\"]`"));
+        let which = if args.opt("task").is_empty() {
+            String::new()
+        } else {
+            format!(" -t {}", task.id)
+        };
+        say(&format!(
+            "  none yet — `harness dod add{which} \"<what must be true>\" [--check \"<command>\"]`"
+        ));
     }
     Ok(EXIT_OK)
 }
@@ -2795,7 +3088,10 @@ pub fn cmd_dod_waive(args: &Args) -> Result<i32> {
     let mut task = task_for(args)?;
     snapshot::accept::guard(&task, args.opt("task"))?;
     if args.first("").eq_ignore_ascii_case(crate::risk::ITEM) {
-        if ["until", "compensate", "because"].iter().any(|key| !args.opt(key).is_empty()) {
+        if ["until", "compensate", "because"]
+            .iter()
+            .any(|key| !args.opt(key).is_empty())
+        {
             bail!("a waiver of the high-risk checks holds for the change as it stands: it takes --why only");
         }
         let human = !commands::is_agent() && !auth::human_channel().is_empty();
@@ -2892,8 +3188,17 @@ pub fn cmd_dod_review(args: &Args) -> Result<i32> {
 }
 
 pub fn cmd_judge(args: &Args) -> Result<i32> {
-    let task = if args.opt("task").is_empty() { tasks::focused() } else { Some(tasks::resolve(args.opt("task"))?) };
-    say(&crate::judge::page(task.as_ref(), &args.first(""), args.opt("layer"), args.opt("scene"))?);
+    let task = if args.opt("task").is_empty() {
+        tasks::focused()
+    } else {
+        Some(tasks::resolve(args.opt("task"))?)
+    };
+    say(&crate::judge::page(
+        task.as_ref(),
+        &args.first(""),
+        args.opt("layer"),
+        args.opt("scene"),
+    )?);
     Ok(EXIT_OK)
 }
 
@@ -2902,7 +3207,13 @@ pub fn cmd_judge_take(args: &Args) -> Result<i32> {
     let task = task_for(args)?;
     let human = !commands::is_agent() && !auth::human_channel().is_empty();
     let before = calls::of(&task.id);
-    let new = calls::New { fork: args.opt("fork"), what: args.opt("what"), why: args.opt("why"), from: args.opt("from"), stop_at: args.opt("stop_at") };
+    let new = calls::New {
+        fork: args.opt("fork"),
+        what: args.opt("what"),
+        why: args.opt("why"),
+        from: args.opt("from"),
+        stop_at: args.opt("stop_at"),
+    };
     let call = calls::take(&cwd_project(), &task, &new, human)?;
     say(&calls::answer(&call, &before));
     Ok(EXIT_OK)
@@ -2913,10 +3224,29 @@ pub fn cmd_bet(args: &Args) -> Result<i32> {
     let human = !commands::is_agent() && !auth::human_channel().is_empty();
     match args.path.rsplit(' ').next().unwrap_or("") {
         "add" => {
-            let task = if args.opt("task").is_empty() { tasks::focused() } else { Some(tasks::resolve(args.opt("task"))?) };
-            let new = bets::New { choice: &args.first(""), over: args.opt("over"), expect: args.opt("expect"), when: args.opt("in"), from: args.opt("from") };
+            let task = if args.opt("task").is_empty() {
+                tasks::focused()
+            } else {
+                Some(tasks::resolve(args.opt("task"))?)
+            };
+            let new = bets::New {
+                choice: &args.first(""),
+                over: args.opt("over"),
+                expect: args.opt("expect"),
+                when: args.opt("in"),
+                from: args.opt("from"),
+            };
             let bet = bets::add(&cwd_project(), task.as_ref(), &new, human)?;
-            say(&format!("{}: looked at on {}{}. The expectation stays as written.", bet.id, &bet.due[..10], if bet.task.is_empty() { String::new() } else { format!(", with {}", bet.task) }));
+            say(&format!(
+                "{}: looked at on {}{}. The expectation stays as written.",
+                bet.id,
+                &bet.due[..10],
+                if bet.task.is_empty() {
+                    String::new()
+                } else {
+                    format!(", with {}", bet.task)
+                }
+            ));
             if let Some(line) = bets::reminder(&format!("{} {}", bet.choice, bet.over), &bet.id) {
                 say(&format!("  {line}"));
             }
@@ -2929,7 +3259,10 @@ pub fn cmd_bet(args: &Args) -> Result<i32> {
                 _ => bail!("say one of --held, --missed, --unclear"),
             };
             let bet = bets::settle(&args.first(""), came, args.opt("saw"), human)?;
-            say(&format!("{} {}: expected {}; saw {}", bet.id, bet.came, bet.expect, bet.saw));
+            say(&format!(
+                "{} {}: expected {}; saw {}",
+                bet.id, bet.came, bet.expect, bet.saw
+            ));
             if came == bets::MISSED {
                 say("  What was knowable then, and what would you look at first next time? If there is a rule in it: `harness lesson add \"<rule>\"`");
             }
@@ -2970,7 +3303,10 @@ pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     }
     // A project `[[dod.item]]` that names a signer (#234): when the task has no own item by that
     // id, `dod attest <project id>` is its sign-off. An agent's session is refused by `human`.
-    let own_item = task.dod.iter().any(|item| item.id.eq_ignore_ascii_case(&id));
+    let own_item = task
+        .dod
+        .iter()
+        .any(|item| item.id.eq_ignore_ascii_case(&id));
     if !own_item && !id.is_empty() {
         let project_extra = crate::contract::in_force(&project)
             .get("items")
@@ -2978,9 +3314,17 @@ pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
             .and_then(|items| items.get(&id))
             .cloned();
         if let Some(extra) = project_extra.filter(|extra| {
-            extra.get("signer").and_then(Value::as_str).is_some_and(|who| !who.trim().is_empty())
+            extra
+                .get("signer")
+                .and_then(Value::as_str)
+                .is_some_and(|who| !who.trim().is_empty())
         }) {
-            let signer = extra.get("signer").and_then(Value::as_str).unwrap_or("").trim().to_string();
+            let signer = extra
+                .get("signer")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_string();
             let channel = if human {
                 auth::human_channel()
             } else {
@@ -2998,7 +3342,11 @@ pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
                 signer,
                 sign.by,
                 sign.channel,
-                if sign.head.is_empty() { "this tree" } else { &sign.head }
+                if sign.head.is_empty() {
+                    "this tree"
+                } else {
+                    &sign.head
+                }
             ));
             return Ok(EXIT_OK);
         }
@@ -3022,7 +3370,13 @@ pub fn cmd_dod_attest(args: &Args) -> Result<i32> {
     let evidence = if human || reviewed || by_hand.is_none() || given.trim().is_empty() {
         given.to_string()
     } else {
-        crate::claims::attestation(given, args.opt("quote"), by_hand.as_deref().unwrap_or(""), &task, &project)?
+        crate::claims::attestation(
+            given,
+            args.opt("quote"),
+            by_hand.as_deref().unwrap_or(""),
+            &task,
+            &project,
+        )?
     };
     let item = tasks::attest_review(&mut task, &id, &evidence, args.opt("review"))?;
     say(&format!(
@@ -3042,7 +3396,10 @@ fn moves_field(task: &Task) -> Result<Option<(&'static str, Value)>> {
         return Ok(None);
     }
     let moves = serde_json::to_value(&task.moves);
-    Ok(Some(("moves", moves.map_err(|error| HarnessError::new(error.to_string()))?)))
+    Ok(Some((
+        "moves",
+        moves.map_err(|error| HarnessError::new(error.to_string()))?,
+    )))
 }
 
 /// A closed task is answered from its record: the tree has moved on since, the verdict has not.
@@ -3069,7 +3426,12 @@ fn closed_verdict(args: &Args, task: &Task) -> Result<i32> {
             ),
         ];
         fields.extend(moves_field(task)?);
-        say(&auth::python_json(&util::object(fields), false, false, Some(2)));
+        say(&auth::python_json(
+            &util::object(fields),
+            false,
+            false,
+            Some(2),
+        ));
     } else if done {
         say(&format!(
             "{} was closed at {} ({}): {}",
@@ -3145,7 +3507,12 @@ pub fn cmd_dod_check(args: &Args) -> Result<i32> {
             ),
         ];
         fields.extend(moves_field(&task)?);
-        say(&auth::python_json(&util::object(fields), false, false, Some(2)));
+        say(&auth::python_json(
+            &util::object(fields),
+            false,
+            false,
+            Some(2),
+        ));
     } else {
         print_dod(&task, &results)?;
         if let Some(hint) = crate::moves::hint(&task, &project.root) {
@@ -3182,7 +3549,9 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     let scope = Project::new(PathBuf::from(&task.root));
     let gaps = crate::relations::impact::problems(&scope, &task)?;
     if !gaps.is_empty() {
-        for gap in gaps { say(&gap); }
+        for gap in gaps {
+            say(&gap);
+        }
         return Ok(EXIT_NOT_DONE);
     }
     let mut files = crate::delivery::links(Path::new(&task.root), args.opt("summary"));
@@ -3269,7 +3638,11 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     let mut proof = Vec::new();
     for result in &results {
         if !result.evidence.is_empty() && seen.insert(&result.evidence) {
-            proof.push(format!("{} ({})", util::one_line(&result.text, 100), result.evidence));
+            proof.push(format!(
+                "{} ({})",
+                util::one_line(&result.text, 100),
+                result.evidence
+            ));
         }
     }
     if !proof.is_empty() {
@@ -3284,19 +3657,30 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
         } else if result.status == "skip" {
             say(&format!("  skipped: {} — {}", result.id, result.detail));
         } else if result.status == tasks::NOT_RUN {
-            say(&format!("  NOT RUN: {} {} — {}", result.id, result.text, result.detail));
+            say(&format!(
+                "  NOT RUN: {} {} — {}",
+                result.id, result.text, result.detail
+            ));
         }
     }
     for assumed in crate::requirements::assumptions(&task) {
         say(&format!("  assumed: {}", assumed));
     }
     // Only where a decision was owed for the height the work was thought from: the rest is not asked.
-    let decided = results.iter().any(|item| item.id == "decided" && item.status == "pass");
-    if decided && tasks::layer_rank(&task.layer) >= tasks::layer_rank("system") && crate::bets::of_task(&task.id).is_empty() {
+    let decided = results
+        .iter()
+        .any(|item| item.id == "decided" && item.status == "pass");
+    if decided
+        && tasks::layer_rank(&task.layer) >= tasks::layer_rank("system")
+        && crate::bets::of_task(&task.id).is_empty()
+    {
         say(&format!("  how will you know the choice was right? `harness bet add \"<choice>\" --over \"<what lost>\" --expect \"<what will be seen>\" --in 30d -t {}`", task.id));
     }
     for origin in crate::lifecycle::origins(&task, &tasks::all_tasks()?) {
-        say(&format!("  may come from: {} (`harness retro -t <its id>`)", origin));
+        say(&format!(
+            "  may come from: {} (`harness retro -t <its id>`)",
+            origin
+        ));
     }
     if crate::fundamentals::is_incident(&task) {
         say(&format!("  look back: `harness retro -t {}`", task.id));
@@ -3348,10 +3732,16 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
             }
         ),
     ];
-    let left_out: Vec<String> =
-        results.iter().filter(|result| result.status == tasks::NOT_RUN).map(|result| format!("{} {}", result.id, result.text)).collect();
+    let left_out: Vec<String> = results
+        .iter()
+        .filter(|result| result.status == tasks::NOT_RUN)
+        .map(|result| format!("{} {}", result.id, result.text))
+        .collect();
     if !left_out.is_empty() {
-        body.push(format!("Not run, no time was left: {}", left_out.join("; ")));
+        body.push(format!(
+            "Not run, no time was left: {}",
+            left_out.join("; ")
+        ));
     }
     if !waived.is_empty() {
         body.push(format!("Waived: {}", waived.join("; ")));
@@ -3391,10 +3781,7 @@ pub fn cmd_done(args: &Args) -> Result<i32> {
     let queue = crate::governance::Queue::load(moment);
     let mut following: Vec<Task> = all
         .iter()
-        .filter(|other| {
-            tasks::in_checkout(other, &root)
-                && queue.eligible(other, &all)
-        })
+        .filter(|other| tasks::in_checkout(other, &root) && queue.eligible(other, &all))
         .cloned()
         .collect();
     crate::order::sort(&mut following, moment);
@@ -3458,7 +3845,11 @@ pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
     let scope = Project::new(PathBuf::from(&task.root));
     if scope.initialized() {
         match crate::relations::checkpoint(&scope, &task) {
-            Ok(lines) => { for line in lines { say(&line); } }
+            Ok(lines) => {
+                for line in lines {
+                    say(&line);
+                }
+            }
             Err(error) => say(&format!("Relation check deferred: {error}")),
         }
     }
@@ -3475,7 +3866,8 @@ pub fn cmd_checkpoint(args: &Args) -> Result<i32> {
 
 pub fn cmd_handoff(args: &Args) -> Result<i32> {
     let project = cwd_project();
-    let detail = args.flag("json") && std::env::var("HARNESS_DESKTOP_VIEW").as_deref() == Ok("detail");
+    let detail =
+        args.flag("json") && std::env::var("HARNESS_DESKTOP_VIEW").as_deref() == Ok("detail");
     let id = args.opt("task");
     let task = if detail && id.starts_with("T-") && !id.contains(['/', '\\']) {
         tasks::load(id)?
@@ -3590,9 +3982,20 @@ pub fn cmd_inbox_list(args: &Args) -> Result<i32> {
             util::one_line(&message.text, 100)
         ));
         if message.rule_candidate {
-            say(&format!("      project rule review: {}", if message.scope == "project" {
-                if message.rules.is_empty() { "awaiting Git evidence" } else { "references supplied" }
-            } else if message.kind.is_empty() { "pending" } else { "exception" }));
+            say(&format!(
+                "      project rule review: {}",
+                if message.scope == "project" {
+                    if message.rules.is_empty() {
+                        "awaiting Git evidence"
+                    } else {
+                        "references supplied"
+                    }
+                } else if message.kind.is_empty() {
+                    "pending"
+                } else {
+                    "exception"
+                }
+            ));
         }
         if !message.note.is_empty() {
             say(&format!("      intent: {}", message.note));
@@ -3687,7 +4090,12 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
     }
     if kind == "task" && !linked.is_empty() {
         let mut task = tasks::load(&linked)?;
-        for ident in ids.iter().filter(|ident| !task.origin.contains(ident)).cloned().collect::<Vec<_>>() {
+        for ident in ids
+            .iter()
+            .filter(|ident| !task.origin.contains(ident))
+            .cloned()
+            .collect::<Vec<_>>()
+        {
             if let Some(line) = crate::reported::hear(&mut task, &inbox::get(&project, &ident)?)? {
                 say(&line);
             }
@@ -3695,8 +4103,16 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
     }
     // A word of the human may be the answer to what an agent proposed; nobody else notices.
     if matches!(kind.as_str(), "decision" | "change" | "feedback") {
-        let task = if linked.is_empty() { tasks::focused_in(&root) } else { tasks::load(&linked).ok() };
-        let heard = ids.iter().rev().filter_map(|ident| inbox::get(&project, ident).ok()).find_map(|message| crate::judge::calls::heard(task.as_ref()?, &message));
+        let task = if linked.is_empty() {
+            tasks::focused_in(&root)
+        } else {
+            tasks::load(&linked).ok()
+        };
+        let heard = ids
+            .iter()
+            .rev()
+            .filter_map(|ident| inbox::get(&project, ident).ok())
+            .find_map(|message| crate::judge::calls::heard(task.as_ref()?, &message));
         if let Some(line) = heard {
             say(&line);
         }
@@ -3727,7 +4143,8 @@ pub fn cmd_inbox_triage(args: &Args) -> Result<i32> {
                 tell_parked(&project, &paused, &word, "Paused", &why);
                 say(&format!(
                     "Paused {}. It stays on the board; `harness task focus {}` takes it up again.",
-                    paused.named(), paused.id
+                    paused.named(),
+                    paused.id
                 ));
             }
         }
@@ -4046,7 +4463,11 @@ mod tests {
     /// A5: a task left for someone else names the step they take first. A checkpoint that writes it.
     fn next_step(root: &Path, next: &str) {
         let (result, _cell) = run_in(root, || {
-            cmd_checkpoint(&args("checkpoint", &[("message", word("state noted")), ("next", word(next))], &[]))
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("state noted")), ("next", word(next))],
+                &[],
+            ))
         });
         assert_ok(&result);
     }
@@ -4183,7 +4604,10 @@ mod tests {
         let (code, out, err) = cli(&["engineer", "list"]);
         assert_eq!(code, 0, "{err}");
         assert!(
-            out.contains(&format!("* {:<16} Ada (ada-test) — backend engineer", "default")),
+            out.contains(&format!(
+                "* {:<16} Ada (ada-test) — backend engineer",
+                "default"
+            )),
             "{out}"
         );
 
@@ -4202,7 +4626,10 @@ mod tests {
         assert!(
             out.contains(&format!(
                 "wrote {}",
-                machine::engineer_home("lia").join("engineer.toml").display().to_string()
+                machine::engineer_home("lia")
+                    .join("engineer.toml")
+                    .display()
+                    .to_string()
             )) && out.contains("`lia` answers nowhere until the default or a route says so"),
             "{out}"
         );
@@ -4222,7 +4649,11 @@ mod tests {
         .unwrap();
 
         let (code, _, err) = cli(&["engineer", "default", "lia"]);
-        assert_eq!(code, util::EXIT_DENY, "who answers is the human's choice: {err}");
+        assert_eq!(
+            code,
+            util::EXIT_DENY,
+            "who answers is the human's choice: {err}"
+        );
         home.set_more("HARNESS_HUMAN_CHANNEL", "test");
         let (code, out, err) = cli(&["engineer", "default", "lia"]);
         assert_eq!(code, 0, "{err}");
@@ -4238,16 +4669,24 @@ mod tests {
         assert_eq!(code, EXIT_ERROR, "said once is not enough");
         assert!(out.contains("Say `--yes` to do it."), "{out}");
         let (code, out, err) = cli(&["engineer", "remove", "lia", "--yes"]);
-        assert_eq!(code, EXIT_ERROR, "the one who answers by default stays: {out}{err}");
+        assert_eq!(
+            code, EXIT_ERROR,
+            "the one who answers by default stays: {out}{err}"
+        );
         assert!(
-            err.contains("`lia` answers by default on this machine: make another engineer the default first"),
+            err.contains(
+                "`lia` answers by default on this machine: make another engineer the default first"
+            ),
             "{out}\n{err}"
         );
 
         let (code, out, err) = cli(&["engineer", "remove", "default", "--yes"]);
         assert_eq!(code, 0, "{out}\n{err}");
         assert!(
-            out.contains(&format!("removed {}", machine::engineer_home("default").display())),
+            out.contains(&format!(
+                "removed {}",
+                machine::engineer_home("default").display()
+            )),
             "{out}"
         );
         assert!(!machine::engineer_home("default").exists());
@@ -4381,11 +4820,7 @@ mod tests {
         let bundle_path = home.dir.path().join("retry.task.json");
         let bundle = bundle_path.to_string_lossy().into_owned();
         let (result, cell) = run_in(&root, || {
-            cmd_task_export(&args(
-                "task export",
-                &[("out", word(&bundle))],
-                &[&task_id],
-            ))
+            cmd_task_export(&args("task export", &[("out", word(&bundle))], &[&task_id]))
         });
         assert_ok(&result);
         let out = out_of(&cell);
@@ -4397,7 +4832,10 @@ mod tests {
             serde_json::from_str(&std::fs::read_to_string(&bundle_path).unwrap()).unwrap();
         assert_eq!(value["schema"], bundle::SCHEMA);
         assert_eq!(value["task_id"], task_id.as_str());
-        assert!(value["handoff"].as_str().unwrap().contains("three attempts with jitter"));
+        assert!(value["handoff"]
+            .as_str()
+            .unwrap()
+            .contains("three attempts with jitter"));
 
         // Export to stdout: JSON only, so it can be redirected.
         let (result, cell) = run_in(&root, || {
@@ -4409,7 +4847,11 @@ mod tests {
 
         // An empty reference says how to call it.
         let error = cmd_task_export(&args("task export", &[], &[])).unwrap_err();
-        assert!(error.message.contains("harness task export <id>"), "{}", error.message);
+        assert!(
+            error.message.contains("harness task export <id>"),
+            "{}",
+            error.message
+        );
 
         // Remove the record, then import: the task and its handoff are here again.
         std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
@@ -4418,8 +4860,14 @@ mod tests {
         });
         assert_ok(&result);
         let out = out_of(&cell);
-        assert!(out.contains(&format!("Imported Add retry ({task_id})")), "{out}");
-        assert!(out.contains("evidence: 0 written, 0 already present"), "{out}");
+        assert!(
+            out.contains(&format!("Imported Add retry ({task_id})")),
+            "{out}"
+        );
+        assert!(
+            out.contains("evidence: 0 written, 0 already present"),
+            "{out}"
+        );
         assert!(tasks::task_dir(&task_id).join(tasks::TASK_FILE).is_file());
         assert!(out.contains("harness task focus"), "{out}");
 
@@ -4428,11 +4876,19 @@ mod tests {
             cmd_task_import(&args("task import", &[], &[&bundle]))
         });
         let error = result.unwrap_err();
-        assert!(error.message.contains("already exists"), "{}", error.message);
+        assert!(
+            error.message.contains("already exists"),
+            "{}",
+            error.message
+        );
 
         // No bundle named: how to call it.
         let error = cmd_task_import(&args("task import", &[], &[])).unwrap_err();
-        assert!(error.message.contains("harness task import <bundle>"), "{}", error.message);
+        assert!(
+            error.message.contains("harness task import <bundle>"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
@@ -4460,7 +4916,10 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_dod_attest(&args(
                 "dod attest",
-                &[("evidence", word(&format!("looked at it, {evidence_id}"))), ("quote", word("phone="))],
+                &[
+                    ("evidence", word(&format!("looked at it, {evidence_id}"))),
+                    ("quote", word("phone=")),
+                ],
                 &["D1"],
             ))
         });
@@ -4470,20 +4929,36 @@ mod tests {
         let bundle_path = home.dir.path().join("retry.task.json");
         let bundle = bundle_path.to_string_lossy().into_owned();
         let (result, cell) = run_in(&root, || {
-            cmd_task_export(&args(
-                "task export",
-                &[("out", word(&bundle))],
-                &[&task_id],
-            ))
+            cmd_task_export(&args("task export", &[("out", word(&bundle))], &[&task_id]))
         });
         let error = result.unwrap_err();
-        assert!(error.message.contains("refusing to export"), "{}", error.message);
+        assert!(
+            error.message.contains("refusing to export"),
+            "{}",
+            error.message
+        );
         assert!(error.message.contains("cn-phone"), "{}", error.message);
-        assert!(error.message.contains(&format!("{evidence_id} output.log line 1")), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains(&format!("{evidence_id} output.log line 1")),
+            "{}",
+            error.message
+        );
         // The run's inner argv is kept too (#458): the phone the script printed is named there as
         // a place of its own, by path and never by value.
-        assert!(error.message.contains(&format!("{evidence_id} meta.argv[0][1] line 1")), "{}", error.message);
-        assert!(!error.message.contains("13800000000"), "the value must not be shown: {}", error.message);
+        assert!(
+            error
+                .message
+                .contains(&format!("{evidence_id} meta.argv[0][1] line 1")),
+            "{}",
+            error.message
+        );
+        assert!(
+            !error.message.contains("13800000000"),
+            "the value must not be shown: {}",
+            error.message
+        );
         assert!(!bundle_path.exists(), "nothing was written");
         // The inventory was listed before the refusal.
         let out = out_of(&cell);
@@ -4494,7 +4969,11 @@ mod tests {
         // An agent cannot allow it; a person can, and the allowance is recorded in the bundle.
         // Both findings — the log line and the argv word — have to be allowed by id.
         let mut findings: Vec<String> = Vec::new();
-        for word in error.message.split_whitespace().filter(|word| word.starts_with("S-")) {
+        for word in error
+            .message
+            .split_whitespace()
+            .filter(|word| word.starts_with("S-"))
+        {
             let id = word.trim_end_matches(',').to_string();
             if !findings.contains(&id) {
                 findings.push(id);
@@ -4529,11 +5008,18 @@ mod tests {
             assert!(out.contains(&format!("allowed {finding}")), "{out}");
         }
         assert!(out.contains("raw logs: not carried"), "{out}");
-        let value: Value = serde_json::from_str(&std::fs::read_to_string(&bundle_path).unwrap()).unwrap();
+        let value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&bundle_path).unwrap()).unwrap();
         assert_eq!(value["evidence"][0]["log_included"], false);
-        assert_eq!(value["sensitive_allowances"][0]["finding"], finding.as_str());
+        assert_eq!(
+            value["sensitive_allowances"][0]["finding"],
+            finding.as_str()
+        );
         assert_eq!(value["sensitive_allowances"][0]["via"], "channel:test");
-        assert_eq!(value["sensitive_allowances"][1]["finding"], findings[1].as_str());
+        assert_eq!(
+            value["sensitive_allowances"][1]["finding"],
+            findings[1].as_str()
+        );
 
         // Import: the record keeps command, exit code and log digest; the raw log is not carried and
         // the import says so. It is not verified.
@@ -4567,7 +5053,8 @@ mod tests {
         assert!(out.contains("nothing to sync"), "{out}");
         assert!(!out.contains("Commit and push"), "{out}");
         assert!(
-            out.contains("harness task export <id> --out <file>") && out.contains("harness task import <file>"),
+            out.contains("harness task export <id> --out <file>")
+                && out.contains("harness task import <file>"),
             "{out}"
         );
         // The help says the same truth: no commit-and-push, export/import named.
@@ -4579,21 +5066,24 @@ mod tests {
             help.stdout
         );
         assert!(
-            help.stdout.contains("harness task export") && help.stdout.contains("harness task import"),
+            help.stdout.contains("harness task export")
+                && help.stdout.contains("harness task import"),
             "{}",
             help.stdout
         );
         // The shipped command reference says the same: records live in the engineer home.
-        let cli = std::fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/cli.md"),
-        )
-        .unwrap();
+        let cli =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/cli.md"))
+                .unwrap();
         let row = cli
             .lines()
             .find(|line| line.starts_with("| `harness sync` |"))
             .expect("the sync row in docs/cli.md");
         assert!(!row.to_lowercase().contains("commit and push"), "{row}");
-        assert!(row.contains("never committed") && row.contains("task export"), "{row}");
+        assert!(
+            row.contains("never committed") && row.contains("task export"),
+            "{row}"
+        );
     }
 
     #[test]
@@ -4612,7 +5102,11 @@ mod tests {
         });
         let error = result.unwrap_err();
         assert!(error.message.contains("needs a fact"), "{}", error.message);
-        assert!(error.message.contains("--severity-evidence"), "{}", error.message);
+        assert!(
+            error.message.contains("--severity-evidence"),
+            "{}",
+            error.message
+        );
         assert!(
             tasks::all_tasks().unwrap().is_empty(),
             "a refused task creates nothing"
@@ -4641,7 +5135,10 @@ mod tests {
                 "task new",
                 &[
                     ("severity", word("incident")),
-                    ("severity_evidence", word("500 errors since 09:00; prod 4 days behind")),
+                    (
+                        "severity_evidence",
+                        word("500 errors since 09:00; prod 4 days behind"),
+                    ),
                     ("dod", word("Hotfix shipped")),
                     ("no_focus", Value::Bool(true)),
                 ],
@@ -4657,16 +5154,20 @@ mod tests {
         let task_id = task_id_from(&out);
         let task = tasks::load(&task_id).unwrap();
         assert_eq!(task.severity, "incident");
-        assert_eq!(task.severity_evidence, "500 errors since 09:00; prod 4 days behind");
+        assert_eq!(
+            task.severity_evidence,
+            "500 errors since 09:00; prod 4 days behind"
+        );
         // Hygiene (the lowest class) needs no fact.
         let (result, _cell) = run_in(&repo, || {
-            cmd_task_new(
-                &args(
-                    "task new",
-                    &[("severity", word("hygiene")), ("no_focus", Value::Bool(true))],
-                    &["Tidy docs"],
-                ),
-            )
+            cmd_task_new(&args(
+                "task new",
+                &[
+                    ("severity", word("hygiene")),
+                    ("no_focus", Value::Bool(true)),
+                ],
+                &["Tidy docs"],
+            ))
         });
         assert_ok(&result);
         // `task edit`: raising the class without a fact is refused and leaves the record alone.
@@ -4699,7 +5200,10 @@ mod tests {
         assert_ok(&result);
         let shown = out_of(&cell);
         assert!(shown.contains("Severity: hygiene"), "{shown}");
-        assert!(shown.contains("severity hygiene") || shown.contains("edited: severity hygiene"), "{shown}");
+        assert!(
+            shown.contains("severity hygiene") || shown.contains("edited: severity hygiene"),
+            "{shown}"
+        );
         // Clearing with `--severity none` removes the class altogether.
         let (result, _cell) = run_in(&repo, || {
             cmd_task_edit(&args(
@@ -4746,29 +5250,37 @@ mod tests {
         setup_engineer(&mut home, false);
         let repo = working_repo(&home, "repo");
         for (title, given) in [
-            ("Short reason", "ship the refund fix before the 18:00 cut-off".to_string()),
+            (
+                "Short reason",
+                "ship the refund fix before the 18:00 cut-off".to_string(),
+            ),
             ("Exact cap", "x".repeat(200)),
             ("Exact cap in Chinese", "需".repeat(200)),
         ] {
             let chars = given.chars().count();
             let (result, cell) = run_in(&repo, || {
-                cmd_task_new(
-                    &args(
-                        "task new",
-                        &[
-                            ("why_important", word(&given)),
-                            ("no_focus", Value::Bool(true)),
-                        ],
-                        &[title],
-                    ),
-                )
+                cmd_task_new(&args(
+                    "task new",
+                    &[
+                        ("why_important", word(&given)),
+                        ("no_focus", Value::Bool(true)),
+                    ],
+                    &[title],
+                ))
             });
             assert_ok(&result);
             let out = out_of(&cell);
-            assert!(!out.contains("harness cut"), "{chars} chars must not be reported as cut: {out}");
+            assert!(
+                !out.contains("harness cut"),
+                "{chars} chars must not be reported as cut: {out}"
+            );
             let task_id = task_id_from(&out);
             let stored = stored_reason(&task_id, "why_important");
-            assert_eq!(stored, util::one_line(&given, 200), "stored reason at the cap must match the old writer");
+            assert_eq!(
+                stored,
+                util::one_line(&given, 200),
+                "stored reason at the cap must match the old writer"
+            );
             assert_eq!(stored.chars().count(), chars);
         }
     }
@@ -4786,39 +5298,65 @@ mod tests {
         let whole = given.chars().count();
         assert!(whole > 200, "the reason must reach past the cap: {whole}");
         let (result, cell) = run_in(&repo, || {
-            cmd_task_new(
-                &args(
-                    "task new",
-                    &[
-                        ("why_important", word(&given)),
-                        ("why_urgent", word(&given)),
-                        ("no_focus", Value::Bool(true)),
-                    ],
-                    &["Long reason"],
-                ),
-            )
+            cmd_task_new(&args(
+                "task new",
+                &[
+                    ("why_important", word(&given)),
+                    ("why_urgent", word(&given)),
+                    ("no_focus", Value::Bool(true)),
+                ],
+                &["Long reason"],
+            ))
         });
         assert_ok(&result);
         let out = out_of(&cell);
         let task_id = task_id_from(&out);
-        for (flag, key) in [("--why-important", "why_important"), ("--why-urgent", "why_urgent")] {
+        for (flag, key) in [
+            ("--why-important", "why_important"),
+            ("--why-urgent", "why_urgent"),
+        ] {
             let stored = stored_reason(&task_id, key);
             let kept = stored.chars().count();
             let dropped = whole - kept;
-            assert!(kept <= 200 && dropped > 0, "{flag}: kept {kept}, dropped {dropped}");
+            assert!(
+                kept <= 200 && dropped > 0,
+                "{flag}: kept {kept}, dropped {dropped}"
+            );
             let expected = format!(
                 "harness cut {flag} from {whole} to {kept} characters (dropped {dropped} from the end; the cap is 200)"
             );
-            assert!(out.contains(&expected), "missing cut notice for {flag}: {out}");
+            assert!(
+                out.contains(&expected),
+                "missing cut notice for {flag}: {out}"
+            );
         }
         // The stored record keeps the same shape as before this change: the cut string, and no new key.
         let raw = std::fs::read_to_string(tasks::task_dir(&task_id).join("task.json")).unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
-        assert_eq!(value["why_important"].as_str().unwrap(), util::one_line(&given, 200));
-        assert_eq!(value["why_urgent"].as_str().unwrap(), util::one_line(&given, 200));
-        let keys: Vec<&str> = value.as_object().unwrap().keys().map(String::as_str).collect();
-        for forbidden in ["why_important_whole", "why_urgent_whole", "reason_cut", "why_cut"] {
-            assert!(!keys.contains(&forbidden), "no new field goes into task.json: {keys:?}");
+        assert_eq!(
+            value["why_important"].as_str().unwrap(),
+            util::one_line(&given, 200)
+        );
+        assert_eq!(
+            value["why_urgent"].as_str().unwrap(),
+            util::one_line(&given, 200)
+        );
+        let keys: Vec<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        for forbidden in [
+            "why_important_whole",
+            "why_urgent_whole",
+            "reason_cut",
+            "why_cut",
+        ] {
+            assert!(
+                !keys.contains(&forbidden),
+                "no new field goes into task.json: {keys:?}"
+            );
         }
     }
 
@@ -4853,8 +5391,16 @@ mod tests {
             "harness cut --why-important from {whole} to {kept} characters (dropped {} from the end; the cap is 200)",
             whole - kept
         );
-        assert!(out.contains(&expected), "missing cut notice on task edit: {out}");
-        assert!(out.contains(&format!("harness cut --why-urgent from {whole} to {kept} characters")), "{out}");
+        assert!(
+            out.contains(&expected),
+            "missing cut notice on task edit: {out}"
+        );
+        assert!(
+            out.contains(&format!(
+                "harness cut --why-urgent from {whole} to {kept} characters"
+            )),
+            "{out}"
+        );
         assert_eq!(stored, util::one_line(&long, 200));
         // Under the cap and exactly at the cap: no notice on edit either.
         for given in ["a reason that fits".to_string(), "y".repeat(200)] {
@@ -4866,7 +5412,11 @@ mod tests {
                 ))
             });
             assert_ok(&result);
-            assert!(!out_of(&cell).contains("harness cut"), "no cut notice expected: {}", out_of(&cell));
+            assert!(
+                !out_of(&cell).contains("harness cut"),
+                "no cut notice expected: {}",
+                out_of(&cell)
+            );
             assert_eq!(stored_reason(&task_id, "why_important"), given);
         }
     }
@@ -4880,19 +5430,24 @@ mod tests {
         let given = "需".repeat(201);
         assert_eq!(given.len(), 603, "201 Chinese characters are 603 bytes");
         let (result, cell) = run_in(&repo, || {
-            cmd_task_new(
-                &args(
-                    "task new",
-                    &[("why_important", word(&given)), ("no_focus", Value::Bool(true))],
-                    &["Chinese reason"],
-                ),
-            )
+            cmd_task_new(&args(
+                "task new",
+                &[
+                    ("why_important", word(&given)),
+                    ("no_focus", Value::Bool(true)),
+                ],
+                &["Chinese reason"],
+            ))
         });
         assert_ok(&result);
         let out = out_of(&cell);
         let task_id = task_id_from(&out);
         let stored = stored_reason(&task_id, "why_important");
-        assert_eq!(stored.chars().count(), 200, "the cap counts characters, not bytes");
+        assert_eq!(
+            stored.chars().count(),
+            200,
+            "the cap counts characters, not bytes"
+        );
         assert!(
             out.contains("harness cut --why-important from 201 to 200 characters (dropped 1 from the end; the cap is 200)"),
             "the notice counts the same characters the cap counts: {out}"
@@ -4909,18 +5464,18 @@ mod tests {
         // A record written by an older harness: the stored reason is the cut string, ellipsis and all.
         let old = format!("{}…", "旧".repeat(199));
         assert_eq!(old.chars().count(), 200);
-        std::fs::write(
-            tasks::task_dir(&task_id).join("task.json"),
-            {
-                let raw = std::fs::read_to_string(tasks::task_dir(&task_id).join("task.json")).unwrap();
-                let mut value: Value = serde_json::from_str(&raw).unwrap();
-                value["why_important"] = Value::String(old.clone());
-                serde_json::to_string(&value).unwrap()
-            },
-        )
+        std::fs::write(tasks::task_dir(&task_id).join("task.json"), {
+            let raw = std::fs::read_to_string(tasks::task_dir(&task_id).join("task.json")).unwrap();
+            let mut value: Value = serde_json::from_str(&raw).unwrap();
+            value["why_important"] = Value::String(old.clone());
+            serde_json::to_string(&value).unwrap()
+        })
         .unwrap();
         let loaded = tasks::load(&task_id).unwrap();
-        assert_eq!(loaded.why_important, old, "an old record loads its stored reason unchanged");
+        assert_eq!(
+            loaded.why_important, old,
+            "an old record loads its stored reason unchanged"
+        );
         // Showing it reads the record; nothing is cut again and no cut notice is invented.
         let (result, cell) = run_in(&repo, || {
             cmd_task_show(&args("task show", &[], &[&task_id]))
@@ -4933,7 +5488,10 @@ mod tests {
         let (result, _cell) = run_in(&repo, || {
             cmd_task_edit(&args(
                 "task edit",
-                &[("why_urgent", word("the demo is at six")), ("task", word(&task_id))],
+                &[
+                    ("why_urgent", word("the demo is at six")),
+                    ("task", word(&task_id)),
+                ],
                 &[],
             ))
         });
@@ -4941,7 +5499,10 @@ mod tests {
         assert_eq!(stored_reason(&task_id, "why_important"), old);
         let raw = std::fs::read_to_string(tasks::task_dir(&task_id).join("task.json")).unwrap();
         let value: Value = serde_json::from_str(&raw).unwrap();
-        assert!(value.get("why_important_whole").is_none() && value.get("reason_cut").is_none(), "{raw}");
+        assert!(
+            value.get("why_important_whole").is_none() && value.get("reason_cut").is_none(),
+            "{raw}"
+        );
     }
 
     #[test]
@@ -4970,12 +5531,7 @@ mod tests {
             "[engineer]\nid = \"grace-sre\"\nname = \"Grace\"\n",
         )
         .unwrap();
-        util::atomic_write(
-            &machine::roster_path(),
-            "default = \"default\"\n",
-            0o644,
-        )
-        .unwrap();
+        util::atomic_write(&machine::roster_path(), "default = \"default\"\n", 0o644).unwrap();
         let (result, cell) = run_in(&repo, || {
             cmd_task_transfer(&args(
                 "task transfer",
@@ -4986,7 +5542,11 @@ mod tests {
         assert_ok(&result);
         assert!(out_of(&cell).contains("Transferred"), "{}", out_of(&cell));
         assert!(!tasks::task_dir(&task_id).exists());
-        assert!(grace.join("tasks").join(&task_id).join("task.json").is_file());
+        assert!(grace
+            .join("tasks")
+            .join(&task_id)
+            .join("task.json")
+            .is_file());
         let (result, cell) = run_in(&repo, || {
             cmd_board(&args("board", &[("team", Value::Bool(true))], &[]))
         });
@@ -5079,8 +5639,14 @@ mod tests {
         });
         assert_ok(&result);
         let trimmed = out_of(&cell);
-        assert!(trimmed.contains("Auth: no approvals pending; contract in force."), "{trimmed}");
-        assert!(trimmed.contains("Goal: Stop the double charge"), "{trimmed}");
+        assert!(
+            trimmed.contains("Auth: no approvals pending; contract in force."),
+            "{trimmed}"
+        );
+        assert!(
+            trimmed.contains("Goal: Stop the double charge"),
+            "{trimmed}"
+        );
         assert!(trimmed.contains("Still to prove: D1 x"), "{trimmed}");
         let (_, plain) = run_in(&root, || cmd_brief(&args("brief", &[], &[])));
         let plain = out_of(&plain);
@@ -5415,9 +5981,15 @@ mod tests {
         let (result, cell) = run_in(&root, || cmd_task_block(&block()));
         let said = out_of(&cell);
         assert_eq!(exit_of(&result), EXIT_NOT_DONE, "{said}");
-        assert!(said.contains("names no next step") && said.contains("--next"), "{said}");
+        assert!(
+            said.contains("names no next step") && said.contains("--next"),
+            "{said}"
+        );
         assert_eq!(tasks::load(&task).unwrap().state, "active");
-        next_step(&root, "rotate the key in the vendor console once the login arrives");
+        next_step(
+            &root,
+            "rotate the key in the vendor console once the login arrives",
+        );
         let (result, _cell) = run_in(&root, || cmd_task_block(&block()));
         assert_ok(&result);
         let record = tasks::load(&task).unwrap();
@@ -5445,15 +6017,16 @@ mod tests {
             &[
                 ("dod", word("x")),
                 ("severity", word("exposure")),
-                ("severity_evidence", word("known default JWT secret in the prod config")),
+                (
+                    "severity_evidence",
+                    word("known default JWT secret in the prod config"),
+                ),
             ],
             "Rotate the leaked key",
         );
         next_step(&root, "rotate the key once the vault owner answers");
         let block = |values: &[(&str, Value)]| {
-            run_in(&root, || {
-                cmd_task_block(&args("task block", values, &[]))
-            })
+            run_in(&root, || cmd_task_block(&args("task block", values, &[])))
         };
         // Without --tried (and without --why-human): refused, naming both flags and the class.
         let (result, _cell) = block(&[
@@ -5464,7 +6037,11 @@ mod tests {
         for expected in ["--tried", "--why-human", "hygiene", "exposure"] {
             assert!(error.message.contains(expected), "{}", error.message);
         }
-        assert_eq!(tasks::load(&task).unwrap().state, "active", "refused block changes nothing");
+        assert_eq!(
+            tasks::load(&task).unwrap().state,
+            "active",
+            "refused block changes nothing"
+        );
         // With --tried but no --why-human: refused naming --why-human.
         let (result, _cell) = block(&[
             ("reason", word("the secret-scan gate refuses plaintext")),
@@ -5479,7 +6056,10 @@ mod tests {
             ("reason", word("the secret-scan gate refuses plaintext")),
             ("need", word("the release owner's approval of the prod key")),
             ("tried", word("   ")),
-            ("why_human", word("only the release owner can approve the prod key")),
+            (
+                "why_human",
+                word("only the release owner can approve the prod key"),
+            ),
         ]);
         let error = result.unwrap_err();
         assert!(error.message.contains("--tried"), "{}", error.message);
@@ -5494,7 +6074,10 @@ mod tests {
                     word("asked the platform owner for a staging key"),
                 ]),
             ),
-            ("why_human", word("only the release owner can approve the prod key")),
+            (
+                "why_human",
+                word("only the release owner can approve the prod key"),
+            ),
         ]);
         assert_ok(&result);
         let record = tasks::load(&task).unwrap();
@@ -5506,20 +6089,28 @@ mod tests {
                 "asked the platform owner for a staging key"
             ]
         );
-        assert_eq!(blocked.why_human, "only the release owner can approve the prod key");
+        assert_eq!(
+            blocked.why_human,
+            "only the release owner can approve the prod key"
+        );
         // `task show` prints the tried paths and why-human.
-        let (result, cell) = run_in(&root, || {
-            cmd_task_show(&args("task show", &[], &[&task]))
-        });
+        let (result, cell) = run_in(&root, || cmd_task_show(&args("task show", &[], &[&task])));
         assert_ok(&result);
         let shown = out_of(&cell);
         assert!(
             shown.contains("tried: checked the repo's encrypted secrets store; asked the platform owner for a staging key"),
             "{shown}"
         );
-        assert!(shown.contains("why-human: only the release owner can approve the prod key"), "{shown}");
+        assert!(
+            shown.contains("why-human: only the release owner can approve the prod key"),
+            "{shown}"
+        );
         // A hygiene task (the ladder's lowest class) blocks with the old call, no new flags needed.
-        let plain = new_task(&root, &[("dod", word("x")), ("severity", word("hygiene"))], "Tidy docs");
+        let plain = new_task(
+            &root,
+            &[("dod", word("x")), ("severity", word("hygiene"))],
+            "Tidy docs",
+        );
         next_step(&root, "tidy the docs once the login arrives");
         let (result, _cell) = block(&[
             ("reason", word("The vendor console wants a login")),
@@ -5531,7 +6122,10 @@ mod tests {
         let plain_blocked = plain_record.blocked.as_ref().unwrap();
         assert!(plain_blocked.tried.is_empty() && plain_blocked.why_human.is_empty());
         let raw = std::fs::read_to_string(tasks::task_dir(&plain).join("task.json")).unwrap();
-        assert!(!raw.contains("\"tried\"") && !raw.contains("\"why_human\""), "{raw}");
+        assert!(
+            !raw.contains("\"tried\"") && !raw.contains("\"why_human\""),
+            "{raw}"
+        );
         // A task with no severity at all blocks the same way.
         let bare = new_task(&root, &[("dod", word("x"))], "Bump the version");
         next_step(&root, "bump the version once the login arrives");
@@ -5555,15 +6149,8 @@ mod tests {
         let block = |values: &[(&str, Value)]| {
             run_in(&root, || cmd_task_block(&args("task block", values, &[])))
         };
-        let ask = crate::asks::add(
-            &task,
-            "a route for the test lane",
-            "infra",
-            "D1",
-            "",
-            None,
-        )
-        .unwrap();
+        let ask =
+            crate::asks::add(&task, "a route for the test lane", "infra", "D1", "", None).unwrap();
         // An unknown ask is refused, naming the list command.
         let (result, _cell) = block(&[
             ("reason", word("The lane routes to the wrong region")),
@@ -5572,8 +6159,16 @@ mod tests {
         ]);
         let error = result.unwrap_err();
         assert!(error.message.contains("no ask"), "{}", error.message);
-        assert!(error.message.contains("harness ask list"), "{}", error.message);
-        assert_eq!(tasks::load(&task).unwrap().state, "active", "a refused block changes nothing");
+        assert!(
+            error.message.contains("harness ask list"),
+            "{}",
+            error.message
+        );
+        assert_eq!(
+            tasks::load(&task).unwrap().state,
+            "active",
+            "a refused block changes nothing"
+        );
         // A draft ask is refused, saying to send it first.
         let (result, _cell) = block(&[
             ("reason", word("The lane routes to the wrong region")),
@@ -5582,7 +6177,11 @@ mod tests {
         ]);
         let error = result.unwrap_err();
         assert!(error.message.contains("still a draft"), "{}", error.message);
-        assert!(error.message.contains("harness ask send"), "{}", error.message);
+        assert!(
+            error.message.contains("harness ask send"),
+            "{}",
+            error.message
+        );
         // Sent, it carries the block; the output names it and the record stores it.
         crate::asks::send(&task, &ask.id, "human", "", "").unwrap();
         let (result, cell) = block(&[
@@ -5606,8 +6205,16 @@ mod tests {
             ("ask", word(&ask.id)),
         ]);
         let error = result.unwrap_err();
-        assert!(error.message.contains("already answered"), "{}", error.message);
-        assert!(error.message.contains("harness task unblock"), "{}", error.message);
+        assert!(
+            error.message.contains("already answered"),
+            "{}",
+            error.message
+        );
+        assert!(
+            error.message.contains("harness task unblock"),
+            "{}",
+            error.message
+        );
         // A block with no --ask stores no ask key: old records keep their shape.
         let bare = new_task(&root, &[("dod", word("x"))], "Bump the version");
         next_step(&root, "bump the version once the login arrives");
@@ -5619,7 +6226,10 @@ mod tests {
         assert_ok(&result);
         let raw = std::fs::read_to_string(tasks::task_dir(&bare).join(tasks::TASK_FILE)).unwrap();
         assert!(!raw.contains("\"ask\""), "{raw}");
-        assert_eq!(tasks::load(&bare).unwrap().blocked.as_ref().unwrap().ask, "");
+        assert_eq!(
+            tasks::load(&bare).unwrap().blocked.as_ref().unwrap().ask,
+            ""
+        );
     }
 
     // --- per-checkout focus through the commands: two linked worktrees of one repository --------
@@ -5629,7 +6239,15 @@ mod tests {
         let wt = root.parent().unwrap().join(name);
         testutil::git(
             root,
-            &["git", "worktree", "add", "-q", wt.to_str().unwrap(), "-b", name],
+            &[
+                "git",
+                "worktree",
+                "add",
+                "-q",
+                wt.to_str().unwrap(),
+                "-b",
+                name,
+            ],
         );
         util::realpath(&wt)
     }
@@ -5655,16 +6273,11 @@ mod tests {
         );
         for (run, what) in [
             (cmd_dod_check as fn(&Args) -> Result<i32>, "dod check"),
-            (
-                |args: &Args| cmd_done(args),
-                "done",
-            ),
+            (|args: &Args| cmd_done(args), "done"),
             (cmd_checkpoint, "checkpoint"),
             (cmd_task_pause, "task pause"),
         ] {
-            let (result, _cell) = run_in(&b, || {
-                run(&args(what, &[("why", word("x"))], &[]))
-            });
+            let (result, _cell) = run_in(&b, || run(&args(what, &[("why", word("x"))], &[])));
             let error = result.unwrap_err();
             assert!(
                 error.message.contains("no task in focus here"),
@@ -5683,9 +6296,7 @@ mod tests {
             "Sibling next",
         );
         assert_eq!(tasks::load(&third).unwrap().state, "queued");
-        let (result, _cell) = run_in(&b, || {
-            cmd_task_focus(&args("task focus", &[], &[&third]))
-        });
+        let (result, _cell) = run_in(&b, || cmd_task_focus(&args("task focus", &[], &[&third])));
         assert_ok(&result);
         assert_eq!(
             tasks::load(&second).unwrap().state,
@@ -5711,7 +6322,11 @@ mod tests {
         });
         assert_ok(&result);
         let (result, _cell) = run_in(&a, || {
-            cmd_done(&args("done", &[("summary", word("Main work finished"))], &[]))
+            cmd_done(&args(
+                "done",
+                &[("summary", word("Main work finished"))],
+                &[],
+            ))
         });
         assert_ok(&result);
         assert_eq!(tasks::load(&first).unwrap().state, "done");
@@ -5860,7 +6475,11 @@ mod tests {
         scrub(&mut home);
         setup_engineer(&mut home, false);
         let root = working_repo(&home, "repo");
-        new_task(&root, &[("dod", word("Reader sees the agreed title"))], "Private draft");
+        new_task(
+            &root,
+            &[("dod", word("Reader sees the agreed title"))],
+            "Private draft",
+        );
         std::fs::write(root.join("original"), "Annual report").unwrap();
         std::fs::write(root.join("export"), "Annual draft report").unwrap();
         std::fs::write(root.join("output"), [0u8, 1]).unwrap();
@@ -5896,9 +6515,15 @@ mod tests {
         let digest = item.review.unwrap().digest;
         let read = || {
             let given = [("evidence", word("read it")), ("review", word(&digest))];
-            run_in(&root, || cmd_dod_attest(&args("dod attest", &given, &["D1"]))).0
+            run_in(&root, || {
+                cmd_dod_attest(&args("dod attest", &given, &["D1"]))
+            })
+            .0
         };
-        assert!(read().is_err(), "the session that did the work opened and read it itself");
+        assert!(
+            read().is_err(),
+            "the session that did the work opened and read it itself"
+        );
         home.set_more("HARNESS_SESSION", "reviewer");
         assert_ok(&read());
     }
@@ -5921,7 +6546,11 @@ mod tests {
             ))
         });
         assert_ok(&added);
-        assert!(out_of(&cell).contains("Li, the SRE owner signs it off"), "{}", out_of(&cell));
+        assert!(
+            out_of(&cell).contains("Li, the SRE owner signs it off"),
+            "{}",
+            out_of(&cell)
+        );
 
         home.set_more("HARNESS_DELEGATED", "1");
         let refused = run_in(&root, || {
@@ -5933,9 +6562,15 @@ mod tests {
         })
         .0
         .expect_err("an agent cannot sign in the owner's place");
-        assert_eq!(refused.exit_code, crate::util::EXIT_DENY, "{}", refused.message);
+        assert_eq!(
+            refused.exit_code,
+            crate::util::EXIT_DENY,
+            "{}",
+            refused.message
+        );
         assert!(
-            refused.message.contains("Li, the SRE owner") && refused.message.contains("Ask Li, the SRE owner to run"),
+            refused.message.contains("Li, the SRE owner")
+                && refused.message.contains("Ask Li, the SRE owner to run"),
             "it says whom to ask, not what to cite: {}",
             refused.message
         );
@@ -5960,10 +6595,21 @@ mod tests {
         let item = tasks::load(&task).unwrap().dod[0].clone();
         assert_eq!(item.status, "attested");
         let sign = item.signed.as_ref().expect("a sign-off was recorded");
-        assert_eq!((sign.signer.as_str(), sign.channel.as_str()), ("Li, the SRE owner", "channel:test"));
-        assert_eq!(sign.by, tasks::UNVERIFIED, "a bridge carries no name of its own");
+        assert_eq!(
+            (sign.signer.as_str(), sign.channel.as_str()),
+            ("Li, the SRE owner", "channel:test")
+        );
+        assert_eq!(
+            sign.by,
+            tasks::UNVERIFIED,
+            "a bridge carries no name of its own"
+        );
         let (_listed, cell) = run_in(&root, || cmd_dod_list(&args("dod list", &[], &[])));
-        assert!(out_of(&cell).contains("signed off by Li, the SRE owner"), "{}", out_of(&cell));
+        assert!(
+            out_of(&cell).contains("signed off by Li, the SRE owner"),
+            "{}",
+            out_of(&cell)
+        );
     }
 
     /// `harness task new "<title>" --dod "<item>" --signer "<who>"` records the signer on the
@@ -5977,19 +6623,35 @@ mod tests {
         let root = working_repo(&home, "repo");
         let id = new_task(
             &root,
-            &[("dod", word("Report reviewed by the SRE owner")), ("signer", word("Li, the SRE owner"))],
+            &[
+                ("dod", word("Report reviewed by the SRE owner")),
+                ("signer", word("Li, the SRE owner")),
+            ],
             "Ship the report",
         );
         let task = tasks::load(&id).unwrap();
         assert_eq!(task.dod[0].signer, "Li, the SRE owner");
         home.set_more("HARNESS_DELEGATED", "1");
         let refused = run_in(&root, || {
-            cmd_dod_attest(&args("dod attest", &[("evidence", word("Li reviewed it"))], &["D1"]))
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", word("Li reviewed it"))],
+                &["D1"],
+            ))
         })
         .0
         .expect_err("an agent cannot sign for Li");
-        assert_eq!(refused.exit_code, crate::util::EXIT_DENY, "{}", refused.message);
-        assert!(refused.message.contains("Li, the SRE owner"), "{}", refused.message);
+        assert_eq!(
+            refused.exit_code,
+            crate::util::EXIT_DENY,
+            "{}",
+            refused.message
+        );
+        assert!(
+            refused.message.contains("Li, the SRE owner"),
+            "{}",
+            refused.message
+        );
 
         home.set_more("HARNESS_DELEGATED", "");
         let check_refused = run_in(&root, || {
@@ -6005,7 +6667,11 @@ mod tests {
         })
         .0
         .expect_err("a check item is decided by running");
-        assert!(check_refused.message.contains("--check item"), "{}", check_refused.message);
+        assert!(
+            check_refused.message.contains("--check item"),
+            "{}",
+            check_refused.message
+        );
     }
 
     /// What a hint prints is typed next, as it stands. Without the id it would change the task in hand.
@@ -6015,23 +6681,44 @@ mod tests {
         scrub(&mut home);
         setup_engineer(&mut home, false);
         let root = working_repo(&home, "repo");
-        let in_hand = task_id_from(&cli_in(&root, &["task", "new", "Add retry", "--goal", "nobody pays twice"]));
+        let in_hand = task_id_from(&cli_in(
+            &root,
+            &["task", "new", "Add retry", "--goal", "nobody pays twice"],
+        ));
         let before = tasks::load(&in_hand).unwrap();
         let said = cli_in(&root, &["task", "new", "Tidy the export"]);
         let add = format!("`harness dod add -t {} ", task_id_from(&said));
-        assert!(said.contains(&format!("`harness task due -t {}`", task_id_from(&said))), "{said}");
-        assert!(cli_in(&root, &["dod", "list", "-t", &task_id_from(&said)]).contains(&add), "{add}");
+        assert!(
+            said.contains(&format!("`harness task due -t {}`", task_id_from(&said))),
+            "{said}"
+        );
+        assert!(
+            cli_in(&root, &["dod", "list", "-t", &task_id_from(&said)]).contains(&add),
+            "{add}"
+        );
         for hint in ["say it: `harness ", "none yet — `harness "] {
-            let typed = said.split(hint).nth(1).and_then(|rest| rest.split('`').next()).expect(&said);
+            let typed = said
+                .split(hint)
+                .nth(1)
+                .and_then(|rest| rest.split('`').next())
+                .expect(&said);
             let (words, rest) = typed.split_once('"').expect(typed);
             let mut words: Vec<&str> = words.split_whitespace().collect();
             words.push(rest.split('"').next().unwrap());
             cli_in(&root, &words);
         }
         let queued = tasks::load(&task_id_from(&said)).unwrap();
-        assert_eq!((queued.goal.as_str(), queued.dod.len()), ("<for whom, what changes>", 1), "{said}");
+        assert_eq!(
+            (queued.goal.as_str(), queued.dod.len()),
+            ("<for whom, what changes>", 1),
+            "{said}"
+        );
         let after = tasks::load(&in_hand).unwrap();
-        assert_eq!((after.goal, after.dod.len()), (before.goal, before.dod.len()), "{said}");
+        assert_eq!(
+            (after.goal, after.dod.len()),
+            (before.goal, before.dod.len()),
+            "{said}"
+        );
     }
 
     #[test]
@@ -6067,8 +6754,15 @@ mod tests {
             })
             .0
         };
-        for prose in ["looks good to me", "see payment_client.py", "the owner agreed in M-99"] {
-            assert!(attest(word(prose)).is_err(), "{prose}: nothing there can be checked");
+        for prose in [
+            "looks good to me",
+            "see payment_client.py",
+            "the owner agreed in M-99",
+        ] {
+            assert!(
+                attest(word(prose)).is_err(),
+                "{prose}: nothing there can be checked"
+            );
         }
         // The task names no layer, so the run is cited with the words that show the item (#433).
         let result = run_in(&root, || {
@@ -6099,13 +6793,32 @@ mod tests {
         scrub(&mut home);
         setup_engineer(&mut home, false);
         let root = working_repo(&home, "repo");
-        for layer in ["", "task", "module", "system", "cross_org", "platform", "company"] {
+        for layer in [
+            "",
+            "task",
+            "module",
+            "system",
+            "cross_org",
+            "platform",
+            "company",
+        ] {
             let mut given = vec![("dod", word("The limit holds"))];
             if !layer.is_empty() {
                 given.push(("layer", word(layer)));
             }
-            let id = new_task(&root, &given, &format!("Limit at {}", if layer.is_empty() { "no layer" } else { layer }));
-            assert_eq!(tasks::load(&id).unwrap().layer, layer, "the record holds the layer that was asked for");
+            let id = new_task(
+                &root,
+                &given,
+                &format!(
+                    "Limit at {}",
+                    if layer.is_empty() { "no layer" } else { layer }
+                ),
+            );
+            assert_eq!(
+                tasks::load(&id).unwrap().layer,
+                layer,
+                "the record holds the layer that was asked for"
+            );
             // A second task in the same checkout does not take the focus, so each one is named.
             let shown = proof(&root);
             let bare = run_in(&root, || {
@@ -6118,24 +6831,42 @@ mod tests {
             .0
             .map_err(|error| error.message);
             if layer == "task" {
-                assert!(bare.is_ok(), "{layer}: a task that says it is a task's own is not asked: {bare:?}");
+                assert!(
+                    bare.is_ok(),
+                    "{layer}: a task that says it is a task's own is not asked: {bare:?}"
+                );
             } else {
                 let asked = bare.unwrap_err();
-                assert!(asked.contains("--quote") && asked.contains("P6"), "{layer}: {asked}");
-                assert_eq!(tasks::load(&id).unwrap().dod[0].status, "open", "{layer}: nothing was attested");
+                assert!(
+                    asked.contains("--quote") && asked.contains("P6"),
+                    "{layer}: {asked}"
+                );
+                assert_eq!(
+                    tasks::load(&id).unwrap().dod[0].status,
+                    "open",
+                    "{layer}: nothing was attested"
+                );
             }
             // The words that are in the run's command are kept with the item.
             let (result, _cell) = run_in(&root, || {
                 cmd_dod_attest(&args(
                     "dod attest",
-                    &[("evidence", shown.clone()), ("quote", word("test -d .")), ("task", word(&id))],
+                    &[
+                        ("evidence", shown.clone()),
+                        ("quote", word("test -d .")),
+                        ("task", word(&id)),
+                    ],
                     &["D1"],
                 ))
             });
             assert_ok(&result);
             let item = tasks::load(&id).unwrap().dod[0].clone();
             assert_eq!(item.status, "attested", "{layer}");
-            assert!(item.evidence.contains("test -d ."), "{layer}: {}", item.evidence);
+            assert!(
+                item.evidence.contains("test -d ."),
+                "{layer}: {}",
+                item.evidence
+            );
         }
     }
 
@@ -6242,9 +6973,7 @@ mod tests {
             out_of(&cell)
         );
         // `task show`, `dod list`, `dod check` and the handoff show the waiver.
-        let (_result, cell) = run_in(&root, || {
-            cmd_task_show(&args("task show", &[], &[&task]))
-        });
+        let (_result, cell) = run_in(&root, || cmd_task_show(&args("task show", &[], &[&task])));
         let shown = out_of(&cell);
         assert!(
             shown.contains("D2 [waived] Load test — check: `false` — waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)"),
@@ -6263,7 +6992,9 @@ mod tests {
         assert!(out.contains("WAIVE D2"), "{out}");
         assert!(out.contains("waived until 2026-12-18T12:00:00Z"), "{out}");
         assert_eq!(exit_of(&result), 2, "Reviewed is still open: {out}");
-        let handoff = std::fs::read_to_string(crate::handoff::path_for(&tasks::load(&task).unwrap())).unwrap();
+        let handoff =
+            std::fs::read_to_string(crate::handoff::path_for(&tasks::load(&task).unwrap()))
+                .unwrap();
         assert!(handoff.contains("waived until 2026-12-18T12:00:00Z (because exposure; compensate: key rotated within 24h)"), "{handoff}");
         // Before the expiry no follow-up exists and nothing is re-opened.
         let open = tasks::all_tasks().unwrap();
@@ -6279,7 +7010,10 @@ mod tests {
         assert!(out.contains("FAIL  D2"), "{out}");
         assert!(out.contains("waiver expired 2026-12-18T12:00:00Z"), "{out}");
         assert!(out.contains("compensate: key rotated within 24h"), "{out}");
-        assert!(out.contains("original why: secret-scan gate blocks plaintext"), "{out}");
+        assert!(
+            out.contains("original why: secret-scan gate blocks plaintext"),
+            "{out}"
+        );
         let (result, _cell) = run_in(&root, || {
             cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
         });
@@ -6289,21 +7023,39 @@ mod tests {
             .iter()
             .filter(|other| other.title == format!("Re-check waiver D2 on {}", task))
             .collect();
-        assert_eq!(followups.len(), 1, "exactly one follow-up across two checks");
+        assert_eq!(
+            followups.len(),
+            1,
+            "exactly one follow-up across two checks"
+        );
         assert_eq!(followups[0].state, "queued");
-        assert_eq!(tasks::focused_in(&root).unwrap().id, task, "focus did not move");
+        assert_eq!(
+            tasks::focused_in(&root).unwrap().id,
+            task,
+            "focus did not move"
+        );
         // `task show` and the handoff now say the waiver expired.
-        let (_result, cell) = run_in(&root, || {
-            cmd_task_show(&args("task show", &[], &[&task]))
-        });
+        let (_result, cell) = run_in(&root, || cmd_task_show(&args("task show", &[], &[&task])));
         let shown = out_of(&cell);
-        assert!(shown.contains("waiver expired 2026-12-18T12:00:00Z"), "{shown}");
-        let handoff = std::fs::read_to_string(crate::handoff::path_for(&tasks::load(&task).unwrap())).unwrap();
-        assert!(handoff.contains("waiver expired 2026-12-18T12:00:00Z"), "{handoff}");
+        assert!(
+            shown.contains("waiver expired 2026-12-18T12:00:00Z"),
+            "{shown}"
+        );
+        let handoff =
+            std::fs::read_to_string(crate::handoff::path_for(&tasks::load(&task).unwrap()))
+                .unwrap();
+        assert!(
+            handoff.contains("waiver expired 2026-12-18T12:00:00Z"),
+            "{handoff}"
+        );
         assert!(handoff.contains("- [ ] `D2` Load test"), "{handoff}");
         // `harness done` cannot close on an expired waiver.
         let (result, cell) = run_in(&root, || {
-            cmd_done(&args("done", &[("summary", word("Rotated the leaked key and shipped"))], &[]))
+            cmd_done(&args(
+                "done",
+                &[("summary", word("Rotated the leaked key and shipped"))],
+                &[],
+            ))
         });
         let out = out_of(&cell);
         assert_eq!(exit_of(&result), 2, "{out}");
@@ -6559,10 +7311,7 @@ mod tests {
             &paths::engineer_config(),
             "archive",
             "command",
-            &word(&format!(
-                "tr -d '\\n' | jq -c . > {}",
-                sink.display()
-            )),
+            &word(&format!("tr -d '\\n' | jq -c . > {}", sink.display())),
         )
         .unwrap();
         config::set_value(
@@ -6584,10 +7333,13 @@ mod tests {
         assert_ok(&result);
         let out = out_of(&cell);
         assert!(out.contains("EKB:"), "{out}");
-        let payload: Value = serde_json::from_str(&std::fs::read_to_string(&sink).unwrap()).unwrap();
+        let payload: Value =
+            serde_json::from_str(&std::fs::read_to_string(&sink).unwrap()).unwrap();
         assert_eq!(payload["task_id"], task);
         assert_eq!(payload["kind"], "ekb.publish");
-        let record = crate::archive::load_record(&task).unwrap().expect("ekb.json");
+        let record = crate::archive::load_record(&task)
+            .unwrap()
+            .expect("ekb.json");
         assert_eq!(record.backend, "command");
     }
 
@@ -6926,27 +7678,59 @@ mod tests {
         let root = working_repo(&home, "repo");
         let task = new_task(&root, &[("dod", word("x"))], "Export");
         let project = run_in(&root, cwd_project).0;
-        let say = |text: &str| crate::inbox::add(&project, text, "S1", "prompt").unwrap().unwrap().id;
+        let say = |text: &str| {
+            crate::inbox::add(&project, text, "S1", "prompt")
+                .unwrap()
+                .unwrap()
+                .id
+        };
         let rule = say("never call the supplier twice");
-        crate::inbox::triage_scoped(&project, &rule, "decision", &task, "Never call the supplier twice", "task", &[]).unwrap();
+        crate::inbox::triage_scoped(
+            &project,
+            &rule,
+            "decision",
+            &task,
+            "Never call the supplier twice",
+            "task",
+            &[],
+        )
+        .unwrap();
         for n in 0..50 {
             let id = say(&format!("tweak the column order, take {n}"));
             crate::inbox::triage(&project, &id, "change", &task, "").unwrap();
         }
         let other = new_task(&root, &[("dod", word("y"))], "Other");
         home.set_more("HARNESS_HUMAN_CHANNEL", "test");
-        run_in(&root, || cmd_task_focus(&args("task focus", &[], &[&other]))).0.unwrap();
+        run_in(&root, || {
+            cmd_task_focus(&args("task focus", &[], &[&other]))
+        })
+        .0
+        .unwrap();
         let (result, cell) = run_in(&root, || cmd_task_focus(&args("task focus", &[], &[&task])));
         assert_ok(&result);
         let said = out_of(&cell);
-        let first = said.lines().position(|line| line.contains("What the human said about")).expect(&said);
+        let first = said
+            .lines()
+            .position(|line| line.contains("What the human said about"))
+            .expect(&said);
         let lines: Vec<&str> = said.lines().skip(first).collect();
         assert!(lines[0].contains("(51)"), "{said}");
-        assert!(lines[1].contains(&format!("{rule} decision, holds")) && lines[1].contains("Never call the supplier twice"), "{said}");
-        assert!(said.contains("take 49") && !said.contains("take 39"), "{said}");
+        assert!(
+            lines[1].contains(&format!("{rule} decision, holds"))
+                && lines[1].contains("Never call the supplier twice"),
+            "{said}"
+        );
+        assert!(
+            said.contains("take 49") && !said.contains("take 39"),
+            "{said}"
+        );
         assert!(said.contains("40 older message(s)"), "{said}");
         let brief = crate::brief::session_brief(&project, "startup").unwrap();
-        assert!(brief.contains("Holds for this task, said by the human") && brief.contains("Never call the supplier twice"), "{brief}");
+        assert!(
+            brief.contains("Holds for this task, said by the human")
+                && brief.contains("Never call the supplier twice"),
+            "{brief}"
+        );
     }
 
     #[test]
@@ -7109,7 +7893,11 @@ mod tests {
             ))
         });
         let error = result.expect_err("an empty --next is a usage error");
-        assert!(error.message.contains("--next needs the line itself"), "{}", error.message);
+        assert!(
+            error.message.contains("--next needs the line itself"),
+            "{}",
+            error.message
+        );
         let record = tasks::load(&task).unwrap();
         let text = std::fs::read_to_string(handoff::path_for(&record)).unwrap();
         assert_eq!(handoff::next_step_text(&text), "", "nothing was written");
@@ -7264,27 +8052,48 @@ mod tests {
         let project = Project::new(&root);
         let task = new_task(&root, &[("dod", word("x"))], "Export");
         let (result, _) = run_in(&root, || {
-            cmd_inbox_add(&args("inbox add", &[("summary", word("update samples"))], &[]))
+            cmd_inbox_add(&args(
+                "inbox add",
+                &[("summary", word("update samples"))],
+                &[],
+            ))
         });
         assert_ok(&result);
         assert!(inbox::triage(&project, "M-1", "stop", &task, "").is_err());
         let triage = |rules: &[&str]| {
             run_in(&root, || {
-                cmd_inbox_triage(&args("inbox triage", &[
-                    ("kind", word("feedback")), ("scope", word("project")),
-                    ("rule", serde_json::json!(rules)),
-                ], &["M-1"]))
-            }).0
+                cmd_inbox_triage(&args(
+                    "inbox triage",
+                    &[
+                        ("kind", word("feedback")),
+                        ("scope", word("project")),
+                        ("rule", serde_json::json!(rules)),
+                    ],
+                    &["M-1"],
+                ))
+            })
+            .0
         };
-        let verdict = || tasks::evaluate(&root, &tasks::load(&task).unwrap(), false).unwrap()
-            .into_iter().find(|r| r.id == "rule-M-1").unwrap();
+        let verdict = || {
+            tasks::evaluate(&root, &tasks::load(&task).unwrap(), false)
+                .unwrap()
+                .into_iter()
+                .find(|r| r.id == "rule-M-1")
+                .unwrap()
+        };
         assert_ok(&triage(&[]));
         home.set_more("HARNESS_SESSION", "another-session");
         assert_eq!(verdict().status, "fail");
-        let refs = ["AGENTS.md>docs/export.md#Update samples", "tests/sample.py#test_export"];
+        let refs = [
+            "AGENTS.md>docs/export.md#Update samples",
+            "tests/sample.py#test_export",
+        ];
         assert_ok(&triage(&refs));
         assert_eq!(inbox::get(&project, "M-1").unwrap().rules, refs);
-        assert!(triage(&refs[..1]).is_err(), "must explain a removed reference");
+        assert!(
+            triage(&refs[..1]).is_err(),
+            "must explain a removed reference"
+        );
         assert!(inbox::triage(&project, "M-1", "other", "", "").is_err());
         std::fs::create_dir_all(root.join("docs")).unwrap();
         std::fs::create_dir_all(root.join("tests")).unwrap();
@@ -7525,14 +8334,14 @@ mod tests {
 
         // Detach S-other using --session; global task stays active and focused.
         let (result, cell) = run_in(&root, || {
-            cmd_task_detach(&args(
-                "task detach",
-                &[("session", word("S-other"))],
-                &[],
-            ))
+            cmd_task_detach(&args("task detach", &[("session", word("S-other"))], &[]))
         });
         assert_ok(&result);
-        assert!(out_of(&cell).contains("Detached session S-other"), "{}", out_of(&cell));
+        assert!(
+            out_of(&cell).contains("Detached session S-other"),
+            "{}",
+            out_of(&cell)
+        );
         assert_eq!(tasks::load(&task.id).unwrap().state, "active");
         assert_eq!(tasks::focused_in(&root).unwrap().id, task.id);
 
@@ -7540,13 +8349,15 @@ mod tests {
         let other_stop = crate::hooks::main_outcome(
             "stop",
             "claude",
-            &serde_json::json!({"session_id": "S-other", "cwd": root.to_string_lossy()}).to_string(),
+            &serde_json::json!({"session_id": "S-other", "cwd": root.to_string_lossy()})
+                .to_string(),
         );
         assert_eq!(other_stop.code, 0, "{}", other_stop.stderr);
         let owner_stop = crate::hooks::main_outcome(
             "stop",
             "claude",
-            &serde_json::json!({"session_id": "S-owner", "cwd": root.to_string_lossy()}).to_string(),
+            &serde_json::json!({"session_id": "S-owner", "cwd": root.to_string_lossy()})
+                .to_string(),
         );
         assert_eq!(owner_stop.code, 2, "{}", owner_stop.stderr);
 
@@ -7559,7 +8370,8 @@ mod tests {
         let reattached_stop = crate::hooks::main_outcome(
             "stop",
             "claude",
-            &serde_json::json!({"session_id": "S-other", "cwd": root.to_string_lossy()}).to_string(),
+            &serde_json::json!({"session_id": "S-other", "cwd": root.to_string_lossy()})
+                .to_string(),
         );
         assert_eq!(reattached_stop.code, 2, "{}", reattached_stop.stderr);
     }
@@ -7589,12 +8401,14 @@ mod tests {
         push_to(&root);
         let shown = proof(&root);
         let (result, _cell) = run_in(&root, || {
-            cmd_dod_attest(&args("dod attest", &[("evidence", shown), ("quote", word("test -d ."))], &["D1"]))
+            cmd_dod_attest(&args(
+                "dod attest",
+                &[("evidence", shown), ("quote", word("test -d ."))],
+                &["D1"],
+            ))
         });
         assert_ok(&result);
-        let close = |summary: &str| {
-            args("done", &[("summary", word(summary))], &[])
-        };
+        let close = |summary: &str| args("done", &[("summary", word(summary))], &[]);
         let (result, cell) = run_in(&root, || {
             cmd_done(&close("Retries survive a flaky gateway"))
         });
@@ -7664,7 +8478,10 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_checkpoint(&args(
                 "checkpoint",
-                &[("message", word("retry helper written")), ("next", word("ask the gateway owner for the limits"))],
+                &[
+                    ("message", word("retry helper written")),
+                    ("next", word("ask the gateway owner for the limits")),
+                ],
                 &[],
             ))
         });
@@ -7686,7 +8503,11 @@ mod tests {
         let root = working_repo(&home, "repo");
         let id = new_task(&root, &[("dod", word("x"))], "Add retry");
         let (result, _cell) = run_in(&root, || {
-            cmd_checkpoint(&args("checkpoint", &[("message", word("retry added"))], &[]))
+            cmd_checkpoint(&args(
+                "checkpoint",
+                &[("message", word("retry added"))],
+                &[],
+            ))
         });
         assert_ok(&result);
         std::fs::write(root.join("retry.rs"), "fn retry() {}\n").unwrap();
@@ -7741,7 +8562,10 @@ mod tests {
         let (result, _cell) = run_in(&root, || {
             cmd_checkpoint(&args(
                 "checkpoint",
-                &[("message", word("retry helper written, budget unknown")), ("next", word("set the retry budget once it is known"))],
+                &[
+                    ("message", word("retry helper written, budget unknown")),
+                    ("next", word("set the retry budget once it is known")),
+                ],
                 &[],
             ))
         });
@@ -7773,7 +8597,11 @@ mod tests {
         std::fs::write(root.join("app.txt"), "hello\n").unwrap();
         commit(&root);
         push_to(&root);
-        let task = new_task(&root, &[("dod", word("The price comes from the supplier"))], "Add a supplier call");
+        let task = new_task(
+            &root,
+            &[("dod", word("The price comes from the supplier"))],
+            "Add a supplier call",
+        );
         (root, task)
     }
 
@@ -7796,7 +8624,10 @@ mod tests {
         assert_eq!(exit_of(&result), 2);
         let out = out_of(&cell);
         assert!(out.contains("FAIL  core-deps"), "{out}");
-        assert!(out.contains("src/order.go:4 adds `d := client.New(cfg)`"), "{out}");
+        assert!(
+            out.contains("src/order.go:4 adds `d := client.New(cfg)`"),
+            "{out}"
+        );
         // `harness done` refuses and closes nothing.
         let (result, cell) = run_in(&root, || {
             cmd_done(&args(
@@ -7824,7 +8655,12 @@ mod tests {
         let (result, cell) = run_in(&root, || {
             cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
         });
-        assert_eq!(exit_of(&result), 2, "other items still open: {}", out_of(&cell));
+        assert_eq!(
+            exit_of(&result),
+            2,
+            "other items still open: {}",
+            out_of(&cell)
+        );
         assert!(
             !out_of(&cell).contains("core-deps"),
             "the core-deps item is gone once covered: {}",
@@ -7858,7 +8694,11 @@ mod tests {
             .scope()
         };
         // Three different lines, each approved once and spent: three approvals, three scopes.
-        for line in ["a := client.New(ctx)", "b := client.New(cfg)", "c := client.New(opts)"] {
+        for line in [
+            "a := client.New(ctx)",
+            "b := client.New(cfg)",
+            "c := client.New(opts)",
+        ] {
             let scope = scope_of(line);
             let (request, _) = auth::file_request(
                 Some(&project),
@@ -7896,7 +8736,11 @@ mod tests {
             cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
         });
         assert_eq!(exit_of(&result), 2);
-        assert!(out_of(&cell).contains("FAIL  core-deps"), "{}", out_of(&cell));
+        assert!(
+            out_of(&cell).contains("FAIL  core-deps"),
+            "{}",
+            out_of(&cell)
+        );
         assert!(
             out_of(&cell).contains("d := client.New(other)"),
             "the fourth line is named: {}",
@@ -7929,7 +8773,12 @@ mod tests {
         let (result, cell) = run_in(&root, || {
             cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
         });
-        assert_eq!(exit_of(&result), 2, "other items are open: {}", out_of(&cell));
+        assert_eq!(
+            exit_of(&result),
+            2,
+            "other items are open: {}",
+            out_of(&cell)
+        );
         assert!(
             !out_of(&cell).contains("core-deps"),
             "no [core] declared: no core-deps item: {}",
@@ -7953,21 +8802,24 @@ mod tests {
             serde_json::json!({"requests": {}, "streaks": {}, "grants": [], "agents": []}),
             util::PRIVATE_MODE,
             |state| {
-                state["grants"].as_array_mut().unwrap().push(serde_json::json!({
-                    "id": "G-legacy-core",
-                    "scenario": "owner-decision",
-                    "scope": "core-path@demo",
-                    "project": auth::project_key(Some(&Project::new(&root))),
-                    "origin": "tripwire",
-                    "created": "2026-12-18T10:00:00Z",
-                    "source": "auto",
-                    "after": 3,
-                    "what": "src/order.go:4 adds `d := client.New(cfg)`",
-                    "note": "after 3 approvals in a row",
-                    "expires": "",
-                    "uses": 0,
-                    "last_used": ""
-                }));
+                state["grants"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(serde_json::json!({
+                        "id": "G-legacy-core",
+                        "scenario": "owner-decision",
+                        "scope": "core-path@demo",
+                        "project": auth::project_key(Some(&Project::new(&root))),
+                        "origin": "tripwire",
+                        "created": "2026-12-18T10:00:00Z",
+                        "source": "auto",
+                        "after": 3,
+                        "what": "src/order.go:4 adds `d := client.New(cfg)`",
+                        "note": "after 3 approvals in a row",
+                        "expires": "",
+                        "uses": 0,
+                        "last_used": ""
+                    }));
                 Ok(())
             },
         )
@@ -7994,7 +8846,12 @@ mod tests {
         let (result, cell) = run_in(&root, || {
             cmd_dod_check(&args("dod check", &[("no_run", Value::Bool(true))], &[]))
         });
-        assert_eq!(exit_of(&result), 2, "other items are open: {}", out_of(&cell));
+        assert_eq!(
+            exit_of(&result),
+            2,
+            "other items are open: {}",
+            out_of(&cell)
+        );
         assert!(
             !out_of(&cell).contains("core-deps"),
             "a manual wide grant covers the line: {}",

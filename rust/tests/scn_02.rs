@@ -73,7 +73,10 @@ fn the_scn02_pack_samples_and_red_lines_hold() {
         "test_red_line_actions_ask_and_cannot_be_granted",
         "test_red_line_request_needs_a_plan_and_a_named_target",
     ] {
-        assert!(stdout.contains(name), "missing {name} in:\n{stdout}\n{stderr}");
+        assert!(
+            stdout.contains(name),
+            "missing {name} in:\n{stdout}\n{stderr}"
+        );
     }
     let counts = stdout
         .lines()

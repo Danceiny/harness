@@ -22,10 +22,16 @@ use crate::util::Result;
 /// The forks, in the order they are met, with what each is about.
 pub const FORKS: [(&str, &str); 6] = [
     ("worth", "Is it worth doing, and from which height?"),
-    ("budget", "What may it cost, in time, money and people's attention?"),
+    (
+        "budget",
+        "What may it cost, in time, money and people's attention?",
+    ),
     ("who", "Who decides, and who has to know?"),
     ("option", "Which way, and what carries that choice?"),
-    ("test", "Where is it likely to be wrong, and what would show it?"),
+    (
+        "test",
+        "Where is it likely to be wrong, and what would show it?",
+    ),
     ("turn", "Go on, take another way, or stop?"),
 ];
 
@@ -80,7 +86,16 @@ impl Case {
 /// The cases of a layer; an empty layer is P5.
 pub fn cases(layer: &str) -> &'static [Case] {
     static ALL: OnceLock<Vec<Vec<Case>>> = OnceLock::new();
-    let all = ALL.get_or_init(|| FILES.iter().map(|text| toml::from_str::<File>(text).expect("the shipped cases parse").case).collect());
+    let all = ALL.get_or_init(|| {
+        FILES
+            .iter()
+            .map(|text| {
+                toml::from_str::<File>(text)
+                    .expect("the shipped cases parse")
+                    .case
+            })
+            .collect()
+    });
     &all[layer_rank(layer).unwrap_or(0)]
 }
 
@@ -91,15 +106,26 @@ fn speaks_of(text: &str, word: &str) -> bool {
         let ascii = word.is_ascii();
         let before = text[..at].chars().next_back();
         let rest = &text[at + word.len()..];
-        let rest = rest.strip_prefix("es").filter(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric())).or_else(|| rest.strip_prefix('s')).unwrap_or(rest);
-        !ascii || !before.is_some_and(|c| c.is_ascii_alphanumeric()) && !rest.starts_with(|c: char| c.is_ascii_alphanumeric())
+        let rest = rest
+            .strip_prefix("es")
+            .filter(|rest| !rest.starts_with(|c: char| c.is_ascii_alphanumeric()))
+            .or_else(|| rest.strip_prefix('s'))
+            .unwrap_or(rest);
+        !ascii
+            || !before.is_some_and(|c| c.is_ascii_alphanumeric())
+                && !rest.starts_with(|c: char| c.is_ascii_alphanumeric())
     })
 }
 
 /// The case of a layer at a fork that fits the text best: the one more of whose words it has, else the one for any work.
 pub fn pick(layer: &str, fork: &str, text: &str) -> Option<&'static Case> {
     let text = text.to_lowercase();
-    let met = |case: &Case| case.when.iter().filter(|word| speaks_of(&text, word)).count();
+    let met = |case: &Case| {
+        case.when
+            .iter()
+            .filter(|word| speaks_of(&text, word))
+            .count()
+    };
     let here = || cases(layer).iter().filter(|case| case.fork == fork);
     let mut best: Option<(&Case, usize)> = None;
     for case in here() {
@@ -108,19 +134,27 @@ pub fn pick(layer: &str, fork: &str, text: &str) -> Option<&'static Case> {
             best = Some((case, words));
         }
     }
-    best.map(|(case, _)| case).or_else(|| here().find(|case| case.when.is_empty()))
+    best.map(|(case, _)| case)
+        .or_else(|| here().find(|case| case.when.is_empty()))
 }
 
 /// What the work is about, for choosing the case.
 fn about(task: Option<&Task>) -> String {
-    task.map(|task| format!("{} {}", task.title, task.goal)).unwrap_or_default()
+    task.map(|task| format!("{} {}", task.title, task.goal))
+        .unwrap_or_default()
 }
 
 /// What a fork is about, or which ones there are.
 fn fork(name: &str) -> Result<&'static str> {
     match FORKS.iter().find(|(known, _)| *known == name) {
         Some((_, what)) => Ok(what),
-        None => bail!("no fork `{}`: {}", crate::util::one_line(name, 40), FORKS.map(|(known, what)| format!("{known} ({what})")).join(" · ")),
+        None => bail!(
+            "no fork `{}`: {}",
+            crate::util::one_line(name, 40),
+            FORKS
+                .map(|(known, what)| format!("{known} ({what})"))
+                .join(" · ")
+        ),
     }
 }
 
@@ -129,7 +163,11 @@ const CALLS: usize = 4;
 
 /// The scenes of a layer at a fork, beside the one shown. The words of a title often miss; whoever reads the page knows.
 fn others(layer: &str, fork: &str, shown: &Case) -> String {
-    let others: Vec<String> = cases(layer).iter().filter(|case| case.fork == fork && !case.when.is_empty() && case.id != shown.id).map(|case| format!("{} ({})", case.name(), case.scene)).collect();
+    let others: Vec<String> = cases(layer)
+        .iter()
+        .filter(|case| case.fork == fork && !case.when.is_empty() && case.id != shown.id)
+        .map(|case| format!("{} ({})", case.name(), case.scene))
+        .collect();
     others.join(" · ")
 }
 
@@ -140,21 +178,57 @@ pub fn page(task: Option<&Task>, asked: &str, layer: &str, scene: &str) -> Resul
         fork(asked)?;
     }
     let given = tasks::normalize_layer(layer)?;
-    let height = if given.is_empty() { task.map(|task| task.layer.clone()).filter(|layer| !layer.is_empty()).unwrap_or_else(|| "task".to_string()) } else { given };
-    let named = |fork: &str| cases(&height).iter().find(|case| case.fork == fork && !case.when.is_empty() && case.name() == scene);
-    let mut forks: Vec<&str> = if asked.is_empty() { START.to_vec() } else { vec![asked] };
+    let height = if given.is_empty() {
+        task.map(|task| task.layer.clone())
+            .filter(|layer| !layer.is_empty())
+            .unwrap_or_else(|| "task".to_string())
+    } else {
+        given
+    };
+    let named = |fork: &str| {
+        cases(&height)
+            .iter()
+            .find(|case| case.fork == fork && !case.when.is_empty() && case.name() == scene)
+    };
+    let mut forks: Vec<&str> = if asked.is_empty() {
+        START.to_vec()
+    } else {
+        vec![asked]
+    };
     if !scene.is_empty() {
-        let having: Vec<&str> = FORKS.iter().map(|(name, _)| *name).filter(|name| (asked.is_empty() || *name == asked) && named(name).is_some()).collect();
+        let having: Vec<&str> = FORKS
+            .iter()
+            .map(|(name, _)| *name)
+            .filter(|name| (asked.is_empty() || *name == asked) && named(name).is_some())
+            .collect();
         if having.is_empty() {
-            let known: Vec<String> = cases(&height).iter().filter(|case| !case.when.is_empty() && (asked.is_empty() || case.fork == asked)).map(|case| format!("{} ({})", case.name(), case.scene)).collect();
-            bail!("no scene `{}` for {}{}: {}", crate::util::one_line(scene, 40), layer_code(&height), if asked.is_empty() { String::new() } else { format!(" at `{asked}`") }, known.join(" · "));
+            let known: Vec<String> = cases(&height)
+                .iter()
+                .filter(|case| !case.when.is_empty() && (asked.is_empty() || case.fork == asked))
+                .map(|case| format!("{} ({})", case.name(), case.scene))
+                .collect();
+            bail!(
+                "no scene `{}` for {}{}: {}",
+                crate::util::one_line(scene, 40),
+                layer_code(&height),
+                if asked.is_empty() {
+                    String::new()
+                } else {
+                    format!(" at `{asked}`")
+                },
+                known.join(" · ")
+            );
         }
         forks = having;
     }
     let known = facts::Known::new(task, &height);
     let taken = task.map(|task| calls::of(&task.id)).unwrap_or_default();
     let mut lines = vec![match task {
-        Some(task) => format!("# {} — seen from {}", crate::util::one_line(&task.title, 120), layer_code(&height)),
+        Some(task) => format!(
+            "# {} — seen from {}",
+            crate::util::one_line(&task.title, 120),
+            layer_code(&height)
+        ),
         None => format!("# Seen from {}", layer_code(&height)),
     }];
     lines.push("Answer each in a line, with the fact it rests on, and say what you would do. The human changes what they see otherwise.".to_string());
@@ -163,12 +237,23 @@ pub fn page(task: Option<&Task>, asked: &str, layer: &str, scene: &str) -> Resul
         lines.extend(known.answered().map(|line| format!("- Before: {line}")));
     }
     for name in forks {
-        let Some(case) = named(name).or_else(|| pick(&height, name, &about(task))) else { continue };
+        let Some(case) = named(name).or_else(|| pick(&height, name, &about(task))) else {
+            continue;
+        };
         lines.push(format!("\n## {}\n{}", fork(name)?, case.ask));
-        lines.extend(known.at(name).into_iter().map(|fact| format!("- Known: {fact}")));
+        lines.extend(
+            known
+                .at(name)
+                .into_iter()
+                .map(|fact| format!("- Known: {fact}")),
+        );
         let here: Vec<&calls::Call> = taken.iter().filter(|call| call.fork == name).collect();
         let before = here.len().saturating_sub(CALLS);
-        lines.extend(here[before..].iter().map(|call| format!("- Taken: {}", call.line())));
+        lines.extend(
+            here[before..]
+                .iter()
+                .map(|call| format!("- Taken: {}", call.line())),
+        );
         if before > 0 {
             lines.push(format!("- and {before} call(s) before these"));
         }
@@ -182,9 +267,17 @@ pub fn page(task: Option<&Task>, asked: &str, layer: &str, scene: &str) -> Resul
             lines.push(format!("- Rather one of these? `--scene <name>`: {others}"));
         }
     }
-    let later: Vec<&str> = FORKS.iter().map(|(name, _)| *name).filter(|name| !START.contains(name)).collect();
+    let later: Vec<&str> = FORKS
+        .iter()
+        .map(|(name, _)| *name)
+        .filter(|name| !START.contains(name))
+        .collect();
     if asked.is_empty() {
-        lines.push(format!("\nOn the way: `harness judge {}`. From another height: `--layer {}`.", later.join("`, `harness judge "), if height == "cross_org" { "P5" } else { "P8" }));
+        lines.push(format!(
+            "\nOn the way: `harness judge {}`. From another height: `--layer {}`.",
+            later.join("`, `harness judge "),
+            if height == "cross_org" { "P5" } else { "P8" }
+        ));
     }
     if task.is_some() {
         let one = if asked.is_empty() { "<fork>" } else { asked };
@@ -201,7 +294,11 @@ pub fn start_line(task: &Task, told: bool) -> Option<String> {
         return None;
     }
     // Another task may be the one in hand.
-    let here = if task.state == "active" { String::new() } else { format!(" -t {}", task.id) };
+    let here = if task.state == "active" {
+        String::new()
+    } else {
+        format!(" -t {}", task.id)
+    };
     match facts::Known::new(Some(task), &task.layer).lesson() {
         Some(lesson) => Some(format!("Before you start, {lesson}: `harness judge{here}`")),
         None => high.then(|| format!("Before you start: `harness judge{here}` has what {} asks about its worth, its cost and who decides", layer_code(&task.layer))),
@@ -220,21 +317,65 @@ mod tests {
         for layer in LAYERS {
             let cases = cases(layer);
             let code = layer_code(layer).to_lowercase();
-            assert!(cases.len() <= 24, "{layer}: {} cases, a page nobody can keep right", cases.len());
+            assert!(
+                cases.len() <= 24,
+                "{layer}: {} cases, a page nobody can keep right",
+                cases.len()
+            );
             for (fork, _) in FORKS {
-                assert_eq!(cases.iter().filter(|case| case.fork == fork && case.when.is_empty()).count(), 1, "{layer}: one case at `{fork}` for any work");
+                assert_eq!(
+                    cases
+                        .iter()
+                        .filter(|case| case.fork == fork && case.when.is_empty())
+                        .count(),
+                    1,
+                    "{layer}: one case at `{fork}` for any work"
+                );
             }
             for case in cases {
-                assert!(FORKS.iter().any(|(fork, _)| *fork == case.fork), "{}: no fork {}", case.id, case.fork);
-                assert!(case.id.starts_with(&format!("{code}-")) && ids.insert(case.id.clone()), "{}: ids are `{code}-…`, each once", case.id);
-                for (what, text, limit) in [("ask", &case.ask, 200), ("look", &case.look, 220), ("good", &case.good, 260), ("up", &case.up, 200)] {
+                assert!(
+                    FORKS.iter().any(|(fork, _)| *fork == case.fork),
+                    "{}: no fork {}",
+                    case.id,
+                    case.fork
+                );
+                assert!(
+                    case.id.starts_with(&format!("{code}-")) && ids.insert(case.id.clone()),
+                    "{}: ids are `{code}-…`, each once",
+                    case.id
+                );
+                for (what, text, limit) in [
+                    ("ask", &case.ask, 200),
+                    ("look", &case.look, 220),
+                    ("good", &case.good, 260),
+                    ("up", &case.up, 200),
+                ] {
                     let size = text.chars().count();
-                    assert!(size <= limit && !text.contains('\n') && (what == "up" || size > 0), "{}: {what} has {size} of {limit}", case.id);
+                    assert!(
+                        size <= limit && !text.contains('\n') && (what == "up" || size > 0),
+                        "{}: {what} has {size} of {limit}",
+                        case.id
+                    );
                 }
                 assert!(case.ask.contains('?'), "{}: `ask` asks", case.id);
-                assert_eq!(case.when.is_empty(), case.scene.is_empty(), "{}: a case with words has a scene to be asked for by, and only that", case.id);
-                assert_eq!(case.when.is_empty(), case.name().is_empty(), "{}: the third part of an id is the scene's name", case.id);
-                assert!(case.id.starts_with(&format!("{code}-{}", case.fork)) && case.scene.chars().count() <= 48, "{}: named after its fork, its scene in a few words", case.id);
+                assert_eq!(
+                    case.when.is_empty(),
+                    case.scene.is_empty(),
+                    "{}: a case with words has a scene to be asked for by, and only that",
+                    case.id
+                );
+                assert_eq!(
+                    case.when.is_empty(),
+                    case.name().is_empty(),
+                    "{}: the third part of an id is the scene's name",
+                    case.id
+                );
+                assert!(
+                    case.id.starts_with(&format!("{code}-{}", case.fork))
+                        && case.scene.chars().count() <= 48,
+                    "{}: named after its fork, its scene in a few words",
+                    case.id
+                );
             }
             let asked: BTreeSet<&String> = cases.iter().map(|case| &case.ask).collect();
             assert_eq!(asked.len(), cases.len(), "{layer}: the same question twice");
@@ -244,13 +385,24 @@ mod tests {
     /// The words of a title miss often; the reader can then name the scene.
     #[test]
     fn a_scene_is_offered_and_can_be_named() {
-        let (some, layer) = LAYERS.iter().flat_map(|layer| cases(layer).iter().map(move |case| (case, *layer))).find(|(case, _)| !case.when.is_empty()).unwrap();
+        let (some, layer) = LAYERS
+            .iter()
+            .flat_map(|layer| cases(layer).iter().map(move |case| (case, *layer)))
+            .find(|(case, _)| !case.when.is_empty())
+            .unwrap();
         let page = |asked: &str, scene: &str| super::page(None, asked, layer, scene);
         let plain = page(&some.fork, "").unwrap();
-        assert!(!plain.contains(&some.ask) && plain.contains(&format!("{} ({})", some.name(), some.scene)), "{plain}");
+        assert!(
+            !plain.contains(&some.ask)
+                && plain.contains(&format!("{} ({})", some.name(), some.scene)),
+            "{plain}"
+        );
         for asked in [some.fork.as_str(), ""] {
             let named = page(asked, some.name()).unwrap();
-            assert!(named.contains(&some.ask) && !named.contains("Rather one of these"), "{named}");
+            assert!(
+                named.contains(&some.ask) && !named.contains("Rather one of these"),
+                "{named}"
+            );
         }
         let error = page("", "nothing-like-it").unwrap_err();
         assert!(error.message.contains(&some.scene), "{}", error.message);
@@ -262,7 +414,11 @@ mod tests {
         let mut asked = BTreeSet::new();
         for layer in LAYERS {
             for case in cases(layer) {
-                assert!(asked.insert(&case.ask), "{}: another layer asks this too", case.id);
+                assert!(
+                    asked.insert(&case.ask),
+                    "{}: another layer asks this too",
+                    case.id
+                );
             }
         }
     }
@@ -270,8 +426,14 @@ mod tests {
     #[test]
     fn a_word_is_met_whole_in_english_and_anywhere_in_chinese() {
         for (text, word, met) in [
-            ("fix the flaky test", "flaky", true), ("two caches", "cache", true), ("add indexes", "index", true), ("the cached page", "cache", false),
-            ("detest", "test", false), ("把队列拆开", "队列", true), ("把订单拆开", "队列", false), ("", "x", false),
+            ("fix the flaky test", "flaky", true),
+            ("two caches", "cache", true),
+            ("add indexes", "index", true),
+            ("the cached page", "cache", false),
+            ("detest", "test", false),
+            ("把队列拆开", "队列", true),
+            ("把订单拆开", "队列", false),
+            ("", "x", false),
         ] {
             assert_eq!(speaks_of(text, word), met, "{text} / {word}");
         }
@@ -292,25 +454,40 @@ mod tests {
         let mut wrong = Vec::new();
         for (layer, text) in LAYERS.iter().zip(scenes) {
             let mut reached: BTreeSet<(&str, bool)> = BTreeSet::new();
-            for line in text.lines().filter(|line| !line.trim().is_empty() && !line.starts_with('#')) {
-                let (wanted, title) = line.split_once('\t').unwrap_or_else(|| panic!("{layer}: no tab in `{line}`"));
+            for line in text
+                .lines()
+                .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+            {
+                let (wanted, title) = line
+                    .split_once('\t')
+                    .unwrap_or_else(|| panic!("{layer}: no tab in `{line}`"));
                 let (fork, known) = match wanted.strip_prefix("- ") {
                     Some(fork) => (fork, None),
                     None => {
-                        let case = cases(layer).iter().find(|case| case.id == wanted).unwrap_or_else(|| panic!("{layer}: no case {wanted}"));
+                        let case = cases(layer)
+                            .iter()
+                            .find(|case| case.id == wanted)
+                            .unwrap_or_else(|| panic!("{layer}: no case {wanted}"));
                         reached.insert((&case.id, title.is_ascii()));
                         (case.fork.as_str(), Some(wanted))
                     }
                 };
                 let got = pick(layer, fork, title).unwrap();
                 if known.map_or(!got.when.is_empty(), |known| got.id != known) {
-                    wrong.push(format!("{layer} {fork}: \u{201c}{title}\u{201d} meets {}, not {wanted}", got.id));
+                    wrong.push(format!(
+                        "{layer} {fork}: \u{201c}{title}\u{201d} meets {}, not {wanted}",
+                        got.id
+                    ));
                 }
             }
             for case in cases(layer).iter().filter(|case| !case.when.is_empty()) {
                 for english in [true, false] {
                     if !reached.contains(&(case.id.as_str(), english)) {
-                        wrong.push(format!("{}: no scene in {} reaches it", case.id, if english { "English" } else { "Chinese" }));
+                        wrong.push(format!(
+                            "{}: no scene in {} reaches it",
+                            case.id,
+                            if english { "English" } else { "Chinese" }
+                        ));
                     }
                 }
             }

@@ -378,7 +378,11 @@ fn problems_for(asks: &[Ask], task: &Task, moment: util::Moment) -> Vec<String> 
 
 /// What the stop gate would refuse on for one task directory, read-only: the same rules as
 /// [`gate_problems`], on asks read from a given directory.
-pub fn gate_problems_in(dir: &std::path::Path, task: &Task, moment: Option<util::Moment>) -> Vec<String> {
+pub fn gate_problems_in(
+    dir: &std::path::Path,
+    task: &Task,
+    moment: Option<util::Moment>,
+) -> Vec<String> {
     let moment = moment.unwrap_or_else(util::now);
     let Ok(asks) = load_in(dir) else {
         return Vec::new();
@@ -486,7 +490,12 @@ pub fn send(
 }
 
 pub(crate) fn send_scoped(
-    task_id: &str, ask_id: &str, channel: &str, reference: &str, note: &str, project: &str,
+    task_id: &str,
+    ask_id: &str,
+    channel: &str,
+    reference: &str,
+    note: &str,
+    project: &str,
 ) -> Result<Ask> {
     check_channel(channel)?;
     tasks::load(task_id)?; // the ask belongs to a task that exists
@@ -506,7 +515,13 @@ pub(crate) fn send_scoped(
         if channel != "engineer" || !reference.starts_with('@') {
             bail!("assistance needs one teammate");
         }
-        crate::team::features::send_scoped(&crate::paths::home(), task_id, &ask, reference, project)?;
+        crate::team::features::send_scoped(
+            &crate::paths::home(),
+            task_id,
+            &ask,
+            reference,
+            project,
+        )?;
     } else if channel == "engineer" {
         deliver_to_engineer(task_id, &ask, reference)?;
     }
@@ -542,8 +557,14 @@ pub(crate) fn send_scoped(
     });
     edit(task_id, |asks| {
         let current = find_mut(asks, ask_id)?;
-        if current.status != DRAFT && !(current.status == ASKED && !project.is_empty()
-            && current.sent.as_ref().is_some_and(|s| s.reference == reference)) {
+        if current.status != DRAFT
+            && !(current.status == ASKED
+                && !project.is_empty()
+                && current
+                    .sent
+                    .as_ref()
+                    .is_some_and(|s| s.reference == reference))
+        {
             bail!("ask changed during delivery");
         }
         *current = sent.clone();
@@ -555,9 +576,19 @@ pub(crate) fn send_scoped(
 
 /// Recover the last step of an interrupted local send before the listener
 /// releases it. Never replace an answer, withdrawal, edit or different addressee.
-pub(crate) fn recover_assistance(task: &str, id: &str, to: &str, body: &Value, at: i64) -> Result<bool> {
-    let addressed = |a: &Ask| a.status == ASKED && a.sent.as_ref()
-        .is_some_and(|s| s.channel == "engineer" && s.reference == to);
+pub(crate) fn recover_assistance(
+    task: &str,
+    id: &str,
+    to: &str,
+    body: &Value,
+    at: i64,
+) -> Result<bool> {
+    let addressed = |a: &Ask| {
+        a.status == ASKED
+            && a.sent
+                .as_ref()
+                .is_some_and(|s| s.channel == "engineer" && s.reference == to)
+    };
     let Some(ask) = read(task)?.into_iter().find(|a| a.id == id) else {
         return Ok(false);
     };
@@ -569,13 +600,17 @@ pub(crate) fn recover_assistance(task: &str, id: &str, to: &str, body: &Value, a
         if a.status != DRAFT {
             return Ok(addressed(a));
         }
-        if body["what"] != a.what || body["why"] != a.why || body["needed_for"] != a.needed_for
-            || body["by"] != serde_json::json!(a.by) {
+        if body["what"] != a.what
+            || body["why"] != a.why
+            || body["needed_for"] != a.needed_for
+            || body["by"] != serde_json::json!(a.by)
+        {
             return Ok(false);
         }
         a.status = ASKED.into();
         a.sent = Some(Sent {
-            at: chrono::DateTime::from_timestamp(at,0).map(util::iso)
+            at: chrono::DateTime::from_timestamp(at, 0)
+                .map(util::iso)
                 .ok_or_else(|| HarnessError::new("invalid assistance timestamp"))?,
             channel: "engineer".into(),
             reference: to.into(),
@@ -633,10 +668,7 @@ fn deliver_to_engineer(task_id: &str, ask: &Ask, to: &str) -> Result<()> {
         ("why", Value::String(ask.why.clone())),
         (
             "by",
-            ask.by
-                .clone()
-                .map(Value::String)
-                .unwrap_or(Value::Null),
+            ask.by.clone().map(Value::String).unwrap_or(Value::Null),
         ),
         ("at", Value::String(util::iso(util::now()))),
     ];
@@ -655,7 +687,11 @@ fn deliver_to_engineer(task_id: &str, ask: &Ask, to: &str) -> Result<()> {
 /// before.
 fn peer_refusal(event: &Value) -> Option<String> {
     let mine = crate::worker::current_org()?;
-    let from = event.get("from").and_then(Value::as_str).unwrap_or("").trim();
+    let from = event
+        .get("from")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim();
     let stamped = event
         .get("org")
         .and_then(Value::as_str)
@@ -766,7 +802,9 @@ pub(crate) fn reply_scoped(ask_id: &str, what: &str, resolved: Option<&str>) -> 
         })
         .find_map(peer_refusal)
     {
-        return Err(HarnessError::refused(format!("{reason}; no reply to {ask_id} was sent")));
+        return Err(HarnessError::refused(format!(
+            "{reason}; no reply to {ask_id} was sent"
+        )));
     }
     let pending = peer_pending();
     let ask = pending.iter().find(|ask| ask.id == ask_id).ok_or_else(|| {
@@ -793,7 +831,9 @@ pub(crate) fn reply_scoped(ask_id: &str, what: &str, resolved: Option<&str>) -> 
         let me = crate::machine::current()?;
         // A progress report on an assistance request keeps the question open.
         let progress = resolved.is_none()
-            && event["team"]["project"].as_str().is_some_and(|s| !s.is_empty());
+            && event["team"]["project"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty());
         let kind = if progress { "progress" } else { "reply" };
         util::append_jsonl(
             &peer_file(&home),
@@ -806,10 +846,15 @@ pub(crate) fn reply_scoped(ask_id: &str, what: &str, resolved: Option<&str>) -> 
     }
     let sender_home = crate::machine::engineer_home(&from);
     if !sender_home.join("engineer.toml").is_file() {
-        bail!("the engineer who asked (`{}`) is no longer on this machine", from);
+        bail!(
+            "the engineer who asked (`{}`) is no longer on this machine",
+            from
+        );
     }
     if let Some(reason) = crate::worker::cross_org_refusal(&sender_home) {
-        return Err(HarnessError::refused(format!("{reason}; no reply to {ask_id} was sent")));
+        return Err(HarnessError::refused(format!(
+            "{reason}; no reply to {ask_id} was sent"
+        )));
     }
     let me = crate::machine::current()?;
     let mut fields = vec![
@@ -889,12 +934,7 @@ pub fn send_all(task_id: &str, channel: &str, reference: &str, note: &str) -> Re
 
 /// Follow up on a sent ask: who was contacted and what they said; `by` moves the date agreed.
 /// A date already past is handled by the follow-up itself: it does not remind again.
-pub fn followup(
-    task_id: &str,
-    ask_id: &str,
-    note: &str,
-    by: Option<&str>,
-) -> Result<Ask> {
+pub fn followup(task_id: &str, ask_id: &str, note: &str, by: Option<&str>) -> Result<Ask> {
     let note = one_line(note, 300);
     let by = by.map(str::trim).filter(|by| !by.is_empty());
     if note.is_empty() && by.is_none() {
@@ -946,7 +986,11 @@ pub fn followup(
         task_id,
         "ask.followup",
         &ask,
-        &if note.is_empty() { "new date".to_string() } else { note },
+        &if note.is_empty() {
+            "new date".to_string()
+        } else {
+            note
+        },
     );
     Ok(ask)
 }
@@ -977,7 +1021,11 @@ pub fn reschedule(task_id: &str, ask_id: &str, by: &str, note: &str) -> Result<A
     }
     let old_by = ask.by.clone().unwrap_or_default();
     if old_by == new_by {
-        bail!("ask {} is already needed by {} — say a different date", ask_id, new_by);
+        bail!(
+            "ask {} is already needed by {} — say a different date",
+            ask_id,
+            new_by
+        );
     }
     let note = one_line(note, 300);
     ask.by = Some(new_by.clone());
@@ -992,7 +1040,12 @@ pub fn reschedule(task_id: &str, ask_id: &str, by: &str, note: &str) -> Result<A
         *find_mut(asks, ask_id)? = ask.clone();
         Ok(())
     })?;
-    journal(task_id, "ask.reschedule", &ask, &format!("{} -> {}", old_by, new_by));
+    journal(
+        task_id,
+        "ask.reschedule",
+        &ask,
+        &format!("{} -> {}", old_by, new_by),
+    );
     Ok(ask)
 }
 
@@ -1047,12 +1100,20 @@ pub fn withdraw(task_id: &str, ask_id: &str, why: &str) -> Result<Ask> {
             bail!("ask {} is already {}", ask_id, gone.status);
         }
         gone.status = WITHDRAWN.to_string();
-        gone.rest.insert("withdrawn_at".to_string(), Value::String(util::iso(util::now())));
-        gone.rest.insert("withdrawn_why".to_string(), Value::String(why.clone()));
+        gone.rest.insert(
+            "withdrawn_at".to_string(),
+            Value::String(util::iso(util::now())),
+        );
+        gone.rest
+            .insert("withdrawn_why".to_string(), Value::String(why.clone()));
         Ok(gone.clone())
     })?;
     journal(task_id, "ask.withdraw", &gone, &why);
-    if gone.sent.as_ref().is_some_and(|sent| sent.channel == "engineer" && sent.reference.starts_with('@')) {
+    if gone
+        .sent
+        .as_ref()
+        .is_some_and(|sent| sent.channel == "engineer" && sent.reference.starts_with('@'))
+    {
         let _ = crate::team::features::withdraw_ask(&crate::paths::home(), task_id, ask_id);
     }
     Ok(gone)
@@ -1091,7 +1152,8 @@ pub fn board() -> Result<Vec<(Task, Ask)>> {
             out.push((task.clone(), ask));
         }
     }
-    let mut ladders: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    let mut ladders: std::collections::HashMap<String, Vec<String>> =
+        std::collections::HashMap::new();
     out.sort_by(|(one, a), (other, b)| {
         tasks::sort_key_cached(one, None, &mut ladders)
             .cmp(&tasks::sort_key_cached(other, None, &mut ladders))
@@ -1539,7 +1601,11 @@ mod tests {
         let route = add(id, "A route for the test lane", "infra", "deploy", "", None).unwrap();
         let error = require_for_block(id, &route.id).unwrap_err();
         assert!(error.message.contains("still a draft"), "{}", error.message);
-        assert!(error.message.contains("harness ask send"), "{}", error.message);
+        assert!(
+            error.message.contains("harness ask send"),
+            "{}",
+            error.message
+        );
         let error = tasks::block_with_ask(
             &mut task,
             "the lane routes to the wrong region",
@@ -1551,7 +1617,11 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.message.contains("still a draft"), "{}", error.message);
-        assert_eq!(task.blocked.as_ref().unwrap().ask, "", "a refused block changes nothing");
+        assert_eq!(
+            task.blocked.as_ref().unwrap().ask,
+            "",
+            "a refused block changes nothing"
+        );
         // An unknown ask id is refused, naming the list command.
         let error = require_for_block(id, "Q-20261218-ffffff").unwrap_err();
         assert!(error.message.contains("no ask"), "{}", error.message);
@@ -1574,8 +1644,16 @@ mod tests {
         let mut answered = task.clone();
         answer(id, &route.id, "route added").unwrap();
         let error = require_for_block(id, &route.id).unwrap_err();
-        assert!(error.message.contains("already answered"), "{}", error.message);
-        assert!(error.message.contains("harness task unblock"), "{}", error.message);
+        assert!(
+            error.message.contains("already answered"),
+            "{}",
+            error.message
+        );
+        assert!(
+            error.message.contains("harness task unblock"),
+            "{}",
+            error.message
+        );
         let error = tasks::block_with_ask(
             &mut answered,
             "the lane routes to the wrong region",
@@ -1586,7 +1664,11 @@ mod tests {
             &route.id,
         )
         .unwrap_err();
-        assert!(error.message.contains("already answered"), "{}", error.message);
+        assert!(
+            error.message.contains("already answered"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
@@ -1604,26 +1686,54 @@ mod tests {
         .unwrap();
         send(id, &ask.id, "human", "", "").unwrap();
         at(&mut world.home, "2026-12-18T11:00:00Z");
-        assert!(due_reminders(id, None).unwrap().is_empty(), "not past its date yet");
+        assert!(
+            due_reminders(id, None).unwrap().is_empty(),
+            "not past its date yet"
+        );
         at(&mut world.home, "2026-12-18T13:00:00Z");
         let due = due_reminders(id, None).unwrap();
         assert_eq!(due.len(), 1, "past its date once");
         let problems = gate_problems(&world.task, None);
         assert_eq!(problems.len(), 1, "{problems:?}");
-        assert!(problems[0].contains("was needed by 2026-12-18T12:00:00Z"), "{}", problems[0]);
-        assert!(problems[0].contains("harness ask followup"), "{}", problems[0]);
-        assert!(problems[0].contains("harness ask reschedule"), "{}", problems[0]);
-        assert!(problems[0].contains("harness ask withdraw"), "{}", problems[0]);
+        assert!(
+            problems[0].contains("was needed by 2026-12-18T12:00:00Z"),
+            "{}",
+            problems[0]
+        );
+        assert!(
+            problems[0].contains("harness ask followup"),
+            "{}",
+            problems[0]
+        );
+        assert!(
+            problems[0].contains("harness ask reschedule"),
+            "{}",
+            problems[0]
+        );
+        assert!(
+            problems[0].contains("harness ask withdraw"),
+            "{}",
+            problems[0]
+        );
         // Recording the reminder marks that date; the same date is never reminded again.
         let fresh = record_overdue_reminders(id, None).unwrap();
         assert_eq!(fresh.len(), 1);
         assert_eq!(fresh[0].reminded_by, "2026-12-18T12:00:00Z");
         assert!(gate_problems(&world.task, None).is_empty(), "reminded once");
-        assert!(record_overdue_reminders(id, None).unwrap().is_empty(), "idempotent");
+        assert!(
+            record_overdue_reminders(id, None).unwrap().is_empty(),
+            "idempotent"
+        );
         assert!(due_reminders(id, None).unwrap().is_empty());
         // A follow-up with no new date is the act for that date: the old date never re-reminds.
         at(&mut world.home, "2026-12-18T14:00:00Z");
-        let followed = followup(id, &ask.id, "Called the routing team; they will look today", None).unwrap();
+        let followed = followup(
+            id,
+            &ask.id,
+            "Called the routing team; they will look today",
+            None,
+        )
+        .unwrap();
         assert_eq!(followed.followups.len(), 1);
         assert_eq!(followed.by.as_deref(), Some("2026-12-18T12:00:00Z"));
         assert!(gate_problems(&world.task, None).is_empty());
@@ -1635,16 +1745,26 @@ mod tests {
         assert!(gate_problems(&world.task, None).is_empty());
         // The same date again is refused, as is a date already past.
         let error = reschedule(id, &ask.id, &new_by, "").unwrap_err();
-        assert!(error.message.contains("already needed by"), "{}", error.message);
+        assert!(
+            error.message.contains("already needed by"),
+            "{}",
+            error.message
+        );
         let error = reschedule(id, &ask.id, "2026-12-18T09:00:00Z", "").unwrap_err();
         assert!(error.message.contains("in the future"), "{}", error.message);
         at(&mut world.home, "2026-12-20T10:00:00Z");
-        assert!(due_reminders(id, None).unwrap().is_empty(), "the old date does not remind");
+        assert!(
+            due_reminders(id, None).unwrap().is_empty(),
+            "the old date does not remind"
+        );
         at(&mut world.home, "2026-12-21T10:00:00Z");
         let fresh = record_overdue_reminders(id, None).unwrap();
         assert_eq!(fresh.len(), 1, "the new date reminds once");
         assert_eq!(fresh[0].reminded_by, new_by);
-        assert!(record_overdue_reminders(id, None).unwrap().is_empty(), "idempotent");
+        assert!(
+            record_overdue_reminders(id, None).unwrap().is_empty(),
+            "idempotent"
+        );
         // Answering takes it off the board: no reminder ever again.
         answer(id, &ask.id, "route added").unwrap();
         at(&mut world.home, "2026-12-30T10:00:00Z");
@@ -1664,7 +1784,9 @@ mod tests {
         at(&mut world.home, "2026-12-19T10:00:00Z");
         assert!(due_reminders(id, None).unwrap().is_empty());
         assert!(
-            gate_problems(&world.task, None).iter().any(|p| p.contains(&draft.id)),
+            gate_problems(&world.task, None)
+                .iter()
+                .any(|p| p.contains(&draft.id)),
             "the stale draft is still named"
         );
         // A task with no asks: recording reminders writes nothing at all.
@@ -1682,7 +1804,9 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(record_overdue_reminders(&other.id, None).unwrap().is_empty());
+        assert!(record_overdue_reminders(&other.id, None)
+            .unwrap()
+            .is_empty());
         assert!(
             !tasks::task_dir(&other.id).join("asks.json").exists(),
             "no asks.json is created for a task with no asks"
@@ -1828,9 +1952,17 @@ mod tests {
         )
         .unwrap();
         let error = send(id, &ask.id, "engineer", "", "").unwrap_err();
-        assert!(error.message.contains("say which engineer"), "{}", error.message);
+        assert!(
+            error.message.contains("say which engineer"),
+            "{}",
+            error.message
+        );
         let error = send(id, &ask.id, "engineer", "nobody", "").unwrap_err();
-        assert!(error.message.contains("no engineer named"), "{}", error.message);
+        assert!(
+            error.message.contains("no engineer named"),
+            "{}",
+            error.message
+        );
         let sent = send(id, &ask.id, "engineer", "grace", "").unwrap();
         assert_eq!(sent.status, ASKED);
         assert_eq!(
@@ -1850,10 +1982,17 @@ mod tests {
         assert_eq!(pending[0].id, ask.id);
         assert!(pending[0].who.contains("default"), "{}", pending[0].who);
         let error = reply(&ask.id, "").unwrap_err();
-        assert!(error.message.contains("say what was done"), "{}", error.message);
+        assert!(
+            error.message.contains("say what was done"),
+            "{}",
+            error.message
+        );
         let from = reply(&ask.id, "The flag is set for the test account").unwrap();
         assert_eq!(from, "default");
-        assert!(peer_pending().is_empty(), "a replied ask leaves the pending list");
+        assert!(
+            peer_pending().is_empty(),
+            "a replied ask leaves the pending list"
+        );
         let replies = util::read_jsonl(&peer_file(&grace));
         assert!(replies
             .iter()
@@ -1908,8 +2047,15 @@ mod tests {
         let ask = add(&id, "Read the refund table", "grace", "D1", "", None).unwrap();
         let error = send(&id, &ask.id, "engineer", "grace", "").unwrap_err();
         assert_eq!(error.exit_code, util::EXIT_DENY, "{}", error.message);
-        assert!(error.message.contains("cross-organization access refused"), "{}", error.message);
-        assert!(util::read_jsonl(&peer_file(&grace)).is_empty(), "nothing reached grace's mailbox");
+        assert!(
+            error.message.contains("cross-organization access refused"),
+            "{}",
+            error.message
+        );
+        assert!(
+            util::read_jsonl(&peer_file(&grace)).is_empty(),
+            "nothing reached grace's mailbox"
+        );
         assert_eq!(get_status(&id, &ask.id), DRAFT);
 
         // The same organization: delivered, stamped with the sender's organization.
@@ -1941,14 +2087,25 @@ mod tests {
         planted("reply", &ask.id, "grace", None); // a reply from another organization
         let pending = peer_pending();
         let ids: Vec<&str> = pending.iter().map(|ask| ask.id.as_str()).collect();
-        assert_eq!(ids, vec!["Q-20261218-cccccc"], "only this organization's mail is shown");
+        assert_eq!(
+            ids,
+            vec!["Q-20261218-cccccc"],
+            "only this organization's mail is shown"
+        );
         assert_eq!(peer_withheld(), 3);
-        assert!(peer_reply(&ask.id).is_none(), "another organization's reply is not taken");
+        assert!(
+            peer_reply(&ask.id).is_none(),
+            "another organization's reply is not taken"
+        );
 
         // Replying to another organization's ask: refused (exit 4), nothing written to grace.
         let error = reply("Q-20261218-aaaaaa", "here it is").unwrap_err();
         assert_eq!(error.exit_code, util::EXIT_DENY, "{}", error.message);
-        assert!(error.message.contains("cross-organization access refused"), "{}", error.message);
+        assert!(
+            error.message.contains("cross-organization access refused"),
+            "{}",
+            error.message
+        );
         assert!(util::read_jsonl(&peer_file(&grace)).is_empty());
         reply("Q-20261218-cccccc", "done").unwrap();
 

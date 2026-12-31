@@ -69,7 +69,10 @@ fn the_rsi010_protocol_checker_and_results_hold() {
         "not every RSI-010 checker test passed: {summary}\n{stdout}"
     );
     let passed: usize = passed.parse().unwrap_or(0);
-    assert!(passed >= 20, "expected at least 20 RSI-010 checker tests, got {passed}:\n{stdout}");
+    assert!(
+        passed >= 20,
+        "expected at least 20 RSI-010 checker tests, got {passed}:\n{stdout}"
+    );
     for name in [
         "test_budget_violation_cannot_win",
         "test_quality_floor_violation_cannot_win",
@@ -80,6 +83,9 @@ fn the_rsi010_protocol_checker_and_results_hold() {
         "test_committed_decision_matches_recomputation",
         "test_winner_failing_floor_on_next_batch_is_rolled_back",
     ] {
-        assert!(stdout.contains(name), "missing RSI-010 test {name} in:\n{stdout}");
+        assert!(
+            stdout.contains(name),
+            "missing RSI-010 test {name} in:\n{stdout}"
+        );
     }
 }

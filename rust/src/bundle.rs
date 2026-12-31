@@ -371,7 +371,8 @@ pub fn valid_task_id(id: &str) -> bool {
         && id.len() <= 160
         && id.starts_with("T-")
         && !id.contains("..")
-        && id.chars()
+        && id
+            .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
 }
 
@@ -667,8 +668,14 @@ fn prepare_export_task(task: &Task, options: &ExportOptions, depth: usize) -> Re
         // The whole record the bundle carries: the command, the label, what the run was made on,
         // and every field a newer harness added. The value found is never kept.
         match serde_json::from_slice::<Value>(&item.meta_bytes) {
-            Ok(meta_value) => sensitive::scan_value(&format!("{} meta", item.id), &meta_value, &mut findings),
-            Err(_) => sensitive::scan_text(&format!("{} command", item.id), &item.meta.command, &mut findings),
+            Ok(meta_value) => {
+                sensitive::scan_value(&format!("{} meta", item.id), &meta_value, &mut findings)
+            }
+            Err(_) => sensitive::scan_text(
+                &format!("{} command", item.id),
+                &item.meta.command,
+                &mut findings,
+            ),
         }
         // Every log the evidence has is read, carried or not: what it holds is reported and
         // refused until a person allows it or the source is fixed. Base64 runs in a log are
@@ -703,7 +710,11 @@ fn prepare_export_task(task: &Task, options: &ExportOptions, depth: usize) -> Re
                 .map(|id| format!("{id:?}"))
                 .collect::<Vec<_>>()
                 .join(", "),
-            if known.is_empty() { "none".to_string() } else { known.join(", ") }
+            if known.is_empty() {
+                "none".to_string()
+            } else {
+                known.join(", ")
+            }
         );
     }
     let allowed_findings: Vec<&Finding> = findings
@@ -848,7 +859,12 @@ fn render_bundle(
             .log_bytes
             .as_deref()
             .map(sha256_hex)
-            .or_else(|| item.meta.log_omitted.as_ref().map(|omitted| omitted.sha256.clone()))
+            .or_else(|| {
+                item.meta
+                    .log_omitted
+                    .as_ref()
+                    .map(|omitted| omitted.sha256.clone())
+            })
             .unwrap_or_default();
         let log_size = item
             .log_bytes
@@ -871,7 +887,11 @@ fn render_bundle(
                 size: log_size,
                 reason: LOG_OMITTED_REASON.to_string(),
             });
-            util::json_text(&serde_json::to_value(&meta).map_err(|error| HarnessError::new(error.to_string()))?)?.into_bytes()
+            util::json_text(
+                &serde_json::to_value(&meta)
+                    .map_err(|error| HarnessError::new(error.to_string()))?,
+            )?
+            .into_bytes()
         } else {
             item.meta_bytes.clone()
         };
@@ -952,15 +972,13 @@ fn prepare_evidence(
             task_id
         );
     };
-    let relative = directory
-        .strip_prefix(home.join("evidence"))
-        .map_err(|_| {
-            HarnessError::new(format!(
-                "evidence {} is at {}, outside this engineer's evidence store",
-                id,
-                directory.display()
-            ))
-        })?;
+    let relative = directory.strip_prefix(home.join("evidence")).map_err(|_| {
+        HarnessError::new(format!(
+            "evidence {} is at {}, outside this engineer's evidence store",
+            id,
+            directory.display()
+        ))
+    })?;
     let parts: Vec<String> = relative
         .components()
         .map(|part| part.as_os_str().to_string_lossy().into_owned())
@@ -976,14 +994,15 @@ fn prepare_evidence(
     // The store that imports it vouches for what it is given: a changed record must not come out clean.
     if let Ok(record) = evidence::read_at(&directory) {
         if let Some(why) = crate::seal::altered(&record) {
-            bail!("evidence {id} is not what was written when it ran ({why}): refusing to export it");
+            bail!(
+                "evidence {id} is not what was written when it ran ({why}): refusing to export it"
+            );
         }
     }
     let meta_bytes = read_bytes(&directory.join(META_FILE))?;
     let meta_path = directory.join(META_FILE);
-    let meta: Evidence = serde_json::from_slice(&meta_bytes).map_err(|error| {
-        HarnessError::new(format!("{}: {}", meta_path.display(), error))
-    })?;
+    let meta: Evidence = serde_json::from_slice(&meta_bytes)
+        .map_err(|error| HarnessError::new(format!("{}: {}", meta_path.display(), error)))?;
     if meta.id != id {
         bail!(
             "{} names evidence {:?}, not {}: refusing to export an inconsistent record",
@@ -1004,7 +1023,11 @@ fn prepare_evidence(
         Ok(bytes) => Some(bytes),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => {
-            return Err(HarnessError::new(format!("{}: {}", log_path.display(), error)));
+            return Err(HarnessError::new(format!(
+                "{}: {}",
+                log_path.display(),
+                error
+            )));
         }
     };
     let log_size = log_bytes
@@ -1487,12 +1510,7 @@ fn evidence_collides(home: &Path, record: &CheckedEvidence) -> bool {
 /// re-pointed at the local checkout, with its evidence in the receiving engineer's store.
 /// Refuses to overwrite an existing task id, or an evidence id that exists with other content;
 /// a refusal changes nothing.
-pub fn import(
-    bundle_path: &Path,
-    to: &str,
-    root: Option<&Path>,
-    cwd: &Path,
-) -> Result<Imported> {
+pub fn import(bundle_path: &Path, to: &str, root: Option<&Path>, cwd: &Path) -> Result<Imported> {
     let text = read_text(bundle_path)?;
     let value: Value = serde_json::from_str(&text).map_err(|error| {
         HarnessError::new(format!(
@@ -1517,9 +1535,7 @@ pub fn import(
     } else {
         let target = machine::engineer_home(to);
         if !target.join("engineer.toml").is_file() {
-            bail!(
-                "no engineer named `{to}` on this machine (`harness engineer list`)"
-            );
+            bail!("no engineer named `{to}` on this machine (`harness engineer list`)");
         }
         if util::realpath(&target) == util::realpath(&paths::home()) {
             bail!("`{to}` is this engineer: drop `--to` to import into this engineer's home");
@@ -1698,9 +1714,8 @@ pub fn import(
         }
     }
 
-    fs::create_dir_all(&target_tasks).map_err(|error| {
-        HarnessError::new(format!("{}: {}", target_tasks.display(), error))
-    })?;
+    fs::create_dir_all(&target_tasks)
+        .map_err(|error| HarnessError::new(format!("{}: {}", target_tasks.display(), error)))?;
     let staging = target_home.join(format!(
         ".task-import-{}-{}",
         std::process::id(),
@@ -1724,9 +1739,17 @@ pub fn import(
             let value = serde_json::to_value(record)
                 .map_err(|error| HarnessError::new(error.to_string()))?;
             util::write_json(&dir.join(tasks::TASK_FILE), &value, util::DEFAULT_MODE)?;
-            util::atomic_write(&dir.join(handoff::FILE), &bundle.handoff, util::DEFAULT_MODE)?;
+            util::atomic_write(
+                &dir.join(handoff::FILE),
+                &bundle.handoff,
+                util::DEFAULT_MODE,
+            )?;
             if let Some(body) = &bundle.plan {
-                util::atomic_write(&dir.join(plan::FILE), &plan::render(record, body), plan::MODE)?;
+                util::atomic_write(
+                    &dir.join(plan::FILE),
+                    &plan::render(record, body),
+                    plan::MODE,
+                )?;
             }
             if let Some(asks) = &bundle.asks {
                 util::write_json(&dir.join("asks.json"), asks, util::DEFAULT_MODE)?;
@@ -1757,7 +1780,10 @@ pub fn import(
         vec![
             ("task", Value::String(task.id.clone())),
             ("from", Value::String(bundle_root)),
-            ("root", Value::String(local.path.to_string_lossy().into_owned())),
+            (
+                "root",
+                Value::String(local.path.to_string_lossy().into_owned()),
+            ),
             (
                 "home",
                 Value::String(target_home.to_string_lossy().into_owned()),
@@ -1911,8 +1937,12 @@ mod tests {
         )
         .unwrap();
         // A closed task: the closing verdicts cite the evidence id.
-        tasks::dod_attest(&mut task, "D2", &format!("owner signed off; proof {}", evidence_id))
-            .unwrap();
+        tasks::dod_attest(
+            &mut task,
+            "D2",
+            &format!("owner signed off; proof {}", evidence_id),
+        )
+        .unwrap();
         let results = vec![
             tasks::ItemResult {
                 id: "D1".to_string(),
@@ -2295,7 +2325,14 @@ mod tests {
         let original_meta = std::fs::read(source_dir.join("meta.json")).unwrap();
         let original_log = std::fs::read(source_dir.join("output.log")).unwrap();
 
-        let exported = export_with(&original.id, &ExportOptions { with_logs: true, ..Default::default() }).unwrap();
+        let exported = export_with(
+            &original.id,
+            &ExportOptions {
+                with_logs: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         assert_eq!(exported.bundle.schema, SCHEMA);
         assert_eq!(exported.bundle.task_id, original.id);
         assert_eq!(exported.bundle.exported_by, "ada-test");
@@ -2304,8 +2341,16 @@ mod tests {
         assert_eq!(exported.bundle.evidence[0].project, "demo");
         assert!(exported.bundle.evidence[0].log_included);
         assert!(exported.bundle.asks.is_some());
-        assert!(exported.bundle.not_carried.iter().any(|item| item == "leases"));
-        assert!(exported.bundle.not_carried.iter().any(|item| item == "the focus pointer"));
+        assert!(exported
+            .bundle
+            .not_carried
+            .iter()
+            .any(|item| item == "leases"));
+        assert!(exported
+            .bundle
+            .not_carried
+            .iter()
+            .any(|item| item == "the focus pointer"));
         let value = serde_json::to_value(&exported.bundle).unwrap();
         let path = write_bundle(&home, "bundle.json", &value);
 
@@ -2357,7 +2402,10 @@ mod tests {
             "check commands survive the round trip"
         );
         assert_eq!(checked.status, "open");
-        assert_eq!(after.dod.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), ["D1", "D2", "D3"]);
+        assert_eq!(
+            after.dod.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            ["D1", "D2", "D3"]
+        );
         // History is kept, then the import is noted.
         assert_eq!(after.history.len(), original.history.len() + 1);
         assert_eq!(
@@ -2365,7 +2413,11 @@ mod tests {
             &original.history[..]
         );
         let last = after.history.last().unwrap();
-        assert!(last.what.contains("imported from a portable bundle"), "{}", last.what);
+        assert!(
+            last.what.contains("imported from a portable bundle"),
+            "{}",
+            last.what
+        );
         assert!(last.what.contains("exported by ada-test"), "{}", last.what);
 
         // The handoff text is the same; the asks are the same.
@@ -2376,14 +2428,22 @@ mod tests {
         // Evidence: same project/day/id, same bytes, listed and loadable.
         let restored_dir = evidence_dir(&paths::home(), &evidence_id);
         assert_eq!(restored_dir, source_dir);
-        assert_eq!(std::fs::read(restored_dir.join("meta.json")).unwrap(), original_meta);
-        assert_eq!(std::fs::read(restored_dir.join("output.log")).unwrap(), original_log);
+        assert_eq!(
+            std::fs::read(restored_dir.join("meta.json")).unwrap(),
+            original_meta
+        );
+        assert_eq!(
+            std::fs::read(restored_dir.join("output.log")).unwrap(),
+            original_log
+        );
         let loaded = evidence::load(&Project::new(&root), &evidence_id).unwrap();
         assert_eq!(loaded.exit_code, 0);
         assert_eq!(loaded.task, original.id);
         let index = util::read_jsonl(&paths::home().join("evidence/demo/index.jsonl"));
         assert!(
-            index.iter().any(|row| row.get("id").and_then(Value::as_str) == Some(evidence_id.as_str())),
+            index
+                .iter()
+                .any(|row| row.get("id").and_then(Value::as_str) == Some(evidence_id.as_str())),
             "{index:?}"
         );
 
@@ -2397,23 +2457,46 @@ mod tests {
         let (home, root) = sandbox("bundle-twice-");
         let (original, _evidence_id) = closed_task(&root);
         let exported = export(&original.id).unwrap();
-        let path = write_bundle(&home, "bundle.json", &serde_json::to_value(&exported.bundle).unwrap());
+        let path = write_bundle(
+            &home,
+            "bundle.json",
+            &serde_json::to_value(&exported.bundle).unwrap(),
+        );
         std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
         std::fs::remove_dir_all(paths::home().join("evidence")).unwrap();
         import(&path, "", None, &root).unwrap();
         let record = tasks::task_dir(&original.id).join(tasks::TASK_FILE);
         let before = std::fs::read(&record).unwrap();
         let error = import(&path, "", None, &root).unwrap_err();
-        assert!(error.message.contains("already exists"), "{}", error.message);
-        assert!(error.message.contains("refusing to overwrite"), "{}", error.message);
-        assert_eq!(std::fs::read(&record).unwrap(), before, "the record was not touched");
+        assert!(
+            error.message.contains("already exists"),
+            "{}",
+            error.message
+        );
+        assert!(
+            error.message.contains("refusing to overwrite"),
+            "{}",
+            error.message
+        );
+        assert_eq!(
+            std::fs::read(&record).unwrap(),
+            before,
+            "the record was not touched"
+        );
     }
 
     #[test]
     fn import_refuses_a_tampered_evidence_digest_and_leaves_no_record() {
         let (home, root) = sandbox("bundle-tamper-");
         let (original, _evidence_id) = closed_task(&root);
-        let exported = export_with(&original.id, &ExportOptions { with_logs: true, ..Default::default() }).unwrap();
+        let exported = export_with(
+            &original.id,
+            &ExportOptions {
+                with_logs: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let mut value = serde_json::to_value(&exported.bundle).unwrap();
         // Same size, one byte changed, the old hash kept: a tampered log.
         let file = &mut value["evidence"][0]["files"][1];
@@ -2425,10 +2508,17 @@ mod tests {
         std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
         std::fs::remove_dir_all(paths::home().join("evidence")).unwrap();
         let error = import(&path, "", None, &root).unwrap_err();
-        assert!(error.message.contains("digest mismatch"), "{}", error.message);
+        assert!(
+            error.message.contains("digest mismatch"),
+            "{}",
+            error.message
+        );
         assert!(error.message.contains("tampered"), "{}", error.message);
         assert!(!tasks::task_dir(&original.id).exists());
-        assert!(!paths::home().join("evidence").exists(), "no evidence was written");
+        assert!(
+            !paths::home().join("evidence").exists(),
+            "no evidence was written"
+        );
     }
 
     #[test]
@@ -2470,7 +2560,14 @@ mod tests {
         let (original, _evidence_id) = closed_task(&root);
         let exported = export(&original.id).unwrap();
         let base = serde_json::to_value(&exported.bundle).unwrap();
-        let with_logs = export_with(&original.id, &ExportOptions { with_logs: true, ..Default::default() }).unwrap();
+        let with_logs = export_with(
+            &original.id,
+            &ExportOptions {
+                with_logs: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let base_with_logs = serde_json::to_value(&with_logs.bundle).unwrap();
         std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
 
@@ -2480,7 +2577,9 @@ mod tests {
         let path = write_bundle(&home, "no-handoff.json", &no_handoff);
         let error = import(&path, "", None, &root).unwrap_err();
         assert!(
-            error.message.contains("missing the required file HANDOFF.md"),
+            error
+                .message
+                .contains("missing the required file HANDOFF.md"),
             "{}",
             error.message
         );
@@ -2489,7 +2588,9 @@ mod tests {
         let path = write_bundle(&home, "no-task.json", &no_task);
         let error = import(&path, "", None, &root).unwrap_err();
         assert!(
-            error.message.contains("missing the required file task.json"),
+            error
+                .message
+                .contains("missing the required file task.json"),
             "{}",
             error.message
         );
@@ -2502,7 +2603,9 @@ mod tests {
         let path = write_bundle(&home, "no-log.json", &no_log);
         let error = import(&path, "", None, &root).unwrap_err();
         assert!(
-            error.message.contains("log_included is true but carries no output.log"),
+            error
+                .message
+                .contains("log_included is true but carries no output.log"),
             "{}",
             error.message
         );
@@ -2514,7 +2617,9 @@ mod tests {
         let path = write_bundle(&home, "no-log-plain.json", &no_log_plain);
         let error = import(&path, "", None, &root).unwrap_err();
         assert!(
-            error.message.contains("missing the required file output.log"),
+            error
+                .message
+                .contains("missing the required file output.log"),
             "{}",
             error.message
         );
@@ -2547,7 +2652,11 @@ mod tests {
         bad_id["task_id"] = json!("T-../escape");
         let path = write_bundle(&home, "bad-id.json", &bad_id);
         let error = import(&path, "", None, &root).unwrap_err();
-        assert!(error.message.contains("invalid task id"), "{}", error.message);
+        assert!(
+            error.message.contains("invalid task id"),
+            "{}",
+            error.message
+        );
 
         // The bundle names one id, the record another.
         let mut mismatch = base.clone();
@@ -2564,7 +2673,11 @@ mod tests {
         let path = home.dir.path().join("garbage.json");
         std::fs::write(&path, "{not json").unwrap();
         let error = import(&path, "", None, &root).unwrap_err();
-        assert!(error.message.contains("is not valid JSON"), "{}", error.message);
+        assert!(
+            error.message.contains("is not valid JSON"),
+            "{}",
+            error.message
+        );
 
         // Every refusal left the store empty.
         assert!(!tasks::task_dir(&original.id).exists());
@@ -2592,12 +2705,24 @@ mod tests {
             "{}",
             error.message
         );
-        assert!(!tasks::task_dir(&original.id).exists(), "nothing was written");
+        assert!(
+            !tasks::task_dir(&original.id).exists(),
+            "nothing was written"
+        );
 
         // A --root that is not a directory is refused.
-        let error = import(&path, "", Some(Path::new("/nonexistent/local/checkout")), &root).unwrap_err();
+        let error = import(
+            &path,
+            "",
+            Some(Path::new("/nonexistent/local/checkout")),
+            &root,
+        )
+        .unwrap_err();
         assert_eq!(error.exit_code, 1);
-        assert!(error.message.contains("not a directory") || error.message.contains("does not exist on this machine"));
+        assert!(
+            error.message.contains("not a directory")
+                || error.message.contains("does not exist on this machine")
+        );
 
         // --root re-points root and the baseline's place digest; head and tree stay the baseline.
         let local = home.dir.path().join("local-checkout");
@@ -2605,7 +2730,11 @@ mod tests {
         let local = util::realpath(&local);
         let imported = import(&path, "", Some(&local), &root).unwrap();
         assert_eq!(imported.root, local);
-        assert!(imported.root_note.contains("root re-pointed"), "{}", imported.root_note);
+        assert!(
+            imported.root_note.contains("root re-pointed"),
+            "{}",
+            imported.root_note
+        );
         let after = tasks::load(&original.id).unwrap();
         assert_eq!(after.root, local.to_string_lossy());
         assert_eq!(after.baselines.len(), original.baselines.len());
@@ -2629,7 +2758,11 @@ mod tests {
         let (home, root) = sandbox("bundle-cwd-");
         let (original, _evidence_id) = closed_task(&root);
         let exported = export(&original.id).unwrap();
-        let path = write_bundle(&home, "bundle.json", &serde_json::to_value(&exported.bundle).unwrap());
+        let path = write_bundle(
+            &home,
+            "bundle.json",
+            &serde_json::to_value(&exported.bundle).unwrap(),
+        );
         std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
         std::fs::remove_dir_all(paths::home().join("evidence")).unwrap();
         // Another local checkout of the work: the default root is the repository here.
@@ -2639,7 +2772,8 @@ mod tests {
         let imported = import(&path, "", None, &checkout).unwrap();
         assert_eq!(imported.root, checkout);
         assert!(
-            imported.root_note.contains("root re-pointed from") && imported.root_note.contains("--root"),
+            imported.root_note.contains("root re-pointed from")
+                && imported.root_note.contains("--root"),
             "{}",
             imported.root_note
         );
@@ -2652,7 +2786,8 @@ mod tests {
     fn export_leaves_the_record_handoff_and_evidence_untouched() {
         let (_home, root) = sandbox("bundle-readonly-");
         let (original, evidence_id) = closed_task(&root);
-        let task_before = std::fs::read(tasks::task_dir(&original.id).join(tasks::TASK_FILE)).unwrap();
+        let task_before =
+            std::fs::read(tasks::task_dir(&original.id).join(tasks::TASK_FILE)).unwrap();
         let handoff_before = std::fs::read(handoff::path_for(&original)).unwrap();
         let source = evidence_dir(&paths::home(), &evidence_id);
         let meta_before = std::fs::read(source.join("meta.json")).unwrap();
@@ -2663,9 +2798,18 @@ mod tests {
             std::fs::read(tasks::task_dir(&original.id).join(tasks::TASK_FILE)).unwrap(),
             task_before
         );
-        assert_eq!(std::fs::read(handoff::path_for(&original)).unwrap(), handoff_before);
-        assert_eq!(std::fs::read(source.join("meta.json")).unwrap(), meta_before);
-        assert_eq!(std::fs::read(source.join("output.log")).unwrap(), log_before);
+        assert_eq!(
+            std::fs::read(handoff::path_for(&original)).unwrap(),
+            handoff_before
+        );
+        assert_eq!(
+            std::fs::read(source.join("meta.json")).unwrap(),
+            meta_before
+        );
+        assert_eq!(
+            std::fs::read(source.join("output.log")).unwrap(),
+            log_before
+        );
     }
 
     #[test]
@@ -2673,11 +2817,19 @@ mod tests {
         let (home, root) = sandbox("bundle-to-");
         let (original, evidence_id) = closed_task(&root);
         let exported = export(&original.id).unwrap();
-        let path = write_bundle(&home, "bundle.json", &serde_json::to_value(&exported.bundle).unwrap());
+        let path = write_bundle(
+            &home,
+            "bundle.json",
+            &serde_json::to_value(&exported.bundle).unwrap(),
+        );
         let grace = add_engineer("grace", "grace-sre");
 
         let error = import(&path, "nobody", None, &root).unwrap_err();
-        assert!(error.message.contains("no engineer named `nobody`"), "{}", error.message);
+        assert!(
+            error.message.contains("no engineer named `nobody`"),
+            "{}",
+            error.message
+        );
         let error = import(&path, "default", None, &root).unwrap_err();
         assert!(error.message.contains("drop `--to`"), "{}", error.message);
 
@@ -2689,24 +2841,34 @@ mod tests {
         assert!(moved.join(tasks::TASK_FILE).is_file());
         assert!(moved.join(handoff::FILE).is_file());
         assert!(moved.join("asks.json").is_file());
-        let stored: Task =
-            serde_json::from_value(util::read_json(&moved.join(tasks::TASK_FILE)).unwrap().unwrap())
-                .unwrap();
+        let stored: Task = serde_json::from_value(
+            util::read_json(&moved.join(tasks::TASK_FILE))
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
         assert_eq!(stored.owner, "grace-sre");
         assert!(stored
             .history
             .iter()
             .any(|entry| entry.what.contains("imported to grace") && entry.by == "grace-sre"));
         let handoff_text = std::fs::read_to_string(moved.join(handoff::FILE)).unwrap();
-        assert!(handoff_text.contains("| Owner | grace-sre |"), "{handoff_text}");
-        let index: Value = util::read_json(&grace.join("tasks/index.json")).unwrap().unwrap();
+        assert!(
+            handoff_text.contains("| Owner | grace-sre |"),
+            "{handoff_text}"
+        );
+        let index: Value = util::read_json(&grace.join("tasks/index.json"))
+            .unwrap()
+            .unwrap();
         assert!(index.get(&original.id).is_some(), "{index}");
         assert!(
             evidence::locate_in_home(&grace, &evidence_id).is_some(),
             "the evidence is in grace's store"
         );
         // This engineer's home keeps its own copy: import copies, it does not move.
-        assert!(tasks::task_dir(&original.id).join(tasks::TASK_FILE).is_file());
+        assert!(tasks::task_dir(&original.id)
+            .join(tasks::TASK_FILE)
+            .is_file());
 
         // Another organization's engineer is refused (exit 4).
         std::fs::write(
@@ -2717,7 +2879,11 @@ mod tests {
         std::fs::write(grace.join(crate::worker::FILE), r#"{"org": "theirs"}"#).unwrap();
         let error = import(&path, "grace", None, &root).unwrap_err();
         assert_eq!(error.exit_code, util::EXIT_DENY, "{}", error.message);
-        assert!(error.message.contains("cross-organization"), "{}", error.message);
+        assert!(
+            error.message.contains("cross-organization"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
@@ -2725,7 +2891,11 @@ mod tests {
         let (home, root) = sandbox("bundle-collide-");
         let (original, evidence_id) = closed_task(&root);
         let exported = export(&original.id).unwrap();
-        let path = write_bundle(&home, "bundle.json", &serde_json::to_value(&exported.bundle).unwrap());
+        let path = write_bundle(
+            &home,
+            "bundle.json",
+            &serde_json::to_value(&exported.bundle).unwrap(),
+        );
         std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
         // Same id, same place, different log: the store already holds something else.
         let directory = evidence_dir(&paths::home(), &evidence_id);
@@ -2736,7 +2906,10 @@ mod tests {
             "{}",
             error.message
         );
-        assert!(!tasks::task_dir(&original.id).exists(), "nothing was written");
+        assert!(
+            !tasks::task_dir(&original.id).exists(),
+            "nothing was written"
+        );
         assert!(
             !paths::home().join("tasks/index.json").exists(),
             "no index was written"
@@ -2747,14 +2920,33 @@ mod tests {
     fn a_changed_record_is_not_exported_and_an_imported_one_is_vouched_for() {
         let (home, root) = sandbox("bundle-sealed-");
         let (original, evidence_id) = closed_task(&root);
-        let with_logs = export_with(&original.id, &ExportOptions { with_logs: true, ..Default::default() }).unwrap();
-        let log_path = write_bundle(&home, "bundle-logs.json", &serde_json::to_value(&with_logs.bundle).unwrap());
+        let with_logs = export_with(
+            &original.id,
+            &ExportOptions {
+                with_logs: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let log_path = write_bundle(
+            &home,
+            "bundle-logs.json",
+            &serde_json::to_value(&with_logs.bundle).unwrap(),
+        );
         let without_logs = export(&original.id).unwrap();
-        let path = write_bundle(&home, "bundle.json", &serde_json::to_value(&without_logs.bundle).unwrap());
+        let path = write_bundle(
+            &home,
+            "bundle.json",
+            &serde_json::to_value(&without_logs.bundle).unwrap(),
+        );
         let directory = evidence_dir(&paths::home(), &evidence_id);
         std::fs::write(directory.join("output.log"), "something else entirely\n").unwrap();
         let error = export(&original.id).unwrap_err();
-        assert!(error.message.contains("output.log was changed"), "{}", error.message);
+        assert!(
+            error.message.contains("output.log was changed"),
+            "{}",
+            error.message
+        );
 
         // A bundle with logs is vouched for on import, as before.
         std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
@@ -2771,14 +2963,23 @@ mod tests {
         let record = evidence::load(&Project::new(&root), &evidence_id).unwrap();
         assert_eq!(crate::seal::standing(&record).word(), "omitted");
         assert!(record.log_omitted.is_some());
-        assert!(!evidence_dir(&paths::home(), &evidence_id).join("output.log").exists());
+        assert!(!evidence_dir(&paths::home(), &evidence_id)
+            .join("output.log")
+            .exists());
     }
 
     #[test]
     fn an_old_bundle_without_the_new_fields_still_imports_and_verifies() {
         let (home, root) = sandbox("bundle-old-");
         let (original, evidence_id) = closed_task(&root);
-        let exported = export_with(&original.id, &ExportOptions { with_logs: true, ..Default::default() }).unwrap();
+        let exported = export_with(
+            &original.id,
+            &ExportOptions {
+                with_logs: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let mut value = serde_json::to_value(&exported.bundle).unwrap();
         // Strip every field this change added: command, log_sha256, log_size, log_included, and
         // the allowance list; the old shape had only files bound by SHA-256.
@@ -2798,7 +2999,9 @@ mod tests {
         let record = evidence::load(&Project::new(&root), &evidence_id).unwrap();
         assert_eq!(crate::seal::standing(&record).word(), "verified");
         assert_eq!(record.command, "echo retry-ok; echo done >&2");
-        assert!(evidence_dir(&paths::home(), &evidence_id).join("output.log").exists());
+        assert!(evidence_dir(&paths::home(), &evidence_id)
+            .join("output.log")
+            .exists());
     }
 
     #[test]
@@ -2817,9 +3020,15 @@ mod tests {
         );
 
         // Put a valid evidence record back, then take the handoff away.
-        let dir = paths::home().join("evidence/demo/2026-12-21").join(&evidence_id);
+        let dir = paths::home()
+            .join("evidence/demo/2026-12-21")
+            .join(&evidence_id);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("meta.json"), format!(r#"{{"id": "{evidence_id}"}}"#)).unwrap();
+        std::fs::write(
+            dir.join("meta.json"),
+            format!(r#"{{"id": "{evidence_id}"}}"#),
+        )
+        .unwrap();
         std::fs::write(dir.join("output.log"), "").unwrap();
         std::fs::remove_file(handoff::path_for(&original)).unwrap();
         let error = export(&original.id).unwrap_err();
@@ -2864,17 +3073,27 @@ mod tests {
         assert_eq!(package.log_size, log_size);
         assert!(!package.log_included);
         assert_eq!(
-            package.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            package
+                .files
+                .iter()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>(),
             ["meta.json"]
         );
         let value = serde_json::to_value(&exported.bundle).unwrap();
         let text = value.to_string();
-        assert!(!text.contains(&base64_encode(b"retry-ok")), "the raw log is not in the bundle");
+        assert!(
+            !text.contains(&base64_encode(b"retry-ok")),
+            "the raw log is not in the bundle"
+        );
 
         // With --with-logs the log is listed as carried and the bundle holds it.
         let with_logs = prepare_export(
             &original.id,
-            &ExportOptions { with_logs: true, ..Default::default() },
+            &ExportOptions {
+                with_logs: true,
+                ..Default::default()
+            },
         )
         .unwrap();
         assert!(with_logs.inventory.iter().all(|item| item.carried));
@@ -2882,7 +3101,11 @@ mod tests {
         let package = &exported.bundle.evidence[0];
         assert!(package.log_included);
         assert_eq!(
-            package.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
+            package
+                .files
+                .iter()
+                .map(|f| f.name.as_str())
+                .collect::<Vec<_>>(),
             ["meta.json", "output.log"]
         );
         assert_eq!(package.log_sha256, log_sha);
@@ -2898,7 +3121,11 @@ mod tests {
         let log_sha = sha256_hex(&log_bytes);
         let exported = export(&original.id).unwrap();
         assert!(!exported.bundle.evidence[0].log_included);
-        let path = write_bundle(&home, "bundle.json", &serde_json::to_value(&exported.bundle).unwrap());
+        let path = write_bundle(
+            &home,
+            "bundle.json",
+            &serde_json::to_value(&exported.bundle).unwrap(),
+        );
 
         std::fs::remove_dir_all(paths::home().join("tasks")).unwrap();
         std::fs::remove_dir_all(paths::home().join("evidence")).unwrap();
@@ -2921,7 +3148,11 @@ mod tests {
         // It is not verified: standing says omitted, and a check that needs an intact record refuses it.
         assert_eq!(crate::seal::standing(&record).word(), "omitted");
         let refused = evidence::load_intact(&Project::new(&root), &evidence_id).unwrap_err();
-        assert!(refused.message.contains("omitted, not verified"), "{}", refused.message);
+        assert!(
+            refused.message.contains("omitted, not verified"),
+            "{}",
+            refused.message
+        );
     }
 
     #[test]
@@ -2981,17 +3212,39 @@ mod tests {
         // The export is refused, names where each finding is, and never shows the value.
         let error = export(&task.id).unwrap_err();
         for needle in [phone, id_no, key, &encoded] {
-            assert!(!error.message.contains(needle), "the refusal shows a value: {}", error.message);
+            assert!(
+                !error.message.contains(needle),
+                "the refusal shows a value: {}",
+                error.message
+            );
         }
-        assert!(error.message.contains("refusing to export"), "{}", error.message);
+        assert!(
+            error.message.contains("refusing to export"),
+            "{}",
+            error.message
+        );
         assert!(error.message.contains("cn-phone"), "{}", error.message);
         assert!(error.message.contains("cn-id"), "{}", error.message);
         assert!(error.message.contains("api-key"), "{}", error.message);
         assert!(error.message.contains(&evidence_id), "{}", error.message);
-        assert!(error.message.contains("--allow-sensitive S-"), "{}", error.message);
+        assert!(
+            error.message.contains("--allow-sensitive S-"),
+            "{}",
+            error.message
+        );
         // Logs are read whether or not they would travel; the refusal says raw logs are not carried by default.
-        assert!(error.message.contains("Raw logs are not carried unless --with-logs is given"), "{}", error.message);
-        assert!(error.message.contains("output.log line 1"), "{}", error.message);
+        assert!(
+            error
+                .message
+                .contains("Raw logs are not carried unless --with-logs is given"),
+            "{}",
+            error.message
+        );
+        assert!(
+            error.message.contains("output.log line 1"),
+            "{}",
+            error.message
+        );
         // The base64-encoded phone in the second log is decoded and found, and its position says so.
         assert!(
             error.message.contains("(base64)"),
@@ -3002,9 +3255,18 @@ mod tests {
         // The findings are stable and can be listed without writing anything.
         let prepared = prepare_export(&task.id, &ExportOptions::default()).unwrap();
         let findings = prepared.refused.as_ref().expect("refused").findings.clone();
-        assert!(findings.iter().any(|f| f.pattern == "cn-phone"), "{findings:?}");
-        assert!(findings.iter().any(|f| f.pattern == "cn-id"), "{findings:?}");
-        assert!(findings.iter().any(|f| f.pattern == "api-key"), "{findings:?}");
+        assert!(
+            findings.iter().any(|f| f.pattern == "cn-phone"),
+            "{findings:?}"
+        );
+        assert!(
+            findings.iter().any(|f| f.pattern == "cn-id"),
+            "{findings:?}"
+        );
+        assert!(
+            findings.iter().any(|f| f.pattern == "api-key"),
+            "{findings:?}"
+        );
 
         // An agent session cannot allow a finding.
         home.set_more("HARNESS_DELEGATED", "1");
@@ -3019,7 +3281,11 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(refused.exit_code, util::EXIT_DENY, "{}", refused.message);
-        assert!(refused.message.contains("human's decision"), "{}", refused.message);
+        assert!(
+            refused.message.contains("human's decision"),
+            "{}",
+            refused.message
+        );
         home.set_more("HARNESS_DELEGATED", "");
 
         // A person at their own terminal (or a registered bridge) allows them, and the allowance is recorded.
@@ -3043,7 +3309,11 @@ mod tests {
         let allowance = &exported.bundle.sensitive_allowances[0];
         assert_eq!(allowance.engineer, "ada-test");
         assert_eq!(allowance.via, "channel:test");
-        assert!(allowance.place.starts_with("E-") && allowance.place.contains("meta.command line 1"), "{}", allowance.place);
+        assert!(
+            allowance.place.starts_with("E-") && allowance.place.contains("meta.command line 1"),
+            "{}",
+            allowance.place
+        );
 
         // An unknown id is refused, and names the findings that exist.
         let unknown = export_with(
@@ -3055,18 +3325,39 @@ mod tests {
             },
         )
         .unwrap_err();
-        assert!(unknown.message.contains("not a finding"), "{}", unknown.message);
-        assert!(unknown.message.contains(&findings[0].id), "{}", unknown.message);
+        assert!(
+            unknown.message.contains("not a finding"),
+            "{}",
+            unknown.message
+        );
+        assert!(
+            unknown.message.contains(&findings[0].id),
+            "{}",
+            unknown.message
+        );
 
         // With --with-logs the refusal is the same: the finding in a log already refused the export.
-        let with_logs = prepare_export(&task.id, &ExportOptions { with_logs: true, ..Default::default() }).unwrap();
+        let with_logs = prepare_export(
+            &task.id,
+            &ExportOptions {
+                with_logs: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let refused = with_logs.refused.expect("refused");
         assert!(
-            refused.findings.iter().any(|f| f.place.ends_with("(base64)")),
+            refused
+                .findings
+                .iter()
+                .any(|f| f.place.ends_with("(base64)")),
             "{:?}",
             refused.findings
         );
-        assert!(refused.findings.iter().any(|f| f.place.contains("output.log line 1")));
+        assert!(refused
+            .findings
+            .iter()
+            .any(|f| f.place.contains("output.log line 1")));
     }
 
     #[test]
@@ -3105,11 +3396,21 @@ mod tests {
         )
         .unwrap();
         handoff::checkpoint(&task2, "note").unwrap();
-        asks::add(&task2.id, "Call 11010519491231002X", "ops", "Done", "why", None).unwrap();
+        asks::add(
+            &task2.id,
+            "Call 11010519491231002X",
+            "ops",
+            "Done",
+            "why",
+            None,
+        )
+        .unwrap();
         let prepared = prepare_export(&task2.id, &ExportOptions::default()).unwrap();
         let findings = prepared.refused.expect("refused").findings;
         assert!(
-            findings.iter().any(|f| f.pattern == "cn-id" && f.place.starts_with("asks.")),
+            findings
+                .iter()
+                .any(|f| f.pattern == "cn-id" && f.place.starts_with("asks.")),
             "{findings:?}"
         );
 
@@ -3146,7 +3447,10 @@ mod tests {
         let prepared = prepare_export(&task3.id, &ExportOptions::default()).unwrap();
         let findings = prepared.refused.expect("refused").findings;
         assert!(
-            findings.iter().any(|f| f.pattern == "cn-phone" && f.place == format!("{} meta.label line 1", meta.id)),
+            findings
+                .iter()
+                .any(|f| f.pattern == "cn-phone"
+                    && f.place == format!("{} meta.label line 1", meta.id)),
             "{findings:?}"
         );
         assert!(!format!("{findings:?}").contains("13912345678"));
@@ -3208,7 +3512,11 @@ mod tests {
         let found: Vec<String> = referenced_evidence(&value).into_iter().collect();
         assert_eq!(
             found,
-            ["E-20261221-123456", "E-20261221-aaaaaa", "E-20261221-abcdef"]
+            [
+                "E-20261221-123456",
+                "E-20261221-aaaaaa",
+                "E-20261221-abcdef"
+            ]
         );
     }
 
@@ -3296,13 +3604,21 @@ mod tests {
 
         let exported = export_with(
             &original.id,
-            &ExportOptions { with_logs: true, ..Default::default() },
+            &ExportOptions {
+                with_logs: true,
+                ..Default::default()
+            },
         )
         .unwrap();
         let carried = carried_meta(&exported.bundle, &id).unwrap_or_else(|| {
             panic!(
                 "the bundle carries no record for {id}: {:?}",
-                exported.bundle.evidence.iter().map(|p| &p.id).collect::<Vec<_>>()
+                exported
+                    .bundle
+                    .evidence
+                    .iter()
+                    .map(|p| &p.id)
+                    .collect::<Vec<_>>()
             )
         });
         assert_eq!(
@@ -3364,7 +3680,12 @@ mod tests {
             .evidence_not_carried
             .iter()
             .find(|missing| missing.id == id)
-            .unwrap_or_else(|| panic!("{id} is not listed as left behind: {:?}", exported.bundle.evidence_not_carried));
+            .unwrap_or_else(|| {
+                panic!(
+                    "{id} is not listed as left behind: {:?}",
+                    exported.bundle.evidence_not_carried
+                )
+            });
         assert_eq!(missing.named_in, "handoff");
         assert!(
             missing.why.contains("not in this engineer's store"),
@@ -3372,7 +3693,10 @@ mod tests {
             missing.why
         );
         assert!(
-            exported.warnings.iter().any(|warning| warning.contains(&id)),
+            exported
+                .warnings
+                .iter()
+                .any(|warning| warning.contains(&id)),
             "the person running the export is told: {:?}",
             exported.warnings
         );
@@ -3388,7 +3712,10 @@ mod tests {
         let (id, stored_meta, stored_log) = named_only_in_the_handoff(&root, &original);
         let exported = export_with(
             &original.id,
-            &ExportOptions { with_logs: true, ..Default::default() },
+            &ExportOptions {
+                with_logs: true,
+                ..Default::default()
+            },
         )
         .unwrap();
         let path = write_bundle(
@@ -3412,7 +3739,9 @@ mod tests {
             "and the output of that run, byte for byte: she can open what her handoff names"
         );
         assert!(
-            std::fs::read_to_string(&imported.handoff).unwrap().contains(&id),
+            std::fs::read_to_string(&imported.handoff)
+                .unwrap()
+                .contains(&id),
             "grace's handoff names it, and now she can open it"
         );
         assert!(
@@ -3441,7 +3770,10 @@ mod tests {
             .cloned()
             .collect::<Vec<Value>>();
         value["evidence"] = Value::Array(before);
-        value.as_object_mut().unwrap().remove("evidence_not_carried");
+        value
+            .as_object_mut()
+            .unwrap()
+            .remove("evidence_not_carried");
         assert!(
             util::json_text(&value).unwrap().contains(&id),
             "the handoff inside the bundle still names it"
@@ -3449,8 +3781,8 @@ mod tests {
         let path = write_bundle(&home, "older.json", &value);
         let grace = add_engineer("grace", "grace-test");
 
-        let imported = import(&path, "grace", Some(&root), &root)
-            .expect("an older bundle still imports");
+        let imported =
+            import(&path, "grace", Some(&root), &root).expect("an older bundle still imports");
         let missing = imported
             .evidence_not_carried
             .iter()
@@ -3488,10 +3820,7 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         std::fs::write(
             &path,
-            text.replace(
-                handoff::SECTIONS[2].1,
-                "- ship the retry helper",
-            ),
+            text.replace(handoff::SECTIONS[2].1, "- ship the retry helper"),
         )
         .unwrap();
         assert!(
@@ -3510,7 +3839,10 @@ mod tests {
             "{:?}",
             exported.warnings
         );
-        assert_eq!(exported.bundle.task_id, task.id, "it still wrote the bundle");
+        assert_eq!(
+            exported.bundle.task_id, task.id,
+            "it still wrote the bundle"
+        );
         let _ = &mut task;
     }
 }

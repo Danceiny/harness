@@ -79,7 +79,8 @@ pub fn write_agent_hooks_local(dry_run: bool) -> Result<String> {
     let home = agent_hooks_home();
     let path = home.join("hooks.json");
     let command = harness_command()?;
-    let entry = json!({ "command": command, "timeout": crate::integrations::ADAPTER_HOOK_TIMEOUT_S });
+    let entry =
+        json!({ "command": command, "timeout": crate::integrations::ADAPTER_HOOK_TIMEOUT_S });
     let events = [
         "SessionStart",
         "UserPromptSubmit",
@@ -90,8 +91,7 @@ pub fn write_agent_hooks_local(dry_run: bool) -> Result<String> {
         "SessionEnd",
     ];
     let mut root = if path.is_file() {
-        util::read_json(&path)?
-            .unwrap_or_else(|| json!({"version": 1, "hooks": {}}))
+        util::read_json(&path)?.unwrap_or_else(|| json!({"version": 1, "hooks": {}}))
     } else {
         json!({"version": 1, "hooks": {}})
     };
@@ -104,7 +104,9 @@ pub fn write_agent_hooks_local(dry_run: bool) -> Result<String> {
         .as_object_mut()
         .ok_or_else(|| HarnessError::new("agent-hooks hooks.json hooks must be an object"))?;
     for event in events {
-        let list = hooks_obj.entry(event.to_string()).or_insert_with(|| json!([]));
+        let list = hooks_obj
+            .entry(event.to_string())
+            .or_insert_with(|| json!([]));
         let arr = list
             .as_array_mut()
             .ok_or_else(|| HarnessError::new(format!("hooks.{event} must be an array")))?;
@@ -182,12 +184,7 @@ fn install_agent_hooks_harnesses(tools: &[&str], dry_run: bool) -> Result<Vec<St
             continue;
         }
         let (code, out, err) = util::capture(
-            &util::strings(&[
-                &bin.to_string_lossy(),
-                "install",
-                "--harness",
-                harness,
-            ]),
+            &util::strings(&[&bin.to_string_lossy(), "install", "--harness", harness]),
             Path::new("."),
             Duration::from_secs(60),
             &[],
@@ -263,7 +260,10 @@ fn install_agentseam(tools: &[&str], dry_run: bool) -> Result<Vec<String>> {
     let Some(bin) = which("agentseam") else {
         bail!("agentseam is not on PATH");
     };
-    let handler = paths::home().join("adapters").join("agentseam").join("harness_handler.py");
+    let handler = paths::home()
+        .join("adapters")
+        .join("agentseam")
+        .join("harness_handler.py");
     let mut lines = Vec::new();
     // agentseam agent ids (underscored) for the experimental set
     let map = [
@@ -427,7 +427,9 @@ mod tests {
         home.set_more("PATH", empty.to_str().unwrap());
         let lines = wire(&["gemini", "claude"], false, false).unwrap();
         assert!(
-            lines.iter().any(|line| line.contains("no borrowed adapter")),
+            lines
+                .iter()
+                .any(|line| line.contains("no borrowed adapter")),
             "{lines:?}"
         );
     }
@@ -440,11 +442,7 @@ mod tests {
         let bin = home.dir.path().join("bin");
         fs::create_dir_all(&bin).unwrap();
         let log = home.dir.path().join("ah-install.log");
-        fs::write(
-            bin.join("harness"),
-            "#!/bin/sh\nexit 0\n",
-        )
-        .unwrap();
+        fs::write(bin.join("harness"), "#!/bin/sh\nexit 0\n").unwrap();
         fs::write(
             bin.join("agent-hooks"),
             format!(
@@ -463,13 +461,12 @@ mod tests {
         home.set_more("PATH", bin.to_str().unwrap());
         let lines = wire(&["gemini", "copilot"], false, false).unwrap();
         assert!(
-            lines.iter().any(|l| l.contains("hooks.json") || l.contains("wrote")),
+            lines
+                .iter()
+                .any(|l| l.contains("hooks.json") || l.contains("wrote")),
             "{lines:?}"
         );
-        assert!(
-            lines.iter().any(|l| l.contains("gemini-cli")),
-            "{lines:?}"
-        );
+        assert!(lines.iter().any(|l| l.contains("gemini-cli")), "{lines:?}");
         let logged = fs::read_to_string(&log).unwrap();
         assert!(logged.contains("install"), "{logged}");
         assert!(logged.contains("gemini-cli"), "{logged}");

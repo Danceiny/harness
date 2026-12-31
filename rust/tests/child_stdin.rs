@@ -101,17 +101,28 @@ fn no_source_file_writes_to_a_child_directly() {
     let (mut piped, mut fed) = (0, 0);
     while let Some(path) = stack.pop() {
         if path.is_dir() {
-            stack.extend(std::fs::read_dir(&path).unwrap().map(|entry| entry.unwrap().path()));
+            stack.extend(
+                std::fs::read_dir(&path)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().path()),
+            );
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let product = text.split("\n#[cfg(test)]\nmod ").next().unwrap();
         let (pipes, feeds) = (
             product.matches(".stdin(Stdio::piped())").count()
-                + product.matches(".stdin(std::process::Stdio::piped())").count(),
+                + product
+                    .matches(".stdin(std::process::Stdio::piped())")
+                    .count(),
             product.matches("util::feed(").count(),
         );
-        assert_eq!(pipes, feeds, "{}: a piped stdin is written with util::feed", path.display());
+        assert_eq!(
+            pipes,
+            feeds,
+            "{}: a piped stdin is written with util::feed",
+            path.display()
+        );
         piped += pipes;
         fed += feeds;
     }

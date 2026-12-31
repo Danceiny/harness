@@ -63,7 +63,12 @@ pub fn export(moment: Option<Moment>) -> Result<Value> {
     let evidence_by_task = evidence_ids_by_task(&paths::home());
     let mut items = Vec::new();
     for task in &open {
-        items.push(export_item(task, moment, &decisions_by_task, &evidence_by_task)?);
+        items.push(export_item(
+            task,
+            moment,
+            &decisions_by_task,
+            &evidence_by_task,
+        )?);
     }
 
     Ok(json!({
@@ -87,7 +92,12 @@ fn export_item(
     decisions_by_task: &HashMap<String, Vec<Value>>,
     evidence_by_task: &HashMap<String, Vec<String>>,
 ) -> Result<Value> {
-    let text = |key: &str| task.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    let text = |key: &str| {
+        task.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
     let id = text("id");
     let deadline = task
         .get("deadline")
@@ -103,9 +113,7 @@ fn export_item(
         .get("blocked")
         .filter(|value| value.is_object())
         .map(|blocked| {
-            let field = |key: &str| {
-                redact(blocked.get(key).and_then(Value::as_str).unwrap_or(""))
-            };
+            let field = |key: &str| redact(blocked.get(key).and_then(Value::as_str).unwrap_or(""));
             json!({
                 "reason": field("reason"),
                 "need": field("need"),
@@ -162,14 +170,22 @@ fn collect_decisions(
         .into_iter()
         .flatten()
     {
-        let id = request.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+        let id = request
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
         if seen_requests.insert(id) {
             requests.push(request.clone());
         }
     }
     if let Ok(more) = crate::auth::unanswered(None) {
         for request in more {
-            let id = request.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            let id = request
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             if seen_requests.insert(id) {
                 requests.push(snapshot::request(&request));
             }
@@ -281,9 +297,8 @@ fn evidence_mentions(text: &str) -> Vec<String> {
     for hit in evidence_mention().find_iter(text) {
         let before = text[..hit.start()].chars().next_back();
         let after = text[hit.end()..].chars().next();
-        let wordish = |c: Option<char>| {
-            c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        };
+        let wordish =
+            |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
         if wordish(before) || wordish(after) {
             continue;
         }
@@ -384,7 +399,10 @@ pub fn redact(text: &str) -> String {
                 continue;
             }
             let matched = hit.as_str();
-            if matched.len() == 18 && matched.as_bytes()[0].is_ascii_digit() && !plausible_cn_id(matched) {
+            if matched.len() == 18
+                && matched.as_bytes()[0].is_ascii_digit()
+                && !plausible_cn_id(matched)
+            {
                 continue;
             }
             spans.push((start, end));
@@ -457,10 +475,18 @@ fn parse_file(path: &Path) -> Result<Source> {
         .unwrap_or("")
         .to_string();
     let generated_at = util::parse_iso(&generated_text).map_err(|_| {
-        HarnessError::new(format!("{name}: generated_at is not an ISO 8601 time: {generated_text:?}"))
+        HarnessError::new(format!(
+            "{name}: generated_at is not an ISO 8601 time: {generated_text:?}"
+        ))
     })?;
     let engineer = value.get("engineer").cloned().unwrap_or_else(|| json!({}));
-    let field = |key: &str| engineer.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    let field = |key: &str| {
+        engineer
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
     let items = value
         .get("items")
         .and_then(Value::as_array)
@@ -519,7 +545,9 @@ pub fn merge(files: &[String], moment: Option<Moment>, stale_after: TimeDelta) -
     for file in files {
         let path = paths::expand_user(file.trim());
         let mut source = parse_file(&path)?;
-        let age = moment.signed_duration_since(source.generated_at).max(TimeDelta::zero());
+        let age = moment
+            .signed_duration_since(source.generated_at)
+            .max(TimeDelta::zero());
         source.stale = age > stale_after;
         sources.push(source);
     }
@@ -534,7 +562,19 @@ pub fn merge(files: &[String], moment: Option<Moment>, stale_after: TimeDelta) -
 
     struct Ranked {
         item: Value,
-        key: (bool, bool, bool, bool, Moment, bool, Moment, String, String, Moment, String),
+        key: (
+            bool,
+            bool,
+            bool,
+            bool,
+            Moment,
+            bool,
+            Moment,
+            String,
+            String,
+            Moment,
+            String,
+        ),
     }
 
     let mut source_rows = Vec::new();
@@ -569,7 +609,11 @@ pub fn merge(files: &[String], moment: Option<Moment>, stale_after: TimeDelta) -
             let overdue = deadline.is_some_and(|deadline| deadline < moment);
             let has_pending = has_pending_decision(item);
             let decision_due = earliest_decision_due(item);
-            let task_id = item.get("id").and_then(Value::as_str).unwrap_or("").to_string();
+            let task_id = item
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
             let mut merged = item.clone();
             if let Some(map) = merged.as_object_mut() {
                 map.insert("overdue".to_string(), Value::Bool(overdue));
@@ -672,7 +716,13 @@ fn decision_line(decision: &Value) -> String {
     let who = field("who");
     let what = field("what");
     let mut line = if kind == "approval" {
-        format!("approval {} [{}/{}]: {}", field("id"), field("scenario"), field("scope"), what)
+        format!(
+            "approval {} [{}/{}]: {}",
+            field("id"),
+            field("scenario"),
+            field("scope"),
+            what
+        )
     } else {
         format!("{kind} {} — {who}: {what}", field("id"))
     };
@@ -682,7 +732,11 @@ fn decision_line(decision: &Value) -> String {
     if !field("default").is_empty() {
         line.push_str(&format!(" · until answered: {}", field("default")));
     }
-    if let Some(by) = decision.get("by").and_then(Value::as_str).filter(|text| !text.is_empty()) {
+    if let Some(by) = decision
+        .get("by")
+        .and_then(Value::as_str)
+        .filter(|text| !text.is_empty())
+    {
         line.push_str(&format!(" · needed by {by}"));
     }
     line
@@ -723,18 +777,29 @@ pub fn render_export(value: &Value, moment: Moment) -> String {
     }
     for item in &items {
         let text = |key: &str| item.get(key).and_then(Value::as_str).unwrap_or("");
-        let overdue = item.get("overdue").and_then(Value::as_bool).unwrap_or(false);
+        let overdue = item
+            .get("overdue")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         lines.push(format!(
             "  {} {} [{} {}] — {}",
             text("priority"),
             text("title"),
             text("id"),
             text("state"),
-            due_text(item.get("deadline").and_then(Value::as_str), overdue, moment)
+            due_text(
+                item.get("deadline").and_then(Value::as_str),
+                overdue,
+                moment
+            )
         ));
         if let Some(blocked) = item.get("blocked").filter(|value| value.is_object()) {
             let field = |key: &str| blocked.get(key).and_then(Value::as_str).unwrap_or("");
-            let mut line = format!("    blocked: {} — needs: {}", field("reason"), field("need"));
+            let mut line = format!(
+                "    blocked: {} — needs: {}",
+                field("reason"),
+                field("need")
+            );
             if !field("recommend").is_empty() {
                 line.push_str(&format!(" · recommended: {}", field("recommend")));
             }
@@ -763,7 +828,10 @@ pub fn render_export(value: &Value, moment: Moment) -> String {
         }
     }
     if !unattached.is_empty() {
-        lines.push(format!("PENDING DECISIONS not tied to an open task ({})", unattached.len()));
+        lines.push(format!(
+            "PENDING DECISIONS not tied to an open task ({})",
+            unattached.len()
+        ));
         for decision in &unattached {
             lines.push(format!("  {}", decision_line(decision)));
         }
@@ -790,21 +858,37 @@ pub fn render_merge(value: &Value, moment: Moment) -> String {
         .unwrap_or_default();
     let mut lines = vec![format!(
         "Team summary — merged {} · {} source(s) · stale after {}",
-        value.get("generated_at").and_then(Value::as_str).unwrap_or(""),
+        value
+            .get("generated_at")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
         sources.len(),
-        value.get("stale_after").and_then(Value::as_str).unwrap_or("")
+        value
+            .get("stale_after")
+            .and_then(Value::as_str)
+            .unwrap_or("")
     )];
     for source in &sources {
         let engineer = source.get("engineer").cloned().unwrap_or_else(|| json!({}));
         let field = |key: &str| engineer.get(key).and_then(Value::as_str).unwrap_or("");
-        let stale = source.get("stale").and_then(Value::as_bool).unwrap_or(false);
+        let stale = source
+            .get("stale")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         lines.push(format!(
             "  {} ({}) · generated {} · {} · {}",
             field("name"),
             field("id"),
-            source.get("generated_at").and_then(Value::as_str).unwrap_or(""),
+            source
+                .get("generated_at")
+                .and_then(Value::as_str)
+                .unwrap_or(""),
             source.get("age").and_then(Value::as_str).unwrap_or(""),
-            if stale { "STALE — not latest" } else { "latest" }
+            if stale {
+                "STALE — not latest"
+            } else {
+                "latest"
+            }
         ));
     }
     if items.is_empty() && unattached.is_empty() {
@@ -814,14 +898,23 @@ pub fn render_merge(value: &Value, moment: Moment) -> String {
     if items.is_empty() {
         lines.push("No open tasks.".to_string());
     } else {
-        lines.push(format!("OPEN ITEMS, by overdue risk and waiting-on-decision ({})", items.len()));
+        lines.push(format!(
+            "OPEN ITEMS, by overdue risk and waiting-on-decision ({})",
+            items.len()
+        ));
     }
     for item in &items {
         let text = |key: &str| item.get(key).and_then(Value::as_str).unwrap_or("");
         let engineer = item.get("engineer").cloned().unwrap_or_else(|| json!({}));
         let source = item.get("source").cloned().unwrap_or_else(|| json!({}));
-        let overdue = item.get("overdue").and_then(Value::as_bool).unwrap_or(false);
-        let stale = source.get("stale").and_then(Value::as_bool).unwrap_or(false);
+        let overdue = item
+            .get("overdue")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let stale = source
+            .get("stale")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let waiting = item
             .get("pending_decisions")
             .and_then(Value::as_array)
@@ -833,25 +926,46 @@ pub fn render_merge(value: &Value, moment: Moment) -> String {
             text("id"),
             text("state"),
             engineer.get("name").and_then(Value::as_str).unwrap_or(""),
-            due_text(item.get("deadline").and_then(Value::as_str), overdue, moment),
-            if waiting > 0 { format!(" · waiting on {waiting} decision(s)") } else { String::new() },
+            due_text(
+                item.get("deadline").and_then(Value::as_str),
+                overdue,
+                moment
+            ),
+            if waiting > 0 {
+                format!(" · waiting on {waiting} decision(s)")
+            } else {
+                String::new()
+            },
             if stale { " · STALE source" } else { "" }
         ));
         if let Some(blocked) = item.get("blocked").filter(|value| value.is_object()) {
             let field = |key: &str| blocked.get(key).and_then(Value::as_str).unwrap_or("");
-            lines.push(format!("    blocked: {} — needs: {}", field("reason"), field("need")));
+            lines.push(format!(
+                "    blocked: {} — needs: {}",
+                field("reason"),
+                field("need")
+            ));
         }
         lines.push(format!(
             "    generated {} ({}), {}",
-            source.get("generated_at").and_then(Value::as_str).unwrap_or(""),
+            source
+                .get("generated_at")
+                .and_then(Value::as_str)
+                .unwrap_or(""),
             source.get("file").and_then(Value::as_str).unwrap_or(""),
             if stale { "not latest" } else { "latest" }
         ));
     }
     if !unattached.is_empty() {
-        lines.push(format!("PENDING DECISIONS not tied to an open task ({})", unattached.len()));
+        lines.push(format!(
+            "PENDING DECISIONS not tied to an open task ({})",
+            unattached.len()
+        ));
         for decision in &unattached {
-            let engineer = decision.get("engineer").cloned().unwrap_or_else(|| json!({}));
+            let engineer = decision
+                .get("engineer")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
             lines.push(format!(
                 "  {} — {}",
                 engineer.get("name").and_then(Value::as_str).unwrap_or(""),
@@ -909,10 +1023,16 @@ mod tests {
 
     #[test]
     fn redact_replaces_sensitive_values_and_leaves_task_ids_alone() {
-        let text = "call 13800138000 or +8613900138000, id 11010519900307123X, key AKIAABCDEFGHIJKLMNOP";
+        let text =
+            "call 13800138000 or +8613900138000, id 11010519900307123X, key AKIAABCDEFGHIJKLMNOP";
         let redacted = redact(text);
         assert!(redacted.contains("[redacted]"));
-        for secret in ["13800138000", "13900138000", "11010519900307123X", "AKIAABCDEFGHIJKLMNOP"] {
+        for secret in [
+            "13800138000",
+            "13900138000",
+            "11010519900307123X",
+            "AKIAABCDEFGHIJKLMNOP",
+        ] {
             assert!(!redacted.contains(secret), "{secret} survived: {redacted}");
         }
         let safe = "Task T-harness-20261225-fix-overdue-invoicing-flow; evidence E-20261225-abcdef; sk-learn";
@@ -931,7 +1051,12 @@ mod tests {
             vec![
                 item("T-a-due", "2026-12-26T10:00:00Z", false, None),
                 item("T-a-overdue", "2026-12-24T10:00:00Z", false, None),
-                item("T-a-waiting", "2026-12-28T10:00:00Z", true, Some("2026-12-25T18:00:00Z")),
+                item(
+                    "T-a-waiting",
+                    "2026-12-28T10:00:00Z",
+                    true,
+                    Some("2026-12-25T18:00:00Z"),
+                ),
             ],
         );
         // Bob's older summary of the same engineer is superseded by the newer one.
@@ -965,11 +1090,17 @@ mod tests {
         assert_eq!(order, ["T-a-overdue", "T-a-waiting", "T-b-new", "T-a-due"]);
         assert_eq!(merged["superseded"], json!(["bob-old.json"]));
         let sources = merged["sources"].as_array().unwrap();
-        let bob_old_row = sources.iter().find(|s| s["file"] == "bob-old.json").unwrap();
+        let bob_old_row = sources
+            .iter()
+            .find(|s| s["file"] == "bob-old.json")
+            .unwrap();
         assert_eq!(bob_old_row["stale"], true);
         assert_eq!(bob_old_row["latest"], false);
         assert_eq!(bob_old_row["superseded"], true);
-        let bob_new_row = sources.iter().find(|s| s["file"] == "bob-new.json").unwrap();
+        let bob_new_row = sources
+            .iter()
+            .find(|s| s["file"] == "bob-new.json")
+            .unwrap();
         assert_eq!(bob_new_row["stale"], false);
         assert_eq!(bob_new_row["latest"], true);
         // Every source marks its generated_at, and each item carries its source's.
@@ -1002,10 +1133,16 @@ mod tests {
         let moment = util::parse_iso("2026-12-25T11:00:00Z").unwrap();
         let merged = merge(&files, Some(moment), util::time_delta(3600).unwrap()).unwrap();
         let items = merged["items"].as_array().unwrap();
-        assert_eq!(items[0]["id"], "T-b-due", "a fresh item is latest even when a stale one is overdue");
+        assert_eq!(
+            items[0]["id"], "T-b-due",
+            "a fresh item is latest even when a stale one is overdue"
+        );
         assert_eq!(items[0]["source"]["stale"], false);
         assert_eq!(items[1]["id"], "T-a-overdue");
-        assert_eq!(items[1]["overdue"], true, "overdue is still reported on a stale source");
+        assert_eq!(
+            items[1]["overdue"], true,
+            "overdue is still reported on a stale source"
+        );
         assert_eq!(items[1]["source"]["stale"], true);
         assert_eq!(items[1]["source"]["latest"], false);
         assert_eq!(merged["stale_after"], "1h");
@@ -1017,9 +1154,17 @@ mod tests {
         let dir = TempDir::new("summary-refuse-").unwrap();
         let foreign = dir.path().join("foreign.json");
         util::write_json(&foreign, &json!({"schema": "other/v9"}), util::DEFAULT_MODE).unwrap();
-        let error = merge(&[foreign.to_string_lossy().into_owned()], None, util::time_delta(3600).unwrap())
-            .unwrap_err();
-        assert!(error.message.contains("expected harness.team.summary/v1"), "{}", error.message);
+        let error = merge(
+            &[foreign.to_string_lossy().into_owned()],
+            None,
+            util::time_delta(3600).unwrap(),
+        )
+        .unwrap_err();
+        assert!(
+            error.message.contains("expected harness.team.summary/v1"),
+            "{}",
+            error.message
+        );
 
         let merged_file = dir.path().join("merged.json");
         let merged = engineer_summary("alice", "Alice", "2026-12-25T10:00:00Z", vec![]);
@@ -1033,9 +1178,17 @@ mod tests {
             util::time_delta(3600).unwrap(),
         )
         .unwrap_err();
-        assert!(error.message.contains("expected engineer"), "{}", error.message);
+        assert!(
+            error.message.contains("expected engineer"),
+            "{}",
+            error.message
+        );
         let error = merge(&[], None, util::time_delta(3600).unwrap()).unwrap_err();
-        assert!(error.message.contains("at least one summary file"), "{}", error.message);
+        assert!(
+            error.message.contains("at least one summary file"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]
@@ -1071,8 +1224,17 @@ mod tests {
             assert!(text.contains(expected), "missing {expected:?} in:\n{text}");
         }
         let export_text = render_export(&alice, moment);
-        assert!(export_text.contains("evidence: E-20261225-abcdef"), "{export_text}");
-        assert!(export_text.contains("approval R-1 [publish/npm]: Publish"), "{export_text}");
-        assert!(export_text.contains("recommended: Use staging"), "{export_text}");
+        assert!(
+            export_text.contains("evidence: E-20261225-abcdef"),
+            "{export_text}"
+        );
+        assert!(
+            export_text.contains("approval R-1 [publish/npm]: Publish"),
+            "{export_text}"
+        );
+        assert!(
+            export_text.contains("recommended: Use staging"),
+            "{export_text}"
+        );
     }
 }

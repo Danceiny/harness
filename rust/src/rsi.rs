@@ -184,9 +184,8 @@ pub fn load_manifest(path: &Path) -> Result<Candidate> {
             path.display()
         ))
     })?;
-    serde_json::from_str(&text).map_err(|error| {
-        HarnessError::new(format!("RSI manifest is not valid JSON: {error}"))
-    })
+    serde_json::from_str(&text)
+        .map_err(|error| HarnessError::new(format!("RSI manifest is not valid JSON: {error}")))
 }
 
 fn manifest_path(dir: &Path, manifest_name: &str) -> PathBuf {
@@ -291,8 +290,12 @@ fn forbid_auto_adopt(rest: &serde_json::Map<String, Value>) -> Result<()> {
                 Value::Bool(true) => {
                     bail!("RSI candidates cannot request automatic {key}; a human decides")
                 }
-                Value::String(text) if !text.trim().is_empty() && text != "manual" && text != "never" => {
-                    bail!("RSI candidates cannot request automatic {key} ({text:?}); a human decides")
+                Value::String(text)
+                    if !text.trim().is_empty() && text != "manual" && text != "never" =>
+                {
+                    bail!(
+                        "RSI candidates cannot request automatic {key} ({text:?}); a human decides"
+                    )
                 }
                 _ => {}
             }
@@ -315,7 +318,10 @@ fn truthy(value: Option<&Value>) -> bool {
 
 /// A full lower-case 40-character commit id when `text` names one; git abbreviations are refused.
 pub fn is_full_sha(text: &str) -> bool {
-    text.len() == 40 && text.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+    text.len() == 40
+        && text
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
 }
 
 fn missing_evidence_ids<'a>(ids: impl Iterator<Item = &'a String>) -> Result<Vec<String>> {
@@ -513,7 +519,12 @@ fn head_ref(root: &Path) -> String {
 fn ref_sha(root: &Path, reference: &str) -> String {
     let (code, out, _) = util::git(
         root,
-        &["rev-parse", "--verify", "--quiet", &format!("{reference}^{{commit}}")],
+        &[
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            &format!("{reference}^{{commit}}"),
+        ],
     );
     if code == 0 {
         out.trim().to_string()
@@ -531,7 +542,17 @@ fn is_ancestor(root: &Path, ancestor: &str, descendant: &str) -> bool {
 /// delete and an add so no changed path hides behind a rename.
 fn diff_entries(root: &Path, base: &str, candidate: &str) -> Result<Vec<(String, String)>> {
     let captured = util::capture_raw(
-        &util::git_argv(root, &["diff", "--name-status", "-z", "--no-renames", base, candidate]),
+        &util::git_argv(
+            root,
+            &[
+                "diff",
+                "--name-status",
+                "-z",
+                "--no-renames",
+                base,
+                candidate,
+            ],
+        ),
         root,
         util::GIT_TIMEOUT,
         &[],
@@ -557,7 +578,18 @@ fn diff_entries(root: &Path, base: &str, candidate: &str) -> Result<Vec<(String,
 /// SHA-256 of the binary diff between two commits — independent of which worktree runs git.
 pub fn diff_sha256(root: &Path, base: &str, candidate: &str) -> Result<String> {
     let captured = util::capture_raw(
-        &util::git_argv(root, &["diff", "--binary", "--no-color", "--no-ext-diff", "--no-textconv", base, candidate]),
+        &util::git_argv(
+            root,
+            &[
+                "diff",
+                "--binary",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                base,
+                candidate,
+            ],
+        ),
         root,
         Duration::from_secs(120),
         &[],
@@ -626,13 +658,16 @@ fn round_at_base(root: &Path, base: &str, round_file: &str) -> Result<(Round, St
             );
         }
         let round = default_round();
-        let text = serde_json::to_string(&round).map_err(|error| HarnessError::new(error.to_string()))?;
+        let text =
+            serde_json::to_string(&round).map_err(|error| HarnessError::new(error.to_string()))?;
         let sha = hex32(&Sha256::digest(text.as_bytes()));
         return Ok((round, sha));
     }
     let text = String::from_utf8_lossy(&captured.out).into_owned();
     let round: Round = serde_json::from_str(&text).map_err(|error| {
-        HarnessError::new(format!("round descriptor {spec} is not valid JSON: {error}"))
+        HarnessError::new(format!(
+            "round descriptor {spec} is not valid JSON: {error}"
+        ))
     })?;
     if round.schema != ROUND_SCHEMA {
         bail!(
@@ -665,7 +700,10 @@ pub fn validate_source(dir: &Path, manifest: &Path, candidate: &Candidate) -> Re
     let base_sha = source.base_sha.trim().to_string();
     let candidate_sha = source.candidate_sha.trim().to_string();
     if !is_full_sha(&base_sha) {
-        bail!("source.base_sha must be a full 40-character commit SHA; got {:?}", source.base_sha);
+        bail!(
+            "source.base_sha must be a full 40-character commit SHA; got {:?}",
+            source.base_sha
+        );
     }
     if !is_full_sha(&candidate_sha) {
         bail!(
@@ -732,7 +770,11 @@ pub fn validate_source(dir: &Path, manifest: &Path, candidate: &Candidate) -> Re
         bail!(
             "candidate worktree {} is at {}, not at source.candidate_sha {}",
             worktree.display(),
-            if head.is_empty() { "(no commit)" } else { &head },
+            if head.is_empty() {
+                "(no commit)"
+            } else {
+                &head
+            },
             candidate_sha
         );
     }
@@ -774,7 +816,10 @@ pub fn validate_source(dir: &Path, manifest: &Path, candidate: &Candidate) -> Re
     }
     // Check the base commit exists before reading the round at it: a made-up SHA must report
     // baseline drift, not "no round descriptor at that commit".
-    let (code, _, err) = util::git(&repo, &["cat-file", "-e", &format!("{base_sha}^{{commit}}")]);
+    let (code, _, err) = util::git(
+        &repo,
+        &["cat-file", "-e", &format!("{base_sha}^{{commit}}")],
+    );
     if code != 0 {
         bail!(
             "baseline drift: source.base_sha {base_sha} is not a commit in {}: {}",
@@ -802,7 +847,10 @@ pub fn validate_source(dir: &Path, manifest: &Path, candidate: &Candidate) -> Re
     };
     let base_ref_sha = ref_sha(&repo, &base_ref);
     if base_ref_sha.is_empty() {
-        bail!("cannot resolve the base branch {base_ref:?} in {}", repo.display());
+        bail!(
+            "cannot resolve the base branch {base_ref:?} in {}",
+            repo.display()
+        );
     }
     let binds_round = !source.round.id.trim().is_empty() || !source.round.sha256.trim().is_empty();
     let round_id = if source.round.id.trim().is_empty() {
@@ -872,7 +920,10 @@ pub fn validate_source(dir: &Path, manifest: &Path, candidate: &Candidate) -> Re
             ));
         }
         for (label, patterns) in &forbidden {
-            if patterns.iter().any(|pattern| util::glob_match(key, pattern.trim())) {
+            if patterns
+                .iter()
+                .any(|pattern| util::glob_match(key, pattern.trim()))
+            {
                 refused.push(format!(
                     "candidate may not modify the round's {label}: {key} matches round.{label}"
                 ));
@@ -935,11 +986,22 @@ pub fn pr_draft(dir: &Path, manifest_name: &str) -> Result<String> {
     let repo = repo_root(&report.worktree);
     let (_, stat, _) = util::git(
         &repo,
-        &["diff", "--stat", "--no-color", &report.base_sha, &report.candidate_sha],
+        &[
+            "diff",
+            "--stat",
+            "--no-color",
+            &report.base_sha,
+            &report.candidate_sha,
+        ],
     );
     let (_, log, _) = util::git(
         &repo,
-        &["log", "--oneline", "--no-decorate", &format!("{}..{}", report.base_sha, report.candidate_sha)],
+        &[
+            "log",
+            "--oneline",
+            "--no-decorate",
+            &format!("{}..{}", report.base_sha, report.candidate_sha),
+        ],
     );
     let mut out = String::new();
     out.push_str(&format!(
@@ -950,16 +1012,28 @@ pub fn pr_draft(dir: &Path, manifest_name: &str) -> Result<String> {
     out.push_str("> Draft produced by `harness rsi pr` for human review. harness does not push, merge or adopt.\n\n");
     out.push_str("## Binding\n\n");
     out.push_str(&format!("- Host: {}\n", candidate.host));
-    out.push_str(&format!("- Round: {} (sha256 `{}`)\n", report.round_id, report.round_sha256));
-    out.push_str(&format!("- Base: `{}` (`{}`, tip at check `{}`)\n", report.base_sha, report.base_ref, report.base_ref_sha));
+    out.push_str(&format!(
+        "- Round: {} (sha256 `{}`)\n",
+        report.round_id, report.round_sha256
+    ));
+    out.push_str(&format!(
+        "- Base: `{}` (`{}`, tip at check `{}`)\n",
+        report.base_sha, report.base_ref, report.base_ref_sha
+    ));
     out.push_str(&format!("- Candidate: `{}`\n", report.candidate_sha));
     out.push_str(&format!("- Diff sha256: `{}`\n", report.diff_sha256));
     out.push_str(&format!("- Worktree: `{}`\n\n", report.worktree.display()));
     out.push_str("## Hypothesis\n\n");
     out.push_str(candidate.hypothesis.trim());
     out.push_str("\n\n## Evidence\n\n");
-    out.push_str(&format!("- bad_evidence: {}\n", candidate.bad_evidence.join(", ")));
-    out.push_str(&format!("- good_evidence: {}\n", candidate.good_evidence.join(", ")));
+    out.push_str(&format!(
+        "- bad_evidence: {}\n",
+        candidate.bad_evidence.join(", ")
+    ));
+    out.push_str(&format!(
+        "- good_evidence: {}\n",
+        candidate.good_evidence.join(", ")
+    ));
     if !candidate.suite.trim().is_empty() {
         out.push_str(&format!("- suite: {}\n", candidate.suite.trim()));
     }
@@ -988,7 +1062,10 @@ pub fn pr_draft(dir: &Path, manifest_name: &str) -> Result<String> {
     out.push_str("```\n");
     out.push_str("\n## Reproduce\n\n```sh\n");
     out.push_str(&format!("harness rsi check {}\n", dir.display()));
-    out.push_str(&format!("harness rsi adopt {} --baseline before.json\n", dir.display()));
+    out.push_str(&format!(
+        "harness rsi adopt {} --baseline before.json\n",
+        dir.display()
+    ));
     out.push_str("```\n");
     out.push_str("\n## Adopt gate\n\n");
     out.push_str("- [ ] A human reviewed the diff, evidence and rollback demonstration.\n");
@@ -1032,7 +1109,13 @@ pub fn rollback_demo(dir: &Path, manifest_name: &str) -> Result<RollbackReport> 
         let mut steps = Vec::new();
         let (code, _, err) = util::git(
             &main_tree,
-            &["worktree", "add", "--detach", &scratch_text, &report.candidate_sha],
+            &[
+                "worktree",
+                "add",
+                "--detach",
+                &scratch_text,
+                &report.candidate_sha,
+            ],
         );
         if code != 0 {
             bail!(
@@ -1047,8 +1130,13 @@ pub fn rollback_demo(dir: &Path, manifest_name: &str) -> Result<RollbackReport> 
             report.candidate_sha, scratch_text
         ));
         let base_tree = {
-            let (c, out, _) = util::git(&main_tree, &["rev-parse", &format!("{}^{{tree}}", report.base_sha)]);
-            if c != 0 { bail!("cannot read the base tree of {}", report.base_sha); }
+            let (c, out, _) = util::git(
+                &main_tree,
+                &["rev-parse", &format!("{}^{{tree}}", report.base_sha)],
+            );
+            if c != 0 {
+                bail!("cannot read the base tree of {}", report.base_sha);
+            }
             out.trim().to_string()
         };
         let range = format!("{}..{}", report.base_sha, report.candidate_sha);
@@ -1068,7 +1156,11 @@ pub fn rollback_demo(dir: &Path, manifest_name: &str) -> Result<RollbackReport> 
             let _ = util::git(&scratch, &["revert", "--abort"]);
             let reverted_tree = {
                 let (c, out, _) = util::git(&scratch, &["rev-parse", "HEAD^{tree}"]);
-                if c == 0 { out.trim().to_string() } else { String::new() }
+                if c == 0 {
+                    out.trim().to_string()
+                } else {
+                    String::new()
+                }
             };
             let problem = format!(
                 "git revert {range} did not apply cleanly: {}",
@@ -1079,17 +1171,27 @@ pub fn rollback_demo(dir: &Path, manifest_name: &str) -> Result<RollbackReport> 
         steps.push(format!("reverted {range} in the scratch worktree"));
         let reverted_tree = {
             let (c, out, err) = util::git(&scratch, &["rev-parse", "HEAD^{tree}"]);
-            if c != 0 { bail!("cannot read the reverted tree: {}", util::one_line(&err, 160)); }
+            if c != 0 {
+                bail!(
+                    "cannot read the reverted tree: {}",
+                    util::one_line(&err, 160)
+                );
+            }
             out.trim().to_string()
         };
-        let (code, diff, _) = util::git(&scratch, &["diff", "--name-only", &report.base_sha, "HEAD"]);
+        let (code, diff, _) =
+            util::git(&scratch, &["diff", "--name-only", &report.base_sha, "HEAD"]);
         let restored = reverted_tree == base_tree && code == 0 && diff.trim().is_empty();
         let problem = if restored {
             String::new()
         } else {
             format!(
                 "reverted tree {reverted_tree} differs from base tree {base_tree}{}",
-                if diff.trim().is_empty() { String::new() } else { format!(" (differs in: {})", util::one_line(&diff, 160)) }
+                if diff.trim().is_empty() {
+                    String::new()
+                } else {
+                    format!(" (differs in: {})", util::one_line(&diff, 160))
+                }
             )
         };
         steps.push(format!(
@@ -1098,12 +1200,15 @@ pub fn rollback_demo(dir: &Path, manifest_name: &str) -> Result<RollbackReport> 
         ));
         Ok((base_tree, reverted_tree, restored, problem, steps))
     })();
-    let _ = util::git(&main_tree, &["worktree", "remove", "--force", &scratch_text]);
+    let _ = util::git(
+        &main_tree,
+        &["worktree", "remove", "--force", &scratch_text],
+    );
     let _ = leases::release(&lease.id, Some(&project));
     let (base_tree, reverted_tree, restored, problem, mut steps) = outcome?;
     let base_ref_sha = ref_sha(&repo, &report.base_ref);
-    let base_ref_unchanged = base_ref_sha == base_ref_sha_before
-        && util::git_head(&main_tree) == main_head_before;
+    let base_ref_unchanged =
+        base_ref_sha == base_ref_sha_before && util::git_head(&main_tree) == main_head_before;
     steps.push(format!(
         "base branch {} stayed at {}{}",
         report.base_ref,
@@ -1184,7 +1289,10 @@ pub fn make_sample(dir: &Path) -> Result<SampleReport> {
             .map(|mut entries| entries.next().is_none())
             .unwrap_or(false);
         if !empty {
-            bail!("{} already exists and is not empty; pick a new directory", dir.display());
+            bail!(
+                "{} already exists and is not empty; pick a new directory",
+                dir.display()
+            );
         }
     }
     fs::create_dir_all(dir).map_err(|error| HarnessError::new(error.to_string()))?;
@@ -1217,21 +1325,34 @@ pub fn make_sample(dir: &Path) -> Result<SampleReport> {
     let round_text = format!("{round_text}\n");
     fs::write(repo.join(DEFAULT_ROUND_FILE), &round_text)?;
     sample_git(&repo, &["add", "-A"])?;
-    sample_git(&repo, &["commit", "-q", "-m", "base: add() subtracts by mistake"])?;
+    sample_git(
+        &repo,
+        &["commit", "-q", "-m", "base: add() subtracts by mistake"],
+    )?;
     let base_sha = util::git_head(&repo);
     if !is_full_sha(&base_sha) {
         bail!("sample repository has no base commit");
     }
     sample_git(
         &repo,
-        &["worktree", "add", "-q", "--detach", &worktree.to_string_lossy(), &base_sha],
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--detach",
+            &worktree.to_string_lossy(),
+            &base_sha,
+        ],
     )?;
     fs::write(
         worktree.join("src/calc.rs"),
         "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n",
     )?;
     sample_git(&worktree, &["add", "-A"])?;
-    sample_git(&worktree, &["commit", "-q", "-m", "candidate: add() sums its arguments"])?;
+    sample_git(
+        &worktree,
+        &["commit", "-q", "-m", "candidate: add() sums its arguments"],
+    )?;
     let candidate_sha = util::git_head(&worktree);
     let diff = diff_sha256(&repo, &base_sha, &candidate_sha)?;
     let round_sha = hex32(&Sha256::digest(round_text.as_bytes()));
@@ -1317,7 +1438,14 @@ pub fn adopt(
         );
     }
     validate_submission(candidate)?;
-    adopt_validated(project, candidate, None, baseline, None, &StoreGate::default())
+    adopt_validated(
+        project,
+        candidate,
+        None,
+        baseline,
+        None,
+        &StoreGate::default(),
+    )
 }
 
 /// Adopt a candidate that `check_any` already validated: for a v1 source candidate the
@@ -1341,7 +1469,14 @@ pub fn adopt_checked(
     } else {
         validate_submission(candidate)?;
     }
-    adopt_validated(project, candidate, checked.source(), baseline, reverify, gate)
+    adopt_validated(
+        project,
+        candidate,
+        checked.source(),
+        baseline,
+        reverify,
+        gate,
+    )
 }
 
 /// Where the adoption gate reads the evidence behind a reverification report, and what kind of
@@ -1374,7 +1509,9 @@ fn adopt_validated(
         Some(report) => {
             let path = match reverify {
                 Some(path) => path.to_path_buf(),
-                None => report.manifest_dir.join(crate::rsi_reverify::DEFAULT_REPORT_PATH),
+                None => report
+                    .manifest_dir
+                    .join(crate::rsi_reverify::DEFAULT_REPORT_PATH),
             };
             let accepted = crate::rsi_reverify::accepted_report(
                 &path,
@@ -1417,18 +1554,13 @@ fn adopt_validated(
                 Some(project),
                 vec![
                     ("candidate", Value::String(candidate.id.clone())),
-                    (
-                        "before_passed",
-                        Value::Number(delta.before_passed.into()),
-                    ),
+                    ("before_passed", Value::Number(delta.before_passed.into())),
                     ("after_passed", Value::Number(delta.after_passed.into())),
                 ],
             );
         }
     } else if baseline.is_some() {
-        bail!(
-            "RSI adopt --baseline needs a focused task to score (`harness task focus …`)"
-        );
+        bail!("RSI adopt --baseline needs a focused task to score (`harness task focus …`)");
     }
 
     let mut steps = Vec::new();
@@ -1440,9 +1572,7 @@ fn adopt_validated(
                 .map(|task| task.id.clone())
                 .unwrap_or_default();
             if task_id.is_empty() {
-                bail!(
-                    "adopting {target} needs a focused task to hang the owner-decision ask on"
-                );
+                bail!("adopting {target} needs a focused task to hang the owner-decision ask on");
             }
             let ask = crate::asks::add(
                 &task_id,
@@ -1553,9 +1683,7 @@ fn adopt_validated(
                 .map(|task| task.id.clone())
                 .unwrap_or_default();
             if task_id.is_empty() {
-                bail!(
-                    "adopting {target} needs a focused task to hang the owner-decision ask on"
-                );
+                bail!("adopting {target} needs a focused task to hang the owner-decision ask on");
             }
             let ask = crate::asks::add(
                 &task_id,
@@ -1644,7 +1772,10 @@ mod tests {
     use serde_json::json;
 
     fn write_evidence(id: &str) {
-        let dir = paths::home().join("evidence").join("proj").join("2026-12-18");
+        let dir = paths::home()
+            .join("evidence")
+            .join("proj")
+            .join("2026-12-18");
         fs::create_dir_all(dir.join(id)).unwrap();
     }
 
@@ -1824,7 +1955,14 @@ mod tests {
         ];
         full.extend_from_slice(args);
         let (code, out, err) = util::git(dir, &full);
-        assert_eq!(code, 0, "git {} in {}: {}", args.join(" "), dir.display(), err);
+        assert_eq!(
+            code,
+            0,
+            "git {} in {}: {}",
+            args.join(" "),
+            dir.display(),
+            err
+        );
         out.trim().to_string()
     }
 
@@ -1871,7 +2009,14 @@ mod tests {
             let worktree = home.dir.path().join("candidate");
             git_ok(
                 &root,
-                &["worktree", "add", "-q", "--detach", &worktree.to_string_lossy(), &base],
+                &[
+                    "worktree",
+                    "add",
+                    "-q",
+                    "--detach",
+                    &worktree.to_string_lossy(),
+                    &base,
+                ],
             );
             fs::write(worktree.join("src/app.txt"), "hello world\n").unwrap();
             git_ok(&worktree, &["add", "-A"]);
@@ -2065,7 +2210,11 @@ mod tests {
             "bad_evidence": ["ev_bad"],
             "good_evidence": ["ev_good"]
         });
-        fs::write(dir.join("manifest.json"), serde_json::to_string_pretty(&v0).unwrap()).unwrap();
+        fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_string_pretty(&v0).unwrap(),
+        )
+        .unwrap();
         let checked = check_any(&dir, "").unwrap();
         assert!(matches!(checked, Checked::Legacy(_)));
         assert_eq!(checked.candidate().id, "cand_v0");
@@ -2122,7 +2271,10 @@ mod tests {
         assert!(error.contains("round's grader"), "{error}");
         world.commit_more("budget/limits.toml", "tokens = 1000000\n");
         let error = refused(world.check(&world.manifest()), "round's budget");
-        assert!(error.contains("round's permissions") && error.contains("round's grader"), "{error}");
+        assert!(
+            error.contains("round's permissions") && error.contains("round's grader"),
+            "{error}"
+        );
         world.commit_more(
             DEFAULT_ROUND_FILE,
             "{\"schema\":\"harness.rsi.round/v1\",\"id\":\"round-1\"}\n",
@@ -2171,7 +2323,10 @@ mod tests {
         write_evidence("b");
         let mut cand = sample(&["a"], &["b"]);
         cand.rest.insert("auto_merge".to_string(), json!(true));
-        assert!(validate_submission(&cand).unwrap_err().message.contains("auto_merge"));
+        assert!(validate_submission(&cand)
+            .unwrap_err()
+            .message
+            .contains("auto_merge"));
     }
 
     #[test]
@@ -2193,13 +2348,16 @@ mod tests {
         refused(world.check(&manifest), "baseline drift");
 
         // The round descriptor changed on main: a stale round binding is drift as well.
-        let mut round: Value = serde_json::from_str(
-            &fs::read_to_string(world.root.join(DEFAULT_ROUND_FILE)).unwrap(),
-        )
-        .unwrap();
+        let mut round: Value =
+            serde_json::from_str(&fs::read_to_string(world.root.join(DEFAULT_ROUND_FILE)).unwrap())
+                .unwrap();
         round["grader"] = json!(["tests/**", "rust/tests/**"]);
         let round_text = serde_json::to_string_pretty(&round).unwrap();
-        fs::write(world.root.join(DEFAULT_ROUND_FILE), format!("{round_text}\n")).unwrap();
+        fs::write(
+            world.root.join(DEFAULT_ROUND_FILE),
+            format!("{round_text}\n"),
+        )
+        .unwrap();
         git_ok(&world.root, &["add", "-A"]);
         git_ok(&world.root, &["commit", "-q", "-m", "round moved"]);
         // The candidate does not contain the new main tip: drift is reported first.
@@ -2217,9 +2375,15 @@ mod tests {
         // Worktree HEAD is not candidate_sha.
         let mut manifest = world.manifest();
         manifest["source"]["base_sha"] = json!(world.base);
-        git_ok(&world.worktree, &["checkout", "-q", "--detach", &world.base]);
+        git_ok(
+            &world.worktree,
+            &["checkout", "-q", "--detach", &world.base],
+        );
         refused(world.check(&manifest), "not at source.candidate_sha");
-        git_ok(&world.worktree, &["checkout", "-q", "--detach", &world.candidate]);
+        git_ok(
+            &world.worktree,
+            &["checkout", "-q", "--detach", &world.candidate],
+        );
 
         // The main checkout of another repository is not an independent candidate worktree either.
         let dir = world._home.dir.path().join("not-a-worktree");
@@ -2228,7 +2392,10 @@ mod tests {
         let mut manifest = world.manifest();
         manifest["source"]["worktree"] = json!(dir.to_string_lossy());
         let error = refused(world.check(&manifest), "worktree");
-        assert!(error.contains("not the repository's main checkout"), "{error}");
+        assert!(
+            error.contains("not the repository's main checkout"),
+            "{error}"
+        );
     }
 
     #[test]
@@ -2238,7 +2405,10 @@ mod tests {
         let task_id = world.focus_task();
         assert_eq!(crate::tasks::focused_in(&world.root).unwrap().id, task_id);
         let backed = world.backed_report();
-        let evidence_shown = backed["verdict"]["evidence"][0].as_str().unwrap().to_string();
+        let evidence_shown = backed["verdict"]["evidence"][0]
+            .as_str()
+            .unwrap()
+            .to_string();
         let verifier_id = backed["parties"]["verifier"].as_str().unwrap().to_string();
         let report_path = world.write_reverify(&backed);
         let checked = world.check(&world.manifest()).unwrap();
@@ -2264,13 +2434,20 @@ mod tests {
         );
         assert!(joined.contains("PR draft"), "{joined}");
         assert!(joined.contains("rollback demo"), "{joined}");
-        assert!(joined.contains("harness did not write main and did not merge"), "{joined}");
+        assert!(
+            joined.contains("harness did not write main and did not merge"),
+            "{joined}"
+        );
         // Base branch and candidate worktree are exactly where they were; nothing was merged.
         assert_eq!(util::git_head(&world.root), main_before);
         assert_eq!(main_before, world.base);
         assert_eq!(util::git_head(&world.worktree), world.candidate);
         assert_ne!(
-            util::git(&world.root, &["merge-base", "--is-ancestor", &world.candidate, "main"]).0,
+            util::git(
+                &world.root,
+                &["merge-base", "--is-ancestor", &world.candidate, "main"]
+            )
+            .0,
             0,
             "the candidate commit must not be reachable from main"
         );
@@ -2278,12 +2455,23 @@ mod tests {
             .lines()
             .filter(|line| line.starts_with("worktree "))
             .count();
-        assert_eq!(worktrees_after, worktrees_before, "adopt creates no worktrees");
+        assert_eq!(
+            worktrees_after, worktrees_before,
+            "adopt creates no worktrees"
+        );
         let asks = crate::asks::load(&task_id).unwrap();
         assert_eq!(asks.len(), 1);
-        assert!(asks[0].what.contains("RSI source candidate cand_src_1"), "{}", asks[0].what);
+        assert!(
+            asks[0].what.contains("RSI source candidate cand_src_1"),
+            "{}",
+            asks[0].what
+        );
         assert!(asks[0].what.contains(&world.base[..12]), "{}", asks[0].what);
-        assert!(asks[0].what.contains(&world.candidate[..12]), "{}", asks[0].what);
+        assert!(
+            asks[0].what.contains(&world.candidate[..12]),
+            "{}",
+            asks[0].what
+        );
         assert_eq!(asks[0].needed_for, "rsi-adopt-source");
         let records = crate::journal::tail(20, &["rsi.adopt"], "");
         assert!(!records.is_empty());
@@ -2325,11 +2513,17 @@ mod tests {
             &checked,
             None,
             None,
-            &StoreGate { store: None, require_independent: true },
+            &StoreGate {
+                store: None,
+                require_independent: true,
+            },
         )
         .expect_err("a writable store must not satisfy --require-independent-store")
         .message;
-        assert!(error.contains("asked for an independent evidence store"), "{error}");
+        assert!(
+            error.contains("asked for an independent evidence store"),
+            "{error}"
+        );
         assert!(error.contains("a bar, not a trust anchor"), "{error}");
         assert!(error.contains("--store"), "{error}");
         assert_eq!(
@@ -2350,15 +2544,27 @@ mod tests {
         let error = adopt_checked(&project, &checked, None, None, &StoreGate::default())
             .expect_err("adoption without a reverification report must be refused")
             .message;
-        assert!(error.contains("needs an independent reverification report"), "{error}");
+        assert!(
+            error.contains("needs an independent reverification report"),
+            "{error}"
+        );
         assert!(error.contains("reverify/report.json"), "{error}");
         assert!(error.contains("harness rsi reverify"), "{error}");
-        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+        assert!(
+            crate::asks::load(&task_id).unwrap().is_empty(),
+            "no ask may be filed"
+        );
         // A path that was given but does not exist is named too.
         let elsewhere = world.manifest_dir.join("elsewhere.json");
-        let error = adopt_checked(&project, &checked, None, Some(&elsewhere), &StoreGate::default())
-            .expect_err("a missing report must be refused")
-            .message;
+        let error = adopt_checked(
+            &project,
+            &checked,
+            None,
+            Some(&elsewhere),
+            &StoreGate::default(),
+        )
+        .expect_err("a missing report must be refused")
+        .message;
         assert!(error.contains("elsewhere.json"), "{error}");
     }
 
@@ -2375,9 +2581,15 @@ mod tests {
         let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a report bound to another candidate_sha must be refused")
             .message;
-        assert!(error.contains("was not produced for this candidate"), "{error}");
+        assert!(
+            error.contains("was not produced for this candidate"),
+            "{error}"
+        );
         assert!(error.contains("candidate_sha"), "{error}");
-        assert!(error.contains(&path.to_string_lossy().into_owned()), "{error}");
+        assert!(
+            error.contains(&path.to_string_lossy().into_owned()),
+            "{error}"
+        );
 
         // Same SHAs, a different diff hash: the diff under review is not the one measured.
         let mut tampered = world.reverify_report();
@@ -2396,7 +2608,10 @@ mod tests {
             .expect_err("a report about another candidate must be refused")
             .message;
         assert!(error.contains("cand_other"), "{error}");
-        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+        assert!(
+            crate::asks::load(&task_id).unwrap().is_empty(),
+            "no ask may be filed"
+        );
     }
 
     #[test]
@@ -2419,7 +2634,10 @@ mod tests {
             .expect_err("a reject report must block adoption")
             .message;
         assert!(error.contains("says reject"), "{error}");
-        assert!(error.contains("rollback demonstration did not restore the base tree"), "{error}");
+        assert!(
+            error.contains("rollback demonstration did not restore the base tree"),
+            "{error}"
+        );
         assert!(error.contains("E-20261224-cccccc"), "{error}");
 
         let mut thin = world.reverify_report();
@@ -2434,7 +2652,10 @@ mod tests {
             .message;
         assert!(error.contains("says insufficient-evidence"), "{error}");
         assert!(error.contains("pre-declared minimum is 2"), "{error}");
-        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+        assert!(
+            crate::asks::load(&task_id).unwrap().is_empty(),
+            "no ask may be filed"
+        );
     }
 
     #[test]
@@ -2449,7 +2670,10 @@ mod tests {
         let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("the author may not verify its own candidate")
             .message;
-        assert!(error.contains("produced by the candidate's own author"), "{error}");
+        assert!(
+            error.contains("produced by the candidate's own author"),
+            "{error}"
+        );
 
         // A report by a verifier who reverified somebody else's candidate is refused too.
         let mut foreign = world.reverify_report();
@@ -2468,7 +2692,10 @@ mod tests {
             .expect_err("a report with no verifier must be refused")
             .message;
         assert!(error.contains("names no verifier"), "{error}");
-        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+        assert!(
+            crate::asks::load(&task_id).unwrap().is_empty(),
+            "no ask may be filed"
+        );
     }
 
     /// The gate does not take the report's word for the work: a verdict reaches the owner only if
@@ -2486,7 +2713,10 @@ mod tests {
         let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a verifier with no home on this machine must be refused")
             .message;
-        assert!(error.contains("no engineer on this machine answers to"), "{error}");
+        assert!(
+            error.contains("no engineer on this machine answers to"),
+            "{error}"
+        );
 
         // 1. Hand-written: the right shape, the right binding, a verifier who really is here —
         //    and no runs behind any of it.
@@ -2536,9 +2766,15 @@ mod tests {
         let error = adopt_checked(&project, &checked, None, Some(&path), &StoreGate::default())
             .expect_err("a point with no evidence must be refused")
             .message;
-        assert!(error.contains("cites no evidence for c1 on base (repeat 1)"), "{error}");
+        assert!(
+            error.contains("cites no evidence for c1 on base (repeat 1)"),
+            "{error}"
+        );
 
-        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+        assert!(
+            crate::asks::load(&task_id).unwrap().is_empty(),
+            "no ask may be filed"
+        );
     }
 
     /// Partial work, whole claim: the fold names two checks, the report backs one of them.
@@ -2580,7 +2816,10 @@ mod tests {
             .message;
         assert!(error.contains("its own recorded runs add up to"), "{error}");
 
-        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+        assert!(
+            crate::asks::load(&task_id).unwrap().is_empty(),
+            "no ask may be filed"
+        );
     }
 
     /// Right shape, wrong binding: a report whose runs were kept for another candidate.
@@ -2625,7 +2864,10 @@ mod tests {
             error.contains("rsi.candidate=cand_src_1 wanted"),
             "the refusal must name the binding the records do not carry: {error}"
         );
-        assert!(crate::asks::load(&task_id).unwrap().is_empty(), "no ask may be filed");
+        assert!(
+            crate::asks::load(&task_id).unwrap().is_empty(),
+            "no ask may be filed"
+        );
     }
 
     #[test]
@@ -2649,16 +2891,27 @@ mod tests {
             "harness rsi rollback",
             "harness does not push, merge or adopt",
         ] {
-            assert!(draft.contains(needle), "PR draft is missing {needle:?}:\n{draft}");
+            assert!(
+                draft.contains(needle),
+                "PR draft is missing {needle:?}:\n{draft}"
+            );
         }
         write_evidence("a");
         write_evidence("b");
         let dir = paths::home().join("v0-pr");
         fs::create_dir_all(&dir).unwrap();
         let v0 = sample(&["a"], &["b"]);
-        fs::write(dir.join("manifest.json"), serde_json::to_string_pretty(&v0).unwrap()).unwrap();
+        fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_string_pretty(&v0).unwrap(),
+        )
+        .unwrap();
         let err = pr_draft(&dir, "").unwrap_err();
-        assert!(err.message.contains("v1 source candidates"), "{}", err.message);
+        assert!(
+            err.message.contains("v1 source candidates"),
+            "{}",
+            err.message
+        );
     }
 
     #[test]
@@ -2678,7 +2931,17 @@ mod tests {
         git_ok(&root, &["commit", "-q", "-m", "base"]);
         let base = util::git_head(&root);
         let worktree = paths::home().join("wt");
-        git_ok(&root, &["worktree", "add", "-q", "--detach", &worktree.to_string_lossy(), &base]);
+        git_ok(
+            &root,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                &worktree.to_string_lossy(),
+                &base,
+            ],
+        );
         fs::write(worktree.join("docs/guide.md"), "new\n").unwrap();
         git_ok(&worktree, &["add", "-A"]);
         git_ok(&worktree, &["commit", "-q", "-m", "docs"]);
@@ -2703,7 +2966,11 @@ mod tests {
                 "worktree": "../wt"
             }
         });
-        fs::write(dir.join("manifest.json"), serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+        fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_string_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
         let checked = check_any(&dir, "").unwrap();
         let report = checked.source().unwrap();
         assert_eq!(report.round_id, "default");
@@ -2712,7 +2979,11 @@ mod tests {
         // The default round still protects harness's grader, authorization and economics files,
         // even when a candidate lists them in allowed_paths.
         fs::write(worktree.join("rust/tests/t.rs"), "weakened\n").unwrap();
-        fs::write(worktree.join("rust/src/lib.rs"), "pub fn x() { let _ = 1; }\n").unwrap();
+        fs::write(
+            worktree.join("rust/src/lib.rs"),
+            "pub fn x() { let _ = 1; }\n",
+        )
+        .unwrap();
         git_ok(&worktree, &["add", "-A"]);
         git_ok(&worktree, &["commit", "-q", "-m", "touch grader and lib"]);
         let candidate2 = util::git_head(&worktree);
@@ -2721,10 +2992,17 @@ mod tests {
         manifest2["source"]["candidate_sha"] = json!(candidate2);
         manifest2["source"]["diff_sha256"] = json!(diff2);
         manifest2["source"]["allowed_paths"] = json!(["docs/**", "rust/**"]);
-        fs::write(dir.join("manifest.json"), serde_json::to_string_pretty(&manifest2).unwrap()).unwrap();
+        fs::write(
+            dir.join("manifest.json"),
+            serde_json::to_string_pretty(&manifest2).unwrap(),
+        )
+        .unwrap();
         let error = check_any(&dir, "").unwrap_err().message;
         assert!(error.contains("round's grader: rust/tests/t.rs"), "{error}");
-        assert!(!error.contains("rust/src/lib.rs"), "src/lib.rs is allowed under the default round: {error}");
+        assert!(
+            !error.contains("rust/src/lib.rs"),
+            "src/lib.rs is allowed under the default round: {error}"
+        );
     }
 
     #[test]
@@ -2736,8 +3014,14 @@ mod tests {
         fs::write(world.worktree.join("src/side.txt"), "side\n").unwrap();
         git_ok(&world.worktree, &["add", "-A"]);
         git_ok(&world.worktree, &["commit", "-q", "-m", "side"]);
-        git_ok(&world.worktree, &["checkout", "-q", "--detach", &world.candidate]);
-        git_ok(&world.worktree, &["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+        git_ok(
+            &world.worktree,
+            &["checkout", "-q", "--detach", &world.candidate],
+        );
+        git_ok(
+            &world.worktree,
+            &["merge", "-q", "--no-ff", "-m", "merge side", "side"],
+        );
         let merged = util::git_head(&world.worktree);
         let diff = diff_sha256(&world.root, &world.base, &merged).unwrap();
         let mut manifest = world.manifest();
@@ -2747,15 +3031,26 @@ mod tests {
         check_any(&world.manifest_dir, "").unwrap();
         let report = rollback_demo(&world.manifest_dir, "").unwrap();
         assert!(!report.restored, "{report:?}");
-        assert!(report.problem.contains("did not apply cleanly"), "{}", report.problem);
+        assert!(
+            report.problem.contains("did not apply cleanly"),
+            "{}",
+            report.problem
+        );
         assert!(report.base_ref_unchanged, "{report:?}");
         assert_eq!(util::git_head(&world.root), world.base, "main did not move");
-        assert_eq!(util::git_head(&world.worktree), merged, "candidate untouched");
+        assert_eq!(
+            util::git_head(&world.worktree),
+            merged,
+            "candidate untouched"
+        );
         let scratch = paths::home().join("scratch");
         let leftovers = fs::read_dir(&scratch)
             .map(|entries| entries.flatten().count())
             .unwrap_or(0);
-        assert_eq!(leftovers, 0, "the scratch worktree is given back on failure too");
+        assert_eq!(
+            leftovers, 0,
+            "the scratch worktree is given back on failure too"
+        );
     }
 
     #[test]
@@ -2773,17 +3068,23 @@ mod tests {
         assert_eq!(report.base_ref, "main");
         assert_eq!(report.base_ref_sha, world.base);
         assert_eq!(util::git_head(&world.root), world.base, "main did not move");
-        assert_eq!(util::git_head(&world.worktree), world.candidate, "candidate untouched");
+        assert_eq!(
+            util::git_head(&world.worktree),
+            world.candidate,
+            "candidate untouched"
+        );
         let worktrees_after = git_ok(&world.root, &["worktree", "list", "--porcelain"])
             .lines()
             .filter(|line| line.starts_with("worktree "))
             .count();
-        assert_eq!(worktrees_after, worktrees_before, "the scratch worktree is given back");
+        assert_eq!(
+            worktrees_after, worktrees_before,
+            "the scratch worktree is given back"
+        );
         let scratch = paths::home().join("scratch");
         let leftovers = fs::read_dir(&scratch)
             .map(|entries| entries.flatten().count())
             .unwrap_or(0);
         assert_eq!(leftovers, 0, "no scratch rollback worktree is left behind");
     }
-
 }

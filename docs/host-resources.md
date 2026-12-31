@@ -52,8 +52,11 @@ harness resource disk --apply
 ```
 
 Wrap one **heavy foreground phase**. Leave interactive commands, tiny checks and daemons outside.
-Use the wrapper inside an existing verification command when desired. Verification, delegation
-and arbitrary agent shells are not automatically intercepted. Existing command flags and explicit
+`harness verify` and `harness queue run` take a machine-wide heavy slot when the gate actually
+runs, then the place slot. A cached pass takes neither. Nested calls that already hold a slot do
+not take a second one. Delegation and arbitrary agent shells are not automatically intercepted,
+and an unwrapped `cargo test` still runs outside this queue. A repository that does not use
+harness is not admitted here. Existing command flags and explicit
 Cargo, Go and Rust test environment overrides win. Child defaults are CARGO_BUILD_JOBS,
 GOMAXPROCS and RUST_TEST_THREADS. A Node build must map HARNESS_RESOURCE_JOBS to its own
 worker setting. There is no universal Node worker switch. Neither CPU nor memory is hard-capped.
@@ -71,7 +74,7 @@ worker setting. There is no universal Node worker switch. Neither CPU nor memory
   and direct child PID. ps CPU percent and RSS in KiB cover only that child. Short-lived jobs
   may disappear during sampling. Missing data is null. Never record argv or the full environment.
   Linux procfs may describe the host rather than a VPS container quota. macOS swap usage alone
-  cannot show current pressure. Treat local metadata as private. `pressure`, `waiters`,
+  cannot show current pressure; exhausted swap can. Treat local metadata as private. `pressure`, `waiters`,
   `interactive_slots`, `parent_slots`, `aging_per_sec` and `heavy_limit` are the P1-2 fields added
   below; all existing keys keep their names and shapes.
 * **Disk.** Each job gets a fresh HARNESS_RESOURCE_SCRATCH path. Only put disposable files there.
@@ -111,7 +114,8 @@ A pressure snapshot is one of `ok`, `elevated`, `critical`, or unavailable (`nul
   elevated, ≥ 1 GiB critical over the elapsed interval), `vm_stat` compressor pages and swapout
   deltas (pages × page size, same thresholds). **Swap in use alone cannot show current pressure**:
   a machine can sit at high swap with a healthy free percentage, so the free percentage leads and
-  the deltas only raise the level.
+  the deltas only raise the level. Swap that is nearly gone is current pressure: less than 1 GiB
+  free, or at least 95% used, is critical even when the free percentage still looks healthy.
 * **Override (tests and operations).** `HARNESS_RESOURCE_PRESSURE_FILE` points at a JSON snapshot
   such as `{"level":"elevated"}` (optional raw numbers are passed through as `signals`). A
   missing or unreadable file is reported as unavailable and reads as `ok`. This is the only way
@@ -189,8 +193,8 @@ snapshot numbers above.
 
 Local metadata is private and advisory: two jobs can still race between the probe and the
 exec (the flock is the truth), and a hostile same-user process is outside the trust model.
-Pressure is an observation of the host, not a kernel quota. macOS swap alone cannot show
-current pressure; Linux `/proc/pressure` inside a container may describe the host.
+Pressure is an observation of the host, not a kernel quota. macOS swap in use alone cannot show
+current pressure; exhausted swap can. Linux `/proc/pressure` inside a container may describe the host.
 
 `experiments/host-103/sim.py` mirrors the rules above and replays five contention traces against
 the same traces under a FIFO/no-policy baseline. On the burst trace (2 heavy slots + 1 reserved

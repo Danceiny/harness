@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **验证门禁占用整机重型槽位，macOS 把交换区耗尽判为 critical。** <!-- cli fix gate-host-slot -->
+  `harness verify` 和 `harness queue run` 先在共享的工程师主目录里等待重型槽位，再占位置槽位。嵌套调用不再占第二次。macOS 上交换区剩余不足 1 GiB，或已用达到 95%，即使空闲内存比例看起来还健康，也判为 critical。交换占用高但仍有余量，本身仍不算压力。host-104 夹具在状态目录或所监视的根目录消失后退出，被杀掉的测试不会留下 watcher（→ [主机资源](docs/host-resources.zh-CN.md)）。
 - **团队负责人可以指定成员共用的 git 仓库。** <!-- cli feature team-exchange -->
   `harness team exchange <repository>` 把地址写进签名名单。成员在加入团队、收到名单，或不带邀请码的 `harness team join`
   修复配置时，以自己的团队名加入，并打开推送后的自动同步。已经加入另一个仓库的成员留在原处。git 权限失败时团队网络保持可用，

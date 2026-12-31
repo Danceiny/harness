@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A verification gate takes a machine-wide heavy slot, and macOS treats exhausted swap as critical.** <!-- cli fix gate-host-slot -->
+  `harness verify` and `harness queue run` wait for a heavy slot in the shared engineer home before they take a place slot. Nested calls do not take a second slot. On macOS, less than 1 GiB of swap free, or swap at least 95% used, is critical even when the free-memory percentage still looks healthy. High swap use with room left is still not pressure by itself. The host-104 fixtures exit when their state directory or watched root is gone, so a killed test does not leave watchers behind (→ [host resources](docs/host-resources.md)).
 - **The team owner can name the git repository members share.** <!-- cli feature team-exchange -->
   `harness team exchange <repository>` writes the address on the signed roster. Members join it as their team name when
   they join the team, when the roster arrives, or when `harness team join` repairs the setup, with following of a push

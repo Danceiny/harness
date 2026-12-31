@@ -48,7 +48,6 @@ rust/src/commands/loopx.rs
 rust/src/commands/memory.rs
 rust/src/commands/mod.rs
 rust/src/commands/poteto.rs
-rust/src/commands/resource.rs
 rust/src/commands/route.rs
 rust/src/commands/secret.rs
 rust/src/commands/testbed.rs
@@ -103,7 +102,6 @@ rust/src/methods.rs
 rust/src/mirror.rs
 rust/src/order.rs
 rust/src/packs.rs
-rust/src/place_slots.rs
 rust/src/position.rs
 rust/src/readers.rs
 rust/src/reclaim.rs
@@ -167,7 +165,6 @@ rust/tests/expected_delivery.rs
 rust/tests/far.rs
 rust/tests/freeze.rs
 rust/tests/host_102.rs
-rust/tests/host_104.rs
 rust/tests/host_105.rs
 rust/tests/idv_pilot.rs
 rust/tests/judge.rs

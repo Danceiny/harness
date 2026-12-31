@@ -41,7 +41,7 @@ fn root() -> PathBuf {
 }
 
 const TEXT_SUFFIXES: [&str; 6] = [".md", ".toml", ".sh", ".json", ".yml", ".yaml"];
-const SKIP_DIRS: [&str; 10] = [
+const SKIP_DIRS: [&str; 11] = [
     ".git",
     "tests",
     // The Python the binary was ported from, kept to be compared with: not documentation.
@@ -53,6 +53,8 @@ const SKIP_DIRS: [&str; 10] = [
     "node_modules",
     ".harness",
     ".claude",
+    // Other checkouts of this repository, not the text this tree ships.
+    ".worktrees",
 ];
 
 // What the agent reads in every session, in every repository. Growth here is paid for on every

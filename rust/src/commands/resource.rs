@@ -70,7 +70,12 @@ fn cmd_costs(args: &Args) -> Result<i32> {
         return Ok(super::EXIT_OK);
     }
     for row in &rows {
-        let text = |key: &str| row.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+        let text = |key: &str| {
+            row.get(key)
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        };
         let number = |key: &str| row.get(key).and_then(Value::as_u64).unwrap_or(0);
         let name = if text("part").is_empty() {
             text("key")
@@ -82,12 +87,18 @@ fn cmd_costs(args: &Args) -> Result<i32> {
         let p95 = match row.get("p95_s").and_then(Value::as_f64) {
             Some(p95) => format!("p95 {p95:.1}s"),
             None => {
-                format!("p95 unknown (n={n}<{})", crate::verif_cache::COST_MIN_SAMPLES)
+                format!(
+                    "p95 unknown (n={n}<{})",
+                    crate::verif_cache::COST_MIN_SAMPLES
+                )
             }
         };
         let avoided = match row.get("avoided_s").and_then(Value::as_f64) {
             Some(total) => format!("avoided {} runs ≈ {:.1}s", number("avoided_runs"), total),
-            None => format!("avoided {} runs (saved seconds unknown: no p95 yet)", number("avoided_runs")),
+            None => format!(
+                "avoided {} runs (saved seconds unknown: no p95 yet)",
+                number("avoided_runs")
+            ),
         };
         let about = if command.is_empty() {
             String::new()
@@ -729,14 +740,33 @@ fn vm_page_size(text: &str) -> Option<u64> {
     line[start..].split_whitespace().next()?.parse().ok()
 }
 
-#[cfg(target_os = "macos")]
+fn swap_exhausted(used: Option<u64>, total: Option<u64>) -> bool {
+    let (Some(used), Some(total)) = (used, total) else {
+        return false;
+    };
+    if total == 0 {
+        return false;
+    }
+    let free = total.saturating_sub(used);
+    // Occupancy alone is not pressure: a machine can keep a large swap file and
+    // still have room. Exhaustion is different: less than 1 GiB free, or 95% used.
+    free < 1024 * 1024 * 1024 || used.saturating_mul(100) / total >= 95
+}
+
 fn classify_macos(
     free: Option<f64>,
     swap_delta: Option<u64>,
     swapouts_delta: Option<u64>,
     page_size: u64,
+    swap_used: Option<u64>,
+    swap_total: Option<u64>,
 ) -> Option<&'static str> {
-    if free.is_none() && swap_delta.is_none() && swapouts_delta.is_none() {
+    if free.is_none()
+        && swap_delta.is_none()
+        && swapouts_delta.is_none()
+        && swap_used.is_none()
+        && swap_total.is_none()
+    {
         return None;
     }
     let mut worst = "ok";
@@ -759,6 +789,9 @@ fn classify_macos(
         } else if bytes >= 128 * 1024 * 1024 {
             raise(&mut worst, "elevated");
         }
+    }
+    if swap_exhausted(swap_used, swap_total) {
+        raise(&mut worst, "critical");
     }
     Some(worst)
 }
@@ -797,7 +830,14 @@ fn sample_macos(prev: &Value, prev_ms: u64, now_ms: u64) -> Sample {
         "swapouts_delta": swapouts_delta,
     });
     let available = free.is_some() || swap_used.is_some() || swapouts.is_some();
-    let level = classify_macos(free, swap_delta, swapouts_delta, page_size.unwrap_or(16384));
+    let level = classify_macos(
+        free,
+        swap_delta,
+        swapouts_delta,
+        page_size.unwrap_or(16384),
+        swap_used,
+        swap_total,
+    );
     Sample {
         source: Some("macos"),
         level,
@@ -866,7 +906,10 @@ pub(crate) fn schedule_capacity(slots: usize, preview: bool) -> Result<(usize, S
             p["level"].as_str().unwrap_or("unknown").to_owned()
         }
     };
-    let ceiling = Plan { slots: slots.min(cfg.slots), jobs: 1 };
+    let ceiling = Plan {
+        slots: slots.min(cfg.slots),
+        jobs: 1,
+    };
     let cap = match level.as_str() {
         "ok" | "elevated" => heavy_limit(sample_plan(ceiling).slots, &level),
         _ => 0,
@@ -1026,7 +1069,9 @@ fn compare_waiters(a: &Value, b: &Value, now_ms: u64, aging_per_sec: f64) -> std
 /// that was killed, and one that looks alive for ever is ahead of every later job for ever.
 fn still_in_line(waiter: &Value) -> bool {
     let pid = waiter["pid"].as_u64().unwrap_or(0) as u32;
-    let since = waiter["since_ms"].as_i64().and_then(chrono::DateTime::from_timestamp_millis);
+    let since = waiter["since_ms"]
+        .as_i64()
+        .and_then(chrono::DateTime::from_timestamp_millis);
     lineage::is_still(pid, waiter["process_start"].as_str().unwrap_or(""), since)
 }
 
@@ -1492,6 +1537,104 @@ fn cmd_run(args: &Args) -> Result<i32> {
         .unwrap_or_else(|| 128 + status.signal().unwrap_or_default()))
 }
 
+/// A machine-wide heavy slot held by a verification gate.
+///
+/// The flock stays with this process for as long as the gate runs. Nested calls
+/// that already carry `HARNESS_RESOURCE_GROUP` do not take a second slot.
+pub(crate) struct HeavyHold {
+    _file: File,
+    record: PathBuf,
+    scratch: PathBuf,
+    root: PathBuf,
+    group: String,
+    jobs: usize,
+}
+
+impl HeavyHold {
+    pub(crate) fn child_env(&self) -> Vec<(String, String)> {
+        vec![
+            (
+                "HARNESS_RESOURCE_PARENT".into(),
+                self.root.to_string_lossy().into_owned(),
+            ),
+            ("HARNESS_RESOURCE_GROUP".into(), self.group.clone()),
+            (
+                "HARNESS_RESOURCE_SCRATCH".into(),
+                self.scratch.to_string_lossy().into_owned(),
+            ),
+            ("HARNESS_RESOURCE_JOBS".into(), self.jobs.to_string()),
+        ]
+    }
+}
+
+impl Drop for HeavyHold {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.record);
+        let _ = fs::remove_dir_all(&self.scratch);
+    }
+}
+
+fn already_in_resource_slot() -> bool {
+    env::var_os("HARNESS_RESOURCE_GROUP").is_some_and(|value| !value.is_empty())
+        || env::var_os("HARNESS_RESOURCE_PARENT").is_some_and(|value| !value.is_empty())
+}
+
+/// Take a heavy slot for a gate, unless an ancestor already holds one.
+pub(crate) fn hold_heavy(label: &str, task: &str) -> Result<Option<HeavyHold>> {
+    if already_in_resource_slot() {
+        return Ok(None);
+    }
+    let cfg = config(false)?;
+    let ceiling = Plan {
+        slots: cfg.slots,
+        jobs: budget("HARNESS_RESOURCE_JOBS", 2)?,
+    };
+    let root = root()?;
+    let job_id = util::new_id("job")?;
+    let parent = if task.is_empty() {
+        job_id.clone()
+    } else {
+        task.to_string()
+    };
+    let meta = WaiterMeta {
+        priority: "normal",
+        parent: Some(parent.clone()),
+        task: task.to_string(),
+        program: Some(label.to_string()),
+        since_ms: epoch_ms(),
+    };
+    let (slot, file, waited_ms, current) = acquire(&cfg, &root, &meta, ceiling, false)?;
+    let scratch = slot.join(&job_id);
+    fs::DirBuilder::new().mode(0o700).create(&scratch)?;
+    let owner = json!({
+        "managed_scratch": scratch,
+        "engineer": machine::current().ok(),
+        "task": task,
+        "cwd": env::current_dir()?,
+        "program": label,
+        "priority": "normal",
+        "parent": parent,
+        "started": util::now().timestamp(),
+        "wait_ms": waited_ms,
+        "supervisor": std::process::id(),
+        "pid": std::process::id(),
+        "jobs": current.jobs,
+        "adaptive": false,
+        "slots": current.slots
+    });
+    util::write_json(&scratch.join(".owner.json"), &owner, 0o600)?;
+    let record = slot.join("active.json");
+    util::write_json(&record, &owner, 0o600)?;
+    Ok(Some(HeavyHold {
+        _file: file,
+        record,
+        scratch,
+        root,
+        group: parent,
+        jobs: current.jobs,
+    }))
+}
+
 fn output(tool: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(tool)
         .args(args)
@@ -1685,11 +1828,8 @@ fn cmd_prune(args: &Args) -> Result<i32> {
 
 fn cmd_archive(args: &Args) -> Result<i32> {
     let project = super::project()?;
-    let rows = crate::transcript_archive::migrate(
-        &project,
-        args.flag("apply"),
-        args.flag("restore"),
-    )?;
+    let rows =
+        crate::transcript_archive::migrate(&project, args.flag("apply"), args.flag("restore"))?;
     say(&json!({"entries":rows}).to_string());
     Ok(0)
 }
@@ -1733,7 +1873,9 @@ fn cmd_reclaim(args: &Args) -> Result<i32> {
                 "refusing tracked outputs or unknown git state",
             ));
         }
-        let mut modes = ["cold-deps", "cold-tests", "cold-project"].into_iter().filter(|mode| args.flag(mode));
+        let mut modes = ["cold-deps", "cold-tests", "cold-project"]
+            .into_iter()
+            .filter(|mode| args.flag(mode));
         if let Some(mode) = modes.next() {
             if modes.next().is_some() {
                 return Err(HarnessError::new("select only one cold cleanup mode"));
@@ -1852,6 +1994,62 @@ fn collect_sessions(base: &Path, inc: &Path, apply: bool, rows: &mut Vec<Value>)
 #[cfg(test)]
 mod adaptive_tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn exhausted_swap_is_critical_even_when_the_free_percent_looks_healthy() {
+        let gib = 1024 * 1024 * 1024;
+        assert_eq!(
+            classify_macos(
+                Some(45.0),
+                Some(0),
+                Some(0),
+                16384,
+                Some(86 * gib),
+                Some(87 * gib)
+            ),
+            Some("critical")
+        );
+        assert_eq!(
+            classify_macos(
+                Some(45.0),
+                Some(0),
+                Some(0),
+                16384,
+                Some(19 * gib),
+                Some(20 * gib)
+            ),
+            Some("critical")
+        );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn high_swap_use_with_room_left_is_not_critical_from_occupancy_alone() {
+        let gib = 1024 * 1024 * 1024;
+        assert_eq!(
+            classify_macos(
+                Some(50.0),
+                Some(0),
+                Some(0),
+                16384,
+                Some(8 * gib),
+                Some(32 * gib)
+            ),
+            Some("ok")
+        );
+        assert_eq!(
+            classify_macos(
+                Some(50.0),
+                Some(0),
+                Some(0),
+                16384,
+                Some(20 * gib),
+                Some(24 * gib)
+            ),
+            Some("ok")
+        );
+    }
 
     #[test]
     fn budgets_respond_to_pressure_and_never_stop_progress() {
@@ -2027,7 +2225,9 @@ mod queue_tests {
         let path = queue_path(line.dir.path());
         let ahead = |more: Value| {
             let mut job = json!({"pid": std::os::unix::process::parent_id(), "priority": "normal", "slots": 1});
-            job.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            job.as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
             util::write_json(&path, &json!({"holders": {}, "waiters": [job]}), 0o600).unwrap();
         };
         // The second is a record of an older harness, from before the process that has the number now.
@@ -2036,16 +2236,25 @@ mod queue_tests {
             json!({"since_ms": 1}),
         ] {
             ahead(gone.clone());
-            assert_eq!(queue_snapshot(line.dir.path(), &line.cfg).unwrap().0, Vec::<Value>::new(), "{gone}");
+            assert_eq!(
+                queue_snapshot(line.dir.path(), &line.cfg).unwrap().0,
+                Vec::<Value>::new(),
+                "{gone}"
+            );
             ahead(gone.clone());
-            let (_, slot, _, _) = line.wait(&mut |_| panic!("it waits for a job that is gone: {gone}")).unwrap();
+            let (_, slot, _, _) = line
+                .wait(&mut |_| panic!("it waits for a job that is gone: {gone}"))
+                .unwrap();
             unlock(&slot);
             assert_eq!(line.queue()["waiters"], json!([]));
         }
         // One that is still there keeps its place.
         let start = lineage::start_of(std::os::unix::process::parent_id()).unwrap();
         ahead(json!({"since_ms": 1, "process_start": start}));
-        assert_eq!(queue_snapshot(line.dir.path(), &line.cfg).unwrap().0.len(), 1);
+        assert_eq!(
+            queue_snapshot(line.dir.path(), &line.cfg).unwrap().0.len(),
+            1
+        );
     }
 
     #[test]

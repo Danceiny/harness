@@ -275,18 +275,23 @@ function stands(task) {
 }
 
 const message = document.getElementById('said')
-const closeNotice = document.getElementById('dismiss-feedback')
-const notices = feedback((text, kind, remaining) => {
-  message.textContent = text
-  message.dataset.kind = kind
-  message.scrollTop = 0
-  message.tabIndex = text ? 0 : -1
-  document.getElementById('remaining').textContent = remaining
-    ? tr('还有 ' + remaining + ' 条错误', remaining + (remaining === 1 ? ' more error' : ' more errors')) : ''
-  closeNotice.hidden = !text
-  closeNotice.setAttribute('aria-label',tr('关闭当前提示','Dismiss notification'))
-})
-closeNotice.onclick = notices.dismiss
+// Android shares this module but has only the status text in phone.html.
+const notices = onPhone ? null : desktopNotices()
+function desktopNotices() {
+  const closeNotice = document.getElementById('dismiss-feedback')
+  const notices = feedback((text, kind, remaining) => {
+    message.textContent = text
+    message.dataset.kind = kind
+    message.scrollTop = 0
+    message.tabIndex = text ? 0 : -1
+    document.getElementById('remaining').textContent = remaining
+      ? tr('还有 ' + remaining + ' 条错误', remaining + (remaining === 1 ? ' more error' : ' more errors')) : ''
+    closeNotice.hidden = !text
+    closeNotice.setAttribute('aria-label',tr('关闭当前提示','Dismiss notification'))
+  })
+  closeNotice.onclick = notices.dismiss
+  return notices
+}
 
 let phoneTimer
 function say(text, kind) {

@@ -310,6 +310,60 @@ fn nothing_is_done_when_neither_the_files_nor_git_can_say_where_it_is() {
     );
 }
 
+/// A fresh contract can name its project without asking about an origin. Checkout identity still
+/// has to be known, and the default name still needs an answer from git.
+#[test]
+fn an_explicit_first_id_needs_no_git_in_a_plain_checkout() {
+    let world = World::new("fresh-id");
+    world.git("elsewhere", &["init", "-q", "-b", "main"]);
+    let config = "elsewhere/.harness/project.toml";
+    let init = ["init", "--id", "named-here", "--verify", "true"];
+    let before = world.records();
+    for (command, why) in [
+        (
+            world
+                .harness(Git::Dead, "elsewhere")
+                .args(init)
+                .env("GIT_DIR", ".git"),
+            "cannot tell which checkout",
+        ),
+        (
+            world
+                .harness(Git::Dead, "elsewhere")
+                .args(["init", "--verify", "true"]),
+            "cannot tell what project",
+        ),
+    ] {
+        let (code, text) = run(command, "");
+        assert_eq!(code, 1, "{text}");
+        assert!(text.contains(why), "{text}");
+        assert!(!world.base.join(config).exists());
+        assert_eq!(world.records(), before);
+    }
+
+    world.write("asked", "");
+    let (code, text) = run(world.harness(Git::Dead, "elsewhere").args(init), "");
+    assert_eq!(code, 0, "{text}");
+    assert!(world.read(config).contains("id = \"named-here\""));
+    assert_eq!(world.read("asked"), "");
+
+    // A replacement has to identify the old contract, even with an explicit new name.
+    let old = "[project]\nname = 'old'\n";
+    world.write(config, old);
+    let before = world.records();
+    let (code, text) = run(
+        world
+            .harness(Git::Dead, "elsewhere")
+            .args(init)
+            .arg("--force"),
+        "",
+    );
+    assert_eq!(code, 1, "{text}");
+    assert!(text.contains("cannot tell what project"), "{text}");
+    assert_eq!(world.read(config), old);
+    assert_eq!(world.records(), before);
+}
+
 /// A repository goes by its `origin` until a project file gives it an id, and only git reads that.
 #[test]
 fn a_project_is_not_called_by_its_directory_because_git_said_nothing() {

@@ -334,7 +334,7 @@ pub(super) fn scan(scan: &mut Scan) {
         let Some(manifest) = parse(file, &text) else {
             continue;
         };
-        record(&mut packages, &manifest.package, &scan.subject, "");
+        record(&mut packages, &manifest.package, &scan.subject(), "");
         patterns.extend(manifest.members.iter().cloned());
         patterns.extend(manifest.dependencies.iter().filter_map(|d| d.path.clone()));
         let evidence = format!("{file}@{}", util::digest(&text, 24));
@@ -352,7 +352,7 @@ pub(super) fn scan(scan: &mut Scan) {
                 .insert(dir.clone(), OnceCell::from(id.clone()));
             (id, String::new())
         } else {
-            (scan.subject.clone(), component.clone())
+            (scan.subject(), component.clone())
         };
         let mut basis = None;
         for file in FILES {

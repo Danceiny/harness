@@ -129,9 +129,13 @@ echo "scratch=$ROOT"
 
 # --- step 1: build the golden test binary (locked) -------------------------------
 T0=$(now)
-if ! (cd "$REPO/rust" && ${CARGO:-cargo} test --locked --test golden --no-run) > "$ROOT/logs/build.log" 2>&1; then
+if ! (cd "$REPO/rust" && "${CARGO:-cargo}" test --locked --test golden --no-run --color never) > "$ROOT/logs/build.log" 2>&1; then
   fail build build-failed
 fi
+# As in scripts/rust-test.sh, run the test program Cargo just built. A second Cargo
+# invocation could unlink the CLI while the other lane is starting it on macOS.
+GOLDEN=$(sed -n 's/^ *Executable tests\/golden\.rs (\(.*\))$/\1/p' "$ROOT/logs/build.log")
+(cd "$REPO/rust" && [ -x "$GOLDEN" ]) || fail build missing-test-program
 T1=$(now)
 BUILD_S=$((T1 - T0))
 echo "step=build build_s=$BUILD_S log=$ROOT/logs/build.log"
@@ -168,9 +172,9 @@ run_lane() {  # run_lane NAME
   s=$(now)
   rc=0
   if [ -n "$AREA" ]; then
-    (cd "$REPO/rust" && ${CARGO:-cargo} test --locked --test golden -- "$AREA") > "$ROOT/logs/$lane.log" 2>&1 || rc=$?
+    (cd "$REPO/rust" && "$GOLDEN" "$AREA") > "$ROOT/logs/$lane.log" 2>&1 || rc=$?
   else
-    (cd "$REPO/rust" && ${CARGO:-cargo} test --locked --test golden) > "$ROOT/logs/$lane.log" 2>&1 || rc=$?
+    (cd "$REPO/rust" && "$GOLDEN") > "$ROOT/logs/$lane.log" 2>&1 || rc=$?
   fi
   e=$(now)
   echo "$rc" > "$ROOT/logs/$lane.exit"

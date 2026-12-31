@@ -2238,6 +2238,9 @@ fn pre_tool(run: &mut Run) -> Result<()> {
         }
     };
     if ordinary {
+        if let Some(task) = &task {
+            observe_edit(run, task, &tool, &path, true);
+        }
         note(run, &preview);
         return Ok(());
     }
@@ -2538,6 +2541,21 @@ fn written_output(run: &Run, state: &SessionState) -> Result<Option<String>> {
     crate::delivery::require(&mut task, &[file], &run.session)
 }
 
+fn observe_edit(run: &Run, task: &Task, tool: &str, path: &str, before: bool) {
+    if run.delegated() || !matches!(tool, "Write" | "Edit") {
+        return;
+    }
+    let _ = crate::task_writes::observe(crate::task_writes::Edit {
+        task,
+        session: &run.session,
+        cwd: Path::new(&run.cwd),
+        id: &run.text("tool_use_id"),
+        tool,
+        path,
+        input: &run.payload["tool_input"],
+    }, before);
+}
+
 fn post_tool(run: &mut Run) -> Result<()> {
     if let Some(told) = quiet("far", || ran_far(run)).flatten() {
         run.say(&told);
@@ -2581,6 +2599,12 @@ fn post_tool(run: &mut Run) -> Result<()> {
         }
     }
     let tool = run.text("tool_name");
+    if matches!(tool.as_str(), "Write" | "Edit") && !run.delegated() {
+        if let Ok(Some(task)) = session_task(run, &state) {
+            let (_, path) = acted(&tool, run.payload.get("tool_input"));
+            observe_edit(run, &task, &tool, &path, false);
+        }
+    }
     if !run.delegated() {
         if let Some(told) = quiet("route", || {
             let cfg = config::load_engineer()?.route;

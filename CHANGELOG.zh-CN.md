@@ -11,6 +11,7 @@
 - 前端实验可在干净的 Git 工作树之间复用已核验的离线构建，并从每次命中追溯原始执行 ([#537](https://github.com/Danceiny/harness/issues/537)). <!-- test frontend-worktree-reuse -->
 - **`dod check --no-run` 不再为未初始化的子模块重扫父仓库（Refs [#746](https://github.com/Danceiny/harness/issues/746)）。** <!-- cli fix dod-check-submodule-slow -->
   状态字符为 `-` 的未初始化子模块（其目录里没有自己的仓库）不再在该目录里被问 `git status` 和内容 id——在那里跑 git 会解析到父仓库并扫描整棵树，每个未初始化子模块各扫一遍；改为只把路径、固定的提交和一个 `uninitialised` 记号折进缓存键，已初始化的脏子模块仍会改变键并强制未命中。旧 `task.json` 里指向已不再是独立仓库的 baseline 路径按未改动报告，不再经由父仓库测量；harness 启动的每次 git 都带 `-c submodule.recurse=false`，所以用户的 `submodule.recurse=true` 既不改变结果也不放大开销。子模块清单每次判定只读一次。在一个 19 个子模块全部未初始化的受控副本上，对一个每个子模块各有一条旧 baseline 的任务运行一次 `dod check --no-run`，从 272 次 harness 启动的 git（16 个未初始化子模块目录各 16 次）降到 18 次，全部在根仓库。
+- **按任务范围检查关单。** 任务开始前已有的暂存、未暂存和未跟踪文件保持原样时，不会触发无关验证、提交、推送或评审。覆盖原有内容会阻止关单。项目可约定本地补丁、本地提交、指定远程分支或 PR，并查看判定原因和实际执行耗时。 [#775](https://github.com/Danceiny/harness/pull/775) <!-- cli fix task-scoped-delivery -->
 - **Harness 的 Orca 插件不再在后台自动更新（Refs [#766](https://github.com/Danceiny/harness/issues/766)）。** <!-- cli fix orca-plugin-auto-update -->
   插件激活和 `workspace.changed` 事件不再检查更新或执行 `orca plugin update`，去掉了 `automatic` 默认值和清单里的 `workspace.changed` 事件声明。**Harness Tools** 里的 **Check for updates** 和 **Update plugin** 只在点击时运行；自动更新插件交给 Orca 的 **Settings → Plugins** 管理器，遵循其关闭选项和 12 小时观察期。
 - **Mac 桌面应用支持退出时安装签名更新，也可以从菜单栏立即更新并重启。**

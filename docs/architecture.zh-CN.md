@@ -146,7 +146,7 @@ hook 的另一项开销是 git：机器忙的时候，启动 git 花的时间远
 
 ### Agent 不能批准
 
-**决定。** `approve`、`deny`、`grant`、`revoke` 以及编辑策略，需要终端或已注册的人类渠道——而且当 shell 继承自 Agent 工具时，在终端也会被拒绝。pre-tool hook 拒绝调用它们的 Agent 命令、把它们交给会在别处运行的程序的操作，以及对权限文件的写入。
+**决定。** `approve`、`deny`、`grant`、`revoke` 以及编辑策略，需要终端或已注册的人类渠道——而且当 shell 继承自 Agent 工具时，在终端也会被拒绝。pre-tool hook 拒绝调用它们的 Agent 命令、把它们交给会在别处运行的程序的操作，以及对权限文件的写入——也拒绝 Agent 自己运行 `harness hook …`，因为 hook 事件是 Agent 工具记下的人的回答：聊天里的批准（`hook prompt`）或对原生弹窗的确认（`hook post-tool`）。
 
 **为什么。** 一个被批准方能操作的批准系统等于没有。仅有终端证明不了什么：Agent 也能造一个。Agent 难以改变的是它的祖先关系，所以每个会话的第一个 hook 记录 Agent 工具的进程，而人类的命令会在自己的祖先里查找它。
 

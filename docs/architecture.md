@@ -188,7 +188,8 @@ a command assembled at run time or hidden in a script is not seen, and they are 
 **Decision.** `approve`, `deny`, `grant`, `revoke` and editing the policy require a terminal or a registered
 human channel — and are refused there too when the shell descends from an agent tool. The pre-tool hook
 refuses agent commands that invoke them, hand them to something that would run them elsewhere, or write the
-authority files.
+authority files — and refuses `harness hook …` run by the agent, since the hook events are the agent tool's
+record of the human's answer: a chat approval (`hook prompt`) or a confirmed native prompt (`hook post-tool`).
 
 **Why.** An approval system the approved party can operate is not one. A terminal alone proves nothing: an
 agent can make one. What an agent cannot easily change is what it descends from, so each session's first hook

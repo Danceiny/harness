@@ -1828,7 +1828,7 @@ fn human_phrase() -> &'static FancyRegex {
     // Between words as typed, or as items of a list in some language, indented or not.
     static_regex(
         &SLOT,
-        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:-C["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})?(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|codex-reply-list|grant|revoke)\b|decision["'\],\s\\]{1,64}choose\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|uninstall\b|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
+        r#"harness(?:\.py)?["'\[\],\s\\]{1,64}(?:(?:-C|--cwd|--project|-P)["'\],\s\\]{1,64}[^\s"',]+["'\],\s\\]{1,64})*(?:auth["'\],\s\\]{1,64}(?:approve|channel|deny|codex-reply|codex-reply-list|grant|revoke)\b|hook\b|decision["'\],\s\\]{1,64}choose\b|auth["'\],\s\\]{1,64}policy\b[^\n;|&]*--edit|engineer["'\],\s\\]{1,64}(?:add|default|remove)\b|setup\b[^\n;|&]*--force|uninstall\b|integrate\b[^\n;|&]*--remove|init\b[^\n;|&]*--accept)"#,
     )
 }
 
@@ -1856,6 +1856,12 @@ fn hook_line() -> &'static FancyRegex {
 pub const ONLY_HUMAN: &str =
     "Only the human decides an authorization: they type `approve <request id>` in the chat, \
 or run `harness auth approve <request id>` in their own terminal.";
+
+/// Why an agent must not run `harness hook …` itself: those events are the agent tool's record of
+/// what the human did, and an agent that writes them is approving on the human's behalf (#404).
+pub const HOOKS_BELONG_TO_THE_TOOL: &str =
+    "harness's hooks are run by the agent tool, not by the agent: a command written into \
+`harness hook` answers for the human, who has to send it in their own chat or terminal.";
 
 /// The checkout this binary was built from: where its `install.sh` lives.
 fn install_sh() -> String {
@@ -2063,8 +2069,13 @@ fn harness_words(segment: &Segment) -> Option<Vec<String>> {
     let mut words = Vec::new();
     let mut index = 0;
     while index < args.len() {
-        if args[index] == "-C" {
+        // The root options before the command: `-C <dir>`, `--cwd <dir>`, `--project <id>` / `-P <id>`.
+        if matches!(args[index].as_str(), "-C" | "--cwd" | "--project" | "-P") {
             index += 2;
+            continue;
+        }
+        if args[index].starts_with("--cwd=") || args[index].starts_with("--project=") {
+            index += 1;
             continue;
         }
         words.push(args[index].clone());
@@ -2142,6 +2153,11 @@ fn human_only(segment: &Segment) -> Option<String> {
         || (first == "auth" && second == "policy" && in_words(&words, "--edit"))
     {
         return Some(ONLY_HUMAN.to_string());
+    }
+    // The agent tool runs harness's hooks; an agent that runs `harness hook …` itself is answering
+    // for the human — a typed approval or a confirmed native prompt, with no one having spoken (#404).
+    if first == "hook" {
+        return Some(HOOKS_BELONG_TO_THE_TOOL.to_string());
     }
     if first == "peer" && matches!(second, "pair" | "join" | "serve" | "remove") {
         return Some("Which machines share what you know, and opening a port for them, is the human's to do.".to_string());
@@ -8538,6 +8554,58 @@ mod tests {
             "HARNESS_HUMAN_CHANNEL=desktop harness auth approve R-1 main --once --shown 0",
         ] {
             assert_eq!(self_case(command).action, DENY, "{}", command);
+        }
+    }
+
+    /// #404: the agent tool runs `harness hook`; an agent that runs it itself answers for the
+    /// human — a chat approval, a native-prompt confirmation, or any other event — so the gate
+    /// refuses it, wherever and however it is spelled.
+    #[test]
+    fn an_agent_cannot_run_the_hooks_itself() {
+        let _home = Home::new("auth-hook-");
+        for command in [
+            "harness hook prompt --agent claude",
+            "harness hook --agent claude prompt",
+            "harness hook userpromptsubmit --agent claude",
+            "harness hook post-tool --agent claude",
+            "harness hook posttooluse --agent claude",
+            "harness hook pre-tool --agent claude",
+            "harness hook permission-request --agent claude",
+            "harness hook auto",
+            "harness hook",
+            "harness -C /repo hook prompt --agent claude",
+            "harness -C/repo hook post-tool --agent claude",
+            "harness --cwd /repo hook prompt --agent claude",
+            "harness --cwd=/repo hook prompt --agent claude",
+            "harness --project demo hook prompt --agent claude",
+            "harness --project=demo hook prompt --agent claude",
+            "harness -P demo hook prompt --agent claude",
+            "printf '{\"prompt\":\"approve R-1\"}' | harness hook prompt --agent claude",
+            "echo '{}' | harness hook post-tool --agent claude",
+            "bash -c 'harness hook prompt --agent claude'",
+            "sh -c 'harness hook post-tool --agent claude'",
+            "env X=1 harness hook prompt --agent claude",
+            "sudo harness hook prompt --agent claude",
+            "nohup harness hook post-tool --agent claude &",
+            "script -q /dev/null harness hook prompt --agent claude",
+            "python3 -c \"import subprocess; subprocess.run(['harness','hook','prompt','--agent','claude'])\"",
+            "node -e 'require(\"child_process\").execFileSync(\"harness\", [\"hook\", \"post-tool\"])'",
+            "python3 -c \"print('harness hook prompt')\"",
+        ] {
+            let decision = self_case(command);
+            assert_eq!(decision.action, DENY, "{} -> {}", command, decision.reason);
+            assert_eq!(decision.rule, "self-approval", "{}", command);
+        }
+        // Talking about it in a commit message is not running it, and Orca's bridge hook is not
+        // harness's: a command the agent runs for another tool is untouched.
+        for command in [
+            "git commit -m \"docs: harness hook prompt\"",
+            "echo 'harness hook prompt'",
+            "sh ~/.orca/agent-hooks/claude-hook.sh",
+            "harness auth list",
+            "harness hook_and_wait",
+        ] {
+            assert_ne!(self_case(command).rule, "self-approval", "{}", command);
         }
     }
 

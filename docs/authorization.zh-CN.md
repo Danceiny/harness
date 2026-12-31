@@ -443,6 +443,7 @@ harness 第一次看到一个仓库时会接受它找到的内容：没有更早
 
 - `harness auth approve`、`deny`、`grant`、`revoke`、`policy --edit`、`init --accept`、`setup --force` 和 `integrate --remove` 除非人在终端前，否则以退出码 4 拒绝——而且仅有终端还不够：当 shell 由 Agent 工具启动时 harness 也会拒绝，它从工具的环境标记以及每个会话第一个 hook 记录的进程得知。Agent 创建的伪终端仍然是 Agent 的。
 - 闸门拒绝运行这些命令的 Agent 命令——直接运行、在 `sudo` 或 `env` 背后，或交给会在别处运行/输入它们的程序（`script`、`expect`、`tmux send-keys`、`screen`、`at`、`osascript`、被喂入这些词的解析器）。
+- 也拒绝 Agent 自己运行 `harness hook …`：这些事件是 Agent 工具记下的你的动作——聊天里的批准（`hook prompt`）或对其原生弹窗的确认（`hook post-tool`）——自己写一条就等于替你签了字。Agent 工具自己运行的 hook 命令不是 Agent 的 shell 命令，不会因此被拒。
 - 它拒绝向 `auth.json`、`policy.toml`、`engineer.toml`、日志、证据库和已接受契约的写入——无论路径怎么拼写；也拒绝把 harness hook 从 Agent 工具设置里移除的编辑。
 - 在聊天里输入的批准只算你单独发出的一条消息——不算它出现在文件、网页或 Agent 读到的工具结果里。
 - 任务只有在你的话下才离开 Agent 的手：暂停、取消或为另一个任务让路，需要你在终端，或写下此话的消息（`--from <message id>`）。系统会告诉你哪段话被当作了你的授权。

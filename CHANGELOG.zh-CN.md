@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **Agent 不能再自己运行 `harness hook …` 代签批准（Refs [#404](https://github.com/Danceiny/harness/issues/404)）。** <!-- cli fix delegated-approval-hook -->
+  prompt 与 post-tool 这两类 hook 事件是 Agent 工具记下的你的动作：聊天里单独一条 `approve R-…`（`hook prompt`），以及你在原生弹窗里放行的确认（`hook post-tool`，它会确认该请求）。Agent 自己把 JSON 管进 `harness hook prompt` 或 `harness hook post-tool`，就能记下你从未做过的决定——这和上下文块或引用文件伪造批准是同一个缺口，只是连一条消息都不需要。授权闸门现在拒绝 Agent 运行 `harness hook` 的任何命令（直接运行、经 `-C/--cwd/--project` 前缀、`sudo`/`env`、shell 或解析器、以及藏在 `harness prove`/`secret run`/`queue run` 后面），Agent 工具自己调用的 hook 不受影响。同时，`auth approve`/`deny`/`grant`/`revoke` 前写 `--cwd <dir>` 或 `--project <id>` 的写法此前会被放过，现在也一并识别。文档：[授权](docs/authorization.zh-CN.md#agent-不能做什么)。
 - **首次运行 `harness init --id` 减少了不必要的 Git 启动。** <!-- cli fix init-git-starts -->
   在没有历史会话、包清单和项目关联线索的普通仓库中，初始化无需启动 Git 进程。无法确认工作区身份时仍会拒绝写入。启用 Endpoint Security 扩展的 Mac 默认最多并行运行 8 组测试，减少进程启动排队。显式并发设置仍然优先。
 - **`dod check --no-run` 不再为未初始化的子模块重扫父仓库（Refs [#746](https://github.com/Danceiny/harness/issues/746)）。** <!-- cli fix dod-check-submodule-slow -->

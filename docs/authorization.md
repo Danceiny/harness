@@ -640,6 +640,10 @@ The authority is the human's, and the agent's session cannot reach it:
 - The gate refuses agent commands that run those — directly, behind `sudo` or `env`, or handed to something
   that would run or type them elsewhere (`script`, `expect`, `tmux send-keys`, `screen`, `at`, `osascript`,
   an interpreter given the words).
+- It refuses `harness hook …` run by an agent: those events are the agent tool's record of what you did — a
+  chat approval (`hook prompt`) or a confirmation of its native prompt (`hook post-tool`) — so writing one
+  yourself would approve on your behalf. The agent tool's own hook commands are not the agent's shell
+  commands and are not refused.
 - It refuses writes to `auth.json`, `policy.toml`, `engineer.toml`, the journal, the evidence store and the
   accepted contracts, by any spelling of the path; and edits that would take harness's hooks out of an agent
   tool's settings.

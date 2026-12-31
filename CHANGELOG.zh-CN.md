@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **含子模块或带无原因 git 锁的已租工作树，`harness gc` 现在也会归还。** <!-- cli fix gc-submodule-locked-worktrees -->
+  `git worktree remove` 会拒绝任何含已初始化子模块的工作树（干净的也一样），带锁的工作树同样会被拒绝，`gc` 把它们报成 KEPT，几乎腾不出空间。现在 harness 先按自己不变的标准证明不会丢东西——父仓库和每个已初始化子模块各自读取（无未提交改动、HEAD 被分支持有、没有 HEAD 和远程都不持有的本地分支或标签）——再以 `--force` 重试删除，强制建立在 harness 自己的证明上，而不是 git 的默认。子模块有未提交改动时工作树保留，并写明是哪个子模块、几处改动（`it has uncommitted changes in submodule mod (1 path)`），绝不强行删除。带原因的 git 锁会保留工作树，归还结果写明原因和 `git worktree unlock <path>` 解锁方式；没有记录原因的裸锁则在干净且已租的工作树上先释放再删除，并在归还结果里说明。没有租约的工作树仍然只点名，现在会显示锁及原因（Refs [#763](https://github.com/Danceiny/harness/issues/763)）。
 - **首次运行 `harness init --id` 减少了不必要的 Git 启动。** <!-- cli fix init-git-starts -->
   在没有历史会话、包清单和项目关联线索的普通仓库中，初始化无需启动 Git 进程。无法确认工作区身份时仍会拒绝写入。启用 Endpoint Security 扩展的 Mac 默认最多并行运行 8 组测试，减少进程启动排队。显式并发设置仍然优先。
 - **`dod check --no-run` 不再为未初始化的子模块重扫父仓库（Refs [#746](https://github.com/Danceiny/harness/issues/746)）。** <!-- cli fix dod-check-submodule-slow -->

@@ -36,6 +36,11 @@ Out of scope: queueing heavy work ([#103](https://github.com/Danceiny/harness/is
   `git worktree remove`, which keeps one with uncommitted changes. Content `.gitignore` names does not hold a
   worktree back and goes with it; the release says how many such paths went. Keeping on ignored content would
   free nothing on a checkout that has built, and its shape does not tell a build directory from a `.env`.
+  A worktree holding an initialised submodule is refused by `git worktree remove` even when clean; after the
+  same proof that nothing would be lost (the superproject and each initialised submodule read on their own),
+  the removal is repeated with `--force`; a dirty submodule holds the worktree and is named. A git lock with a
+  recorded reason holds it too, the reason and the `git worktree unlock` way out named; a bare lock with no
+  reason on a clean leased worktree is released first and the release says so (#763).
 - `harness gc` also **names, without touching, the worktrees of the checkout it stands in that no lease covers**
   — what each holds, and, when its directory is gone, that `git worktree prune` clears the record. Leases,
   expired evidence and stale session records are the three books `gc` reclaims from; a worktree an engineer or

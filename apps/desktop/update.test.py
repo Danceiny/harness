@@ -77,6 +77,19 @@ def exercise():
         }
     });
     """)
+    # Simulate macOS returning a failed eject after a successful unmount.
+    edit(desktop / 'src/install_update.rs', '"/usr/bin/hdiutil"',
+         'concat!(env!("UPDATE_FIXTURE"), "/hdiutil")')
+    hdiutil = work / 'hdiutil'
+    hdiutil.write_text("""#!/bin/sh
+/usr/bin/hdiutil "$@" || exit $?
+if [ "$1" = detach ] && [ "$CASE" = quit ]; then
+  touch "$UPDATE_FIXTURE/unmounted"
+  exit 1
+fi
+exit 0
+""")
+    hdiutil.chmod(0o700)
     curl = work / 'curl'
     curl.write_text('''#!/bin/bash
 echo "${!#}" >> "$UPDATE_FIXTURE/requests"
@@ -143,6 +156,8 @@ int main(void) {{
         assert f'Harness-{arch}{suffix}\n' in urls
         assert f'Harness-{arch}{suffix}{proof}\n' in urls
         assert ('.dmg' if signed else '.app.zip') not in urls, urls
+        if not signed and case == 'quit':
+            assert (work / 'unmounted').exists()
         if case == 'tampered':
             assert b'Retry' in result.stdout
         if case == 'reinstall':

@@ -134,6 +134,15 @@ pub fn install(app: &Path, archive: &Path, version: &str, restart: bool) -> Resu
     .map_err(|e| e.to_string())
 }
 
+// macOS can unmount the volume but report an error ejecting its backing
+// device. rmdir refuses a live mount, a nonempty directory or a symlink.
+fn clear_mountpoint(mount: &Path) -> bool {
+    match fs::remove_dir(mount) {
+        Ok(()) => true,
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    }
+}
+
 fn extract(archive: &Path, stage: &Path) -> io::Result<()> {
     match archive.extension().and_then(|ext| ext.to_str()) {
         Some("zip") => {
@@ -179,6 +188,7 @@ fn extract(archive: &Path, stage: &Path) -> io::Result<()> {
     for attempt in 0..3 {
         match run(Command::new("/usr/bin/hdiutil").arg("detach").arg(&mount)) {
             Ok(_) => return copied.map(|_| ()),
+            Err(_) if clear_mountpoint(&mount) => return copied.map(|_| ()),
             Err(err) if attempt == 2 => {
                 return Err(Error::other(format!(
                     "Cannot detach {}: {err}",
@@ -243,12 +253,7 @@ fn replace(
         }
         Ok(())
     })();
-    // rmdir refuses a live mount. Never recursively walk it if detach failed.
-    let unmounted = match fs::remove_dir(stage.join("image")) {
-        Ok(()) => true,
-        Err(e) => e.kind() == io::ErrorKind::NotFound,
-    };
-    if !preserve_backup && unmounted {
+    if !preserve_backup && clear_mountpoint(&stage.join("image")) {
         let _ = fs::remove_dir_all(stage);
     }
     result

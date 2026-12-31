@@ -785,11 +785,18 @@ pub fn sync() -> Result<Vec<String>> {
     };
     said.extend(taken?);
     let given = checkout.at.join(&me).join("given.json");
+    // The first publish is this engineer arriving. Followers have to hear that, or `@name`
+    // stays unknown until somebody syncs by hand. Later syncs rewrite the holding time, and
+    // noticing those would make every follower sync, publish, and notice again.
+    let appeared = !given.is_file();
     let before: Giving = load(&given).unwrap_or_default();
     let pushed = publish(&checkout, &repository, &me, false)?;
     if pushed && crate::team::State::joined(&paths::home()) {
         let after: Giving = load(&given).unwrap_or_default();
         let mut to: BTreeSet<String> = BTreeSet::new();
+        if appeared {
+            to.insert("all".to_string());
+        }
         for given in after.given.iter().filter(|given| !before.given.contains(given)) {
             to.extend(given.to.iter().cloned());
         }

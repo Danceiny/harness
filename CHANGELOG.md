@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **The deadline tests start a child only while the serial lock holds a real `PATH`.** <!-- cli fix deadline-test-path -->
+  Another unit test can replace `PATH` with a directory that has no `sh`, and the gate then failed because the child never started.
+- **A teammate who joins the shared git repository tells the others.** <!-- cli fix exchange-join-notice -->
+  Following a push now syncs when a member first appears, so `@name` can be addressed without a manual sync.
+- **`harness exchange join` accepts the engineer id this machine already uses.** <!-- cli fix exchange-join-long-id -->
+  A default id longer than an exchange name is shortened and kept distinct, so joining asks for the human's word instead of refusing the name.
 - **Plans now carry a format version; old plans and tasks are read without a migration step, and an unknown format is refused rather than misread (Refs [#611](https://github.com/Danceiny/harness/issues/611)).** <!-- cli feature plan-format-migration -->
   `PLAN.md` progress footers and the task's `plan` index record format v1. Plans written by 0.2.18–0.2.20 (untagged footer, no index `format`) read as v0 and upgrade on the next save, keeping `.PLAN.previous`. A v2 or unknown tag is refused by name without overwriting; a torn footer stays a recoverable `conflict`. Tasks that predate formal plans load unchanged and are opted in only by an explicit save. Old review receipts are not reused (`invalid`), and an old `revise` without the current format is not current. Bundles import as v0 and are written as v1.
 - **A correction and a handoff now replay in both directions between Codex and Claude Code (Refs [#611](https://github.com/Danceiny/harness/issues/611)).** <!-- cli feature plan-cross-host-replay -->

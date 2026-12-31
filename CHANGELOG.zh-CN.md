@@ -6,13 +6,22 @@
 
 ## [Unreleased]
 - 使用 `harness gc --tasks` 审核目录失联的任务，确认分组并按原 ID 查询验收依据。 <!-- cli feature task-gc-archive -->
+- **被杀掉的 Rust 测试不会再把临时目录一直留到下次没人管。** <!-- cli fix rust-test-orphan-dirs -->
+  `scripts/rust-test.sh` 在临时目录里记下这次运行的 pid、启动时间和检出路径。下一次运行只删除所有者已经不在、并且没有进程再点名的目录。没有这份记录的目录不动。`kill -9` 仍然跳过退出陷阱；留下的目录由下一次运行收回，不再一直留到有人手动删除。
+- **门禁随它的那次运行一起停下。** <!-- cli fix gate-stops-with-its-run -->
+  `harness verify` 或 `harness prove` 超时后，经 `harness queue run` 启动的命令（本仓库的 `make verify` 就是）原先会在后台一直跑完：别的检出要么白等它的槽位，要么和它同时跑门禁。现在命令和它启动的一切都会停下，槽位随即放出。Ctrl-C、`kill` 和关闭终端也一样，对 `harness queue run` 本身同样有效。`kill -9` 做不到：命令会继续跑，并像以前一样占着槽位（[原因](docs/architecture.zh-CN.md#重门禁占用位置槽位)）。
+- 并行启动四条及以上通道时优先使用已绑定的 LayerFS 基线，Claude Code、Codex 与 Orca 沿用独立 Git 分支。 <!-- test layerfs-lanes -->
 - Mac 预编译包仅支持 Apple Silicon。Intel Mac 用户可以通过 `--source` 从源码安装 CLI。Linux 继续提供两种架构的预编译包。 <!-- cli fix apple-silicon-only -->
+- **桌面 app 仅提供 Apple 芯片版本。** <!-- docs fix desktop-intel-dmg-removed -->
+  文档不再提供 Intel 磁盘映像：`docs/desktop.zh-CN.md` 只链接 `Harness-arm64.dmg`。打包脚本与磁盘映像工作流本来就只接受 `aarch64-apple-darwin`。Intel Mac 用户用 `install.sh --source` 从源码构建。
 - **Rust 树已按 rustfmt 默认格式整理，`scripts/fmt-debt.txt` 为空。** <!-- cli fix fmt-debt-paid -->
   清单上的每个文件都单独格式化过。`make verify` 的 `fmt` part 对任何未格式化文件变红；这份清单只许变短，上面已经没有文件。分发表扫描现在也能读 rustfmt 折到下一行的分支。
 - **`harness gc` 现在能归还 git 原先拒绝删除的已登记工作树（Fixes [#763](https://github.com/Danceiny/harness/issues/763)）。** <!-- cli fix gc-worktree-exceptions -->
   干净且含子模块的树，在确认子模块自己没有工作之后才会删除；git 不加 `--force` 会拒绝这种树，`--force` 只在这时用一次，不会用来解开写了原因的锁。没有原因的残留锁，以及树已成形后仍留着的 `initializing` 锁，会先解开。删除问的是这棵工作树自己所属的仓库，所以记下的根目录已经不在、或记成了父仓时，不会再因为 `No such file or directory` 或 `is not a working tree` 而留下。
 - **MCP 实例扫描等待 `lsof` 的时间和等待 `ps` 一样长。** <!-- cli fix mcp-lsof-patience -->
   繁忙的 Mac 上 `lsof` 常常超过五秒。扫描于是把每条 stdio 对端都当成未检查，客户端已经离开的服务会停在 `unknown`，而不是 `orphan`。
+- **Orca 插件的 `--try` 演示现在安装的是插件自身发布的版本。** <!-- cli fix orca-demo-pin -->
+  `orca/handoff.sh` 仍钉在 v0.2.3 及其安装程序校验值上，而 `orca/src/version.ts`、`orca/src/commands.ts` 里的安装程序校验值，以及面板安装的发行版都已到 v0.2.22；`orca/README.zh-CN.md` 和面板的确认文案也还写着 v0.2.3。现在演示下载 v0.2.22 并核对 `commands.ts` 信任的校验值，工作进程副本用 `node orca/embed-demo.mjs` 重新生成，`node orca/demo-smoke.mjs` 会拒绝钉在其他版本或其他校验值上的演示（两者都从各自的来源读取）。它的证据断言也接受 v0.2.22 输出的 `(E-…) FAIL(1)` 行。
 
 ## [0.2.22] - 2026-12-31
 - 企业接收端可要求独立的只写凭据。 <!-- cli feature managed-ingestion-key -->

@@ -199,7 +199,7 @@ impl World {
     /// The human approves the request that `text` shows, with the words it asks for.
     fn approve(&self, text: &str) {
         let answer = text
-            .split_once("without backticks: ")
+            .split_once("without backticks:\n")
             .and_then(|(_, rest)| rest.lines().next())
             .unwrap_or_else(|| panic!("no request in {text}"));
         self.hook("prompt", "claude", json!({"prompt": answer}));

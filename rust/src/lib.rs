@@ -140,6 +140,7 @@ mod share;
 pub mod shell;
 mod skills;
 pub mod snapshot;
+pub mod stop;
 pub mod summary;
 mod takeover;
 mod task_delivery;

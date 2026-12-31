@@ -6,11 +6,12 @@
 
 [Harness Desktop v0.0.1](https://github.com/Danceiny/harness/releases/tag/desktop-v0.0.1) includes the CLI. You can install it without a GitHub account, Terminal or developer tools.
 
-1. Choose Apple menu  → **About This Mac** and download the disk image for your chip.
+1. Choose Apple menu  → **About This Mac** and download the disk image for Apple silicon (M series).
    - **Apple silicon (M series)** · [Harness-arm64.dmg](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-arm64.dmg) · [SHA-256](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-arm64.dmg.sha256)
-   - **Intel** · [Harness-x86_64.dmg](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-x86_64.dmg) · [SHA-256](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-x86_64.dmg.sha256)
 2. Open the DMG, drag **Harness** to **Applications**, then eject the disk image.
 3. Open **Harness** from Applications. Choose **See an example** to explore, or capture your first task with **Capture**.
+
+**Intel Macs:** the app ships for Apple silicon only, and the CLI's Intel releases have ended. Build from source with `install.sh --source` on a Rust toolchain (1.85 or later).
 
 In Orca, open the same workbench in the [sidebar](../orca/README.md).
 
@@ -166,7 +167,7 @@ control of your screen, leave this off.
 | Where | What was run |
 |---|---|
 | Linux (Ubuntu 24.04, virtual display) | The window against a real CLI and a scratch home: overview, task, evidence, copying, approving a red line, denying, the refusal of an app started by an agent, refresh after a change from outside, the example, a changed evidence record, and a missing, old and damaged source. The tray count and menu were read over D-Bus, not seen in a desktop |
-| macOS | Mounted both DMGs, copied the app and checked signatures. On Apple silicon, tested search, verdicts and handoff in a browser with the bundled CLI and 150 temporary tasks. |
+| macOS | Mounted both DMGs, copied the app and checked signatures. On Apple silicon, tested search, verdicts and handoff in a browser with the bundled CLI and 150 temporary tasks. The Intel image was retired after v0.0.1: the app ships for Apple silicon only. |
 | Windows | Not supported |
 
 ## Team

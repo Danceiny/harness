@@ -469,7 +469,23 @@ harness lane limit 1                    # fewer at once from now on
 - **由你或前台会话合并。** harness 不做合并，只指出被多条通道改过的文件。已完成通道的工作树会归还，分支保留；有未提交改动的工作树也保留。`harness lane drop` 按同样的规则放弃没做完的通道。git 忽略的文件会随工作树一起删除。
 - **用你自己建的工作树。** `--worktree <path>` 在已有的工作树里工作，并且从不删除它。
 
-前台会话在 Orca 里运行时，由 Orca 建工作树并在终端里显示通道（[集成](integrations.zh-CN.md#orca-与-cc-switch--coexist)）。
+**并行通道优先用 LayerFS。** 新通道默认采用 `auto`。一次启动至少四个任务，或当前检出目录已有三条活跃通道时，优先挂载。指定的工作树和已有通道优先。没有匹配的本地基线，或读不到基线时沿用 Git。开始分叉后若失败，该任务停止，重试前先核对提示中的归属记录。
+
+为当前提交准备经过审查、与本机工具链兼容的目录，只放 Git 忽略的 `node_modules` 或 `target`，不要包含凭据或整个仓库。将 LayerFS 2.0.1 加入 PATH，使用本机私有的 `dev` 存储，每份基线取新项目名。在仓库里执行以下命令。
+
+```sh
+layerfs project init dev/warm1 /absolute/path/to/reviewed-seed --json
+# 将 COMMIT 替换为上一步输出的完整 LayerFS 提交号。
+git config --local harness.layerfsBase "$(git rev-parse HEAD) dev/warm1 COMMIT"
+```
+
+`HARNESS_LANE_BACKEND=git` 关闭自动挂载，`HARNESS_LANE_BACKEND=layerfs` 要求单条新通道也必须挂载。Git 提交、工具链或 ABI 变化后重新准备并绑定。程序校验提交号，ABI 由准备者核对。
+
+每个分叉的 `work` 下有独立、锁定的 Git 工作树。Claude Code 和 Codex 在其中运行，Orca 按完整路径打开终端，无法打开时改用后台进程。不改变其他应用自行创建的工作树。
+
+后端中断可能丢失未提交写入，请及时提交。通道移除和 GC 会保留这些挂载。回收前核对挂载外的 `owner.json` 与工作区列表，确认没有进程或客户端继续使用，保存需要的忽略文件。在前台仓库用 Git 解锁并移除干净的关联工作树，再用 LayerFS 回收对应的挂载和分支。归属不明时禁止丢弃数据。磁盘预算需包含共享存储和保留的挂载。
+
+普通 Git 通道的前台会话在 Orca 里运行时，由 Orca 建工作树并在终端里显示通道（[集成](integrations.zh-CN.md#orca-与-cc-switch--coexist)）。
 
 **存活检测、确认退出后接管与告警。** 进程死掉或长时间不动的通道，要等下一次查看才显示为中断——你不在时没有任何告警。 [`experiments/rec-08/`](../experiments/rec-08/README.md) 给出反向的离线分类器与看门狗：只用真实信号——pid 存活、lane 记录的 standing 与更新时间、Claude Code 的 `result.is_error`、退出码与最近进展时刻——把一个执行实例判成正常完成、明确报错、进程死亡、长时间无进展或仍在运行。交付证明只来自通过的检查、已记录的交付或 lane 的 `done` standing，工具调用量不算证明。失联实例只告警一次；只有旧进程确认结束、退避已过、代次预算尚有余量，才把同一工作项交给下一代次，并带上上轮记录，任何时刻最多一个代次可写。退出未确认、进程仍存活、人工停止或预算耗尽都只升级、不抢占。纯 Rust 镜像在 `rust/src/liveness.rs`，由 `cargo test --test rec_08` 与 Python 模型对拍；没有改动任何产品命令。
 

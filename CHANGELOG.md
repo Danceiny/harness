@@ -8,13 +8,26 @@ All notable changes to this project are recorded here. The format follows
 
 ## [Unreleased]
 - Review missing project tasks with `harness gc --tasks`, confirm groups and look up preserved verdicts by original ID. <!-- cli feature task-gc-archive -->
+- **A killed Rust test run no longer leaves its temporary directory behind for the next run to miss.** <!-- cli fix rust-test-orphan-dirs -->
+  `scripts/rust-test.sh` records the run's pid, start time and checkout in its temporary directory. The next run removes a directory only when that owner is gone and no process still names it. A directory without that record is left alone. `kill -9` still skips the exit trap; the leftover is collected on the following run instead of staying until someone deletes it by hand.
+- **A gate stops with its run.** <!-- cli fix gate-stops-with-its-run -->
+  When `harness verify` or `harness prove` ran out of time, a command started through `harness queue run`, as
+  `make verify` is here, ran on in the background until it was done. Other checkouts waited for its slot, or ran
+  their gate beside it. Now the command and everything it started stop, and then the slot is free. Ctrl-C, `kill`
+  and a closed terminal do the same, for `harness queue run` itself too. `kill -9` cannot: the command runs on and
+  keeps its slot, as before ([why](docs/architecture.md#heavy-gates-take-a-place-slot)).
+- Four or more lanes prefer a pinned LayerFS baseline and keep Git branches for Claude Code, Codex and Orca. <!-- test layerfs-lanes -->
 - Mac releases now target Apple Silicon only. Intel Mac users can build the CLI from source with `--source`. Both Linux architectures remain available. <!-- cli fix apple-silicon-only -->
+- **The desktop app ships for Apple silicon only.** <!-- docs fix desktop-intel-dmg-removed -->
+  The Intel disk image is no longer offered: `docs/desktop.md` links `Harness-arm64.dmg` alone. The packaging script and the disk-image workflow already refuse anything but `aarch64-apple-darwin`. Intel Mac users build from source with `install.sh --source`.
 - **The Rust tree is formatted with rustfmt's defaults, and `scripts/fmt-debt.txt` is empty.** <!-- cli fix fmt-debt-paid -->
   Every file that list named is formatted on its own. The `fmt` part of `make verify` is red for any unformatted file; the list may only shrink, and nothing is left on it. The scan of the dispatch tables now reads an arm rustfmt wrapped onto the next line.
 - **`harness gc` can give back a registered worktree that git used to refuse (Fixes [#763](https://github.com/Danceiny/harness/issues/763)).** <!-- cli fix gc-worktree-exceptions -->
   A clean tree that holds submodules is removed after harness has shown the submodules hold no work of their own; git refuses that tree without `--force`, and `--force` is used only then, never to override a lock that names a reason. A leftover lock — no reason, or `initializing` once the tree is formed — is unlocked first. The removal is asked of the worktree's own repository, so a recorded root that has gone, or that named a parent checkout, no longer keeps the tree with `No such file or directory` or `is not a working tree`.
 - **The MCP instance scan waits for `lsof` as long as it waits for `ps`.** <!-- cli fix mcp-lsof-patience -->
   On a busy Mac `lsof` often needs more than five seconds. The scan then treated every stdio peer as unchecked, and a server whose client had gone stayed `unknown` instead of `orphan`.
+- **The Orca plugin's `--try` demo installs the release the plugin itself ships.** <!-- cli fix orca-demo-pin -->
+  `orca/handoff.sh` was still pinned to v0.2.3 and to that release's installer digest, while `orca/src/version.ts`, the installer digest in `orca/src/commands.ts` and the release the panel installs had all moved to v0.2.22; `orca/README.md` and the panel's confirmation named v0.2.3 as well. The demo now downloads v0.2.22 and verifies the digest `commands.ts` trusts, the worker copy is regenerated with `node orca/embed-demo.mjs`, and `node orca/demo-smoke.mjs` refuses a demo pinned to another revision or another digest, reading both from the sources that own them. Its evidence assertions accept the `(E-…) FAIL(1)` line v0.2.22 prints.
 
 ## [0.2.22] - 2026-12-31
 - Managed collectors can require a separate write-only bearer key. <!-- cli feature managed-ingestion-key -->

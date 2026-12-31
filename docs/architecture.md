@@ -361,13 +361,24 @@ queue through `harness queue run`, and a nested call that already holds the slot
 `harness queue status` shows the limit, each holder (pid, process group, checkout) and each waiter. A waiter
 prints that it is waiting. The queue is per place, not machine-wide. `HARNESS_PLACE_SLOTS` sets the count.
 
+A gate stops with the run that started it. When `harness prove` or `harness verify` is out of time, or when one of
+them or `harness queue run` is told to stop by Ctrl-C, `kill` or a closed terminal, the command and everything it
+started are stopped first, and then the slot is free. What has not ended a few seconds later is killed.
+
 **Why.** After checkout isolation, concurrent verify was correct, and an external lock was the remaining
 scheduler. That lock waited even when the machine could run two gates. A place slot is capacity admission:
 it keeps a third heavy gate from piling on, and it does not serialize verify for correctness.
 
+The command that `harness queue run` starts leads a process group of its own. After its `queue run` was killed, that
+is how the queue still sees the gate. But a signal to the outer command does not reach that group: a gate that had
+timed out ran on unseen until it was done, in its slot or beside the gate that got the slot next. So each run
+passes the signal on, to the groups it started itself and to no other.
+
 **Cost.** A gate past the limit waits. A holder records its pid and the gate's process group, and when each
 started. If the holder dies and the group is gone, the next status or admission reclaims the slot. A waiter that
-stops heartbeating past the TTL is dropped.
+stops heartbeating past the TTL is dropped. `kill -9` cannot be passed on: the gate runs on, and keeps its slot
+until it ends. A process that has left the gate's group, as a daemon does, is not stopped. A run that was told to
+stop is not recorded as evidence.
 
 The start is there because the system gives a number to another process once the first is gone. When a holder was
 known by its pid alone, a gate that had died still held one of two slots two days later: a desktop program had been

@@ -46,7 +46,7 @@ async function run(action: Action) {
       if (confirmed?.action !== action || confirmed.workspaceId !== workspaceId) {
         set(pending, {action, workspaceId})
         set(message, ctx.displayName + ' · ' + (action === 'demo'
-          ? 'Run a temporary test here? If Harness is missing, download and verify v0.2.3. No agent settings change.'
+          ? 'Run a temporary test here? If Harness is missing, download and verify v0.2.22. No agent settings change.'
           : action === 'workbench'
           ? 'Build the plugin CLI on this host? Choose a local workspace. This needs Git and Rust 1.85+ and keeps your global CLI and agent settings.'
           : action === 'init'

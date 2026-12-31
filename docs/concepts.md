@@ -871,7 +871,23 @@ harness lane limit 1                    # fewer at once from now on
   `harness lane drop` gives up a lane that is not finished, by the same rule. Files git ignores go with a worktree.
 - **In a worktree you made.** `--worktree <path>` works in one that exists, and never removes it.
 
-When the front session runs inside Orca, Orca makes the worktree and shows the lane in a terminal
+**LayerFS for parallel lanes.** The default for new lanes is `auto`. A batch of four or more tasks, or a fourth live lane from this checkout, prefers a host mount. A named worktree or an existing lane takes precedence. With no matching local pin, or if the baseline cannot be read, new lanes use the usual Git path. A failure after starting a fork stops that task and reports its ownership record. Check it before retrying.
+
+Prepare a trusted, host-compatible directory containing only ignored `node_modules` or `target` directories for this revision. Keep credentials and the checkout out. With LayerFS 2.0.1 on PATH and a private local store named `dev`, run the following from the repository. Use a fresh project name for each baseline.
+
+```sh
+layerfs project init dev/warm1 /absolute/path/to/reviewed-seed --json
+# Replace COMMIT with the full LayerFS commit printed above.
+git config --local harness.layerfsBase "$(git rev-parse HEAD) dev/warm1 COMMIT"
+```
+
+Set `HARNESS_LANE_BACKEND=git` to bypass mounts, or `HARNESS_LANE_BACKEND=layerfs` to require one even for a single new lane. Rebuild and pin after a Git revision, toolchain or ABI change. The pin checks commit IDs, not the ABI.
+
+Each fork gets a locked Git worktree at `work`. Claude Code and Codex run there. Orca targets that exact path and falls back to a background worker if it cannot open the terminal. This does not change worktrees started directly by other apps.
+
+Commit often. An interrupted backend can lose uncommitted writes. Unlike ordinary worktrees, these mounts survive lane drop and GC. Inspect the external `owner.json` and the workspace list, confirm no workers or clients remain, and save ignored files before cleanup. From the front checkout unlock and remove the clean linked worktree with Git, then retire the matching host workspace and branch with LayerFS. Never discard an unidentified workspace. Include the store and retained mounts when budgeting disk.
+
+For ordinary Git lanes, when the front session runs inside Orca, Orca makes the worktree and shows the lane in a terminal
 ([integrations](integrations.md#orca-and-cc-switch--coexist)).
 
 **Liveness, takeover after confirmed exit, alerts.** A lane that died or went quiet is only shown as

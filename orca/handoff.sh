@@ -15,12 +15,12 @@ case "$bin" in
       echo 'Install the full Harness CLI first or use --try.' >&2
       exit 1
     fi
-    echo 'Downloading the demo CLI (v0.2.3) into a temporary home...'
+    echo 'Downloading the demo CLI (v0.2.22) into a temporary home...'
     export HOME="$box/home" PATH=/usr/bin:/bin:/usr/sbin:/sbin
-    curl -qfsSL --retry 2 https://raw.githubusercontent.com/Danceiny/harness/v0.2.3/install.sh -o install.sh
+    curl -qfsSL --retry 2 https://raw.githubusercontent.com/Danceiny/harness/v0.2.22/install.sh -o install.sh
     if command -v sha256sum >/dev/null; then sum=$(sha256sum install.sh); else sum=$(shasum -a 256 install.sh); fi
-    test "${sum%% *}" = bdc15ea7c8dcba1c4055d306ea5a17415c3602aaba0d2b0be4dc184a0f124d41 || { echo 'Installer checksum mismatch' >&2; exit 1; }
-    env -i HOME="$HOME" PATH="$PATH" HARNESS_HOME="$box/engineer" sh install.sh --release --version v0.2.3 --no-setup --no-integrate >setup.log || { cat setup.log >&2; exit 1; }
+    test "${sum%% *}" = 0c2397e0a2a612065758624a31e6b98181553f3a2b053f9dc7d1385593cc8749 || { echo 'Installer checksum mismatch' >&2; exit 1; }
+    env -i HOME="$HOME" PATH="$PATH" HARNESS_HOME="$box/engineer" sh install.sh --release --version v0.2.22 --no-setup --no-integrate >setup.log || { cat setup.log >&2; exit 1; }
     bin="$HOME/.local/bin/harness" ;;
 esac
 echo 'TWO TAPS. HOW MANY CHARGES?'

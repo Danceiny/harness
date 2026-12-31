@@ -6,11 +6,12 @@
 
 [Harness Desktop v0.0.1](https://github.com/Danceiny/harness/releases/tag/desktop-v0.0.1) 已内置 CLI。安装时无需登录 GitHub，也无需打开终端或安装开发工具。
 
-1. 在苹果菜单  →「关于本机」查看芯片，下载对应的磁盘映像。
+1. 在苹果菜单  →「关于本机」下载 Apple 芯片（M 系列）的磁盘映像。
    - **Apple 芯片（M 系列）** · [Harness-arm64.dmg](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-arm64.dmg) · [SHA-256 校验值](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-arm64.dmg.sha256)
-   - **Intel** · [Harness-x86_64.dmg](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-x86_64.dmg) · [SHA-256 校验值](https://github.com/Danceiny/harness/releases/download/desktop-v0.0.1/Harness-x86_64.dmg.sha256)
 2. 打开 DMG，把 **Harness** 拖到 **Applications（应用程序）**，然后推出磁盘映像。
 3. 在「应用程序」中打开 **Harness**。点「看一个示例」熟悉界面，或点「记一件事」写下自己的第一个任务。
+
+**Intel Mac：** 应用只提供 Apple 芯片版本，CLI 的 Intel 预编译包也已停止。需要时用 `install.sh --source` 在 Rust 工具链（1.85 或更高）上从源码构建。
 
 使用 Orca 时，可在[侧边栏](../orca/README.zh-CN.md)打开同一份工作台。
 
@@ -159,7 +160,7 @@ harness auth channel desktop
 | 平台 | 实际运行过的内容 |
 |---|---|
 | Linux（Ubuntu 24.04，虚拟显示） | 窗口对着真实 CLI 和临时主目录运行：总览、任务、证据、复制、批准红线、拒绝、拒收由 Agent 启动的 app、外部改动后的刷新、示例、被改动的证据记录，以及来源缺失、过旧和损坏。托盘数字和菜单通过 D-Bus 读取，没有在桌面环境里看过 |
-| macOS | 两种架构均已挂载 DMG、复制应用并校验签名。Apple 芯片本机使用 150 个临时任务，通过浏览器前端与内置 CLI 联测了搜索、验收和交接。 |
+| macOS | 两种架构均已挂载 DMG、复制应用并校验签名。Apple 芯片本机使用 150 个临时任务，通过浏览器前端与内置 CLI 联测了搜索、验收和交接。Intel 映像在 v0.0.1 之后下线：应用只提供 Apple 芯片版本。 |
 | Windows | 不支持 |
 
 ## 团队

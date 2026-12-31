@@ -24,8 +24,54 @@ pub fn preview() -> Result<Value> {
     Ok(report)
 }
 
+/// Why a blocked task waits: its reason and need in one line, plus the ask it names.
+fn blocked_reason(blocked: &tasks::Blocked) -> String {
+    let reason = util::one_line(&blocked.reason, 160);
+    let need = util::one_line(&blocked.need, 160);
+    let ask = if blocked.ask.is_empty() {
+        String::new()
+    } else {
+        format!(" (ask {})", blocked.ask)
+    };
+    match (reason.is_empty(), need.is_empty()) {
+        (false, false) => format!("blocked: {reason} — needs {need}{ask}"),
+        (false, true) => format!("blocked: {reason}{ask}"),
+        (true, false) => format!("blocked: needs {need}{ask}"),
+        (true, true) => "blocked".into(),
+    }
+}
+
+/// Who paused a task, when somebody's word put it down; a bare `paused` state has no hold.
+fn hold_reason(t: &Task) -> String {
+    let field = |name: &str| -> String {
+        t.hold
+            .as_ref()
+            .and_then(|hold| hold.get(name))
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    let by = field("by");
+    let from = field("from");
+    let mut reason = if by == "human" || (by.is_empty() && !from.is_empty()) {
+        String::from("human hold")
+    } else if by.is_empty() {
+        String::from("hold")
+    } else {
+        format!("hold by {by}")
+    };
+    if !from.is_empty() {
+        reason.push_str(&format!(" from {from}"));
+    }
+    reason
+}
+
 fn rank(all: &[Task], now: Moment) -> Result<Value> {
-    let by_id: BTreeMap<_, _> = all.iter().map(|t| (t.id.as_str(), t)).collect();
+    let mut by_id = BTreeMap::new();
+    for task in all {
+        by_id.entry(task.id.as_str()).or_insert(task);
+    }
     let queue = governance::Queue::load(now);
     let approvals = crate::auth::unanswered(None)?;
     let lanes = crate::lanes::all()?;
@@ -35,14 +81,14 @@ fn rank(all: &[Task], now: Moment) -> Result<Value> {
         .map(|t| (util::realpath(Path::new(&t.root)), &t.id))
         .collect::<Vec<_>>();
     let mut rows = BTreeMap::new();
-    for task in all
-        .iter()
-        .filter(|t| tasks::OPEN_STATES.contains(&t.state.as_str()))
-    {
+    for (&id, &task) in &by_id {
+        if !tasks::OPEN_STATES.contains(&task.state.as_str()) {
+            continue;
+        }
         let mut row = json!({"id":task.id, "root":task.root, "state":task.state,
             "priority":tasks::priority(task,Some(now)), "deadline":task.deadline});
         queue.annotate(task, all, &mut row);
-        rows.insert(task.id.as_str(), row);
+        rows.insert(id, row);
     }
 
     // Follow edges towards the work that could relieve the harm. Traverse once
@@ -94,11 +140,26 @@ fn rank(all: &[Task], now: Moment) -> Result<Value> {
             }
         }
         row["needs"] = json!(t.needs);
+        // A block or a human hold is the answer to "why not now", whatever the stored state.
+        if let Some(blocked) = &t.blocked {
+            reasons.push(blocked_reason(blocked));
+        } else if t.state == "blocked" {
+            reasons.push("blocked".into());
+        }
+        if t.hold.is_some() {
+            reasons.push(hold_reason(t));
+        }
         let occupied =
             !t.session.is_empty() || lanes.iter().any(|l| l.task == id && l.phase != "ended");
         row["occupied"] = json!(occupied || t.state == "active");
         if t.state != "queued" {
-            reasons.push(t.state.clone());
+            if t.state == "paused" {
+                if t.hold.is_none() {
+                    reasons.push("paused".into());
+                }
+            } else if t.state != "blocked" {
+                reasons.push(t.state.clone());
+            }
         } else {
             if row["queue_action"] != "execute" {
                 reasons.push(format!(
@@ -118,8 +179,13 @@ fn rank(all: &[Task], now: Moment) -> Result<Value> {
                 Err(_) => reasons.push("unreadable asks".into()),
             }
             let root = Path::new(&t.root);
-            if !root.is_absolute() || !root.is_dir() {
-                reasons.push("workspace unavailable".into());
+            if t.root.is_empty() || !root.is_absolute() {
+                reasons.push("workspace unavailable: no project root".into());
+            } else if !root.is_dir() {
+                reasons.push(format!(
+                    "workspace unavailable: project root missing ({})",
+                    t.root
+                ));
             } else {
                 let root = util::realpath(root);
                 for (occupied, owner) in &busy {
@@ -190,6 +256,256 @@ mod tests {
             serde_json::to_vec(task).unwrap(),
         )
         .unwrap();
+    }
+
+    /// A task whose working root is a real directory of its project `name` under the scratch
+    /// directory; several names are several projects of the same engineer.
+    fn in_project(home: &Home, name: &str, id: &str) -> Task {
+        let root = home.dir.path().join(format!("project-{name}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut t = task(home, id, &[]);
+        t.root = root.display().to_string();
+        t
+    }
+
+    fn row<'a>(result: &'a Value, list: &str, id: &str) -> &'a Value {
+        result[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap_or_else(|| panic!("{id} is not in {list}: {}", result[list]))
+    }
+
+    fn reasons(result: &Value, list: &str, id: &str) -> Vec<String> {
+        row(result, list, id)["reasons"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r.as_str().unwrap().to_string())
+            .collect()
+    }
+
+    #[test]
+    fn tasks_across_projects_dedupe_by_id_and_state_every_reason_to_wait() {
+        let mut home = Home::new("global-list-");
+        home.set_more("HARNESS_NOW", "2026-01-01T04:00:00Z");
+        let mut blocked = in_project(&home, "alpha", "T-blocked");
+        blocked.state = "blocked".into();
+        blocked.blocked = Some(tasks::Blocked {
+            reason: "vendor console wants a login".into(),
+            need: "the vendor login".into(),
+            ask: "A-1".into(),
+            ..Default::default()
+        });
+        let mut held = in_project(&home, "alpha", "T-held");
+        held.state = "paused".into();
+        held.hold = Some(serde_json::from_value(json!({"by": "human", "from": "M-7"})).unwrap());
+        let mut plain_paused = in_project(&home, "beta", "T-paused");
+        plain_paused.state = "paused".into();
+        let mut missing_root = in_project(&home, "beta", "T-gone");
+        missing_root.root = home
+            .dir
+            .path()
+            .join("deleted-project")
+            .display()
+            .to_string();
+        let mut empty_root = in_project(&home, "beta", "T-noroot");
+        empty_root.root = String::new();
+        let mut dependent = in_project(&home, "beta", "T-dep");
+        dependent.needs = vec!["T-ready-a".into()];
+        for t in [
+            in_project(&home, "alpha", "T-ready-a"),
+            in_project(&home, "beta", "T-ready-b"),
+            blocked,
+            held,
+            plain_paused,
+            missing_root,
+            empty_root,
+            dependent,
+        ] {
+            save(&t);
+        }
+        let result = preview().unwrap();
+        let ready: Vec<&str> = result["ready"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ready, vec!["T-ready-a", "T-ready-b"], "{ready:?}");
+        // A paused task is never runnable, whichever way it was put down.
+        for id in ["T-held", "T-paused", "T-blocked", "T-dep"] {
+            assert!(!ready.contains(&id), "{id} must not be listed as ready");
+        }
+        assert_eq!(
+            reasons(&result, "waiting", "T-held"),
+            vec!["human hold from M-7"]
+        );
+        assert_eq!(reasons(&result, "waiting", "T-paused"), vec!["paused"]);
+        let blocked_reasons = reasons(&result, "waiting", "T-blocked");
+        assert_eq!(blocked_reasons.len(), 1, "{blocked_reasons:?}");
+        assert!(blocked_reasons[0].contains("blocked: vendor console wants a login"));
+        assert!(blocked_reasons[0].contains("needs the vendor login"));
+        assert!(blocked_reasons[0].contains("ask A-1"));
+        assert_eq!(
+            reasons(&result, "waiting", "T-dep"),
+            vec![
+                "needs T-ready-a (queued)".to_string(),
+                "queue: blocked".to_string()
+            ]
+        );
+        let gone = reasons(&result, "waiting", "T-gone");
+        assert!(
+            gone.iter()
+                .any(|r| r.starts_with("workspace unavailable: project root missing")),
+            "{gone:?}"
+        );
+        assert_eq!(
+            reasons(&result, "waiting", "T-noroot"),
+            vec!["workspace unavailable: no project root".to_string()]
+        );
+        assert!(result["gaps"].as_array().unwrap().is_empty());
+
+        // The same id twice in one scan is one row: the row keeps the first and the list keeps
+        // its order.
+        let all = governance::inventory().unwrap().0;
+        let mut doubled = all.clone();
+        doubled.extend(all.iter().cloned());
+        let ranked = rank(&doubled, util::parse_iso("2026-01-01T04:00:00Z").unwrap()).unwrap();
+        assert_eq!(ranked["ready"].as_array().unwrap().len(), 2);
+        assert_eq!(ranked["waiting"].as_array().unwrap().len(), 6);
+    }
+
+    #[test]
+    fn another_engineers_home_is_never_read_and_corrupt_records_are_named_errors() {
+        let mut home = Home::new("global-identity-");
+        home.set_more("HARNESS_NOW", "2026-01-01T04:00:00Z");
+        std::fs::create_dir_all(home.engineer()).unwrap();
+        std::fs::write(
+            home.engineer().join("engineer.toml"),
+            "[engineer]\nid = \"default\"\n",
+        )
+        .unwrap();
+        // Two engineers on this machine: the roster names the default, as a real machine does.
+        std::fs::write(
+            home.machine().join("machine.toml"),
+            "default = \"default\"\n",
+        )
+        .unwrap();
+        save(&in_project(&home, "mine", "T-mine"));
+        // A second engineer on the same machine, with tasks of their own.
+        let other = home.machine().join("engineers").join("other");
+        std::fs::create_dir_all(other.join("tasks").join("T-theirs")).unwrap();
+        std::fs::write(other.join("engineer.toml"), "[engineer]\nid = \"other\"\n").unwrap();
+        let mut theirs = Task {
+            id: "T-theirs".into(),
+            root: other.join("project").display().to_string(),
+            created: "2026-01-01T04:00:00Z".into(),
+            title: "theirs".into(),
+            ..Default::default()
+        };
+        std::fs::create_dir_all(&theirs.root).unwrap();
+        theirs.state = "queued".into();
+        std::fs::write(
+            other.join("tasks/T-theirs/task.json"),
+            serde_json::to_vec(&theirs).unwrap(),
+        )
+        .unwrap();
+        // Records that cannot be read or trusted, each named on its own line.
+        let broken = tasks::task_dir("T-bad-json");
+        std::fs::create_dir_all(&broken).unwrap();
+        std::fs::write(broken.join(tasks::TASK_FILE), "{").unwrap();
+        let missing = tasks::task_dir("T-missing");
+        std::fs::create_dir_all(&missing).unwrap();
+        let mismatch = tasks::task_dir("T-mismatch");
+        std::fs::create_dir_all(&mismatch).unwrap();
+        let mut wrong = in_project(&home, "mine", "T-elsewhere");
+        wrong.id = "T-other-id".into();
+        std::fs::write(
+            mismatch.join(tasks::TASK_FILE),
+            serde_json::to_vec(&wrong).unwrap(),
+        )
+        .unwrap();
+        let unknown = tasks::task_dir("T-unknown-state");
+        std::fs::create_dir_all(&unknown).unwrap();
+        let mut odd = in_project(&home, "mine", "T-odd");
+        odd.id = "T-unknown-state".into();
+        odd.state = "someday".into();
+        std::fs::write(
+            unknown.join(tasks::TASK_FILE),
+            serde_json::to_vec(&odd).unwrap(),
+        )
+        .unwrap();
+        let linked = tasks::task_dir("T-linked");
+        std::fs::create_dir_all(&linked).unwrap();
+        std::os::unix::fs::symlink(broken.join(tasks::TASK_FILE), linked.join(tasks::TASK_FILE))
+            .unwrap();
+        std::fs::write(tasks::task_dir("T-not-a-dir"), "x").unwrap();
+
+        let result = preview().unwrap();
+        let ids: Vec<&str> = result["ready"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(result["waiting"].as_array().unwrap())
+            .map(|row| row["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids, vec!["T-mine"], "{ids:?}");
+        assert!(!result.to_string().contains("T-theirs"), "{result}");
+        let gaps: Vec<&str> = result["gaps"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|g| g.as_str().unwrap())
+            .collect();
+        assert_eq!(gaps.len(), 6, "{gaps:?}");
+        assert!(
+            gaps.iter()
+                .any(|g| g.starts_with("T-bad-json: unreadable task record:")),
+            "{gaps:?}"
+        );
+        assert!(
+            gaps.iter().any(|g| g == &"T-missing: missing task record"),
+            "{gaps:?}"
+        );
+        assert!(
+            gaps.iter()
+                .any(|g| g == &"T-mismatch: task record id does not match its directory"),
+            "{gaps:?}"
+        );
+        assert!(
+            gaps.iter()
+                .any(|g| g == &"T-unknown-state: unknown task state: someday"),
+            "{gaps:?}"
+        );
+        assert!(
+            gaps.iter().any(|g| g == &"T-linked: invalid directory"),
+            "{gaps:?}"
+        );
+        assert!(
+            gaps.iter().any(|g| g == &"T-not-a-dir: invalid directory"),
+            "{gaps:?}"
+        );
+        // The machine home is never named in a gap line.
+        assert!(
+            gaps.iter()
+                .all(|g| !g.contains(&home.machine().display().to_string())),
+            "{gaps:?}"
+        );
+
+        // The other engineer, named as this process's engineer, sees their own list and not mine.
+        home.set_more("HARNESS_ENGINEER", "other");
+        let theirs_only = preview().unwrap();
+        let theirs_ids: Vec<&str> = theirs_only["ready"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(theirs_ids, vec!["T-theirs"], "{theirs_only}");
+        assert!(theirs_only["gaps"].as_array().unwrap().is_empty());
+        assert!(!theirs_only.to_string().contains("T-mine"), "{theirs_only}");
     }
 
     #[test]

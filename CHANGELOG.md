@@ -15,6 +15,8 @@ All notable changes to this project are recorded here. The format follows
   keeps its slot, as before ([why](docs/architecture.md#heavy-gates-take-a-place-slot)).
 - Four or more lanes prefer a pinned LayerFS baseline and keep Git branches for Claude Code, Codex and Orca. <!-- test layerfs-lanes -->
 - Mac releases now target Apple Silicon only. Intel Mac users can build the CLI from source with `--source`. Both Linux architectures remain available. <!-- cli fix apple-silicon-only -->
+- **The desktop app ships for Apple silicon only.** <!-- docs fix desktop-intel-dmg-removed -->
+  The Intel disk image is no longer offered: `docs/desktop.md` links `Harness-arm64.dmg` alone. The packaging script and the disk-image workflow already refuse anything but `aarch64-apple-darwin`. Intel Mac users build from source with `install.sh --source`.
 - **The Rust tree is formatted with rustfmt's defaults, and `scripts/fmt-debt.txt` is empty.** <!-- cli fix fmt-debt-paid -->
   Every file that list named is formatted on its own. The `fmt` part of `make verify` is red for any unformatted file; the list may only shrink, and nothing is left on it. The scan of the dispatch tables now reads an arm rustfmt wrapped onto the next line.
 - **`harness gc` can give back a registered worktree that git used to refuse (Fixes [#763](https://github.com/Danceiny/harness/issues/763)).** <!-- cli fix gc-worktree-exceptions -->

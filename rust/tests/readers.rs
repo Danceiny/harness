@@ -344,3 +344,55 @@ fn stop_sends_a_todo_list_back_and_remembers_it_across_binary_invocations() {
     assert_eq!(place.stop("other", "TODO:\n- [x] Rerun the suite"), "");
     assert_eq!(place.stop("quote", "> TODO:\n> - Rerun the suite"), "");
 }
+
+/// Issue #494 acceptance "暂停的任务不拦", through the real binary: `harness task pause` by the
+/// human, then a TODO list in the Stop reply of the session that was working on the task. The
+/// pause clears focus and the session claim; the gate still knows which session it took the task
+/// away from. Another session's Stop is held as before.
+#[test]
+fn stop_lets_a_session_go_after_the_human_paused_its_task() {
+    let place = Place::new("paused-todo");
+    // The engineer lists the channel the human is speaking on, so the pause counts as their word.
+    let engineer = std::fs::read_dir(place.0.join("home/engineers"))
+        .unwrap()
+        .filter_map(|entry| entry.ok().map(|entry| entry.path().join("engineer.toml")))
+        .find(|file| file.is_file())
+        .expect("engineer.toml");
+    let mut toml = std::fs::read_to_string(&engineer).unwrap();
+    toml.push_str("\n[auth]\nchannels = [\"test\"]\n");
+    std::fs::write(&engineer, toml).unwrap();
+    // The session that creates the task claims it (HARNESS_SESSION is "s1" for every command here).
+    place.ok(&["task", "new", "Add retry", "--due", "3h", "--dod", "Retries proven"]);
+    place.ok(&["checkpoint", "-m", "state noted", "--next", "add the retry when the vendor answers"]);
+    let list = "TODO:\n- Rerun the suite";
+    has(&place.stop("s1", list), &["lists what is still left"]);
+    // The human pauses the task at their terminal (a channel that speaks for them, no session).
+    let paused = Command::new(env!("CARGO_BIN_EXE_harness"))
+        .args(["task", "pause", "--why", "not this week"])
+        .current_dir(place.0.join("repo"))
+        .env_clear()
+        .env("HARNESS_PATIENCE", "600")
+        .env("HARNESS_HOOK_TIMEOUT", "600")
+        .env("PATH", std::env::var("PATH").unwrap())
+        .env("HOME", place.0.join("user"))
+        .env("HARNESS_HOME", place.0.join("home"))
+        .env("HARNESS_HUMAN_CHANNEL", "test")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(paused.status.success(), "{}", String::from_utf8_lossy(&paused.stderr));
+    // Same session, TODO list in its Stop reply: no challenge.
+    assert_eq!(place.stop("s1", list), "");
+    // A session that never had the task is held by the same list.
+    has(&place.stop("s2", list), &["lists what is still left"]);
+    // The claim the pause cleared is in the record for the gate to read.
+    let task = std::fs::read_dir(place.0.join("home/engineers/default/tasks"))
+        .unwrap()
+        .filter_map(|entry| entry.ok().map(|entry| entry.path().join("task.json")))
+        .find(|path| path.is_file())
+        .map(|path| std::fs::read_to_string(path).unwrap())
+        .expect("the task record");
+    assert!(task.contains("\"paused_session\": \"s1\""), "{task}");
+    assert!(task.contains("\"state\": \"paused\""), "{task}");
+    assert!(!task.contains("\"session\": \"s1\""), "the pause cleared the claim: {task}");
+}

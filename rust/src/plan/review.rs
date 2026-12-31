@@ -360,6 +360,7 @@ fn assess(
     let vote = check["verdict"].clone();
     grade(&cases, markdown, &first, &mut check);
     let mut receipt = json!({
+        "format": super::FORMAT,
         "task": id, "revision": rev, "requirements_sha256": digest(requirements),
         "author_evidence": author_evidence, "first_evidence": first_id, "review_evidence": review_id,
         "author_model": writer.model, "reviewer_model": judge.model,
@@ -509,6 +510,10 @@ esac
         assert!(!accepts("rev2", RULE, DRAFT, &receipt));
         assert!(!accepts("rev", "Any number", DRAFT, &receipt));
         assert!(!accepts("rev", RULE, "Other text", &receipt));
+        // A receipt saved before the plan format was versioned is not silently reused.
+        let mut legacy = receipt.clone();
+        legacy.as_object_mut().unwrap().remove("format");
+        assert!(!accepts("rev", RULE, DRAFT, &legacy));
         let mut altered = receipt.clone();
         altered["checked"][0]["basis"] = json!("different");
         assert!(!accepts("rev", RULE, DRAFT, &altered));

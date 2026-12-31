@@ -1,0 +1,368 @@
+{
+  "platform": "Darwin",
+  "machine": "arm64",
+  "cpus": 10,
+  "python": "3.14.6",
+  "layerfs_version": "layerfs 2.0.1",
+  "args": {
+    "probe_timeout_s": 2.0,
+    "lease_ttl_s": 40,
+    "short_lease_ttl_s": 2
+  },
+  "setup": [
+    {
+      "step": "home",
+      "kind": "ok"
+    },
+    {
+      "step": "store",
+      "kind": "ok"
+    },
+    {
+      "step": "project",
+      "kind": "ok"
+    }
+  ],
+  "confirm": {
+    "b1": {
+      "verdict": "confirmed",
+      "problems": [],
+      "mount_present": true,
+      "listed_row": true,
+      "listed_row_matches_record": true,
+      "head_readable": true,
+      "status": "ok",
+      "status_elapsed_s": 0.08,
+      "status_changes": 0
+    },
+    "b2": {
+      "verdict": "confirmed",
+      "problems": [],
+      "mount_present": true,
+      "listed_row": true,
+      "listed_row_matches_record": true,
+      "head_readable": true,
+      "status": "ok",
+      "status_elapsed_s": 0.82,
+      "status_changes": 0
+    },
+    "b3": {
+      "verdict": "confirmed",
+      "problems": [],
+      "mount_present": true,
+      "listed_row": true,
+      "listed_row_matches_record": true,
+      "head_readable": true,
+      "status": "ok",
+      "status_elapsed_s": 0.34,
+      "status_changes": 0
+    }
+  },
+  "isolation_before_fault": {
+    "b1": {
+      "all_expected_present": true,
+      "foreign_absent": true,
+      "count": 3
+    },
+    "b2": {
+      "all_expected_present": true,
+      "foreign_absent": true,
+      "count": 3
+    },
+    "b3": {
+      "all_expected_present": true,
+      "foreign_absent": true,
+      "count": 2
+    }
+  },
+  "lease_renewal": {
+    "due_when_renewed": true,
+    "remaining_before_s": 19.12,
+    "remaining_after_s": 39.12,
+    "expires_extended_s": 20,
+    "renewals": 1,
+    "ttl_s": 40,
+    "renewed_while_siblings_active": 1,
+    "siblings_unmodified": true,
+    "sibling_tasks": [
+      "T-2",
+      "T-3"
+    ],
+    "short_leases_expired_before": {
+      "b2": true,
+      "b3": true
+    },
+    "sibling_isolation_after_renew": {
+      "b1": {
+        "all_expected_present": true,
+        "foreign_absent": true,
+        "count": 3
+      },
+      "b2": {
+        "all_expected_present": true,
+        "foreign_absent": true,
+        "count": 3
+      },
+      "b3": {
+        "all_expected_present": true,
+        "foreign_absent": true,
+        "count": 2
+      }
+    }
+  },
+  "leases_before_fault": {
+    "clean_expired_released": true,
+    "clean_expired_unmount": "ok",
+    "clean_expired_reasons": [],
+    "dirty_expired_released": false,
+    "dirty_expired_reasons": [
+      "uncommitted changes present (1 paths)"
+    ],
+    "dirty_lease_kept_text": true,
+    "dirty_workspace_still_listed": true
+  },
+  "siblings_after_b3_release": {
+    "b1": {
+      "all_present": true
+    },
+    "b2": {
+      "all_present": true
+    }
+  },
+  "backend_lost": {
+    "facts": {
+      "b1": {
+        "mount_present": true,
+        "listed_row": true,
+        "listed_row_matches_record": true,
+        "head_readable": true,
+        "status": "refused:Busy",
+        "status_elapsed_s": 5.08,
+        "status_changes": null
+      },
+      "b2": {
+        "mount_present": true,
+        "listed_row": true,
+        "listed_row_matches_record": true,
+        "head_readable": true,
+        "status": "refused:Busy",
+        "status_elapsed_s": 5.09,
+        "status_changes": null
+      }
+    },
+    "ownership_verdict": "unknown",
+    "ownership_problems": [
+      "backend did not answer workspace status (refused:Busy)"
+    ],
+    "write_allowed": false,
+    "write_reasons": [
+      "backend did not answer workspace status (refused:Busy)"
+    ],
+    "cleanup_released": false,
+    "cleanup_reasons": [
+      "ownership not confirmed: backend did not answer workspace status (refused:Busy)"
+    ],
+    "cleanup_kept": true,
+    "durable_readable_from_store": {
+      "/c1.txt": true,
+      "/c2.txt": true,
+      "/c3.txt": true
+    },
+    "heads_readable": {
+      "b1": true,
+      "b2": true
+    },
+    "mount_probe_w1": {
+      "state": "blocked",
+      "timed_out": true,
+      "killed_at_timeout": true,
+      "reaped": true,
+      "exit_code": -9,
+      "elapsed_s": 2.01,
+      "error_class": null
+    },
+    "mount_probe_w2": {
+      "state": "blocked",
+      "timed_out": true,
+      "killed_at_timeout": true,
+      "reaped": true,
+      "exit_code": -9,
+      "elapsed_s": 2.06,
+      "error_class": null
+    },
+    "write_probe_w1": {
+      "state": "blocked",
+      "timed_out": true,
+      "killed_at_timeout": true,
+      "reaped": true,
+      "exit_code": -9,
+      "elapsed_s": 2.01,
+      "error_class": null
+    },
+    "mount_probes_blocked_and_killed": true,
+    "lease_renewed_during_loss": {
+      "renewals": 2,
+      "siblings_expiry_unmodified": true
+    },
+    "recursive_mount_scans": 0
+  },
+  "after_freeze_lifted": {
+    "facts": {
+      "mount_present": true,
+      "listed_row": true,
+      "listed_row_matches_record": true,
+      "head_readable": true,
+      "status": "ok",
+      "status_elapsed_s": 0.07,
+      "status_changes": 1
+    },
+    "ownership_verdict": "confirmed",
+    "write_allowed": true,
+    "write_reasons": [],
+    "pending_tail_still_present": true
+  },
+  "backend_exit": {
+    "daemon_exited": true,
+    "facts": {
+      "b1": {
+        "mount_present": true,
+        "listed_row": true,
+        "listed_row_matches_record": true,
+        "head_readable": true,
+        "status": "refused:NotFound",
+        "status_elapsed_s": 0.14,
+        "status_changes": null
+      },
+      "b2": {
+        "mount_present": true,
+        "listed_row": true,
+        "listed_row_matches_record": true,
+        "head_readable": true,
+        "status": "refused:NotFound",
+        "status_elapsed_s": 0.05,
+        "status_changes": null
+      }
+    },
+    "ownership_verdict": "unknown",
+    "ownership_problems": [
+      "backend did not answer workspace status (refused:NotFound)"
+    ],
+    "write_allowed": false,
+    "write_reasons": [
+      "backend did not answer workspace status (refused:NotFound)"
+    ],
+    "cleanup_released": false,
+    "cleanup_reasons": [
+      "ownership not confirmed: backend did not answer workspace status (refused:NotFound)"
+    ],
+    "cleanup_kept": true,
+    "durable_readable_from_store": {
+      "/c1.txt": true,
+      "/c2.txt": true,
+      "/c3.txt": true
+    },
+    "heads_readable": {
+      "b1": true,
+      "b2": true,
+      "b3": true
+    },
+    "mount_probe_w1": {
+      "state": "blocked",
+      "timed_out": true,
+      "killed_at_timeout": true,
+      "reaped": true,
+      "exit_code": -9,
+      "elapsed_s": 2.01,
+      "error_class": null
+    },
+    "mount_probe_w2": {
+      "state": "blocked",
+      "timed_out": true,
+      "killed_at_timeout": true,
+      "reaped": true,
+      "exit_code": -9,
+      "elapsed_s": 2.05,
+      "error_class": null
+    },
+    "recursive_mount_scans": 0
+  },
+  "recovery": {
+    "b1": {
+      "durable_verified": [
+        "/c1.txt"
+      ],
+      "durable_failed": [],
+      "pending_recovered": [],
+      "unrecoverable": [
+        {
+          "path": "/tail.txt",
+          "kind": "uncommitted_write",
+          "reason": "not in the last confirmed durable commit and not present in the workspace after the backend failure"
+        }
+      ],
+      "unverified": [],
+      "has_durable_commit": true,
+      "stale_untrusted_files": [],
+      "stale_preserved": false,
+      "remount_verdict": "confirmed",
+      "remount_status": "ok",
+      "head_matches_last_confirmed": true,
+      "recovered_listing": [
+        "a.txt",
+        "c1.txt"
+      ],
+      "foreign_files_absent": true,
+      "unmount_before_recovery": "ok",
+      "forced_unmount": null,
+      "recovery_blocked": false
+    },
+    "b2": {
+      "durable_verified": [
+        "/c2.txt"
+      ],
+      "durable_failed": [],
+      "pending_recovered": [],
+      "unrecoverable": [
+        {
+          "path": "/tail2.txt",
+          "kind": "uncommitted_write",
+          "reason": "not in the last confirmed durable commit and not present in the workspace after the backend failure"
+        }
+      ],
+      "unverified": [],
+      "has_durable_commit": true,
+      "stale_untrusted_files": [],
+      "stale_preserved": false,
+      "remount_verdict": "confirmed",
+      "remount_status": "ok",
+      "head_matches_last_confirmed": true,
+      "recovered_listing": [
+        "a.txt",
+        "c2.txt"
+      ],
+      "foreign_files_absent": true,
+      "unmount_before_recovery": "refused:NotFound",
+      "forced_unmount": null,
+      "recovery_blocked": false
+    }
+  },
+  "leases_after_recovery": {
+    "cross_task_release_refused": true,
+    "cross_task_release_reasons": [
+      "lease task differs from the ownership record"
+    ],
+    "own_release_b1": true,
+    "own_release_b1_reasons": [],
+    "own_release_b2": true,
+    "own_release_b2_reasons": [],
+    "unmount_after_release": {
+      "b1": "ok",
+      "b2": "ok"
+    }
+  },
+  "probes_total": 27,
+  "probes_blocked_at_timeout": 5,
+  "probes_blocked_no_recurse": true,
+  "probes_failed": 2,
+  "recursive_mount_scans": 0
+}

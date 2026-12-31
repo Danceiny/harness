@@ -37,7 +37,7 @@ class Trial(unittest.TestCase):
         entry.update(commit=self.plan["commit"], executor=self.plan["executor"],
                      client=self.plan["reference" if row["arm"] == "grok" else row["arm"].split(".")[0]],
                      draft="draft", revision="revision", display="render", acceptance="run",
-                     review="before and after", failure="log")
+                     review="before and after", failure="log", provenance="live")
         (self.path / row["evidence"]).write_text(json.dumps(entry))
 
     def score(self):
@@ -152,6 +152,56 @@ class Trial(unittest.TestCase):
         r["evidence"] = "../outside"
         with self.assertRaises(ValueError):
             self.score()
+
+    def test_fixture_or_unprovenanced_traces_never_pass_or_expand(self):
+        # Every metric beats Grok here, but the traces do not declare live
+        # observations: insufficient evidence, never a pass and no rollout.
+        for provenance in ["fixture", "synthetic", "", None]:
+            self.tearDown()
+            self.setUp()
+            for row in self.rows:
+                path = self.path / row["evidence"]
+                trace = json.loads(path.read_text())
+                if provenance is None:
+                    trace.pop("provenance", None)
+                else:
+                    trace["provenance"] = provenance
+                path.write_text(json.dumps(trace))
+            result = self.score()
+            for host in ev.HOSTS:
+                self.assertEqual(result[host]["verdict"], "insufficient", provenance)
+                self.assertTrue(any("live" in reason for reason in result[host]["reasons"]))
+            self.assertFalse(result["live"])
+            self.assertFalse(result["expand"])
+
+    def test_missing_live_reference_or_rows_is_insufficient_with_reasons(self):
+        # A reference whose trace is not live cannot support a candidate pass.
+        path = self.path / self.row(1, "grok")["evidence"]
+        trace = json.loads(path.read_text())
+        trace["provenance"] = "fixture"
+        path.write_text(json.dumps(trace))
+        result = self.score()
+        for host in ev.HOSTS:
+            self.assertEqual(result[host]["verdict"], "insufficient")
+            self.assertTrue(any("Grok" in reason for reason in result[host]["reasons"]))
+        self.assertFalse(result["expand"])
+        # Missing candidate rows are insufficient for that host only.
+        self.tearDown()
+        self.setUp()
+        self.rows = [r for r in self.rows if not (r["arm"] == "claude.full" and r["id"] == "0")]
+        result = self.score()
+        self.assertEqual(result["claude"]["verdict"], "insufficient")
+        self.assertTrue(any("candidate" in reason for reason in result["claude"]["reasons"]))
+        self.assertEqual(result["codex"]["verdict"], "pass")
+
+    def test_calibration_is_never_a_rollout(self):
+        result = ev.score(self.public, [], self.path)
+        for host in ev.HOSTS:
+            self.assertEqual(result[host]["verdict"], "calibration")
+        self.assertFalse(result["expand"])
+        self.assertFalse(result["live"])
+        # An empty held-out run has no live observations either.
+        self.assertFalse(ev.score(self.plan, [], self.path)["live"])
 
 
 if __name__ == "__main__":

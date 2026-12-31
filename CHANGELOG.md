@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- The offline workspace replay prices preparation, checks target dependencies and keeps disconnected attempts unknown ([#539](https://github.com/Danceiny/harness/issues/539)). <!-- test workspace-route-cost -->
 
 ## [0.2.21] - 2026-12-31
 - **Optional aggregate diagnostics for command families and follow-up delivery.** <!-- cli feature aggregate-telemetry -->

@@ -64,6 +64,25 @@ harness team join <invitation>
 
 Agent 发公告或消息时，要等待 `external-message` 授权。
 
+## 请同事处理阻塞，在原任务上继续
+
+两端应使用同一团队、同一组织的独立成员身份，各自初始化同一个 Git 项目的工作目录，配置好本机的 coder 和授权钩子，保持团队监听运行。Desktop 可以关闭。只用 `harness team sync` 可以收发消息，自动执行需要监听服务。普通请示仍进邮箱。已有的项目协作权限不会开启接手。
+
+1. Bob 本人在目标项目运行 `harness team assist grant --member ada`。授权绑定 Ada 的成员身份、项目和 Bob 的工作目录。`harness team assist status` 显示生效范围、处理编号、等待原因及证据。`harness team assist revoke --member ada` 撤销授权。
+2. Ada 本人在原任务的工作目录运行 `harness team wake on --check 'make verify' --daily-limit 5`。把示例命令换成能复现原阻塞并验证项目的本机命令，例如先重试依赖读取，再执行项目检查。检查命令会在临时工作树运行，须适用于该目录。唤醒开关和每日额度与 Desktop 共用，检查命令仅属于本机这个工作目录。
+3. Ada 用 `harness ask add "请恢复依赖读取权限" --who bob` 记录问题。用 `harness ask send <id> --to @bob --assist` 发出后，记录交接和下一步，再用 `harness task block --ask <id> --reason "依赖读取失败" --need "读取权限" --recommend "恢复读取权限" --tried "重新获取依赖" --why-human "只有管理员可更改权限"` 绑定同一条请示。提前到达的已解决答复等绑定后再处理。
+4. Bob 的监听服务对匹配的请示启动本机 coder，每天最多五次，等待批准后的再次执行也计入。需要公开关联仓库时，执行前须由授权钩子识别明确的 `OWNER/REPO`，说明影响和撤回限制，再由人核对目标、单次批准。批准只对这次协助的具体操作有效。用 `harness auth show <request>` 查看关联请示。Agent 发请示和回复都受 `external-message` 约束。结果未知、操作被拒或执行中断时，先核对证据和实际结果，不能自动重做或宣称已解决。
+5. Bob 的 Agent 核实结果后申请发送已解决答复。手动处理时，可用 `harness ask reply <id> "权限已恢复" --resolved`，有代码修复则加 `--commit <完整提交号>`。使用 Bob 邮箱中的请示编号。普通文字答复只报告进度，仍可在同一请示上答复已解决。
+6. Ada 用 `harness team wake status` 查看验证和续办证据。可用 `harness team wake pause --task <id>` 和 `harness team wake resume --task <id>` 暂停、恢复某项任务。`harness team wake off` 关闭自动唤醒。关闭或撤权后，已开始的操作仍需核对，邮箱和原任务保留。
+
+请示和答复分别从发出时起算，14 天内可自动执行。重连和排队不延长时限。名单过期时先刷新，撤回、发件人身份变化或超时均不会触发新工作。请示正文不能指定执行目录或检查命令。自动化依赖本机执行器遵守授权钩子，并提供操作结果回执。请勿向不可信执行器开放权限。
+
+有修复提交时，Ada 的监听服务从本机配置的 `origin` 获取默认分支，确认修复在该分支上。已含修复或仅修复权限时，仍运行检查。否则先在隔离工作树快进或合并分叉历史。冲突、检查失败、工作区有改动或分支变化时保留原分支和阻塞状态。通过后在本地应用已验证的提交，交给原任务的执行器做并验证下一步可逆工作。查看 `verification` 和 `evidence` 两项记录。不会自动推送。
+
+### 通过 CLI 分享一次经验
+
+双方经本人批准加入同一私有交换仓库，分别执行 `harness exchange join <repo> --as bob` 和 `harness exchange join <repo> --as ada`。Bob 用 `harness lesson add "在干净的工作树里复查依赖"` 记录教训，取得相关检查的运行证据和本人的分享批准后，执行 `harness lesson share <lesson> --to @ada --run <evidence> --from <message>`，再执行 `harness exchange sync`。Ada 随后同步，用 `harness brief` 核对内容和来源。Ada 也可用 `harness team follow on` 跟随同步通知。协助请示不会自动共享知识。
+
 ## 移交任务
 
 `harness task transfer <id> --to @bob` 发出移交提议，并在本机冻结该任务。接收方用

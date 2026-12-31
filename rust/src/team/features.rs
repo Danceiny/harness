@@ -12,6 +12,10 @@ use crate::bail;
 use crate::tasks::{self, Task};
 use crate::util::{self, Result};
 
+#[path = "assist.rs"]
+pub mod assist;
+#[path = "receiver.rs"]
+pub mod receiver;
 #[path = "wakeup.rs"]
 pub mod wakeup;
 
@@ -54,6 +58,11 @@ fn everyone(home: &Path, kind: &str, body: &Value, until: i64) -> Result<usize> 
 /// Take in what arrived. An unknown kind is dropped.
 pub fn take(home: &Path, state: &State, from: &Member, envelope: &Envelope) -> Result<()> {
     let body = &envelope.body;
+    if matches!(envelope.kind.as_str(), "ask" | "withdraw" | "reply")
+        && (id_of(body, "task").is_err() || id_of(body, "id").is_err())
+    {
+        return Ok(());
+    }
     let result = match envelope.kind.as_str() {
         "ask" => take_ask(home, from, envelope),
         "reply" => take_reply(home, from, envelope),
@@ -67,8 +76,15 @@ pub fn take(home: &Path, state: &State, from: &Member, envelope: &Envelope) -> R
         _ => Ok(()),
     };
     match result {
-        // A summary that names somebody else is refused to the sender's face.
-        Err(error) if envelope.kind == "summary" => Err(error),
+        // Acknowledge questions only after the mailbox and any work intent are durable.
+        Err(error)
+            if matches!(
+                envelope.kind.as_str(),
+                "summary" | "ask" | "reply" | "withdraw"
+            ) =>
+        {
+            Err(error)
+        }
         // Anything else that cannot be taken in is dropped; sending it again would not help.
         _ => Ok(()),
     }
@@ -83,6 +99,7 @@ struct SentAsk {
     // A new member reusing this name must not wake the old member's task.
     sign: String,
     message: String,
+    project: String,
     at: i64,
 }
 
@@ -95,11 +112,26 @@ fn ask_key(task: &str, ask: &str) -> String {
 }
 
 pub fn send_ask(home: &Path, task: &str, ask: &Ask, to: &str) -> Result<()> {
+    send_scoped(home, task, ask, to, "")
+}
+
+pub(crate) fn send_scoped(
+    home: &Path,
+    task: &str,
+    ask: &Ask,
+    to: &str,
+    project: &str,
+) -> Result<()> {
     let Member { name: to, sign, .. } = member(home, to)?;
-    let body = json!({
+    let mut body = json!({
         "id": ask.id, "task": task, "what": ask.what, "needed_for": ask.needed_for,
         "why": ask.why, "by": ask.by,
     });
+    if !project.is_empty() {
+        body["project"] = json!(project);
+        body["assist"] = json!(true);
+    }
+    let _guard = util::locked(&dir(home).join("flush"), std::time::Duration::from_secs(60))?;
     let message = queue(home, &to, "ask", body)?;
     edit(&asks_path(home), |all: &mut BTreeMap<String, SentAsk>| {
         all.insert(
@@ -107,12 +139,66 @@ pub fn send_ask(home: &Path, task: &str, ask: &Ask, to: &str) -> Result<()> {
             SentAsk {
                 to,
                 sign,
-                message,
+                message: message.clone(),
+                project: project.into(),
                 at: now(),
             },
         );
         Ok(())
     })
+    .inspect_err(|_| drop_outgoing(home, &message))
+}
+
+/// The outbox is written first and survives a crash at either later write.
+/// While holding the flush lock, repair the local association and sent flag
+/// before allowing the peer to act. The envelope must be ours.
+pub(super) fn release_ask(home: &Path, state: &State, out: &node::Outgoing) -> Result<bool> {
+    let envelope: Envelope = out.signed.open(&state.keys.sign_public, "envelope")?;
+    let body = &envelope.body;
+    if body["assist"] != true {
+        return Ok(true);
+    }
+    let task = id_of(body, "task")?;
+    let ask = id_of(body, "id")?;
+    let project = text_of(body, "project");
+    if home != crate::paths::home()
+        || envelope.id != out.id
+        || envelope.from != state.name
+        || envelope.team != state.team
+        || envelope.to != out.to
+        || envelope.kind != "ask"
+        || out.recipient.is_empty()
+        || !project.starts_with("git:")
+        || !crate::bundle::valid_task_id(&task)
+    {
+        return Ok(false);
+    }
+    let key = ask_key(&task, &ask);
+    let sent = load::<BTreeMap<String, SentAsk>>(&asks_path(home))?;
+    if let Some(record) = sent.get(&key) {
+        if record.message != out.id
+            || record.to != out.to
+            || record.project != project
+            || record.sign != out.recipient
+        {
+            return Ok(false);
+        }
+    } else {
+        edit(&asks_path(home), |all: &mut BTreeMap<String, SentAsk>| {
+            all.insert(
+                key,
+                SentAsk {
+                    to: out.to.clone(),
+                    sign: out.recipient.clone(),
+                    message: out.id.clone(),
+                    project,
+                    at: envelope.at,
+                },
+            );
+            Ok(())
+        })?;
+    }
+    asks::recover_assistance(&task, &ask, &format!("@{}", out.to), body, envelope.at)
 }
 
 pub fn ask_delivery(home: &Path, task: &str, ask: &str) -> Option<String> {
@@ -143,7 +229,18 @@ fn peer_event(home: &Path, from: &Member, mut event: Value) -> Result<()> {
     if !from.org.is_empty() {
         event["org"] = json!(from.org);
     }
-    util::append_jsonl(&asks::peer_file(home), &event)
+    // A retry after an interrupted append must not create another mailbox entry.
+    let path = asks::peer_file(home);
+    let _guard = util::locked(&path, util::LOCK_TIMEOUT)?;
+    if let Some(id) = event["delivery"].as_str() {
+        if util::read_jsonl(&path)
+            .iter()
+            .any(|old| old["delivery"] == id && old["from"] == event["from"])
+        {
+            return Ok(());
+        }
+    }
+    util::append_jsonl(&path, &event)
 }
 
 fn local_id(from: &str, task: &str, ask: &str) -> String {
@@ -163,6 +260,11 @@ fn take_ask(home: &Path, from: &Member, envelope: &Envelope) -> Result<()> {
         return Ok(());
     }
     let by = text_of(body, "by");
+    let project = if body["assist"] == true {
+        text_of(body, "project")
+    } else {
+        String::new()
+    };
     peer_event(
         home,
         from,
@@ -173,9 +275,14 @@ fn take_ask(home: &Path, from: &Member, envelope: &Envelope) -> Result<()> {
             "why": line(&text_of(body, "why"), 300),
             "by": util::parse_iso(&by).ok().map(util::iso),
             "at": iso(envelope.at),
-            "team": { "from": from.name, "task": task, "ask": ask },
+            "delivery": envelope.id,
+            "team": { "from": from.name, "task": task, "ask": ask, "project": project, "sign":from.sign },
         }),
-    )
+    )?;
+    if !project.is_empty() {
+        receiver::receive(home, from, envelope)?;
+    }
+    Ok(())
 }
 
 fn take_withdraw(home: &Path, from: &Member, envelope: &Envelope) -> Result<()> {
@@ -186,23 +293,46 @@ fn take_withdraw(home: &Path, from: &Member, envelope: &Envelope) -> Result<()> 
         all.insert(id.clone(), now());
         Ok(())
     })?;
+    receiver::withdrawn(home, &from.name, &id_of(body, "task")?, &id_of(body, "id")?)?;
     peer_event(
         home,
         from,
-        json!({ "ev": "withdraw", "id": id, "at": iso(envelope.at) }),
+        json!({ "ev": "withdraw", "id": id, "at": iso(envelope.at), "delivery":envelope.id }),
     )
 }
 
 /// Answer an ask that came over the network.
 pub fn reply_ask(home: &Path, event: &Value, what: &str) -> Result<String> {
+    reply_scoped(home, event, what, None)
+}
+
+pub(crate) fn reply_scoped(
+    home: &Path,
+    event: &Value,
+    what: &str,
+    resolved: Option<&str>,
+) -> Result<String> {
     let team = &event["team"];
     let to = text_of(team, "from");
-    queue(
-        home,
-        &to,
-        "reply",
-        json!({ "id": text_of(team, "ask"), "task": text_of(team, "task"), "what": what }),
-    )?;
+    let mut body =
+        json!({ "id": text_of(team, "ask"), "task": text_of(team, "task"), "what": what });
+    if !team["sign"].is_null() && team["sign"] != member(home, &to)?.sign {
+        bail!("team: member identity changed");
+    }
+    if let Some(commit) = resolved {
+        let target = text_of(team, "project");
+        if target.is_empty()
+            || (!commit.is_empty()
+                && (!matches!(commit.len(), 40 | 64)
+                    || !commit.bytes().all(|b| b.is_ascii_hexdigit())))
+        {
+            bail!("team: --resolved requires an assistance request and an optional full repair commit");
+        }
+        body["project"] = json!(target);
+        body["resolved"] = json!(true);
+        body["commit"] = json!(commit);
+    }
+    queue(home, &to, "reply", body)?;
     Ok(format!("@{to}"))
 }
 
@@ -210,24 +340,89 @@ fn take_reply(home: &Path, from: &Member, envelope: &Envelope) -> Result<()> {
     let body = &envelope.body;
     let (ask, task) = (id_of(body, "id")?, id_of(body, "task")?);
     let all: BTreeMap<String, SentAsk> = load(&asks_path(home))?;
-    let sent = all
-        .get(&ask_key(&task, &ask))
-        .filter(|sent| sent.to == from.name && (sent.sign.is_empty() || sent.sign == from.sign))
-        .ok_or_else(|| failed("a reply from somebody who was not asked"))?;
+    let Some(sent) = all.get(&ask_key(&task, &ask)) else {
+        return Ok(());
+    };
+    if sent.to != from.name {
+        return Ok(());
+    }
+    if !sent.sign.is_empty() && sent.sign != from.sign {
+        bail!("team: the member who was asked has changed");
+    }
     let reply = line(&text_of(body, "what"), 300);
     peer_event(
         home,
         from,
         json!({
             "ev": "reply", "id": ask, "task": task,
-            "what": reply, "at": iso(envelope.at),
+            "what": reply, "at": iso(envelope.at), "delivery":envelope.id,
         }),
     )?;
     // Pre-upgrade asks have no pinned peer identity. They remain manual.
-    if !sent.sign.is_empty() {
-        wakeup::received(home, &task, &ask, from, &reply)?;
+    let resolved =
+        !sent.project.is_empty() && body["resolved"] == true && body["project"] == sent.project;
+    if !sent.sign.is_empty()
+        && (resolved || sent.project.is_empty() && body.get("resolved").is_none())
+    {
+        wakeup::received(home, &task, &ask, from, &reply, envelope, &sent.project)?;
     }
     Ok(())
+}
+
+// The listener has no human terminal. Even an operator-started service must ask
+// before disclosing a result. A receipt for the operation is not a message grant.
+fn may_respond(
+    home: &Path,
+    from: &str,
+    task: &str,
+    ask: &str,
+    project: &str,
+    text: &str,
+    commit: &str,
+) -> Result<bool> {
+    let (root, generation) = assist::binding(home, from, project)?;
+    let p = crate::paths::Project::new(&root);
+    let local = local_id(from, task, ask);
+    let mark = util::digest(
+        &json!([local, project, generation, text, commit]).to_string(),
+        40,
+    );
+    let policy = crate::auth::load_policy(Some(&p), false);
+    if policy.mode("external-message") == "deny" {
+        bail!("team: sending this reply is forbidden by local policy");
+    }
+    let previous = crate::auth::requests(Some(&p), &[])?
+        .into_iter()
+        .rev()
+        .find(|r| r["scenario"] == "external-message" && r["fingerprint"] == mark);
+    if let Some(req) = previous {
+        match text_of(&req, "state").as_str() {
+            "pending" | "needs-plan" => return Ok(false),
+            "approved" => (),
+            _ => bail!("team: check the previous reply authorization before sending again"),
+        }
+    }
+    let (_, status) = crate::auth::file_request(
+        Some(&p),
+        "external-message",
+        &format!("team:@{from}"),
+        &format!("Reply to @{from} on {task}/{ask} ({project}) resolved {commit}: {text}"),
+        "",
+        "",
+        "declared",
+        "",
+        "",
+        "",
+        "",
+        &mark,
+    )?;
+    if !matches!(status.as_str(), "approved" | "granted") {
+        return Ok(false);
+    }
+    if assist::binding(home, from, project)? != (root, generation) {
+        bail!("team: receiver authorization changed");
+    }
+    Ok(true)
 }
 
 // --- progress ---------------------------------------------------------------------------------------------

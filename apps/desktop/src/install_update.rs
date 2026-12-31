@@ -1,11 +1,11 @@
-//! Install a previously authenticated, private update archive on macOS.
-//! The release signature is checked by the caller. The bundle's own signature
+//! Install a verified, private update archive on macOS.
+//! The caller checks the release checksum or signature. The bundle signature
 //! (which can be ad hoc) checks the extracted files, not the publisher.
 use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::{self, Error, Read};
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::io::AsRawFd;
 use std::path::Path;
 use std::process::Command;
@@ -134,6 +134,73 @@ pub fn install(app: &Path, archive: &Path, version: &str, restart: bool) -> Resu
     .map_err(|e| e.to_string())
 }
 
+// macOS can unmount the volume but report an error ejecting its backing
+// device. rmdir refuses a live mount, a nonempty directory or a symlink.
+fn clear_mountpoint(mount: &Path) -> bool {
+    match fs::remove_dir(mount) {
+        Ok(()) => true,
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+fn extract(archive: &Path, stage: &Path) -> io::Result<()> {
+    match archive.extension().and_then(|ext| ext.to_str()) {
+        Some("zip") => {
+            run(Command::new("/usr/bin/ditto")
+                .args(["-x", "-k"])
+                .arg(archive)
+                .arg(stage))?;
+            return Ok(());
+        }
+        Some("dmg") => {}
+        _ => return Err(Error::other("Unknown Desktop update format")),
+    }
+
+    // The private mount belongs to this installation. Never copy the DMG's
+    // Applications symlink, or detach an existing Finder mount of the image.
+    let mount = stage.join("image");
+    fs::create_dir(&mount)?;
+    let device = stage.metadata()?.dev();
+    let attached = run(Command::new("/usr/bin/hdiutil")
+        .args([
+            "attach",
+            "-readonly",
+            "-nobrowse",
+            "-noautoopen",
+            "-mountpoint",
+        ])
+        .arg(&mount)
+        .arg(archive));
+    if mount.metadata()?.dev() == device {
+        attached?;
+        return Err(Error::other("Desktop image did not mount privately"));
+    }
+    // Even a partially successful attach or a failed copy must be detached.
+    let copied = attached.and_then(|_| {
+        let source = mount.join("Harness.app");
+        if !source.symlink_metadata()?.is_dir() {
+            return Err(Error::other("Missing Harness.app in Desktop image"));
+        }
+        run(Command::new("/usr/bin/ditto")
+            .arg(source)
+            .arg(stage.join("Harness.app")))
+    });
+    for attempt in 0..3 {
+        match run(Command::new("/usr/bin/hdiutil").arg("detach").arg(&mount)) {
+            Ok(_) => return copied.map(|_| ()),
+            Err(_) if clear_mountpoint(&mount) => return copied.map(|_| ()),
+            Err(err) if attempt == 2 => {
+                return Err(Error::other(format!(
+                    "Cannot detach {}: {err}",
+                    mount.display()
+                )))
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(250)),
+        }
+    }
+    unreachable!()
+}
+
 fn replace(
     app: &Path,
     archive: &Path,
@@ -160,10 +227,7 @@ fn replace(
     let next = stage.join("Harness.app");
     let mut preserve_backup = false;
     let result = (|| {
-        run(Command::new("/usr/bin/ditto")
-            .args(["-x", "-k"])
-            .arg(archive)
-            .arg(&stage))?;
+        extract(archive, &stage)?;
         if bundle_version(&next)? != version {
             return Err(Error::other("Incorrect Desktop release version"));
         }
@@ -189,7 +253,7 @@ fn replace(
         }
         Ok(())
     })();
-    if !preserve_backup {
+    if !preserve_backup && clear_mountpoint(&stage.join("image")) {
         let _ = fs::remove_dir_all(stage);
     }
     result
@@ -257,9 +321,7 @@ mod tests {
         assert_eq!(version_parts("0.10.123").unwrap(), [0, 10, 123]);
     }
 
-    #[test]
-    fn update_and_rollback_real_signed_bundles() {
-        let root = scratch();
+    fn fixture(root: &Scratch) -> PathBuf {
         let tool = root.0.join("fixture");
         let source = root.0.join("fixture.c");
         fs::write(&source, "int main(void) { return 0; }").unwrap();
@@ -268,6 +330,52 @@ mod tests {
             .arg("-o")
             .arg(&tool))
         .unwrap();
+        tool
+    }
+
+    #[test]
+    fn dmg_copies_only_the_app_and_detaches_even_when_it_is_missing() {
+        let root = scratch();
+        let tool = fixture(&root);
+        let app = root.0.join("My Applications/Harness.app");
+        bundle(&app, "0.0.9", &tool);
+        let contents = root.0.join("image contents");
+        fs::create_dir(&contents).unwrap();
+        symlink("/Applications", contents.join("Applications")).unwrap();
+        let archive = root.0.join("update.dmg");
+        let pack = || {
+            run(Command::new("/usr/bin/hdiutil")
+                .args(["create", "-ov", "-volname", "Harness Test", "-srcfolder"])
+                .arg(&contents)
+                .args(["-format", "UDZO"])
+                .arg(&archive))
+            .unwrap();
+        };
+        pack();
+        assert!(install(&app, &archive, "0.0.10", false).is_err());
+        assert_eq!(bundle_version(&app).unwrap(), "0.0.9");
+        assert_eq!(fs::read_dir(app.parent().unwrap()).unwrap().count(), 1);
+
+        bundle(&contents.join("Harness.app"), "0.0.10", &tool);
+        pack();
+        replace(&app, &archive, "0.0.10", |installed| {
+            let stage = installed
+                .parent()
+                .unwrap()
+                .join(format!(".harness-update-{}", std::process::id()));
+            assert!(!stage.join("Applications").is_symlink());
+            assert!(!stage.join("image/Harness.app").exists());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(bundle_version(&app).unwrap(), "0.0.10");
+        assert_eq!(fs::read_dir(app.parent().unwrap()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn update_and_rollback_real_signed_bundles() {
+        let root = scratch();
+        let tool = fixture(&root);
 
         let app = root.0.join("My Applications/Harness.app");
         let next = root.0.join("Harness.app");

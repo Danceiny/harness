@@ -33,7 +33,12 @@ done
 "$bin" schedule --passes 6 --slots 2 > "$scratch/preview"
 cat "$scratch/preview"
 test ! -f "$scratch/calls"
-"$bin" schedule --once --passes 6 --slots 2
+# Scheduled workers must not acquire the caller's fallback thread identity.
+CODEX_THREAD_ID=11111111-2222-3333-4444-555555555555 "$bin" schedule --once --passes 6 --slots 2
+if grep -q '11111111-2222-3333-4444-555555555555' "$HARNESS_HOME"/engineers/default/tasks/T-*/task.json; then
+  echo 'scheduled task retained the caller thread' >&2
+  exit 1
+fi
 cat "$HARNESS_HOME/engineers/default/schedule/ledger.json"
 test "$(sort -u "$scratch/calls" | wc -l)" -eq 2
 test "$(wc -l < "$scratch/calls")" -eq 6

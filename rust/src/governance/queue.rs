@@ -172,8 +172,32 @@ impl Queue {
         own
     }
 
+    // Share the same execution edge with the board, history and dispatcher.
+    pub(crate) fn shared_edges(&self, all: &[Task]) -> std::collections::HashMap<String, String> {
+        let mut edges = std::collections::HashMap::new();
+        let Some(ledger) = &self.ledger else {
+            return edges;
+        };
+        for op in ledger
+            .operations
+            .iter()
+            .filter(|op| op.active && op.kind == "merge")
+        {
+            for t in all.iter().filter(|t| {
+                op.tasks.contains(&t.id)
+                    && matches!(t.state.as_str(), "queued" | "paused" | "active")
+            }) {
+                if let Action::Shared(id) = self.action(t, all) {
+                    edges.insert(t.id.clone(), id);
+                }
+            }
+        }
+        edges
+    }
+
     pub(crate) fn eligible(&self, t: &Task, all: &[Task]) -> bool {
         matches!(t.state.as_str(), "queued" | "paused")
+            && (crate::priority::legacy_mode() || tasks::priority(t, Some(self.now)) != "P3")
             && matches!(self.action(t, all), Action::Execute | Action::Observe)
     }
 

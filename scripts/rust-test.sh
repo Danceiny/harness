@@ -1,10 +1,9 @@
 #!/bin/sh
-# Every Rust test, in as many processes as the machine has cores, and the formatter beside them.
+# Every Rust test, in parallel, and the formatter beside them.
 #
-# Where security software looks at every file that is made, as on a company's Mac, a test waits for files
-# more than it computes, and the cores stand idle: there two processes run for each core, and two tests at
-# once in each. More of them get no more done: what they wait for is one queue, and at two hundred programs
-# in it a single `git` waited for over a minute.
+# On a Mac with Endpoint Security, starting many programs together can leave git waiting in the
+# loader. Each part also starts its own workers. Limit concurrent parts while keeping the same
+# unit-test shards and the timing history used to order them.
 #
 # The `fmt` part is `scripts/fmt-check.sh`: a ratchet over `cargo fmt --all --check`, which reads
 # `scripts/fmt-debt.txt` and is red only for a file that is unformatted and not on that list. It
@@ -99,6 +98,7 @@ fi
 # Only the repository gate may reuse a prior unit-test pass. A direct
 # invocation always runs the full suite unless this mode is explicit.
 case ${1:-} in
+    --parallelism) scope=parallelism ;;
     --integration) scope=integration ;;
     --corpus) scope=corpus ;;
     '') scope=all ;;
@@ -106,19 +106,28 @@ case ${1:-} in
 esac
 
 cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
-dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-rust-test.XXXXXX")
-trap 'rm -rf "$dir"' EXIT
-trap 'exit 130' HUP INT TERM
-fit=$cores threads=$cores
+fit=$cores threads=$cores shards=$((cores * 2))
 # Asked of the Mac and not measured: fifty empty files took 0.2 s at one moment and 18 s ten minutes later.
 if [ "$(uname -s)" = Darwin ] && systemextensionsctl list 2>/dev/null | awk '
     /^--- / { files = /endpoint_security/ }
     files && /\[activated enabled\]/ { found = 1 }
-    END { exit !found }'; then fit=$((cores * 2)) threads=2; fi
+    END { exit !found }'; then
+    if [ "$fit" -gt 8 ]; then fit=8; fi
+    threads=2
+    shards=$((cores * 4))
+fi
 # Under `harness resource run` the budget it was given is the budget.
 jobs=${HARNESS_TEST_JOBS:-${HARNESS_RESOURCE_JOBS:-$fit}}
 export HARNESS_TEST_JOBS="$jobs" RUST_TEST_THREADS="${RUST_TEST_THREADS:-$threads}"
-shards=${HARNESS_TEST_SHARDS:-$((fit * 2))}
+shards=${HARNESS_TEST_SHARDS:-$shards}
+if [ "$scope" = parallelism ]; then
+    printf '%s %s %s\n' "$HARNESS_TEST_JOBS" "$RUST_TEST_THREADS" "$shards"
+    exit 0
+fi
+
+dir=$(mktemp -d "${TMPDIR:-/tmp}/harness-rust-test.XXXXXX")
+trap 'rm -rf "$dir"' EXIT
+trap 'exit 130' HUP INT TERM
 
 # Resolve Apple's launcher once. Repeated developer-tool selection can consume
 # the entire remote lookup deadline before Git runs. Respect custom Git paths.
@@ -188,7 +197,13 @@ if [ -f "$history" ] && sh ../scripts/rust-test.sh --schedule "$history" "$dir/p
     mv "$dir/order" "$dir/parts"
 fi
 cargo_bin=$(rustup which cargo 2>/dev/null || command -v cargo)
-xargs -P "$jobs" -n 1 sh "../scripts/rust-test.sh" --part "$dir" "$cargo_bin" <"$dir/parts" || true
+# The sell05 trial runs Cargo again in this target directory. On macOS each invocation
+# briefly unlinks the CLI. Finish every reader first, even when history ranks sell05 first.
+sed '/^sell05$/d' "$dir/parts" >"$dir/parallel"
+xargs -P "$jobs" -n 1 sh "../scripts/rust-test.sh" --part "$dir" "$cargo_bin" <"$dir/parallel" || true
+if grep -Fxq sell05 "$dir/parts"; then
+    sh ../scripts/rust-test.sh --part "$dir" "$cargo_bin" sell05 || true
+fi
 
 failed=0
 while read -r name; do

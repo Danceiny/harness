@@ -24,6 +24,7 @@ use crate::bail;
 use crate::levels::{GradeProfile, Ladder};
 use crate::paths::{self, Project};
 use crate::rules::Rule;
+pub use crate::task_delivery::Policy as GitDelivery;
 use crate::util::{self, HarnessError, Result};
 
 /// Verification trails are kept at least 100 days: three calendar months can last 92 days, so 90 falls short.
@@ -55,7 +56,7 @@ const ENGINEER_TABLES: &[&str] = &[
 const PROJECT_TABLES: &[&str] = &[
     "project", "gates", "dod", "tools", "auth", "state", "sync", "core", "domains", "stacks",
     "org", "packs", "owners", "priority", "delivery", "risk", "lanes", "secrets", "audit",
-    "time", "evidence",
+    "time", "evidence", "git_delivery",
 ];
 
 /// The precedence ladder a project uses when `[priority] ladder` is not stated: an
@@ -1302,6 +1303,8 @@ pub struct ProjectConfig {
     pub planning: PlanningConfig,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub delivery: crate::remote::Policies,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub git_delivery: Option<GitDelivery>,
     pub project: ProjectIdentity,
     pub gates: Gates,
     pub dod: DodConfig,
@@ -1486,6 +1489,7 @@ impl Default for ProjectConfig {
         Self {
             planning: PlanningConfig::default(),
             delivery: BTreeMap::new(),
+            git_delivery: None,
             project: ProjectIdentity::default(),
             gates: Gates::default(),
             dod: DodConfig::default(),
@@ -1817,6 +1821,12 @@ pub fn load_project(project: &Project) -> Result<ProjectConfig> {
     }
     config.state.dir = dir.trim_start_matches('/').to_string();
     crate::remote::validate(&config.delivery)?;
+    if let Some(policy) = &config.git_delivery {
+        policy.validate()?;
+        if config.dod.disable.iter().any(|id| matches!(id.trim(), "committed" | "pushed")) {
+            bail!("[git_delivery] cannot be combined with a disabled committed or pushed check");
+        }
+    }
     check_time(&path, &config.time)?;
     config.priority.ladder = neat_ladder(&path, &config.priority.ladder)?;
     Ok(config)

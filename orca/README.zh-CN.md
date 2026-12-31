@@ -24,9 +24,9 @@ Orca 插件独立运行，只需本机 Harness CLI。Mac 和 Linux 都可以使�
 
 ### 更新插件
 
-在 **Harness Tools** 查看插件版本，点 **Check for updates** 检查新版或点 **Update plugin** 立即更新。请先保存草稿，更新可能使面板重载。重新打开 Tools 即可核对版本。工作台 CLI、全局 CLI 和其他插件保持原样。
+Harness 插件不会在后台自动更新。插件激活或切换工作区时，不会发起网络请求，也不会调用 `orca` CLI。如需自动更新插件，请使用 Orca 自带的 **Settings → Plugins → Update plugins automatically**。
 
-默认开启自动更新。Orca 会停止空闲的工作进程，插件收不到可靠的退出通知。Harness 在插件存储中记录本机运行标识。退出并重开 Orca 后，插件首次激活时检查并安装更新。关闭面板或只重启工作进程不会触发更新。点 **Stop updates on Orca restart** 可关闭自动更新。
+在 **Harness Tools** 查看插件版本，点 **Check for updates** 检查新版或点 **Update plugin** 立即更新。这两个按钮只在点击时运行。请先保存草稿，更新可能使面板重载。重新打开 Tools 即可核对版本。工作台 CLI、全局 CLI 和其他插件保持原样。
 
 社区目录安装会检查 GitHub 上公开的 Orca 社区状态文件。从文件夹安装时需保留原目录，并将其内容更新至新版。Git 安装遵循 Orca 的标签、分支或固定提交规则，宿主不提供单独的 Git 更新预览。权限变化需你在 Orca 设置中审阅。检查失败可点 **Update plugin** 重试。开发目录不会更新安装副本。
 

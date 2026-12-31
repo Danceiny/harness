@@ -81,3 +81,21 @@ test('a dev worker cannot update an installed copy or accept commands from other
   assert.ok(result.message.includes('Settings'))
   await worker.deactivate()
 })
+
+test('activation never checks, updates or subscribes to workspace events; only explicit clicks run', async () => {
+  const host = mockHost()
+  const worker = await mountWorker(main,{host})
+  // Activation must leave the host untouched: no CLI, network or storage reads.
+  assert.deepEqual(host.calls, [])
+  assert.deepEqual(worker.logs, [])
+  for (const action of ['auto','enable','disable']) {
+    let refused = false
+    try { await worker.request('harness.update',{action},{panel:'harness-tools'}) }
+    catch { refused = true }
+    assert.ok(refused, action + ' must be refused')
+  }
+  const checked = await worker.request('harness.update',{action:'check'},{panel:'harness-tools'})
+  assert.ok(checked.message.includes('Settings'))
+  assert.deepEqual(host.calls, [])
+  await worker.deactivate()
+})

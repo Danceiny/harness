@@ -1033,7 +1033,7 @@ fn the_h3_page_names_every_place_the_product_makes_a_worktree() {
     }
     let total: usize = sites.values().map(Vec::len).sum();
     assert_eq!(
-        total, 6,
+        total, 7,
         "the places the product makes a worktree changed ({sites:?}): say in \
          docs/requirements/H3-reclaimed-environments.md, and in the Chinese page, what the new one \
          makes and when it takes its lease, then correct this count"

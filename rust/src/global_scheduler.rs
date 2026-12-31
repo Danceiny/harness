@@ -31,6 +31,8 @@ struct Worker {
     root: PathBuf,
     pid: Option<u32>,
     passes: u64,
+    // Keep the ledger key across upgrades. It protects a drive that started
+    // as P0 even if its source task disappears during this pass.
     harm: bool,
     yielding: bool,
     day: String,
@@ -194,6 +196,16 @@ fn model_room(cap: usize, report: &mut Value) -> Result<()> {
     Ok(())
 }
 
+// Rollback restores the old harm signal. A deadline-only legacy P0 must
+// never be allowed to interrupt a running pass.
+fn intervention(row: &Value) -> bool {
+    if crate::priority::legacy_mode() {
+        row["harm"] == true
+    } else {
+        row["priority"] == "P0"
+    }
+}
+
 fn select(report: &mut Value, book: &Book, cap: usize, passes: u64, paused: bool) -> Vec<Launch> {
     let mut left = book
         .remaining(passes)
@@ -245,7 +257,7 @@ fn select(report: &mut Value, book: &Book, cap: usize, passes: u64, paused: bool
             id,
             root,
             passes: n,
-            harm: row["harm"] == true,
+            harm: intervention(row),
         });
     }
     report["capacity"] = json!(cap);
@@ -271,7 +283,7 @@ fn victim(report: &Value, book: &Book) -> Option<String> {
     let ready = report["ready"].as_array()?;
     let waiting = report["waiting"].as_array()?;
     for row in ready.iter().chain(waiting) {
-        if row["harm"] != true || row["state"] != "queued" {
+        if !intervention(row) || row["state"] != "queued" {
             continue;
         }
         let id = row["id"].as_str()?;
@@ -300,9 +312,12 @@ fn victim(report: &Value, book: &Book) -> Option<String> {
             {
                 continue;
             }
-            if waiting
+            // A running prerequisite may have acquired P0 since launch. It
+            // may still appear as queued while the worker acquires its locks.
+            if ready
                 .iter()
-                .any(|r| r["id"] == *other && r["harm"] == true)
+                .chain(waiting)
+                .any(|r| r["id"] == *other && intervention(r))
             {
                 continue;
             }
@@ -364,7 +379,11 @@ fn start(
         .env("HARNESS_SCHEDULED", "1")
         .env("HARNESS_ENGINEER", engineer)
         .env("HARNESS_HOME", util::realpath(&machine::machine_home()))
+        // A scheduled drive is independent of both session attribution paths.
+        // Otherwise a finished pass keeps the caller's thread on a stalled task,
+        // and its workspace appears occupied forever.
         .env_remove("HARNESS_SESSION")
+        .env_remove("CODEX_THREAD_ID")
         .current_dir(root)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -453,6 +472,7 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
             return Ok(EXIT_OK);
         }
         let (cap, level) = resource::schedule_capacity(slots, false)?;
+        crate::priority::inventory(util::try_now()?)?;
         let mut report = global_preview::preview()?;
         model_room(cap, &mut report)?;
         let launches = select(
@@ -467,9 +487,7 @@ pub(crate) fn run(args: &Args) -> Result<i32> {
             if let Some(id) = victim(&report, &book) {
                 let _gate = util::locked(&gate, util::LOCK_TIMEOUT)?;
                 if !stop_file.try_exists()? && !governance::scheduler_paused()? {
-                    let cp = drive_guard::checkpoint(&id)?;
-                    if cp["state"] == "running" && cp["pid"] == json!(book.workers[&id].pid) {
-                        drive_guard::request_yield(&id)?;
+                    if drive_guard::request_worker_yield(&id, book.workers[&id].pid)? {
                         book.workers.get_mut(&id).unwrap().yielding = true;
                         book.save(&path)?;
                         report["requested_yield"] = json!(id);
@@ -545,10 +563,52 @@ mod tests {
     }
     fn snapshot() -> Value {
         json!({"ready":[
-            {"id":"high","root":"/alpha","state":"queued","harm":true},
-            {"id":"nested","root":"/alpha/sub","state":"queued","harm":false},
-            {"id":"other","root":"/beta","state":"queued","harm":false}],
+            {"id":"high","root":"/alpha","state":"queued","priority":"P0","harm":true},
+            {"id":"nested","root":"/alpha/sub","state":"queued","priority":"P2","harm":false},
+            {"id":"other","root":"/beta","state":"queued","priority":"P2","harm":false}],
             "waiting":[],"gaps":[]})
+    }
+
+    #[test]
+    fn dispatch_honors_human_order_but_selects_the_p0_prerequisite_first() {
+        use crate::tasks::{self, Task};
+        let mut home = Home::new("scheduler-real-selection-");
+        home.set_more("HARNESS_NOW", "2026-01-02T04:00:00Z");
+        for id in ["T-old", "T-new", "T-outage", "T-fix"] {
+            let root = home.dir.path().join(id);
+            fs::create_dir_all(&root).unwrap();
+            let mut task = Task {
+                id: id.into(),
+                title: id.into(),
+                root: root.display().to_string(),
+                created: "2026-01-02T04:00:00Z".into(),
+                ..Default::default()
+            };
+            match id {
+                "T-old" => task.created = "2026-01-01T04:00:00Z".into(),
+                "T-outage" => {
+                    task.harm = "now".into();
+                    task.why_urgent = "Orders are failing in production".into();
+                    task.needs = vec!["T-fix".into()];
+                }
+                _ => {}
+            }
+            let dir = tasks::task_dir(id);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join(tasks::TASK_FILE),
+                serde_json::to_vec(&task).unwrap(),
+            )
+            .unwrap();
+        }
+        crate::order::state(vec!["T-new".into(), "T-old".into(), "T-fix".into()], "M-1").unwrap();
+        let mut report = global_preview::preview().unwrap();
+        let launches = select(&mut report, &Book::default(), 2, 6, false);
+        assert_eq!(report["selected"], json!(["T-fix", "T-new"]));
+        assert!(launches[0].harm);
+        assert!(!launches[1].harm);
+        assert_eq!(report["waiting"][0]["id"], "T-outage");
+        assert_eq!(report["ready"][2]["deferred"], "capacity");
     }
 
     #[test]
@@ -597,6 +657,31 @@ mod tests {
         let mut r = snapshot();
         let book = occupied();
         assert!(select(&mut r, &book, 1, 3, false).is_empty());
+        assert_eq!(victim(&r, &book), None);
+    }
+
+    #[test]
+    fn only_runnable_p0_can_request_yield_and_a_newly_critical_worker_is_protected() {
+        let mut home = Home::new("scheduler-protected-");
+        let book = occupied();
+        let mut r = snapshot();
+        r["ready"][0]["priority"] = json!("P1");
+        assert!(select(&mut r, &book, 1, 6, false).is_empty());
+        assert_eq!(victim(&r, &book), None);
+        r["waiting"] = json!([{"id":"blocked","root":"/low","state":"queued","priority":"P0",
+            "reasons":["workspace active: low", "answer pending"]}]);
+        assert_eq!(victim(&r, &book), None);
+        r["waiting"][0]["reasons"] = json!(["workspace active: low"]);
+        assert_eq!(victim(&r, &book).as_deref(), Some("low"));
+        r["waiting"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"low","state":"active","priority":"P0"}));
+        assert_eq!(victim(&r, &book), None);
+        home.set_more("HARNESS_PRIORITY_LEGACY", "1");
+        let mut r = snapshot();
+        r["ready"][0]["harm"] = json!(false);
+        assert!(select(&mut r, &book, 1, 6, false).is_empty());
         assert_eq!(victim(&r, &book), None);
     }
 

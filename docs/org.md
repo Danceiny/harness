@@ -2,7 +2,7 @@
 
 [简体中文](org.zh-CN.md)
 
-The [README](../README.md) sets out the company loop: build it, find customers, sell it, and
+[From an engineering team to a company](company-loop.md) describes the company loop: build it, find customers, sell it, and
 improve it — spending tokens to save human attention. This page is the organization model beneath
 that loop. Leaders keep the decisions; execution seats run on tokens. Responsibilities, authority,
 evidence, and unfinished work live in files and gates rather than in one person's head.
@@ -198,7 +198,7 @@ nobody counts a page as a mechanism.
 
 | Gap | Today | Mechanism to add | Acceptance |
 |---|---|---|---|
-| Founder narrative | README frames the company loop (Builder, Seller, independent verification, RSI), the attention principle, and the 0.2 engineering seat that ships today; CLI stays `harness` | Keep the six-step founder loop true on one seat and one site | A founder can start the six-step table without reading the kernel internals |
+| Founder narrative | [From an engineering team to a company](company-loop.md) describes the company loop (Builder, Seller, independent verification, RSI), the attention principle, and the 0.2 engineering seat that ships today; CLI stays `harness` | Keep the six-step founder loop true on one seat and one site | A founder can start the six-step table without reading the kernel internals |
 | Pack materialize | `harness packs sync` checks out the pinned rev into the seat home, read-only; offline uses the cached copy | Keep the cached copy fresh and the manifest valid on every sync | `doctor` fails when the pin cannot be resolved or the manifest is invalid |
 | Pack create | `harness packs new <name>` writes kind, scope and path from the shipped templates and runs the check | Add more templates as new kinds appear | A new pack has a valid manifest |
 | Org operations catalogue | Sample federated three hotel-be make targets; each `harness x` waited for approval and did not deploy. hotel-be `project.toml` itself is still unfederated | Keep federation on the site contract | Three real operations run through `harness x` and leave evidence |

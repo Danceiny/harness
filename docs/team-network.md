@@ -72,6 +72,25 @@ that repository when this machine joined it for the team.
 
 An agent that announces or writes a message waits for the `external-message` authorization.
 
+## Asking a teammate to clear a blocker
+
+Use distinct members of the same team and organization, each with an initialized checkout of the same Git project, a configured coder and working authorization hooks. Leave the team listener running. Desktop can be closed. Manual `harness team sync` delivers mail, while the listener runs the work. Ordinary questions stay in the receiver's mailbox. Existing project permissions do not enable assistance.
+
+1. In the target checkout Bob runs `harness team assist grant --member ada` in person. This binds Ada's identity and project to this checkout. `harness team assist status` shows grants, local receipts, waiting reasons and evidence. Revoke with `harness team assist revoke --member ada`.
+2. In the original checkout Ada runs `harness team wake on --check 'make verify' --daily-limit 5` in person. Replace the example with a local command that retries the failed operation and verifies the project in a temporary worktree. Desktop shares the switch and daily limit. The command belongs to this checkout alone.
+3. Ada records `harness ask add "Restore dependency access" --who bob`, then sends `harness ask send <id> --to @bob --assist`. Record the handoff and next step. Link the sent question with `harness task block --ask <id> --reason "Fetch failed" --need "Read access" --recommend "Restore access" --tried "Retried fetch" --why-human "Admins only"`. An early resolution waits for this link.
+4. Bob's listener starts the local coder only on a match, up to five runs a day including runs after approval. To make a related repository public, the authorization hook must see the specific `OWNER/REPO` before execution. File the impact and rollback limits. A person must confirm that target for this single operation on this question. `harness auth show <request>` identifies the question. Agents need `external-message` authorization for both questions and replies. A denial, uncertain outcome or interrupted operation requires review of the evidence and actual state before retrying.
+5. After verification Bob's agent requests permission to send the resolution. For a manual resolution use Bob's mailbox id with `harness ask reply <id> "Access restored" --resolved`. Add `--commit <full-sha>` for a code fix. A text-only progress report leaves the assistance request open for a later resolution.
+6. Ada sees results with `harness team wake status`, pauses with `harness team wake pause --task <id>` and resumes with `harness team wake resume --task <id>`. `harness team wake off` disables future checks. After revoking or disabling, inspect operations already started. The mailbox and task remain available.
+
+Each question and reply is eligible for 14 days from sending. Reconnecting and queuing never restart the clock. A stale roster must refresh first. Withdrawal, replacement of a member and expiry prevent new work. Message text cannot select a directory or a verification command. Use a trusted runner that honors local authorization hooks and records action outcomes.
+
+For a repair commit Ada's listener fetches the default branch of the locally configured `origin` and verifies ancestry. An existing fix or a permission-only change still needs the check. Otherwise it fast-forwards or merges diverging histories in an isolated worktree. A conflict, failed check, dirty checkout or changed branch leaves the original branch and block intact. After applying the verified revision locally, the original task's worker performs and tests one reversible next step. Inspect both `verification` and `evidence`. There is no automatic push.
+
+### Sharing a lesson over the CLI
+
+With human approval, join the same private exchange using `harness exchange join <repo> --as bob` and `harness exchange join <repo> --as ada`. Bob runs `harness lesson add "Check the dependency in a clean checkout"`. With evidence from a relevant run and the person's approval, use `harness lesson share <lesson> --to @ada --run <evidence> --from <message>`, then `harness exchange sync`. Ada syncs next and checks the text and source in `harness brief`. Ada can also run `harness team follow on` for sync notices. Assistance itself shares no lessons.
+
 ## Handing a task on
 
 `harness task transfer <id> --to @bob` offers the task and freezes it here. The receiver answers with

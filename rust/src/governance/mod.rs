@@ -317,7 +317,8 @@ fn undo(r: &Value) -> Result<Value> {
 
 fn overview() -> Result<Value> {
     let l = read()?;
-    let (tasks, mut notices) = scheduler::inventory()?;
+    let (tasks, gaps) = scheduler::inventory()?;
+    let mut notices: Vec<String> = gaps.clone();
     let inputs = l
         .operations
         .iter()
@@ -356,7 +357,7 @@ fn overview() -> Result<Value> {
         "history":history::overview(),"retention":retention::overview(),"knowledge":knowledge,
         "stats":{"tasks":tasks.len(),"projects":projects.len(),"pending":l.pending.len(),
         "queue":queue.counts(&tasks)},
-        "notices":notices,"batch":l.batch}),
+        "gaps":gaps,"notices":notices,"batch":l.batch}),
     )
 }
 

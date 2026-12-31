@@ -23,7 +23,7 @@ export function installed(home=homedir(), system=['/opt/homebrew/bin','/usr/loca
 }
 
 function invoke(file,argv,{cwd='/',input,channel,view,shown,revision,allowFailure,timeoutMs=60000}) {
-  const env = {...process.env, HARNESS_UPDATE:'off', HARNESS_NO_UPDATE:'1'}
+  const env = {...process.env, HARNESS_UPDATE:'off', HARNESS_NO_UPDATE:'1', HARNESS_TELEMETRY_ORCA:'1'}
   for (const name of ['HARNESS_BIN','HARNESS_SESSION','HARNESS_PROJECT',
       'HARNESS_HUMAN_CHANNEL','HARNESS_DESKTOP_VIEW','HARNESS_DESKTOP_ACCEPT','HARNESS_DESKTOP_CONTINUE'])
     delete env[name]

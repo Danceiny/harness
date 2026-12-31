@@ -450,6 +450,10 @@ fn accept_contract(project: Option<&Project>) -> Result<i32> {
     Ok(EXIT_OK)
 }
 
+fn cmd_telemetry(args: &Args) -> Result<i32> {
+    crate::telemetry::manage(&args.path)
+}
+
 fn cmd_uninstall(args: &Args) -> Result<i32> {
     crate::uninstall::run(args)
 }
@@ -1038,6 +1042,12 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         "  handoff: {}",
         project.relative(&handoff::path_for(&task))
     ));
+    if let Some(hint) = tasks::gate_for(&project.root)
+        .ok()
+        .and_then(|gate| crate::verify_plan::docs_hint(&project, &gate))
+    {
+        say(&format!("  {hint}"));
+    }
     if task.dod.is_empty() {
         say(&format!(
             "  acceptance: none yet — `harness dod add{which} \"<what must be true>\" [--check \"<command>\"]`"
@@ -3791,6 +3801,8 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         "init" => cmd_init,
         "integrate" => cmd_integrate,
         "uninstall" => cmd_uninstall,
+        "telemetry status" | "telemetry preview" | "telemetry local" | "telemetry enable"
+        | "telemetry disable" | "telemetry off" | "telemetry purge" | "telemetry flush" => cmd_telemetry,
         "doctor" => cmd_doctor,
         "whoami" => cmd_whoami,
         "version" => cmd_version,

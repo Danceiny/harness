@@ -203,6 +203,16 @@ runs again only when a file it reads differs from the tree it last passed on. `h
 `harness dod check` and `harness done` all decide this way. The comparison is by content, not against a branch.
 
 - A changed file that no part reads runs the whole command. So does a change that touches every part.
+- The output of `harness verify` names which parts ran, with the changed files each reads, and which parts
+  stood on an earlier pass. When it runs the whole command instead, it says why: no part has passed in
+  this checkout yet (a fresh worktree starts with no receipts), the tree or declared inputs could not be
+  read, the change touches every part or a path no part reads, a part runs the whole command itself, a
+  contract change the human has not accepted yet (the whole gate runs under the terms in force, never a
+  part under a pending one), or `--whole` was asked for. A project that declares no parts keeps the output
+  it had before.
+- `harness verify --part ID` prints as a development `check`, and a development pass never counts as a
+  verification receipt for `harness verify`, `harness dod check` or `harness done`. `harness init` and
+  `make docs-check`-style entries stay valid only for what they are: a fast local check.
 - `reads` must name everything that can change the part's answer, shared code and fixtures too. harness cannot
   check that. Start from `**` and leave out with `!` what you know does not matter.
 - Files git ignores, and tools outside the repository, are not seen (a mounted
@@ -576,7 +586,9 @@ tasks out of the reply. A host that sends neither a prompt nor an answer keeps t
 claim of an outcome. An item may stay only when its line cites a blocked task (`harness task block --reason
 "…" --need "…" --why-human "…" --ask <id>`, after `harness ask add` and `harness ask send`) or a pending
 request. The same wording of a claim is refused once for missing evidence; the later ones
-are counted for the record.
+are counted for the record. When the human pauses the task (with `harness task pause`, or by triaging
+their message `--kind stop`), the session that was working on it is not challenged: the pause records
+that session on the task, so its next replies pass while another session's list is still challenged.
 
 When the current message is tied to an active task in another worktree of this repository,
 use that task ID for the follow-up check in the reporting checkout. The first refusal remembers

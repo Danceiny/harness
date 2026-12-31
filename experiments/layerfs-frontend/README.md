@@ -191,3 +191,84 @@ Missing modules, unsafe file types, prebuilt trees or mismatched outputs fail.
 External services, timestamps, undeclared tools and mutable mounted branches
 are outside the reuse contract. No default workspace or verification policy
 changes while the separate mount ownership work (#536) is open.
+
+## Backend exit, lost contact and lease renewal (P0-C)
+
+`crash.py` exercises R04–R07 against real LayerFS 2.0.1 host mounts in one
+private disposable root: three workspace branches (`b1`–`b3`, tasks T-1 to
+T-3),
+ownership records kept outside the mount (`owner.json`), a lease book
+(`leases.json`) and a durable checkpoint per workspace. It freezes the backend
+daemon (SIGSTOP: the mount stays listed, nothing answers), kills it (SIGKILL:
+the backend process exits), checks what survives, then recovers each workspace
+from its last confirmed durable Commit.
+
+```sh
+python3 -B crash.py /private/tmp/crash-run-1 --bins /path/to/layerfs-release/bin \
+  --out crash-result.json --probe-timeout 2 --lease-ttl 40 --short-lease-ttl 2
+```
+
+`--bins` is the directory holding the `layerfs` CLI; on Linux `layerfs-daemon`
+must be beside it in the release layout the CLI expects
+(`<release>/bundle/linux-x86_64/layerfs-daemon`), and the script also copies
+it there if only the CLI's own directory has it. Output goes to `--out`
+(allowlisted fields only; `sanitized()` refuses a home path, hostname-like
+token, commit-like hex string or e-mail address) and stdout.
+
+What the run checks, on every host:
+
+- Ownership recorded outside the mount is cross-checked against the mount
+  table, `layerfs workspace list` and `layerfs branch get` before anything is
+  written or cleaned. The cross-check uses only those answers — it never stats,
+  lists or walks a mount path — so a hung mount cannot block the driver
+  process (`canonical_path` resolves only the parent; `os.path.realpath` of a
+  mount point blocked in FUSE after a daemon exit during development of this
+  script).
+- Every probe of a mount path (`list`, `read`, `write`) runs in a child
+  process with a hard timeout; the child is killed and reaped at the timeout
+  and reported as blocked. No recursive scan runs under a fault path.
+- While the backend is frozen or has exited, the ownership verdict is
+  `unknown`, writes are refused, and cleanup (lease release / unmount) is
+  refused and the workspace is kept and reported. Durable files stay readable
+  from the Store (`branch get`, `file read`).
+- An expired lease on a clean workspace is released and its workspace
+  unmounted; an expired lease on a workspace with uncommitted changes is kept
+  with the reason recorded and the workspace left mounted. Releasing `b3`
+  leaves `b1` and `b2` listed and complete.
+- Renewal (lease book mirroring `harness lease`: `task`, `reference`,
+  `expires`, `ttl`, `renewals`, `last_renewed`) fires once `b1`'s lease is past
+  half its ttl. `b1`'s expiry is extended by half its ttl; `b2`/`b3` keep
+  their own task binding, expiry and renewal count; both sibling workspaces
+  still list only their own files afterwards. Renewal is also recorded while
+  the backend is frozen (book-only; siblings unchanged).
+- Recovery remounts each private root onto a fresh directory and reports, by
+  relative name: durable files verified, pending uncommitted writes that are
+  unrecoverable (`/tail.txt`, `/tail2.txt` in the fixture), any stale local
+  leftovers preserved beside the root as untrusted (never deleted), and
+  whether sibling files are absent. A remount that cannot confirm ownership
+  raises rather than continuing.
+- After recovery, a release attempt naming another task's ownership record is
+  refused (`lease task differs from the ownership record`); each task's own
+  lease releases only after the remount was verified clean with the head
+  matching the last confirmed durable Commit.
+
+Sanitized results of the 2026-12-31 runs (one per host, private disposable
+roots, no paths, hostnames or commit ids): `mac-crash.json` (Darwin arm64,
+10 cores, Python 3.14.6) and `linux-crash.json` (Linux x86_64, 4 cores,
+Python 3.12.3). Each host: 3/3 ownership records confirmed; all durable files
+readable from the Store after both faults; write and cleanup refused under
+`unknown`; lease renewal extended by 20 s with siblings unmodified; the
+expired clean lease released and unmounted while the expired dirty lease was
+kept; recovery verified the durable file and listed the pending uncommitted
+write as unrecoverable on both dirty workspaces; probes: Mac 27 total / 5
+blocked-at-timeout / 2 failed (expected `FileNotFoundError` reads after exit),
+Linux 27 / 3 / 4. The Linux and Mac mounts differ after process exit: on Mac
+the dead NFS mount makes path probes block until killed at 2 s; on Linux FUSE
+returns `ENOTCONN` immediately. Mount-path probe timing is therefore not
+comparable across platforms.
+
+Limits: three disposable workspaces per run and one run per host; no real
+frontend build and no real agent; the lease book is an experiment equivalent
+of `rust/src/leases.rs` (the product's `harness lease` is unchanged), so this
+establishes the protocol rules, not a product integration; only host mounts
+were exercised (no Sandbox, no reboot, no multi-host store).

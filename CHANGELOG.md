@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.23] - 2026-12-31
 - Inspect all saved team settings offline. <!-- cli feature organization-list -->
 - Stop voluntary team sharing even after deleting the checkout. <!-- cli feature organization-disconnect -->
 - Test private team access before enrollment without uploading any statistics. <!-- cli feature organization-check -->
@@ -3408,7 +3410,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.22...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.23...HEAD
+[0.2.23]: https://github.com/Danceiny/harness/compare/v0.2.22...v0.2.23
 [0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21
 [0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20

@@ -60,3 +60,27 @@ python3 experiments/host-103/tests/test_host103.py
 - **没有真实主机压力源被操纵**：测试不制造真实的 macOS 内存压力或 Linux PSI 峰值；macOS 路径由单元测试覆盖解析与阈值规则，Linux 路径由代码中的 PSI/cgroup 读取实现，CI 在 Linux 上运行真实 `resource status` 仍走真实读数（夹具只用于测试）。
 - **压力是观测而非配额**：macOS 仅凭已用交换空间不能反映当前压力；容器内 Linux `/proc/pressure` 可能描述宿主机；同一账户恶意进程不在信任模型内。
 - **Node 基准未改**：`scripts/resource-bench.py` 默认路径（`resource run --` 无新标志）行为兼容：`HARNESS_RESOURCE_SLOTS=2` 仍是 2 个重型槽位，`ok` 压力下重型并发上限为 2，满足 `peak <= slots` 断言；交互保留槽位是额外的，不会被重型任务占用。
+
+## Workspace budgets (#538)
+
+Run `python3 -B experiments/host-103/workspace.py` for a deterministic
+millisecond replay and `python3 -B -m unittest discover -s experiments/host-103 -p test_workspace.py`
+for pressure, watcher and disk checks. No product admission settings change.
+
+Each job occupies one host slot through preparation and build. Direct starts
+every job on arrival. Fixed uses host FIFO. Adaptive also enforces per-project
+shares, keeping HOST-103 pressure holds and aging. At low pressure two or more
+prior samples can promote work predicted to take at most 100 ms. Missing
+samples keep the ordinary order. Prediction error is actual minus predicted.
+The model holds durations constant and cannot estimate contention speedups.
+In the example the short job waits 600 ms under FIFO and zero under adaptive,
+but the project cap increases total time from 600 ms direct to 1000 ms adaptive.
+Sustained critical pressure can delay even short jobs by the 5000 ms hold.
+
+The local service fixture uses one coordinator per service, with nested
+references per owner. The last release stops its child. Preview reports
+retention reasons and allocated bytes. Apply only truncates an anonymous
+scratch file after the service has stopped and Git confirms a clean checkout.
+Released bytes are the decrease in allocated blocks on that file, not host
+free-space estimates. This fixture neither removes worktrees nor manages
+shared mounts or cross-process leases.

@@ -235,6 +235,7 @@ pub fn prepare_on(home: &Path, invitation: &Invitation, chosen: u16) -> Result<S
             expires: now() + ROSTER_DAYS * DAY,
             owner: state.name.clone(),
             members: vec![state.me()],
+            exchange: String::new(),
         };
         save(&roster_path(home), &roster.signed(&state.keys)?)?;
     }
@@ -321,6 +322,26 @@ pub fn spread(home: &Path) -> Result<()> {
         }
     }
     server.map(|_| ())
+}
+
+/// The owner names the git repository members share. Everyone else takes it from the roster.
+pub fn set_exchange(home: &Path, repository: &str) -> Result<()> {
+    let (state, roster) = owned(home)?;
+    let repository = crate::exchange::named_repository(repository)?;
+    if roster.exchange == repository {
+        return Ok(());
+    }
+    change_roster(home, &state, |roster| {
+        roster.exchange = repository;
+        Ok(())
+    })?;
+    spread(home)
+}
+
+/// The repository the roster names, or empty.
+pub fn exchange_of(home: &Path) -> Result<String> {
+    let state = State::load(home)?;
+    Ok(roster(home, &state)?.exchange)
 }
 
 pub fn invite(home: &Path, name: &str, org: &str) -> Result<Invitation> {
@@ -486,6 +507,8 @@ fn govern(home: &Path) -> Result<()> {
 #[serde(default)]
 pub struct Outgoing {
     pub id: String,
+    /// Pending mail must not travel to a new owner of the same name.
+    pub recipient: String,
     pub to: String,
     pub kind: String,
     pub at: i64,
@@ -607,6 +630,7 @@ pub fn queue_until(home: &Path, to: &str, kind: &str, body: Value, until: i64) -
         &Outgoing {
             id: envelope.id.clone(),
             to: member.name,
+            recipient: member.sign,
             kind: kind.to_string(),
             at: envelope.at,
             order: std::time::SystemTime::now()
@@ -727,8 +751,16 @@ pub fn flush(home: &Path) -> Result<Vec<String>> {
             drop_outgoing(home, &out.id);
             continue;
         };
+        if !out.recipient.is_empty() && out.recipient != to.sign {
+            drop_outgoing(home, &out.id);
+            continue;
+        }
         let keeps = out.kind.starts_with("transfer.");
         if (!keeps && out.at < now() - WAIT_DAYS * DAY) || (out.until > 0 && out.until <= now()) {
+            drop_outgoing(home, &out.id);
+            continue;
+        }
+        if out.kind == "ask" && !super::features::release_ask(home, &state, &out)? {
             drop_outgoing(home, &out.id);
             continue;
         }
@@ -851,7 +883,22 @@ fn fetch(home: &Path, state: &State) -> Result<()> {
             if let Some(parcel) = parcel {
                 if !parcel.receipt.body.is_empty() {
                     let _ = received(home, state, &roster, &parcel.receipt);
-                } else if let Ok((envelope, signed)) = take(home, &parcel.message) {
+                } else {
+                    let (envelope, signed) = match take(home, &parcel.message) {
+                        Ok(delivered) => delivered,
+                        // Leave a valid, unrecorded question on the server for the next round.
+                        Err(_)
+                            if Envelope::open(&parcel.message, &roster, &state.name).is_ok_and(
+                                |e| matches!(e.kind.as_str(), "ask" | "reply" | "withdraw"),
+                            ) =>
+                        {
+                            continue
+                        }
+                        Err(_) => {
+                            done.push(json!({ "from": item.from, "id": item.id }));
+                            continue;
+                        }
+                    };
                     if envelope.kind != "summary" {
                         if let Some(from) = roster.member(&envelope.from) {
                             let back = Parcel {
@@ -909,6 +956,11 @@ pub fn round(home: &Path) -> Result<Vec<String>> {
         }
     }
     live_roster(home, &state)?;
+    match super::features::adopt_exchange(home) {
+        Ok(Some(text)) => said.push(text),
+        Ok(None) => {}
+        Err(error) => said.push(line(&error.message, 200)),
+    }
     super::features::tend(home)?;
     if let Err(error) = relations::tend(home) {
         said.push(line(&error.message, 200));
@@ -1169,6 +1221,7 @@ pub fn serve(home: &Path, say: fn(&str)) -> Result<()> {
             if let Err(error) = round(&watched) {
                 say(&line(&error.message, 200));
             }
+            super::features::receiver::tick(&watched);
             super::features::wakeup::tick(&watched);
             std::thread::sleep(every());
         }

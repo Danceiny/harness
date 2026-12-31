@@ -1,0 +1,539 @@
+[
+  {
+    "name": "01 age alone cannot outrank a live outage",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-21T00:00:00Z",
+        "updated": "2026-12-21T00:00:00Z",
+        "deadline": "2026-12-22T00:00:00Z"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "harm": "now",
+        "why_urgent": "Production sign-in is down for all customers"
+      }
+    ],
+    "expected": "T-b"
+  },
+  {
+    "name": "02 a commitment outranks eight days overdue",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "why_important": "Committed customer acceptance milestone"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-21T00:00:00Z",
+        "updated": "2026-12-21T00:00:00Z",
+        "deadline": "2026-12-22T00:00:00Z"
+      }
+    ],
+    "expected": "T-a"
+  },
+  {
+    "name": "03 23 hours to an ordinary due date cannot outrank a commitment",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "deadline": "2026-12-31T20:51:32Z"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "why_important": "Committed customer acceptance milestone"
+      }
+    ],
+    "expected": "T-b"
+  },
+  {
+    "name": "04 exact ordinary due instant is not an emergency",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "deadline": "2026-12-30T21:51:32Z"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "harm": "now",
+        "why_urgent": "Production sign-in is down for all customers"
+      }
+    ],
+    "expected": "T-b"
+  },
+  {
+    "name": "05 explicit optional work yields to normal work",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": false,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z"
+      }
+    ],
+    "expected": "T-a"
+  },
+  {
+    "name": "06 optional overdue work cannot displace normal work",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": false,
+        "created": "2026-12-21T00:00:00Z",
+        "updated": "2026-12-21T00:00:00Z",
+        "deadline": "2026-12-22T00:00:00Z"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z"
+      }
+    ],
+    "expected": "T-b"
+  },
+  {
+    "name": "07 a bare urgent marker cannot outrank a commitment",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "urgent": true
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "why_important": "Committed customer acceptance milestone"
+      }
+    ],
+    "expected": "T-b"
+  },
+  {
+    "name": "08 actual loss beats possible risk with dates",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "harm": "now",
+        "why_urgent": "Production sign-in is down for all customers"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "harm": "possible",
+        "urgent": true,
+        "why_urgent": "Future interruption possible",
+        "deadline": "2026-12-30T21:52:32Z"
+      }
+    ],
+    "expected": "T-a"
+  },
+  {
+    "name": "09 confirmed top-class incident outranks ordinary commitment",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "why_important": "Committed customer acceptance milestone"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "severity": "incident",
+        "severity_evidence": "No customer can place orders now"
+      }
+    ],
+    "expected": "T-b"
+  },
+  {
+    "name": "10 explicit possible harm is not a live incident",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "severity": "incident",
+        "severity_evidence": "Potential failure under future growth",
+        "harm": "possible"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "harm": "now",
+        "why_urgent": "Production sign-in is down for all customers"
+      }
+    ],
+    "expected": "T-b"
+  },
+  {
+    "name": "11 hard-window intervention starts exactly now",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "critical_at": "2026-12-30T21:51:32Z",
+        "deadline": "2026-12-30T22:51:32Z",
+        "why_urgent": "Miss the only flight connection and this perishable shipment is lost"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "why_important": "Committed customer acceptance milestone"
+      }
+    ],
+    "expected": "T-a"
+  },
+  {
+    "name": "12 active hard window beats an aged commitment",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-21T00:00:00Z",
+        "updated": "2026-12-21T00:00:00Z",
+        "why_important": "Committed customer acceptance milestone",
+        "deadline": "2026-12-22T00:00:00Z"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "critical_at": "2026-12-30T21:30:00Z",
+        "deadline": "2026-12-30T22:00:00Z",
+        "why_urgent": "Miss the only flight connection and this perishable shipment is lost"
+      }
+    ],
+    "expected": "T-b"
+  },
+  {
+    "name": "13 not yet in the hard window, actual outage goes first",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "harm": "now",
+        "why_urgent": "Production sign-in is down for all customers"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "critical_at": "2026-12-30T21:51:33Z",
+        "deadline": "2026-12-30T22:00:00Z",
+        "why_urgent": "Miss the only flight connection and this perishable shipment is lost"
+      }
+    ],
+    "expected": "T-a"
+  },
+  {
+    "name": "14 a missed window cannot outrank an active outage",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "critical_at": "2026-12-30T20:51:32Z",
+        "deadline": "2026-12-30T21:51:31Z",
+        "why_urgent": "Miss the only flight connection and this perishable shipment is lost"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "harm": "now",
+        "why_urgent": "Production sign-in is down for all customers"
+      }
+    ],
+    "expected": "T-b"
+  },
+  {
+    "name": "15 a blocker of live harm comes before unrelated commitments",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "why_important": "Committed customer acceptance milestone"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "harm": "now",
+        "why_urgent": "Production sign-in is down for all customers",
+        "needs": [
+          "T-c"
+        ]
+      },
+      {
+        "id": "T-c",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z"
+      }
+    ],
+    "expected": "T-c"
+  },
+  {
+    "name": "16 a necessary step to meet a commitment precedes unrelated normal work",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-21T00:00:00Z",
+        "updated": "2026-12-21T00:00:00Z",
+        "deadline": "2026-12-22T00:00:00Z"
+      },
+      {
+        "id": "T-c",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "why_important": "Committed customer acceptance milestone",
+        "needs": [
+          "T-a"
+        ]
+      }
+    ],
+    "expected": "T-a"
+  },
+  {
+    "name": "17 only the executable end of a stop-loss chain can start",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "harm": "now",
+        "why_urgent": "Production sign-in is down for all customers",
+        "needs": [
+          "T-b"
+        ]
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "needs": [
+          "T-d"
+        ]
+      },
+      {
+        "id": "T-c",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "why_important": "Committed customer acceptance milestone"
+      },
+      {
+        "id": "T-d",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z"
+      }
+    ],
+    "expected": "T-d"
+  },
+  {
+    "name": "18 blocked harm cannot dispatch without a ready relief step",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "blocked",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "harm": "now",
+        "why_urgent": "Production sign-in is down for all customers"
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "why_important": "Committed customer acceptance milestone"
+      },
+      {
+        "id": "T-c",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z"
+      }
+    ],
+    "expected": "T-b"
+  },
+  {
+    "name": "19 a paused incident cannot be launched",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z"
+      },
+      {
+        "id": "T-b",
+        "state": "paused",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "harm": "now",
+        "why_urgent": "Production sign-in is down for all customers"
+      },
+      {
+        "id": "T-c",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "why_important": "Committed customer acceptance milestone"
+      }
+    ],
+    "expected": "T-c"
+  },
+  {
+    "name": "20 cyclic emergency prerequisites do not prevent unrelated progress",
+    "tasks": [
+      {
+        "id": "T-a",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "harm": "now",
+        "why_urgent": "Production sign-in is down for all customers",
+        "needs": [
+          "T-c"
+        ]
+      },
+      {
+        "id": "T-b",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "why_important": "Committed customer acceptance milestone"
+      },
+      {
+        "id": "T-c",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z",
+        "needs": [
+          "T-a"
+        ]
+      },
+      {
+        "id": "T-d",
+        "state": "queued",
+        "important": true,
+        "created": "2026-12-30T20:00:00Z",
+        "updated": "2026-12-30T20:00:00Z"
+      }
+    ],
+    "expected": "T-b"
+  }
+]

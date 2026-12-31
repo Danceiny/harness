@@ -443,7 +443,8 @@ fn compared(task: &Task) -> Result<String, String> {
     let how = "`harness prove --label bench -- <command>`, once without the change (`git stash`) and once with it";
     let mut why = format!("no benchmark is on record: {how}");
     for project in crate::claims::projects(task) {
-        let pieces = crate::own_change::pieces(&project.root, task);
+        // A benchmark needs its starting commit even before there is a diff to review.
+        let pieces = crate::own_change::raw_pieces(&project.root, task);
         // Once the work is merged, what is not committed yet starts from commits that hold the rest of it.
         let began = |run: &crate::evidence::Evidence| pieces.iter().any(|piece| piece.from == run.head && (piece.to.is_some() || pieces.len() == 1));
         let runs: Vec<crate::evidence::Evidence> = crate::evidence::entries(&project, 0, &task.id)
@@ -561,7 +562,6 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
         let unowned = if known.id == "debt" && changed.iter().flatten().any(|path| is_code(path)) { unowned(task) } else { Vec::new() };
         let why = if unowned.is_empty() { because(known, task, changed, core, position, release.as_ref(), risky.as_ref()) } else { Some(unowned.join("; ")) };
         let split = if known.id == "parts" { crate::breakdown::verdict(task, others) } else { None };
-        let Some(why) = why.or_else(|| split.as_ref().map(|_| String::new())) else { continue };
         if known.id == "reviewed" && changed.is_some() {
             if let Some(main) = crate::own_change::only_pulled(task) {
                 found.push(ItemResult {
@@ -575,6 +575,7 @@ pub fn results(task: &Task, changed: &Option<Vec<String>>, others: &[Task], core
                 continue;
             }
         }
+        let Some(why) = why.or_else(|| split.as_ref().map(|_| String::new())) else { continue };
         let written = !known.section.is_empty() && handoff::section_excerpt(task, known.section).is_some();
         let related = |other: &&Task| other.related.contains(&task.id) && other.state != "cancelled";
         let (pass, detail) = match known.id {

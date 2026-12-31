@@ -42,17 +42,17 @@
       "transferable": true
     },
     "counts": {
-      "excluded": 56,
+      "excluded": 58,
       "excluded_by_class": {
         "approval-record": 1,
         "authorizations": 5,
         "credentials": 2,
         "customer-data": 2,
         "not-approved": 1,
-        "old-pass-verdicts": 11,
+        "old-pass-verdicts": 12,
         "outside-assets": 4,
         "raw-logs": 13,
-        "runtime": 17
+        "runtime": 18
       },
       "included": 4
     },
@@ -156,6 +156,11 @@
       {
         "class": "old-pass-verdicts",
         "path": "engineers/mira/tasks/order.json",
+        "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
+      },
+      {
+        "class": "old-pass-verdicts",
+        "path": "engineers/mira/tasks/priority-history.json",
         "reason": "old pass verdicts, task records and accepted-contract caches are not proof for the receiver; the receiver replays the regression cases itself"
       },
       {
@@ -335,6 +340,11 @@
       },
       {
         "class": "runtime",
+        "path": "engineers/mira/tasks/priority-history.json.lock",
+        "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
+      },
+      {
+        "class": "runtime",
         "path": "machine.toml",
         "reason": "runtime locks, pressure and machine roster files are machine state; never exported"
       }
@@ -345,10 +355,10 @@
       "credentials": 2,
       "customer-data": 2,
       "not-approved": 1,
-      "old-pass-verdicts": 11,
+      "old-pass-verdicts": 12,
       "outside-assets": 4,
       "raw-logs": 13,
-      "runtime": 17
+      "runtime": 18
     },
     "id": "starling-release-second-review",
     "included": [

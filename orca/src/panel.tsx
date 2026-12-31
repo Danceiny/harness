@@ -5,11 +5,11 @@ import type { Action } from './commands'
 const message = atom('Pick a trusted workspace. Results open in a new terminal.')
 const pending = atom<{action: Action, workspaceId: string} | null>(null)
 const busy = atom(false)
-const preference = atom<{automatic:boolean, notice?:string}>(
-  'harness.pluginUpdate', {automatic:true}, {persist:'storage'})
 const updateMessage = atom('')
 
-async function updatePlugin(action: 'check' | 'update' | 'enable' | 'disable') {
+// Only explicit clicks run these. Orca's own Settings → Plugins update
+// control stays the default path for upgrades.
+async function updatePlugin(action: 'check' | 'update') {
   if (read(busy)) return
   set(busy, true)
   set(updateMessage, action === 'update' ? 'Updating… Reopen Harness Tools if it reloads.' : 'Checking…')
@@ -90,12 +90,9 @@ export default function Panel() {
       <Text muted>See the last check, your handoff and the next step.</Text>
       {button('brief')}{button('review')}
       <Heading>Harness plugin · {revision}</Heading>
-      <Text>{read(updateMessage) || read(preference).notice || 'Only this plugin updates. The workbench CLI stays unchanged.'}</Text>
+      <Text>{read(updateMessage) || 'Only this plugin updates, and only when you click below. The workbench CLI stays unchanged.'}</Text>
       <Button disabled={read(busy)} onPress={() => updatePlugin('check')}>Check for updates</Button>
       <Button disabled={read(busy)} onPress={() => updatePlugin('update')}>Update plugin</Button>
-      {read(preference).automatic
-        ? <Button disabled={read(busy)} variant="ghost" onPress={() => updatePlugin('disable')}>Stop updates on Orca restart</Button>
-        : <Button disabled={read(busy)} variant="ghost" onPress={() => updatePlugin('enable')}>Enable updates on Orca restart</Button>}
       <Heading>More options</Heading>
       {button('cli')}{button('source')}
       <Text muted>Source builds need Git and Rust 1.85+.</Text>

@@ -15,6 +15,7 @@
 - **按任务范围检查关单。** 任务开始前已有的暂存、未暂存和未跟踪文件保持原样时，不会触发无关验证、提交、推送或评审。覆盖原有内容会阻止关单。项目可约定本地补丁、本地提交、指定远程分支或 PR，并查看判定原因和实际执行耗时。 [#775](https://github.com/Danceiny/harness/pull/775) <!-- cli fix task-scoped-delivery -->
 - **Harness 的 Orca 插件不再在后台自动更新（Refs [#766](https://github.com/Danceiny/harness/issues/766)）。** <!-- cli fix orca-plugin-auto-update -->
   插件激活和 `workspace.changed` 事件不再检查更新或执行 `orca plugin update`，去掉了 `automatic` 默认值和清单里的 `workspace.changed` 事件声明。**Harness Tools** 里的 **Check for updates** 和 **Update plugin** 只在点击时运行；自动更新插件交给 Orca 的 **Settings → Plugins** 管理器，遵循其关闭选项和 12 小时观察期。
+- Mac 桌面版默认从 GitHub Release 下载 DMG 并校验 SHA-256。内置公钥的构建仍只接受签名更新。 <!-- desktop fix desktop-release-dmg -->
 - **Mac 桌面应用支持退出时安装签名更新，也可以从菜单栏立即更新并重启。**
 - PR 对比按场景展示行为变化。实测可将单位直接写进数值（如 120s 和 45s）。两张表都有时，行为表在前。
 - **ChatGPT 插件与 MCP 服务器现在显示与 CLI 一致的版本号。** 中英文安装指南都指向最新发布版。

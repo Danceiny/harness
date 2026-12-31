@@ -1,5 +1,7 @@
 # Archive tasks whose project directory is unavailable
 
+[简体中文](task-gc.zh-CN.md)
+
 Run `harness gc --tasks --dry-run` for a local preview across this engineer's projects.
 A missing path can mean a moved checkout, a disconnected disk or lost access. Skip tasks
 you expect to resume. Check for outstanding dependencies before approving a group.

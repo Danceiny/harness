@@ -5,6 +5,7 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- 使用 `harness gc --tasks` 审核目录失联的任务，确认分组并按原 ID 查询验收依据。 <!-- cli feature task-gc-archive -->
 - Mac 预编译包仅支持 Apple Silicon。Intel Mac 用户可以通过 `--source` 从源码安装 CLI。Linux 继续提供两种架构的预编译包。 <!-- cli fix apple-silicon-only -->
 - **Rust 树已按 rustfmt 默认格式整理，`scripts/fmt-debt.txt` 为空。** <!-- cli fix fmt-debt-paid -->
   清单上的每个文件都单独格式化过。`make verify` 的 `fmt` part 对任何未格式化文件变红；这份清单只许变短，上面已经没有文件。分发表扫描现在也能读 rustfmt 折到下一行的分支。

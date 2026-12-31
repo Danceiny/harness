@@ -2806,6 +2806,61 @@ fn session_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
     }
 }
 
+/// The task this session was working on and somebody paused with a hold (`task.hold`), in this
+/// checkout and not detached (#494). A held pause clears focus and the session claim, so
+/// [`session_task`] no longer sees it; the stop gate names this task only where a paused task
+/// answers a challenge, never as a task in hand.
+///
+/// A paused task is this session's when `paused_session` (recorded by [`tasks::set_state`] from the
+/// pausing command or the claim) names this session, or when it is the task this turn began on
+/// (`turn_task`) and no session is named — a session that was working on an unclaimed task when a
+/// person paused it at a terminal. The first such stop adopts the pause for this session
+/// (`paused_session`), so its later turns keep being let go and another session's stops are not.
+/// A turn that began on another task is never answered by a pause: work closed this turn still
+/// owes its leftovers. When more than one matches, the most recently updated one does.
+fn session_paused_task(run: &Run, state: &SessionState) -> Result<Option<Task>> {
+    if !is_adopted(run) || run.session.is_empty() {
+        return Ok(None);
+    }
+    let root = run
+        .project
+        .as_ref()
+        .map(|project| project.root.clone())
+        .unwrap_or_else(tasks::cwd_root);
+    let cwd = Path::new(&run.cwd);
+    let mine = session_name(&run.session);
+    let paused: Vec<Task> = tasks::all_tasks()?
+        .into_iter()
+        .filter(|task| {
+            if task.state != "paused"
+                || task.hold.is_none()
+                || !task_in_scope(task, cwd, &root)
+                || state.is_detached(&task.id)
+            {
+                return false;
+            }
+            let same_turn = state.turn_task == task.id;
+            let ours = if task.paused_session.is_empty() {
+                same_turn
+            } else {
+                session_name(&task.paused_session) == mine
+            };
+            ours && (state.turn_task.is_empty() || same_turn)
+        })
+        .collect();
+    let Some(mut task) = paused.into_iter().max_by(|a, b| a.updated.cmp(&b.updated)) else {
+        return Ok(None);
+    };
+    if task.paused_session.is_empty() {
+        // This turn began on the task and nobody named a session: it was working on it. Record
+        // that so the rest of this session's turns know too. Best-effort housekeeping, never a
+        // refusal of its own.
+        task.paused_session = mine;
+        let _ = quiet("paused-session", || tasks::save(&mut task));
+    }
+    Ok(Some(task))
+}
+
 /// Only an unambiguous, standalone instruction expands this turn's scope. A mention in a
 /// question, quotation, negation or pasted hook is not permission to interrupt an answer.
 /// Read the cleaned prompt before inbox truncation, even when text storage is off.
@@ -3022,11 +3077,19 @@ fn stop(run: &mut Run) -> Result<()> {
     let project = run.project.as_ref().expect("adopted above");
     // A list of what is still to do is work to carry on with (#494, #41), with or without a task.
     let exempt = (task.is_none() && !state.detached.is_empty()) || run.text("permission_mode") == "plan";
+    // A task paused with somebody's word is out of focus and off the session claim; this session's
+    // own hold still answers the challenges below as a paused task, never as a task in hand (#494).
+    let paused = if task.is_none() {
+        session_paused_task(run, &state)?
+    } else {
+        None
+    };
+    let held = task.as_ref().or(paused.as_ref());
     let todo = todos::challenge(
         project,
         &run.session,
         &state.turn_message,
-        task.as_ref(),
+        held,
         message,
         exempt,
         &mut state.stop.todos,
@@ -3034,7 +3097,7 @@ fn stop(run: &mut Run) -> Result<()> {
     if let Some(reason) = ownership::challenge(
         project,
         &run.session,
-        task.as_ref(),
+        held,
         message,
         todo.as_deref().unwrap_or_default(),
         &mut state.stop.ownership,
@@ -3301,8 +3364,9 @@ fn stop(run: &mut Run) -> Result<()> {
     // A session with no task in hand is no escape hatch (issue #41): in an initialized repository
     // an outcome claimed in the last message must belong to a task record — refused once, pointing
     // at `harness task new`. A session that just closed its task with `harness done` is reporting a
-    // verified record, not claiming without one.
-    if task.is_none() {
+    // verified record, not claiming without one. A task this session paused with somebody's word
+    // is the same: it answers for the session instead of reading as no task (#494).
+    if task.is_none() && paused.is_none() {
         let project = run.project.as_ref().expect("the project is found");
         if project.initialized() {
             if let Some(message) = run
@@ -6277,6 +6341,232 @@ mod tests {
         .unwrap();
         let result = world.hook("stop", json!({"last_assistant_message": format!("检查记录 {}", run.id)}));
         assert_eq!(result.code, 0, "{}", result.stderr);
+    }
+
+    /// `harness task pause` through its command, from `session` (empty: a person at a terminal, no
+    /// HARNESS_SESSION) on the task in hand: the human word is `HUMAN`, the handoff names the next
+    /// step. Returns the paused record.
+    fn pause_in_hand(world: &mut World, session: &str) -> Task {
+        let task = tasks::focused_in(&world.repo()).expect("a task is in hand");
+        crate::handoff::checkpoint_with_next(&task, "state noted", Some("add the retry when the vendor answers")).unwrap();
+        world.home.set_more("HARNESS_SESSION", session);
+        world.home.set_more("HARNESS_HUMAN_CHANNEL", "test");
+        let args = crate::cli::Args {
+            path: "task pause".to_string(),
+            values: [
+                ("why".to_string(), json!("not this week")),
+                ("task".to_string(), json!(task.id)),
+            ]
+            .into_iter()
+            .collect(),
+            positionals: Vec::new(),
+        };
+        let outcome = crate::commands::work::cmd_task_pause(&args);
+        world.home.set_more("HARNESS_SESSION", "");
+        world.home.set_more("HARNESS_HUMAN_CHANNEL", "");
+        config::forget();
+        assert_eq!(outcome.expect("task pause runs"), 0);
+        let paused = tasks::load(&task.id).unwrap();
+        assert_eq!(paused.state, "paused");
+        assert!(paused.hold.is_some(), "the human's pause carries a hold");
+        assert!(tasks::get_focus_in(&world.repo()).is_empty(), "the pause cleared focus");
+        assert!(paused.session.is_empty(), "the pause cleared the session claim");
+        paused
+    }
+
+    #[test]
+    fn a_task_paused_by_the_human_lets_the_working_session_stop_on_its_todo_list() {
+        // Issue #494 acceptance: "暂停的任务不拦" — after `harness task pause` the session that was
+        // working on the task is no longer refused by the todo challenge, through the normal flow.
+        let mut world = world();
+        no_queue(&world);
+        world.home.set_more("HARNESS_SESSION", "S-work");
+        let id = world.make_task("Add retry", "2h", &["Retries proven"], &[]);
+        world.home.set_more("HARNESS_SESSION", "");
+        assert_eq!(tasks::load(&id).unwrap().session, "S-work");
+
+        // Before the pause: an active task in hand with a TODO list is refused by the challenge.
+        let list = json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"});
+        let active = world.hook("stop", list.clone());
+        assert_eq!(active.code, 2, "{}", active.stderr);
+        assert!(active.stderr.contains("lists what is still left"), "{}", active.stderr);
+
+        // A person pauses the task at their terminal (no HARNESS_SESSION): the claim tells the gate
+        // which session was working on it.
+        let paused = pause_in_hand(&mut world, "");
+        assert_eq!(paused.paused_session, "S-work", "{paused:#?}");
+
+        // Same turn, same session, TODO list in the final reply: no refusal at all.
+        let same_turn = json!({
+            "session_id": "S-work",
+            "stop_hook_active": true,
+            "last_assistant_message": "TODO:\n- Rerun the suite"
+        });
+        let released = world.hook("stop", same_turn);
+        assert_eq!(released.code, 0, "{}", released.stderr);
+        assert!(!released.stderr.contains("lists what is still left"), "{}", released.stderr);
+        assert!(!released.stderr.contains("no task is in hand"), "{}", released.stderr);
+
+        // A fresh turn in the same session: still let go, with or without a list.
+        world.hook("prompt", json!({"session_id": "S-work", "prompt": "what happened to the retry?"}));
+        inbox::triage(&Project::new(world.repo()), "M-1", "other", "", "").unwrap();
+        let next = world.hook("stop", json!({
+            "session_id": "S-work",
+            "last_assistant_message": "先这样，任务已暂停。"
+        }));
+        assert_eq!(next.code, 0, "{}", next.stderr);
+        let list_again = world.hook("stop", json!({
+            "session_id": "S-work",
+            "last_assistant_message": "TODO:\n- Rerun the suite"
+        }));
+        assert_eq!(list_again.code, 0, "{}", list_again.stderr);
+        // A paused task is never offered as a task in hand: the same session's brief says so.
+        let brief = world.hook("prompt", json!({"session_id": "S-work", "prompt": "anything to do?"}));
+        inbox::triage(&Project::new(world.repo()), "M-2", "other", "", "").unwrap();
+        assert!(brief.stdout.contains("no task in hand"), "{}", brief.stdout);
+    }
+
+    #[test]
+    fn another_sessions_stop_is_not_exempted_by_a_paused_task_of_this_one() {
+        let mut world = world();
+        no_queue(&world);
+        world.home.set_more("HARNESS_SESSION", "S-work");
+        let id = world.make_task("Add retry", "2h", &["Retries proven"], &[]);
+        world.home.set_more("HARNESS_SESSION", "");
+        // Paused by the session that was working on it, from its own shell.
+        let paused = pause_in_hand(&mut world, "S-work");
+        assert_eq!(paused.paused_session, "S-work");
+
+        // Another session in the same checkout is still held: it did not pause anything.
+        let other = world.hook("stop", json!({
+            "session_id": "S-other",
+            "last_assistant_message": "TODO:\n- Rerun the suite"
+        }));
+        assert_eq!(other.code, 2, "{}", other.stderr);
+        assert!(other.stderr.contains("lists what is still left"), "{}", other.stderr);
+
+        // And the session that paused it is let go.
+        let mine = world.hook("stop", json!({
+            "session_id": "S-work",
+            "last_assistant_message": "TODO:\n- Rerun the suite"
+        }));
+        assert_eq!(mine.code, 0, "{}", mine.stderr);
+
+        // A session that started a turn on another task is not answered by a stale pause either.
+        world.home.set_more("HARNESS_SESSION", "S-work");
+        let second = tasks::create(
+            &world.repo(), None, "Follow up", "", "2h", None, true,
+            &["Followed up"], &[], &[], Some(true),
+        )
+        .unwrap();
+        world.home.set_more("HARNESS_SESSION", "");
+        world.hook("prompt", json!({"session_id": "S-work", "prompt": "do the next one"}));
+        let on_second = world.hook("stop", json!({
+            "session_id": "S-work",
+            "last_assistant_message": "TODO:\n- Rerun the suite"
+        }));
+        assert_eq!(on_second.code, 2, "the new active task holds it: {}", on_second.stderr);
+        assert!(on_second.stderr.contains("lists what is still left"), "{}", on_second.stderr);
+        assert!(on_second.stderr.contains(&second.id), "the refusal names the task in hand: {}", on_second.stderr);
+        let _ = (id, second.id);
+    }
+
+    #[test]
+    fn a_paused_task_no_session_is_named_for_is_adopted_by_the_turn_that_began_on_it() {
+        // The task was created and worked on outside any HARNESS_SESSION (unclaimed), then a person
+        // paused it at their terminal: no claim exists to name a session. The session whose turn
+        // began on the task is let go, and the first stop records it for later turns.
+        let mut world = world();
+        no_queue(&world);
+        let id = world.make_task("Add retry", "2h", &["Retries proven"], &[]);
+        assert_eq!(tasks::load(&id).unwrap().session, "");
+        world.hook("prompt", json!({"session_id": "S-work", "prompt": "status?"}));
+        inbox::triage(&Project::new(world.repo()), "M-1", "other", "", "").unwrap();
+        let paused = pause_in_hand(&mut world, "");
+        assert_eq!(paused.paused_session, "", "no session was running the pause nor claiming the task");
+
+        // A stop in a session that did not work on it is refused: the pause names nobody yet.
+        let stranger = world.hook("stop", json!({"session_id": "S-stranger", "last_assistant_message": "TODO:\n- Rerun the suite"}));
+        assert_eq!(stranger.code, 2, "{}", stranger.stderr);
+        assert_eq!(tasks::load(&id).unwrap().paused_session, "", "a stranger's stop does not claim the pause");
+
+        // The turn began on the paused task: its stop is let go and records the session.
+        let mine = world.hook("stop", json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}));
+        assert_eq!(mine.code, 0, "{}", mine.stderr);
+        assert_eq!(tasks::load(&id).unwrap().paused_session, "S-work");
+        // Now the stranger stays held, and the working session's later turns are let go too.
+        world.hook("prompt", json!({"session_id": "S-stranger", "prompt": "anything?"}));
+        inbox::triage(&Project::new(world.repo()), "M-2", "other", "", "").unwrap();
+        let stranger_again = world.hook("stop", json!({"session_id": "S-stranger", "last_assistant_message": "TODO:\n- Rerun the suite"}));
+        assert_eq!(stranger_again.code, 2, "{}", stranger_again.stderr);
+        world.hook("prompt", json!({"session_id": "S-work", "prompt": "and now?"}));
+        inbox::triage(&Project::new(world.repo()), "M-3", "other", "", "").unwrap();
+        let mine_again = world.hook("stop", json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}));
+        assert_eq!(mine_again.code, 0, "{}", mine_again.stderr);
+    }
+
+    #[test]
+    fn a_paused_task_elsewhere_or_without_a_hold_does_not_exempt_this_checkout() {
+        let mut world = world();
+        no_queue(&world);
+        // A held pause in a linked worktree is that checkout's; the main checkout's session stops
+        // as before.
+        let worktree = world.worktree();
+        world.home.set_more("HARNESS_SESSION", "S-work");
+        let other = tasks::create(
+            &worktree, None, "Sibling retry", "", "2h", None, true,
+            &["Proven"], &[], &[], Some(true),
+        )
+        .unwrap();
+        world.home.set_more("HARNESS_SESSION", "");
+        let task = tasks::load(&other.id).unwrap();
+        crate::handoff::checkpoint_with_next(&task, "state noted", Some("resume the sibling work")).unwrap();
+        let mut paused = task.clone();
+        let mut hold = Map::new();
+        hold.insert("by".to_string(), Value::String("human".to_string()));
+        tasks::set_state(&mut paused, "paused", "not this week", Some(hold)).unwrap();
+        assert_eq!(tasks::load(&other.id).unwrap().paused_session, "S-work");
+        let here = world.hook("stop", json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}));
+        assert_eq!(here.code, 2, "a pause in another checkout is not in scope here: {}", here.stderr);
+        assert!(here.stderr.contains("lists what is still left"), "{}", here.stderr);
+        // In its own checkout the same session is let go.
+        let there = world.hook_in(&worktree, "stop", json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}));
+        assert_eq!(there.code, 0, "{}", there.stderr);
+
+        // A paused task without a hold (focus moved to another task, handed on) is no exemption: the
+        // same session starting a fresh turn is held by whatever is actually in hand.
+        let root = world.repo();
+        let a = tasks::create(&root, None, "First", "", "2h", None, true, &["A"], &[], &[], Some(true)).unwrap();
+        assert_eq!(tasks::load(&a.id).unwrap().state, "active");
+        world.home.set_more("HARNESS_SESSION", "S-work");
+        let b = tasks::create(&root, None, "Second", "", "2h", None, true, &["B"], &[], &[], Some(true)).unwrap();
+        world.home.set_more("HARNESS_SESSION", "");
+        assert_eq!(tasks::load(&a.id).unwrap().state, "paused");
+        assert!(tasks::load(&a.id).unwrap().hold.is_none());
+        assert_eq!(tasks::load(&a.id).unwrap().paused_session, "");
+        assert_eq!(tasks::load(&b.id).unwrap().state, "active");
+        let held = world.hook("stop", json!({"session_id": "S-work", "last_assistant_message": "TODO:\n- Rerun the suite"}));
+        assert_eq!(held.code, 2, "the active task in hand still holds: {}", held.stderr);
+    }
+
+    #[test]
+    fn a_paused_task_with_a_sibling_sessions_todo_list_is_not_offered_as_its_own() {
+        // Two sessions, one checkout: the task paused by S-a is S-a's to stop on; S-b holding the
+        // same TODO list still gets the challenge, and sees no task in hand.
+        let mut world = world();
+        no_queue(&world);
+        world.home.set_more("HARNESS_SESSION", "S-a");
+        world.make_task("Add retry", "2h", &["Retries proven"], &[]);
+        world.home.set_more("HARNESS_SESSION", "");
+        let paused = pause_in_hand(&mut world, "S-a");
+        assert_eq!(paused.paused_session, "S-a");
+        for (session, code) in [("S-a", 0), ("S-b", 2), ("S-a", 0)] {
+            let outcome = world.hook("stop", json!({"session_id": session, "last_assistant_message": "TODO:\n- Rerun the suite"}));
+            assert_eq!(outcome.code, code, "{session}: {}", outcome.stderr);
+        }
+        // The other session's prompt still says "no task in hand": a paused task is not injected.
+        let brief = world.hook("prompt", json!({"session_id": "S-b", "prompt": "[harness] ping"}));
+        assert!(brief.stdout.contains("no task in hand"), "{}", brief.stdout);
     }
 
     #[test]

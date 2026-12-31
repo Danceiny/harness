@@ -20,6 +20,8 @@
   `experiments/rec-05/results/baseline.json` 列出 `policy.json` 以及 `fixtures/`、`scenarios/`、`results/` 下的每个文件及其 SHA-256。常规回放在运行前后比对路径与内容，任何被改写、添加、删除或改名的文件——包括回放运行期间发生的写入——都会失败并点名该路径；会重写整份录制结果的 `--write` 已移除。`python3 -B replay.py --update SAMPLE` 恰好命名一个夹具或场景，只重写该样例在 `results/replay.json` 里的条目和它改动到的摘要；未知样例、所选之外有文件改动、所选样例的期望不成立、其他样例的录制已过期，或两个 `--update` 参数，都会被拒绝且什么也不写。新增 19 个测试（共 82 个）守住干净通过、故意改写、添加、删除与改名、旧参数，以及更新只动命名样例；golden 语料已在 `rust/tests/support/baseline.rs` 执行同样的规则（`HARNESS_GOLDEN_ACCEPT=<case id>`）。
 - 回放项目与主机预算、服务租约和临时存储实际释放量 ([#538](https://github.com/Danceiny/harness/issues/538)). <!-- test workspace-budget-replay -->
 - **可向获授权的同事请示，解决后自动续办原任务（[#762](https://github.com/Danceiny/harness/issues/762)）。** 按成员和项目开启自动接手。CLI 监听服务核对已解决答复，在隔离工作树验证后继续原任务。 <!-- cli feature team-assist-resume -->
+- **暂停的任务不再把它的会话退回去做已被叫停的待办清单（修复 [#494](https://github.com/Danceiny/harness/issues/494)）。** <!-- cli fix paused-task-todo-exemption -->
+  `harness task pause`（或归类为 `--kind stop` 的收件箱消息）会清掉焦点和任务的会话认领，停止闸门于是看不到任务，对以 `TODO` 清单结尾的回复照样拒停。被人搁置的暂停现在把「从哪个会话手里拿走」记进 `paused_session`（运行暂停命令的会话；人从没有会话的终端暂停时，则是原本认领该任务的会话），无认领任务被人从终端暂停时由本轮开始于该任务的会话认领。待办与交接挑战把该暂停任务当作暂停处理，放行这个会话；别的会话停止仍被挑战，暂停任务不会被当作手头任务或队列候选，没有搁置的暂停（焦点移走）也不豁免任何检查。
 - **首次运行 `harness init --id` 减少了不必要的 Git 启动。** <!-- cli fix init-git-starts -->
   在没有历史会话、包清单和项目关联线索的普通仓库中，初始化无需启动 Git 进程。无法确认工作区身份时仍会拒绝写入。启用 Endpoint Security 扩展的 Mac 默认最多并行运行 8 组测试，减少进程启动排队。显式并发设置仍然优先。
 - 前端实验可在干净的 Git 工作树之间复用已核验的离线构建，并从每次命中追溯原始执行 ([#537](https://github.com/Danceiny/harness/issues/537)). <!-- test frontend-worktree-reuse -->

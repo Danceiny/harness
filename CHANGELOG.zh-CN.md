@@ -19,6 +19,7 @@
   两个宿主各自用新会话面对同一工程师主目录和检出：一个宿主保存或复核的计划、按任务归类的人类 `change`/`decision` 纠正、checkpoint、写断的 `.PLAN`、缺失的复核证据记录或缺失的起草证据，另一宿主的钩子都能看到并在修复、重新复核前拒绝。归类后的纠正缺少脱敏 `--note` 时，复核一律拒绝。
 - **规划实验缺少真实留出集观察时报证据不足且不 rollout（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-heldout-no-rollout -->
   `experiments/plan-quality/evaluate.py` 只把声明 `provenance: "live"` 的索引算作证据；fixture、synthetic、未声明来源的索引、缺行或缺少有效的 Grok Build 参照都会让宿主报 `insufficient` 并列出原因，校准恒报 `calibration`，`expand` 需要两个宿主都通过真实运行。README 增加留出集检查清单和明确结论：无留出集运行，不依据 fixture 做 rollout。
+- 离线工作区回放计入准备成本、复核目标依赖，并在断连后保留未知状态 ([#539](https://github.com/Danceiny/harness/issues/539)). <!-- test workspace-route-cost -->
 - **团队负责人可以指定成员共用的 git 仓库。** <!-- cli feature team-exchange -->
   `harness team exchange <repository>` 把地址写进签名名单。成员在加入团队、收到名单，或不带邀请码的 `harness team join`
   修复配置时，以自己的团队名加入，并打开推送后的自动同步。已经加入另一个仓库的成员留在原处。git 权限失败时团队网络保持可用，

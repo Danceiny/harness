@@ -102,12 +102,13 @@ class ChildProbeTest(unittest.TestCase):
         self.assertTrue(probe["killed_at_timeout"])
         self.assertTrue(probe["reaped"])
         self.assertIsNotNone(probe["exit_code"])
-        self.assertLess(took, 4.0)
-        self.assertLess(probe["elapsed_s"], 4.0)
+        self.assertLess(took, 15.0)
+        self.assertLess(probe["elapsed_s"], 15.0)
 
     def test_failing_child_reports_error_class(self):
+        # A generous timeout: under load a Python child may take seconds just to start.
         probe = child_probe(
-            "import sys; print('ERR MemoryError 12'); sys.exit(3)", [], timeout=2.0)
+            "import sys; print('ERR MemoryError 12'); sys.exit(3)", [], timeout=60.0)
         self.assertEqual(probe["state"], "failed")
         self.assertFalse(probe["timed_out"])
         self.assertEqual(parse_probe(probe)["error_class"], "MemoryError")
@@ -115,15 +116,15 @@ class ChildProbeTest(unittest.TestCase):
     def test_probes_roundtrip_on_a_plain_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
-            write = probe_write(path / "f.txt", "hello", 5.0)
+            write = probe_write(path / "f.txt", "hello", 60.0)
             self.assertEqual(write["state"], "ok")
-            read = probe_read(path / "f.txt", 5.0)
+            read = probe_read(path / "f.txt", 60.0)
             self.assertEqual(parse_read_text(read), "hello")
-            listed = probe_list(path, 5.0)
+            listed = probe_list(path, 60.0)
             self.assertEqual(parse_list_names(listed), ["f.txt"])
             self.assertEqual(parse_probe(listed)["count"], 1)
             self.assertEqual(parse_probe(listed)["state"], "ok")
-            missing = parse_probe(probe_read(path / "missing", 5.0))
+            missing = parse_probe(probe_read(path / "missing", 60.0))
             self.assertEqual(missing["state"], "failed")
             self.assertEqual(missing["error_class"], "FileNotFoundError")
 

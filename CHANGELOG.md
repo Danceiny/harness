@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.22] - 2026-12-31
 - Managed collectors can require a separate write-only bearer key. <!-- cli feature managed-ingestion-key -->
 - Administrators can disable all optional breakdowns even if the collector requests them. <!-- cli feature managed-base-only -->
 - Small deployments can choose the starting sampling probability before the first receipt. <!-- cli feature managed-initial-sampling -->
@@ -3386,7 +3388,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.21...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.22...HEAD
+[0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21
 [0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19

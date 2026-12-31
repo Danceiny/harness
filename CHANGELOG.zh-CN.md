@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
+## [0.2.22] - 2026-12-31
 - 企业接收端可要求独立的只写凭据。 <!-- cli feature managed-ingestion-key -->
 - 管理员可禁用全部细分维度，即使接收端要求也不会发送。 <!-- cli feature managed-base-only -->
 - 小规模试运行可设置首次收到回执前的初始抽样率。 <!-- cli feature managed-initial-sampling -->
@@ -2028,7 +2030,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.21...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.22...HEAD
+[0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21
 [0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19

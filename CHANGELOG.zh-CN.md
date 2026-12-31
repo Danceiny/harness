@@ -11,6 +11,15 @@
   干净且含子模块的树，在确认子模块自己没有工作之后才会删除；git 不加 `--force` 会拒绝这种树，`--force` 只在这时用一次，不会用来解开写了原因的锁。没有原因的残留锁，以及树已成形后仍留着的 `initializing` 锁，会先解开。删除问的是这棵工作树自己所属的仓库，所以记下的根目录已经不在、或记成了父仓时，不会再因为 `No such file or directory` 或 `is not a working tree` 而留下。
 - **MCP 实例扫描等待 `lsof` 的时间和等待 `ps` 一样长。** <!-- cli fix mcp-lsof-patience -->
   繁忙的 Mac 上 `lsof` 常常超过五秒。扫描于是把每条 stdio 对端都当成未检查，客户端已经离开的服务会停在 `unknown`，而不是 `orphan`。
+
+## [0.2.22] - 2026-12-31
+- 企业接收端可要求独立的只写凭据。 <!-- cli feature managed-ingestion-key -->
+- 管理员可禁用全部细分维度，即使接收端要求也不会发送。 <!-- cli feature managed-base-only -->
+- 小规模试运行可设置首次收到回执前的初始抽样率。 <!-- cli feature managed-initial-sampling -->
+- 遥测状态展示当前受管策略的到期时间。 <!-- cli feature policy-expiry-status -->
+- 可检查最近一次确认送达时间，区分已配置与实际送达。 <!-- cli feature collector-ack-status -->
+- 收到非法采样回执时保留待发汇总。 <!-- cli fix reject-invalid-receipts -->
+- 退避期间手动刷新会保存跨日轮转及原抽样结果。 <!-- cli fix persist-retry-rotation -->
 - **含子模块或带无原因 git 锁的已租工作树，`harness gc` 现在也会归还。** <!-- cli fix gc-submodule-locked-worktrees -->
   `git worktree remove` 会拒绝任何含已初始化子模块的工作树（干净的也一样），带锁的工作树同样会被拒绝，`gc` 把它们报成 KEPT，几乎腾不出空间。现在 harness 先按自己不变的标准证明不会丢东西——父仓库和每个已初始化子模块各自读取（无未提交改动、HEAD 被分支持有、没有 HEAD 和远程都不持有的本地分支或标签）——再以 `--force` 重试删除，强制建立在 harness 自己的证明上，而不是 git 的默认。子模块有未提交改动时工作树保留，并写明是哪个子模块、几处改动（`it has uncommitted changes in submodule mod (1 path)`），绝不强行删除。带原因的 git 锁会保留工作树，归还结果写明原因和 `git worktree unlock <path>` 解锁方式；没有记录原因的裸锁则在干净且已租的工作树上先释放再删除，并在归还结果里说明。没有租约的工作树仍然只点名，现在会显示锁及原因（Refs [#763](https://github.com/Danceiny/harness/issues/763)）。
 - 手工登记任务根工作树且未指定清理命令时，若工作树干净且远端跟踪分支或标签包含 HEAD，归还租约会保留目录供任务最后检查，含子模块也适用（#778）。
@@ -2021,7 +2030,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.21...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.22...HEAD
+[0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21
 [0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19

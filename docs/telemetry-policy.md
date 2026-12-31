@@ -62,3 +62,9 @@ The client derives a local partition key from the profile bytes and the selected
 Editing even the expiry creates a new partition. Never forward a previous partition's queue
 to the new destination. Keep an administrative record of profile changes, scopes and expiry
 in device management. The partition key is local and is not a device identifier for reporting.
+
+## Private trial
+
+A workspace rule may include an initial sampling probability in basis points (`initial_rate`, 1–10000, default 1000), `aggregate_only: true` to suppress breakdowns, and a dedicated 64-hex-character `ingest_key`. Provision the key through managed configuration. Local users who can read it can submit counts, so never grant it report access or use it as proof of membership. Never commit a real profile or reuse the dashboard token. The key is passed to curl through stdin. Status shows policy expiry, last acknowledged delivery and retry times in Unix seconds. A null acknowledgment means no confirmation in this consent window.
+
+Set the collector's TRIAL to on, supply a separate INGEST_KEY and ADMIN_TOKEN as secrets, and set TRIAL_START to the UTC start in Unix seconds. Enable COLLECT only after testing the target group. The trial route refuses ingestion outside the 30-day interval and has no public dashboard. Align device expiry to the same end instant. Reports cover receipt days. Inactive devices and the last partial day may be absent.

@@ -283,11 +283,20 @@ async function route(req, env, day, now) {
         db = env.DB;
     if (u.search) return error(400);
     if (req.method === 'POST' && path === '/v1/aggregates') {
+        if (env.TRIAL === 'on') {
+            const start = Number(env.TRIAL_START) * 1000;
+            if (!Number.isSafeInteger(start) || start <= 0 || now < start || now >= start + 30 * 86400000)
+                return error(403);
+            if (!/^[0-9a-f]{64}$/.test(env.INGEST_KEY || '') ||
+                env.INGEST_KEY === env.ADMIN_TOKEN ||
+                req.headers.get('authorization') !== 'Bearer ' + env.INGEST_KEY)
+                return error(403);
+        }
         if (env.COLLECT !== 'on') return error(503);
         return ingest(db, await read(req), day, now);
     }
     const oldest = priorMonth(day, 24);
-    if (req.method === 'GET' && path === '/' && env.PUBLIC_MONTHS === 'on') {
+    if (req.method === 'GET' && path === '/' && env.TRIAL !== 'on' && env.PUBLIC_MONTHS === 'on') {
         const { results } = await db
             .prepare('SELECT body FROM snapshots WHERE approved=1 AND month>=? ORDER BY month DESC')
             .bind(oldest)
@@ -300,6 +309,7 @@ async function route(req, env, day, now) {
             }),
         );
     }
+    if (env.TRIAL === 'on' && path !== '/admin/report') return error(404);
     if (!path.startsWith('/admin/')) return error(404);
     if (
         !env.ADMIN_TOKEN ||

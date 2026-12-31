@@ -13,6 +13,15 @@ All notable changes to this project are recorded here. The format follows
   A clean tree that holds submodules is removed after harness has shown the submodules hold no work of their own; git refuses that tree without `--force`, and `--force` is used only then, never to override a lock that names a reason. A leftover lock — no reason, or `initializing` once the tree is formed — is unlocked first. The removal is asked of the worktree's own repository, so a recorded root that has gone, or that named a parent checkout, no longer keeps the tree with `No such file or directory` or `is not a working tree`.
 - **The MCP instance scan waits for `lsof` as long as it waits for `ps`.** <!-- cli fix mcp-lsof-patience -->
   On a busy Mac `lsof` often needs more than five seconds. The scan then treated every stdio peer as unchecked, and a server whose client had gone stayed `unknown` instead of `orphan`.
+
+## [0.2.22] - 2026-12-31
+- Managed collectors can require a separate write-only bearer key. <!-- cli feature managed-ingestion-key -->
+- Administrators can disable all optional breakdowns even if the collector requests them. <!-- cli feature managed-base-only -->
+- Small deployments can choose the starting sampling probability before the first receipt. <!-- cli feature managed-initial-sampling -->
+- Telemetry status shows when the active managed policy expires. <!-- cli feature policy-expiry-status -->
+- Check the last confirmed delivery independently of the configured destination. <!-- cli feature collector-ack-status -->
+- An invalid sampling receipt no longer discards the queued report. <!-- cli fix reject-invalid-receipts -->
+- Manual flush during backoff preserves daily rotation and the original sampling decision. <!-- cli fix persist-retry-rotation -->
 - **`harness gc` gives back leased worktrees that contain submodules, or carry a bare git lock.** <!-- cli fix gc-submodule-locked-worktrees -->
   `git worktree remove` refuses every worktree that contains an initialised submodule, even a clean one, and git refused locked worktrees too; `gc` reported them as KEPT and freed very little. After its own proof that nothing would be lost — the superproject plus every initialised submodule read on its own (no uncommitted change, HEAD held by a branch, no local branch or tag with a commit neither HEAD nor a remote holds) — `release_worktree` repeats the removal with `--force`, so the force rests on harness's promise, not git's. A dirty submodule holds the worktree, named with the count (`it has uncommitted changes in submodule mod (1 path)`), and is never forced away. A git lock that records a reason keeps the worktree and the release names the reason and `git worktree unlock <path>`; a bare lock with no reason recorded is released and removed on a clean leased worktree, and the release says so. Unleased worktrees are still only named, now showing a lock with or without a reason (Refs [#763](https://github.com/Danceiny/harness/issues/763)).
 - Releasing a clean, remote-tracked or tagged task root registered by hand without a cleanup command keeps the checkout for final checks, including with submodules (#778).
@@ -3379,7 +3388,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.21...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.22...HEAD
+[0.2.22]: https://github.com/Danceiny/harness/compare/v0.2.21...v0.2.22
 [0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21
 [0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19

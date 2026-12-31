@@ -7,6 +7,12 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- **A gate stops with its run.** <!-- cli fix gate-stops-with-its-run -->
+  When `harness verify` or `harness prove` ran out of time, a command started through `harness queue run`, as
+  `make verify` is here, ran on in the background until it was done. Other checkouts waited for its slot, or ran
+  their gate beside it. Now the command and everything it started stop, and then the slot is free. Ctrl-C, `kill`
+  and a closed terminal do the same, for `harness queue run` itself too. `kill -9` cannot: the command runs on and
+  keeps its slot, as before ([why](docs/architecture.md#heavy-gates-take-a-place-slot)).
 - Four or more lanes prefer a pinned LayerFS baseline and keep Git branches for Claude Code, Codex and Orca. <!-- test layerfs-lanes -->
 - Mac releases now target Apple Silicon only. Intel Mac users can build the CLI from source with `--source`. Both Linux architectures remain available. <!-- cli fix apple-silicon-only -->
 - **The Rust tree is formatted with rustfmt's defaults, and `scripts/fmt-debt.txt` is empty.** <!-- cli fix fmt-debt-paid -->

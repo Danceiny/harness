@@ -22,6 +22,7 @@ use serde_json::Value;
 use crate::config;
 use crate::journal;
 use crate::paths::{self, Project};
+use crate::stop;
 use crate::util::{self, HarnessError, Result};
 
 pub const TAIL_LINES_FAIL: usize = 40;
@@ -1008,6 +1009,8 @@ fn run_into_log(
     }
     util::forget_said(); // it may write to any repository
     let (read_end, write_end) = private_pipe()?;
+    // From before the command starts: no signal finds it running and nobody who would stop it.
+    let watch = stop::Watch::new();
     let spawned = (|| -> io::Result<std::process::Child> {
         // `try_clone` keeps the copies close-on-exec; the child gets them as its streams only.
         let child_stdout = Stdio::from(write_end.try_clone()?);
@@ -1035,7 +1038,14 @@ fn run_into_log(
     // The spawned Command was a temporary inside the closure above: its Stdio copies dropped with it,
     // closing the parent-side write ends. Our last copy must close too, or EOF never arrives.
     drop(write_end);
-    pump(&mut child, read_end.as_raw_fd(), log, deadline, stream)
+    pump(
+        &mut child,
+        read_end.as_raw_fd(),
+        log,
+        deadline,
+        stream,
+        watch,
+    )
 }
 
 /// A pipe (read end, write end) that no child inherits by accident: both ends are close-on-exec.
@@ -1072,12 +1082,15 @@ fn private_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
 /// Reads answer `poll`, one second at a time, so a deadline is honoured even
 /// while output keeps coming; when the command has ended, whatever a stray
 /// grandchild still holds open is drained once and not waited for.
+///
+/// When a signal tells this process to stop, the command is stopped, nothing is recorded and this does not return.
 fn pump(
     child: &mut std::process::Child,
     read_fd: RawFd,
     log: &mut File,
     deadline: Option<Instant>,
     stream: bool,
+    watch: stop::Watch,
 ) -> io::Result<(i32, bool)> {
     let mut timed_out = false;
     let mut redactor = crate::secrets::Redactor::inherited();
@@ -1087,12 +1100,19 @@ fn pump(
         log,
         deadline,
         stream,
+        &watch,
         &mut timed_out,
         &mut redactor,
     );
     let rest = redactor.finish();
+    if timed_out {
+        end_run(child, &watch);
+    }
     // `finally`: give the child ten seconds, then take the whole group down.
-    let code = collect(child);
+    let code = collect(child, &watch);
+    if watch.told().is_some() {
+        watch.end();
+    }
     read?;
     log.write_all(&rest)?;
     if stream {
@@ -1109,26 +1129,30 @@ fn pump(
 /// output two helper threads read to EOF, and kills the child alone. This reads one `poll(2)`-watched
 /// descriptor without blocking, so the deadline is checked between reads rather than only between
 /// looks at the child; it writes what it reads through a [`crate::secrets::Redactor`] into the log as
-/// it arrives; and on the deadline it ends the whole process group, which is the only way a streamed
+/// it arrives; and after the deadline the whole process group is ended, which is the only way a streamed
 /// command's grandchildren stop. A caller that wants none of that wants `util::capture`.
+#[allow(clippy::too_many_arguments)]
 fn pump_loop(
     child: &mut std::process::Child,
     read_fd: RawFd,
     log: &mut File,
     deadline: Option<Instant>,
     stream: bool,
+    watch: &stop::Watch,
     timed_out: &mut bool,
     redactor: &mut crate::secrets::Redactor,
 ) -> io::Result<()> {
     let mut buffer = [0u8; 65536];
     set_nonblocking(read_fd);
     loop {
+        if watch.told().is_some() {
+            return Ok(());
+        }
         let tick = match deadline {
             Some(deadline) => match deadline.checked_duration_since(Instant::now()) {
                 Some(remaining) if !remaining.is_zero() => remaining.min(Duration::from_secs(1)),
                 _ => {
                     *timed_out = true;
-                    kill_group(child);
                     return Ok(());
                 }
             },
@@ -1179,15 +1203,19 @@ fn pump_loop(
     }
 }
 
-/// The child's exit code once it is gone: ten seconds of patience, then the whole group.
-fn collect(child: &mut std::process::Child) -> i32 {
+/// The child's exit code once it is gone: ten seconds of patience, or none when this process was told to stop,
+/// then the whole group.
+fn collect(child: &mut std::process::Child, watch: &stop::Watch) -> i32 {
     let until = Instant::now() + Duration::from_secs(10);
     loop {
+        let told = watch.told().is_some();
         match child.try_wait() {
-            Ok(Some(status)) => return exit_code_of(status),
-            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(5)),
+            Ok(Some(status)) if !told => return exit_code_of(status),
+            Ok(None) if !told && Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(5))
+            }
             _ => {
-                kill_group(child);
+                end_run(child, watch);
                 return child.wait().map(exit_code_of).unwrap_or(1);
             }
         }
@@ -1202,20 +1230,22 @@ fn exit_code_of(status: std::process::ExitStatus) -> i32 {
     }
 }
 
-/// TERM, five seconds of grace, KILL — the process group, never anything outside it.
-fn kill_group(child: &mut std::process::Child) {
-    for signal in [libc::SIGTERM, libc::SIGKILL] {
-        // SAFETY: the pid is a child this process spawned as a group leader.
-        if unsafe { libc::killpg(child.id() as libc::pid_t, signal) } != 0 {
-            return; // nobody left to signal
-        }
-        let until = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < until {
-            if child.try_wait().map(|gone| gone.is_some()).unwrap_or(true) {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(25));
-        }
+/// End what the command still runs: its process group, with the signal that told this process to stop or with TERM,
+/// and the gates it started through the queue, which are in groups of their own. All of them have the same few seconds.
+fn end_run(child: &mut std::process::Child, watch: &stop::Watch) {
+    let (told, began) = (watch.told(), Instant::now());
+    let grace = stop::grace(told.is_some().into());
+    stop::group(child.id(), told.unwrap_or(libc::SIGTERM), grace, || {
+        let _ = child.try_wait();
+    });
+    // `harness queue run` ends its gate itself, unless it is too old to, or was killed just now for taking too long.
+    for gate in crate::place_slots::started_in(child.id(), &watch.since) {
+        stop::group(
+            gate,
+            libc::SIGTERM,
+            grace.saturating_sub(began.elapsed()),
+            || (),
+        );
     }
 }
 
@@ -2708,6 +2738,93 @@ mod tests {
             process_gone(grandchild),
             "the background child outlived the timeout"
         );
+    }
+
+    #[test]
+    fn a_timeout_ends_the_gates_that_a_queue_run_left_behind_and_no_others() {
+        // This command stands in for a `harness queue run` that ends at TERM without ending its gate, or that gets no
+        // further than the gate's first process. It writes the queue's record of itself.
+        let (_home, _repo, project) = sandbox("evidence-queue-");
+        let gate = || {
+            Command::new("sh")
+                .args(["-c", "sleep 600 & exec sleep 600"])
+                .process_group(0)
+                .spawn()
+                .unwrap()
+        };
+        let (undated, halved) = (gate(), gate());
+        let (mut earlier, mut later, mut neighbour) = (gate(), gate(), gate());
+        let mut stranger = Command::new("sleep");
+        // SAFETY: `setsid` is async-signal-safe, and nothing else runs between fork and exec.
+        unsafe {
+            stranger.arg("600").pre_exec(|| match libc::setsid() {
+                -1 => Err(io::Error::last_os_error()),
+                _ => Ok(()),
+            });
+        }
+        let mut stranger = stranger.spawn().unwrap();
+        let state = paths::home().join("places/one/gate-slots.json");
+        std::fs::create_dir_all(state.parent().unwrap()).unwrap();
+        let holder = |pgid: &str, gate: &std::process::Child, start: &str, since: &str| {
+            let group = gate.id();
+            format!(
+                r#"{{"pgid": {pgid}, "group": {group}, "group_start": "{start}", "since": "{since}"}}"#
+            )
+        };
+        let holders = [
+            // As an older version writes it, and as this one does.
+            holder("$$", &undated, "", "$now"),
+            holder(
+                "$$",
+                &halved,
+                &crate::lineage::start_of(halved.id()).unwrap(),
+                "$now",
+            ),
+            // The group of its `queue run` had the same number, an hour ago.
+            holder(
+                "$$",
+                &earlier,
+                "",
+                &util::iso(util::now() - chrono::Duration::hours(1)),
+            ),
+            // These two have the number of a gate that has ended.
+            holder("$$", &later, "1.000000", "$now"),
+            holder("$$", &stranger, "", "$now"),
+            holder("1", &neighbour, "", "$now"),
+        ];
+        let line = format!(
+            "trap 'kill -KILL {}; exit' TERM\nnow=$(date -u +%Y-%m-%dT%H:%M:%SZ)\ncat > '{}' <<END\n{{\"holders\": [{}]}}\nEND\necho recorded; sleep 600 & while :; do wait; done",
+            halved.id(),
+            state.display(),
+            holders.join(", "),
+        );
+        // What has ended is gone only when somebody asks how it ended.
+        let left = [undated, halved]
+            .map(|mut gate| (gate.id(), std::thread::spawn(move || gate.wait().unwrap())));
+        let told = [0.5, 5.0, 50.0].into_iter().any(|seconds| {
+            let command = CommandSpec::Shell(line.clone());
+            let meta =
+                run_recorded(&project, &command, "", "", Some(seconds), &[], false, None).unwrap();
+            assert!(meta.timed_out);
+            log(&meta).contains("recorded")
+        });
+        let runs_on = left.map(|(group, ended)| {
+            let runs_on = stop::alive(group);
+            // SAFETY: the group of a gate that this test started, if it is still there.
+            unsafe { libc::killpg(group as libc::pid_t, libc::SIGKILL) };
+            ended.join().unwrap();
+            runs_on
+        });
+        let others = [&mut earlier, &mut later, &mut stranger, &mut neighbour].map(|gate| {
+            let ended = gate.try_wait().unwrap();
+            // SAFETY: as above.
+            unsafe { libc::killpg(gate.id() as libc::pid_t, libc::SIGKILL) };
+            gate.wait().unwrap();
+            ended
+        });
+        assert!(told, "it did not start in 50 s");
+        assert_eq!(runs_on, [false; 2], "a gate that it left runs on");
+        assert_eq!(others, [None; 4], "what is not ours was ended");
     }
 
     #[test]

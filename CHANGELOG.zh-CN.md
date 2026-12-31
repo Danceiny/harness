@@ -12,6 +12,9 @@
   声明了 `[[gates.part]]` 的项目，每次 `harness verify` 输出都会带上选择理由：运行了哪些部分及各自读取的变化文件、哪些部分沿用了之前的通过记录；或者说明为什么改跑整条门禁（当前检出尚无通过记录、新工作树、某个部分都不读取的路径、混合部分、按仍然生效的条款处理待确认契约变更，或显式 `--whole`）。存在待确认的契约变更时绝不按部分跳过检查，整条门禁会一直运行到人接受为止。`harness verify --part ID` 标为开发检查，永远不能抵扣 `harness done`。新建任务和会话简报会带纯文档提示（直接运行 `harness verify`，不要预编译所有目标，`make docs-check` 是开发检查）；AGENTS.md、CONTRIBUTING.md、docs/concepts.md 和 docs/cli.md 的中英文版都写明了这条路径。
 - **`harness schedule` 为同一工程师的多个项目列出按任务编号去重的统一清单：每个等待任务写明原因，损坏记录单独报错（Refs [#706](https://github.com/Danceiny/harness/issues/706)）。** <!-- cli feature unified-task-list -->
   预览对当前工程师跨项目的全部任务按编号去重：`ready` 列出可以开始的任务，`waiting` 列出其余任务并写明 `reasons`（人工保留、`paused`、受阻及所需事项和请示、未满足的依赖、项目根目录缺失或为空）。暂停的任务绝不会进入 `ready`。读取失败、状态未知或记录编号与目录不符的记录逐条报在 `gaps` 里，不作为任务列出；`harness govern scan` 与 `harness govern overview` 报出相同的缺口。只读取当前工程师自己的目录，同一台机器上其他工程师的任务不会出现。`cargo test --test unified_task_list` 用真实二进制在临时 home 里验证。
+- 离线工作区回放计入准备成本、复核目标依赖，并在断连后保留未知状态 ([#539](https://github.com/Danceiny/harness/issues/539)). <!-- test workspace-route-cost -->
+
+## [0.2.21] - 2026-12-31
 - **命令族和金字塔追问新增可选汇总统计。** <!-- cli feature aggregate-telemetry -->
   个人安装默认关闭。可查看[本地统计](docs/telemetry.zh-CN.md)或接入企业内部服务。官方采集保持关闭。
 - **截止时间测试只在串行锁拿着真实 `PATH` 时才拉起子进程。** <!-- cli fix deadline-test-path -->
@@ -26,7 +29,6 @@
   两个宿主各自用新会话面对同一工程师主目录和检出：一个宿主保存或复核的计划、按任务归类的人类 `change`/`decision` 纠正、checkpoint、写断的 `.PLAN`、缺失的复核证据记录或缺失的起草证据，另一宿主的钩子都能看到并在修复、重新复核前拒绝。归类后的纠正缺少脱敏 `--note` 时，复核一律拒绝。
 - **规划实验缺少真实留出集观察时报证据不足且不 rollout（Refs [#611](https://github.com/Danceiny/harness/issues/611)）。** <!-- cli feature plan-heldout-no-rollout -->
   `experiments/plan-quality/evaluate.py` 只把声明 `provenance: "live"` 的索引算作证据；fixture、synthetic、未声明来源的索引、缺行或缺少有效的 Grok Build 参照都会让宿主报 `insufficient` 并列出原因，校准恒报 `calibration`，`expand` 需要两个宿主都通过真实运行。README 增加留出集检查清单和明确结论：无留出集运行，不依据 fixture 做 rollout。
-- 离线工作区回放计入准备成本、复核目标依赖，并在断连后保留未知状态 ([#539](https://github.com/Danceiny/harness/issues/539)). <!-- test workspace-route-cost -->
 - **团队负责人可以指定成员共用的 git 仓库。** <!-- cli feature team-exchange -->
   `harness team exchange <repository>` 把地址写进签名名单。成员在加入团队、收到名单，或不带邀请码的 `harness team join`
   修复配置时，以自己的团队名加入，并打开推送后的自动同步。已经加入另一个仓库的成员留在原处。git 权限失败时团队网络保持可用，
@@ -2013,7 +2015,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.20...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.21...HEAD
+[0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21
 [0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18

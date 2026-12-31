@@ -14,6 +14,9 @@ All notable changes to this project are recorded here. The format follows
   A project whose gate declares `[[gates.part]]` now gets the selection reason on every `harness verify` line: the parts that ran and the changed files each reads, the parts that stood on an earlier pass, or why the whole gate ran instead (no receipt in this checkout yet, a fresh worktree, a path no part reads, mixed parts, a pending contract change under the terms in force, or `--whole`). A pending contract change never scopes to a part; the whole gate runs until the human accepts it. `harness verify --part ID` is labelled a development check that never counts toward `harness done`. New tasks and the session brief carry a docs-only hint (run `harness verify`; do not pre-compile all targets; `make docs-check` is a development check), and AGENTS.md, CONTRIBUTING.md, docs/concepts.md and docs/cli.md state the path in both languages.
 - **`harness schedule` lists one de-duplicated task list across an engineer's projects, with a reason for every waiting task and corrupt records named apart (Refs [#706](https://github.com/Danceiny/harness/issues/706)).** <!-- cli feature unified-task-list -->
   The preview now runs `harness schedule` over one task per id, across every project of the current engineer: `ready` holds what can start, `waiting` holds the rest with `reasons` (a human hold, `paused`, a block with its need and ask, an unmet dependency, a missing or absent project root). A paused task is never in `ready`. Records that cannot be read, carry an unknown state or disagree with their directory are reported once each under `gaps` and never listed as tasks; `harness govern scan` and `harness govern overview` report the same gaps. Only the current engineer's home is read; another engineer's tasks on the same machine never appear. `cargo test --test unified_task_list` checks this through the real binary in a scratch home.
+- The offline workspace replay prices preparation, checks target dependencies and keeps disconnected attempts unknown ([#539](https://github.com/Danceiny/harness/issues/539)). <!-- test workspace-route-cost -->
+
+## [0.2.21] - 2026-12-31
 - **Optional aggregate diagnostics for command families and follow-up delivery.** <!-- cli feature aggregate-telemetry -->
   Personal installs start off. Inspect [local statistics](docs/telemetry.md) or use a managed internal collector. Official collection remains disabled.
 - **The deadline tests start a child only while the serial lock holds a real `PATH`.** <!-- cli fix deadline-test-path -->
@@ -28,7 +31,6 @@ All notable changes to this project are recorded here. The format follows
   Each host runs fresh sessions against the same engineer home and checkout: a plan saved or reviewed by one host, a human `change`/`decision` correction triaged on the task, a checkpoint, a torn `.PLAN`, a missing review evidence record or missing author evidence is observed and refused by the other host's hook until repaired and re-reviewed. Review refuses a classed correction until it has a non-sensitive `--note`.
 - **The planning experiment reports insufficient evidence and no rollout when live held-out observations are missing (Refs [#611](https://github.com/Danceiny/harness/issues/611)).** <!-- cli feature plan-heldout-no-rollout -->
   `experiments/plan-quality/evaluate.py` counts only traces declaring `provenance: "live"`; fixtures, synthetic or undeclared traces, missing rows or a missing valid Grok Build reference leave a host `insufficient` with reasons, calibration always reports `calibration`, and `expand` requires both hosts passing live. The README adds the held-out checklist and the explicit conclusion: no held-out run, no rollout based on fixtures.
-- The offline workspace replay prices preparation, checks target dependencies and keeps disconnected attempts unknown ([#539](https://github.com/Danceiny/harness/issues/539)). <!-- test workspace-route-cost -->
 - **The team owner can name the git repository members share.** <!-- cli feature team-exchange -->
   `harness team exchange <repository>` writes the address on the signed roster. Members join it as their team name when
   they join the team, when the roster arrives, or when `harness team join` repairs the setup, with following of a push
@@ -3371,7 +3373,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.20...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.21...HEAD
+[0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21
 [0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18

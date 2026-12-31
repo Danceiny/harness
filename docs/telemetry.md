@@ -19,3 +19,7 @@ Local state is stored in the machine home's telemetry directory, separated by po
 ## Privacy and operations
 
 The network recipient may see IP addresses. Aggregation alone does not guarantee anonymity. A merged contribution cannot be isolated for deletion. Daily totals are retained for 90 days, monthly totals for 24 months. Recovery copies and infrastructure logs require separate review. Official service plans use global Cloudflare processing and automatic D1 placement. Do not enable official collection until cost, access, transfer and privacy review are complete. See the [operator guide](../telemetry/README.md) for limits, monthly review and recovery.
+
+## Streaming lookups
+
+The stream checks consent at startup. Restart it after changing telemetry settings to resume counting. Lookups enqueue only fixed counters without waiting for disk. A background writer combines up to 128 samples or 25 ms of work, checks policy and consent again and drains on EOF. Preview may briefly lag. A full queue (512 samples), lock contention or abrupt termination can lose counts. A change of consent invalidates queued samples.

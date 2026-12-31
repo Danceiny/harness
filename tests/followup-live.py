@@ -214,7 +214,8 @@ def main():
                     try:
                         benchmark(args, client, cwd, env, server, bridge)
                     finally:
-                        bridge.terminate()
+                        bridge.stdin.close()
+                        bridge.wait(timeout=10)
             else:
                 benchmark(args, client, cwd, env, server)
         finally:

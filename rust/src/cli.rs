@@ -4269,6 +4269,7 @@ Work
   brief        where things stand: task, clock, open items, what waits for the human
   distill      archive approved originals and validate advisory skills · --tick retries delivery
   followup     expand a previous answer or verify a new observation: request · stream · tick · serve
+  telemetry    optional statistics: status · preview · local · enable · disable · off · purge · flush
   task         new · fork · inquire · relate · watch · suggest-context · writeback · move · transfer · export · import · list · show · focus · pause · block · unblock · cancel · due · edit
   task-recall  semantic task recall: bridge (called by harness for [task_recall], not by hand)
   plan         one reviewed Markdown plan per task: show · save · review · check

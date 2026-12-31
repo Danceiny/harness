@@ -23,7 +23,7 @@ from http.client import HTTPConnection
 
 ROOT = Path(__file__).resolve().parents[1]
 OC = os.environ.get("OPENCODE_BIN") or shutil.which("opencode")
-CLI = ROOT / "target/debug/harness"
+CLI = Path(os.environ.get("HARNESS_BIN") or ROOT / "target/debug/harness").resolve()
 
 
 def fixture(home, label):

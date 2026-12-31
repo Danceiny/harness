@@ -172,7 +172,10 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
             let mut input = String::new();
             io::stdin().read_line(&mut input)?;
             match input.trim() {
-                "send" if target.is_some() => s.mode = "send".into(),
+                "send" if target.is_some() => {
+                    crate::commands::human("allow telemetry uploads")?;
+                    s.mode = "send".into()
+                }
                 "local" => s.mode = "local".into(),
                 _ if cmd.ends_with("invite") => s.mode = "off".into(),
                 _ => return Ok(1),
@@ -200,6 +203,12 @@ fn draw() -> util::Result<u64> {
     Ok(u32::from_str_radix(&util::random_hex(4)?, 16).unwrap() as u64 % 10000)
 }
 fn host() -> &'static str {
+    if std::env::var_os("HARNESS_TELEMETRY_ORCA").is_some() {
+        return "orca";
+    }
+    if std::env::var_os("HARNESS_DESKTOP_VIEW").is_some() {
+        return "desktop";
+    }
     for (key, v) in [
         ("CODEX_THREAD_ID", "codex"),
         ("CLAUDECODE", "claude"),
@@ -473,9 +482,10 @@ fn flush(p: &Policy) -> util::Result<i32> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    child.stdin.take().unwrap().write_all(body.as_bytes())?;
+    let written = util::feed(&mut child.stdin.take().unwrap(), body.as_bytes());
     drop(lock);
     let output = child.wait_with_output()?;
+    written?;
     let _lock = util::locked(&file, Duration::from_millis(50))?;
     let mut s = load(&file)?;
     if !active(p, &s) || s.pending.first() != Some(&b) {

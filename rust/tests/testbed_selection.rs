@@ -397,3 +397,27 @@ fn a_prepare_value_that_contradicts_the_spec_is_rejected_before_any_write() {
     assert!(pool.writes().is_empty());
     assert!(!pool.dir.path().join("ran").exists());
 }
+
+#[test]
+fn a_cleared_operation_reference_cannot_double_as_an_undo_token() {
+    let pool = Pool::new("west enabled", "east disabled");
+    pool.change();
+    let root = pool.dir.path();
+    let file = root
+        .join("home/engineers/default/tasks")
+        .join(&pool.task)
+        .join("testbed.json");
+    let previous = serde_json::json!({
+        "recovery":[{"provider":"pool","instance":"b","id":"change","fingerprint":"old","binding":"old"}],
+        "effects":[{"provider":"pool","instance":"b","effect":{"kind":"real","id":"change"},"compensated":"observed cleared"}]
+    });
+    fs::write(&file, previous.to_string()).unwrap();
+    let check = &["testbed", "check", "--task", &pool.task];
+    let refused = pool.run(CLI, check, false);
+    assert!(refused.contains("untrusted undo token"), "{refused}");
+    let held = pool.run(CLI, check, false);
+    assert!(held.contains("missing undo receipt"), "{held}");
+    assert!(root.join("b.prepared").exists());
+    assert!(!root.join("ran").exists());
+    assert_eq!(pool.writes().len(), 1);
+}

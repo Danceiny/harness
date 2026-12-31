@@ -279,6 +279,9 @@ pub fn prepare(
             if response.needs_human.is_some()
                 || effect.id.trim().is_empty()
                 || effect.kind != "undo"
+                || (!response.instances.is_empty() && response.instances != [instance])
+                // Recovery references remain reserved after their effects clear.
+                || ledger.recovery.iter().any(|r| r.provider == manifest.name && r.id == effect.id)
                 || ledger
                     .open_effects()
                     .iter()

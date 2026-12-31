@@ -11,8 +11,12 @@
 #   rec05-follow-ok events=36 starts=9 dones=9 violations=0 overtakes=1 after_promotion=0
 # and the last line is
 #   rec05-replay-ok fixtures=17/17 steps=26 scenarios=2/2 events=121 accepted=108 rejected=13 \
-#       units=40 merged=4 tests=63/63
-# with the exit code 0 only when every test passed and every fixture and scenario matched.
+#       units=40 merged=4 tests=82/82
+# with the exit code 0 only when every test passed, every fixture and scenario matched, and the
+# replay baseline (`fixtures/`, `scenarios/`, `results/` and `policy.json`, held by
+# `results/baseline.json` by path and SHA-256) was the same before and after the run. The replay
+# tests hold a rewrite, an addition, a deletion and a rename to a failure naming the path; only
+# `python3 -B replay.py --update SAMPLE` writes, and only the named sample's result.
 set -eu
 
 HERE="$(cd "$(dirname "$0")" && pwd -P)"

@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **REC-05 回放基线按路径和内容守护，只有显式的单样例更新才写入（Refs [#722](https://github.com/Danceiny/harness/issues/722)）。** <!-- test replay-baseline-guard -->
+  `experiments/rec-05/results/baseline.json` 列出 `policy.json` 以及 `fixtures/`、`scenarios/`、`results/` 下的每个文件及其 SHA-256。常规回放在运行前后比对路径与内容，任何被改写、添加、删除或改名的文件——包括回放运行期间发生的写入——都会失败并点名该路径；会重写整份录制结果的 `--write` 已移除。`python3 -B replay.py --update SAMPLE` 恰好命名一个夹具或场景，只重写该样例在 `results/replay.json` 里的条目和它改动到的摘要；未知样例、所选之外有文件改动、所选样例的期望不成立、其他样例的录制已过期，或两个 `--update` 参数，都会被拒绝且什么也不写。新增 19 个测试（共 82 个）守住干净通过、故意改写、添加、删除与改名、旧参数，以及更新只动命名样例；golden 语料已在 `rust/tests/support/baseline.rs` 执行同样的规则（`HARNESS_GOLDEN_ACCEPT=<case id>`）。
 - 回放项目与主机预算、服务租约和临时存储实际释放量 ([#538](https://github.com/Danceiny/harness/issues/538)). <!-- test workspace-budget-replay -->
 - **可向获授权的同事请示，解决后自动续办原任务（[#762](https://github.com/Danceiny/harness/issues/762)）。** 按成员和项目开启自动接手。CLI 监听服务核对已解决答复，在隔离工作树验证后继续原任务。 <!-- cli feature team-assist-resume -->
 - **首次运行 `harness init --id` 减少了不必要的 Git 启动。** <!-- cli fix init-git-starts -->

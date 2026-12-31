@@ -16,6 +16,9 @@ work=$(cd "$work" && pwd -P)
 detach() {
   for delay in 1 2 3 4 5; do
     hdiutil detach "$work/mounted" && return 0
+    # A failed eject can leave the volume already unmounted.
+    rmdir "$work/mounted" 2>/dev/null && return 0
+    [[ ! -e "$work/mounted" ]] && return 0
     sleep "$delay"
   done
   return 1

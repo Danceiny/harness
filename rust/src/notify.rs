@@ -345,12 +345,17 @@ mod tests {
         task.severity.clear();
         task.urgent = Some(true);
         announce(&task);
-        // A deadline can make the task urgent without an explicit flag.
+        // Neither a bare flag nor a deadline defeats duplicate suppression.
         task.urgent = None;
         task.deadline = Some(util::iso(util::now()));
         announce(&task);
         announce(&task);
-        assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 6);
+        assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 3);
+        task.harm = "now".into();
+        task.why_urgent = "Checkout is unavailable".into();
+        announce(&task);
+        announce(&task);
+        assert_eq!(fs::read_to_string(&log).unwrap().lines().count(), 5);
     }
 
     #[test]

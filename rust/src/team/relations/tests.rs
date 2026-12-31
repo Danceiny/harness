@@ -11,6 +11,7 @@ pub(crate) fn members(homes: &[(&Path, &str)]) {
         owner: "owner".to_string(),
         expires: now() + ROSTER_DAYS * DAY,
         members: vec![],
+        exchange: String::new(),
     };
     for (n, (home, name)) in homes.iter().enumerate() {
         let state = State {

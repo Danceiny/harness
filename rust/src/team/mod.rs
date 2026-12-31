@@ -39,9 +39,9 @@ pub const ROSTER_DAYS: i64 = 7;
 pub const PER_MINUTE: usize = 60;
 pub const DAY: i64 = 86_400;
 /// The `harness team` commands only the human runs.
-pub const HUMAN_VERBS: [&str; 16] = [
-    "server", "join", "invite", "remove", "leave", "listen", "publish", "follow", "accept",
-    "refuse", "cancel", "allow", "offer", "unoffer", "use", "followup",
+pub const HUMAN_VERBS: [&str; 17] = [
+    "server", "join", "invite", "remove", "leave", "listen", "publish", "follow", "exchange",
+    "accept", "refuse", "cancel", "allow", "offer", "unoffer", "use", "followup",
 ];
 
 pub(crate) fn failed(what: impl std::fmt::Display) -> HarnessError {
@@ -144,6 +144,9 @@ pub struct Roster {
     pub expires: i64,
     pub owner: String,
     pub members: Vec<Member>,
+    /// The git repository members share. Empty until the owner sets it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub exchange: String,
 }
 
 impl Roster {

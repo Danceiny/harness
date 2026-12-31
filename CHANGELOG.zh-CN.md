@@ -5,13 +5,27 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+- **团队负责人可以指定成员共用的 git 仓库。** <!-- cli feature team-exchange -->
+  `harness team exchange <repository>` 把地址写进签名名单。成员在加入团队、收到名单，或不带邀请码的 `harness team join`
+  修复配置时，以自己的团队名加入，并打开推送后的自动同步。已经加入另一个仓库的成员留在原处。git 权限失败时团队网络保持可用，
+  并说明 git 拒绝了什么。`harness team leave` 会在本机因团队而加入该仓库时一并离开
+  （→ [团队网络](docs/team-network.zh-CN.md)）。
+- **REC-05 回放基线按路径和内容守护，只有显式的单样例更新才写入（Refs [#722](https://github.com/Danceiny/harness/issues/722)）。** <!-- test replay-baseline-guard -->
+  `experiments/rec-05/results/baseline.json` 列出 `policy.json` 以及 `fixtures/`、`scenarios/`、`results/` 下的每个文件及其 SHA-256。常规回放在运行前后比对路径与内容，任何被改写、添加、删除或改名的文件——包括回放运行期间发生的写入——都会失败并点名该路径；会重写整份录制结果的 `--write` 已移除。`python3 -B replay.py --update SAMPLE` 恰好命名一个夹具或场景，只重写该样例在 `results/replay.json` 里的条目和它改动到的摘要；未知样例、所选之外有文件改动、所选样例的期望不成立、其他样例的录制已过期，或两个 `--update` 参数，都会被拒绝且什么也不写。新增 19 个测试（共 82 个）守住干净通过、故意改写、添加、删除与改名、旧参数，以及更新只动命名样例；golden 语料已在 `rust/tests/support/baseline.rs` 执行同样的规则（`HARNESS_GOLDEN_ACCEPT=<case id>`）。
+- 回放项目与主机预算、服务租约和临时存储实际释放量 ([#538](https://github.com/Danceiny/harness/issues/538)). <!-- test workspace-budget-replay -->
+- **可向获授权的同事请示，解决后自动续办原任务（[#762](https://github.com/Danceiny/harness/issues/762)）。** 按成员和项目开启自动接手。CLI 监听服务核对已解决答复，在隔离工作树验证后继续原任务。 <!-- cli feature team-assist-resume -->
 - **暂停的任务不再把它的会话退回去做已被叫停的待办清单（修复 [#494](https://github.com/Danceiny/harness/issues/494)）。** <!-- cli fix paused-task-todo-exemption -->
   `harness task pause`（或归类为 `--kind stop` 的收件箱消息）会清掉焦点和任务的会话认领，停止闸门于是看不到任务，对以 `TODO` 清单结尾的回复照样拒停。被人搁置的暂停现在把「从哪个会话手里拿走」记进 `paused_session`（运行暂停命令的会话；人从没有会话的终端暂停时，则是原本认领该任务的会话），无认领任务被人从终端暂停时由本轮开始于该任务的会话认领。待办与交接挑战把该暂停任务当作暂停处理，放行这个会话；别的会话停止仍被挑战，暂停任务不会被当作手头任务或队列候选，没有搁置的暂停（焦点移走）也不豁免任何检查。
 - **首次运行 `harness init --id` 减少了不必要的 Git 启动。** <!-- cli fix init-git-starts -->
   在没有历史会话、包清单和项目关联线索的普通仓库中，初始化无需启动 Git 进程。无法确认工作区身份时仍会拒绝写入。启用 Endpoint Security 扩展的 Mac 默认最多并行运行 8 组测试，减少进程启动排队。显式并发设置仍然优先。
+- 前端实验可在干净的 Git 工作树之间复用已核验的离线构建，并从每次命中追溯原始执行 ([#537](https://github.com/Danceiny/harness/issues/537)). <!-- test frontend-worktree-reuse -->
 - **`dod check --no-run` 不再为未初始化的子模块重扫父仓库（Refs [#746](https://github.com/Danceiny/harness/issues/746)）。** <!-- cli fix dod-check-submodule-slow -->
   状态字符为 `-` 的未初始化子模块（其目录里没有自己的仓库）不再在该目录里被问 `git status` 和内容 id——在那里跑 git 会解析到父仓库并扫描整棵树，每个未初始化子模块各扫一遍；改为只把路径、固定的提交和一个 `uninitialised` 记号折进缓存键，已初始化的脏子模块仍会改变键并强制未命中。旧 `task.json` 里指向已不再是独立仓库的 baseline 路径按未改动报告，不再经由父仓库测量；harness 启动的每次 git 都带 `-c submodule.recurse=false`，所以用户的 `submodule.recurse=true` 既不改变结果也不放大开销。子模块清单每次判定只读一次。在一个 19 个子模块全部未初始化的受控副本上，对一个每个子模块各有一条旧 baseline 的任务运行一次 `dod check --no-run`，从 272 次 harness 启动的 git（16 个未初始化子模块目录各 16 次）降到 18 次，全部在根仓库。
-- **Mac 桌面应用支持退出时安装签名更新，也可以从菜单栏立即更新并重启。** Orca 插件可从 Harness Tools 单独更新，或在 Orca 重启后补装。
+- **按任务范围检查关单。** 任务开始前已有的暂存、未暂存和未跟踪文件保持原样时，不会触发无关验证、提交、推送或评审。覆盖原有内容会阻止关单。项目可约定本地补丁、本地提交、指定远程分支或 PR，并查看判定原因和实际执行耗时。 [#775](https://github.com/Danceiny/harness/pull/775) <!-- cli fix task-scoped-delivery -->
+- **Harness 的 Orca 插件不再在后台自动更新（Refs [#766](https://github.com/Danceiny/harness/issues/766)）。** <!-- cli fix orca-plugin-auto-update -->
+  插件激活和 `workspace.changed` 事件不再检查更新或执行 `orca plugin update`，去掉了 `automatic` 默认值和清单里的 `workspace.changed` 事件声明。**Harness Tools** 里的 **Check for updates** 和 **Update plugin** 只在点击时运行；自动更新插件交给 Orca 的 **Settings → Plugins** 管理器，遵循其关闭选项和 12 小时观察期。
+- Mac 桌面版默认从 GitHub Release 下载 DMG 并校验 SHA-256。内置公钥的构建仍只接受签名更新。 <!-- desktop fix desktop-release-dmg -->
+- **Mac 桌面应用支持退出时安装签名更新，也可以从菜单栏立即更新并重启。**
 - PR 对比按场景展示行为变化。实测可将单位直接写进数值（如 120s 和 45s）。两张表都有时，行为表在前。
 - **ChatGPT 插件与 MCP 服务器现在显示与 CLI 一致的版本号。** 中英文安装指南都指向最新发布版。
 - **RSI 构建复用测试在同一隔离环境中执行预编译和复验（#439）。** 宿主的编译参数和个人配置不会再让测试误判为重复构建。

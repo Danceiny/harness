@@ -275,8 +275,10 @@ mod tests {
         Manifest::load(&dir.join("fake.toml")).expect("the fake loads")
     }
 
-    fn scratch() -> crate::util::TempDir {
-        crate::util::TempDir::new("testbed-stage-").expect("a scratch directory")
+    // The provider calls sed, cat and other tools through PATH. Hold the
+    // environment lock for every call, including rollback after a refusal.
+    fn scratch() -> crate::testutil::Home {
+        crate::testutil::Home::new("testbed-stage-")
     }
 
     #[test]
@@ -296,8 +298,8 @@ mod tests {
 
     #[test]
     fn two_of_three_claimed_gives_both_back_and_holds_nothing() {
-        let dir = scratch();
-        let manifest = fake(dir.path());
+        let home = scratch();
+        let manifest = fake(home.dir.path());
         let mut other = Ledger::default();
         claim_party(&manifest, "T-OTHER", "a", &["tablet".to_string()], &[], &mut other).expect("someone else holds the tablet");
 
@@ -312,8 +314,8 @@ mod tests {
 
     #[test]
     fn a_whole_party_is_claimed_released_and_claimed_again() {
-        let dir = scratch();
-        let manifest = fake(dir.path());
+        let home = scratch();
+        let manifest = fake(home.dir.path());
         let mut ledger = Ledger::default();
         let wanted = ["d1", "d2"].map(String::from);
         let held = claim_party(&manifest, "T-1", "a", &wanted, &["client.device".to_string()], &mut ledger).unwrap();
@@ -326,8 +328,8 @@ mod tests {
 
     #[test]
     fn what_is_prepared_and_acted_is_undone_newest_first_and_leaves_the_ledger_clear() {
-        let dir = scratch();
-        let manifest = fake(dir.path());
+        let home = scratch();
+        let manifest = fake(home.dir.path());
         let mut ledger = Ledger::default();
         let before = provider::call(&manifest, Op::Identify, Request { instance: "a".into(), ..Default::default() }).unwrap();
         let mut effects =

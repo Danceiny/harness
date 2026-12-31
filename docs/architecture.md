@@ -547,6 +547,23 @@ is carried as the anchor). The mirror is off unless set, a failed send is queued
 `harness evidence mirror --verify` checks a restored local copy. A lost disk with no mirror is a lost record.
 Session transcripts are not sealed: they are links to files the agent tool still writes.
 
+### Replay baselines are guarded by path and content
+
+**Decision.** A replay whose committed fixtures, expectations and recorded results are its baseline
+compares every baseline path and its content before and after it runs. `experiments/rec-05/` is one:
+`results/baseline.json` lists `policy.json` and every file under `fixtures/`, `scenarios/` and
+`results/` with its SHA-256. A normal replay writes nothing and fails, naming the path, when any of
+them is changed, added, deleted or renamed — including a write made while the replay runs. Only an
+explicit single-sample update (`python3 -B replay.py --update SAMPLE`) rewrites that sample's
+recorded result and the digests it moved, never the whole baseline at once: an unknown sample, a
+changed file outside it, a selected sample whose expectation fails, a stale result of another sample,
+or the old `--write` are refused and nothing is written. The golden corpus holds the same rule in
+`rust/tests/support/baseline.rs`, where `HARNESS_GOLDEN_ACCEPT=<case id>` selects the cases that may
+be recorded and nothing else; `harness rsi reverify` replays the base commit's own export.
+
+**Why.** A baseline a replay can silently rewrite measures whatever the code last did; one the run
+itself can change while it executes is not a before at all.
+
 ### Past sessions are linked, not converted
 
 **Decision.** `harness session import` writes a small record for each session and hard-links the tool's own file

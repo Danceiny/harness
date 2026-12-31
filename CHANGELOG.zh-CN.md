@@ -5,6 +5,8 @@
 本项目所有值得注意的变更都记录在这里。格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)，项目遵循[语义化版本](https://semver.org/spec/v2.0.0.html)。
 
 ## [Unreleased]
+
+## [0.2.21] - 2026-12-31
 - **命令族和金字塔追问新增可选汇总统计。** <!-- cli feature aggregate-telemetry -->
   个人安装默认关闭。可查看[本地统计](docs/telemetry.zh-CN.md)或接入企业内部服务。官方采集保持关闭。
 - **截止时间测试只在串行锁拿着真实 `PATH` 时才拉起子进程。** <!-- cli fix deadline-test-path -->
@@ -2005,7 +2007,8 @@
 - **集成。** Claude Code（hook、skill、插件）、Codex CLI、ZCode、Qoder、MiniMax Code、dsh 及任何读取 `AGENTS.md` 的工具；通往 LoopX 和 OpenViking 的桥；与 Orca 和 CC Switch 共存；Key 渠道。
 - **一条命令安装与卸载**（`install.sh`），以及 `harness doctor`。
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.20...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.21...HEAD
+[0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21
 [0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18

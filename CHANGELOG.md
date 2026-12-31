@@ -7,6 +7,8 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.2.21] - 2026-12-31
 - **Optional aggregate diagnostics for command families and follow-up delivery.** <!-- cli feature aggregate-telemetry -->
   Personal installs start off. Inspect [local statistics](docs/telemetry.md) or use a managed internal collector. Official collection remains disabled.
 - **The deadline tests start a child only while the serial lock holds a real `PATH`.** <!-- cli fix deadline-test-path -->
@@ -3363,7 +3365,8 @@ The first release: the engineer kernel.
   `AGENTS.md` reader; bridges to LoopX and OpenViking; coexistence with Orca and CC Switch; a Key channel.
 - **One-command install** and uninstall (`install.sh`), and `harness doctor`.
 
-[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.20...HEAD
+[Unreleased]: https://github.com/Danceiny/harness/compare/v0.2.21...HEAD
+[0.2.21]: https://github.com/Danceiny/harness/compare/v0.2.20...v0.2.21
 [0.2.20]: https://github.com/Danceiny/harness/compare/v0.2.19...v0.2.20
 [0.2.19]: https://github.com/Danceiny/harness/compare/v0.2.18...v0.2.19
 [0.2.18]: https://github.com/Danceiny/harness/compare/v0.2.17...v0.2.18

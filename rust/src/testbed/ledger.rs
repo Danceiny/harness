@@ -31,6 +31,8 @@ pub struct Held {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Open {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub restore: Option<(String, String)>,
     pub provider: String,
     pub instance: String,
     pub effect: Effect,
@@ -143,6 +145,7 @@ impl Ledger {
             return;
         }
         self.effects.push(Open {
+            restore: None,
             provider: provider.to_string(),
             instance: instance.to_string(),
             effect,

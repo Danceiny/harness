@@ -7023,8 +7023,33 @@ impl<'a> Evaluation<'a> {
         // What the item does around its run: authorized first, without asking at the keyboard; then a
         // party claimed all or none, and the changes prepared. Everything is given back and undone
         // after the cells, whatever they did.
+        let dir = task_dir(&self.task.id);
+        let _stage_guard = if plan.discover
+            || manifest.as_ref().is_some_and(|m| m.recovery) && plan.act.is_some()
+        {
+            Some(util::locked(
+                &dir.join("recovery-stage"),
+                util::LOCK_TIMEOUT,
+            )?)
+        } else {
+            None
+        };
+        let mut ledger = crate::testbed::ledger::Ledger::load(&dir)?;
+        if plan.discover {
+            if let Some(open) = ledger
+                .open_effects()
+                .into_iter()
+                .find(|o| o.restore.is_some())
+            {
+                return Ok(fail(format!(
+                    "unverified cleanup: run harness testbed compensate {} {} before another check",
+                    open.provider, open.effect.id
+                )));
+            }
+        }
         let mut selected = String::new();
         let mut chosen = plan.clone();
+        let mut original = None;
         if plan.discover {
             let sources = run::Sources {
                 root: &project.root,
@@ -7042,6 +7067,7 @@ impl<'a> Evaluation<'a> {
                 Ok(choice) => {
                     selected = choice.instance;
                     chosen.prepare = choice.prepare;
+                    original = Some(choice.before);
                 }
                 Err(error) => return Ok(fail(format!("{error}; not run"))),
             }
@@ -7052,16 +7078,6 @@ impl<'a> Evaluation<'a> {
         } else {
             format!("instance={selected} {}", plan.describe())
         };
-        let dir = task_dir(&self.task.id);
-        let _stage_guard = if manifest.as_ref().is_some_and(|m| m.recovery) && plan.act.is_some() {
-            Some(util::locked(
-                &dir.join("recovery-stage"),
-                util::LOCK_TIMEOUT,
-            )?)
-        } else {
-            None
-        };
-        let mut ledger = crate::testbed::ledger::Ledger::load(&dir)?;
         let mut held = Vec::new();
         let mut effects = Vec::new();
         if let Some(manifest) = manifest.as_ref().filter(|_| !plan.is_empty()) {
@@ -7123,6 +7139,7 @@ impl<'a> Evaluation<'a> {
                     &self.task.id,
                     &selected,
                     &plan.prepare,
+                    original.as_ref(),
                     &mut ledger,
                     &at,
                 )

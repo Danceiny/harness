@@ -227,6 +227,7 @@ pub fn prepare(
     task: &str,
     instance: &str,
     pairs: &[(String, String)],
+    original: Option<&super::Fingerprint>,
     ledger: &mut Ledger,
     at: &str,
 ) -> std::result::Result<Vec<Effect>, String> {
@@ -235,13 +236,33 @@ pub fn prepare(
         let request = Request {
             task: task.to_string(),
             instance: instance.to_string(),
+            if_version: original
+                .and_then(|fp| fp.get(key))
+                .map(|f| (key.clone(), f.version.clone()))
+                .into_iter()
+                .collect(),
             params: json!({ "key": key, "value": value }),
             ..Default::default()
         };
-        match ask(manifest, Op::Prepare, request) {
+        match ask(manifest, Op::Prepare, request).and_then(|response| {
+            if original.is_some() && (response.effects.len()!=1 || response.effects[0].id.trim().is_empty() || response.effects[0].kind!="undo") {
+                return Err(format!("unverified write on {instance}: expected one undo token; inspect {key} before retrying"));
+            }
+            Ok(response)
+        }) {
             Ok(response) => {
                 for effect in response.effects {
-                    ledger.add_effect(&manifest.name, instance, effect.clone(), at);
+                    if let Some(fact) = original.and_then(|fp|fp.get(key)) {
+                        if ledger.open_effects().iter().any(|o|o.provider==manifest.name && o.effect.id==effect.id) {
+                            compensate(manifest,task,&made,ledger);
+                            return Err(format!("duplicate open undo token on {instance}: inspect {key}"));
+                        }
+                        ledger.effects.push(super::ledger::Open {
+                            restore:Some((key.clone(),crate::util::digest(&fact.value,64))), provider:manifest.name.clone(), instance:instance.into(), effect:effect.clone(), at:at.into(), ..Default::default()
+                        });
+                    } else {
+                        ledger.add_effect(&manifest.name, instance, effect.clone(), at);
+                    }
                     made.push(effect);
                 }
             }
@@ -326,15 +347,17 @@ pub fn compensate(
         let request = Request {
             task: task.to_string(),
             instance: ledger
-                .effects
-                .iter()
+                .open_effects()
+                .into_iter()
                 .find(|o| o.provider == manifest.name && o.effect.id == effect.id)
                 .map(|o| o.instance.clone())
                 .unwrap_or_default(),
             token: effect.id.clone(),
             ..Default::default()
         };
-        match ask(manifest, Op::Compensate, request) {
+        match ask(manifest, Op::Compensate, request)
+            .and_then(|_| verify_restore(manifest, task, ledger, &effect.id))
+        {
             Ok(_) => {
                 ledger.compensate(
                     &manifest.name,
@@ -352,6 +375,42 @@ pub fn compensate(
         }
     }
     stuck
+}
+
+pub fn verify_restore(
+    manifest: &Manifest,
+    task: &str,
+    ledger: &Ledger,
+    id: &str,
+) -> std::result::Result<(), String> {
+    let Some(open) = ledger
+        .open_effects()
+        .into_iter()
+        .find(|o| o.provider == manifest.name && o.effect.id == id)
+    else {
+        return Err("no open effect".into());
+    };
+    if let Some((key, expected)) = &open.restore {
+        let answer = ask(
+            manifest,
+            Op::Identify,
+            Request {
+                task: task.into(),
+                instance: open.instance.clone(),
+                keys: vec![key.clone()],
+                ..Default::default()
+            },
+        )?;
+        if answer.instances != [open.instance.as_str()]
+            || answer.needs_human.is_some()
+            || !answer.facts.get(key).is_some_and(|f| {
+                f.provider != "declared" && crate::util::digest(&f.value, 64) == *expected
+            })
+        {
+            return Err(format!("{}: {key} restoration unverified", open.instance));
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -470,6 +529,7 @@ mod tests {
             "T-1",
             "a",
             &[("route.lane".to_string(), "lane-x".to_string())],
+            None,
             &mut ledger,
             "now",
         )

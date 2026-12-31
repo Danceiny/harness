@@ -16,6 +16,7 @@ use serde_json::json;
 use std::collections::BTreeMap;
 
 pub struct Choice {
+    pub before: super::Fingerprint,
     pub instance: String,
     pub prepare: Vec<(String, String)>,
 }
@@ -144,7 +145,35 @@ pub fn select(
                 .filter(|p| repairs.contains(p))
                 .cloned()
                 .collect();
-            options.push(Choice { instance, prepare });
+            let mut proposed = read.fingerprint.clone();
+            for (k, v) in &repairs {
+                if let Some(f) = proposed
+                    .get_mut(k)
+                    .filter(|f| f.is_read() && !f.version.is_empty())
+                {
+                    f.value.clone_from(v);
+                } else {
+                    blocked = true;
+                    gaps.push(format!(
+                        "{instance}: need a versioned observation before preparing {k}"
+                    ));
+                }
+            }
+            if !blocked
+                && needed
+                    .check(&proposed, binding, s.task, &[], &util::iso(util::now()))
+                    .is_empty()
+            {
+                options.push(Choice {
+                    instance,
+                    prepare,
+                    before: read.fingerprint,
+                });
+            } else if !blocked {
+                gaps.push(format!(
+                    "{instance}: proposed preparation does not satisfy the contract"
+                ));
+            }
         }
     }
     if options.is_empty() {

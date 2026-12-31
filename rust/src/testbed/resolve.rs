@@ -102,6 +102,10 @@ fn before_work(constraint: &Constraint) -> bool {
 /// Resolve every project item of `project` that says what it must run on, for `task_id`. Items in
 /// the contract's order; items without an environment are left out. Asks are drafted on the task.
 pub fn resolve(project: &Project, task_id: &str) -> Vec<Resolved> {
+    resolve_items(project, task_id, false)
+}
+
+pub fn resolve_items(project: &Project, task_id: &str, discovery_only: bool) -> Vec<Resolved> {
     let terms = crate::contract::in_force(project);
     let mut out = Vec::new();
     let mut task_info = None;
@@ -111,6 +115,9 @@ pub fn resolve(project: &Project, task_id: &str) -> Vec<Resolved> {
         .into_iter()
         .flatten()
     {
+        if discovery_only && item["discover"] != true {
+            continue;
+        }
         let provider_name = item.get("provider").and_then(Value::as_str).unwrap_or("");
         let spec = match item_spec(item) {
             Some(Ok(spec)) => spec,

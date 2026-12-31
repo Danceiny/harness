@@ -639,6 +639,11 @@ pub fn cmd_brief(args: &Args) -> Result<i32> {
         if let Err(error) = super::testbed::resume(&project.root, &focus) {
             say(&format!("recovery needs attention: {error}"));
         }
+        if !focus.is_empty() {
+            for one in crate::testbed::resolve::resolve_items(project, &focus, true) {
+                say(&format!("  environment: {} — {}", one.item, one.line));
+            }
+        }
         let refreshed = crate::auth::refreshed_requests(Some(project), &[crate::auth::PENDING])?;
         let unknown: Vec<_> = refreshed
             .iter()

@@ -61,8 +61,11 @@ case "$request" in
     printf '{"ok":true,"instances":["%s"],"facts":{"route.region":{"value":"%s","version":"1"},"config.mode":{"value":"%s","version":"%s"}}}\n' "$echo_id" "$region" "$mode" "$version" ;;
   *'"op":"prepare"'*)
     touch "$id.prepared"
+    if test -f missing_effect; then echo '{"ok":true,"effects":[]}'; exit; fi
     echo '{"ok":true,"effects":[{"kind":"undo","id":"change","what":"enable mode"}]}' ;;
   *'"op":"compensate"'*)
+    if test -f failed_undo; then echo '{"ok":false,"code":"unavailable","error":"offline"}'; exit; fi
+    if test -f false_undo; then echo '{"ok":true}'; exit; fi
     rm "$id.prepared"
     echo '{"ok":true}' ;;
   *) exit 2 ;;
@@ -80,11 +83,15 @@ impl Pool {
     }
 
     fn with_title(a: &str, b: &str, title: &str) -> Self {
+        Self::with_contract(a, b, title, CONTRACT)
+    }
+
+    fn with_contract(a: &str, b: &str, title: &str, contract: &str) -> Self {
         let dir = TempDir::new("testbed-selection-").unwrap();
         let root = dir.path();
         let providers = root.join("repo/.harness/providers");
         fs::create_dir_all(&providers).unwrap();
-        fs::write(root.join("repo/.harness/project.toml"), CONTRACT).unwrap();
+        fs::write(root.join("repo/.harness/project.toml"), contract).unwrap();
         fs::write(providers.join("pool.toml"), MANIFEST).unwrap();
         fs::write(providers.join("pool.sh"), PROVIDER).unwrap();
         fs::set_permissions(providers.join("pool.sh"), fs::Permissions::from_mode(0o755)).unwrap();
@@ -284,4 +291,80 @@ fn switching_instances_invalidates_the_result_even_with_identical_facts() {
     pool.check("fail");
     pool.assert_ran_on_b();
     assert!(pool.writes().is_empty());
+}
+
+#[test]
+fn preparation_without_an_undo_effect_cannot_start_the_command() {
+    let pool = Pool::new("west enabled", "east disabled");
+    pool.change();
+    fs::write(pool.dir.path().join("missing_effect"), "").unwrap();
+    pool.run(CLI, &["testbed", "check", "--task", &pool.task], false);
+    assert_eq!(pool.writes()[0]["op"], "prepare");
+    assert!(!pool.dir.path().join("ran").exists());
+}
+
+#[test]
+fn a_successful_undo_reply_cannot_hide_an_unrestored_value() {
+    let pool = Pool::new("west enabled", "east disabled");
+    pool.change();
+    fs::write(pool.dir.path().join("false_undo"), "").unwrap();
+    pool.run(CLI, &["testbed", "check", "--task", &pool.task], false);
+    pool.assert_ran_on_b();
+    assert_eq!(pool.writes()[1]["op"], "compensate");
+    assert!(pool.dir.path().join("b.prepared").exists());
+    let ledger = pool.run(CLI, &["testbed", "ledger", "--task", &pool.task], true);
+    assert!(ledger.contains("cannot close"), "{ledger}");
+}
+
+#[test]
+fn manual_retry_undoes_the_original_instance_after_a_cleanup_failure() {
+    let pool = Pool::new("west enabled", "east disabled");
+    pool.change();
+    let unavailable = pool.dir.path().join("failed_undo");
+    fs::write(&unavailable, "").unwrap();
+    pool.run(CLI, &["testbed", "check", "--task", &pool.task], false);
+    pool.assert_ran_on_b();
+    let pending = pool.run(CLI, &["testbed", "ledger", "--task", &pool.task], true);
+    assert!(pending.contains("cannot close"), "{pending}");
+    fs::remove_file(unavailable).unwrap();
+    pool.run(
+        CLI,
+        &[
+            "testbed",
+            "compensate",
+            "pool",
+            "change",
+            "--task",
+            &pool.task,
+        ],
+        true,
+    );
+    let writes = pool.writes();
+    assert_eq!(writes.len(), 3, "{writes:?}");
+    for call in &writes[1..] {
+        assert_eq!(call["op"], "compensate");
+        assert_eq!(call["instance"], "b");
+        assert_eq!(call["task"], pool.task);
+        assert_eq!(call["token"], "change");
+    }
+    assert!(!pool.dir.path().join("b.prepared").exists());
+    let ledger = pool.run(CLI, &["testbed", "ledger", "--task", &pool.task], true);
+    assert!(
+        ledger.contains("undone:") && !ledger.contains("cannot close"),
+        "{ledger}"
+    );
+}
+
+#[test]
+fn a_prepare_value_that_contradicts_the_spec_is_rejected_before_any_write() {
+    let contract = CONTRACT.replace(
+        r#"prepare = { "config.mode" = "enabled" }"#,
+        r#"prepare = { "config.mode" = "wrong" }"#,
+    );
+    assert_ne!(contract, CONTRACT);
+    let pool = Pool::with_contract("west enabled", "east disabled", "Change search", &contract);
+    pool.change();
+    pool.run(CLI, &["testbed", "check", "--task", &pool.task], false);
+    assert!(pool.writes().is_empty());
+    assert!(!pool.dir.path().join("ran").exists());
 }

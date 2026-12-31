@@ -450,6 +450,10 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
     let task = tasks::resolve(args.opt("task"))?;
     let id = args.positionals.get(1).cloned().unwrap_or_default();
     let dir = tasks::task_dir(&task.id);
+    let Some(_guard) = util::locked_within(&dir.join("recovery-stage"), std::time::Duration::ZERO)?
+    else {
+        bail!("a running stage still owns operation {id}")
+    };
     let mut ledger = Ledger::load(&dir)?;
     if !ledger
         .open_effects()
@@ -463,11 +467,6 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
         .iter()
         .any(|r| r.provider == manifest.name && r.id == id)
     {
-        let Some(_guard) =
-            util::locked_within(&dir.join("recovery-stage"), std::time::Duration::ZERO)?
-        else {
-            bail!("a running stage still owns operation {id}")
-        };
         crate::testbed::recovery::recover(&dir, &manifest, &task.id, &id, &mut ledger, || {
             Ok(authorized_for(&manifest, Op::Compensate, &id, &task.id)?.is_none())
         })?;
@@ -482,6 +481,13 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
         Op::Compensate,
         Request {
             task: task.id.clone(),
+            instance: ledger
+                .open_effects()
+                .into_iter()
+                .find(|o| o.provider == manifest.name && o.effect.id == id)
+                .unwrap()
+                .instance
+                .clone(),
             token: id.clone(),
             ..Default::default()
         },
@@ -490,6 +496,9 @@ fn cmd_compensate(args: &Args) -> Result<i32> {
     if !response.ok {
         say(&format!("{id} is not undone: {} stays open", task.id));
         return Ok(EXIT_ERROR);
+    }
+    if let Err(why) = crate::testbed::stage::verify_restore(&manifest, &task.id, &ledger, &id) {
+        bail!("{why}; effect stays open");
     }
     ledger.compensate(
         &manifest.name,

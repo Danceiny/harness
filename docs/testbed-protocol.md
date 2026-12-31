@@ -273,3 +273,10 @@ normal authorization. The command receives HARNESS_TESTBED_INSTANCE,
 HARNESS_TESTBED_TASK and HARNESS_TESTBED_FACTS (JSON observations keyed by
 dimension and name). Verify the target inside the command too. Fix missing
 conditions and repeat the check. The final gate reads the environment again.
+
+The task brief refreshes discovery after edits. Before preparation, each
+repair must satisfy its constraint and have a versioned reading. Check the
+request's `if_version` before writing and return exactly one undo effect per
+key. After compensation Harness identifies the same instance again and
+compares the value against the original digest. An unresolved restoration
+blocks another discovery check until the original effect is reconciled.

@@ -1762,7 +1762,7 @@ pub fn locate_in_home(home: &Path, evidence_id: &str) -> Option<PathBuf> {
         .find_map(|project| locate_in(project, evidence_id))
 }
 
-fn locate_in(store: &Path, evidence_id: &str) -> Option<PathBuf> {
+pub(crate) fn locate_in(store: &Path, evidence_id: &str) -> Option<PathBuf> {
     if !store.is_dir() {
         return None;
     }
@@ -2287,6 +2287,8 @@ pub fn purge(day_dirs: &[(PathBuf, u64)]) -> Result<u64> {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
+        // Serialize day removal with task GC moving individual receipts out of a day.
+        let _retention = util::locked(&store.join("retention"), util::LOCK_TIMEOUT)?;
         let ids: Vec<String> = fs::read_dir(day)
             .into_iter()
             .flatten()
@@ -2307,6 +2309,10 @@ pub fn purge(day_dirs: &[(PathBuf, u64)]) -> Result<u64> {
                         .and_then(Value::as_str)
                         .unwrap_or("")
                         .starts_with(&name)
+                        // A retained receipt keeps its original timestamp and index row.
+                        || record.get("id").and_then(Value::as_str).is_some_and(|id| {
+                            !id.contains('/') && store.join("retained").join(id).is_dir()
+                        })
                 })
                 .collect();
             let mut text = String::new();

@@ -186,6 +186,57 @@ fn timings_only_reorder_current_parts_and_keep_ties_stable() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[test]
+fn the_trial_that_rebuilds_the_cli_runs_after_its_readers() {
+    // A tiny integration gate with a warm history ranking sell05 first. With one worker,
+    // an ordinary queue would always run the nested Cargo build before the other parts.
+    let dir = std::env::temp_dir().join(format!("gate-trial-{}", std::process::id()));
+    for sub in ["scripts", "rust/tests", "target", "bin"] {
+        fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/rust-test.sh");
+    fs::copy(script, dir.join("scripts/rust-test.sh")).unwrap();
+    fs::write(dir.join("scripts/fmt-check.sh"), "").unwrap();
+    fs::write(dir.join("rust/tests/sell05.rs"), "").unwrap();
+    fs::write(
+        dir.join("target/rust-test-integration-1.times"),
+        "sell05 99\n",
+    )
+    .unwrap();
+    for (name, body) in [
+        ("cargo", "echo 'Executable unittests src/lib.rs (list-tests)'\necho 'Executable unittests src/main.rs (true)'\necho 'Executable tests/sell05.rs (trial)'"),
+        ("list-tests", "echo 'fixture: test'"),
+        ("trial", r#"test -f "$TMPDIR/../fmt.ok" && test -f "$TMPDIR/../rest.ok""#),
+    ] {
+        let path = dir.join("bin").join(name);
+        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let out = Command::new("sh")
+        .current_dir(&dir)
+        .args(["scripts/rust-test.sh", "--integration"])
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                dir.join("bin").display(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .env("HARNESS_TEST_SHARDS", "1")
+        .env("HARNESS_TEST_JOBS", "1")
+        .output()
+        .unwrap();
+    fs::remove_dir_all(dir).unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout)
+            .matches("ok      sell05 (")
+            .count(),
+        1
+    );
+}
+
 /// An experiment that installs harness moves `HOME` as well as `HARNESS_HOME`, and the installer's
 /// own test is held to it. `HARNESS_HOME` moves the engineer home and nothing else: the agent tools
 /// are wired under `HOME`, so an install with `HARNESS_HOME` alone writes the real `~/.claude` —

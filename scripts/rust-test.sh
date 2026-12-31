@@ -197,7 +197,13 @@ if [ -f "$history" ] && sh ../scripts/rust-test.sh --schedule "$history" "$dir/p
     mv "$dir/order" "$dir/parts"
 fi
 cargo_bin=$(rustup which cargo 2>/dev/null || command -v cargo)
-xargs -P "$jobs" -n 1 sh "../scripts/rust-test.sh" --part "$dir" "$cargo_bin" <"$dir/parts" || true
+# The sell05 trial runs Cargo again in this target directory. On macOS each invocation
+# briefly unlinks the CLI. Finish every reader first, even when history ranks sell05 first.
+sed '/^sell05$/d' "$dir/parts" >"$dir/parallel"
+xargs -P "$jobs" -n 1 sh "../scripts/rust-test.sh" --part "$dir" "$cargo_bin" <"$dir/parallel" || true
+if grep -Fxq sell05 "$dir/parts"; then
+    sh ../scripts/rust-test.sh --part "$dir" "$cargo_bin" sell05 || true
+fi
 
 failed=0
 while read -r name; do

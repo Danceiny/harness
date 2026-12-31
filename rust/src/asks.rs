@@ -164,10 +164,12 @@ fn write(task_id: &str, asks: &[Ask]) -> Result<()> {
     )
 }
 
-fn edit(task_id: &str, change: impl FnOnce(&mut Vec<Ask>) -> Result<()>) -> Result<()> {
+fn edit<T>(task_id: &str, change: impl FnOnce(&mut Vec<Ask>) -> Result<T>) -> Result<T> {
+    let _guard = util::locked(&file_of(task_id), util::LOCK_TIMEOUT)?;
     let mut asks = read(task_id)?;
-    change(&mut asks)?;
-    write(task_id, &asks)
+    let result = change(&mut asks)?;
+    write(task_id, &asks)?;
+    Ok(result)
 }
 
 fn one_line(text: &str, limit: usize) -> String {
@@ -480,6 +482,12 @@ pub fn send(
     reference: &str,
     note: &str,
 ) -> Result<Ask> {
+    send_scoped(task_id, ask_id, channel, reference, note, "")
+}
+
+pub(crate) fn send_scoped(
+    task_id: &str, ask_id: &str, channel: &str, reference: &str, note: &str, project: &str,
+) -> Result<Ask> {
     check_channel(channel)?;
     tasks::load(task_id)?; // the ask belongs to a task that exists
     let ask = find(&read(task_id)?, ask_id)?.clone();
@@ -494,7 +502,12 @@ pub fn send(
                 .unwrap_or("?")
         );
     }
-    if channel == "engineer" {
+    if !project.is_empty() {
+        if channel != "engineer" || !reference.starts_with('@') {
+            bail!("assistance needs one teammate");
+        }
+        crate::team::features::send_scoped(&crate::paths::home(), task_id, &ask, reference, project)?;
+    } else if channel == "engineer" {
         deliver_to_engineer(task_id, &ask, reference)?;
     }
     if channel == "notify" {
@@ -528,11 +541,48 @@ pub fn send(
         note: one_line(note, 300),
     });
     edit(task_id, |asks| {
-        *find_mut(asks, ask_id)? = sent.clone();
+        let current = find_mut(asks, ask_id)?;
+        if current.status != DRAFT && !(current.status == ASKED && !project.is_empty()
+            && current.sent.as_ref().is_some_and(|s| s.reference == reference)) {
+            bail!("ask changed during delivery");
+        }
+        *current = sent.clone();
         Ok(())
     })?;
     journal(task_id, "ask.send", &sent, channel);
     Ok(sent)
+}
+
+/// Recover the last step of an interrupted local send before the listener
+/// releases it. Never replace an answer, withdrawal, edit or different addressee.
+pub(crate) fn recover_assistance(task: &str, id: &str, to: &str, body: &Value, at: i64) -> Result<bool> {
+    let addressed = |a: &Ask| a.status == ASKED && a.sent.as_ref()
+        .is_some_and(|s| s.channel == "engineer" && s.reference == to);
+    let Some(ask) = read(task)?.into_iter().find(|a| a.id == id) else {
+        return Ok(false);
+    };
+    if ask.status != DRAFT {
+        return Ok(addressed(&ask));
+    }
+    edit(task, |asks| {
+        let a = find_mut(asks, id)?;
+        if a.status != DRAFT {
+            return Ok(addressed(a));
+        }
+        if body["what"] != a.what || body["why"] != a.why || body["needed_for"] != a.needed_for
+            || body["by"] != serde_json::json!(a.by) {
+            return Ok(false);
+        }
+        a.status = ASKED.into();
+        a.sent = Some(Sent {
+            at: chrono::DateTime::from_timestamp(at,0).map(util::iso)
+                .ok_or_else(|| HarnessError::new("invalid assistance timestamp"))?,
+            channel: "engineer".into(),
+            reference: to.into(),
+            note: String::new(),
+        });
+        Ok(true)
+    })
 }
 
 /// The mailbox one engineer's peers write to: append-only, one JSON event per line. An ask is
@@ -694,6 +744,10 @@ pub fn peer_pending() -> Vec<Ask> {
 /// Answer a peer ask in this engineer's mailbox: the reply goes to the sender's mailbox and to
 /// this one (so it leaves the pending list). Returns who asked.
 pub fn reply(ask_id: &str, what: &str) -> Result<String> {
+    reply_scoped(ask_id, what, None)
+}
+
+pub(crate) fn reply_scoped(ask_id: &str, what: &str, resolved: Option<&str>) -> Result<String> {
     let what = one_line(what, 300);
     if what.is_empty() {
         bail!(
@@ -701,6 +755,8 @@ pub fn reply(ask_id: &str, what: &str) -> Result<String> {
             ask_id
         );
     }
+    // Serialize a manual reply with the listener's response for the same mailbox.
+    let _guard = util::locked(&peer_file(&crate::paths::home()), util::LOCK_TIMEOUT)?;
     // An ask from another organization is refused, not "not found": nothing goes back to it.
     if let Some(reason) = util::read_jsonl(&peer_file(&crate::paths::home()))
         .iter()
@@ -733,13 +789,20 @@ pub fn reply(ask_id: &str, what: &str) -> Result<String> {
                     && event.get("id").and_then(Value::as_str) == Some(ask_id)
             })
             .unwrap_or_default();
-        let to = crate::team::features::reply_ask(&home, &event, &what)?;
+        let to = crate::team::features::reply_scoped(&home, &event, &what, resolved)?;
         let me = crate::machine::current()?;
+        // A progress report on an assistance request keeps the question open.
+        let progress = resolved.is_none()
+            && event["team"]["project"].as_str().is_some_and(|s| !s.is_empty());
+        let kind = if progress { "progress" } else { "reply" };
         util::append_jsonl(
             &peer_file(&home),
-            &serde_json::json!({ "ev": "reply", "id": ask_id, "from": me, "what": what, "at": util::iso(util::now()) }),
+            &serde_json::json!({ "ev": kind, "id": ask_id, "from": me, "what": what, "at": util::iso(util::now()) }),
         )?;
         return Ok(to);
+    }
+    if resolved.is_some() {
+        bail!("only a team assistance request can be marked resolved");
     }
     let sender_home = crate::machine::engineer_home(&from);
     if !sender_home.join("engineer.toml").is_file() {
@@ -955,19 +1018,18 @@ pub fn answer_from(task_id: &str, ask_id: &str, what: &str, from: &str) -> Resul
             ask_id
         );
     }
-    let mut done = find(&read(task_id)?, ask_id)?.clone();
-    if done.status == ANSWERED || done.status == WITHDRAWN {
-        bail!("ask {} is already {}", ask_id, done.status);
-    }
-    done.status = ANSWERED.to_string();
-    done.answer = Some(Answer {
-        at: util::iso(util::now()),
-        what,
-        from: from.to_string(),
-    });
-    edit(task_id, |asks| {
-        *find_mut(asks, ask_id)? = done.clone();
-        Ok(())
+    let done = edit(task_id, |asks| {
+        let done = find_mut(asks, ask_id)?;
+        if done.status == ANSWERED || done.status == WITHDRAWN {
+            bail!("ask {} is already {}", ask_id, done.status);
+        }
+        done.status = ANSWERED.to_string();
+        done.answer = Some(Answer {
+            at: util::iso(util::now()),
+            what,
+            from: from.to_string(),
+        });
+        Ok(done.clone())
     })?;
     journal(task_id, "ask.answer", &done, "");
     Ok(done)
@@ -979,19 +1041,15 @@ pub fn withdraw(task_id: &str, ask_id: &str, why: &str) -> Result<Ask> {
     if why.chars().count() < 8 {
         bail!("say why it is no longer needed: `harness ask withdraw {} --why \"<the route taken, in a sentence>\"`", ask_id);
     }
-    let mut gone = find(&read(task_id)?, ask_id)?.clone();
-    if gone.status == ANSWERED || gone.status == WITHDRAWN {
-        bail!("ask {} is already {}", ask_id, gone.status);
-    }
-    gone.status = WITHDRAWN.to_string();
-    let withdrawn_at = util::iso(util::now());
-    gone.rest
-        .insert("withdrawn_at".to_string(), Value::String(withdrawn_at));
-    gone.rest
-        .insert("withdrawn_why".to_string(), Value::String(why.clone()));
-    edit(task_id, |asks| {
-        *find_mut(asks, ask_id)? = gone.clone();
-        Ok(())
+    let gone = edit(task_id, |asks| {
+        let gone = find_mut(asks, ask_id)?;
+        if gone.status == ANSWERED || gone.status == WITHDRAWN {
+            bail!("ask {} is already {}", ask_id, gone.status);
+        }
+        gone.status = WITHDRAWN.to_string();
+        gone.rest.insert("withdrawn_at".to_string(), Value::String(util::iso(util::now())));
+        gone.rest.insert("withdrawn_why".to_string(), Value::String(why.clone()));
+        Ok(gone.clone())
     })?;
     journal(task_id, "ask.withdraw", &gone, &why);
     if gone.sent.as_ref().is_some_and(|sent| sent.channel == "engineer" && sent.reference.starts_with('@')) {

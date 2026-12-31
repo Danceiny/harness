@@ -139,3 +139,55 @@ total builds by elapsed minutes. Each LayerFS wave validates the export once
 under the producer lock. A waiting producer can retry an unpublished import
 in the same private root. Failed seed and store directories are retained
 under failed-* before retry. A failed CLI run still needs a fresh root.
+
+## Reuse across Git worktrees (#537)
+
+This local experiment checks one reviewed frontend build against an independent
+reference. It does not issue a Harness gate pass. Use two clean disposable Git
+worktrees of the same parent commit with its pinned `frontend` submodule
+initialized. Use only trusted, sanitized inputs as above. The script runs
+package code, with no network sandbox. Declare determinism only for builds
+whose inputs are covered below. Keep the workspace stable during the run.
+
+Use a fresh private scratch directory outside both worktrees, an isolated
+HOME and absolute paths A, B and S (the script directory). Use a separate
+reference copy of the same reviewed module in REF. Warm the native npm
+cache and compare all files, paths and modes in dist.
+
+```sh
+umask 077
+mkdir state
+export NODE_ENV=production
+(cd "$REF" && npm ci --include=dev --cache "$OLDPWD/state/npm" --ignore-scripts --no-audit --no-fund && npm run build) || exit 1
+expected=$(cd "$S" && python3 -B -c 'from pathlib import Path; from reuse import fingerprint; import sys; print(fingerprint(Path(sys.argv[1])))' "$REF/dist")
+check() {
+  python3 -B "$S/reuse.py" "$1" state "$2" "$3" --domain local-reviewed \
+    --expected "$expected" --deterministic "${@:4}"
+}
+check "$A" first task-a
+check "$B" second task-b
+check "$B" rebuilt task-c --clear
+check "$A" live task-d --online
+```
+
+Run the example in Bash. A hit copies a fresh writable output and records
+its own task, input key, reason, digest, wall time and original execution ID.
+Read state/ID.json for the original task. Clearing the selected result leaves
+the npm download cache, previous receipts and unrelated entries intact.
+Concurrent requests for the same key serialize publication. Only successful,
+reference-matching results with unchanged inputs become visible.
+
+The key includes the declared trust domain, parent and module commits,
+frontend contents, installation and build commands, platform, runtime ABI,
+Node and npm versions and executable digests, the controlled environment
+(including NODE_ENV) and the expected digest. Development bundles may embed absolute source paths and fail the reference
+comparison. Use the same file creation mask for the reference and both
+worktrees. Use separate private state for
+different trust domains. The build runs on a copy without Git metadata or
+existing outputs. Untracked or ignored files, dirty modules, unavailable
+identity inputs, missing declarations and online checks force execution.
+Use --online for live checks even when a deterministic declaration is present.
+Missing modules, unsafe file types, prebuilt trees or mismatched outputs fail.
+External services, timestamps, undeclared tools and mutable mounted branches
+are outside the reuse contract. No default workspace or verification policy
+changes while the separate mount ownership work (#536) is open.

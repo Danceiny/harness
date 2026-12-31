@@ -138,6 +138,12 @@ fn busy(root: &Path, id: &str) -> bool {
 }
 
 pub(crate) fn run(id: &str, shown: &str) -> Result<Value> {
+    run_with_lock(id, shown, None)
+}
+
+/// Keep the same checkout reservation from the listener's verification through
+/// the delegated step. Manual rechecks take the reservation here.
+pub(crate) fn run_with_lock(id: &str, shown: &str, held: Option<util::LockGuard>) -> Result<Value> {
     if !id.starts_with("T-") || id.contains(['/', '\\']) || shown.is_empty() {
         bail!("Invalid selection");
     }
@@ -153,10 +159,13 @@ pub(crate) fn run(id: &str, shown: &str) -> Result<Value> {
     {
         return Ok(report("project"));
     }
-    let _lock = util::locked(
-        &paths::tasks_dir().join(format!("desktop-{}", paths::checkout(root))),
-        Duration::from_millis(100),
-    )?;
+    let _lock = match held {
+        Some(guard) => guard,
+        None => util::locked(
+            &paths::tasks_dir().join(format!("desktop-{}", paths::checkout(root))),
+            Duration::from_millis(100),
+        )?,
+    };
     let task = tasks::load(id)?;
     let row = checked(id, shown)?;
     if task.id != id || task.root != initial["root"] || task != tasks::load(id)? {

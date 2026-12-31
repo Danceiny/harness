@@ -260,9 +260,16 @@ harness task new "Add retry to the payment client" --due 3h \
     --check "Retry tests pass :: make test-retry"
 ```
 
-**Priority** is the urgent/important quadrant, not a number someone made up: urgent and important is P0,
-important only is P1, urgent only is P2, neither is P3. A deadline within 24 hours makes a task urgent unless
-you say `--not-urgent`. `harness board` lists everything open in that order.
+**Priority** starts at P2 for ordinary work. An estimate such as `--due 3h` in the example above tells the
+clock how much time is available. Neither approaching that deadline nor missing it makes a task P0.
+Use `--not-important` for P3 work that can wait. Reserve `--why-important` for a P1 commitment or business
+impact. A prerequisite can inherit the priority of work it blocks.
+
+**P0 requires action now.** Record ongoing damage with `--harm now --why-urgent "orders are failing"`.
+After recovery, run `harness task edit --harm none` and reassess the follow-up. For an irreversible window,
+supply the latest safe start (`--critical-at`, an absolute ISO timestamp), closing time (`--due`) and
+consequence of missing it (`--why-urgent`). The window alone qualifies only from that start until closing.
+Use `harness board` to check the [priority and its reasons](requirements/M1-priority.md).
 
 **Say why.** `--why-urgent` and `--why-important` record the reason, on `harness task new` and `harness task edit`; the
 board shows it, and names what was claimed without one. `--goal` says for whom the work is and what changes for them,
@@ -276,23 +283,20 @@ command says so at the moment it is written, naming the flag, the original lengt
 dropped. The record still stores the cut string, and a reason within the limit (exactly 200 included) prints no
 notice.
 
-**What goes first.** Harm under way: `--harm now`, or the ladder's highest class. Then the order the human stated:
-`harness task order <id> <id>` (an agent names the message, `--from M-n`) puts those tasks in that order, in the places
-they hold on the board, until it is replaced or taken back with `--clear`. The rest goes by severity, priority and
-deadline, and between equals the task the human spoke about last. When a message, a deadline or stated harm
-moves a task up, the next prompt says which and why. When the human's order holds back a task that became more
-pressing, it says that too.
+**What goes first.** Immediate interventions come first. `harness task order <id> <id>` keeps the human's
+relative order among named tasks in their places on the board. An agent supplies `--from M-n`.
+Replace the order or use `--clear` to withdraw it. Reassess impact, cost of delay and dependencies as
+facts change. Waiting can affect the order within a level. A blocked task keeps its priority, but only
+eligible tasks can be dispatched.
 
-**Priority ladder and `severity`.** The quadrant says when; a `severity` says what kind of harm is already
-happening. Every project has a precedence ladder in `.harness/project.toml` (`[priority] ladder`); the default
-is `incident > exposure > gate > hygiene`: an already-happened production failure outranks an exposure risk, a
-process gate and plain hygiene. A task states its class with `--severity <class>` (`harness task edit` changes
+**Priority ladder and `severity`.** A project's `[priority] ladder` in `.harness/project.toml` classifies
+impact. The default is `incident > exposure > gate > hygiene`. Class alone cannot establish the need for
+an immediate intervention. A task states its class with `--severity <class>` (`harness task edit` changes
 it) and, for every class above the ladder's lowest (`hygiene` by default), must name the fact that puts it
 there with `--severity-evidence "<an error message, a data difference, a customer impact, a failing check>"` —
 a class without a fact is refused, and so is a class the ladder does not list. The class is shown in
 `harness task show`, the session brief (which also prints the ladder) and the handoff, recorded on the
-closure line (`harness record` counts closed tasks by severity), and `harness board` sorts by class first —
-an `incident` P1 comes before a `hygiene` P0; a task with no severity stated sits with the lowest class.
+closure line (`harness record` counts closed tasks by severity).
 
 **When a lower gate blocks a higher class**, the ladder is the default that decides: a higher class may
 override a lower one, but a lower-class gate that exists to prevent the higher-class harm itself (a

@@ -881,6 +881,13 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let why_urgent = Reason::capped(args.opt("why_urgent"));
     let why_important = Reason::capped(args.opt("why_important"));
     let harm = tasks::normalize_harm(args.opt("harm"), &[&why_urgent.text, &severity_evidence])?;
+    let critical_at = if args.opt("critical_at").is_empty() {
+        String::new()
+    } else {
+        if args.opt("due").trim().is_empty() { bail!("--critical-at requires --due"); }
+        let end = util::parse_when(args.opt("due"), None)?;
+        crate::priority::critical_at(args.opt("critical_at"), Some(end), &why_urgent.text)?
+    };
     let reader = crate::readers::named(args.opt("reader"))?;
     let title = args.first("");
     let session = match args.opt("from_session") {
@@ -891,7 +898,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
     let asked = session.as_ref().filter(|_| args.opt("goal").is_empty()).map(|session| {
         util::one_line(&sessions::redact::redact(&session.first_request()).0, 300)
     });
-    let mut task = tasks::create(
+    let mut task = tasks::create_inner(
         &project.root,
         None,
         &title,
@@ -914,6 +921,16 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
             Some(false)
         } else {
             None
+        },
+        None,
+        |task| {
+            // The first durable task and its creation event must already agree.
+            task.critical_at = critical_at.clone();
+            task.why_urgent = why_urgent.text.clone();
+            task.why_important = why_important.text.clone();
+            task.harm = harm.clone();
+            task.severity = severity.clone();
+            task.severity_evidence = severity_evidence.clone();
         },
     )?;
     if let Some(session) = &session {
@@ -949,7 +966,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         tasks::save(&mut task)?;
     }
     let layer = tasks::normalize_layer(args.opt("layer"))?;
-    let reasons = [("why_urgent", &why_urgent.text), ("why_important", &why_important.text), ("harm", &harm), ("reader", &reader)];
+    let reasons = [("critical_at", &critical_at), ("why_urgent", &why_urgent.text), ("why_important", &why_important.text), ("harm", &harm), ("reader", &reader)];
     if !layer.is_empty() || !severity.is_empty() || reasons.iter().any(|(_, value)| !value.is_empty()) {
         let mut fields: Vec<(&str, Value)> = Vec::new();
         let mut what: Vec<String> = Vec::new();
@@ -968,6 +985,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         }
         tasks::amend(&mut task, &what.join(", "), &fields)?;
     }
+    crate::priority::refresh(&mut task);
     let state = clock::status(times_of(&task), None)?;
     if task.state == "active" {
         let session = tasks::current_session();
@@ -997,7 +1015,7 @@ pub fn cmd_task_new(args: &Args) -> Result<i32> {
         let say_it = |fields: &str| format!(" — say it: `harness task edit{which} {fields}`");
         let hint = match why.split_once("no reason given for ").map(|(_, missing)| missing) {
             None => String::new(),
-            Some("important") => say_it("--goal \"<for whom, what changes>\"") + " (or --why-important)",
+            Some("the task goal") => say_it("--goal \"<for whom, what changes>\""),
             Some("urgent") => say_it("--why-urgent \"<reason>\""),
             Some(_) => say_it("--goal \"<for whom, what changes>\" --why-urgent \"<reason>\""),
         };
@@ -1258,6 +1276,7 @@ pub fn cmd_task_needs(args: &Args) -> Result<i32> {
         } else {
             tasks::add_dependency(&mut task, &other)?;
         }
+        crate::priority::refresh(&mut task);
         say(&format!(
             "{} {} {}.",
             task.named(),
@@ -1271,6 +1290,7 @@ pub fn cmd_task_needs(args: &Args) -> Result<i32> {
         return Ok(EXIT_OK);
     }
     let against = crate::breakdown::need(&mut task, &other, drop)?;
+    crate::priority::refresh(&mut task);
     say(&format!("{} {} {}.", task.named(), if drop { "no longer waits for" } else { "waits for" }, other.named()));
     if let Some(against) = against {
         say(&format!("  The dates do not fit: {against}"));
@@ -1336,11 +1356,15 @@ pub fn cmd_incident(args: &Args) -> Result<i32> {
         let ladder = tasks::ladder_for(&project);
         let (severity, fact) = tasks::normalize_severity(&ladder, "incident", args.opt("fact"))?;
         let done = if args.opt("done").is_empty() { "Users are served normally again, shown by a number" } else { args.opt("done") };
-        let mut task = tasks::create(&project.root, None, &symptom, "", args.opt("due"), Some(true), true, &[done], &[], &[], Some(true))?;
+        let mut task = tasks::create_inner(&project.root, None, &symptom, "", args.opt("due"), Some(true), true, &[done], &[], &[], Some(true), None, |t| {
+            t.severity = severity.clone();
+            t.severity_evidence = fact.clone();
+        })?;
         tasks::amend(&mut task, "severity incident", &[
             ("severity", Value::String(severity)),
             ("severity_evidence", Value::String(fact.clone())),
         ])?;
+        crate::priority::refresh(&mut task);
         let request = auth::declare_incident(Some(&project), &task.id, &format!("{} ({})", symptom, fact), &tasks::current_session())?;
         let id = request.get("id").and_then(Value::as_str).unwrap_or("");
         say(&format!("{} is open. The human declares it by sending `approve {}`; until then every step asks as usual.", task.named(), id));
@@ -1752,14 +1776,17 @@ pub fn cmd_task_import(args: &Args) -> Result<i32> {
 pub fn cmd_task_list(args: &Args) -> Result<i32> {
     let all = args.flag("all");
     let moment = util::now();
-    let mut listed: Vec<Task> = tasks::all_tasks()?
+    let mut listed: Vec<Task> = crate::priority::inventory(moment)?
         .into_iter()
         .filter(|task| all || tasks::OPEN_STATES.contains(&task.state.as_str()))
         .collect();
     crate::order::sort(&mut listed, moment);
     if args.flag("json") {
-        let value =
-            serde_json::to_value(&listed).map_err(|error| HarnessError::new(error.to_string()))?;
+        let value = Value::Array(listed.iter().map(|task| {
+            let mut value = json!(task);
+            crate::priority::annotate(&mut value, task, moment);
+            value
+        }).collect());
         say(&auth::python_json(&value, false, false, Some(2)));
         return Ok(EXIT_OK);
     }
@@ -1832,11 +1859,13 @@ pub fn cmd_task_card(args: &Args) -> Result<i32> {
 
 pub fn cmd_task_show(args: &Args) -> Result<i32> {
     let project = cwd_project();
-    let task = tasks::resolve(args.positionals.first().map(String::as_str).unwrap_or(""))?;
+    let mut task = tasks::resolve(args.positionals.first().map(String::as_str).unwrap_or(""))?;
+    crate::priority::refresh(&mut task);
     let context = crate::governance::brief(&task, crate::brief::DEFAULT_MAX_CHARS);
     if args.flag("json") {
         let mut value =
             serde_json::to_value(&task).map_err(|error| HarnessError::new(error.to_string()))?;
+        crate::priority::annotate(&mut value, &task, util::now());
         if !context.is_empty() { value["governance"] = json!(context); }
         say(&auth::python_json(&value, false, false, Some(2)));
         return Ok(EXIT_OK);
@@ -2339,9 +2368,10 @@ pub fn cmd_task_due(args: &Args) -> Result<i32> {
         let by = if args.opt("said").is_empty() { String::new() } else { human_word(args)? };
         crate::debt::redate(&mut task, &when, args.opt("why"), &by)?;
     } else if when.to_lowercase() == "none" || when.to_lowercase() == "never" || when == "-" {
-        tasks::amend(&mut task, "deadline removed", &[("deadline", Value::Null)])?;
+        tasks::amend(&mut task, "deadline removed", &[("deadline", Value::Null), ("critical_at", json!(""))])?;
     } else {
-        let deadline = util::iso(util::parse_when(&when, Some(util::now()))?);
+        let end = util::parse_when(&when, Some(util::now()))?;
+        let deadline = util::iso(end);
         tasks::amend(
             &mut task,
             &format!("deadline set to {}", deadline),
@@ -2353,6 +2383,7 @@ pub fn cmd_task_due(args: &Args) -> Result<i32> {
         task.named(),
         clock::line(times_of(&task), None)?
     ));
+    crate::priority::refresh(&mut task);
     if first && task.deadline.is_some() {
         say_if_dates_slip(&when);
     }
@@ -2431,6 +2462,15 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
             fields.push((key, Value::String(reason.text)));
         }
     }
+    if args.given("critical_at").is_some() || (!task.critical_at.is_empty() && args.given("why_urgent").is_some()) {
+        let critical = crate::priority::critical_at(
+            args.given("critical_at").unwrap_or(&task.critical_at),
+            tasks::deadline_of(&task),
+            args.given("why_urgent").unwrap_or(&task.why_urgent),
+        )?;
+        what.push(format!("critical start {critical}"));
+        fields.push(("critical_at", json!(critical)));
+    }
     if let Some(raw) = args.given("harm") {
         let why = args.given("why_urgent").unwrap_or(&task.why_urgent);
         let evidence = args.given("severity_evidence").unwrap_or(&task.severity_evidence);
@@ -2468,6 +2508,7 @@ pub fn cmd_task_edit(args: &Args) -> Result<i32> {
         });
     }
     tasks::amend(&mut task, &format!("edited: {}", what.join(", ")), &fields)?;
+    crate::priority::refresh(&mut task);
     say(&format!(
         "{} [{}]",
         task.named(),
@@ -5255,7 +5296,7 @@ mod tests {
     }
 
     #[test]
-    fn test_priority_is_urgent_times_important() {
+    fn test_due_and_bare_flags_do_not_prove_urgency() {
         let mut home = Home::new("work-task-priority-");
         scrub(&mut home);
         setup_engineer(&mut home, false);
@@ -5296,12 +5337,12 @@ mod tests {
             new_task(&root, &values, "Said not urgent")
         };
         let expected = [
-            ("P0", outage),
-            ("P1", migration),
-            ("P2", chore),
+            ("P2", outage),
+            ("P2", migration),
+            ("P3", chore),
             ("P3", someday),
-            ("P0", said_urgent),
-            ("P1", said_not_urgent),
+            ("P2", said_urgent),
+            ("P2", said_not_urgent),
         ];
         for (want, task) in expected {
             assert_eq!(

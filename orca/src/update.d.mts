@@ -1,5 +1,4 @@
-import type { OrcaWorkerApi } from 'orca/worker'
-export type UpdateAction = 'check' | 'update' | 'disable' | 'enable'
-export type UpdateResult = {message: string, automatic: boolean}
-export function updates(storage: OrcaWorkerApi['storage'], version: string):
-  (action: UpdateAction | 'auto') => Promise<UpdateResult>
+export type UpdateAction = 'check' | 'update'
+export type UpdateResult = {message: string}
+export function updates(version: string):
+  (action: UpdateAction) => Promise<UpdateResult>

@@ -7,11 +7,6 @@ const pluginKey = 'danceiny.harness'
 const installed = installation('file:///scratch/orca/plugins/' + pluginKey + '/' + hash + '/orca/src/update.mjs')
 
 function fixture() {
-  let record
-  const storage = {
-    get:async () => structuredClone(record),
-    set:async (_, data) => {record = structuredClone(data)}
-  }
   const host = {
     runtime:'first', calls:[], target:'local', status:'updated', next:'1.2.10',
     plugin:{pluginKey, version:'1.2.9', source:{kind:'catalog',contentHash:hash}}
@@ -24,7 +19,7 @@ function fixture() {
     if (host.status === 'fail') throw Error('private local path')
     return {status:host.status, pluginKey, version:'1.2.10'}
   }
-  return Object.assign(host, {start:() => updates(storage, host.plugin.version, installed, call, async()=>host.next)})
+  return Object.assign(host, {start:() => updates(host.plugin.version, installed, call, async()=>host.next)})
 }
 
 test('only the installed bundle may target its own local profile', async () => {
@@ -44,45 +39,50 @@ test('only the installed bundle may target its own local profile', async () => {
   assert.deepEqual(host.calls, [])
 })
 
-test('a new Orca runtime updates once, including simultaneous clicks and worker reload', async () => {
+test('nothing runs in the background: auto, enable, disable and unknown actions never touch the CLI or the network', async t => {
+  let fetched = 0
+  t.mock.method(globalThis, 'fetch', async () => { fetched++; throw Error('network') })
   const host = fixture()
-  await host.start()('auto')
-  await host.start()('auto')
-  assert.equal(host.calls.length, 0)
-  host.runtime = 'second'
   const request = host.start()
-  const results = await Promise.all([request('auto'), request('update'), request('update')])
-  for (const result of results) assert.match(result.message,/Updated to 1.2.10/)
-  await host.start()('auto')
-  host.plugin.version = '1.2.10'
-  await host.start()('auto')
+  for (const action of ['auto', 'enable', 'disable', 'anything']) {
+    const result = await request(action)
+    assert.match(result.message, /Automatic updates are off/)
+  }
+  assert.deepEqual(host.calls, [])
+  assert.equal(fetched, 0)
+})
+
+test('check and update run only when requested, and a check never installs', async () => {
+  const host = fixture()
+  host.next = '1.2.10'
+  assert.match((await host.start()('check')).message, /1.2.10 available/)
+  assert.equal(host.calls.length, 0)
+  assert.match((await host.start()('check')).message, /1.2.10 available/)
+  assert.equal(host.calls.length, 0)
+  const request = host.start()
+  const results = await Promise.all([request('update'), request('update')])
+  for (const result of results) assert.match(result.message, /Updated to 1.2.10/)
   assert.deepEqual(host.calls, [['plugin','update',pluginKey]])
 })
 
-test('an update applied between launches satisfies the pending restart', async () => {
+test('simultaneous check and update clicks share one install', async () => {
   const host = fixture()
-  await host.start()('auto')
-  host.runtime = 'second'
-  host.plugin.version = '1.2.10'
-  await host.start()('auto')
-  assert.deepEqual(host.calls, [])
+  const request = host.start()
+  const results = await Promise.all([request('update'), request('check'), request('update')])
+  assert.match(results[0].message, /Updated to 1.2.10/)
+  assert.match(results[2].message, /Updated to 1.2.10/)
+  assert.deepEqual(host.calls, [['plugin','update',pluginKey]])
 })
 
-test('opt-out survives restarts, checks do not install and manual retry stays available', async () => {
+test('manual retry stays available after approval and failure', async () => {
   const host = fixture()
-  await host.start()('auto')
-  await host.start()('disable')
-  host.runtime = 'second'
-  assert.equal((await host.start()('auto')).automatic,false)
   host.next = '1.2.10'
-  assert.match((await host.start()('check')).message,/1.2.10 available/)
-  assert.equal(host.calls.length,0)
   host.status = 'approval'
-  assert.match((await host.start()('update')).message,/Review/)
+  assert.match((await host.start()('update')).message, /Review/)
   host.status = 'fail'
-  assert.match((await host.start()('update')).message,/retry/)
+  assert.match((await host.start()('update')).message, /retry/)
   host.status = 'up-to-date'
-  assert.match((await host.start()('update')).message,/up to date/)
+  assert.match((await host.start()('update')).message, /up to date/)
   assert.deepEqual(host.calls, Array(3).fill(['plugin','update',pluginKey]))
 })
 
@@ -100,7 +100,6 @@ for (const source of ['local-path','catalog']) test(source + ' cannot downgrade 
 })
 
 test('the public community feed is for discovery, never an install URL or approval', async t => {
-  const storage = {get:async () => null}
   const source = {kind:'catalog', contentHash:hash}
   const call = async op => op === 'status'
     ? {target:{kind:'local'},runtime:{runtimeId:'first',reachable:true}}
@@ -110,7 +109,7 @@ test('the public community feed is for discovery, never an install URL or approv
     assert.equal(url,'https://raw.githubusercontent.com/stablyai/orca-community-plugins/main/status.json')
     return {ok:true,json:async()=>({repos:{'danceiny/harness':entry}})}
   })
-  const check = updates(storage, '0.2.18', installed, call)
+  const check = updates('0.2.18', installed, call)
   assert.match((await check('check')).message,/0.2.19 available/)
   entry.ref = 'refs/tags/danceiny/harness/v0.2.19'
   assert.match((await check('check')).message,/0.2.19 available/)

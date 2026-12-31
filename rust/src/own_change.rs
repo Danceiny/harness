@@ -66,18 +66,50 @@ impl Piece {
 /// that, what was merged, and after it the checkout if anything there is not committed.
 pub fn pieces(repo: &Path, task: &Task) -> Vec<Piece> {
     let _once = util::Reading::begin();
+    let mut pieces = raw_pieces(repo, task);
+    // A summary and the actual review diff must describe the same paths. An empty
+    // pathspec means *all* files in git, so drop an empty piece altogether.
+    if let Some(scope) = crate::task_scope::for_review(repo, task) {
+        if !scope.moved && !scope.blocked {
+            return Vec::new();
+        }
+        pieces.retain_mut(|piece| {
+            if piece.to.is_some() || scope.excluded.is_empty() {
+                return true;
+            }
+            let Some(mut paths) = piece.files(repo) else {
+                return true;
+            };
+            paths.retain(|path| !scope.excluded.contains(path));
+            piece.only = paths;
+            !piece.only.is_empty()
+        });
+    }
+    pieces
+}
+
+/// The branch range, including work that predates this task. The report uses
+/// its commit-to-commit stats even when there is nothing new to review.
+pub(crate) fn raw_pieces(repo: &Path, task: &Task) -> Vec<Piece> {
     merged(repo, task).unwrap_or_else(|| vec![Piece::whole(tasks::change_base(repo, task), None)])
 }
 
-/// Every path the task changed in `repo`, the uncommitted and the new ones among them. None when git
-/// cannot say.
-pub fn files(repo: &Path, task: &Task) -> Option<Vec<String>> {
-    let _once = util::Reading::begin();
+/// The conservative range, before filtering unchanged inherited paths.
+pub(crate) fn raw_files(repo: &Path, task: &Task) -> Option<Vec<String>> {
     let mut found = BTreeSet::new();
-    for piece in pieces(repo, task) {
+    for piece in raw_pieces(repo, task) {
         found.extend(piece.files(repo)?);
     }
     Some(found.into_iter().collect())
+}
+
+/// Every path the task changed, including new and uncommitted files.
+pub fn files(repo: &Path, task: &Task) -> Option<Vec<String>> {
+    let _once = util::Reading::begin();
+    match crate::task_scope::for_review(repo, task) {
+        Some(scope) => scope.files(repo, task),
+        None => raw_files(repo, task),
+    }
 }
 
 /// [`pieces`], once the default branch holds `HEAD` and has gained something since the task began.

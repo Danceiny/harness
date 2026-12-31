@@ -273,13 +273,14 @@ fn cmd_lane_limit(args: &Args) -> Result<i32> {
 
 fn cmd_lane_start(args: &Args) -> Result<i32> {
     let project = front_session()?;
+    let tasks = named_tasks(args)?;
     let orders = lanes::Orders {
+        batch: tasks.len(),
         role: args.opt("role").to_string(),
         max_iterations: args.number("max_iterations").unwrap_or(0.0) as i64,
         time_limit: args.opt("time_limit").to_string(),
         worktree: args.opt("worktree").to_string(),
     };
-    let tasks = named_tasks(args)?;
     if !orders.worktree.is_empty() && tasks.len() > 1 {
         crate::bail!("one worktree holds one lane: name one task with --worktree");
     }

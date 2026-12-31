@@ -13,6 +13,7 @@ All notable changes to this project are recorded here. The format follows
   their gate beside it. Now the command and everything it started stop, and then the slot is free. Ctrl-C, `kill`
   and a closed terminal do the same, for `harness queue run` itself too. `kill -9` cannot: the command runs on and
   keeps its slot, as before ([why](docs/architecture.md#heavy-gates-take-a-place-slot)).
+- Four or more lanes prefer a pinned LayerFS baseline and keep Git branches for Claude Code, Codex and Orca. <!-- test layerfs-lanes -->
 - Mac releases now target Apple Silicon only. Intel Mac users can build the CLI from source with `--source`. Both Linux architectures remain available. <!-- cli fix apple-silicon-only -->
 - **The Rust tree is formatted with rustfmt's defaults, and `scripts/fmt-debt.txt` is empty.** <!-- cli fix fmt-debt-paid -->
   Every file that list named is formatted on its own. The `fmt` part of `make verify` is red for any unformatted file; the list may only shrink, and nothing is left on it. The scan of the dispatch tables now reads an arm rustfmt wrapped onto the next line.

@@ -188,6 +188,53 @@ fn ask(args: &[&str]) -> Result<Value> {
     }
 }
 
+/// Only a local baseline explicitly bound to this Git revision is eligible.
+pub(crate) fn available(project: &str, commit: &str) -> bool {
+    ask(&["branch", "get", project, "main"]).is_ok_and(|v| v["commit"] == commit)
+}
+
+pub(crate) fn fork_lane(project: &str, commit: &str, name: &str, path: &Path) -> Result<String> {
+    let fork = ask(&["branch", "fork", project, name, "--at", commit])?;
+    if fork["commit"] != commit || fork["branch"] != name || fork["outcome"] != "forked" {
+        bail!("unexpected LayerFS fork");
+    }
+    let mounted = ask(&[
+        "workspace",
+        "mount",
+        project,
+        name,
+        "--host",
+        "--path",
+        &path.to_string_lossy(),
+        "--name",
+        name,
+    ])?;
+    if mounted["commit"] != commit || mounted["outcome"] != "mounted" {
+        bail!("unexpected LayerFS mount")
+    }
+    text(&mounted, "id").ok_or_else(|| util::HarnessError::new("LayerFS mount returned no id"))
+}
+
+pub(crate) fn check_lane(path: &Path, project: &str, name: &str, id: &str) -> Result<()> {
+    let list = ask(&["workspace", "list", "--sandbox", "host", "--limit", "1000"])?;
+    let rows = list["items"]
+        .as_array()
+        .ok_or_else(|| util::HarnessError::new("no LayerFS workspaces"))?;
+    let mut matches = rows
+        .iter()
+        .filter(|row| row["path"] == path.to_string_lossy().as_ref());
+    let handle = format!("host:{name}");
+    if !matches.next().is_some_and(|r| {
+        r["workspace"] == handle && r["id"] == id && r["project"] == project && r["branch"] == name
+    }) || matches.next().is_some()
+        || ask(&["workspace", "status", &handle])?["state"] != "ready"
+        || !mount_of(path).is_some_and(|m| m.path == path)
+    {
+        bail!("LayerFS host mount missing or changed: {handle}");
+    }
+    Ok(())
+}
+
 fn said(refusal: &Value) -> String {
     util::one_line(&text(refusal, "message").unwrap_or_default(), 300)
 }

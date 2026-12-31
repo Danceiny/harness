@@ -787,3 +787,69 @@ fn what_a_dead_lane_left_running_elsewhere_keeps_a_second_worker_out() {
     world.program("worker", WORKER);
     world.sh(&format!("\"$HARNESS\" lane resume {task}"));
 }
+
+#[test]
+fn unavailable_layerfs_is_optional_until_explicitly_required() {
+    let world = World::new("layerfs-offline");
+    let task = world.task("make alpha");
+    world.program(
+        "layerfs",
+        "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\nexit 1\n",
+    );
+    world.sh(&format!(
+        "git config --local harness.layerfsBase \"$(git rev-parse HEAD) s/h {}\"",
+        "a".repeat(66)
+    ));
+    let (ok, said) = world.try_sh(&format!(
+        "HARNESS_LANE_BACKEND=layerfs \"$HARNESS\" lane start {task}"
+    ));
+    assert!(!ok && said.contains("baseline unavailable"), "{said}");
+    let calls = std::fs::read_to_string(world.dir.join("calls")).unwrap();
+    assert!(calls.contains("branch get s/h main") && !calls.contains("fork"));
+    assert!(world.sh("git branch --list 'lane/*'").trim().is_empty());
+    world.sh(&format!(
+        "HARNESS_LANE_BACKEND=auto \"$HARNESS\" lane start {task}"
+    ));
+    world.until(|now| says(now, &task, "done"));
+    assert_eq!(
+        std::fs::read_to_string(world.dir.join("calls")).unwrap(),
+        calls
+    );
+}
+
+#[test]
+fn ambiguous_layerfs_fork_is_never_retried_or_replaced_by_git() {
+    let world = World::new("layerfs-ambiguous");
+    let task = world.task("make alpha");
+    let commit = "a".repeat(66);
+    world.program(
+        "layerfs",
+        &format!(
+            r#"#!/bin/sh
+case "$1 $2" in
+"branch get") echo '{{"commit":"{commit}"}}' ;;
+"branch fork") echo fork >> "$HOME/forks"; exit 1 ;;
+*) exit 1 ;;
+esac
+"#
+        ),
+    );
+    world.sh(&format!(
+        "git config --local harness.layerfsBase \"$(git rev-parse HEAD) s/h {commit}\""
+    ));
+    for (mode, reason) in [
+        ("layerfs", "setup stopped"),
+        ("layerfs", "already reserved"),
+        ("git", "already reserved"),
+    ] {
+        let (ok, said) = world.try_sh(&format!(
+            "HARNESS_LANE_BACKEND={mode} \"$HARNESS\" lane start {task}"
+        ));
+        assert!(!ok && said.contains(reason), "{said}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(world.dir.join("forks")).unwrap(),
+        "fork\n"
+    );
+    assert!(world.sh("git branch --list 'lane/*'").trim().is_empty());
+}

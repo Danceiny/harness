@@ -8,6 +8,7 @@
 //! Orca makes the worktree and shows the lane in a terminal when the front session runs inside it. Whether
 //! that worked is judged by git and by the lane's own process, not by Orca's answer; when it did not, plain
 //! `git worktree` and a background process do the same.
+mod mounted;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{File, OpenOptions};
 use std::os::fd::AsRawFd;
@@ -43,6 +44,8 @@ const ENDED: &str = "ended";
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Lane {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mount: Option<mounted::Mount>,
     pub task: String,
     /// The checkout it was started from: its sessions are told the result.
     pub front: String,
@@ -277,7 +280,9 @@ pub fn changed(lane: &Lane) -> BTreeSet<String> {
         ],
     );
     let mut out: BTreeSet<String> = committed.1.lines().map(str::to_string).collect();
-    out.extend(uncommitted(tree));
+    if mounted::check(lane).is_ok() {
+        out.extend(uncommitted(tree));
+    }
     out
 }
 
@@ -434,6 +439,7 @@ fn settle(lane: &Lane) -> Result<()> {
 /// How a lane is to work.
 #[derive(Debug, Clone, Default)]
 pub struct Orders {
+    pub batch: usize,
     pub role: String,
     pub max_iterations: i64,
     pub time_limit: String,
@@ -462,6 +468,9 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
         bail!("{} works on a LayerFS Branch: mount a Branch per task there, lanes are for git worktrees", task.id);
     }
     let front = util::realpath(&project.root);
+    if let Some(old) = of(&task.id)? {
+        mounted::check(&old)?;
+    }
     paths::settled(Path::new(&task.root))?;
     if Path::new(&task.root).is_dir() && paths::place(Path::new(&task.root)) != paths::place(&front)
     {
@@ -485,6 +494,9 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
         util::patience(Duration::from_secs(60)),
     )?;
     let before = of(&task.id)?;
+    if let Some(old) = &before {
+        mounted::check(old)?;
+    }
     let claim = crate::governance::claim(&task.id)?;
     if let Some(lane) = &before {
         if lane.phase != ENDED && (alive(lane) || launching(lane)) {
@@ -551,6 +563,7 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
             lane.worktree = old.worktree;
             lane.below = old.below;
             lane.given = old.given;
+            lane.mount = old.mount;
             let tree = PathBuf::from(&lane.worktree);
             if tree.is_dir() {
                 // Whoever made a given one may well have a terminal open in it.
@@ -579,7 +592,6 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
             lane.given = true;
         }
         None => {
-            made = true;
             lane.base = util::git_head(&front);
             if lane.base.is_empty() {
                 bail!("a lane starts from a commit, and there is none here");
@@ -587,22 +599,25 @@ pub fn start(project: &Project, task: &Task, orders: &Orders) -> Result<String> 
             if !uncommitted(&front).is_empty() {
                 notes.push("what is not committed here is not in it".to_string());
             }
-            match orca
-                .as_ref()
-                .map(|orca| orca.worktree(&front, &task.id, &lane.base))
-            {
-                Some(Ok((tree, branch))) => (lane.worktree, lane.branch) = (tree, branch),
-                other => {
-                    if let Some(Err(why)) = other {
-                        notes.push(format!("Orca did not make the worktree ({why}), git did"));
+            if !mounted::prepare(&front, &mut lane, orders.batch, &mut notes)? {
+                made = true;
+                match orca
+                    .as_ref()
+                    .map(|orca| orca.worktree(&front, &task.id, &lane.base))
+                {
+                    Some(Ok((tree, branch))) => (lane.worktree, lane.branch) = (tree, branch),
+                    other => {
+                        if let Some(Err(why)) = other {
+                            notes.push(format!("Orca did not make the worktree ({why}), git did"));
+                        }
+                        lane.branch = format!("lane/{}", task.id);
+                        lane.worktree = place(&front, &task.id).to_string_lossy().into_owned();
+                        add_worktree(
+                            &front,
+                            Path::new(&lane.worktree),
+                            &["-b", &lane.branch, &lane.worktree, &lane.base],
+                        )?;
                     }
-                    lane.branch = format!("lane/{}", task.id);
-                    lane.worktree = place(&front, &task.id).to_string_lossy().into_owned();
-                    add_worktree(
-                        &front,
-                        Path::new(&lane.worktree),
-                        &["-b", &lane.branch, &lane.worktree, &lane.base],
-                    )?;
                 }
             }
         }
@@ -722,6 +737,7 @@ pub fn resume(project: &Project, task: &Task) -> Result<String> {
         word => bail!("{} is {word}: nothing to resume", task.id),
     }
     let orders = Orders {
+        batch: 1,
         role: lane.role,
         max_iterations: lane.max_iterations,
         time_limit: lane.time_limit,
@@ -747,7 +763,8 @@ pub fn drop_lane(task_id: &str) -> Result<String> {
         );
     }
     let tree = Path::new(&lane.worktree);
-    if tree.is_dir() && !lane.given {
+    mounted::check(&lane)?;
+    if !lane.given && tree.is_dir() {
         let left = uncommitted(tree).len();
         if left > 0 {
             bail!(
@@ -805,8 +822,18 @@ pub fn drop_lane(task_id: &str) -> Result<String> {
         Some(&Project::new(&lane.front)),
         vec![("task", json!(task_id)), ("branch", json!(lane.branch))],
     );
+    let kept = lane
+        .mount
+        .as_ref()
+        .map(|_| {
+            format!(
+                ". LayerFS mount and locked worktree retained. Inspect {}",
+                mounted::directory(&lane.task).display()
+            )
+        })
+        .unwrap_or_default();
     Ok(format!(
-        "{task_id} has no lane any more; its work is on branch {}",
+        "{task_id} has no lane any more; its work is on branch {}{kept}",
         lane.branch
     ))
 }
@@ -896,7 +923,7 @@ fn reported(task: &str) -> bool {
 
 /// Orca's command line, when this session runs in one of its worktrees.
 struct Orca {
-    program: &'static str,
+    program: String,
     repository: String,
 }
 
@@ -908,9 +935,15 @@ impl Orca {
         // `<repo-id>::<checkout-path>`
         let id = std::env::var("ORCA_WORKTREE_ID").ok()?;
         let repository = id.split_once("::")?.0.to_string();
-        let program = ["orca", "orca-ide"]
-            .into_iter()
-            .find(|program| route::which(program).is_some())?;
+        let program = std::env::var("ORCA_CLI_COMMAND")
+            .ok()
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                ["orca", "orca-ide"]
+                    .into_iter()
+                    .find(|program| route::which(program).is_some())
+                    .map(String::from)
+            })?;
         Some(Self {
             program,
             repository,
@@ -918,7 +951,7 @@ impl Orca {
     }
 
     fn call(&self, args: &[&str]) -> std::result::Result<(), String> {
-        let argv = [&[self.program], args].concat();
+        let argv = [&[self.program.as_str()], args].concat();
         let (code, out, err) = util::capture(
             &util::strings(&argv),
             Path::new("/"),
@@ -977,6 +1010,11 @@ impl Orca {
                 .iter()
                 .flat_map(|name| ["-u".to_string(), name.to_string()]),
         );
+        if lane.mount.is_some() {
+            if let Ok(root) = std::env::var("LAYERFS_ROOT") {
+                words.push(format!("LAYERFS_ROOT={root}"));
+            }
+        }
         for name in ["HARNESS_HOME", "HARNESS_ENGINEER"] {
             if let Ok(value) = std::env::var(name) {
                 words.push(format!("{name}={value}"));
@@ -993,7 +1031,34 @@ impl Orca {
             .map(|word| crate::shell::quote(word))
             .collect::<Vec<_>>()
             .join(" ");
-        let tree = format!("id:{}::{}", self.repository, lane.worktree);
+        let tree = if lane.mount.is_some() {
+            let selector = format!("path:{}", lane.worktree);
+            let (code, out, _) = util::capture(
+                &util::strings(&[
+                    &self.program,
+                    "worktree",
+                    "show",
+                    "--environment",
+                    "local",
+                    "--worktree",
+                    &selector,
+                    "--json",
+                ]),
+                Path::new("/"),
+                Duration::from_secs(10),
+                &[],
+            );
+            if code != 0
+                || !serde_json::from_str::<Value>(&out).is_ok_and(|row| {
+                    row["ok"] == true && row["result"]["worktree"]["path"] == lane.worktree
+                })
+            {
+                return Err("Orca has not registered this LayerFS path".into());
+            }
+            selector
+        } else {
+            format!("id:{}::{}", self.repository, lane.worktree)
+        };
         self.call(&[
             "terminal",
             "create",
@@ -1081,7 +1146,10 @@ pub fn run(task_id: &str, say: &mut dyn FnMut(&str)) -> Result<Standing> {
         Ok(reason) => reason.clone(),
         Err(error) => error.message.clone(),
     };
-    let open = left_open(&lane);
+    let open = match mounted::check(&lane) {
+        Ok(()) => left_open(&lane),
+        Err(error) => vec![error.message],
+    };
     // Whoever reads that it ended may give the worktree back, and one that a process stands in is kept.
     let _ = std::env::set_current_dir(&lane.front);
     change(task_id, |entry| {
@@ -1097,7 +1165,11 @@ pub fn run(task_id: &str, say: &mut dyn FnMut(&str)) -> Result<Standing> {
     let at = standing(&lane);
     journal::log(
         "lane.end",
-        Some(&Project::new(lane.root())),
+        Some(&Project::new(if lane.mount.is_some() {
+            PathBuf::from(&lane.front)
+        } else {
+            lane.root()
+        })),
         vec![
             ("task", json!(lane.task)),
             ("standing", json!(at.word)),
@@ -1118,6 +1190,7 @@ fn work(lane: &Lane, say: &mut dyn FnMut(&str)) -> Result<String> {
         }
         std::thread::sleep(POLL);
     }
+    mounted::check(lane)?;
     let project = Project::new(lane.root());
     let mut task = tasks::load(&lane.task)?;
     crate::governance::admit(&task.id)?;
@@ -1437,6 +1510,7 @@ fn forget_old() -> Result<()> {
     let old = |lane: &Lane| {
         lane.phase == ENDED
             && !lane.told.is_empty()
+            && lane.mount.is_none()
             && !Path::new(&lane.worktree).exists()
             && util::parse_iso(&lane.ended).is_ok_and(|ended| util::now() - ended > KEEP)
     };

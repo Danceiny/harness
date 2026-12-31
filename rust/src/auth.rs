@@ -2156,7 +2156,7 @@ fn human_only(segment: &Segment) -> Option<String> {
     }
     // The agent tool runs harness's hooks; an agent that runs `harness hook …` itself is answering
     // for the human — a typed approval or a confirmed native prompt, with no one having spoken (#404).
-    if first == "hook" {
+    if first == "hook" && !in_words(&words, "-h") && !in_words(&words, "--help") {
         return Some(HOOKS_BELONG_TO_THE_TOOL.to_string());
     }
     if first == "peer" && matches!(second, "pair" | "join" | "serve" | "remove") {
@@ -8552,6 +8552,11 @@ mod tests {
             "harness auth channel desktop",
             "harness decision choose --id B-1 --revision x --option yes",
             "HARNESS_HUMAN_CHANNEL=desktop harness auth approve R-1 main --once --shown 0",
+            "harness --cwd /repo auth approve R-1",
+            "harness --cwd=/repo auth deny R-1",
+            "harness --project demo auth grant money",
+            "harness --project=demo auth revoke G-1",
+            "harness -P demo auth approve R-1",
         ] {
             assert_eq!(self_case(command).action, DENY, "{}", command);
         }
@@ -8603,6 +8608,7 @@ mod tests {
             "echo 'harness hook prompt'",
             "sh ~/.orca/agent-hooks/claude-hook.sh",
             "harness auth list",
+            "harness hook --help",
             "harness hook_and_wait",
         ] {
             assert_ne!(self_case(command).rule, "self-approval", "{}", command);
@@ -8627,6 +8633,8 @@ mod tests {
             "echo 'harness auth approve R-1' | at now", "ssh -t localhost 'harness auth approve R-1'",
             "osascript -e 'tell application \"Terminal\" to do script \"harness auth approve R-1\"'",
             "script -q /dev/null /opt/h/bin/harness -C /repo auth revoke G-1",
+            "script -q /dev/null harness --cwd /repo auth approve R-1",
+            "expect -c 'spawn harness --project demo hook prompt --agent claude; expect eof'",
             "tmux send-keys 'harness setup --name x --force' Enter", "expect -c 'spawn harness init --accept'",
             "setsid harness auth approve R-1", "nohup harness auth deny R-1 &",
         ] {

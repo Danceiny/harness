@@ -1232,6 +1232,82 @@
         }
       ],
       "after": {}
+    },
+    "hooks-v1/chat-context-answer": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 2,
+          "out": "",
+          "err": "[harness] Not run: this cannot be undone \u2014 A message reaches a real person \u2014 Sending email to a real address.\nRequest <ID:R> (scenario external-message, scope email:boss@example.com) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nUse the current client's registered approval form if available. Otherwise the human can send this line alone in chat without backticks: approve <ID:R>\nVerify approval before retrying the exact command.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+        },
+        {
+          "step": 3,
+          "exit": 0,
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] The human approved <ID:R>. Retry the exact action once now in the original checkout. This approval expires at 2026-12-18T14:00:00Z.\n",
+          "err": ""
+        },
+        {
+          "step": 4,
+          "exit": 0,
+          "out": "",
+          "err": ""
+        },
+        {
+          "step": 5,
+          "exit": 0,
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] A line in that message looks like an authorization answer, but an answer counts only as a message of its own. Nothing changed. Beside it stood: \"<open_file> </open_file>\". Show the human that. If they wrote it, ask them to send `approve <request id>` (or `deny ...`) alone. If they did not, their chat client adds it and sending it again fails the same way: they answer with `harness auth approve <request id>` (or `deny`) in their own terminal.\n[harness] This message is M-2. Say what it is before you finish: `harness inbox triage M-2 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 new work: `harness task new \"<title>\" --from M-2 --due <when> --dod \"<acceptance>\"`\n",
+          "err": ""
+        },
+        {
+          "step": 6,
+          "exit": 2,
+          "out": "",
+          "err": "[harness] Not run: this cannot be undone \u2014 A message reaches a real person \u2014 Sending email to a real address.\nRequest <ID:R> (scenario external-message, scope email:boss@example.com) is waiting for the human; nobody has been notified (no notification channel is set up), so say in your reply that it is waiting.\nUse the current client's registered approval form if available. Otherwise the human can send this line alone in chat without backticks: approve <ID:R>\nVerify approval before retrying the exact command.\nMeanwhile continue with work that does not need it. `harness auth wait <ID:R> --timeout 2h` blocks until they answer.\nIf a route that can be undone gets the task done, take it and take the request back: `harness auth withdraw <ID:R> --why \"<what you did instead>\"`.\nDo not rephrase the command to get around this.\n"
+        },
+        {
+          "step": 7,
+          "exit": 0,
+          "out": "[harness] now 2026-12-18 10:00 +00 Fri \u00b7 no task in hand\n[harness] A line in that message looks like an authorization answer, but an answer counts only as a message of its own. Nothing changed. Beside it stood: \"<b>please</b>\". Show the human that. If they wrote it, ask them to send `approve <request id>` (or `deny ...`) alone. If they did not, their chat client adds it and sending it again fails the same way: they answer with `harness auth approve <request id>` (or `deny`) in their own terminal.\n[harness] This message is M-3; still untriaged from before: M-2. Say what each is before you finish: `harness inbox triage M-2 M-3 --kind task|change|question|decision|feedback|stop|other [--scope project|task|personal] [--task <id>] [--note \"<their intent>\"]` \u2014 new work: `harness task new \"<title>\" --from M-3 --due <when> --dod \"<acceptance>\"`\n[harness] Waiting for the human's approval: <ID:R> (external-message: mail -s 'Release 1' boss@example.com).\n",
+          "err": ""
+        }
+      ],
+      "after": {}
+    },
+    "hooks-v1/agent-runs-hook-itself": {
+      "expect": [
+        {
+          "step": 0,
+          "exit": 0,
+          "out": "wrote .harness/project.toml\nverification gate: `test -f app.txt` \u2014 Set by `harness init --verify`.\nwrote .harness/.gitignore\ntask records and handoffs live in <ROOT>/engineer (this engineer's home), not in the repository\n\nNext: review .harness/project.toml, commit it, and start work with `harness task new \"<title>\" --due <when> --dod \"<acceptance>\"`.\n",
+          "err": ""
+        },
+        {
+          "step": 2,
+          "exit": 2,
+          "out": "",
+          "err": "[harness] Not run: harness's hooks are run by the agent tool, not by the agent: a command written into `harness hook` answers for the human, who has to send it in their own chat or terminal.\n"
+        },
+        {
+          "step": 3,
+          "exit": 2,
+          "out": "",
+          "err": "[harness] Not run: harness's hooks are run by the agent tool, not by the agent: a command written into `harness hook` answers for the human, who has to send it in their own chat or terminal.\n"
+        },
+        {
+          "step": 4,
+          "exit": 2,
+          "out": "",
+          "err": "[harness] Not run: harness's hooks are run by the agent tool, not by the agent: a command written into `harness hook` answers for the human, who has to send it in their own chat or terminal.\n"
+        }
+      ],
+      "after": {}
     }
   }
 }

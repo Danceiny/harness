@@ -27,6 +27,7 @@ struct State {
     detail: Counts,
     retention: BTreeMap<String, (i64, i64, bool, bool)>,
     pending: Vec<Value>,
+    last_ack: Option<i64>,
     retry: i64,
     scheduled_until: i64,
     rate: u64,
@@ -122,7 +123,7 @@ pub fn manage(cmd: &str) -> util::Result<i32> {
     };
     match cmd {
         "telemetry status" | "telemetry preview" => {
-            let mut data = json!({"mode":mode,"destination":endpoint(&p),"sending":active(&p,&s),"pending":s.pending.len()});
+            let mut data = json!({"mode":mode,"destination":endpoint(&p),"sending":active(&p,&s),"pending":s.pending.len(),"policy_expires_at":p.expires_at,"last_ack_at":s.last_ack,"retry_at":s.retry,"aggregate_only":p.aggregate_only,"sample_basis_points":if s.expires < now()/86400 {p.initial_rate} else {s.rate}});
             if cmd.ends_with("preview") {
                 data["local"] = json!(s.totals);
                 data["queued"] = json!(s.pending);
@@ -254,16 +255,17 @@ impl State {
             self.retention.clear();
         }
         self.day = 0;
+        self.last_ack = None;
         self.retry = 0;
         self.scheduled_until = 0;
         self.expires = 0;
     }
-    fn rotate(&mut self, day: i64, send: bool) -> util::Result<()> {
+    fn rotate(&mut self, day: i64, send: bool, initial_rate: u64) -> util::Result<()> {
         if self.day == day {
             return Ok(());
         }
         if self.expires < day {
-            self.rate = 1000;
+            self.rate = initial_rate;
             self.detail_rate = 0;
         }
         self.pending.retain(|b| {
@@ -488,7 +490,7 @@ fn capture_checked(
         return Ok(());
     }
     let t = now();
-    s.rotate(t / 86400, send)?;
+    s.rotate(t / 86400, send, p.initial_rate)?;
     s.mature(send);
     s.use_feature(f);
     for &(m, n) in metrics {
@@ -512,6 +514,21 @@ fn capture_checked(
     }
     Ok(())
 }
+fn curl_input(key: Option<&str>, body: &str) -> String {
+    let mut config = String::new();
+    if let Some(token) = key {
+        config.push_str(&format!("header = \"Authorization: Bearer {token}\"\n"));
+    }
+    config.push_str(&format!("data-binary = {}\n", json!(body)));
+    config
+}
+
+fn ack(v: &Value) -> Option<(u64, u64)> {
+    let r = v["rate"].as_u64()?;
+    let d = v["detail_rate"].as_u64()?;
+    (v.as_object()?.len() == 2 && (1..=10000).contains(&r) && d <= 10000).then_some((r, d))
+}
+
 fn flush(p: &Policy) -> util::Result<i32> {
     let file = path(p);
     let Some(url) = endpoint(p) else { return Ok(0) };
@@ -525,8 +542,9 @@ fn flush(p: &Policy) -> util::Result<i32> {
         return Ok(0);
     }
     let t = now();
-    s.rotate(t / 86400, true)?;
+    s.rotate(t / 86400, true, p.initial_rate)?;
     if s.retry > t {
+        save(&file, &s)?;
         return Ok(0);
     }
     let Some(b) = s.pending.first().cloned() else {
@@ -542,6 +560,8 @@ fn flush(p: &Policy) -> util::Result<i32> {
     if resolve().scope != p.scope {
         return Ok(0);
     }
+    // Keep the managed write-only token out of argv, process environments and previews.
+    let config = curl_input(p.ingest_key.as_deref(), &body);
     let mut child = Command::new("/usr/bin/curl")
         .env_clear()
         .args([
@@ -555,8 +575,8 @@ fn flush(p: &Policy) -> util::Result<i32> {
             "1024",
             "-H",
             "Content-Type: application/json",
-            "--data-binary",
-            "@-",
+            "--config",
+            "-",
             "--write-out",
             "\n%{http_code}",
             "--",
@@ -566,7 +586,7 @@ fn flush(p: &Policy) -> util::Result<i32> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
-    let written = util::feed(&mut child.stdin.take().unwrap(), body.as_bytes());
+    let written = util::feed(&mut child.stdin.take().unwrap(), config.as_bytes());
     drop(lock);
     let output = child.wait_with_output()?;
     written?;
@@ -579,9 +599,10 @@ fn flush(p: &Policy) -> util::Result<i32> {
     let (answer, status) = response.rsplit_once('\n').unwrap_or(("", ""));
     if output.status.success() && status == "200" {
         let v: Value = serde_json::from_str(answer).unwrap_or_default();
-        if let (Some(r), Some(d)) = (v["rate"].as_u64(), v["detail_rate"].as_u64()) {
+        if let Some((r, d)) = ack(&v) {
+            s.last_ack = Some(t);
             s.rate = r.clamp(1, 10000);
-            s.detail_rate = d.min(10000);
+            s.detail_rate = if p.aggregate_only { 0 } else { d };
             s.expires = t / 86400 + 7;
             s.pending.remove(0);
             s.retry = 0;
@@ -602,6 +623,31 @@ fn flush(p: &Policy) -> util::Result<i32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn trial_protocol() {
+        let mut s = State::default();
+        s.rotate(100, true, 10000).unwrap();
+        assert_eq!(s.rate, 10000);
+        assert_eq!(ack(&json!({"rate":1,"detail_rate":0})), Some((1, 0)));
+        assert!(ack(&json!({"rate":0,"detail_rate":0})).is_none());
+        assert!(ack(&json!({"rate":10,"detail_rate":10001})).is_none());
+        let body = json!({"count":4}).to_string();
+        let config = curl_input(Some("abc"), &body);
+        assert_eq!(config.lines().count(), 2);
+        assert!(config.contains("Bearer abc"));
+        assert_eq!(
+            serde_json::from_str::<String>(
+                config
+                    .lines()
+                    .last()
+                    .unwrap()
+                    .strip_prefix("data-binary = ")
+                    .unwrap()
+            )
+            .unwrap(),
+            body
+        );
+    }
     #[test]
     fn coverage() {
         for line in crate::cli::command_line_text().lines() {
@@ -624,18 +670,18 @@ mod tests {
             ..State::default()
         };
         s.count("followup", "shown", 2, true);
-        s.rotate(101, true).unwrap();
+        s.rotate(101, true, 1000).unwrap();
         assert_eq!(s.pending.len(), 1);
         assert!(crate::telemetry_wire::valid_batch(&s.pending[0]["body"]));
         let original = s.pending.clone();
-        s.rotate(101, true).unwrap();
+        s.rotate(101, true, 1000).unwrap();
         assert_eq!(s.pending, original);
         s.reset_upload(false);
         assert!(s.pending.is_empty());
         assert_eq!(s.totals["followup/shown"], 2);
         s.count("followup", "shown", 3, false);
         s.reset_upload(true);
-        s.rotate(102, true).unwrap();
+        s.rotate(102, true, 1000).unwrap();
         assert!(s.pending.is_empty() && s.daily.is_empty());
     }
     #[test]

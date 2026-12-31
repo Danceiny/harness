@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+- Managed collectors can require a separate write-only bearer key. <!-- cli feature managed-ingestion-key -->
+- Administrators can disable all optional breakdowns even if the collector requests them. <!-- cli feature managed-base-only -->
+- Small deployments can choose the starting sampling probability before the first receipt. <!-- cli feature managed-initial-sampling -->
+- Telemetry status shows when the active managed policy expires. <!-- cli feature policy-expiry-status -->
+- Check the last confirmed delivery independently of the configured destination. <!-- cli feature collector-ack-status -->
+- An invalid sampling receipt no longer discards the queued report. <!-- cli fix reject-invalid-receipts -->
+- Manual flush during backoff preserves daily rotation and the original sampling decision. <!-- cli fix persist-retry-rotation -->
 - **`harness gc` gives back leased worktrees that contain submodules, or carry a bare git lock.** <!-- cli fix gc-submodule-locked-worktrees -->
   `git worktree remove` refuses every worktree that contains an initialised submodule, even a clean one, and git refused locked worktrees too; `gc` reported them as KEPT and freed very little. After its own proof that nothing would be lost — the superproject plus every initialised submodule read on its own (no uncommitted change, HEAD held by a branch, no local branch or tag with a commit neither HEAD nor a remote holds) — `release_worktree` repeats the removal with `--force`, so the force rests on harness's promise, not git's. A dirty submodule holds the worktree, named with the count (`it has uncommitted changes in submodule mod (1 path)`), and is never forced away. A git lock that records a reason keeps the worktree and the release names the reason and `git worktree unlock <path>`; a bare lock with no reason recorded is released and removed on a clean leased worktree, and the release says so. Unleased worktrees are still only named, now showing a lock with or without a reason (Refs [#763](https://github.com/Danceiny/harness/issues/763)).
 - Releasing a clean, remote-tracked or tagged task root registered by hand without a cleanup command keeps the checkout for final checks, including with submodules (#778).

@@ -57,7 +57,13 @@ pub fn parts(project: &Project, command: &str) -> Vec<GatePart> {
 pub fn reach(parts: &[GatePart], files: &[String]) -> (Vec<Vec<String>>, Vec<String>) {
     let per = parts
         .iter()
-        .map(|part| files.iter().filter(|file| part.covers(file)).cloned().collect())
+        .map(|part| {
+            files
+                .iter()
+                .filter(|file| part.covers(file))
+                .cloned()
+                .collect()
+        })
         .collect();
     let unread = files
         .iter()
@@ -97,14 +103,22 @@ pub fn whole_reason(
     };
     if files.is_empty() {
         return if first_pass {
-            "no part has passed in this checkout yet (a fresh worktree starts with no receipts)".to_string()
+            "no part has passed in this checkout yet (a fresh worktree starts with no receipts)"
+                .to_string()
         } else {
             "nothing changed and no whole pass is remembered for this tree".to_string()
         };
     }
     let (per, unread) = reach(parts, files);
     if !unread.is_empty() {
-        return format!("no part reads {} (an unknown path reaches every part)", listed(&unread));
+        return format!(
+            "no part reads {} (an unknown path reaches every part)",
+            listed(&unread)
+        );
+    }
+    if parts.iter().zip(&per).all(|(_, read)| !read.is_empty()) {
+        let names: Vec<&str> = parts.iter().map(|part| part.id.trim()).collect();
+        return format!("the change touches every part ({})", names.join(", "));
     }
     for (part, read) in parts.iter().zip(&per) {
         if !read.is_empty() && part.run.trim() == command.trim() {
@@ -115,10 +129,6 @@ pub fn whole_reason(
             );
         }
     }
-    if parts.iter().zip(&per).all(|(_, read)| !read.is_empty()) {
-        let names: Vec<&str> = parts.iter().map(|part| part.id.trim()).collect();
-        return format!("the change touches every part ({})", names.join(", "));
-    }
     if first_pass {
         return "no part has passed in this checkout yet (a fresh worktree starts with no receipts)".to_string();
     }
@@ -128,7 +138,12 @@ pub fn whole_reason(
 /// Which parts a pass with receipts ran and kept, and from which changed files, for a project that
 /// declares parts: `part docs reads docs/a.md, which changed; part code reads none of the changed
 /// files, so its pass stands`.
-pub fn part_reason(parts: &[GatePart], files: Option<&[String]>, ran: &[String], kept: &[String]) -> String {
+pub fn part_reason(
+    parts: &[GatePart],
+    files: Option<&[String]>,
+    ran: &[String],
+    kept: &[String],
+) -> String {
     let files = files.unwrap_or(&[]);
     let (per, _) = reach(parts, files);
     let part_of = |id: &str| parts.iter().find(|part| part.id.trim() == id);
@@ -152,7 +167,10 @@ pub fn part_reason(parts: &[GatePart], files: Option<&[String]>, ran: &[String],
         pieces.push(if !read.is_empty() {
             format!("part {id} reads {}, which changed", listed(&read))
         } else if files.is_empty() {
-            format!("part {id} ran: the files it reads ({}) changed since its last pass", globs(id))
+            format!(
+                "part {id} ran: the files it reads ({}) changed since its last pass",
+                globs(id)
+            )
         } else {
             format!("part {id} ran with nothing to compare")
         });
@@ -160,8 +178,15 @@ pub fn part_reason(parts: &[GatePart], files: Option<&[String]>, ran: &[String],
     for id in kept {
         let read = read_of(id);
         pieces.push(if !read.is_empty() {
-            format!("part {id} reads {}, unchanged since it passed", listed(&read))
-        } else if files.is_empty() || files.iter().all(|file| !part_of(id).is_some_and(|part| part.covers(file))) {
+            format!(
+                "part {id} reads {}, unchanged since it passed",
+                listed(&read)
+            )
+        } else if files.is_empty()
+            || files
+                .iter()
+                .all(|file| !part_of(id).is_some_and(|part| part.covers(file)))
+        {
             format!("part {id} reads none of the changed files, so its pass stands")
         } else {
             format!("part {id} has a pass on this tree")
@@ -240,7 +265,10 @@ mod tests {
             reads: reads.iter().map(|glob| glob.to_string()).collect(),
             live: false,
         };
-        let parts = vec![part("docs", &["docs/**"]), part("code", &["**", "!docs/**", "!NOTES"])];
+        let parts = vec![
+            part("docs", &["docs/**"]),
+            part("code", &["**", "!docs/**", "!NOTES"]),
+        ];
         let files = |list: &[&str]| list.iter().map(|f| f.to_string()).collect::<Vec<_>>();
         let (per, unread) = reach(&parts, &files(&["docs/a.md"]));
         assert_eq!(per, vec![vec!["docs/a.md"], vec![]]);

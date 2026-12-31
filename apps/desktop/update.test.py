@@ -1,4 +1,5 @@
-"""Exercise an isolated Tauri build and signed local fixtures in a macOS GUI session."""
+"""Exercise the default DMG or SIGNED=1 ZIP updater in an isolated macOS GUI session."""
+import hashlib
 import os
 import plistlib
 import shutil
@@ -76,14 +77,32 @@ def exercise():
         }
     });
     """)
+    # Simulate macOS returning a failed eject after a successful unmount.
+    edit(desktop / 'src/install_update.rs', '"/usr/bin/hdiutil"',
+         'concat!(env!("UPDATE_FIXTURE"), "/hdiutil")')
+    hdiutil = work / 'hdiutil'
+    hdiutil.write_text("""#!/bin/sh
+/usr/bin/hdiutil "$@" || exit $?
+if [ "$1" = detach ] && [ "$CASE" = quit ]; then
+  touch "$UPDATE_FIXTURE/unmounted"
+  exit 1
+fi
+exit 0
+""")
+    hdiutil.chmod(0o700)
     curl = work / 'curl'
     curl.write_text('''#!/bin/bash
+echo "${!#}" >> "$UPDATE_FIXTURE/requests"
 case "${!#}" in
   https://api.github.com/repos/Danceiny/harness/releases*)
     echo '[{"tag_name":"desktop-v99.0.0","draft":false,"prerelease":false}]' ;;
   */desktop-v99.0.0/Harness-"$ARCH".app.zip.sig) cat "$UPDATE_FIXTURE/sig" ;;
   */desktop-v99.0.0/Harness-"$ARCH".app.zip)
     cat "$UPDATE_FIXTURE/update.zip"
+    if [[ $CASE == tampered ]]; then echo corrupt; fi ;;
+  */desktop-v99.0.0/Harness-"$ARCH".dmg.sha256) cat "$UPDATE_FIXTURE/update.dmg.sha256" ;;
+  */desktop-v99.0.0/Harness-"$ARCH".dmg)
+    cat "$UPDATE_FIXTURE/update.dmg"
     if [[ $CASE == tampered ]]; then echo corrupt; fi ;;
   *) exit 1 ;;
 esac
@@ -92,8 +111,12 @@ esac
     with (desktop / 'Cargo.toml').open('a') as manifest:
         manifest.write('\n[[bin]]\nname="harness-update-test"\npath="src/main.rs"\n')
     ssl = '/usr/bin/openssl'
-    run(ssl, 'genrsa', '-out', work / 'key', '2048')
-    os.environ['HARNESS_UPDATE_PUBLIC_KEY'] = run(ssl, 'rsa', '-in', work / 'key', '-pubout').decode()
+    os.environ.pop('HARNESS_UPDATE_PRIVATE_KEY', None)
+    os.environ.pop('HARNESS_UPDATE_PUBLIC_KEY', None)
+    signed = os.environ.get('SIGNED') == '1'
+    if signed:
+        run(ssl, 'genrsa', '-out', work / 'key', '2048')
+        os.environ['HARNESS_UPDATE_PUBLIC_KEY'] = run(ssl, 'rsa', '-in', work / 'key', '-pubout').decode()
     out = source.parents[1] / 'target'
     target = ['--target', 'x86_64-apple-darwin'] if arch != os.uname().machine else []
     run('cargo', 'build', '--locked', '--manifest-path', desktop / 'Cargo.toml',
@@ -109,15 +132,32 @@ int main(void) {{
   return fclose(f);
 }}''')
     run('clang', '-arch', arch, work / 'stub.c', '-o', work / 'stub')
-    new = bundle(work, work / 'stub', '99.0.0')
-    run('ditto', '-c', '-k', '--keepParent', new, work / 'update.zip')
-    run(ssl, 'dgst', '-sha256', '-sign', work / 'key', '-out', work / 'sig', work / 'update.zip')
+    new = bundle(work / 'payload', work / 'stub', '99.0.0')
+    if signed:
+        run('ditto', '-c', '-k', '--keepParent', new, work / 'update.zip')
+        run(ssl, 'dgst', '-sha256', '-sign', work / 'key', '-out', work / 'sig', work / 'update.zip')
+    else:
+        (new.parent / 'Applications').symlink_to('/Applications')
+        dmg = work / 'update.dmg'
+        run('hdiutil', 'create', '-volname', 'Harness', '-srcfolder', new.parent, '-format', 'UDZO', dmg)
+        digest = hashlib.sha256(dmg.read_bytes()).hexdigest()
+        (work / 'update.dmg.sha256').write_text(f'{digest}  Harness-{arch}.dmg\n')
     for case in ['tampered', 'quit', 'opt-out', 'reinstall']:
+        requests = work / 'requests'
+        requests.write_text('')
         os.environ['CASE'] = case
         app = bundle(work / case, out / 'debug/harness-update-test', '0.0.1')
         result = subprocess.run([app / 'Contents/MacOS/harness-desktop'], check=True,
                                 stdout=subprocess.PIPE, timeout=120)
         assert b'window hidden' in result.stdout
+        urls = requests.read_text()
+        suffix = '.app.zip' if signed else '.dmg'
+        proof = '.sig' if signed else '.sha256'
+        assert f'Harness-{arch}{suffix}\n' in urls
+        assert f'Harness-{arch}{suffix}{proof}\n' in urls
+        assert ('.dmg' if signed else '.app.zip') not in urls, urls
+        if not signed and case == 'quit':
+            assert (work / 'unmounted').exists()
         if case == 'tampered':
             assert b'Retry' in result.stdout
         if case == 'reinstall':

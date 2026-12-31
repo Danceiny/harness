@@ -45,7 +45,11 @@ pub fn dispatch(name: &str, args: &Args) -> Option<Result<i32>> {
         return work::dispatch(name, args);
     }
     // What a command reads and writes, it finds by the name of the checkout.
-    if let Err(error) = crate::projects::settled() {
+    let first_id = name == "init"
+        && !args.opt("id").is_empty()
+        && !args.flag("accept")
+        && !args.flag("force");
+    if let Err(error) = crate::projects::settled_for(first_id) {
         return Some(Err(error));
     }
     // Count what this command writes under the engineer home from zero: a command that only reads

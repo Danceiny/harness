@@ -148,7 +148,6 @@ mod task_writes;
 pub mod tasks;
 pub mod team;
 pub mod testbed;
-pub mod workflow;
 mod timeline;
 pub mod toml_edit;
 pub mod toolgen;
@@ -168,6 +167,7 @@ mod verify_plan;
 mod verify_share;
 mod waits;
 pub mod worker;
+pub mod workflow;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod telemetry;

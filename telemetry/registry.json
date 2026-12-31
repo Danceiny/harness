@@ -93,6 +93,7 @@
     "version",
     "whoami",
     "worker",
+    "workflow",
     "x"
   ],
   "metrics": [

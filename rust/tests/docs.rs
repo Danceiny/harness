@@ -1726,9 +1726,7 @@ fn the_address_scan_reads_a_file_dense_in_word_characters_to_its_end() {
 fn broken_links(path: &Path, text: &str) -> Vec<String> {
     let link = pattern(r"\[[^\]\n]+\]\(([^)\s]+)\)");
     let mut problems = Vec::new();
-    let without_blocks = pattern(r"(?s)```.*?```")
-        .replace_all(text, "")
-        .into_owned();
+    let without_blocks = pattern(r"(?s)```.*?```").replace_all(text, "").into_owned();
     for found in link.captures_iter(without_blocks.as_str()).flatten() {
         let target = &found[1];
         let (file, anchor) = target.split_once('#').unwrap_or((target, ""));
@@ -1770,7 +1768,10 @@ fn the_link_checker_catches_a_broken_target_and_a_missing_heading() {
     let dir = root().join("docs");
     let path = dir.join("concepts.md");
     assert!(broken_links(&path, "[ok](cli.md)").is_empty());
-    let broken = broken_links(&path, "[gone](no-such-page.md) and [anchor](cli.md#no-such-heading)");
+    let broken = broken_links(
+        &path,
+        "[gone](no-such-page.md) and [anchor](cli.md#no-such-heading)",
+    );
     assert_eq!(broken.len(), 2, "{broken:?}");
     assert!(broken[0].ends_with("→ no-such-page.md"), "{broken:?}");
     assert!(broken[1].contains("(no such heading)"), "{broken:?}");
